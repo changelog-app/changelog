@@ -1,13 +1,28 @@
 name: Factory metrics and weekly retro
 on:
+  workflow_call:
+    inputs:
+      tick:
+        description: Reconcile the last completed ISO week when due
+        type: boolean
+        required: true
+    outputs:
+      skipped:
+        description: Reconciliation action that failed
+        value: ${{ jobs.metrics.outputs.skipped }}
+      api_calls:
+        description: Observed GitHub API calls
+        value: ${{ jobs.metrics.outputs.api_calls }}
+      gh_operations:
+        description: High-level gh operations with unknown HTTP request counts
+        value: ${{ jobs.metrics.outputs.gh_operations }}
   # Completion is a signal. Do not trust the triggering checkout or artifacts.
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [CI]
     types: [completed]
     branches: [main]
   schedule:
-    - cron: '37 3 * * 2-6,0'
-    - cron: '37 3 * * 1'
+    - cron: '37 3 * * *'
   workflow_dispatch:
     inputs:
       retro:
@@ -20,15 +35,20 @@ permissions: {}
 jobs:
   metrics:
     if: >-
-      github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' ||
+      github.ref == 'refs/heads/main' && (inputs.tick == true ||
+      (toJSON(inputs.tick) != 'false' && (github.event_name != 'workflow_run' ||
       (github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository))
+      github.event.workflow_run.head_repository.full_name == github.repository))))
     concurrency:
       group: factory-metrics-and-retro
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      skipped: ${{ steps.retro.outputs.skipped }}
+      api_calls: ${{ steps.retro.outputs.api_calls }}
+      gh_operations: ${{ steps.retro.outputs.gh_operations }}
     permissions:
       actions: read
       checks: read
@@ -41,11 +61,13 @@ jobs:
           ref: main
           persist-credentials: false
       - name: Record metrics and reconcile the weekly retro
+        id: retro
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           FACTORY_CONTROLS_ISSUE: ${{ vars.FACTORY_CONTROLS_ISSUE }}
           ASSIGNMENT_EXPIRY: ${{ vars.FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON || '2027-01-11' }}
-          WEEKLY_RETRO: ${{ github.event_name == 'workflow_run' || github.event.schedule == '37 3 * * 1' || inputs.retro == true }}
+          FACTORY_TICK: ${{ inputs.tick == true }}
+          WEEKLY_RETRO: ${{ inputs.tick == true || github.event_name == 'workflow_run' || inputs.retro == true }}
           CI_COMPLETED_AT: ${{ github.event.workflow_run.updated_at }}
         run: python3 -m scripts.factory.retro

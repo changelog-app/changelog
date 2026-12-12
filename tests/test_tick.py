@@ -1,0 +1,258 @@
+from contextlib import redirect_stdout
+import io
+import json
+import os
+import unittest
+from unittest.mock import mock_open, patch
+from urllib.parse import parse_qs, urlsplit
+
+from scripts.factory import tick
+
+
+REPO = "example/synthetic"
+START = "2026-01-02T00:00:00Z"
+PLAN_TIME = "2026-01-03T00:00:00Z"
+DONE = "2026-01-03T01:00:00Z"
+NOW = "2026-01-03T02:00:00Z"
+BOT = {"id": tick.BOT_ID, "login": "github-actions[bot]"}
+HUMAN = {"id": 8, "login": "owner"}
+AGENT = {"id": tick.COPILOT_ID, "login": "copilot-swe-agent[bot]"}
+
+
+def issue(n, labels=(), assignees=(), **overrides):
+    return {"number": n, "state": "open", "created_at": START, "updated_at": NOW, "labels": [
+        {"name": name} for name in labels], "assignees": assignees, "body": "", "title": "", "user": HUMAN} | overrides
+
+
+def pull(n, **overrides):
+    return issue(n, head={"ref": "copilot/test", "repo": {"full_name": REPO}, "sha": "a" * 40},
+                 base={"ref": "main"}, user=AGENT) | overrides
+
+
+def labeled(name, stamp=PLAN_TIME, event="labeled"):
+    return {"event": event, "label": {"name": name}, "created_at": stamp}
+
+
+class Fixture:
+    now = tick.parse_time(NOW)
+    repo = REPO
+
+    def __init__(self):
+        self.report = issue(99, body=f"{tick.REPORT_MARKER}\n{tick.STATE_MARKER}{{}} -->\nKeep watchdog state",
+                            user=BOT)
+        self.rows = {("issues", "open"): [self.report]}
+        self.writes = []
+        self.links = []
+        self.closed = {}
+
+    def pages(self, path, **params):
+        return iter(self.rows.get((path, params.get("state")), []))
+
+    def call(self, path, method="GET", body=None):
+        if path == "graphql":
+            return {"data": {"repository": {"issue": {"closedByPullRequestsReferences": {
+                "nodes": self.links, "pageInfo": {"hasNextPage": False}}}}}}
+        if method == "GET":
+            return self.closed[path]
+        self.writes.append((path, method, body["body"]))
+        if path == "issues":
+            report = issue(99, user=BOT, **body)
+            self.rows["issues", "open"].append(report)
+            return report
+        self.rows["issues/99/comments", None] = [dict(id=81, user=BOT, updated_at=NOW, **body)]
+
+
+class TickTests(unittest.TestCase):
+    def test_idle_ignores_forged_markers_duplicate_signals_do_not_write(self):
+        api = Fixture()
+        api.rows["issues", "open"].extend([issue(2, body=tick.REPORT_MARKER),
+                                           issue(3, title="Decisions", body=tick.INBOX_MARKER)])
+        api.rows["issues/99/comments", None] = [{"user": HUMAN, "body": tick.MARKER + "\nforged"}]
+        for _ in range(2):
+            self.assertFalse(tick.reconcile(api, ["owner"], {}))
+        self.assertEqual(len(api.writes), 1)
+        self.assertEqual(api.writes[0][:2], ("issues/99/comments", "POST"))
+        self.assertIn("Keep watchdog state", api.report["body"])
+
+    def test_create_compatible_report_once_on_fresh_repo(self):
+        api = Fixture()
+        api.rows["issues", "open"] = []
+        for _ in range(2):
+            self.assertFalse(tick.reconcile(api, ["owner"], {}))
+        self.assertEqual([w[:2] for w in api.writes], [("issues", "POST"), ("issues/99/comments", "POST")])
+        self.assertEqual(tick.report_state(api.writes[0][2]), {})
+
+    def test_all_queue_types_use_actual_transitions_not_issue_edits_or_poll_time(self):
+        api = Fixture()
+        api.rows["issues", "open"] += [
+            issue(1, ["plan:posted"]), issue(2, assignees=[AGENT]), issue(3, ["needs:decision"]),
+            issue(4, user=BOT, title="Decisions", body=tick.INBOX_MARKER),
+        ]
+        api.rows["issues/1/events", None] = [labeled("plan:posted")]
+        api.rows["issues/2/events", None] = [{"event": "assigned", "assignee": AGENT, "created_at": DONE}]
+        api.rows["issues/3/events", None] = [labeled("needs:decision", START)]
+        api.rows["issues/4/comments", None] = [dict(user=BOT, created_at=PLAN_TIME, updated_at=PLAN_TIME,
+            body=f"Choice\n\nSource: https://github.com/{REPO}/issues/3#issuecomment-6\n\n<!-- factory-decision:v2:6 -->")]
+        api.rows["pulls", "open"] = [pull(5), pull(6, user={"id": tick.DEPENDABOT_ID, "login": "dependabot[bot]"})]
+        api.rows["issues/5/timeline", None] = [{"event": "ready_for_review", "created_at": DONE}]
+        self.assertTrue(tick.reconcile(api, ["owner"], {}))
+        body = api.writes[-1][2]
+        expected = [(tick.PLAN, PLAN_TIME, 120), (tick.ASSIGNED, DONE, 60), (tick.PR, DONE, 1560),
+                    (tick.DECISION, START, 1560), (tick.CARD, PLAN_TIME, 120), (tick.DEPENDABOT, START, 1560)]
+        for kind, last, age in expected:
+            self.assertIn(f"| {kind} | {last} | {age} min", body)
+
+    def test_closed_progress_survives_an_idle_tick_without_fake_advancement(self):
+        api = Fixture()
+        api.rows["issues", "closed"] = [issue(7, pull_request={})]
+        api.closed["pulls/7"] = pull(7, state="closed", merged_at=DONE)
+        self.assertFalse(tick.reconcile(api, ["owner"], {}))
+        api.rows["issues", "closed"] = []
+        self.assertFalse(tick.reconcile(api, ["owner"], {}))
+        self.assertEqual(len(api.writes), 1)
+        self.assertIn(f"| {tick.PR} | {DONE} | — |", api.writes[0][2])
+
+    def test_queue_ages_restart_on_real_eligibility_changes(self):
+        api = Fixture()
+        api.rows["issues", "open"].append(issue(1, ["plan:posted"]))
+        api.rows["issues/1/events", None] = [labeled("plan:posted", START),
+            {"event": "unassigned", "created_at": DONE, "assignee": HUMAN}]
+        api.rows["pulls", "open"] = [pull(5)]
+        api.rows["issues/5/timeline", None] = [labeled("factory:parked", PLAN_TIME, event="unlabeled")]
+        self.assertTrue(tick.reconcile(api, ["owner"], {}))
+        body = api.writes[-1][2]
+        self.assertIn(f"| {tick.PLAN} | {DONE} | 60 min", body)
+        self.assertIn(f"| {tick.PR} | {PLAN_TIME} | 120 min", body)
+
+    def test_only_submitted_trusted_reviews_on_live_head_advance_pr_progress(self):
+        for author, kind in [(AGENT, tick.PR), ({"id": tick.DEPENDABOT_ID}, tick.DEPENDABOT)]:
+            with self.subTest(kind=kind):
+                api = Fixture()
+                api.rows["pulls", "open"] = [pull(5, user=author)]
+                review = {"event": "reviewed", "state": "approved", "user": HUMAN | {"type": "User"},
+                          "submitted_at": DONE, "commit_id": "a" * 40}
+                timeline = api.rows["issues/5/timeline", None] = [
+                    review | {"commit_id": "b" * 40}, review | {"state": "pending"},
+                    review | {"user": HUMAN | {"type": "Bot"}},
+                    {"event": "committed", "committer": {"date": NOW}},
+                ]
+                tick.reconcile(api, ["owner"], {})
+                self.assertIn(f"| {kind} | {START} |", api.writes[-1][2])
+                timeline.append(review)
+                tick.reconcile(api, ["owner"], {})
+                tick.reconcile(api, ["owner"], {})
+                self.assertIn(f"| {kind} | {DONE} |", api.writes[-1][2])
+                self.assertEqual(len(api.writes), 2)
+
+    def test_forks_paused_work_and_existing_links_do_not_keep_tick_alive(self):
+        api = Fixture()
+        api.rows["issues", "open"] += [issue(2, assignees=[AGENT]), issue(4, ["plan:posted", "factory:parked"])]
+        api.rows["pulls", "open"] = [pull(5, head={"repo": {"full_name": "fork/synthetic"}, "ref": "copilot/test"}),
+                                     pull(6, labels=[{"name": "factory:halt"}])]
+        api.rows["issues/2/events", None] = [{"event": "assigned", "assignee": AGENT, "created_at": PLAN_TIME}]
+        api.links.append({"createdAt": DONE, "author": {"login": "copilot-swe-agent"}, "number": 7,
+                          "state": "MERGED", "headRefName": "branch", "repository": {"nameWithOwner": REPO}})
+        self.assertFalse(tick.reconcile(api, ["owner"], {}))
+        api.links[0]["createdAt"] = START  # A previous assignment cannot consume this reservation.
+        self.assertTrue(tick.reconcile(api, ["owner"], {}))
+
+    def test_local_failure_isolated_reported_and_retried(self):
+        api = Fixture()
+        api.rows["issues", "open"] += [None, issue(17, ["plan:posted"]), issue(18, ["plan:posted"])]
+        api.rows["issues/18/events", None] = [labeled("plan:posted")]
+        sweeps = {"decisions": {"result": "failure", "outputs": {"skipped": "32 private@value"}},
+                  "retro": {"result": "success", "outputs": {"skipped": "retro"}}}
+        self.assertTrue(tick.reconcile(api, ["owner"], sweeps))
+        body = api.writes[0][2]
+        self.assertIn("inventory: #17", body)
+        self.assertIn("inventory: unidentified item", body)
+        self.assertIn("decisions: #32", body)
+        self.assertIn("retro: retro", body)
+        self.assertNotIn("private@value", body)
+        self.assertIn("120 min", body)
+
+    def test_file_backed_pages_and_retries_count_every_request(self):
+        api = tick.API(REPO)
+        pages = []
+        replies = [
+            (429, {"Retry-After": "9"}, {}), (503, {}, {}),
+            (403, {}, {"message": "secondary rate limit"}), (200, {}, ["payload" * 1000] * 100),
+            (200, {}, ["last"]),
+        ]
+
+        def gh(args, **kw):
+            status, headers, body = replies.pop(0)
+            self.assertNotIn("payload", " ".join(args))
+            pages.append(parse_qs(urlsplit(args[-1]).query)["page"][0])
+            output = kw["stdout"]
+            output.write(f"HTTP/2.0 {status} Status\r\nDate: Sat, 03 Jan 2026 02:00:00 GMT\r\n".encode())
+            for key, value in headers.items():
+                output.write(f"{key}: {value}\r\n".encode())
+            output.write(b"\r\n" + json.dumps(body).encode())
+            return type("Response", (), {"returncode": int(status >= 400)})()
+
+        with (patch.object(tick.subprocess, "run", gh), patch.object(tick.time, "sleep") as sleep,
+              patch.object(tick.tempfile, "TemporaryFile", side_effect=io.BytesIO) as page_files):
+            entries = list(api.pages("issues", state="open"))
+        self.assertEqual((len(entries), entries[-1], api.calls), (101, "last", 5))
+        self.assertEqual(pages, ["1"] * 4 + ["2"])
+        self.assertEqual(page_files.call_count, 5)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [9, 2, 240])
+        self.assertEqual(api.now, tick.parse_time(NOW))
+        total = tick.budget(api, {"watchdog": {"outputs": {"api_calls": "2 5", "gh_operations": "1 4"}},
+                                  "assign": {"outputs": {"gh_operations": "19"}}})
+        self.assertIn("12 counted", total)
+        self.assertIn("1 sweeps without counts", total)
+        self.assertIn("gh operations: 24", total)
+
+    def test_http_date_throttle_and_non_rate_forbidden(self):
+        now = tick.parse_time(NOW)
+        self.assertEqual(tick.retry_delay(403, {"Retry-After": "Sat, 03 Jan 2026 02:00:12 GMT"},
+                                          io.BytesIO(), 0, now), 12)
+        self.assertIsNone(tick.retry_delay(403, {}, io.BytesIO(b"forbidden"), 0, now))
+
+    def test_long_throttle_stops_later_items_without_another_request(self):
+        for status in (429, 503):
+            with self.subTest(status=status):
+                api = tick.API(REPO)
+
+                def gh(args, **kw):
+                    kw["stdout"].write(f"HTTP/2.0 {status} Error\r\nRetry-After: 601\r\n\r\n{{}}".encode())
+                    return type("Response", (), {"returncode": 1})()
+
+                with (patch.object(tick.subprocess, "run", gh), patch.object(tick.time, "sleep") as sleep,
+                      patch.object(tick.tempfile, "TemporaryFile", side_effect=io.BytesIO)):
+                    for path in ["issues/1", "issues/2"]:
+                        with self.assertRaises(RuntimeError):
+                            api.call(path)
+                self.assertEqual(api.calls, 1)
+                sleep.assert_not_called()
+
+    def test_cli_writes_false_only_after_complete_idle_inventory(self):
+        for ref, result, want in [("main", False, "false"), ("main", ValueError(), "true"),
+                                  ("elsewhere", False, "true")]:
+            with (self.subTest(ref=ref, result=result), patch("builtins.open", mock_open()) as output,
+                  redirect_stdout(io.StringIO())):
+                env = {"GH_REPO": REPO, "FACTORY_ALLOWED_AUTHORS": '["owner"]',
+                       "GITHUB_OUTPUT": "actions-output", "GITHUB_REF": f"refs/heads/{ref}"}
+                with patch.dict(os.environ, env, clear=True), patch.object(tick, "reconcile", side_effect=[result]) as run:
+                    self.assertEqual(tick.main(), int(want == "true"))
+                output.assert_called_once_with("actions-output", "a", encoding="utf-8")
+                output().write.assert_called_once_with(f"pending={want}\n")
+                self.assertEqual(run.called, ref == "main")
+
+    def test_budget_appended_to_job_summary_not_watchdog_report(self):
+        readings = {"assign": {"result": "success", "outputs": {"api_calls": "7", "gh_operations": "3"}}}
+        env = {"GH_REPO": REPO, "FACTORY_ALLOWED_AUTHORS": '["owner"]', "GITHUB_REF": "refs/heads/main",
+               "GITHUB_OUTPUT": "actions-output", "GITHUB_STEP_SUMMARY": "step-summary",
+               "TICK_SWEEPS": json.dumps(readings)}
+        api = Fixture()
+        api.calls = 5
+        with (patch.dict(os.environ, env, clear=True), patch.object(tick, "API", return_value=api),
+              patch("builtins.open", mock_open()) as files, redirect_stdout(io.StringIO())):
+            self.assertEqual(tick.main(), 0)
+        files.assert_called_with("step-summary", "a", encoding="utf-8")
+        summary = files().write.call_args.args[0]
+        self.assertIn("12 counted", summary)
+        self.assertIn("gh operations: 3", summary)
+        self.assertNotIn("Tick API calls:", api.writes[0][2])

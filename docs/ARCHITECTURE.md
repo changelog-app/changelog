@@ -65,8 +65,8 @@ marker and an exact plan to replace one synthetic line in `docs/factory-canary.m
 Any deviation takes the normal planning and approval path. A label or copied
 marker alone grants nothing.
 
-The [tick](https://github.com/kivarsha/changelog/issues/82) and
-[stall alert](https://github.com/kivarsha/changelog/issues/83) are pending.
+The [tick](https://github.com/kivarsha/changelog/issues/82) checks live queues.
+The [stall alert](https://github.com/kivarsha/changelog/issues/83) is pending.
 A missed canary must share the stall alert's single Decisions card per incident.
 The retro and dashboard still need tick observations for creation-to-merge
 lead time and the age of the oldest eligible item. An issue's last edit or
@@ -117,6 +117,30 @@ cannot approve, assign or merge work.
 
 ## How the factory works
 
+### Restart and reconciliation
+
+`factory-tick.yml` runs from `main` on dispatch, CI or planner completion,
+issue and comment changes, and backup cron at minutes 7 and 37. A PR close
+wakes the tick through the slot signal's completion. The PR event itself
+never starts privileged jobs. Events carry no assignment or merge authority.
+
+Each wake runs watchdog (including candidate election and auto-merge),
+assignment, decisions, Dependabot triage, and the retro due check. Jobs keep
+their own token permissions and environments. A bad item does not stop the
+other sweeps. The inventory job records failures, last observed progress
+and oldest eligible age by queue in one bot-owned watchdog issue comment.
+It uses GitHub timestamps and holds the watchdog lock when writing.
+
+The tick counts explicit API attempts, including pagination and retries.
+It lists opaque `gh` operations separately: one command can make several
+requests. Read retries respect rate-limit headers. A write with an unknown
+outcome needs a fresh state check before another attempt.
+
+One full sweep runs at a time. A new full sweep can replace a pending one,
+never a running one. If work remains or inventory is incomplete, the final
+job waits 300 seconds and dispatches a fresh tick on `main`. An empty queue
+needs no sleeping runner. Events and backup cron can restart it.
+
 ### Plan and assign
 
 Planner reviews architecture/simplicity, design/accessibility,
@@ -149,9 +173,9 @@ If minting fails, the merger skips PR writes. The updater retries once.
 App merge triggered `push` workflows and App branch update triggered
 `pull_request` CI: [#63 evidence](https://github.com/kivarsha/changelog/issues/63).
 
-`CI` and `CI iOS` completion for a PR or the current `main` push wakes the
-merge queue. Schedule and dispatch also run it. Standalone merger ticks
-dispatch with `merge_only=true` to skip routine reporting and repair nudges.
+`CI` and `CI iOS` completion wake the merge queue through the tick.
+Standalone merger dispatch wakes the watchdog with `merge_only=true` to
+skip routine reporting and repair nudges.
 The watchdog lock covers nomination through branch update. Keep one candidate
 while checks progress, even if a Dependabot PR becomes eligible. The election
 only proposes the next candidate. Disarm other PRs before arming it, then
@@ -241,7 +265,8 @@ Only `kivarsha` answers: 👍 accepts the recommended letter, 🚀 selects A,
 🎉 selects B, ❤️ selects C, 👎 holds, and 😕 asks a question. 👀 acknowledges
 receipt only. Commands: `/decide A` or `/approve` on source; `/decide #34 A`
 or `/approve #34` in inbox. `kivarsha/changelog#34` also works.
-Controller polls every five minutes; GitHub may delay it.
+While a decision is open, the tick waits five minutes between sweeps.
+Runner queues and sweep duration can extend the poll interval.
 Latest inbox decision wins. Tied answers need clarification.
 For legacy source briefs, remove conflicting command replies before retrying.
 A sole `/reject` answers the question for status and parking but never authorizes assignment.
@@ -281,8 +306,9 @@ The weekly digest totals dispatches for the final three UTC days of that
 week. Use the dashboard's rolling window to evaluate the gate at its
 snapshot time.
 
-First same-repo push `CI` completion on `main` at or after Monday 03:37 UTC
-can run retro. Monday cron backs it up. Both share one concurrency group.
+The first tick at or after Monday 03:37 UTC can publish the previous week's
+retro. Same-repository push CI can also publish it. The daily metrics job
+shares their concurrency group.
 Retro checks the bot-authored digest marker for the previous ISO week-year
 before doing weekly work. Collect missing ledger days after missed cron.
 
@@ -314,8 +340,7 @@ or an issue named by a `Blocked by #N` line in an occupied PR. It compares
 backticked plan paths with live PR diffs (including renamed paths). A skip
 does not reset queue age. A no-secret workflow relays close and park events
 to the same queue sweep. If GitHub suppresses the event, such as for a PR
-with a merge conflict, dispatch the assigner or let scheduled reconciliation
-pick up the free slot.
+with a merge conflict, the next tick can pick up the free slot.
 
 Actions has planned $50 monthly cap; AI and other usage need separate limits.
 Escalate unresolved decisions, failed security gates, suspected exposure,

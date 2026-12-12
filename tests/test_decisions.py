@@ -5,11 +5,12 @@ import subprocess
 import sys
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 from scripts.factory import decisions
 from scripts.factory.decisions import state, valid_reply
 from tests.test_planner import example
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 
 class DecisionTests(unittest.TestCase):
@@ -24,17 +25,13 @@ class DecisionTests(unittest.TestCase):
         self.assertTrue(concurrency["group"])
         self.assertIs(concurrency["cancel-in-progress"], False)
 
-    def test_decisions_poll_every_five_minutes(self):
-        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/factory-decisions.yml"
-        result = subprocess.run(
-            ["ruby", "-ryaml", "-rjson", "-e",
-             'puts JSON.generate(YAML.safe_load(File.read(ARGV[0]))[true])', str(workflow)],
-            check=True, stdout=subprocess.PIPE, text=True,
-        )
-        triggers = json.loads(result.stdout)
-        self.assertIn({"cron": "*/5 * * * *"}, triggers["schedule"])
-        self.assertIn("created", triggers["issue_comment"]["types"])
-        self.assertIn("workflow_dispatch", triggers)
+    def test_tick_owns_decision_wakeups(self):
+        worker = load_workflow(WORKFLOWS / "factory-decisions.yml")
+        self.assertEqual(set(worker["true"]), {"workflow_dispatch", "workflow_call"})
+        tick = load_workflow(WORKFLOWS / "factory-tick.yml")
+        self.assertEqual(tick["jobs"]["decisions"]["uses"], "./.github/workflows/factory-decisions.yml")
+        self.assertEqual(set(tick["true"]["issue_comment"]["types"]), {"created", "edited", "deleted"})
+        self.assertIn("Factory Planner", tick["true"]["workflow_run"]["workflows"])
 
     def setUp(self):
         data = example()
@@ -113,6 +110,24 @@ class DecisionTests(unittest.TestCase):
             decisions.main()
             self.assertIn("Conflicting replies", post.call_args.args[0][-1])
             metric.assert_called_once_with("decision_reminded", 2)
+
+    def test_tick_reports_bad_item_and_reconciles_next_without_assignment_dispatch(self):
+        issue = {"number": 2, "user": {"login": "kivarsha"}, "state": "open",
+                 "labels": [{"name": "plan:posted"}, {"name": "needs:decision"}]}
+        reply = self.comment(71, 3, "/approve")
+        with patch.object(decisions, "api", return_value=[issue | {"number": 1, "user": None}, issue]), \
+             patch.object(decisions, "live_labels", return_value={"plan:posted", "needs:decision"}), \
+             patch.object(decisions, "comments", return_value=self.comments + [reply]), \
+             patch.object(decisions.decision_inbox, "find_inbox", return_value=None), \
+             patch.object(decisions, "update_labels") as update, patch.object(decisions, "run") as dispatch, \
+             patch.dict(os.environ, {"GH_REPO": self.repo, "FACTORY_ALLOWED_AUTHORS": '["kivarsha"]',
+                                     "FACTORY_ASSIGN_ENABLED": "true", "FACTORY_TICK": "true",
+                                     "GITHUB_OUTPUT": "outputs"}), patch("builtins.open", mock_open()) as output, \
+             patch.object(sys, "argv", ["decisions.py", "reconcile"]):
+            decisions.main()
+            output().write.assert_any_call("skipped=1")
+            update.assert_called_once_with(self.repo, 2, {"plan:posted", "needs:decision"}, True)
+            dispatch.assert_not_called()
 
     repo = "kivarsha/changelog"
 

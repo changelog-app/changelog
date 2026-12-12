@@ -147,6 +147,9 @@ class MetricsTests(unittest.TestCase):
             with self.subTest(pages=pages), patch.object(metrics, "_page", side_effect=pages):
                 result = metrics.collect(REPO, DAY)
                 self.assertTrue(all(value is None for value in result.values()))
+            with self.subTest(pages=pages), patch.object(metrics, "_page", side_effect=pages):
+                with self.assertRaises(ValueError):
+                    metrics.collect(REPO, DAY, require_pages=True)
 
     def test_scheduled_managed_jobs_contribute_queue_only(self):
         runs = [run(1, "copilot-setup-steps.yml"), run(2, "ci-ios.yml"),

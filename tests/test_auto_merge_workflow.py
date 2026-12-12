@@ -160,8 +160,11 @@ class AutoMergeWorkflowTests(unittest.TestCase):
             }
             result = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
             calls = (root / "calls").read_text().splitlines() if (root / "calls").exists() else []
-            self.nominees = (json.loads((root / "output").read_text().removeprefix("nominees="))
-                             if (root / "output").exists() else None)
+            outputs = dict(line.split("=", 1) for line in (root / "output").read_text().splitlines()) \
+                if (root / "output").exists() else {}
+            self.nominees = json.loads(outputs["nominees"]) if "nominees" in outputs else None
+            self.skipped = outputs.get("skipped", "").split()
+            self.operations = int(outputs.get("gh_operations", 0))
             return result.returncode, calls
 
     def eligible_pull(self, **overrides):
@@ -258,7 +261,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertEqual(self.nominees, {"7": SHA})
 
     def test_direct_events_only_relay_to_main(self):
-        self.assertEqual(set(self.triggers), {"schedule", "workflow_dispatch", "workflow_call"})
+        self.assertEqual(set(self.triggers), {"workflow_dispatch", "workflow_call"})
         self.assertIn("!inputs.phase", self.relay["if"])
         self.assertIn("refs/heads/main", self.relay["if"])
         self.assertEqual(self.relay["steps"][0]["run"],
@@ -313,16 +316,28 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         source = WORKFLOW.read_text()
         self.assertNotIn("pull_request_target:", source)
         self.assertIn("workflow_call:", source)
-        self.assertIn("schedule:", source)
+        self.assertNotIn("schedule:", source)
         self.assertNotIn("actions/checkout", source)
 
     def test_mint_failure_never_falls_back_to_workflow_token(self):
+        secret = "FACTORY_APP_PRIVATE_KEY"
+        self.assertEqual(self.triggers["workflow_call"]["secrets"], {secret: {"required": True}})
+        self.assertEqual(self.job["environment"], "factory-write")
+        self.assertEqual(self.steps["Mint factory write token"]["with"]["private-key"], "${{ secrets.FACTORY_APP_PRIVATE_KEY }}")
         self.assertNotIn("continue-on-error", self.steps["Mint factory write token"])
         env = self.steps["Reconcile native auto-merge"]["env"]
         self.assertEqual(env["GH_TOKEN"], "${{ steps.app-token.outputs.token }}")
         status, calls = self.execute(self.eligible_pull(), using_app=False)
         self.assertNotEqual(status, 0)
         self.assertEqual(calls, [])
+
+    def test_prepare_skips_failed_ready_but_evaluates_next_pr(self):
+        draft = self.eligible_pull(draft=True, assignees=[{"id": 198982749}])
+        self.assertEqual(self.execute(draft, phase="prepare", sweep=(7, 8), second_pull=draft,
+                                      fail_api="pr ready 7"), (0, [READY.replace(" 7 ", " 8 ")]))
+        self.assertEqual(self.skipped, ["7"])
+        self.assertEqual(self.nominees, {"8": SHA})
+        self.assertGreater(self.operations, 2)
 
     def test_only_completed_authorized_drafts_mark_ready(self):
         pull = self.eligible_pull(draft=True, assignees=[{"id": 198982749}])
@@ -386,7 +401,8 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         for options in ({"file_pages": [[{"filename": ".swift-version", "status": "added"}]]},
                         {"fail_api": "/files?"}):
             with self.subTest(options=options):
-                self.assertEqual(self.execute(pull, links=[LINK], **options), (0, []))
+                self.assertEqual(self.execute(pull, links=[LINK], **options), (1, []))
+                self.assertEqual(self.skipped, ["7"])
 
     def test_blocked_draft_with_stale_diff_never_closes(self):
         pull = self.eligible_pull(draft=True, title="Blocked: storage", assignees=[{"id": 198982749}])

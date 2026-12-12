@@ -329,23 +329,26 @@ class InboxTests(unittest.TestCase):
 
     def test_recover_unpinned_inbox_without_creating_a_second_one(self):
         fake = self.box | {"user": {"id": 6}}
-        with patch.object(inbox, "_gh", side_effect=[json.dumps([[fake], [self.box]]), '{"isPinned":false}', '']) as gh:
+        with patch.object(inbox, "api_pages", return_value=[[fake], [self.box]]), \
+             patch.object(inbox, "_gh", side_effect=['{"isPinned":false}', '']) as gh:
             self.assertEqual(inbox.ensure_inbox(self.repo), self.box)
         self.assertEqual(gh.call_args.args, ("issue", "pin", "17", "--repo", self.repo))
-        with patch.object(inbox, "_gh", side_effect=[json.dumps([[fake]]), json.dumps(self.box), '{"isPinned":false}', '']) as gh:
+        with patch.object(inbox, "api_pages", return_value=[[fake]]), \
+             patch.object(inbox, "_gh", side_effect=[json.dumps(self.box), '{"isPinned":false}', '']) as gh:
             self.assertEqual(inbox.ensure_inbox(self.repo), self.box)
-            self.assertIn("POST", gh.call_args_list[1].args)
+            self.assertIn("POST", gh.call_args_list[0].args)
         for issues in ([self.box, self.box], [self.box | {"state": "closed"}]):
-            with patch.object(inbox, "_gh", return_value=json.dumps([issues])) as gh, self.assertRaises(ValueError):
+            with patch.object(inbox, "api_pages", return_value=[issues]), \
+                 patch.object(inbox, "_gh") as gh, self.assertRaises(ValueError):
                 inbox.ensure_inbox(self.repo)
-            gh.assert_called_once()
+            gh.assert_not_called()
 
     def test_legacy_recovery_probe_is_read_only_even_if_no_inbox_exists(self):
         for issues in ([], [self.box]):
-            with patch.object(inbox, "_gh", return_value=json.dumps([issues])) as gh:
+            with patch.object(inbox, "api_pages", return_value=[issues]) as read, patch.object(inbox, "_gh") as gh:
                 self.assertEqual(inbox.find_inbox(self.repo), self.box if issues else None)
-                gh.assert_called_once_with("api", "--paginate", "--slurp",
-                                           "repos/example/test/issues?state=all&per_page=100")
+                read.assert_called_once_with("repos/example/test/issues?state=all&per_page=100")
+                gh.assert_not_called()
         self.assertIsNone(inbox.find_card(self.repo, 5, 10, [self.card | {"user": {"id": 8}}]))
         self.assertEqual(inbox.find_card(self.repo, 5, 10, [self.card]), self.card)
 

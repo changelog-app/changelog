@@ -89,13 +89,25 @@ class WatchdogTests(unittest.TestCase):
                 output().write.assert_called_once_with(f"run={expected}\n")
 
     def test_check_permissions_cover_required_status_inspection(self):
-        permissions = load_workflow(WORKFLOWS / "factory-watchdog.yml")["jobs"]["watchdog"]["permissions"]
+        workflow = load_workflow(WORKFLOWS / "factory-watchdog.yml")
+        key = "FACTORY_APP_PRIVATE_KEY"
+        self.assertEqual(workflow["true"]["workflow_call"]["secrets"], {
+            key: {"required": True}, "GH_AW_AGENT_TOKEN": {"required": True}})
+        caller = load_workflow(WORKFLOWS / "factory-tick.yml")["jobs"]["watchdog"]
+        self.assertEqual(caller["secrets"], {name: "${{ secrets." + name + " }}"
+                                             for name in (key, "GH_AW_AGENT_TOKEN")})
+        for phase in ("prepare", "arm"):
+            self.assertEqual(workflow["jobs"][phase]["secrets"], {key: "${{ secrets.FACTORY_APP_PRIVATE_KEY }}"})
+            self.assertEqual(workflow["jobs"][phase]["uses"], "./.github/workflows/factory-auto-merge.yml")
+        permissions = workflow["jobs"]["watchdog"]["permissions"]
         self.assertEqual(permissions, {"actions": "write", "checks": "read", "contents": "read",
                                        "issues": "write", "pull-requests": "read", "statuses": "read"})
 
     def test_api_failure_reports_only_endpoint_and_http_status(self):
-        result = subprocess.CompletedProcess([], 1, "", "secret response body (HTTP 403)")
-        with patch.object(watchdog.subprocess, "run", return_value=result), \
+        def forbidden(*args, stdout, **kwargs):
+            stdout.write(b"HTTP/2 403 Forbidden\r\n\r\nsecret response body")
+            return subprocess.CompletedProcess([], 1, None, b"secret response body (HTTP 403)")
+        with patch.object(watchdog.subprocess, "run", side_effect=forbidden), \
              patch.dict(os.environ, {"GH_REPO": "kivarsha/changelog"}):
             with self.assertRaises(watchdog.GitHubOperationError) as failure:
                 watchdog.run("api", "repos/kivarsha/changelog/issues/27/comments?token=secret")
@@ -288,10 +300,10 @@ class WatchdogTests(unittest.TestCase):
             no_mint = job("update_behind", "skipped")
             no_mint["jobs"][0]["steps"][0]["conclusion"] = "skipped"
             no_mint["jobs"][0]["conclusion"] = "failure"
-            responses = [{"workflow_runs": [attempt(9, event="pull_request"), attempt(8, head_repository=None),
+            responses = [{"workflow_runs": [attempt(9, event="push"), attempt(8, head_repository=None),
                                             attempt(4), attempt(3), attempt(2, event="workflow_run")]},
                          {"jobs": [{"name": "update_behind", "conclusion": "skipped"}]},
-                         no_mint, job("update_behind", update)]
+                         no_mint, job("watchdog / update_behind", update), {"workflow_runs": []}]
             with self.subTest(update=update), patch.object(watchdog, "api", side_effect=responses) as api:
                 found = watchdog.token_fallbacks("org/repo", NOW)
                 self.assertEqual("token:update_behind" in found, update == "success")
@@ -312,6 +324,35 @@ class WatchdogTests(unittest.TestCase):
              patch.object(watchdog, "write") as write:
             self.assertEqual(watchdog.process_pulls(repo, {"kivarsha"}, NOW), {})
             write.assert_not_called()
+
+    def test_bad_pr_does_not_hide_later_stalls(self):
+        issues = watchdog.Skipped()
+        with patch.object(watchdog, "api", side_effect=[[pull(number=1), pull()], pull()]), \
+             patch.object(watchdog, "check_state", side_effect=[RuntimeError(), ("red", ago(3))]):
+            found = watchdog.process_pulls("kivarsha/changelog", {"kivarsha"}, NOW, issues)
+        self.assertIn("pr:7", found)
+        self.assertEqual(issues.items, {"1"})
+        self.assertIn("pr:1", issues.preserve)
+
+    def test_tick_parking_runs_once_per_day_without_dispatch(self):
+        issue = {"number": 7, "labels": [{"name": "factory:parked"}], "user": {"id": 8}}
+        report = {"number": 42, "user": {"id": watchdog.BOT_ID},
+                  "body": watchdog.REPORT_MARKER + "\n" + watchdog.STATE_MARKER + "{} -->",
+                  "labels": [{"name": "factory:stalled"}]}
+        with patch.dict(os.environ, FACTORY_TICK="true", FACTORY_ALLOWED_AUTHORS='["owner"]', GITHUB_EVENT_NAME="issues"), \
+             patch.object(watchdog, "api", return_value=[issue, report]), \
+             patch.object(watchdog, "check_schedule_health"), \
+             patch.object(watchdog, "token_fallbacks", return_value=watchdog.mint_warning("org/repo", 99)) as history, \
+             patch.object(watchdog, "write_json") as put, patch.object(watchdog, "run") as dispatch, \
+             patch.object(parking, "resume", return_value="decision") as resume:
+            watchdog.process_report("org/repo", {}, NOW)
+            report["body"] = put.call_args.args[2]["body"]
+            watchdog.process_report("org/repo", {}, NOW)
+            put.assert_called_once()
+            resume.assert_called_once_with("org/repo", issue, {"owner"})
+            history.assert_called_once_with("org/repo", NOW)
+            self.assertIn("/actions/runs/99)", report["body"])
+            dispatch.assert_not_called()
 
     def test_stale_pr_is_reported_without_a_copilot_request(self):
         repo = "kivarsha/changelog"

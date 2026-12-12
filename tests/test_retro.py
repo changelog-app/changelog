@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 import json
+import io
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -26,7 +27,8 @@ class RetroTests(unittest.TestCase):
         self.assertEqual(events["workflow_run"], {
             "workflows": ["CI"], "types": ["completed"], "branches": ["main"],
         })
-        self.assertIn({"cron": "37 3 * * 1"}, events["schedule"])
+        self.assertEqual(events["schedule"], [{"cron": "37 3 * * *"}])
+        self.assertEqual(events["workflow_call"]["inputs"]["tick"]["type"], "boolean")
         job = workflow["jobs"]["metrics"]
         self.assertEqual(job["concurrency"], {
             "group": "factory-metrics-and-retro", "cancel-in-progress": False,
@@ -64,6 +66,15 @@ class RetroTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 retro.publish_proposals("sample/repo", DAYS, SUNDAY, NOW)
             write.assert_not_called()
+
+    def test_failed_proposal_reserves_its_slot_and_next_proposal_runs(self):
+        closed = issue(1, "closed")
+        with patch.object(retro, "api", side_effect=[[], [closed], [{"name": retro.LABEL}]]), \
+                patch.object(retro, "write_json", side_effect=[RuntimeError(), '{"number":5}']) as write:
+            with self.assertRaises(retro.IncompleteSweep) as result:
+                retro.publish_proposals("sample/repo", DAYS, SUNDAY, NOW)
+            self.assertEqual(result.exception.items, {"proposals"})
+            self.assertEqual(write.call_count, 2)
 
     def test_no_proposals_from_unknown_or_one_off_observations(self):
         days = {key: dict.fromkeys(retro.KEYS) for key in DAYS}
@@ -122,7 +133,10 @@ class RetroTests(unittest.TestCase):
             with patch.dict("os.environ", CI_COMPLETED_AT=clock.now.return_value.isoformat()):
                 retro.main()
                 writes.assert_not_called()
-            collect.assert_called_once_with(repo, SUNDAY)
+            with patch.dict("os.environ", GITHUB_EVENT_NAME="issue_comment", FACTORY_TICK="true"):
+                retro.main()
+                writes.assert_not_called()
+            collect.assert_called_once_with(repo, SUNDAY, require_pages=True)
             with patch.dict("os.environ", GITHUB_EVENT_NAME="schedule"):
                 retro.main()
             queue.assert_called_once_with(repo, datetime(2026, 12, 28, tzinfo=timezone.utc),
@@ -141,6 +155,72 @@ class RetroTests(unittest.TestCase):
         self.assertIn("Built / In progress / Next list against merged work and open issues", digest)
         self.assertIn("batch any updates in one PR. Use `humanizer`.", digest)
         self.assertNotIn("@", digest)
+
+    def test_tick_uses_wall_clock_not_caller_payload_and_only_checks_weekly_due(self):
+        controls = issue(42)
+        published = {"user": {"id": retro.BOT_ID}, "body": "<!-- factory-digest:v1 2026-W53 -->\nDone"}
+        with patch.dict("os.environ", FACTORY_TICK="true", WEEKLY_RETRO="true", GITHUB_EVENT_NAME="workflow_run",
+                        CI_COMPLETED_AT="", GH_REPO="sample/repo", FACTORY_CONTROLS_ISSUE="42"), \
+                patch.object(retro, "datetime", wraps=datetime) as clock, \
+                patch.object(retro, "api", side_effect=[controls, [published]]) as api, \
+                patch.object(retro, "record_metrics") as metrics:
+            clock.now.return_value = NOW - timedelta(seconds=1)
+            retro.main()
+            api.assert_not_called()
+            clock.now.return_value = NOW
+            retro.main()
+            self.assertEqual(api.call_count, 2)
+            metrics.assert_not_called()
+
+    def test_failed_day_preserves_good_days_and_retries_before_publishing(self):
+        comments = []
+        failed_day = SUNDAY - 2 * retro.DAY
+        missed = []
+
+        def collect(repo, day, *, require_pages):
+            self.assertTrue(require_pages)
+            if day == failed_day and not missed:
+                missed.append(day)
+                raise RuntimeError("unavailable")
+            return ROW
+
+        def save(repo, number, existing, body):
+            if existing:
+                existing["body"] = body
+            else:
+                comments.append({"body": body, "user": {"id": retro.BOT_ID}})
+
+        with patch.dict("os.environ", FACTORY_TICK="true", WEEKLY_RETRO="true", GH_REPO="sample/repo",
+                        FACTORY_CONTROLS_ISSUE="42", ASSIGNMENT_EXPIRY="2027-01-11"), \
+                patch.object(retro, "datetime", wraps=datetime) as clock, \
+                patch.object(retro, "api", side_effect=[issue(42), comments, issue(42), comments]), \
+                patch.object(retro, "collect", side_effect=collect) as reads, \
+                patch.object(retro, "save_comment", side_effect=save), \
+                patch.object(retro.queue_metrics, "collect", return_value={}) as queue, \
+                patch.object(retro, "guardrail_reviews", return_value=None), \
+                patch.object(retro, "weekly_stalls", return_value=set()), \
+                patch.object(retro, "publish_proposals", return_value=[]) as proposals:
+            clock.now.return_value = NOW
+            with self.assertRaises(retro.IncompleteSweep) as result:
+                retro.main()
+            self.assertEqual(result.exception.items, {str(failed_day)})
+            self.assertEqual(reads.call_count, 7)
+            self.assertEqual(len(retro.ledger(comments, SUNDAY)[2]), 6)
+            self.assertEqual(len(comments), 1)
+            proposals.assert_not_called()
+            queue.assert_called_once()
+            retro.main()
+            self.assertEqual(reads.call_count, 8)
+            self.assertIn("<!-- factory-digest:v1", comments[1]["body"])
+
+    def test_skip_output_excludes_untrusted_data(self):
+        with patch.object(retro, "main", side_effect=retro.IncompleteSweep({"1", "2027-01-01", "raw\ninput"})), \
+                patch.dict("os.environ", GITHUB_OUTPUT="output"), \
+                patch("builtins.open", return_value=io.StringIO()) as output:
+            file = output.return_value
+            with patch.object(file, "close"), self.assertRaises(SystemExit):
+                retro.cli()
+            self.assertEqual(file.getvalue(), "skipped=1 2027-01-01\n")
 
     def test_weekly_stall_uses_only_verified_notices_in_window(self):
         start = NOW.replace(hour=0, minute=0) - 7 * retro.DAY
