@@ -112,8 +112,9 @@ def check_retry():
 
 def recover(reason, issue_number, comment_path, event, expected):
     # Delete only the unchanged Actions comment returned by this run's safe output.
-    verify_comment(json.loads(gh("api", comment_path)), issue_number)
-    gh("api", "--method", "DELETE", comment_path)
+    if comment_path:
+        verify_comment(json.loads(gh("api", comment_path)), issue_number)
+        gh("api", "--method", "DELETE", comment_path)
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
         gh("issue", "comment", str(issue_number), "--repo", REPO,
            "--body", f"{PLAN_FAILED_MARKER}{reason.value} -->")
@@ -133,8 +134,8 @@ def recover(reason, issue_number, comment_path, event, expected):
 
 def main():
     issue_number = int(os.environ["ISSUE_NUMBER"])
-    comment_id = int(os.environ["COMMENT_ID"])
-    if issue_number <= 0 or comment_id <= 0:
+    comment_id = os.environ["COMMENT_ID"]
+    if issue_number <= 0 or (comment_id and not re.fullmatch(r"[1-9][0-9]*", comment_id)):
         raise ValueError("Invalid issue or comment.")
     event = event_payload()
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
@@ -142,13 +143,16 @@ def main():
         expected = inputs["title_hash"], inputs["input_hash"]
     else:
         expected = revision(event["issue"])
-    comment_path = f"repos/{REPO}/issues/comments/{comment_id}"
-    comment = json.loads(gh("api", comment_path))
-    verify_comment(comment, issue_number)
+    comment_path = f"repos/{REPO}/issues/comments/{comment_id}" if comment_id else None
+    if comment_path:
+        comment = json.loads(gh("api", comment_path))
+        verify_comment(comment, issue_number)
     try:
         issue = live_issue(issue_number)
         verify_revision(issue, expected)
         sensitive = form_requires_decision(issue["body"])
+        if not comment_path:
+            raise InvalidPlan(PlanReason.BAD_COMMENT)
         plan = parse_comment(comment.get("body"))
         if sensitive and not plan.decision_needed:
             raise InvalidPlan(PlanReason.SENSITIVE_NO_DECISION)

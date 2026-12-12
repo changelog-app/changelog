@@ -53,6 +53,7 @@ observability:
 concurrency:
   group: factory-plan-${{ github.event.issue.number || inputs.issue_number }}
   cancel-in-progress: false
+  queue: max
   job-discriminator: ${{ github.run_id }}
 jobs:
   deduplicate:
@@ -73,6 +74,8 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
         run: |
           [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER" |
+            jq -e 'all(.labels[]; .name != "factory:plan-failed")' >/dev/null
           gh api --paginate --slurp "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100" |
             jq -e '[.[][] | select(.user.id == 41898282 and
               ((.body | contains("Factory plan (v1)")) or

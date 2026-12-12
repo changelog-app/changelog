@@ -145,11 +145,14 @@ class PlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             mock = root / "gh"
-            mock.write_text('#!/bin/sh\ncat "$FIXTURE_ROOT/comments.json"\n')
+            mock.write_text('#!/bin/sh\ncase "$*" in *comments*) cat "$FIXTURE_ROOT/comments.json" ;; '
+                            '*) cat "$FIXTURE_ROOT/issue.json" ;; esac\n')
             mock.chmod(0o755)
             env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
                                 "GH_REPO": "kivarsha/changelog", "ISSUE_NUMBER": "7"}
             comments = root / "comments.json"
+            issue = root / "issue.json"
+            issue.write_text('{"labels":[]}')
             comments.write_text("[[]]")
             self.assertEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
                                             env=env, capture_output=True).returncode, 0)
@@ -157,6 +160,10 @@ class PlanTests(unittest.TestCase):
                 comments.write_text(json.dumps([[{"user": {"id": 41898282}, "body": body}]]))
                 self.assertNotEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
                                                    env=env, capture_output=True).returncode, 0)
+            comments.write_text("[[]]")
+            issue.write_text('{"labels":[{"name":"factory:plan-failed"}]}')
+            self.assertNotEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
+                                               env=env, capture_output=True).returncode, 0)
 
     def test_rejects_duplicate_keys_and_large_or_malformed_output(self):
         for raw, reason in (('{"risk":"low","risk":"high"}', "bad_keys"),
@@ -196,7 +203,7 @@ class FollowupTests(unittest.TestCase):
     bad_body = comment_body("DO_NOT_LOG_THIS_SYNTHETIC_TEXT")
     valid_body = comment_body(json.dumps(example()))
 
-    def invoke(self, event, body, *, issue=None, replacement=None, preflight=False):
+    def invoke(self, event, body, *, issue=None, replacement=None, preflight=False, comment_id="42"):
         comment = {"body": body, "user": {"id": followup.ACTION_BOT_ID}, "created_at": "time",
                    "updated_at": "time", "issue_url": f"https://api.github.com/repos/{followup.REPO}/issues/7"}
         writes = []
@@ -219,7 +226,7 @@ class FollowupTests(unittest.TestCase):
             output.touch()
             summary.touch()
             env = {"GITHUB_EVENT_PATH": str(path), "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary),
-                   "ISSUE_NUMBER": "7", "COMMENT_ID": "42", "FACTORY_ALLOWED_AUTHORS": '["allowed"]',
+                   "ISSUE_NUMBER": "7", "COMMENT_ID": comment_id, "FACTORY_ALLOWED_AUTHORS": '["allowed"]',
                    "GITHUB_RUN_ATTEMPT": "1", "GITHUB_EVENT_NAME": "workflow_dispatch" if "inputs" in event else "issues"}
             args = ["planner_followup"] + (["--check-retry"] if preflight else [])
             stdout, stderr = StringIO(), StringIO()
@@ -255,6 +262,14 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual(len(writes), 4)
         self.assertEqual(writes[1][0][-1], "<!-- factory-plan-failed:v1:bad_comment -->")
         self.assertFalse(any("dispatches" in " ".join(args) or "@" in " ".join(args) for args, _ in writes))
+
+    def test_missing_comment_on_retry_reports_bad_comment_without_deleting(self):
+        dispatch = self.invoke(self.original_event, self.bad_body)[3][1][1]
+        retry = {"inputs": dispatch["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
+        result, output, summary, writes = self.invoke(retry, None, comment_id="")
+        self.assertEqual((result, output, summary), (1, "", "Planner verification failed: bad_comment\n"))
+        self.assertEqual(len(writes), 3)
+        self.assertEqual(writes[0][0][-1], "<!-- factory-plan-failed:v1:bad_comment -->")
 
     def test_stale_or_untrusted_retry_does_not_reach_the_model(self):
         dispatch = self.invoke(self.original_event, self.bad_body)[3][1][1]
