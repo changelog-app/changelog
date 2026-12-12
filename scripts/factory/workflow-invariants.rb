@@ -96,8 +96,8 @@ module FactoryWorkflowInvariants
   CHECK_TOKEN_STEP = {
     "id" => "issuer", "uses" => TOKEN_ACTION,
     "with" => {
-      "client-id" => "${{ vars.FACTORY_APP_CLIENT_ID }}",
-      "private-key" => "${{ secrets.FACTORY_APP_PRIVATE_KEY }}",
+      "client-id" => "${{ vars.FACTORY_CHECKS_APP_CLIENT_ID }}",
+      "private-key" => "${{ secrets.FACTORY_CHECKS_APP_PRIVATE_KEY }}",
       "permission-checks" => "write"
     }
   }.freeze
@@ -328,7 +328,7 @@ module FactoryWorkflowInvariants
   end
 
   def self.check_publisher?(path, name, environment, events, job)
-    path == ".github/workflows/factory-trusted-checks.yml" && name == "publish" && environment == "factory-write" &&
+    path == ".github/workflows/factory-trusted-checks.yml" && name == "publish" && environment == "factory-checks" &&
       events == { "workflow_run" => { "workflows" => ["CI"], "types" => ["completed"] } } &&
       job["needs"] == "evaluate" && job["if"] == "github.ref == 'refs/heads/main' && needs.evaluate.outputs.report != ''"
   end
@@ -503,10 +503,10 @@ module FactoryWorkflowInvariants
         monitored = inspected
         if check_publisher?(path, name, environment, events, job) && steps.count(CHECK_TOKEN_STEP) == 1
           monitored = job.merge("steps" => steps - [CHECK_TOKEN_STEP])
-        elsif environment.to_s.casecmp?("factory-write")
-          errors << "#{path}: factory-write job is not allowlisted"
+        elsif %w[factory-write factory-checks].include?(environment.to_s.downcase)
+          errors << "#{path}: #{environment} job is not allowlisted"
         end
-        if secret_reference?(monitored) { |secret| secret.nil? || secret.casecmp?("FACTORY_APP_PRIVATE_KEY") }
+        if secret_reference?(monitored) { |secret| secret.nil? || %w[FACTORY_APP_PRIVATE_KEY FACTORY_CHECKS_APP_PRIVATE_KEY].include?(secret.upcase) }
           errors << "#{path}: private key or dynamic secrets access is forbidden"
         end
       end

@@ -215,11 +215,31 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check(BASE.sub("ci-ios:\n", "ci-ios:\n    secrets: inherit\n"))
   end
 
+  def test_watchdog_passes_only_the_environment_key_to_both_merge_phases
+    directory = File.join(__dir__, "..", ".github", "workflows")
+    watchdog = FactoryWorkflowInvariants.parse(File.read(File.join(directory, "factory-watchdog.yml")))
+    key = "FACTORY_APP_PRIVATE_KEY"
+    %w[prepare arm].each do |phase|
+      call = watchdog.fetch("jobs").fetch(phase)
+      assert_equal phase, call.dig("with", "phase")
+      assert_equal({ key => "${{ secrets.#{key} }}" }, call["secrets"])
+      assert_equal "./.github/workflows/factory-auto-merge.yml", call["uses"]
+    end
+    merger = FactoryWorkflowInvariants.parse(File.read(File.join(directory, "factory-auto-merge.yml")))
+    events = merger.fetch("on", merger[true])
+    assert_equal({ key => { "required" => true } }, events.dig("workflow_call", "secrets"))
+    job = merger.fetch("jobs").fetch("enable")
+    assert_equal "factory-write", job["environment"]
+    mint = job.fetch("steps").find { |step| step["uses"] == FactoryWorkflowInvariants::TOKEN_ACTION }
+    assert_equal "${{ secrets.#{key} }}", mint.dig("with", "private-key")
+  end
+
   def test_only_watchdog_can_call_local_merge_phases_with_election_outputs
     text = File.read(File.join(__dir__, "..", ".github", "workflows", "factory-watchdog.yml"))
     {
-      "phase: prepare" => "phase: arm",
       "FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}" => "FACTORY_APP_PRIVATE_KEY: ${{ secrets.OTHER }}",
+      "    with:\n      phase: prepare" => "      OTHER: ${{ secrets.OTHER }}\n    with:\n      phase: prepare",
+      "phase: prepare" => "phase: arm",
       "needs.watchdog.outputs.tick == 'true'" => "true",
       "head: ${{ needs.elect.outputs.head }}" => "head: ${{ inputs.head }}",
       "needs.elect.outputs.valid == 'true'" => "always()",
@@ -350,7 +370,7 @@ class WorkflowInvariantsTest < Minitest::Test
   def test_repository_workflow_invariants
     root = File.expand_path("..", __dir__)
     Dir.glob(".github/workflows/*.{yml,yaml}", base: root).each do |path|
-      errors = FactoryWorkflowInvariants.validate(path, File.read(File.join(root, path)), nil, %w[factory factory-assign factory-write])
+      errors = FactoryWorkflowInvariants.validate(path, File.read(File.join(root, path)), nil, %w[factory factory-assign factory-write factory-checks])
       assert_empty errors, path
     end
   end
@@ -360,7 +380,7 @@ class WorkflowInvariantsTest < Minitest::Test
     assert_empty write_check(text)
     refute_empty write_check(text, "other")
     refute_empty write_check(text.sub("enable:", "other:"))
-    refute_empty write_check(text.sub("factory-write", "factory"))
+    refute_empty write_check(text.sub("environment: factory-write", "environment: factory"))
     refute_empty write_check(text, "factory-auto-merge", ["factory"])
     refute_empty write_check(text.sub("==", "!="))
     refute_empty write_check(text.sub("workflow_dispatch:", "pull_request:"))
@@ -398,6 +418,7 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check(job.sub("steps:", "env:\n      KEY: ${{ format('a}}b', secrets[vars.name]) }}\n    steps:"), ["factory"])
     refute_empty check(job.sub("environment: factory", "environment: ${{ vars.environment }}"))
     refute_empty check(job.sub("environment: factory", "environment: FACTORY-WRITE"))
+    refute_empty check(job.sub("environment: factory", "environment: FACTORY-CHECKS"), ["FACTORY-CHECKS"])
   end
 
   def test_assignment_token_cannot_move_to_other_verified_jobs_or_environments
@@ -458,17 +479,18 @@ class WorkflowInvariantsTest < Minitest::Test
   def test_check_key_is_limited_to_the_protected_publisher_token_step
     path = ".github/workflows/factory-trusted-checks.yml"
     text = File.read(File.join(__dir__, "..", path))
-    validate = ->(workflow) { FactoryWorkflowInvariants.validate(path, workflow, nil, %w[factory factory-write]) }
+    validate = ->(workflow) { FactoryWorkflowInvariants.validate(path, workflow, nil, %w[factory factory-write factory-checks]) }
     assert_empty validate.call(text)
-    refute_empty FactoryWorkflowInvariants.validate(path, text, nil, ["factory"])
+    refute_empty FactoryWorkflowInvariants.validate(path, text, nil, %w[factory factory-write])
     assert_equal "factory", FactoryWorkflowInvariants.parse(text).dig("jobs", "evaluate", "environment")
     {
       "publish:" => "other:",
-      "environment: factory-write" => "environment: factory",
-      "client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}" => "app-id: ${{ vars.FACTORY_APP_ID }}",
+      "environment: factory-checks" => "environment: factory-write",
+      "vars.FACTORY_CHECKS_APP_CLIENT_ID" => "vars.FACTORY_APP_CLIENT_ID",
+      "secrets.FACTORY_CHECKS_APP_PRIVATE_KEY" => "secrets.FACTORY_APP_PRIVATE_KEY",
       "permission-checks: write" => "permission-checks: write\n          permission-contents: write",
-      "secrets.COPILOT_GITHUB_TOKEN" => "secrets.FACTORY_APP_PRIVATE_KEY",
-      "secrets.FACTORY_PRIVACY_DENYLIST" => "secrets.FACTORY_APP_PRIVATE_KEY",
+      "secrets.COPILOT_GITHUB_TOKEN" => "secrets.FACTORY_CHECKS_APP_PRIVATE_KEY",
+      "secrets.FACTORY_PRIVACY_DENYLIST" => "secrets['factory_checks_app_private_key']",
       "needs.evaluate.outputs.report != ''" => "true"
     }.each do |from, to|
       changed = text.sub(from, to)

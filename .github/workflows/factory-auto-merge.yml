@@ -1,6 +1,10 @@
 name: Enable native auto-merge
 on:
   workflow_call:
+    secrets:
+      # The enable job resolves this name from the protected factory-write environment.
+      FACTORY_APP_PRIVATE_KEY:
+        required: true
     inputs:
       phase:
         required: true
@@ -11,9 +15,6 @@ on:
         type: string
       base:
         type: string
-    secrets:
-      FACTORY_APP_PRIVATE_KEY:
-        required: true
     outputs:
       nominees:
         description: Eligible PR numbers mapped to exact head SHAs from prepare

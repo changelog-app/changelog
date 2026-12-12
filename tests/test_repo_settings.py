@@ -28,19 +28,24 @@ elif endpoint.endswith("/actions/secrets"):
     print("0")
 elif endpoint.endswith("/environments"):
     print("factory")
-elif endpoint.endswith(("/environments/factory", "/environments/factory-assign", "/environments/factory-write")):
+elif endpoint.endswith(("/environments/factory", "/environments/factory-assign",
+                        "/environments/factory-write", "/environments/factory-checks")):
     print(json.dumps({"name": endpoint.split("/")[-1], "deployment_branch_policy": {
         "custom_branch_policies": True, "protected_branches": False}}))
 elif endpoint.endswith("/deployment-branch-policies"):
     policies = [{"name": "*" if mode == "broad" else "main", "type": "branch"}]
     pages = [{"branch_policies": policies}]
-    if mode == "extra-write-tag" and "/factory-write/" in endpoint:
+    if mode == "extra-tag" and os.environ["MOCK_ENVIRONMENT"] in endpoint.split("/"):
         pages.append({"branch_policies": [{"name": "main", "type": "tag"}]})
     print(json.dumps(pages))
 elif endpoint == "repos/kivarsha/changelog":
     print("true" if mode == "private" else "false")
 elif endpoint == "apps/github-actions":
     print("15368")
+elif endpoint.endswith("/environments/factory-write/variables/FACTORY_APP_ID"):
+    print("200")
+elif endpoint.endswith("/environments/factory-checks/variables/FACTORY_CHECKS_APP_ID"):
+    print(os.environ.get("MOCK_CHECKS_ID", "100"))
 elif endpoint.endswith("/rulesets"):
     if "rules" in mode:
         print("123")
@@ -101,7 +106,7 @@ class RepoSettingsTests(unittest.TestCase):
 
     def test_rules_pin_apps_and_never_grant_bypass(self):
         result, calls = self.run_apply(
-            "rules", FACTORY_APP_ID="100"
+            "rules", FACTORY_APP_ID="200", FACTORY_CHECKS_APP_ID="100"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         write = next(call for call in calls if "POST" in call["args"])
@@ -118,10 +123,21 @@ class RepoSettingsTests(unittest.TestCase):
 
     def test_rules_reject_shared_actions_issuer(self):
         result, calls = self.run_apply(
-            "rules", FACTORY_APP_ID="15368"
+            "rules", FACTORY_CHECKS_APP_ID="15368", MOCK_CHECKS_ID="15368"
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any("POST" in call["args"] or "PUT" in call["args"] for call in calls))
+
+    def test_rules_refuse_missing_wrong_or_merge_issuer(self):
+        for script in (APPLY, VERIFY):
+            for checks_id, configured_id in (("", "100"), ("101", "100"), ("200", "200")):
+                with self.subTest(script=script, checks_id=checks_id):
+                    result, calls = self.run_apply("rules", script=script, FACTORY_APP_ID="200",
+                                                   FACTORY_CHECKS_APP_ID=checks_id,
+                                                   MOCK_CHECKS_ID=configured_id)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(any(any("/rulesets" in arg for arg in call["args"])
+                                         for call in calls))
 
     def test_rules_update_existing_ruleset(self):
         original = {
@@ -136,7 +152,7 @@ class RepoSettingsTests(unittest.TestCase):
             ],
         }
         def run(script, rules):
-            return self.run_apply("rules", "existing-rules", script, FACTORY_APP_ID="100",
+            return self.run_apply("rules", "existing-rules", script, FACTORY_CHECKS_APP_ID="100",
                                   MOCK_RULESET=json.dumps(rules))
         self.assertNotEqual(run(VERIFY, original)[0].returncode, 0)
         result, calls = run(APPLY, original)
@@ -164,11 +180,13 @@ class RepoSettingsTests(unittest.TestCase):
         self.assertEqual(self.run_apply("environments", script=VERIFY)[0].returncode, 0)
         self.assertNotEqual(self.run_apply("environments", "broad", VERIFY)[0].returncode, 0)
 
-    def test_verify_rejects_extra_tag_in_write_environment(self):
-        result, calls = self.run_apply("environments", "extra-write-tag", VERIFY)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("repos/kivarsha/changelog/environments/factory-write/deployment-branch-policies",
-                      calls[-1]["args"])
+    def test_verify_rejects_extra_tag_in_write_and_checks_environments(self):
+        for name in ("factory-write", "factory-checks"):
+            with self.subTest(environment=name):
+                result, calls = self.run_apply("environments", "extra-tag", VERIFY, MOCK_ENVIRONMENT=name)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"repos/kivarsha/changelog/environments/{name}/deployment-branch-policies",
+                              calls[-1]["args"])
 
     def test_issue_update_only_writes_one_owned_marked_comment_on_main(self):
         def run(ref, comments):

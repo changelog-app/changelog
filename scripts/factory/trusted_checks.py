@@ -91,7 +91,7 @@ def changes_between(base, head):
 
 def verified_environments():
     names = set()
-    for name in ("factory", "factory-assign", "factory-write"):
+    for name in ("factory", "factory-assign", "factory-write", "factory-checks"):
         path = f"environments/{name}"
         # Public read endpoints; don't grant environment administration to a workflow.
         policy = api("GET", path, credential=None)["deployment_branch_policy"]

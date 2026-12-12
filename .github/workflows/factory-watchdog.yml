@@ -96,10 +96,10 @@ jobs:
       contents: read
       issues: write
     uses: ./.github/workflows/factory-auto-merge.yml # zizmor: ignore[self-repository] - protected caller revision; actionlint requires ./ syntax.
-    with:
-      phase: prepare
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+    with:
+      phase: prepare
 
   elect:
     needs: prepare
@@ -146,13 +146,13 @@ jobs:
       contents: read
       issues: write
     uses: ./.github/workflows/factory-auto-merge.yml # zizmor: ignore[self-repository] - protected caller revision; actionlint requires ./ syntax.
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
     with:
       phase: arm
       candidate: ${{ needs.elect.outputs.candidate }}
       head: ${{ needs.elect.outputs.head }}
       base: ${{ needs.elect.outputs.base }}
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   record:
     needs: [elect, arm]

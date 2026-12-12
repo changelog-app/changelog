@@ -18,6 +18,19 @@ RUN = {"path": ".github/workflows/ci.yml", "event": "pull_request", "head_sha": 
 
 
 class IssuerTests(unittest.TestCase):
+    def test_issuer_environment_requires_exact_main_branch_policy(self):
+        def policies(method, path, credential):
+            self.assertIsNone(credential)
+            if not path.endswith("/deployment-branch-policies"):
+                return {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
+            return {"total_count": 1, "branch_policies": [
+                {"name": "main", "type": issuer_rule if "/factory-checks/" in path else "branch"}
+            ]}
+
+        with patch.object(checks, "api", side_effect=policies):
+            for issuer_rule in ("branch", "tag"):
+                self.assertEqual("factory-checks" in checks.verified_environments(), issuer_rule == "branch")
+
     def test_missing_event_pr_resolves_unique_live_head_only(self):
         with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]'):
             for listing, live, expected in (([PR], PR, PR), ([PR, PR], PR, None),
