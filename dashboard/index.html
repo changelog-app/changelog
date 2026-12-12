@@ -12,7 +12,7 @@
   <title>Factory dashboard · Changelog</title>
 </head>
 <body>
-  <a class="skip" href="#board">Skip to stage board</a>
+  <a class="skip" href="#board">Skip to work by stage</a>
   <header class="masthead">
     <div class="wrap">
       <div class="topline">
@@ -27,19 +27,6 @@
           <h1>Factory dashboard</h1>
           <p>Issues and pull requests, from first idea to merge.</p>
         </div>
-        <svg class="routing" viewBox="0 0 330 102" fill="none" aria-hidden="true">
-          <defs><pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#648676"/></pattern></defs>
-          <rect width="330" height="102" fill="url(#dots)" opacity=".55"/>
-          <g stroke="#689282" stroke-width="2" stroke-linejoin="round">
-            <path d="M0 75h67l48-48h76l24 24h115"/>
-            <path d="M0 27h43l24 24h94l24-24h145"/>
-            <path d="M0 51h20l24 24h141l24-24h121"/>
-          </g>
-          <path d="M0 51h66l24 24h77l48-48h115" stroke="#c8f17b" stroke-width="3"/>
-          <g stroke="#c8f17b" fill="#15362f" stroke-width="3">
-            <circle cx="35" cy="51" r="5"/><circle cx="128" cy="75" r="5"/><circle cx="251" cy="27" r="5"/>
-          </g>
-        </svg>
       </div>
     </div>
   </header>
@@ -54,10 +41,10 @@
     </section>
     <section id="board" aria-labelledby="board-title" tabindex="-1">
       <div class="board-heading">
-        <div class="board-title"><h2 id="board-title">Stage board</h2><span id="total" hidden></span></div>
+        <div class="board-title"><h2 id="board-title">Work by stage</h2><span id="total" hidden></span></div>
         <div class="sync" role="status"><span id="state" class="state">Loading</span><span id="updated"></span></div>
       </div>
-      <noscript>Enable JavaScript to load the stage board.</noscript>
+      <noscript>Enable JavaScript to load the dashboard.</noscript>
       <div id="notice"></div>
       <div id="lanes"></div>
     </section>

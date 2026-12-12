@@ -103,9 +103,13 @@ Stage rules, first match wins:
 5. Open PR: **Building** if draft, **Merging** if auto-merge is armed and
    both required checks pass, otherwise **CI**. Missing checks show as unknown.
 
-The page fetches the same-origin snapshot every 60 seconds. A CSS breakpoint
-switches stage columns to a compact list. Cards link to GitHub; the dashboard
-cannot approve, assign or merge work.
+The page fetches the same-origin snapshot every 60 seconds. Stage lists put
+Needs owner first. Shipped shows the five latest merges by default.
+Expand a row for dated GitHub milestones and related issue or PR links.
+The snapshot records opening, selected recent timeline events, the latest
+required checks on the PR head, active auto-merge and merge. It does not
+reconstruct missing transitions or publish raw timeline labels.
+The dashboard cannot approve, assign or merge work.
 
 ## Invariants
 

@@ -32,7 +32,8 @@ def item(number, title, labels=(), **extra):
 
 
 def run(name, conclusion="SUCCESS", *, event="pull_request", sequence=1):
-    return {"name": name, "status": "COMPLETED" if conclusion else "QUEUED", "startedAt": TODAY,
+    return {"name": name, "status": "COMPLETED" if conclusion else "QUEUED",
+            "startedAt": TODAY if conclusion else None,
             "completedAt": TODAY if conclusion else None,
             "conclusion": conclusion, "checkSuite": {"workflowRun": {"event": event, "runNumber": sequence}}}
 

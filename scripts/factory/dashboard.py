@@ -177,19 +177,21 @@ LABEL_ACTIVITY = {
 def milestones(item, check_times):
     events = [("opened", item["createdAt"])]
     for event in item["activity"]["nodes"]:
+        if not event:
+            continue
         event_type = event["__typename"]
-        kind = (LABEL_ACTIVITY.get(event["label"]["name"]) if event_type == "LabeledEvent"
+        kind = (LABEL_ACTIVITY.get((event["label"] or {}).get("name")) if event_type == "LabeledEvent"
                 else ACTIVITY.get(event_type))
         if kind:
             events.append((kind, event["createdAt"]))
     if item.get("autoMergeRequest"):
         events.append(("auto-merge", item["autoMergeRequest"]["enabledAt"]))
+    events.extend((name, check_times[name]) for name in CHECKS if name in check_times)
     if item.get("mergedAt"):
         events.append(("merged", item["mergedAt"]))
-    events.extend(check_times.items())
-    return [{"kind": kind, "at": at} for at, kind in sorted(
-        (iso(timestamp(at)), kind) for kind, at in events
-    )]
+    dated = [(kind, timestamp(at)) for kind, at in events]
+    dated.sort(key=lambda event: event[1])
+    return [{"kind": kind, "at": iso(at)} for kind, at in dated]
 
 
 def stage(item, labels, kind, checks):
@@ -253,7 +255,7 @@ def snapshot(name, allowed, now):
                 "title": item["title"], "updatedAt": iso(updated), "checks": checks,
                 "milestones": milestones(item, check_times),
                 "closes": sorted({issue["number"] for issue in closing
-                                  if issue["repository"]["nameWithOwner"] == name}),
+                                  if issue and issue["repository"]["nameWithOwner"] == name}),
             })
     dispatches = recent_human_dispatches(name, now)
     repo.read()  # Fail closed if visibility changed while collecting pages.
