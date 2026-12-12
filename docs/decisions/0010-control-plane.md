@@ -20,8 +20,10 @@ decision is needed, and scheduled reconciliation. These workflows run from
 or consume run artifacts. The watchdog serializes merge selection across PR
 authors, including Dependabot. It calls the merger to nominate eligible PR
 heads and again to arm only the elected candidate. Direct merger dispatch
-and schedule dispatch the watchdog with `merge_only=true`, without running
-routine reporting or repair nudges.
+wakes the watchdog with `merge_only=true`, without routine reporting or
+repair nudges. Regular reconciliation runs through the factory tick under
+the [#78 decision receipt](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060)
+and [#82 scope](https://github.com/kivarsha/changelog/issues/82#issuecomment-7658926695).
 See [ADR 0013](0013-factory-watchdog.md) for triggers and handoff.
 CI rejects any workflow that declares `pull_request_target`; GitHub's
 default public-repo policy blocks that event at startup.

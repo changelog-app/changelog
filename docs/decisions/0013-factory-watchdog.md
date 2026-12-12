@@ -6,24 +6,22 @@ Status: Accepted; amended by [choice A](https://github.com/kivarsha/changelog/is
 Branches, PRs and planned ideas can stall between jobs.
 
 ## Decision
-Run a main-only watchdog every 30 minutes and on dispatch. The reporting job
+Run the watchdog from the main-only factory tick and on dispatch. The reporting job
 uses the Actions token; it never reads environment secrets or checks out PR code.
 Report stale branches and red or draft PRs in one rolling issue. Report a
 branch after 30 minutes observed at the same head; commit dates do not prove
 branch age. Ping owner at most once per rolling day when a reported stall
-persists for two hours. Dispatch assignment and decision-reminder controllers.
+persists for two hours. The tick also runs assignment and decision-reminder controllers.
 Keep their gates. Emit structured metric events for actions.
 
-Completion of `CI` or `CI iOS` also wakes the watchdog. It uses `main` and live
-repository state, not the run's code or artifacts. One watchdog runs at a time.
-Skip routine reporting if reconciliation succeeded less than 25 minutes ago.
-Candidate selection does not wait for that reporting interval.
-Non-scheduled runs warn and emit `schedule_missing_24h` if no watchdog
-cron run appeared in the past 24 hours. Without cron or CI activity, the
-watchdog cannot detect its own silence.
+Completion of `CI` or `CI iOS` wakes the tick. It uses `main` and live
+repository state, not the run's code or artifacts. One watchdog runs at a
+time. Tick restarts also cover issue and PR events, fresh dispatches while
+work remains, and backup cron. A stopped tick cannot observe its own silence
+until GitHub delivers another wake.
 
-Run merge selection on regular schedule, dispatch, PR CI completion or push CI
-completion for the current `main` SHA. Exclude probe and daily parking runs.
+Run merge selection on each full tick or standalone watchdog dispatch.
+Exclude probe and standalone daily parking runs.
 Only the first run attempt can advance the queue. Retry via a new watchdog
 dispatch; rerunning old jobs could reuse election outputs after a handoff.
 Under the watchdog lock, the merger nominates eligible PR heads. Keep the
@@ -53,7 +51,7 @@ When the trusted checks are pinned, the merger can arm only a `CLEAN` PR.
 It cannot arm a behind PR to make it eligible for an update. The updater
 never updates an unarmed branch.
 
-The separate `nudge` job runs on `CI` completion, regular schedule or dispatch
+The separate `nudge` job runs on ticks or full watchdog dispatches
 from `main` when assignment is enabled. `CI iOS` completion never triggers a
 nudge. It uses the owner's assignment credential only
 in `factory-assign` for the comment POST. Use the read-only workflow token for
@@ -70,7 +68,9 @@ Skip halted issues. Only the owner clears a halt.
 ## Consequences
 The watchdog cannot create PRs, merge, close work, or bypass existing
 controllers. The owner PAT mention starts repair; it grants no merge authority.
-GitHub API failures fail the run; unverified state is not treated as success.
+Under the [#82 scope](https://github.com/kivarsha/changelog/issues/82#issuecomment-7658926695),
+skip and report an unverifiable item. Incomplete shared state cannot authorize
+a write. A sweep failure does not stop the other controllers.
 An owner-dispatched probe may mention Copilot only on a marked, halted,
 owner-authored synthetic draft. No App-token wake probe is required. Revisit
 the PAT if GitHub supports Copilot mentions from bot accounts.
