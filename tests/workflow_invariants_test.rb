@@ -293,7 +293,7 @@ class WorkflowInvariantsTest < Minitest::Test
 
   def test_other_verified_jobs_cannot_select_key_or_whole_secrets_context
     job = BASE.sub("[push]", "[schedule]").sub("runs-on: ubuntu-latest", "environment: factory\n    runs-on: ubuntu-latest")
-    %w[secrets.FACTORY_APP_PRIVATE_KEY secrets.factory_app_private_key secrets.FACTORY_CHECK_APP_PRIVATE_KEY
+    %w[secrets.FACTORY_APP_PRIVATE_KEY secrets.factory_app_private_key
        secrets['FACTORY_APP_PRIVATE_KEY'] secrets[vars.name] toJSON(secrets) secrets.*].each do |expression|
       refute_empty check(job.sub("steps:", "env:\n      KEY: ${{ #{expression} }}\n    steps:"), ["factory"]), expression
     end
@@ -342,13 +342,17 @@ class WorkflowInvariantsTest < Minitest::Test
   def test_check_key_is_limited_to_the_protected_publisher_token_step
     path = ".github/workflows/factory-trusted-checks.yml"
     text = File.read(File.join(__dir__, "..", path))
-    validate = ->(workflow) { FactoryWorkflowInvariants.validate(path, workflow, nil, ["factory"]) }
+    validate = ->(workflow) { FactoryWorkflowInvariants.validate(path, workflow, nil, %w[factory factory-write]) }
     assert_empty validate.call(text)
+    refute_empty FactoryWorkflowInvariants.validate(path, text, nil, ["factory"])
+    assert_equal "factory", FactoryWorkflowInvariants.parse(text).dig("jobs", "evaluate", "environment")
     {
       "publish:" => "other:",
-      "FACTORY_CHECK_APP_PRIVATE_KEY" => "FACTORY_APP_PRIVATE_KEY",
+      "environment: factory-write" => "environment: factory",
+      "client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}" => "app-id: ${{ vars.FACTORY_APP_ID }}",
       "permission-checks: write" => "permission-checks: write\n          permission-contents: write",
-      "secrets.COPILOT_GITHUB_TOKEN" => "secrets.FACTORY_CHECK_APP_PRIVATE_KEY",
+      "secrets.COPILOT_GITHUB_TOKEN" => "secrets.FACTORY_APP_PRIVATE_KEY",
+      "secrets.FACTORY_PRIVACY_DENYLIST" => "secrets.FACTORY_APP_PRIVATE_KEY",
       "needs.evaluate.outputs.report != ''" => "true"
     }.each do |from, to|
       changed = text.sub(from, to)
