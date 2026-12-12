@@ -45,7 +45,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Install pinned XcodeGen
@@ -66,7 +66,7 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" \
             "$RUNNER_TEMP/Changelog-simulator.zip"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Changelog-unsigned-simulator
           path: ${{ runner.temp }}/Changelog-simulator.zip
@@ -99,7 +99,7 @@ jobs:
           fi
           build_version="$(xcrun vtool -arch arm64 -show-build "$app/Changelog")"
           grep -Eq '^[[:space:]]*platform[[:space:]]+IOS[[:space:]]*$' <<< "$build_version"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Changelog-unsigned-device
           path: ${{ runner.temp }}/Changelog-unsigned.ipa

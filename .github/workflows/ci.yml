@@ -27,7 +27,7 @@ jobs:
                 "$HEAD_REF" != copilot/* && "$HEAD_REF" != dependabot/* ]]; then
             echo "::warning::Use <type>/<kebab-slug> for branch names (feat, fix, design, infra, docs, chore)."
           fi
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -88,7 +88,7 @@ jobs:
         env:
           PREFLIGHT_RESULT: ${{ needs.ci-preflight.result }}
         run: test "$PREFLIGHT_RESULT" = success
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
