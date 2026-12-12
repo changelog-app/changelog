@@ -13,7 +13,7 @@ on:
     outputs:
       skipped:
         description: Item numbers skipped by watchdog and merge reconciliation
-        value: ${{ format('{0} {1} {2} {3} {4}', jobs.watchdog.outputs.skipped, jobs.prepare.outputs.skipped, jobs.elect.outputs.skipped, jobs.arm.outputs.skipped, jobs.nudge.outputs.skipped) }}
+        value: ${{ format('{0} {1} {2} {3} {4} {5} {6} {7}', jobs.watchdog.outputs.skipped, jobs.prepare.outputs.skipped, jobs.elect.outputs.skipped, jobs.arm.outputs.skipped, jobs.nudge.outputs.skipped, jobs.record.outputs.skipped, jobs.update_behind.outputs.skipped, jobs.release_unused.outputs.skipped) }}
       api_calls:
         description: REST request counts from instrumented Python steps
         value: ${{ format('{0} {1} {2} {3} {4}', jobs.watchdog.outputs.api_calls, jobs.elect.outputs.api_calls, jobs.record.outputs.api_calls, jobs.update_behind.outputs.api_calls, jobs.release_unused.outputs.api_calls) }}
@@ -161,6 +161,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       recorded: ${{ steps.journal.outputs.recorded }}
+      skipped: ${{ steps.journal.outcome == 'failure' && needs.elect.outputs.candidate || '' }}
       api_calls: ${{ steps.journal.outputs.api_calls }}
       gh_operations: ${{ steps.journal.outputs.gh_operations }}
     permissions:
@@ -190,6 +191,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       unused: ${{ steps.update.outcome == 'skipped' || steps.update.outputs.unused == 'true' }}
+      skipped: ${{ steps.update.outcome != 'success' && needs.elect.outputs.candidate || '' }}
       api_calls: ${{ steps.update.outputs.api_calls }}
       gh_operations: ${{ steps.update.outputs.gh_operations }}
     permissions:
@@ -247,6 +249,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      skipped: ${{ steps.release.outcome == 'failure' && needs.elect.outputs.candidate || '' }}
       api_calls: ${{ steps.release.outputs.api_calls }}
       gh_operations: ${{ steps.release.outputs.gh_operations }}
     permissions:

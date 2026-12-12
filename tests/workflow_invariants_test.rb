@@ -250,6 +250,7 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty validate.call(text, %w[factory-assign])
     mutations = [
       ->(w) { w.fetch("on", w[true]).delete("schedule") },
+      ->(w) { w.fetch("on", w[true])["issue_comment"]["types"].delete("deleted") },
       ->(w) { w.fetch("on", w[true])["pull_request"] = { "types" => ["opened"] } },
       ->(w) { w["concurrency"]["group"] = "factory-tick" },
       ->(w) { w["jobs"].delete("dependabot") },
@@ -512,6 +513,7 @@ class WorkflowInvariantsTest < Minitest::Test
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_command_acks.py"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_watchdog.py"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_tick.py"])
+    assert FactoryWorkflowInvariants.control_plane?(["tests/test_sweep_transport.py"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_tick_workflow.py"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_merge_candidate.py"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_decision_reactions.py"])

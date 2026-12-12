@@ -23,6 +23,7 @@ class DiffInventoryTests(unittest.TestCase):
             "tests/test_merge_candidate.py",
             "tests/test_metrics.py", "tests/test_retro.py",
             "tests/test_tick.py", "tests/test_tick_workflow.py",
+            "tests/test_sweep_transport.py",
         ):
             with self.subTest(path=path):
                 result = inventory.classify([("D", path)])

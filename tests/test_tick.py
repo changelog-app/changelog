@@ -1,3 +1,4 @@
+from contextlib import redirect_stdout
 import io
 import json
 import os
@@ -24,7 +25,7 @@ def issue(n, labels=(), assignees=(), **overrides):
 
 
 def pull(n, **overrides):
-    return issue(n, head={"ref": "copilot/test", "repo": {"full_name": REPO}},
+    return issue(n, head={"ref": "copilot/test", "repo": {"full_name": REPO}, "sha": "a" * 40},
                  base={"ref": "main"}, user=AGENT) | overrides
 
 
@@ -93,7 +94,7 @@ class TickTests(unittest.TestCase):
         api.rows["issues/4/comments", None] = [dict(user=BOT, created_at=PLAN_TIME, updated_at=PLAN_TIME,
             body=f"Choice\n\nSource: https://github.com/{REPO}/issues/3#issuecomment-6\n\n<!-- factory-decision:v2:6 -->")]
         api.rows["pulls", "open"] = [pull(5), pull(6, user={"id": tick.DEPENDABOT_ID, "login": "dependabot[bot]"})]
-        api.rows["issues/5/events", None] = [{"event": "ready_for_review", "created_at": DONE}]
+        api.rows["issues/5/timeline", None] = [{"event": "ready_for_review", "created_at": DONE}]
         self.assertTrue(tick.reconcile(api, ["owner"], {}))
         body = api.writes[-1][2]
         expected = [(tick.PLAN, PLAN_TIME, 120), (tick.ASSIGNED, DONE, 60), (tick.PR, DONE, 1560),
@@ -117,11 +118,31 @@ class TickTests(unittest.TestCase):
         api.rows["issues/1/events", None] = [labeled("plan:posted", START),
             {"event": "unassigned", "created_at": DONE, "assignee": HUMAN}]
         api.rows["pulls", "open"] = [pull(5)]
-        api.rows["issues/5/events", None] = [labeled("factory:parked", PLAN_TIME, event="unlabeled")]
+        api.rows["issues/5/timeline", None] = [labeled("factory:parked", PLAN_TIME, event="unlabeled")]
         self.assertTrue(tick.reconcile(api, ["owner"], {}))
         body = api.writes[-1][2]
         self.assertIn(f"| {tick.PLAN} | {DONE} | 60 min", body)
         self.assertIn(f"| {tick.PR} | {PLAN_TIME} | 120 min", body)
+
+    def test_only_submitted_trusted_reviews_on_live_head_advance_pr_progress(self):
+        for author, kind in [(AGENT, tick.PR), ({"id": tick.DEPENDABOT_ID}, tick.DEPENDABOT)]:
+            with self.subTest(kind=kind):
+                api = Fixture()
+                api.rows["pulls", "open"] = [pull(5, user=author)]
+                review = {"event": "reviewed", "state": "approved", "user": HUMAN | {"type": "User"},
+                          "submitted_at": DONE, "commit_id": "a" * 40}
+                timeline = api.rows["issues/5/timeline", None] = [
+                    review | {"commit_id": "b" * 40}, review | {"state": "pending"},
+                    review | {"user": HUMAN | {"type": "Bot"}},
+                    {"event": "committed", "committer": {"date": NOW}},
+                ]
+                tick.reconcile(api, ["owner"], {})
+                self.assertIn(f"| {kind} | {START} |", api.writes[-1][2])
+                timeline.append(review)
+                tick.reconcile(api, ["owner"], {})
+                tick.reconcile(api, ["owner"], {})
+                self.assertIn(f"| {kind} | {DONE} |", api.writes[-1][2])
+                self.assertEqual(len(api.writes), 2)
 
     def test_forks_paused_work_and_existing_links_do_not_keep_tick_alive(self):
         api = Fixture()
@@ -190,10 +211,28 @@ class TickTests(unittest.TestCase):
                                           io.BytesIO(), 0, now), 12)
         self.assertIsNone(tick.retry_delay(403, {}, io.BytesIO(b"forbidden"), 0, now))
 
+    def test_long_throttle_stops_later_items_without_another_request(self):
+        for status in (429, 503):
+            with self.subTest(status=status):
+                api = tick.API(REPO)
+
+                def gh(args, **kw):
+                    kw["stdout"].write(f"HTTP/2.0 {status} Error\r\nRetry-After: 601\r\n\r\n{{}}".encode())
+                    return type("Response", (), {"returncode": 1})()
+
+                with (patch.object(tick.subprocess, "run", gh), patch.object(tick.time, "sleep") as sleep,
+                      patch.object(tick.tempfile, "TemporaryFile", side_effect=io.BytesIO)):
+                    for path in ["issues/1", "issues/2"]:
+                        with self.assertRaises(RuntimeError):
+                            api.call(path)
+                self.assertEqual(api.calls, 1)
+                sleep.assert_not_called()
+
     def test_cli_writes_false_only_after_complete_idle_inventory(self):
         for ref, result, want in [("main", False, "false"), ("main", ValueError(), "true"),
                                   ("elsewhere", False, "true")]:
-            with self.subTest(ref=ref, result=result), patch("builtins.open", mock_open()) as output:
+            with (self.subTest(ref=ref, result=result), patch("builtins.open", mock_open()) as output,
+                  redirect_stdout(io.StringIO())):
                 env = {"GH_REPO": REPO, "FACTORY_ALLOWED_AUTHORS": '["owner"]',
                        "GITHUB_OUTPUT": "actions-output", "GITHUB_REF": f"refs/heads/{ref}"}
                 with patch.dict(os.environ, env, clear=True), patch.object(tick, "reconcile", side_effect=[result]) as run:
@@ -201,3 +240,19 @@ class TickTests(unittest.TestCase):
                 output.assert_called_once_with("actions-output", "a", encoding="utf-8")
                 output().write.assert_called_once_with(f"pending={want}\n")
                 self.assertEqual(run.called, ref == "main")
+
+    def test_budget_appended_to_job_summary_not_watchdog_report(self):
+        readings = {"assign": {"result": "success", "outputs": {"api_calls": "7", "gh_operations": "3"}}}
+        env = {"GH_REPO": REPO, "FACTORY_ALLOWED_AUTHORS": '["owner"]', "GITHUB_REF": "refs/heads/main",
+               "GITHUB_OUTPUT": "actions-output", "GITHUB_STEP_SUMMARY": "step-summary",
+               "TICK_SWEEPS": json.dumps(readings)}
+        api = Fixture()
+        api.calls = 5
+        with (patch.dict(os.environ, env, clear=True), patch.object(tick, "API", return_value=api),
+              patch("builtins.open", mock_open()) as files, redirect_stdout(io.StringIO())):
+            self.assertEqual(tick.main(), 0)
+        files.assert_called_with("step-summary", "a", encoding="utf-8")
+        summary = files().write.call_args.args[0]
+        self.assertIn("12 counted", summary)
+        self.assertIn("gh operations: 3", summary)
+        self.assertNotIn("Tick API calls:", api.writes[0][2])

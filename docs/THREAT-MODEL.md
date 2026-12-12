@@ -27,6 +27,12 @@ zero repository-level secrets, place any future secrets only in environments
 restricted to `main`, and keep default `GITHUB_TOKEN` read-only. Verify
 effective settings rather than treating this record as live evidence.
 
+The tick passes credential names only to the reusable workflows that need
+them. The assignment job and repair nudge resolve `GH_AW_AGENT_TOKEN` in
+`factory-assign`; App-token minting resolves `FACTORY_APP_PRIVATE_KEY` in
+`factory-write`. The watchdog passes only the App key to the merger.
+Do not copy either secret to repository scope or use `secrets: inherit`.
+
 On 2026-12-11, hosted synthetic canary passed on `main` (run 48771453490);
 same workflow on temporary non-main ref was rejected by `factory`
 environment before any job step (run 48771474976). Bounded probe found no

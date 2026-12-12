@@ -12,7 +12,8 @@ from urllib.parse import quote
 from scripts.factory.planner import parse_comment
 from scripts.factory import decision_inbox, parking
 from scripts.factory.planner_followup import decision_brief
-from scripts.factory.watchdog import metric, run
+from scripts.factory.watchdog import api as sweep_api, metric, run
+from scripts.factory.sweep_transport import transport
 from scripts.factory.decision_reactions import candidates
 
 
@@ -76,19 +77,11 @@ def state(comments):
 
 
 def api(path, paginate=False):
-    command = ["gh", "api"]
-    if paginate:
-        command.extend(["--paginate", "--slurp"])
-    result = subprocess.run(command + [path], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
-        data = json.loads(result.stdout)
-    except ValueError as exc:
-        raise RuntimeError("invalid API response") from exc
-    if paginate:
-        if not isinstance(data, list) or not all(isinstance(page, list) for page in data):
-            raise RuntimeError("invalid API response")
-        return [item for page in data for item in page]
-    return data
+        return sweep_api(path, paginate=paginate)
+    except ValueError:
+        # A bad transport response is not evidence to reopen a decision.
+        raise RuntimeError("invalid API response") from None
 
 
 def comments(repo, issue):
@@ -245,7 +238,7 @@ def acknowledge_reaction(number, entries, plan_id, choice, assign_enabled, assig
         else:
             status = "Waiting for the assignment switch; it starts automatically."
         message = f"Got it: {selection} ({emoji}). {status}"
-    subprocess.run(
+    transport.command(
         ["gh", "issue", "comment", str(number), "--body", f"{message}\n\n{marker}"],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
@@ -259,7 +252,7 @@ def remind(number, entries, plan_id, brief, answer):
             and datetime.now(timezone.utc) >= timestamp(brief["created_at"]) + timedelta(hours=48)):
         message = ("Conflicting replies need resolving; remove superseded replies." if conflicted else
                    "A decision is waiting. If replies conflict, remove superseded replies.")
-        subprocess.run(["gh", "issue", "comment", str(number), "--body",
+        transport.command(["gh", "issue", "comment", str(number), "--body",
                         f"@kivarsha {message}\n\n{reminder}"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         metric("decision_reminded", number)
@@ -382,12 +375,12 @@ def update_labels(repo, number, labels, answered):
         repo_labels = api(f"repos/{repo}/labels?per_page=100", paginate=True)
         if not any(label["name"] == wanted for label in repo_labels):
             color = "146b3a" if answered else "c26b00"
-            subprocess.run(["gh", "label", "create", wanted, "--repo", repo, "--color", color],
+            transport.command(["gh", "label", "create", wanted, "--repo", repo, "--color", color],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        subprocess.run(["gh", "api", "--method", "POST", path, "-f", f"labels[]={wanted}"],
+        transport.command(["gh", "api", "--method", "POST", path, "-f", f"labels[]={wanted}"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     if unwanted in labels:
-        subprocess.run(["gh", "api", "--method", "DELETE", f"{path}/{quote(unwanted, safe='')}"],
+        transport.command(["gh", "api", "--method", "DELETE", f"{path}/{quote(unwanted, safe='')}"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
@@ -441,7 +434,7 @@ def unpark_answered(repo, number, plan_id, brief_id, initial_entries, *, inbox_n
             or not required <= live_labels(repo, number)):
         return False
     path = f"repos/{repo}/issues/{number}/labels/factory%3Aparked"
-    subprocess.run(["gh", "api", "--method", "DELETE", path],
+    transport.command(["gh", "api", "--method", "DELETE", path],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     return assignable
 
@@ -596,3 +589,5 @@ if __name__ == "__main__":
     except (KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError):
         print("Decision processing failed; inspect the run status.", file=sys.stderr)
         sys.exit(1)
+    finally:
+        transport.output()

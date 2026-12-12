@@ -12,6 +12,7 @@ from scripts.factory import queue_metrics
 from scripts.factory.guardrail_report import stalled_changes
 from scripts.factory.metrics import IncompleteSweep, ITEM_ERRORS, KEYS, collect
 from scripts.factory.watchdog import BOT_ID, api, run, timestamp, write_json
+from scripts.factory.sweep_transport import transport
 
 
 LABEL = "factory:improve"
@@ -279,4 +280,7 @@ def cli():
 
 
 if __name__ == "__main__":
-    cli()
+    try:
+        cli()
+    finally:
+        transport.output()

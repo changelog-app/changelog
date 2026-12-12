@@ -10,12 +10,11 @@ from statistics import mean
 from urllib.parse import urlencode
 
 from .metrics import IncompleteSweep, ITEM_ERRORS
-from .watchdog import COPILOT_ID, REQUIRED_CHECKS, api, run, timestamp
+from .watchdog import COPILOT_ID, REQUIRED_CHECKS, api, api_pages, timestamp
 
 
 def items(path, key):
-    pages = json.loads(run("api", "--paginate", "--slurp", path))
-    return [row for page in pages for row in page[key]]
+    return [row for page in api_pages(path) for row in page[key]]
 
 
 def copilot(pull, repo):

@@ -2,12 +2,13 @@
 
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from http.client import parse_headers
+from http.client import HTTPException, parse_headers
 import io
 import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 from urllib.parse import urlsplit
 
@@ -33,8 +34,8 @@ def retry_delay(status, headers, page, attempt, now):
         limited = True
     if status in {403, 429}:
         message = page.read(8192).lower()
-        if b"secondary rate limit" in message or b"abuse detection" in message:
-            if not limited:
+        if status == 429 or b"secondary rate limit" in message or b"abuse detection" in message:
+            if len(waits) == 1:
                 waits.append(60 * 2 ** attempt)
             limited = True
         if not limited:
@@ -43,20 +44,25 @@ def retry_delay(status, headers, page, attempt, now):
 
 
 def next_page(path, link):
-    for url, rel in re.findall(r'<([^>]+)>;\s*rel="([^"]+)"', link):
-        if rel == "next":
+    result = None
+    for entry in re.split(r",\s*(?=<)", link) if link else ():
+        match = re.fullmatch(r'\s*<([^>]+)>;\s*rel="([^"]+)"\s*', entry)
+        if not match:
+            raise RuntimeError("invalid GitHub pagination link")
+        if match[2] == "next":
             # Retain the original endpoint. Only GitHub's cursor/query may change.
-            target = urlsplit(url)
-            if target.scheme != "https" or target.netloc != "api.github.com" or not target.query:
-                raise ValueError("invalid GitHub pagination link")
-            return path.partition("?")[0] + "?" + target.query
-    return None
+            target = urlsplit(match[1])
+            if result or target.scheme != "https" or target.netloc != "api.github.com" or not target.query:
+                raise RuntimeError("invalid GitHub pagination link")
+            result = path.partition("?")[0] + "?" + target.query
+    return result
 
 
 class Transport:
     def __init__(self):
         self.api_calls = self.gh_operations = 0
         self.blocked = False
+        self.wait_budget = 300
 
     def output(self):
         if target := os.environ.get("GITHUB_OUTPUT"):
@@ -78,37 +84,48 @@ class Transport:
             # TimeoutExpired includes argv, which can contain write payloads.
             raise RuntimeError("GitHub request timed out") from None
 
-    def _read(self, path, options):
+    def _read(self, path, options, decode):
         for attempt in range(4):
-            result = self._invoke(["gh", "api", "--include", path, *options], capture_output=True)
-            page = io.BytesIO(result.stdout)
-            status, headers = request_headers(page)
-            if 200 <= status < 300 and not result.returncode:
-                return headers, page.read().decode()
-            now = parsedate_to_datetime(headers["Date"]) if headers.get("Date") else datetime.now(timezone.utc)
-            try:
-                delay = retry_delay(status, headers, page, attempt, now)
-            except (TypeError, ValueError, KeyError, OverflowError):
-                self.blocked = status in {403, 429}
-                raise RuntimeError("invalid GitHub retry headers") from None
-            if delay is None or attempt == 3 or delay > 600:
-                self.blocked = status in {403, 429} and delay is not None
+            with tempfile.TemporaryFile(dir=os.environ.get("RUNNER_TEMP") or ".") as page:
+                result = self._invoke(["gh", "api", "--include", path, *options],
+                                      stdout=page, stderr=subprocess.PIPE)
+                page.seek(0)
+                try:
+                    status, headers = request_headers(page)
+                except (HTTPException, RuntimeError):
+                    self._check_limit(result.stderr)
+                    raise RuntimeError("no complete HTTP response") from None
+                if 200 <= status < 300 and not result.returncode:
+                    return headers, decode(page)
+                limited = (status in {403, 429} or "Retry-After" in headers
+                           or headers.get("X-RateLimit-Remaining") == "0")
+                try:
+                    now = parsedate_to_datetime(headers["Date"]) if headers.get("Date") else datetime.now(timezone.utc)
+                    # gh can send its secondary-limit diagnosis to stderr (e.g. --jq).
+                    diagnostic = io.BytesIO(page.read(4096) + b"\n" + result.stderr[:4095])
+                    delay = retry_delay(status, headers, diagnostic, attempt, now)
+                except (TypeError, ValueError, KeyError, OverflowError):
+                    self.blocked = limited
+                    raise RuntimeError("invalid GitHub retry headers") from None
+            if delay is None or attempt == 3 or delay > self.wait_budget:
+                self.blocked = limited and delay is not None
                 raise RuntimeError(f"GitHub HTTP {status}")
+            self.wait_budget -= delay
             time.sleep(delay)
 
-    def read(self, path, *, paginate=False, options=()):
-        pages, seen = [], set()
-        while True:
+    def read(self, path, options=()):
+        _, body = self._read(path, options, lambda page: page.read().decode())
+        return body
+
+    def pages(self, path):
+        seen = set()
+        while path:
             if path in seen:
-                raise ValueError("repeated GitHub pagination link")
+                raise RuntimeError("repeated GitHub pagination link")
             seen.add(path)
-            headers, body = self._read(path, options)
-            if not paginate:
-                return body
-            pages.append(json.loads(body))
+            headers, body = self._read(path, (), json.load)
+            yield body
             path = next_page(path, headers.get("Link", ""))
-            if not path:
-                return json.dumps(pages)
 
     def command(self, command, **kwargs):
         """One opaque CLI operation or one API mutation; never replay either."""

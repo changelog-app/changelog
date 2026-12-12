@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 
 from scripts.factory import watchdog as wd
@@ -49,7 +48,7 @@ def wake(repo, name, event, base):
 
 def checks(repo, n):
     # --required includes legacy commit statuses and rules beyond ci-core / ci-ios.
-    result = subprocess.run(
+    result = wd.transport.command(
         ["gh", "pr", "checks", n, "--repo", repo, "--required", "--json", "name,state"],
         capture_output=True, text=True,
     )
@@ -285,3 +284,5 @@ if __name__ == "__main__":
         main()
     except (OSError, KeyError, TypeError, ValueError, wd.GitHubOperationError) as error:
         sys.exit(f"Candidate election failed: {wd.error_description(error)}")
+    finally:
+        wd.transport.output()

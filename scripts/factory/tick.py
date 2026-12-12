@@ -3,7 +3,6 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from http.client import parse_headers
 import json
 import os
 import re
@@ -14,6 +13,7 @@ import time
 from urllib.parse import urlencode
 
 from .decision_inbox import INBOX_MARKER
+from .sweep_transport import request_headers, retry_delay
 from .watchdog import BOT_ID, COPILOT_ID, DEPENDABOT_ID, REPORT_MARKER, STATE_MARKER, report_state
 
 
@@ -55,37 +55,10 @@ def request(method, path, body):
         response = subprocess.run(args, input=json.dumps(body).encode() if body is not None else None,
                                   stdout=page, stderr=subprocess.DEVNULL, timeout=90)
         page.seek(0)
-        status = re.fullmatch(rb"HTTP/[\d.]+ (\d{3})(?: [^\r\n]*)?\r?\n", page.readline())
-        if not status:
-            raise RuntimeError("no HTTP response")
-        code = int(status[1])
-        headers = parse_headers(page)
+        code, headers = request_headers(page)
         if response.returncode and code < 400:
             raise RuntimeError("incomplete HTTP response")
         yield code, headers, page
-
-
-def retry_delay(status, headers, page, attempt, now):
-    if status not in {403, 429, 500, 502, 503, 504}:
-        return None
-    waits = [2 ** attempt]
-    limited = status == 429
-    if "Retry-After" in headers:
-        raw = headers["Retry-After"]
-        waits.append(int(raw) if raw.isdigit() else (parsedate_to_datetime(raw) - now).total_seconds())
-        limited = True
-    if headers.get("X-RateLimit-Remaining") == "0":
-        waits.append(int(headers["X-RateLimit-Reset"]) - now.timestamp() + 1)
-        limited = True
-    if status in {403, 429}:
-        message = page.read(8192).lower()
-        if b"secondary rate limit" in message or b"abuse detection" in message:
-            if not limited:
-                waits.append(60 * 2 ** attempt)
-            limited = True
-        if not limited:
-            return None
-    return max(waits)
 
 
 class API:
@@ -96,6 +69,7 @@ class API:
         self.calls = 0
         self.now = None
         self.rate_limited = False
+        self.wait_budget = 300
 
     def call(self, path, method="GET", body=None):
         if self.rate_limited:
@@ -108,12 +82,18 @@ class API:
                     self.now = parsedate_to_datetime(headers["Date"]).astimezone(timezone.utc)
                 if 200 <= status < 300:
                     return json.load(page)
-                delay = retry_delay(status, headers, page, attempt, self.now or datetime.now(timezone.utc))
+                throttle = status in {403, 429} or "Retry-After" in headers or headers.get("X-RateLimit-Remaining") == "0"
+                try:
+                    delay = retry_delay(status, headers, page, attempt, self.now or datetime.now(timezone.utc))
+                except (TypeError, ValueError, KeyError, OverflowError):
+                    self.rate_limited = throttle
+                    raise RuntimeError("invalid GitHub retry headers") from None
             # A failed create may already have posted. Only replay explicit throttles.
-            if (delay is None or attempt == 3 or delay > 600 or
+            if (delay is None or attempt == 3 or delay > self.wait_budget or
                     (method == "POST" and path != "graphql" and status not in {403, 429})):
-                self.rate_limited = delay is not None and status in {403, 429}
+                self.rate_limited = delay is not None and throttle
                 raise RuntimeError(f"GitHub HTTP {status}")
+            self.wait_budget -= delay
             time.sleep(delay)
 
     def pages(self, path, **params):
@@ -281,13 +261,19 @@ def inspect_pull(api, queues, pull, allowed, pulls):
             issue = int(value)
             stamp = parse_time(pull["created_at"])
             pulls.by_issue[issue] = max(stamp, pulls.by_issue.get(issue, stamp))
-    for event in api.pages(f"issues/{number(pull['number'])}/events"):
+    for event in api.pages(f"issues/{number(pull['number'])}/timeline"):
         if (event["event"] == "reopened" or event["event"] == "unlabeled" and
                 (event.get("label") or {}).get("name") in STOPS):
             start = max(start, parse_time(event["created_at"]))
         if (event["event"] in {"ready_for_review", "auto_merge_enabled", "head_ref_force_pushed", "merged"}
                 or event["event"] == "labeled" and (event.get("label") or {}).get("name") == "factory:dependabot-ready"):
             queues.advanced(kind, event["created_at"])
+        if event["event"] == "reviewed" and pull["state"] == "open":
+            reviewer = event.get("user") or {}
+            if (reviewer.get("type") == "User" and reviewer.get("login") in allowed and
+                    event.get("commit_id") == pull["head"]["sha"] and
+                    event.get("state", "").lower() in {"approved", "changes_requested", "commented"}):
+                queues.advanced(kind, event["submitted_at"])
     if pull["state"] == "open" and not labels(pull) & STOPS:
         queues.advanced(kind, iso(start))
         queues.waiting(kind, iso(start))
@@ -468,10 +454,14 @@ def main():
         print(f"::error::Incomplete tick inventory/report ({type(error).__name__}); retry pending.")
         status = 1
     finally:
-        if api:
-            print(budget(api, sweeps))
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             output.write(f"pending={str(pending).lower()}\n")
+        if api:
+            line = budget(api, sweeps)
+            print(line)
+            if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+                with open(summary_path, "a", encoding="utf-8") as summary:
+                    summary.write(line + "\n")
     return status
 
 

@@ -15,14 +15,7 @@ name: Assign planned ideas
       skipped:
         description: Issue or PR numbers whose assignment checks failed
         value: ${{ jobs.assign.outputs.skipped }}
-  schedule:
-    - cron: '17 */6 * * *'
   workflow_dispatch:
-  workflow_run:
-    workflows: [Factory Planner, Factory slot signal, Triage Dependabot updates, Enable native auto-merge]
-    types: [completed]
-  issue_comment: # zizmor: ignore[dangerous-triggers]
-    types: [created]
 
 permissions: {}
 
@@ -31,21 +24,7 @@ jobs:
     if: >-
       vars.FACTORY_ASSIGN_ENABLED == 'true' &&
       github.ref == 'refs/heads/main' &&
-      (inputs.tick == true || (toJSON(inputs.tick) != 'false' &&
-       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'workflow_run' &&
-        github.event.workflow_run.conclusion == 'success' &&
-        ((github.event.workflow_run.name == 'Factory Planner' &&
-          github.event.workflow_run.head_branch == 'main' &&
-          github.event.workflow_run.event == 'issues') ||
-         (github.event.workflow_run.name == 'Factory slot signal' &&
-          (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'issues')) ||
-         ((github.event.workflow_run.name == 'Triage Dependabot updates' ||
-           github.event.workflow_run.name == 'Enable native auto-merge') &&
-          github.event.workflow_run.head_branch == 'main'))) ||
-       (github.event_name == 'issue_comment' &&
-        github.event.comment.user.login == 'kivarsha' &&
-        !github.event.issue.pull_request))))
+      (inputs.tick == true || (toJSON(inputs.tick) != 'false' && github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

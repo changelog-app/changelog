@@ -93,6 +93,9 @@ class WatchdogTests(unittest.TestCase):
         key = "FACTORY_APP_PRIVATE_KEY"
         self.assertEqual(workflow["true"]["workflow_call"]["secrets"], {
             key: {"required": True}, "GH_AW_AGENT_TOKEN": {"required": True}})
+        caller = load_workflow(WORKFLOWS / "factory-tick.yml")["jobs"]["watchdog"]
+        self.assertEqual(caller["secrets"], {name: "${{ secrets." + name + " }}"
+                                             for name in (key, "GH_AW_AGENT_TOKEN")})
         for phase in ("prepare", "arm"):
             self.assertEqual(workflow["jobs"][phase]["secrets"], {key: "${{ secrets.FACTORY_APP_PRIVATE_KEY }}"})
             self.assertEqual(workflow["jobs"][phase]["uses"], "./.github/workflows/factory-auto-merge.yml")
@@ -101,8 +104,10 @@ class WatchdogTests(unittest.TestCase):
                                        "issues": "write", "pull-requests": "read", "statuses": "read"})
 
     def test_api_failure_reports_only_endpoint_and_http_status(self):
-        result = subprocess.CompletedProcess([], 1, "", "secret response body (HTTP 403)")
-        with patch.object(watchdog.subprocess, "run", return_value=result), \
+        def forbidden(*args, stdout, **kwargs):
+            stdout.write(b"HTTP/2 403 Forbidden\r\n\r\nsecret response body")
+            return subprocess.CompletedProcess([], 1, None, b"secret response body (HTTP 403)")
+        with patch.object(watchdog.subprocess, "run", side_effect=forbidden), \
              patch.dict(os.environ, {"GH_REPO": "kivarsha/changelog"}):
             with self.assertRaises(watchdog.GitHubOperationError) as failure:
                 watchdog.run("api", "repos/kivarsha/changelog/issues/27/comments?token=secret")

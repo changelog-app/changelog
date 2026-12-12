@@ -205,7 +205,10 @@ class AssignmentWorkflowTests(unittest.TestCase):
         relay = load_workflow(WORKFLOW.with_name("factory-slot-signal.yml"))
         self.assertEqual(relay["permissions"], {})
         self.assertEqual(relay["on"]["pull_request"]["types"], ["closed", "labeled"])
-        self.assertIn(relay["name"], workflow["on"]["workflow_run"]["workflows"])
+        self.assertEqual(set(workflow["on"]), {"workflow_dispatch", "workflow_call"})
+        tick = load_workflow(WORKFLOW.with_name("factory-tick.yml"))
+        self.assertIn(relay["name"], tick["true"]["workflow_run"]["workflows"])
+        self.assertEqual(tick["jobs"]["assign"]["uses"], "./.github/workflows/factory-assign.yml")
         issue, comments = self.fixture()
         queue = [self.queue_item(9), self.queue_item(8), self.queue_item(7)]
         # Model two triggers taking the Actions lock in turn, before any PR appears.

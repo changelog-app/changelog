@@ -10,6 +10,7 @@ import sys
 from urllib.parse import quote, urlsplit
 
 from scripts.factory.planner import PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, PlanReason
+from scripts.factory.sweep_transport import transport
 
 
 BOT_ID = 41898282
@@ -94,7 +95,21 @@ def metric(action, number=None):
 
 
 def run(*args, allowed=(0,), input_data=None):
-    result = subprocess.run(
+    # Replay only the read shapes used by these workers. Fields on gh api
+    # silently select POST, so never infer GET from absence of --method.
+    if args[:1] == ("api",) and input_data is None:
+        paginated = len(args) == 4 and args[1:3] == ("--paginate", "--slurp")
+        projected = len(args) == 4 and args[2] == "--jq"
+        if paginated or projected or len(args) == 2:
+            path = args[-1] if paginated else args[1]
+            if not path.startswith("-"):
+                try:
+                    if paginated:
+                        return json.dumps(list(transport.pages(path)))
+                    return transport.read(path, options=args[2:] if projected else ())
+                except RuntimeError as error:
+                    raise operation_error(args, str(error)) from None
+    result = transport.command(
         ["gh", *args], input=input_data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     )
     if result.returncode not in allowed:
@@ -102,16 +117,22 @@ def run(*args, allowed=(0,), input_data=None):
     return result.stdout
 
 
+def api_pages(path):
+    try:
+        yield from transport.pages(path)
+    except RuntimeError as error:
+        raise operation_error(("api", path), str(error)) from None
+
+
 def api(path, *, paginate=False):
-    args = ["api"]
     if paginate:
-        args += ["--paginate", "--slurp"]
-    value = json.loads(run(*args, path))
-    if paginate:
-        if not isinstance(value, list) or not all(isinstance(page, list) for page in value):
-            raise ValueError("invalid paginated response")
-        return [entry for page in value for entry in page]
-    return value
+        rows = []
+        for page in api_pages(path):
+            if not isinstance(page, list):
+                raise ValueError("invalid paginated response")
+            rows.extend(page)
+        return rows
+    return json.loads(run("api", path))
 
 
 def write(path, *args):
@@ -136,7 +157,7 @@ def trusted_pull(pull, repo, allowed):
 
 
 def check_state(number):
-    result = subprocess.run(
+    result = transport.command(
         ["gh", "pr", "checks", str(number), "--repo", os.environ["GH_REPO"], "--required",
          "--json", "name,state,completedAt"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
@@ -632,3 +653,5 @@ if __name__ == "__main__":
     except (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Watchdog failed: {error_description(error)}", file=sys.stderr)
         sys.exit(1)
+    finally:
+        transport.output()

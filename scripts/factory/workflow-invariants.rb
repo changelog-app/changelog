@@ -7,7 +7,7 @@ require "open3"
 require "yaml"
 
 module FactoryWorkflowInvariants
-  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|ci_concurrency|command_acks|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|merge_candidate|metrics|planner|privacy|repo_settings|retro|tick|tick_workflow|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
+  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|ci_concurrency|command_acks|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|merge_candidate|metrics|planner|privacy|repo_settings|retro|sweep_transport|tick|tick_workflow|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
   REQUIRED_JOBS = { ".github/workflows/ci.yml" => %w[ci-core], ".github/workflows/ci-ios.yml" => %w[ci-ios] }.freeze
   WRITE_JOBS = {
     ".github/workflows/factory-auto-merge.yml" => "enable",
@@ -42,7 +42,7 @@ module FactoryWorkflowInvariants
     "workflow_dispatch" => nil,
     "workflow_run" => { "workflows" => WAKEUP_NAMES.values, "types" => ["completed"] },
     "issues" => { "types" => %w[opened labeled closed assigned unassigned] },
-    "issue_comment" => { "types" => ["created"] },
+    "issue_comment" => { "types" => %w[created edited deleted] },
     "pull_request" => { "types" => ["closed"] },
     "schedule" => [{ "cron" => "7,37 * * * *" }]
   }.freeze
@@ -55,8 +55,8 @@ module FactoryWorkflowInvariants
   # Review both sides of each disjunction: tick input cannot bypass main,
   # native events cannot gain authority through a missing/false input.
   WORKER_ENTRY_GUARDS = {
-    "decisions" => "a75b26bba9897c4342a932e36964b763b47bfaf443704b2bb4dcd1a93f2c7e6e",
-    "assign" => "5c9a833a5275cf87f0bdd30873e37585409036f9144967f3847b9203225dd02a",
+    "decisions" => "eff87a7eb7414d0dcf973f6c64c7aaf6bfe92840944150a53b626100a2e3cff3",
+    "assign" => "58cb9ab0dea148285c91d32e82925de4a17dee920f1cee383e3f49bd647e7a52",
     "dependabot" => "6a0147028f10018b66ae7bf416c9407b9d1f211cea147e7fb35d119fadd81c44",
     "retro" => "f5acd1164771aa68cd987d286f3a284103fa4e77f27e9e266fbfb66d478fde88"
   }.freeze
@@ -193,6 +193,9 @@ module FactoryWorkflowInvariants
 
   def self.worker_call?(worker, events)
     return false unless events.is_a?(Hash) && events["workflow_call"].is_a?(Hash)
+    if %w[assign decisions].include?(worker)
+      return false unless events.keys.sort == %w[workflow_call workflow_dispatch] && events["workflow_dispatch"].nil?
+    end
 
     call = events["workflow_call"]
     inputs = call["inputs"]

@@ -3,18 +3,13 @@
 from datetime import datetime, timedelta, timezone
 import json
 import re
-import subprocess
 
 from scripts.factory.planner import recommendation_letter
+from scripts.factory.watchdog import api_pages, run as _gh
 
 
 INBOX_MARKER = "<!-- factory-decisions-inbox:v1 -->"
 BOT_ID = 41898282
-
-
-def _gh(*args):
-    return subprocess.run(["gh", *args], check=True, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True).stdout
 
 
 def _positive_id(value):
@@ -54,8 +49,7 @@ def _verified_inbox(inbox):
 def find_inbox(repo):
     """Read the identity, without creating an issue or changing its pin."""
     # REST listing avoids search-index lag after an interrupted create.
-    pages = json.loads(_gh("api", "--paginate", "--slurp",
-                           f"repos/{repo}/issues?state=all&per_page=100"))
+    pages = api_pages(f"repos/{repo}/issues?state=all&per_page=100")
     candidates = [i for page in pages for i in page if "pull_request" not in i and _bot(i)
                   and (i.get("body") == INBOX_MARKER or i.get("title") == "Decisions")]
     if len(candidates) > 1:

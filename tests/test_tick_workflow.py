@@ -16,7 +16,7 @@ class TickWorkflowTests(unittest.TestCase):
         self.assertEqual(events["schedule"], [{"cron": "7,37 * * * *"}])
         self.assertEqual(set(events["issues"]["types"]),
                          {"opened", "labeled", "closed", "assigned", "unassigned"})
-        self.assertEqual(events["issue_comment"]["types"], ["created"])
+        self.assertEqual(set(events["issue_comment"]["types"]), {"created", "edited", "deleted"})
         self.assertEqual(events["pull_request"]["types"], ["closed"])
         signal = load_workflow(WORKFLOWS / "factory-slot-signal.yml")
         self.assertIn("closed", signal["on"]["pull_request"]["types"])

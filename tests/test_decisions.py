@@ -10,6 +10,7 @@ from unittest.mock import mock_open, patch
 from scripts.factory import decisions
 from scripts.factory.decisions import state, valid_reply
 from tests.test_planner import example
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 
 class DecisionTests(unittest.TestCase):
@@ -24,17 +25,13 @@ class DecisionTests(unittest.TestCase):
         self.assertTrue(concurrency["group"])
         self.assertIs(concurrency["cancel-in-progress"], False)
 
-    def test_decisions_poll_every_five_minutes(self):
-        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/factory-decisions.yml"
-        result = subprocess.run(
-            ["ruby", "-ryaml", "-rjson", "-e",
-             'puts JSON.generate(YAML.safe_load(File.read(ARGV[0]))[true])', str(workflow)],
-            check=True, stdout=subprocess.PIPE, text=True,
-        )
-        triggers = json.loads(result.stdout)
-        self.assertIn({"cron": "*/5 * * * *"}, triggers["schedule"])
-        self.assertIn("created", triggers["issue_comment"]["types"])
-        self.assertIn("workflow_dispatch", triggers)
+    def test_tick_owns_decision_wakeups(self):
+        worker = load_workflow(WORKFLOWS / "factory-decisions.yml")
+        self.assertEqual(set(worker["true"]), {"workflow_dispatch", "workflow_call"})
+        tick = load_workflow(WORKFLOWS / "factory-tick.yml")
+        self.assertEqual(tick["jobs"]["decisions"]["uses"], "./.github/workflows/factory-decisions.yml")
+        self.assertEqual(set(tick["true"]["issue_comment"]["types"]), {"created", "edited", "deleted"})
+        self.assertIn("Factory Planner", tick["true"]["workflow_run"]["workflows"])
 
     def setUp(self):
         data = example()
