@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -8,7 +10,10 @@ import unittest
 from unittest.mock import patch
 
 from scripts.factory import decision_inbox as inbox
-from scripts.factory.planner import InvalidPlan, admitted, form_requires_decision, parse_comment, parse_plan, recommendation_letter
+from scripts.factory import planner_followup as followup
+from scripts.factory.planner import (
+    InvalidPlan, PlanReason, admitted, form_requires_decision, parse_comment, parse_plan, recommendation_letter,
+)
 from scripts.factory.planner_followup import decision_brief, published_plan
 
 
@@ -24,6 +29,17 @@ def example():
         "options": [],
         "recommendation": "",
     }
+
+
+def comment_body(raw):
+    return (
+        "Factory plan (v1)\n"
+        "- [ ] Architecture/simplicity: review\n"
+        "- [ ] Design/accessibility: review\n"
+        "- [ ] Security/privacy: review\n"
+        "- [ ] Test: review\n"
+        f"```json\n{raw}\n```"
+    )
 
 
 class AdmissionTests(unittest.TestCase):
@@ -58,7 +74,7 @@ class PlanTests(unittest.TestCase):
         for area in ("Data or privacy", "Money or billing", "Authentication or authorization"):
             with self.subTest(area=area):
                 self.assertTrue(form_requires_decision(form.replace(f"[ ] {area}", f"[x] {area}")))
-        with self.assertRaises(InvalidPlan):
+        with self.assertRaisesRegex(InvalidPlan, "^bad_form$"):
             form_requires_decision(form.replace("### Sensitive areas", "### Other"))
 
     def test_valid_routine_and_decision_plans(self):
@@ -89,27 +105,26 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(recommendation_letter(parse_plan(json.dumps(data))), expected)
 
     def test_rejects_missing_lens_and_ambiguous_decisions(self):
-        cases = []
         missing = example()
         del missing["test"]
-        cases.append(missing)
-        for changes in (
-            {"decision_needed": True},
-            {"risk": "high"},
-            {"decision_needed": True, "question": "Which?", "options": ["@all"], "recommendation": "A"},
-            {"decision_needed": True, "question": "Which?", "options": ["B. Later"], "recommendation": "A"},
-            {"decision_needed": False, "options": ["Option A"]},
-            {"decision_needed": True, "options": ["A", "B", "C", "D"], "recommendation": "A"},
-            {"decision_needed": True, "options": ["word " * 60], "recommendation": "A"},
-            {"decision_needed": 1},
-            {"risk": []},
+        decision = example() | {"decision_needed": True, "question": "Which?", "options": ["One"], "recommendation": "A"}
+        for item, reason in (
+            (missing, PlanReason.BAD_KEYS),
+            (example() | {"decision_needed": True}, PlanReason.BAD_DECISION),
+            (example() | {"risk": "high"}, PlanReason.HIGH_RISK_NO_DECISION),
+            (decision | {"options": ["@all"]}, PlanReason.DECISION_AT_SIGN),
+            (decision | {"options": ["Two\nlines"]}, PlanReason.DECISION_MULTILINE),
+            (decision | {"options": ["B. Later"]}, PlanReason.OPTION_LABEL),
+            (example() | {"options": ["Option A"]}, PlanReason.BAD_DECISION),
+            (decision | {"options": ["A", "B", "C", "D"]}, PlanReason.BAD_FIELD),
+            (decision | {"options": ["word " * 60]}, PlanReason.DECISION_TOO_LONG),
+            (example() | {"decision_needed": 1}, PlanReason.BAD_FIELD),
+            (example() | {"risk": []}, PlanReason.BAD_FIELD),
+            (example() | {"test": "x" * 4001}, PlanReason.FIELD_TOO_LONG),
         ):
-            item = example()
-            item.update(changes)
-            cases.append(item)
-        for item in cases:
-            with self.subTest(item=item), self.assertRaises(InvalidPlan):
+            with self.subTest(reason=reason), self.assertRaises(InvalidPlan) as error:
                 parse_plan(json.dumps(item))
+            self.assertIs(error.exception.reason, reason)
 
     def test_prompt_word_limit_fits_the_published_brief(self):
         data = example()
@@ -117,35 +132,6 @@ class PlanTests(unittest.TestCase):
                     options=["One", "Two", "Three"], recommendation="One")
         brief = decision_brief(parse_plan(json.dumps(data)), 42)
         self.assertLessEqual(len(brief.split()), 60)
-
-    def test_failed_plan_cleanup_only_removes_the_expected_bot_comment(self):
-        source = subprocess.run(
-            ["ruby", "-ryaml", "-rjson", "-e",
-             'doc = File.read(ARGV[0]).split("---", 3)[1]; '
-             'puts JSON.generate(YAML.safe_load(doc)["jobs"]["route"]["steps"][2]["run"])',
-             str(Path(__file__).resolve().parents[1] / ".github/workflows/factory-planner.md")],
-            check=True, stdout=subprocess.PIPE, text=True,
-        )
-        script = json.loads(source.stdout)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            mock = root / "gh"
-            mock.write_text('#!/bin/sh\ncase "$*" in *DELETE*) touch "$FIXTURE_ROOT/deleted" ;; '
-                            '*) cat "$FIXTURE_ROOT/comment.json" ;; esac\n')
-            mock.chmod(0o755)
-            env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
-                                "GH_REPO": "kivarsha/changelog", "ISSUE_NUMBER": "7", "COMMENT_ID": "42"}
-            comment = {"user": {"id": 41898282}, "body": "Factory plan (v1)",
-                       "issue_url": "https://api.github.com/repos/kivarsha/changelog/issues/7",
-                       "created_at": "time", "updated_at": "time"}
-            (root / "comment.json").write_text(json.dumps(comment))
-            self.assertEqual(subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True).returncode, 0)
-            self.assertTrue((root / "deleted").exists())
-            (root / "deleted").unlink()
-            comment["user"]["id"] = 1
-            (root / "comment.json").write_text(json.dumps(comment))
-            self.assertNotEqual(subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True).returncode, 0)
-            self.assertFalse((root / "deleted").exists())
 
     def test_existing_decision_prevents_replanning(self):
         source = subprocess.run(
@@ -159,11 +145,14 @@ class PlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             mock = root / "gh"
-            mock.write_text('#!/bin/sh\ncat "$FIXTURE_ROOT/comments.json"\n')
+            mock.write_text('#!/bin/sh\ncase "$*" in *comments*) cat "$FIXTURE_ROOT/comments.json" ;; '
+                            '*) cat "$FIXTURE_ROOT/issue.json" ;; esac\n')
             mock.chmod(0o755)
             env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
                                 "GH_REPO": "kivarsha/changelog", "ISSUE_NUMBER": "7"}
             comments = root / "comments.json"
+            issue = root / "issue.json"
+            issue.write_text('{"labels":[]}')
             comments.write_text("[[]]")
             self.assertEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
                                             env=env, capture_output=True).returncode, 0)
@@ -171,24 +160,22 @@ class PlanTests(unittest.TestCase):
                 comments.write_text(json.dumps([[{"user": {"id": 41898282}, "body": body}]]))
                 self.assertNotEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
                                                    env=env, capture_output=True).returncode, 0)
+            comments.write_text("[[]]")
+            issue.write_text('{"labels":[{"name":"factory:plan-failed"}]}')
+            self.assertNotEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
+                                               env=env, capture_output=True).returncode, 0)
 
     def test_rejects_duplicate_keys_and_large_or_malformed_output(self):
-        for raw in ('{"risk":"low","risk":"high"}', "not json", "x" * 16385):
-            with self.subTest(raw=raw[:30]), self.assertRaises(InvalidPlan):
+        for raw, reason in (('{"risk":"low","risk":"high"}', "bad_keys"),
+                            ("not json", "bad_json"), ("é" * 8193, "plan_too_large")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(InvalidPlan, f"^{reason}$"):
                 parse_plan(raw)
 
     def test_published_plan_requires_one_marker_and_one_json_block(self):
-        body = (
-            "Factory plan (v1)\n"
-            "- [ ] Architecture/simplicity: review\n"
-            "- [ ] Design/accessibility: review\n"
-            "- [ ] Security/privacy: review\n"
-            "- [ ] Test: review\n"
-            "```json\n" + json.dumps(example()) + "\n```"
-        )
+        body = comment_body(json.dumps(example()))
         self.assertFalse(parse_comment(body).decision_needed)
         for invalid in (body.replace("Factory plan (v1)", "other"), body + body):
-            with self.subTest(invalid=invalid), self.assertRaises(InvalidPlan):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(InvalidPlan, "^bad_comment$"):
                 parse_comment(invalid)
 
         comment = {
@@ -201,8 +188,124 @@ class PlanTests(unittest.TestCase):
             comment | {"updated_at": "later"},
             comment | {"issue_url": "https://api.github.com/repos/kivarsha/changelog/issues/2"},
         ):
-            with self.subTest(invalid=invalid), self.assertRaises(InvalidPlan):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(InvalidPlan, "^unverified_comment$"):
                 published_plan(invalid, 1)
+
+
+class FollowupTests(unittest.TestCase):
+    issue = {
+        "state": "open", "title": "Synthetic idea", "user": {"login": "allowed"},
+        "body": ("### Problem\nx\n### Desired outcome\nx\n### Acceptance criteria\nx\n"
+                 "### Sensitive areas\n- [ ] Data or privacy\n- [ ] Money or billing\n"
+                 "- [ ] Authentication or authorization\n"),
+    }
+    original_event = {"issue": issue, "sender": {"login": "allowed"}}
+    bad_body = comment_body("DO_NOT_LOG_THIS_SYNTHETIC_TEXT")
+    valid_body = comment_body(json.dumps(example()))
+
+    def invoke(self, event, body, *, issue=None, replacement=None, preflight=False, comment_id="42"):
+        comment = {"body": body, "user": {"id": followup.ACTION_BOT_ID}, "created_at": "time",
+                   "updated_at": "time", "issue_url": f"https://api.github.com/repos/{followup.REPO}/issues/7"}
+        writes = []
+        reads = 0
+
+        def gh(*args, payload=None):
+            nonlocal reads
+            if args == ("api", f"repos/{followup.REPO}/issues/comments/42"):
+                reads += 1
+                return json.dumps(comment if reads == 1 or replacement is None else comment | replacement)
+            if args == ("api", f"repos/{followup.REPO}/issues/7"):
+                return json.dumps(self.issue if issue is None else issue)
+            writes.append((args, payload))
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "event.json"
+            path.write_text(json.dumps(event))
+            output, summary = root / "output", root / "summary"
+            output.touch()
+            summary.touch()
+            env = {"GITHUB_EVENT_PATH": str(path), "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary),
+                   "ISSUE_NUMBER": "7", "COMMENT_ID": comment_id, "FACTORY_ALLOWED_AUTHORS": '["allowed"]',
+                   "GITHUB_RUN_ATTEMPT": "1", "GITHUB_EVENT_NAME": "workflow_dispatch" if "inputs" in event else "issues"}
+            args = ["planner_followup"] + (["--check-retry"] if preflight else [])
+            stdout, stderr = StringIO(), StringIO()
+            with patch.dict(os.environ, env), patch.object(followup.sys, "argv", args), \
+                 patch.object(followup, "gh", side_effect=gh), redirect_stdout(stdout), redirect_stderr(stderr):
+                result = followup.cli()
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertNotIn("DO_NOT_LOG_THIS_SYNTHETIC_TEXT", stderr.getvalue() + summary.read_text() + repr(writes))
+            self.assertEqual(stderr.getvalue(), summary.read_text())
+            return result, output.read_text(), summary.read_text(), writes
+
+    def test_retry_uses_only_the_reason_and_accepts_a_corrected_plan(self):
+        result, output, summary, writes = self.invoke(self.original_event, self.bad_body)
+        self.assertEqual((result, output, summary), (0, "", "Planner verification failed: bad_json\n"))
+        self.assertEqual(len(writes), 2)
+        self.assertIn("DELETE", writes[0][0])
+        self.assertTrue(writes[1][0][3].endswith("/dispatches"))
+        dispatch = writes[1][1]
+        self.assertEqual(dispatch["ref"], "main")
+        self.assertEqual(dispatch["inputs"]["reason"], "bad_json")
+        retry = {"inputs": dispatch["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
+        self.assertEqual(self.invoke(retry, self.bad_body, preflight=True), (0, "reason=bad_json\n", "", []))
+        result, output, summary, writes = self.invoke(retry, self.valid_body)
+        self.assertEqual((result, summary, writes), (0, "", []))
+        self.assertIn("decision_needed=false\n", output)
+        self.assertIn("input_hash=", output)
+
+    def test_second_failure_reports_the_code_and_never_dispatches_again(self):
+        dispatch = self.invoke(self.original_event, self.bad_body)[3][1][1]
+        retry = {"inputs": dispatch["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
+        result, output, summary, writes = self.invoke(retry, "bad marker")
+        self.assertEqual((result, output, summary), (1, "", "Planner verification failed: bad_comment\n"))
+        self.assertEqual(len(writes), 4)
+        self.assertEqual(writes[1][0][-1], "<!-- factory-plan-failed:v1:bad_comment -->")
+        self.assertFalse(any("dispatches" in " ".join(args) or "@" in " ".join(args) for args, _ in writes))
+
+    def test_missing_comment_on_retry_reports_bad_comment_without_deleting(self):
+        dispatch = self.invoke(self.original_event, self.bad_body)[3][1][1]
+        retry = {"inputs": dispatch["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
+        result, output, summary, writes = self.invoke(retry, None, comment_id="")
+        self.assertEqual((result, output, summary), (1, "", "Planner verification failed: bad_comment\n"))
+        self.assertEqual(len(writes), 3)
+        self.assertEqual(writes[0][0][-1], "<!-- factory-plan-failed:v1:bad_comment -->")
+
+    def test_stale_or_untrusted_retry_does_not_reach_the_model(self):
+        dispatch = self.invoke(self.original_event, self.bad_body)[3][1][1]
+        retry = {"inputs": dispatch["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
+        for event, issue, reason in (
+            (retry, self.issue | {"title": "Changed"}, "issue_changed"),
+            (retry, self.issue | {"user": {"login": "outsider"}}, "verification_error"),
+            (retry | {"sender": {"id": 1}}, self.issue, "verification_error"),
+            (retry | {"inputs": retry["inputs"] | {"aw_context": "{}"}}, self.issue, "verification_error"),
+        ):
+            with self.subTest(reason=reason):
+                self.assertEqual(self.invoke(event, self.bad_body, issue=issue, preflight=True),
+                                 (1, "", f"Planner verification failed: {reason}\n", []))
+
+    def test_cleanup_rechecks_comment_identity_before_writing(self):
+        for replacement in ({"user": {"id": 1}}, {"created_at": "earlier"},
+                            {"issue_url": f"https://api.github.com/repos/{followup.REPO}/issues/8"}):
+            with self.subTest(replacement=replacement):
+                result, output, summary, writes = self.invoke(self.original_event, self.bad_body, replacement=replacement)
+                self.assertEqual((result, output, writes), (1, "", []))
+                self.assertIn("unverified_comment", summary)
+
+    def test_followup_rules_distinguish_issue_form_and_recommendation_failures(self):
+        sensitive = self.issue | {"body": self.issue["body"].replace("[ ] Data", "[x] Data")}
+        malformed = self.issue | {"body": "Missing form"}
+        decision = example() | dict(decision_needed=True, question="Which?", options=["One"], recommendation="B")
+        for issue, body, reason, retryable in (
+            (sensitive, self.valid_body, "sensitive_no_decision", True),
+            (malformed, self.valid_body, "bad_form", False),
+            (self.issue, comment_body(json.dumps(decision)), "recommendation_letter", True),
+        ):
+            with self.subTest(reason=reason):
+                result, output, summary, writes = self.invoke(self.original_event | {"issue": issue}, body, issue=issue)
+                self.assertEqual((result, output, summary),
+                                 (0 if retryable else 1, "", f"Planner verification failed: {reason}\n"))
+                self.assertEqual(len(writes), 2 if retryable else 1)
 
 
 class InboxTests(unittest.TestCase):
