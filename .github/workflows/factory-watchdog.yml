@@ -1,13 +1,17 @@
 name: Factory watchdog
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] - CI completion is a signal only; checkout stays on main.
-    workflows: [CI]
+    workflows: [CI, CI iOS]
     types: [completed]
   schedule:
     - cron: '*/30 * * * *'
     - cron: '17 4 * * *'
   workflow_dispatch:
     inputs:
+      merge_only:
+        description: Reconcile the merge queue without repair or reporting work
+        type: boolean
+        default: false
       probe_pr:
         description: Synthetic halted draft PR for the bot-mention probe
         required: false
@@ -24,6 +28,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      tick: ${{ steps.trigger.outputs.tick }}
     permissions:
       actions: write
       checks: read
@@ -32,12 +38,30 @@ jobs:
       pull-requests: read
       statuses: read
     steps:
+      - name: Verify merge queue wakeup
+        id: trigger
+        if: >-
+          !inputs.probe_pr && github.event.schedule != '17 4 * * *' &&
+          (github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository &&
+          (github.event.workflow_run.event == 'pull_request' ||
+          (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUSH_SHA: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha || '' }}
+        run: |
+          if [ -n "$PUSH_SHA" ]; then
+            main="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
+            [ "$main" = "$PUSH_SHA" ] || exit 0
+          fi
+          echo 'tick=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
           persist-credentials: false
       - name: Check watchdog history
         id: history
+        if: ${{ !inputs.merge_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -55,11 +79,99 @@ jobs:
           FACTORY_CHECK_PARKED: ${{ github.event.schedule == '17 4 * * *' }}
         run: python3 -m scripts.factory.watchdog
 
+  prepare:
+    needs: watchdog
+    if: ${{ !cancelled() && needs.watchdog.outputs.tick == 'true' && github.run_attempt == 1 }}
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+    uses: ./.github/workflows/factory-auto-merge.yml # zizmor: ignore[self-repository] - protected caller revision; actionlint requires ./ syntax.
+    with:
+      phase: prepare
+
+  elect:
+    needs: prepare
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      checks: read
+      statuses: read
+      pull-requests: read
+    outputs:
+      valid: ${{ steps.queue.outputs.valid }}
+      candidate: ${{ steps.queue.outputs.candidate }}
+      head: ${{ steps.queue.outputs.head }}
+      base: ${{ steps.queue.outputs.base }}
+      update: ${{ steps.queue.outputs.update }}
+      record: ${{ steps.queue.outputs.record }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Elect merge candidate
+        id: queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+          NOMINEES: ${{ needs.prepare.outputs.nominees }}
+        run: python3 -m scripts.factory.merge_candidate
+
+  arm:
+    needs: elect
+    if: needs.elect.outputs.valid == 'true' && github.run_attempt == 1
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+    uses: ./.github/workflows/factory-auto-merge.yml # zizmor: ignore[self-repository] - protected caller revision; actionlint requires ./ syntax.
+    with:
+      phase: arm
+      candidate: ${{ needs.elect.outputs.candidate }}
+      head: ${{ needs.elect.outputs.head }}
+      base: ${{ needs.elect.outputs.base }}
+
+  record:
+    needs: [elect, arm]
+    if: needs.elect.outputs.record != '' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      recorded: ${{ steps.journal.outputs.recorded }}
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Record verified handoff
+        id: journal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          QUEUE_RECORD: ${{ needs.elect.outputs.record }}
+        run: python3 -m scripts.factory.merge_candidate --record
+
   update_behind:
-    if: github.ref == 'refs/heads/main' && !inputs.probe_pr && github.event.schedule != '17 4 * * *' && github.event_name != 'workflow_run'
+    needs: [elect, record]
+    if: >-
+      github.ref == 'refs/heads/main' && !inputs.probe_pr && github.event.schedule != '17 4 * * *' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')) &&
+      needs.elect.outputs.update == 'true' && github.run_attempt == 1 && needs.record.outputs.recorded == 'true'
     environment: factory-write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      unused: ${{ steps.update.outcome == 'skipped' || steps.update.outputs.unused == 'true' }}
     permissions:
       contents: read
     steps:
@@ -96,18 +208,47 @@ jobs:
         if: steps.app-token.outputs.token == '' && steps.app-token-retry.outputs.token == ''
         run: echo "::warning::Skipped branch update. Neither factory App token mint returned a token."
       - name: Update one behind branch
+        id: update
         if: steps.app-token.outputs.token != '' || steps.app-token-retry.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || steps.app-token-retry.outputs.token }}
           GH_REPO: ${{ github.repository }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+          CANDIDATE: ${{ needs.elect.outputs.candidate }}
+          CANDIDATE_HEAD: ${{ needs.elect.outputs.head }}
+          CANDIDATE_BASE: ${{ needs.elect.outputs.base }}
         run: python3 -m scripts.factory.watchdog --update-behind
+
+  release_unused:
+    needs: [elect, record, update_behind]
+    if: >-
+      !cancelled() && github.run_attempt == 1 && needs.elect.outputs.update == 'true' &&
+      needs.record.result == 'success' && needs.update_behind.outputs.unused == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Release unsubmitted update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CANDIDATE: ${{ needs.elect.outputs.candidate }}
+          CANDIDATE_HEAD: ${{ needs.elect.outputs.head }}
+          CANDIDATE_BASE: ${{ needs.elect.outputs.base }}
+        run: python3 -m scripts.factory.merge_candidate --release
 
   nudge:
     if: >-
-      vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' && !inputs.probe_pr &&
+      vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' && !inputs.probe_pr && !inputs.merge_only &&
       ((github.event_name == 'schedule' && github.event.schedule == '*/30 * * * *') ||
-      github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run')
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI'))
     environment: factory-assign
     runs-on: ubuntu-24.04
     timeout-minutes: 10

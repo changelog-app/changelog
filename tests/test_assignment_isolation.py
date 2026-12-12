@@ -12,7 +12,7 @@ WORKFLOWS = ROOT / ".github/workflows"
 ASSIGNMENT_JOBS = {
     ("factory-assign.yml", "assign"): "3e5b2795a29e8f2f33c9785fd271e09764449a0cd411d75ddaee3827763b7de2",
     ("factory-canary.yml", "hashes"): "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
-    ("factory-watchdog.yml", "nudge"): "ad8575874176feece9866c8984679e42ae49304510c671f58373a63b01af2fb2",
+    ("factory-watchdog.yml", "nudge"): "04503dcc68bc9cd074e03e683ea026b576b3b4a74e3fae00d2d5f5c0dd610e13",
 }
 
 
@@ -62,7 +62,11 @@ class AssignmentIsolationTests(unittest.TestCase):
                     environment = environment.get("name")
                 self.assertTrue(environment is None or isinstance(environment, str), (path, name))
                 self.assertFalse(isinstance(environment, str) and "${{" in environment, (path, name))
-                self.assertNotIn("uses", job, (path, name))
+                if path.name == "factory-watchdog.yml" and name in {"prepare", "arm"}:
+                    self.assertEqual(job.get("uses"), "./.github/workflows/factory-auto-merge.yml")
+                    self.assertNotIn("secrets", job)
+                else:
+                    self.assertNotIn("uses", job, (path, name))
                 self.assertFalse(str(job.get("secrets", "")).lower() == "inherit", (path, name))
                 key = (path.name, name)
                 if isinstance(environment, str) and environment.casefold() == "factory-assign":

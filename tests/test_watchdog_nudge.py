@@ -40,10 +40,11 @@ class WatchdogNudgeTests(unittest.TestCase):
         cls.script = cls.job["steps"][0]["run"]
 
     def test_ci_completion_enables_only_main_nudges(self):
-        self.assertEqual(self.workflow["true"]["workflow_run"], {"workflows": ["CI"], "types": ["completed"]})
+        self.assertEqual(self.workflow["true"]["workflow_run"], {"workflows": ["CI", "CI iOS"], "types": ["completed"]})
         self.assertEqual(self.job["if"], "vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' "
-                         "&& !inputs.probe_pr && ((github.event_name == 'schedule' && github.event.schedule == "
-                         "'*/30 * * * *') || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run')")
+                         "&& !inputs.probe_pr && !inputs.merge_only && ((github.event_name == 'schedule' && github.event.schedule == "
+                         "'*/30 * * * *') || github.event_name == 'workflow_dispatch' || "
+                         "(github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI'))")
 
     def execute(self, *, pr=PR, live=None, final=None, timeline=(), comments=(), principal=OWNER,
                 runs=(), broken_route=None):
