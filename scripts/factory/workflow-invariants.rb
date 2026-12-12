@@ -142,6 +142,7 @@ module FactoryWorkflowInvariants
     else return false
     end
     job == fields.merge("uses" => "./.github/workflows/factory-auto-merge.yml",
+      "secrets" => { "FACTORY_APP_PRIVATE_KEY" => TOKEN_INPUTS.fetch("private-key") },
       "permissions" => { "actions" => "write", "issues" => "write", "contents" => "read" })
   end
 
@@ -322,7 +323,9 @@ module FactoryWorkflowInvariants
       elsif assignment_env || assignment_token
         errors << "#{path}: assignment credential job is not allowlisted"
       end
-      if secret_reference?(job) && !trusted_environments.include?(environment)
+      # Only the exact local phase call may forward the name to the environment-bound mint.
+      merge_call = merge_phase_call?(path, name, job)
+      if !merge_call && secret_reference?(job) && !trusted_environments.include?(environment)
         errors << "#{path}: secret reference outside a verified main-only environment"
       end
       steps = job["steps"] || []
@@ -342,13 +345,13 @@ module FactoryWorkflowInvariants
         elsif %w[factory-write factory-checks].include?(environment.to_s.downcase)
           errors << "#{path}: #{environment} job is not allowlisted"
         end
-        if secret_reference?(monitored) { |secret| secret.nil? || %w[FACTORY_APP_PRIVATE_KEY FACTORY_CHECKS_APP_PRIVATE_KEY].include?(secret.upcase) }
+        if !merge_call && secret_reference?(monitored) { |secret| secret.nil? || %w[FACTORY_APP_PRIVATE_KEY FACTORY_CHECKS_APP_PRIVATE_KEY].include?(secret.upcase) }
           errors << "#{path}: private key or dynamic secrets access is forbidden"
         end
       end
 
       uses = steps.filter_map { |step| step.is_a?(Hash) ? step["uses"] : nil }
-      uses << job["uses"] unless merge_phase_call?(path, name, job)
+      uses << job["uses"] unless merge_call
       if job["uses"].to_s.match?(%r{\Akivarsha/changelog/\.github/workflows/factory-auto-merge\.yml@}i)
         errors << "#{path}: merger calls must use the watchdog revision and election"
       end
