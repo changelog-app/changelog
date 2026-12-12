@@ -398,6 +398,32 @@ class WatchdogTests(unittest.TestCase):
             self.assertIn("Waiting: #14", body)
             self.assertNotIn("#16", body)
 
+    def test_planner_exhaustion_reports_only_verified_codes_without_owner_ping(self):
+        state = {"planner:7": {"fingerprint": "99", "since": ago(3)}}
+        body = (watchdog.REPORT_MARKER + "\n" + watchdog.STATE_MARKER +
+                json.dumps(state, sort_keys=True) + " -->\n\nNo stalled work.")
+        report = {"number": 42, "user": {"id": watchdog.BOT_ID}, "body": body,
+                  "labels": [{"name": "factory:stalled"}]}
+        issue = {"number": 7, "user": {"id": 1}, "labels": [{"name": "factory:plan-failed"}]}
+        marker = {"id": 99, "user": {"id": watchdog.BOT_ID}, "created_at": ago(3), "updated_at": ago(3),
+                  "body": "<!-- factory-plan-failed:v1:bad_json -->"}
+        comments = [marker, marker | {"body": "<!-- factory-plan-failed:v1:untrusted_text -->"},
+                    marker | {"user": {"id": 1}}, marker | {"updated_at": ago(1)}]
+        with patch.object(watchdog, "api", side_effect=[[report, issue], comments]) as api, \
+             patch.object(watchdog, "write_json") as write_json, patch.object(watchdog, "write") as write:
+            watchdog.process_report("kivarsha/changelog", {}, NOW)
+            body = write_json.call_args.args[2]["body"]
+            self.assertIn("#7: planner retry failed (`bad_json`)", body)
+            self.assertNotIn("untrusted_text", body)
+            self.assertEqual(api.call_count, 2)
+            write.assert_not_called()
+        issue["labels"].append({"name": "plan:posted"})
+        with patch.object(watchdog, "api", return_value=[report, issue]) as api, \
+             patch.object(watchdog, "write_json") as write_json:
+            watchdog.process_report("kivarsha/changelog", {}, NOW)
+            self.assertNotIn("planner retry failed", write_json.call_args.args[2]["body"])
+            api.assert_called_once()
+
     def test_report_waits_two_hours_and_limits_owner_ping(self):
         repo = "kivarsha/changelog"
         found = {"pr:7": {"fingerprint": SHA, "text": "- #7: red checks"}}
