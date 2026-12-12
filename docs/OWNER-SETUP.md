@@ -124,7 +124,11 @@ secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Do not grant the App
 ruleset bypass or use a personal access token for these writes.
 The merger and watchdog updater both request Contents, Pull requests and
 Workflows write. Only the merger also requests Checks and Commit statuses
-read. Neither can publish the factory checks.
+read. Neither token can publish the factory checks. The advisory publisher
+uses the same App with a separate token limited to Checks write. Confirm
+the installation grants **Checks: Read and write**. For control-plane review,
+set `COPILOT_GITHUB_TOKEN` (Copilot Requests: read-only) in `factory-write`
+as well as `factory` for the planner. Keep both environments main-only.
 
 To rotate the key, generate a new private key in the App settings. Replace
 `FACTORY_APP_PRIVATE_KEY` under **Settings > Environments > factory-write**.
@@ -151,24 +155,21 @@ verify either trigger.
 1. Keep interaction limits at collaborators only and renew before expiration.
    Verify secret scanning, push protection, Dependabot alerts, CodeQL and
    private vulnerability reporting.
-2. Follow the [browser setup for the private check issuer](../scripts/repo-settings/check-setup.txt).
+2. Keep the four `factory/*` checks advisory while the merge App publishes them.
+   Follow the [publisher setup](../scripts/repo-settings/check-setup.txt).
    The main-only setup workflow maintains one marked comment on issue #7.
    It checks every six hours in case an automated merge did not trigger a push run.
-   Control-plane review uses the planner's existing `COPILOT_GITHUB_TOKEN`
-   inference secret in the main-only `factory` environment.
-   The issuer is a separate App with Checks write and implicit Metadata read only.
-   Store its numeric ID in the `factory` environment variable `FACTORY_APP_ID`
-   and its key in the `factory` secret `FACTORY_CHECK_APP_PRIVATE_KEY`.
-   Leave the existing `factory-write` App and its credentials unchanged.
    `bash scripts/repo-settings/verify.sh environments` checks the effective
    branch and tag settings for all three environments without reading secrets.
 3. Keep `FACTORY_PRIVACY_DENYLIST` in `factory` environment secrets. Never
    show, print, commit or send its value.
-4. Pause the merge workflow, let any running reconciliations finish, and
+4. Only after [#89](https://github.com/kivarsha/changelog/issues/89) switches the
+   publisher to a separate checks-only App and verifies its results:
+   pause the merge workflow, let any running reconciliations finish, and
    cancel native auto-merge requests on open PRs before changing the rules.
    Instead of editing the ruleset in the browser, the owner can review
    `scripts/repo-settings/apply.sh` and run its `rules` phase with the
-   independently verified numeric `FACTORY_APP_ID` from `factory`, not
+   independently verified numeric `FACTORY_APP_ID` of the separate issuer, not
    the merger's ID from `factory-write`. It keeps unrelated
    required contexts and their issuers. Run
    `bash scripts/repo-settings/verify.sh rules` with the same App ID after
