@@ -310,7 +310,7 @@ class WorkflowInvariantsTest < Minitest::Test
   def test_repository_workflow_invariants
     root = File.expand_path("..", __dir__)
     Dir.glob(".github/workflows/*.{yml,yaml}", base: root).each do |path|
-      errors = FactoryWorkflowInvariants.validate(path, File.read(File.join(root, path)), nil, %w[factory factory-assign factory-write])
+      errors = FactoryWorkflowInvariants.validate(path, File.read(File.join(root, path)), nil, %w[factory factory-assign factory-write factory-checks])
       assert_empty errors, path
     end
   end
@@ -358,6 +358,7 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check(job.sub("steps:", "env:\n      KEY: ${{ format('a}}b', secrets[vars.name]) }}\n    steps:"), ["factory"])
     refute_empty check(job.sub("environment: factory", "environment: ${{ vars.environment }}"))
     refute_empty check(job.sub("environment: factory", "environment: FACTORY-WRITE"))
+    refute_empty check(job.sub("environment: factory", "environment: FACTORY-CHECKS"), ["FACTORY-CHECKS"])
   end
 
   def test_assignment_token_cannot_move_to_other_verified_jobs_or_environments
@@ -419,17 +420,18 @@ class WorkflowInvariantsTest < Minitest::Test
   def test_check_key_is_limited_to_the_protected_publisher_token_step
     path = ".github/workflows/factory-trusted-checks.yml"
     text = File.read(File.join(__dir__, "..", path))
-    validate = ->(workflow) { FactoryWorkflowInvariants.validate(path, workflow, nil, %w[factory factory-write]) }
+    validate = ->(workflow) { FactoryWorkflowInvariants.validate(path, workflow, nil, %w[factory factory-write factory-checks]) }
     assert_empty validate.call(text)
-    refute_empty FactoryWorkflowInvariants.validate(path, text, nil, ["factory"])
+    refute_empty FactoryWorkflowInvariants.validate(path, text, nil, %w[factory factory-write])
     assert_equal "factory", FactoryWorkflowInvariants.parse(text).dig("jobs", "evaluate", "environment")
     {
       "publish:" => "other:",
-      "environment: factory-write" => "environment: factory",
-      "client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}" => "app-id: ${{ vars.FACTORY_APP_ID }}",
+      "environment: factory-checks" => "environment: factory-write",
+      "vars.FACTORY_CHECKS_APP_CLIENT_ID" => "vars.FACTORY_APP_CLIENT_ID",
+      "secrets.FACTORY_CHECKS_APP_PRIVATE_KEY" => "secrets.FACTORY_APP_PRIVATE_KEY",
       "permission-checks: write" => "permission-checks: write\n          permission-contents: write",
-      "secrets.COPILOT_GITHUB_TOKEN" => "secrets.FACTORY_APP_PRIVATE_KEY",
-      "secrets.FACTORY_PRIVACY_DENYLIST" => "secrets.FACTORY_APP_PRIVATE_KEY",
+      "secrets.COPILOT_GITHUB_TOKEN" => "secrets.FACTORY_CHECKS_APP_PRIVATE_KEY",
+      "secrets.FACTORY_PRIVACY_DENYLIST" => "secrets['factory_checks_app_private_key']",
       "needs.evaluate.outputs.report != ''" => "true"
     }.each do |from, to|
       changed = text.sub(from, to)

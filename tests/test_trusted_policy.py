@@ -13,7 +13,7 @@ def add(path, text):
 class TrustedPolicyTests(unittest.TestCase):
     def setUp(self):
         self.sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=policy.ROOT, text=True).strip()
-        self.pr = {"base": {"sha": self.sha}, "trusted_environments": {"factory", "factory-assign", "factory-write"},
+        self.pr = {"base": {"sha": self.sha}, "trusted_environments": {"factory", "factory-assign", "factory-write", "factory-checks"},
                    "title": "Synthetic example", "body": None, "head": {"ref": "sample-branch"}}
 
     def check(self, changes, plan=None, denylist="reservedword"):
@@ -26,7 +26,7 @@ class TrustedPolicyTests(unittest.TestCase):
         changes = [add("App/Example.swift", "example")]
         plan = {"paths": ["App/Exa*.swift"]}
         self.assertEqual(self.check(changes, plan), {key: True for key in (policy.INVARIANTS, policy.PRIVACY, policy.SCOPE)})
-        for name in ("factory", "factory-assign", "factory-write"):
+        for name in tuple(self.pr["trusted_environments"]):
             with self.subTest(missing=name):
                 self.pr["trusted_environments"].remove(name)
                 self.assertFalse(self.check(changes, plan)[policy.INVARIANTS])

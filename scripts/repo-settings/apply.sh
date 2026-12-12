@@ -56,20 +56,12 @@ case "$phase" in
     echo "Interaction limits expire after six months and need renewal."
     ;;
   rules)
-    : "${FACTORY_APP_ID:?Set the verified factory App ID}"
-    [[ "$FACTORY_APP_ID" =~ ^[0-9]+$ && "$FACTORY_APP_ID" != 0 ]] || {
-      echo "App ID must be a positive number." >&2
-      exit 1
-    }
+    bash "$(dirname "$0")/verify.sh" issuer
     if [[ "$(gh api "$api" --jq .private)" != false ]]; then
       echo "Verify ruleset availability before applying on a private repository." >&2
       exit 1
     fi
     actions_id="$(gh api apps/github-actions --jq .id)"
-    if [[ "$FACTORY_APP_ID" == "$actions_id" ]]; then
-      echo "The factory checks require the dedicated App, not GitHub Actions." >&2
-      exit 1
-    fi
     ruleset="$(gh api --paginate "$api/rulesets" --jq '.[] | select(.name == "factory-main") | .id')"
     if [[ "$ruleset" == *$'\n'* ]]; then
       echo "Multiple factory-main rulesets exist; resolve the ambiguity manually." >&2
@@ -80,7 +72,7 @@ case "$phase" in
       current="$(gh api "$api/rulesets/$ruleset")"
       jq -e 'type == "object"' <<<"$current" >/dev/null
     fi
-    payload="$(python3 "$(dirname "$0")/ruleset.py" build "$actions_id" "$FACTORY_APP_ID" <<<"$current")"
+    payload="$(python3 "$(dirname "$0")/ruleset.py" build "$actions_id" "$FACTORY_CHECKS_APP_ID" <<<"$current")"
     if [[ -n "$ruleset" ]]; then
       printf '%s\n' "$payload" | gh api --method PUT "$api/rulesets/$ruleset" --input - --silent
     else
