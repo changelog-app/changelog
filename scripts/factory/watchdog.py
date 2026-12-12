@@ -9,6 +9,8 @@ import subprocess
 import sys
 from urllib.parse import quote, urlsplit
 
+from scripts.factory.planner import PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, PlanReason
+
 
 BOT_ID = 41898282
 COPILOT_ID = 198982749
@@ -314,8 +316,33 @@ def report_state(body):
     return state
 
 
+def planner_failures(repo, issues):
+    found = {}
+    for issue in issues:
+        labels = {label["name"] for label in issue.get("labels", [])}
+        if "pull_request" in issue or PLAN_FAILED_LABEL not in labels or "plan:posted" in labels:
+            continue
+        number = issue["number"]
+        comments = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)
+        for comment in reversed(comments):
+            if comment["user"]["id"] != BOT_ID or comment["created_at"] != comment["updated_at"]:
+                continue
+            match = re.fullmatch(re.escape(PLAN_FAILED_MARKER) + r"([a-z_]+) -->", comment["body"])
+            if not match:
+                continue
+            try:
+                reason = PlanReason(match[1])
+            except ValueError:
+                continue
+            found[f"planner:{number}"] = {"fingerprint": str(comment["id"]),
+                                           "text": f"- #{number}: planner retry failed (`{reason.value}`)"}
+            break
+    return found
+
+
 def process_report(repo, found, now):
     issues = api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True)
+    found = found | planner_failures(repo, issues)
     reports = [issue for issue in issues if "pull_request" not in issue and
                issue["user"]["id"] == BOT_ID and REPORT_MARKER in (issue.get("body") or "")]
     if len(reports) > 1:
@@ -362,7 +389,7 @@ def process_report(repo, found, now):
             write_json(f"repos/{repo}/issues/{number}", "PATCH", {"body": body})
             metric("report_updated", number)
     if any(age(now, state[key]["since"]) >= timedelta(hours=2, minutes=30 if key.startswith("branch:") else 0)
-           for key in visible if not key.startswith("repair:")):
+           for key in visible if not key.startswith(("repair:", "planner:"))):
         since = quote((now - timedelta(days=1)).isoformat(), safe="")
         comments = api(f"repos/{repo}/issues/comments?since={since}&per_page=100", paginate=True)
         if not owner_ping_recent(comments, now):

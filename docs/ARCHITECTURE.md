@@ -120,8 +120,11 @@ cannot approve, assign or merge work.
 ### Plan and assign
 
 Planner reviews architecture/simplicity, design/accessibility,
-security/privacy and tests. Synthetic routine idea got a plan. Synthetic
-decision idea got a plan and brief. Inference token stays outside gh-aw
+security/privacy and tests. Verifier logs fixed reason codes, never rejected
+text. Invalid model output gets one retry on the same issue revision after
+the bot removes its unverified comment. Retry prompt gets only the code.
+Changed or malformed issue input blocks retry. Watchdog lists exhausted
+retries by issue number and code; no owner ping. Inference token stays outside gh-aw
 agent container. Owner decides consequential options, not routine PRs.
 One-way doors need cross-family council when verified tooling supports it.
 Assignment live since [#29](https://github.com/kivarsha/changelog/pull/29).

@@ -1,0 +1,1 @@
+{"state": "closed", "base": {"ref": "main", "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}, "head": {"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "repo": {"full_name": "kivarsha/changelog"}}, "draft": false, "labels": [], "changed_files": 0, "user": {"login": "kivarsha", "type": "User", "id": 1}, "auto_merge": {"enabled_by": {"login": "github-actions[bot]"}}}
