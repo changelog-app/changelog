@@ -20,6 +20,7 @@ class DiffInventoryTests(unittest.TestCase):
             "tests/test_planner.py", "tests/test_assignment_isolation.py",
             "tests/test_decision_reactions.py",
             "tests/test_ci_concurrency.py", "tests/test_watchdog.py", "tests/test_watchdog_nudge.py",
+            "tests/test_merge_candidate.py",
             "tests/test_metrics.py", "tests/test_retro.py",
         ):
             with self.subTest(path=path):

@@ -39,6 +39,7 @@ _CONTROL = (
     "tests/test_grant.py",
     "tests/test_guardrail_report.py",
     "tests/test_metrics.py",
+    "tests/test_merge_candidate.py",
     "tests/test_planner.py",
     "tests/test_privacy.py",
     "tests/test_repo_settings.py",

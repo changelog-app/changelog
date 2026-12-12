@@ -11,6 +11,7 @@ from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
 SHA = "a" * 40
+BASE = "c" * 40
 
 
 def ago(hours):
@@ -20,7 +21,7 @@ def ago(hours):
 def pull(**overrides):
     return {
         "number": 7, "state": "open", "draft": False, "updated_at": ago(5),
-        "base": {"ref": "main"}, "head": {"sha": SHA, "ref": "feature",
+        "base": {"ref": "main", "sha": BASE}, "head": {"sha": SHA, "ref": "feature",
                                          "repo": {"full_name": "kivarsha/changelog"}},
         "labels": [], "auto_merge": None, "user": {"id": 1, "login": "kivarsha"},
     } | overrides
@@ -177,14 +178,13 @@ class WatchdogTests(unittest.TestCase):
             self.assertEqual(found["branch:work"]["fingerprint"], SHA)
             run.assert_not_called()
 
-    def test_green_pr_dispatches_existing_merge_controller(self):
+    def test_green_pr_does_not_dispatch_a_second_queue_tick(self):
         repo = "kivarsha/changelog"
         with patch.object(watchdog, "api", side_effect=[[pull()]]), \
              patch.object(watchdog, "check_state", return_value=("green", None)), \
-             patch.object(watchdog, "run") as run, patch.object(watchdog, "metric") as metric:
+             patch.object(watchdog, "run") as run:
             watchdog.process_pulls(repo, {"kivarsha"}, NOW)
-            run.assert_called_once_with("workflow", "run", "factory-auto-merge.yml", "--repo", repo, "--ref", "main")
-            metric.assert_called_once_with("merge_reconcile_requested")
+            run.assert_not_called()
 
     def test_halt_prevents_all_actions(self):
         repo = "kivarsha/changelog"
@@ -202,7 +202,7 @@ class WatchdogTests(unittest.TestCase):
         behind = listed | {"mergeable": True, "mergeable_state": "behind"}
         for error in (None, watchdog.GitHubOperationError("HTTP 422")):
             with self.subTest(error=error), \
-                 patch.object(watchdog, "api", side_effect=[[listed, pull(number=8, auto_merge={})], behind]) as api, \
+                 patch.object(watchdog, "api", side_effect=[behind, {"object": {"sha": BASE}}]) as api, \
                  patch.object(watchdog, "metric") as metric, \
                  patch.object(watchdog, "run") as run:
                 def request(*args):
@@ -212,11 +212,12 @@ class WatchdogTests(unittest.TestCase):
                 run.side_effect = request
                 if error:
                     with self.assertRaises(watchdog.GitHubOperationError):
-                        watchdog.update_behind(repo, {"kivarsha"})
+                        watchdog.update_behind(repo, {"kivarsha"}, "7", SHA, BASE)
                 else:
-                    watchdog.update_behind(repo, {"kivarsha"})
+                    watchdog.update_behind(repo, {"kivarsha"}, "7", SHA, BASE)
                 self.assertEqual(api.call_count, 2)
-                self.assertEqual(api.call_args.args, (f"repos/{repo}/pulls/7",))
+                self.assertEqual(api.call_args_list[0].args, (f"repos/{repo}/pulls/7",))
+                self.assertEqual(api.call_args.args, (f"repos/{repo}/git/ref/heads/main",))
                 run.assert_called_once_with("api", "--method", "PUT", f"repos/{repo}/pulls/7/update-branch",
                                             "-f", f"expected_head_sha={SHA}")
 
@@ -226,7 +227,8 @@ class WatchdogTests(unittest.TestCase):
         for changes in (
             {"draft": True}, {"auto_merge": None}, {"mergeable": None}, {"mergeable": False},
             {"mergeable_state": "dirty"}, {"mergeable_state": "blocked"}, {"mergeable_state": "clean"},
-            {"state": "closed"}, {"base": {"ref": "other"}}, {"head": behind["head"] | {"sha": "b" * 40}},
+            {"state": "closed"}, {"base": {"ref": "other"}}, {"base": {"ref": "main", "sha": SHA}},
+            {"head": behind["head"] | {"sha": "b" * 40}},
             {"head": behind["head"] | {"repo": {"full_name": "other/changelog"}}},
             {"user": {"id": 2, "login": "outside"}}, {"user": {"id": watchdog.DEPENDABOT_ID, "login": "bot"}},
             {"title": "Blocked: storage", "user": {"id": watchdog.COPILOT_ID, "login": "copilot", "type": "Bot"}},
@@ -236,29 +238,49 @@ class WatchdogTests(unittest.TestCase):
                                                          "factory:major-pending", "factory:blocked")),
         ):
             with self.subTest(changes=changes), \
-                 patch.object(watchdog, "api", side_effect=[[behind], behind | changes]), \
+                 patch.object(watchdog, "api", return_value=behind | changes), \
                  patch.object(watchdog, "metric") as metric, patch.object(watchdog, "run") as run:
-                watchdog.update_behind(repo, {"kivarsha"})
+                watchdog.update_behind(repo, {"kivarsha"}, "7", SHA, BASE)
                 metric.assert_not_called()
                 run.assert_not_called()
 
-    def test_updater_skips_unarmed_and_accepts_triaged_dependabot(self):
+    def test_updater_accepts_triaged_dependabot_only_on_live_base(self):
         behind = pull(user={"id": watchdog.DEPENDABOT_ID, "login": "dependabot[bot]"},
                       labels=[{"name": "factory:dependabot-ready"}], auto_merge={"merge_method": "merge"},
                       mergeable=True, mergeable_state="behind")
-        with patch.object(watchdog, "api", side_effect=[[pull(number=1), behind], behind]), \
-             patch.object(watchdog, "metric") as metric, patch.object(watchdog, "run"):
-            watchdog.update_behind("kivarsha/changelog", set())
-            metric.assert_called_once_with("branch_update_attempted", 7)
+        for main in (SHA, BASE):
+            with self.subTest(main=main), patch.object(watchdog, "api", side_effect=[behind, {"object": {"sha": main}}]), \
+                 patch.object(watchdog, "metric") as metric, patch.object(watchdog, "run"):
+                watchdog.update_behind("kivarsha/changelog", set(), "7", SHA, BASE)
+                self.assertEqual(metric.called, main == BASE)
+
+    def test_only_confirmed_non_submission_releases_update_reservation(self):
+        env = {"GH_REPO": "kivarsha/changelog", "FACTORY_ALLOWED_AUTHORS": '["kivarsha"]',
+               "CANDIDATE": "7", "CANDIDATE_HEAD": SHA, "CANDIDATE_BASE": BASE, "GITHUB_OUTPUT": "/unused"}
+        for failure in ("read", "ineligible", "write", None):
+            with self.subTest(failure=failure), patch.dict(os.environ, env, clear=True), \
+                 patch.object(watchdog, "behind_revision", return_value=failure != "ineligible") as verify, \
+                 patch.object(watchdog, "run") as request, patch.object(watchdog, "metric"), \
+                 patch("builtins.open", mock_open()) as output:
+                if failure in ("read", "write"):
+                    operation = verify if failure == "read" else request
+                    operation.side_effect = watchdog.GitHubOperationError("HTTP status unavailable")
+                    with self.assertRaises(watchdog.GitHubOperationError):
+                        watchdog.main(update_only=True)
+                else:
+                    watchdog.main(update_only=True)
+                if failure in ("read", "ineligible"):
+                    output().write.assert_called_once_with("unused=true\n")
+                else:
+                    output.assert_not_called()
 
     def test_token_warnings_survive_later_healthy_or_skipped_jobs(self):
         def attempt(number, **overrides):
             return {"id": number, "event": "schedule", "head_repository": {"full_name": "org/repo"}} | overrides
 
-        for merge, update in (("success", "skipped"), ("skipped", "success"), ("success", "success"),
-                              ("skipped", "skipped")):
+        for update in ("success", "skipped"):
             def job(name, conclusion):
-                warning = "Report skipped branch update" if name == "update_behind" else "Warn on factory token fallback"
+                warning = "Report skipped branch update"
                 return {"jobs": [{"name": name, "conclusion": "success", "steps": [
                     {"name": "Mint factory write token", "conclusion": "success"},
                     {"name": warning, "conclusion": conclusion}]}]}
@@ -267,25 +289,20 @@ class WatchdogTests(unittest.TestCase):
             no_mint["jobs"][0]["steps"][0]["conclusion"] = "skipped"
             no_mint["jobs"][0]["conclusion"] = "failure"
             responses = [{"workflow_runs": [attempt(9, event="pull_request"), attempt(8, head_repository=None),
-                                            attempt(6), attempt(1)]}, job("enable", "skipped"), job("enable", merge),
-                         {"workflow_runs": [attempt(4), attempt(3), attempt(2)]},
+                                            attempt(4), attempt(3), attempt(2, event="workflow_run")]},
                          {"jobs": [{"name": "update_behind", "conclusion": "skipped"}]},
                          no_mint, job("update_behind", update)]
-            with self.subTest(merge=merge, update=update), patch.object(watchdog, "api", side_effect=responses) as api:
+            with self.subTest(update=update), patch.object(watchdog, "api", side_effect=responses) as api:
                 found = watchdog.token_fallbacks("org/repo", NOW)
-                self.assertEqual("token:enable" in found, merge == "success")
                 self.assertEqual("token:update_behind" in found, update == "success")
-                if merge == "success":
-                    self.assertIn("Downstream CI may not start", found["token:enable"]["text"])
                 if update == "success":
                     warning = found["token:update_behind"]
                     self.assertEqual(warning["fingerprint"], "mint-exhausted")
                     self.assertIn("skipped the branch update", warning["text"])
                     self.assertIn("/actions/runs/2)", warning["text"])
                     self.assertNotIn("github.token", warning["text"])
-                for index in (0, 3):
-                    self.assertIn("branch=main&status=completed&created=%3E%3D2026-12-11T11%3A00",
-                                  api.call_args_list[index].args[0])
+                self.assertIn("branch=main&status=completed&created=%3E%3D2026-12-11T11%3A00",
+                              api.call_args_list[0].args[0])
 
     def test_stale_head_prevents_reporting(self):
         repo = "kivarsha/changelog"

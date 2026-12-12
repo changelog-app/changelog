@@ -170,10 +170,10 @@ def process_branches(repo):
     return found
 
 
-def update_candidate(pull, repo, allowed):
+def update_candidate(pull, repo, allowed, *, require_armed=True):
     labels = {label["name"] for label in pull["labels"]}
     if (not trusted_pull(pull, repo, allowed) or pull["draft"] is not False or
-            pull.get("auto_merge") is None or not safe_branch(pull["head"]["ref"]) or
+            (require_armed and pull.get("auto_merge") is None) or not safe_branch(pull["head"]["ref"]) or
             labels & {"factory:halt", "factory:parked", "needs:decision", "factory:rejected",
                       "factory:major-pending", "factory:blocked", "blocked"}):
         return False
@@ -188,23 +188,32 @@ def update_candidate(pull, repo, allowed):
     return author["login"] in allowed or copilot
 
 
-def update_behind(repo, allowed):
-    pulls = api(f"repos/{repo}/pulls?state=open&base=main&per_page=100", paginate=True)
-    for listed in pulls:
-        if not update_candidate(listed, repo, allowed):
-            continue
-        sha = listed["head"]["sha"]
-        if not re.fullmatch(r"[0-9a-f]{40}", sha):
-            raise ValueError("invalid pull request head")
-        number = listed["number"]
-        path = f"repos/{repo}/pulls/{number}"
-        live = api(path)
-        if (not update_candidate(live, repo, allowed) or live["head"]["sha"] != sha or
-                live["mergeable"] is not True or live["mergeable_state"] != "behind"):
-            continue
-        metric("branch_update_attempted", number)
-        run("api", "--method", "PUT", f"{path}/update-branch", "-f", f"expected_head_sha={sha}")
+def behind_revision(repo, allowed, candidate, head, base):
+    if not (re.fullmatch(r"[1-9][0-9]*", candidate) and
+            all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (head, base))):
+        raise ValueError("invalid merge candidate revision")
+    path = f"repos/{repo}/pulls/{candidate}"
+    live = api(path)
+    if (not update_candidate(live, repo, allowed) or live["head"]["sha"] != head or
+            live["base"]["sha"] != base or live["mergeable"] is not True or live["mergeable_state"] != "behind"):
+        return False
+    return api(f"repos/{repo}/git/ref/heads/main")["object"]["sha"] == base
+
+
+def update_behind(repo, allowed, candidate, head, base):
+    verified = False
+    try:
+        verified = behind_revision(repo, allowed, candidate, head, base)
+    finally:
+        # If verification fails or raises, no request has left this process.
+        if not verified and os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                output.write("unused=true\n")
+    if not verified:
         return
+    number = int(candidate)
+    metric("branch_update_attempted", number)
+    run("api", "--method", "PUT", f"repos/{repo}/pulls/{number}/update-branch", "-f", f"expected_head_sha={head}")
 
 
 def action_pages(path, key):
@@ -217,38 +226,24 @@ def action_pages(path, key):
         page += 1
 
 
-def recent_token_warning(repo, workflow, job_name, warning_step, now):
+def token_fallbacks(repo, now):
     base = f"repos/{repo}/actions"
     since = quote(">=" + (now - timedelta(hours=1)).isoformat(), safe="")
-    events = {"workflow_dispatch", "schedule"}
-    if workflow == "factory-auto-merge.yml":
-        events.add("workflow_run")
-    runs = f"{base}/workflows/{workflow}/runs?branch=main&status=completed&created={since}"
+    events = {"workflow_dispatch", "schedule", "workflow_run"}
+    runs = f"repos/{repo}/{WORKFLOW_RUNS}?branch=main&status=completed&created={since}"
     for item in action_pages(runs, "workflow_runs"):
         if item["event"] not in events or (item["head_repository"] or {}).get("full_name") != repo:
             continue
         jobs = action_pages(f"{base}/runs/{item['id']}/jobs?filter=all", "jobs")
-        if any(step["name"] == warning_step and step["conclusion"] == "success"
-               for job in jobs if job["name"] == job_name for step in job.get("steps", [])):
-            return item["id"]
-    return None
-
-
-def token_fallbacks(repo, now):
-    found = {}
-    for workflow, job, step, fingerprint, message in (
-        ("factory-auto-merge.yml", "enable", "Warn on factory token fallback", "github.token",
-         "Factory used `github.token` for auto-merge in {run}. Downstream CI may not start."),
-        ("factory-watchdog.yml", "update_behind", "Report skipped branch update", "mint-exhausted",
-         "Factory skipped the branch update after two unsuccessful App token mints in {run}."),
-    ):
-        run_id = recent_token_warning(repo, workflow, job, step, now)
-        if run_id is not None:
-            found[f"token:{job}"] = {
-                "fingerprint": fingerprint,
-                "text": "- " + message.format(run=f"[run {run_id}](https://github.com/{repo}/actions/runs/{run_id})"),
-            }
-    return found
+        if any(step["name"] == "Report skipped branch update" and step["conclusion"] == "success"
+               for job in jobs if job["name"] == "update_behind" for step in job.get("steps", [])):
+            run_id = item["id"]
+            return {"token:update_behind": {
+                "fingerprint": "mint-exhausted",
+                "text": f"- Factory skipped the branch update after two unsuccessful App token mints "
+                        f"in [run {run_id}](https://github.com/{repo}/actions/runs/{run_id}).",
+            }}
+    return {}
 
 
 def repair_limit_reached(repo, pull, allowed, checks):
@@ -282,7 +277,6 @@ def repair_limit_reached(repo, pull, allowed, checks):
 def process_pulls(repo, allowed, now):
     found = {}
     pulls = api(f"repos/{repo}/pulls?state=open&base=main&per_page=100", paginate=True)
-    dispatch_merge = False
     for pull in pulls:
         if (not trusted_pull(pull, repo, allowed) or
                 any(label["name"] == "factory:halt" for label in pull["labels"])):
@@ -294,8 +288,6 @@ def process_pulls(repo, allowed, now):
             found[f"repair:{number}"] = {"fingerprint": sha,
                                          "text": f"- #{number} at `{sha}`: two repair requests used; no more nudges."}
             continue
-        if checks == "green" and not pull["draft"] and pull.get("auto_merge") is None:
-            dispatch_merge = True
         if not stalled(pull, checks, red_since, now) or not unchanged(repo, pull):
             continue
         fingerprint = hashlib.sha256(
@@ -303,9 +295,6 @@ def process_pulls(repo, allowed, now):
         ).hexdigest()
         reason = "draft" if pull["draft"] else "red checks"
         found[f"pr:{number}"] = {"fingerprint": fingerprint, "text": f"- #{number}: {reason}"}
-    if dispatch_merge:
-        run("workflow", "run", "factory-auto-merge.yml", "--repo", repo, "--ref", "main")
-        metric("merge_reconcile_requested")
     return found
 
 
@@ -477,7 +466,8 @@ def main(*, update_only=False):
     if not isinstance(allowed, list) or not allowed or not all(isinstance(user, str) for user in allowed):
         raise ValueError("invalid author allowlist")
     if update_only:
-        update_behind(repo, set(allowed))
+        update_behind(repo, set(allowed), os.environ["CANDIDATE"], os.environ["CANDIDATE_HEAD"],
+                      os.environ["CANDIDATE_BASE"])
         return
     if os.environ.get("FACTORY_CHECK_PARKED") == "true":
         from scripts.factory.parking import sweep
