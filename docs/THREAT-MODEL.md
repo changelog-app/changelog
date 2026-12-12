@@ -58,10 +58,11 @@ no conditional head write. A head can move after the final read; the
 comment names the checked SHA and does not authorize a merge.
 
 Owner reports `factory-main` requires PR, strict `ci-core` and `ci-ios`
-checks from GitHub Actions, and no bypass. Trusted-check evaluator and
-publisher code merged. Publishing and source-pinned enforcement still
-pending ([#88](https://github.com/kivarsha/changelog/issues/88),
-[#89](https://github.com/kivarsha/changelog/issues/89)). In this gap
+checks from GitHub Actions, and no bypass. The owner [accepted a shared issuer](https://github.com/kivarsha/changelog/issues/88#issuecomment-7658520878)
+for advisory checks: the merge App can attest to checks on a PR it merges.
+Downscoping its publisher token to Checks write does not create an independent issuer.
+Leave all four checks unpinned until a separate checks-only App publishes verified
+results; then pin all four to its ID ([#89](https://github.com/kivarsha/changelog/issues/89)). In this gap
 control-plane changes can auto-merge with CI alone. Owner accepts risk that
 agent could weaken in-repo guards for future PRs.
 GitHub's default public-repository policy blocks `pull_request_target` runs
@@ -172,11 +173,11 @@ Requirements for hardened merge and release. Bootstrap uses strict CI.
   public-repository startup failure.
 - The factory write App is installed only on `changelog`, with no ruleset
   bypass. Its private key belongs only in the main-only `factory-write`
-  environment. The merger's `enable` job and watchdog's `update_behind`
-  job give it only to the pinned token action. Neither executes PR-head
+  environment. Only `enable`, `update_behind` and the trusted-check
+  `publish` job give it to the pinned token action. None executes PR-head
   code. A stolen key could mint tokens up to the installation's full
   permissions; narrower job tokens do not reduce that risk. Keep it
-  separate from planner and assignment credentials. If minting fails,
+  out of the planner, assignment and `evaluate` jobs. If minting fails,
   only the merger may fall back to `github.token`. The watchdog retries the
   branch-update mint once, then skips the update. Report either condition.
   Check `push` and `pull_request` triggers at their resulting SHAs.

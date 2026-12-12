@@ -46,13 +46,13 @@ API data remain untrusted, privileged jobs must not execute either.
 
 - [#47](https://github.com/kivarsha/changelog/pull/47) merged trusted check
   workflows and merge checks for the exact PR, base and head.
-  No live publication: the separate checks App was not registered.
-  Owner approved advisory checks from the merge App as an interim tradeoff
-  on 2026-12-12 ([#88](https://github.com/kivarsha/changelog/issues/88)).
-  Interim change not merged. Do not pin these checks while issuer and
-  writer share an identity. Separate issuer and pinning pending
-  ([#89](https://github.com/kivarsha/changelog/issues/89)). Keep the
-  residual-risk record until enforcement is verified.
+  [Owner decision, 2026-12-12](https://github.com/kivarsha/changelog/issues/88#issuecomment-7658520878):
+  use `changelog-factory` to publish advisory checks. Only `publish`
+  mints a Checks-write token in `factory-write`; `evaluate` uses no App key.
+  The token cannot merge, but the same App can both attest and merge.
+  Leave all four contexts unpinned. The controller rejects the writer as a pinned issuer.
+  In [#89](https://github.com/kivarsha/changelog/issues/89), switch publication
+  to a separate checks-only App, verify its runs, then pin all four to that App.
 - [#63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
   verified an App-armed merge triggered `push` workflows on `main`.
   Owner set `FACTORY_APP_MERGE_VERIFIED=true`. Legacy arming migration enabled.

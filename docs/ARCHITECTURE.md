@@ -163,10 +163,9 @@ protected policy. Neither job checks out a PR, runs its scripts, or downloads
 its artifacts. Unsupported inputs (including binary files, symlinks,
 truncated responses, over 200 paths or over 2 MiB of changed blobs) fail
 closed. The publishing job rechecks the live PR and posts results on its
-head when a separate checks-only App is configured. Its key belongs in
-`factory`; the merger and updater keep their write key in `factory-write`.
-Publishing and required ruleset pins pending: [#88](https://github.com/kivarsha/changelog/issues/88),
-[#89](https://github.com/kivarsha/changelog/issues/89).
+head with a Checks-write token from the merge App in `factory-write`.
+The evaluator stays in `factory` without an App key. Checks remain advisory
+until a separate issuer publishes them ([#89](https://github.com/kivarsha/changelog/issues/89)).
 Control-plane review starts only after the other three checks pass.
 Neither model receives credentials or the privacy denylist. Each round
 asks both model families for Blockers. A missing or invalid verdict cannot
