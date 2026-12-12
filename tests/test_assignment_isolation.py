@@ -64,7 +64,9 @@ class AssignmentIsolationTests(unittest.TestCase):
                 self.assertFalse(isinstance(environment, str) and "${{" in environment, (path, name))
                 if path.name == "factory-watchdog.yml" and name in {"prepare", "arm"}:
                     self.assertEqual(job.get("uses"), "./.github/workflows/factory-auto-merge.yml")
-                    self.assertNotIn("secrets", job)
+                    self.assertEqual(job.get("secrets"), {
+                        "FACTORY_APP_PRIVATE_KEY": "${{ secrets.FACTORY_APP_PRIVATE_KEY }}",
+                    }, (path, name))
                 else:
                     self.assertNotIn("uses", job, (path, name))
                 self.assertFalse(str(job.get("secrets", "")).lower() == "inherit", (path, name))
