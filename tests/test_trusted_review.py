@@ -19,6 +19,7 @@ class Ledger:
         if path.startswith("issues/3/comments?"):
             return self.comments
         assert path.startswith(f"commits/{review.ANCHOR}/check-runs?") and "filter=all" in path
+        assert "app_id=" not in path
         return {"total_count": len(self.runs), "check_runs": self.runs}
 
     def app(self, method, path, body):
@@ -39,7 +40,7 @@ class ReviewTests(unittest.TestCase):
                         {"path": "scripts/factory/file", "status": "D", "old": "old\n", "new": None}]
         self.pr = {"number": 3, "base": {"sha": "a" * 40}, "head": {"sha": "b" * 40},
                    "created_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()}
-        for context in [patch.dict(os.environ, {"FACTORY_APP_ID": "42"}),
+        for context in [patch.dict(os.environ, {"FACTORY_CHECKS_APP_ID": "42", "FACTORY_APP_ID": "17"}),
                         patch.object(review, "_app", self.db.app)]:
             context.start()
             self.addCleanup(context.stop)

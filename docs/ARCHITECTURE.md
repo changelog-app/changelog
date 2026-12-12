@@ -178,13 +178,16 @@ protected policy. Neither job checks out a PR, runs its scripts, or downloads
 its artifacts. Unsupported inputs (including binary files, symlinks,
 truncated responses, over 200 paths or over 2 MiB of changed blobs) fail
 closed. The publishing job rechecks the live PR and posts results on its
-head with a Checks-write token from the merge App in `factory-write`.
-The evaluator stays in `factory` without an App key. Checks remain advisory
-until a separate issuer publishes them ([#89](https://github.com/kivarsha/changelog/issues/89)).
+head with a Checks-write token from `changelog-checks` (App ID `6187041`)
+in `factory-checks`. The evaluator stays in `factory` without an App key.
+Checks remain advisory until the coordinator verifies post-merge publication
+and pins all four required contexts to `6187041` in `factory-main`.
 Control-plane review starts only after the other three checks pass.
 Neither model receives credentials or the privacy denylist. Each round
 asks both model families for Blockers. A missing or invalid verdict cannot
-pass. App records each round before inference. Second unsuccessful round
+pass. `changelog-checks` records each round in the review ledger before
+inference. A ledger entry from the former issuer blocks review; switching
+issuers must not reset the PR's two-round budget. Second unsuccessful round
 sends owner a brief. Guardrail changes, including assignment-secret
 allowlist changes, get a post-merge PR summary and weekly digest entry.
 
@@ -204,8 +207,8 @@ wildcards may match only a filename suffix after a literal prefix. A plain
 Rerun the PR’s CI after approval. Each evaluation checks the seven-day
 approval window and binds the result to the current base and head.
 
-Owner must install the checks App and verify the source-pinned, strict
-ruleset with a synthetic PR. With pins active, draft-ready and merge gates
+After pinning, verify the strict ruleset with a synthetic PR. With pins
+active, draft-ready and merge gates
 check issuer, PR number, base and head in each result. A green result from
 another PR with the same commit is insufficient. Only a `CLEAN` PR gets a
 head-matched native merge request; pending requests are withdrawn. A behind

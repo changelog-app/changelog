@@ -38,7 +38,7 @@ jobs:
   publish:
     needs: evaluate
     if: github.ref == 'refs/heads/main' && needs.evaluate.outputs.report != ''
-    environment: factory-write
+    environment: factory-checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -54,15 +54,15 @@ jobs:
       - id: issuer
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.FACTORY_CHECKS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_CHECKS_APP_PRIVATE_KEY }}
           permission-checks: write
       - name: Publish for the verified live head
         env:
           GH_TOKEN: ${{ github.token }}
           APP_TOKEN: ${{ steps.issuer.outputs.token }}
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          FACTORY_CHECKS_APP_ID: ${{ vars.FACTORY_CHECKS_APP_ID }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
           REPORT: ${{ needs.evaluate.outputs.report }}
         run: python3 -I -c 'import runpy, sys; sys.path.append("scripts"); runpy.run_module("factory.trusted_checks", run_name="__main__")' publish

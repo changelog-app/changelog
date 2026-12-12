@@ -114,10 +114,11 @@ def review(pr, changes, api):
     age = datetime.now(timezone.utc) - datetime.fromisoformat(pr["created_at"].replace("Z", "+00:00"))
     if not timedelta() <= age < timedelta(days=30):
         return False
-    app_id = int(os.environ["FACTORY_APP_ID"])
+    app_id = int(os.environ["FACTORY_CHECKS_APP_ID"])
     name = f"factory/review-ledger/{number}"
     binding = f"v1:{base}:{head}"
-    page = api("GET", f"commits/{ANCHOR}/check-runs?check_name={name}&app_id={app_id}&filter=all&per_page=3")
+    # Include previous issuers so a credential cutover cannot reset the review budget.
+    page = api("GET", f"commits/{ANCHOR}/check-runs?check_name={name}&filter=all&per_page=3")
     runs = sorted(page["check_runs"], key=lambda r: r["id"])
     if len(runs) != page["total_count"] or len(runs) > 2 or any(
         r["name"] != name or r["head_sha"] != ANCHOR or r["app"]["id"] != app_id for r in runs
