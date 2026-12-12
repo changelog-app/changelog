@@ -1,10 +1,26 @@
 name: Factory watchdog
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] - CI completion is a signal only; checkout stays on main.
-    workflows: [CI, CI iOS]
-    types: [completed]
+  workflow_call:
+    inputs:
+      tick:
+        type: boolean
+        required: true
+    secrets:
+      FACTORY_APP_PRIVATE_KEY:
+        required: true
+      GH_AW_AGENT_TOKEN:
+        required: true
+    outputs:
+      skipped:
+        description: Item numbers skipped by watchdog and merge reconciliation
+        value: ${{ format('{0} {1} {2} {3} {4}', jobs.watchdog.outputs.skipped, jobs.prepare.outputs.skipped, jobs.elect.outputs.skipped, jobs.arm.outputs.skipped, jobs.nudge.outputs.skipped) }}
+      api_calls:
+        description: REST request counts from instrumented Python steps
+        value: ${{ format('{0} {1} {2} {3} {4}', jobs.watchdog.outputs.api_calls, jobs.elect.outputs.api_calls, jobs.record.outputs.api_calls, jobs.update_behind.outputs.api_calls, jobs.release_unused.outputs.api_calls) }}
+      gh_operations:
+        description: gh operation counts from instrumented steps (not HTTP request counts)
+        value: ${{ format('{0} {1} {2} {3} {4} {5} {6} {7}', jobs.watchdog.outputs.gh_operations, jobs.prepare.outputs.gh_operations, jobs.elect.outputs.gh_operations, jobs.arm.outputs.gh_operations, jobs.record.outputs.gh_operations, jobs.update_behind.outputs.gh_operations, jobs.release_unused.outputs.gh_operations, jobs.nudge.outputs.gh_operations) }}
   schedule:
-    - cron: '*/30 * * * *'
     - cron: '17 4 * * *'
   workflow_dispatch:
     inputs:
@@ -30,6 +46,9 @@ jobs:
     timeout-minutes: 15
     outputs:
       tick: ${{ steps.trigger.outputs.tick }}
+      skipped: ${{ steps.reconcile.outputs.skipped }}
+      api_calls: ${{ steps.reconcile.outputs.api_calls }}
+      gh_operations: ${{ steps.reconcile.outputs.gh_operations }}
     permissions:
       actions: write
       checks: read
@@ -41,27 +60,15 @@ jobs:
       - name: Verify merge queue wakeup
         id: trigger
         if: >-
-          !inputs.probe_pr && github.event.schedule != '17 4 * * *' &&
-          (github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository &&
-          (github.event.workflow_run.event == 'pull_request' ||
-          (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PUSH_SHA: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha || '' }}
-        run: |
-          if [ -n "$PUSH_SHA" ]; then
-            main="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
-            [ "$main" = "$PUSH_SHA" ] || exit 0
-          fi
-          echo 'tick=true' >> "$GITHUB_OUTPUT"
+          inputs.tick == true || (!inputs.probe_pr && github.event_name == 'workflow_dispatch')
+        run: echo 'tick=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
           persist-credentials: false
       - name: Check watchdog history
         id: history
-        if: ${{ !inputs.merge_only }}
+        if: ${{ !inputs.merge_only && !inputs.tick }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -69,7 +76,8 @@ jobs:
           FACTORY_CHECK_PARKED: ${{ github.event.schedule == '17 4 * * *' }}
         run: python3 -m scripts.factory.watchdog --check-history
       - name: ${{ (inputs.probe_pr || github.event.schedule == '17 4 * * *') && 'Run watchdog maintenance' || 'Reconcile stalled work' }}
-        if: steps.history.outputs.run == 'true'
+        id: reconcile
+        if: inputs.tick == true || steps.history.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -77,6 +85,7 @@ jobs:
           FACTORY_ASSIGN_ENABLED: ${{ vars.FACTORY_ASSIGN_ENABLED }}
           FACTORY_PROBE_PR: ${{ inputs.probe_pr }}
           FACTORY_CHECK_PARKED: ${{ github.event.schedule == '17 4 * * *' }}
+          FACTORY_TICK: ${{ inputs.tick }}
         run: python3 -m scripts.factory.watchdog
 
   prepare:
@@ -89,6 +98,8 @@ jobs:
     uses: ./.github/workflows/factory-auto-merge.yml # zizmor: ignore[self-repository] - protected caller revision; actionlint requires ./ syntax.
     with:
       phase: prepare
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   elect:
     needs: prepare
@@ -108,6 +119,9 @@ jobs:
       base: ${{ steps.queue.outputs.base }}
       update: ${{ steps.queue.outputs.update }}
       record: ${{ steps.queue.outputs.record }}
+      skipped: ${{ steps.queue.outputs.skipped }}
+      api_calls: ${{ steps.queue.outputs.api_calls }}
+      gh_operations: ${{ steps.queue.outputs.gh_operations }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -120,6 +134,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
           NOMINEES: ${{ needs.prepare.outputs.nominees }}
+          PREPARE_SKIPPED: ${{ needs.prepare.outputs.skipped }}
+          FACTORY_TICK: ${{ inputs.tick }}
         run: python3 -m scripts.factory.merge_candidate
 
   arm:
@@ -135,6 +151,8 @@ jobs:
       candidate: ${{ needs.elect.outputs.candidate }}
       head: ${{ needs.elect.outputs.head }}
       base: ${{ needs.elect.outputs.base }}
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   record:
     needs: [elect, arm]
@@ -143,6 +161,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       recorded: ${{ steps.journal.outputs.recorded }}
+      api_calls: ${{ steps.journal.outputs.api_calls }}
+      gh_operations: ${{ steps.journal.outputs.gh_operations }}
     permissions:
       contents: read
       issues: write
@@ -163,15 +183,15 @@ jobs:
   update_behind:
     needs: [elect, record]
     if: >-
-      github.ref == 'refs/heads/main' && !inputs.probe_pr && github.event.schedule != '17 4 * * *' &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request' ||
-      (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')) &&
+      github.ref == 'refs/heads/main' && (inputs.tick == true || (!inputs.probe_pr && github.event_name == 'workflow_dispatch')) &&
       needs.elect.outputs.update == 'true' && github.run_attempt == 1 && needs.record.outputs.recorded == 'true'
     environment: factory-write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       unused: ${{ steps.update.outcome == 'skipped' || steps.update.outputs.unused == 'true' }}
+      api_calls: ${{ steps.update.outputs.api_calls }}
+      gh_operations: ${{ steps.update.outputs.gh_operations }}
     permissions:
       contents: read
     steps:
@@ -226,6 +246,9 @@ jobs:
       needs.record.result == 'success' && needs.update_behind.outputs.unused == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      api_calls: ${{ steps.release.outputs.api_calls }}
+      gh_operations: ${{ steps.release.outputs.gh_operations }}
     permissions:
       contents: read
       issues: write
@@ -235,6 +258,7 @@ jobs:
           ref: main
           persist-credentials: false
       - name: Release unsubmitted update
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -246,17 +270,20 @@ jobs:
   nudge:
     if: >-
       vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' && !inputs.probe_pr && !inputs.merge_only &&
-      ((github.event_name == 'schedule' && github.event.schedule == '*/30 * * * *') ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI'))
+      (inputs.tick == true || github.event_name == 'workflow_dispatch') &&
+      !(github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI iOS')
     environment: factory-assign
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      skipped: ${{ steps.repairs.outputs.skipped }}
+      gh_operations: ${{ steps.repairs.outputs.gh_operations }}
     permissions:
       checks: read
       pull-requests: read
     steps:
       - name: Request bounded Copilot repairs
+        id: repairs
         env:
           GH_TOKEN: ${{ github.token }}
           COMMENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
@@ -278,22 +305,25 @@ jobs:
           if not isinstance(allowed, list) or not all(isinstance(login, str) for login in allowed):
               raise SystemExit("Invalid author allowlist.")
 
+          operations = 0
           def api(path, *args, token=None):
+              global operations
+              operations += 1
               env = os.environ if token is None else {**os.environ, "GH_TOKEN": token}
               result = subprocess.run(["gh", "api", path, *args], env=env, capture_output=True, text=True)
               if result.returncode:
-                  raise SystemExit(f"GitHub API request failed: {path}")
+                  raise RuntimeError("GitHub API request failed.")
               return json.loads(result.stdout)
 
           def items(path, key=None):
               pages = api(f"repos/{repo}/{path}", "--paginate", "--slurp")
               if not isinstance(pages, list) or not pages:
-                  raise SystemExit("Invalid GitHub API pagination.")
+                  raise ValueError("Invalid GitHub API pagination.")
               for page in pages:
                   if key is not None:
                       page = page[key]
                   if not isinstance(page, list):
-                      raise SystemExit("Invalid GitHub API page.")
+                      raise ValueError("Invalid GitHub API page.")
                   yield from page
 
           def eligible(pr):
@@ -343,27 +373,43 @@ jobs:
                          run["status"] == "completed" and run["conclusion"] in {"failure", "timed_out", "action_required"}
                          for run in items(f"commits/{sha}/check-runs?filter=latest&per_page=100", "check_runs"))
 
-          for pr in items("pulls?state=open&base=main&per_page=100"):
+          def repair(pr):
               if not eligible(pr):
-                  continue
+                  return
               number, sha = pr["number"], pr["head"]["sha"]
               if type(number) is not int or number < 1 or not re.fullmatch(r"[0-9a-f]{40}", sha):
-                  continue
+                  return
               resource = f"repos/{repo}/pulls/{number}"
               heads = sent_heads(number)
               if sha in heads or len(heads) >= 2:
-                  continue
+                  return
               live = api(resource)
               if not eligible(live) or live["number"] != number or live["head"]["sha"] != sha:
-                  continue
+                  return
               dirty = live["mergeable_state"] == "dirty"
               if not idle(number) or (not dirty and not required_failure(sha)):
-                  continue
+                  return
               live = api(resource)
               if (not eligible(live) or live["number"] != number or live["head"]["sha"] != sha or
                       (dirty and live["mergeable_state"] != "dirty")):
-                  continue
+                  return
               posted = api(f"repos/{repo}/issues/{number}/comments", "--method", "POST",
                            "-f", f"body={body(number, sha)}", token=comment_token)
               if posted["user"]["id"] != owner_id:
                   raise SystemExit("Repair comment not posted by repository owner.")
+
+          skipped = set()
+          try:
+              for pr in items("pulls?state=open&base=main&per_page=100"):
+                  try:
+                      repair(pr)
+                  except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
+                      number = pr.get("number") if isinstance(pr, dict) else None
+                      item = str(number) if type(number) is int and number > 0 else "nudge"
+                      skipped.add(item)
+                      print(f"::warning::Repair skipped: {item} ({type(error).__name__}).")
+          finally:
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  print(f"gh_operations={operations}", file=output)
+                  if skipped:
+                      print("skipped=" + " ".join(sorted(skipped)[:100]), file=output)

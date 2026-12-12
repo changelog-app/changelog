@@ -64,3 +64,13 @@ class QueueMetricsTests(unittest.TestCase):
             result = metrics.collect(REPO, OPENED, MERGED)
         self.assertIsNone(result["rechecks_per_merge"])
         self.assertIsNone(result["green_to_merge_p95_min"])
+
+    def test_unavailable_pr_does_not_skip_later_prs_or_publish_partial_cohort(self):
+        pull = {"number": 7, "merged_at": MERGED.isoformat(), "created_at": START,
+                "user": {"id": metrics.COPILOT_ID}, "head": {}}
+        with patch.object(metrics, "api", side_effect=[[], [pull, pull | {"number": 9, "head": {"sha": SHA}}]]), \
+                patch.object(metrics, "rechecks", side_effect=[RuntimeError(), None]) as rechecks:
+            with self.assertRaises(metrics.IncompleteSweep) as result:
+                metrics.collect(REPO, OPENED, MERGED + timedelta(days=1))
+            self.assertEqual(result.exception.items, {"7"})
+            self.assertEqual(rechecks.call_count, 2)

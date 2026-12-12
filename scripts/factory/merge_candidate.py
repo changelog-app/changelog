@@ -157,9 +157,9 @@ def release(repo, n, head, base):
         save(repo, path, state)
 
 
-def elect(repo, allowed, nominees, name, event, now):
+def elect(repo, allowed, nominees, name, event, now, *, tick=False, skipped=None, prepare_skipped=()):
     base = main_sha(repo)
-    if not wake(repo, name, event, base):
+    if not tick and not wake(repo, name, event, base):
         return NONE
     path, old = journal(repo)
     pulls = wd.api(f"repos/{repo}/pulls?state=open&base=main&per_page=100", paginate=True)
@@ -169,28 +169,39 @@ def elect(repo, allowed, nominees, name, event, now):
     timeouts = {n: item for n, item in old.get("timeouts", {}).items() if
                 same_base and opened.get(n) == item[0] and wd.age(now, item[1]) < WINDOW}
     previous = old.get("candidate")
+    if previous in prepare_skipped:
+        return NONE  # Missing evidence must not evict the incumbent.
     choices = {}
     stale = False
-    for n, head in nominees.items():
+    incumbent_stale = False
+    skipped = skipped or wd.Skipped()
+
+    def inspect(row):
+        nonlocal stale, incumbent_stale
+        n, head = str(row["number"]), row["head"]
         pull = wd.api(f"repos/{repo}/pulls/{n}")
         if not wd.update_candidate(pull, repo, allowed, require_armed=False):
-            continue
+            return
         if opened.get(n) != head or pull["head"]["sha"] != head or pull["base"]["sha"] != base:
             if n == previous:
-                return NONE  # Don't evict the current PR using evidence from another revision.
+                incumbent_stale = True
             stale = True
-            continue
+            return
         red, passed = checks(repo, n)
         if red:
             if not identity(wd.api(f"repos/{repo}/pulls/{n}"), repo, allowed, head, base):
                 if n == previous:
-                    return NONE
+                    incumbent_stale = True
                 stale = True
-            continue
+            return
         comparison = wd.api(f"repos/{repo}/compare/{base}...{head}")
         behind = comparison["behind_by"] > 0
+        wd.timestamp(pull["created_at"])
         choices[n] = (pull, behind, passed)
 
+    skipped.scan(({"number": int(n), "head": head} for n, head in nominees.items()), inspect, "elect")
+    if incumbent_stale or previous in skipped.items:
+        return NONE
     if previous in choices:
         pull, _, passed = choices[previous]
         if (same_base and old["head"] == pull["head"]["sha"] and passed <= old["passed"] and
@@ -204,7 +215,7 @@ def elect(repo, allowed, nominees, name, event, now):
 
     eligible = (n for n in choices if n not in timeouts)
     selected = min(eligible, key=rank, default="")
-    if not selected and not previous and stale:
+    if not selected and not previous and (stale or skipped.items):
         return NONE
     result = dict(NONE, valid="true")
     since = None
@@ -258,8 +269,12 @@ def main():
     if not isinstance(nominees, dict) or not all(number(n) and sha(head) for n, head in nominees.items()):
         raise ValueError("invalid nominations")
     name = os.environ["GITHUB_EVENT_NAME"]
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()) if name == "workflow_run" else {}
-    result = elect(repo, set(allowed), nominees, name, event, datetime.now(timezone.utc))
+    tick = os.environ.get("FACTORY_TICK") == "true"
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()) if not tick and name == "workflow_run" else {}
+    skipped = wd.Skipped()
+    result = elect(repo, set(allowed), nominees, name, event, datetime.now(timezone.utc),
+                   tick=tick, skipped=skipped, prepare_skipped=os.environ.get("PREPARE_SKIPPED", "").split())
+    skipped.output()
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         for key, value in result.items():
             print(f"{key}={value}", file=output)

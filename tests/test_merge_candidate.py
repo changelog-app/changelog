@@ -198,6 +198,26 @@ class ElectionTests(unittest.TestCase):
         self.assertEqual(self.tick(), election.NONE | {"valid": "true"})
         self.assertIsNone(self.report)
 
+    def test_trusted_tick_wakes_live_lane_independent_of_caller_event(self):
+        self.add(1)
+        for name in ("workflow_run", "issues", "issue_comment", "pull_request", "schedule", "workflow_dispatch"):
+            with self.subTest(name=name):
+                result = election.elect(REPO, {"owner"}, self.nominations, name, {}, NOW, tick=True)
+                self.assertEqual(result["candidate"], "1")
+
+    def test_failed_nominee_skipped_without_evicting_unverified_incumbent(self):
+        self.add(1)
+        self.add(2)
+        del self.status["1"]
+        skipped = wd.Skipped()
+        result = election.elect(REPO, {"owner"}, self.nominations, "schedule", {}, NOW, skipped=skipped)
+        self.assertEqual(result["candidate"], "2")
+        self.assertEqual(skipped.items, {"1"})
+        self.tick()
+        del self.status["2"]
+        self.assertEqual(self.tick(), election.NONE)
+        self.assertEqual(election.elect(REPO, {"owner"}, {}, "schedule", {}, NOW, prepare_skipped=["2"]), election.NONE)
+
     def test_main_head_or_eligibility_race_blocks_output(self):
         self.add(1)
         self.pulls[1]["base"]["sha"] = "e" * 40

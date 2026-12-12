@@ -1,5 +1,20 @@
 name: Factory decision follow-up
 on:
+  workflow_call:
+    inputs:
+      tick:
+        type: boolean
+        required: true
+    outputs:
+      api_calls:
+        description: Metered GitHub API calls during decision reconciliation
+        value: ${{ jobs.remind.outputs.api_calls }}
+      gh_operations:
+        description: Metered GitHub CLI operations during decision reconciliation
+        value: ${{ jobs.remind.outputs.gh_operations }}
+      skipped:
+        description: Issue numbers whose decision reconciliation failed
+        value: ${{ jobs.remind.outputs.skipped }}
   issue_comment: # zizmor: ignore[dangerous-triggers] owner-only; main checkout
     types: [created, edited, deleted]
   schedule:
@@ -19,12 +34,18 @@ jobs:
   remind:
     if: >-
       github.ref == 'refs/heads/main' &&
+      (inputs.tick == true || (toJSON(inputs.tick) != 'false' &&
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'issues')) &&
       (github.event_name != 'issue_comment' ||
-       (github.event.comment.user.login == 'kivarsha' && !github.event.issue.pull_request))
+       (github.event.comment.user.login == 'kivarsha' && !github.event.issue.pull_request))))
     runs-on: ubuntu-24.04
+    environment: factory
+    outputs:
+      skipped: ${{ steps.reconcile.outputs.skipped }}
+      api_calls: ${{ steps.reconcile.outputs.api_calls }}
+      gh_operations: ${{ steps.reconcile.outputs.gh_operations }}
     timeout-minutes: 10
     permissions:
       actions: write
@@ -36,9 +57,11 @@ jobs:
           ref: main
           persist-credentials: false
       - name: Reconcile decision inbox
+        id: reconcile
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
           FACTORY_ASSIGN_ENABLED: ${{ vars.FACTORY_ASSIGN_ENABLED }}
+          FACTORY_TICK: ${{ inputs.tick }}
         run: python3 -m scripts.factory.decisions reconcile

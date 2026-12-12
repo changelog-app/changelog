@@ -4,12 +4,13 @@ from datetime import date, datetime, timedelta, timezone
 import json
 import math
 import os
+import re
 from statistics import median
 from urllib.parse import urlencode
 
 from scripts.factory import queue_metrics
 from scripts.factory.guardrail_report import stalled_changes
-from scripts.factory.metrics import KEYS, collect
+from scripts.factory.metrics import IncompleteSweep, ITEM_ERRORS, KEYS, collect
 from scripts.factory.watchdog import BOT_ID, api, run, timestamp, write_json
 
 
@@ -68,19 +69,27 @@ def ledger(comments, day):
 
 def record_metrics(repo, number, comments, days, *, missing_only=False):
     marker, comment, records = ledger(comments, days[0])
+    skipped = set()
     for day in days:
         key = str(day)
         previous = records.get(key, {})
-        if missing_only and previous:
-            if previous["human_dispatches"] is None:
-                previous["human_dispatches"] = collect(repo, day)["human_dispatches"]
+        if missing_only and previous and None not in previous.values():
             continue
-        records[key] = {k: v if v is not None else previous.get(k) for k, v in collect(repo, day).items()}
+        try:
+            sample = collect(repo, day, require_pages=True)
+        except ITEM_ERRORS:
+            skipped.add(key)
+            continue
+        records[key] = {k: previous[k] if missing_only and previous.get(k) is not None else
+                        v if v is not None else previous.get(k) for k, v in sample.items()}
         # A recorded count covers a complete UTC day; later job-status refreshes do not revise it.
         if previous.get("human_dispatches") is not None:
             records[key]["human_dispatches"] = previous["human_dispatches"]
-    save_comment(repo, number, comment,
-                 marker + "\n" + json.dumps(records, sort_keys=True, allow_nan=False) + "\n-->")
+    if records:
+        save_comment(repo, number, comment,
+                     marker + "\n" + json.dumps(records, sort_keys=True, allow_nan=False) + "\n-->")
+    if skipped:
+        raise IncompleteSweep(skipped)
     return records
 
 
@@ -105,6 +114,8 @@ def publish_proposals(repo, records, sunday, now):
                (i["user"]["id"] == BOT_ID and (i["body"] or "").startswith(PROPOSAL)))]
     slots = max(0, 3 - max(len(opened), len(recent)))
     links = [int(i["number"]) for i in opened if i["user"]["id"] == BOT_ID]
+    label_known = bool(opened)
+    skipped = set()
     for metric, title, action, evidence, target in recommendations(records):
         marker = f"{PROPOSAL}{week(sunday)} {metric} -->"
         if not slots:
@@ -120,14 +131,21 @@ def publish_proposals(repo, records, sunday, now):
                 f"{action}\n\n{acceptance}\n\n"
                 f"[Review and submit this idea to the planner](https://github.com/{repo}/issues/new?{form}).")
         # Create with its label in one request. A missing label would otherwise break quota tracking.
-        if not opened and not links:
+        if not label_known:
             labels = api(f"repos/{repo}/labels?per_page=100", paginate=True)
             if not any(label["name"] == LABEL for label in labels):
                 run("label", "create", LABEL, "--repo", repo, "--color", "1d76db")
-        issue = json.loads(write_json(f"repos/{repo}/issues", "POST",
-                                      {"title": title, "body": body, "labels": [LABEL]}))
-        links.append(int(issue["number"]))
+            label_known = True
+        # A failed response can follow a successful POST. Reserve its slot until the next live read.
         slots -= 1
+        try:
+            issue = json.loads(write_json(f"repos/{repo}/issues", "POST",
+                                          {"title": title, "body": body, "labels": [LABEL]}))
+            links.append(int(issue["number"]))
+        except ITEM_ERRORS:
+            skipped.add("proposals")
+    if skipped:
+        raise IncompleteSweep(skipped)
     return links
 
 
@@ -194,10 +212,11 @@ def main():
     today = now.date()
     until = now.replace(hour=0, minute=0, second=0, microsecond=0) - today.weekday() * DAY
     deadline = until + timedelta(hours=3, minutes=37)
-    ci = os.environ.get("GITHUB_EVENT_NAME") == "workflow_run"
+    tick = os.environ.get("FACTORY_TICK") == "true"
+    ci = not tick and os.environ.get("GITHUB_EVENT_NAME") == "workflow_run"
     completed = timestamp(os.environ["CI_COMPLETED_AT"]) if ci else now
     due = os.environ.get("WEEKLY_RETRO") == "true" and deadline <= completed <= now
-    if ci and not due:
+    if (tick or ci) and not due:
         return
     repo = os.environ["GH_REPO"]
     number = int(os.environ["FACTORY_CONTROLS_ISSUE"])
@@ -210,23 +229,54 @@ def main():
     sunday = until.date() - DAY
     marker = f"<!-- factory-digest:v1 {week(sunday)} -->"
     due = due and not marked_comment(comments, marker)
-    if not ci and (not due or today - DAY != sunday):
-        record_metrics(repo, number, comments, [today - DAY])
+    skipped = set()
+
+    def attempt(action, *args, **kwargs):
+        try:
+            return action(*args, **kwargs)
+        except IncompleteSweep as error:
+            skipped.update(error.items)
+        except ITEM_ERRORS:
+            skipped.add("retro")
+        return None
+
+    if not (tick or ci) and (not due or today - DAY != sunday):
+        attempt(record_metrics, repo, number, comments, [today - DAY])
     if not due:
+        if skipped:
+            raise IncompleteSweep(skipped)
         return
 
     start = until - 7 * DAY
     expiry = expiry_date(os.environ["ASSIGNMENT_EXPIRY"])
-    records = record_metrics(repo, number, comments, [sunday - i * DAY for i in range(7)],
-                             missing_only=True)
-    queue = queue_metrics.collect(repo, start, until)
-    guardrails = guardrail_reviews(repo, sunday)
-    stalled = weekly_stalls(repo, start, until)
-    links = publish_proposals(repo, records, sunday, now)
+    records = attempt(record_metrics, repo, number, comments, [sunday - i * DAY for i in range(7)],
+                      missing_only=True)
+    queue = attempt(queue_metrics.collect, repo, start, until)
+    guardrails = attempt(guardrail_reviews, repo, sunday)
+    stalled = attempt(weekly_stalls, repo, start, until)
+    links = attempt(publish_proposals, repo, records, sunday, now) if records is not None else []
+    if skipped:
+        raise IncompleteSweep(skipped)
     save_comment(repo, number, None, marker + "\n" + digest(repo, links, expiry, today, guardrails, stalled) +
                  "\n\n" + dispatch_summary(records, sunday) +
                  "\n<!-- factory-queue:v1 " + json.dumps(queue, sort_keys=True, allow_nan=False) + " -->")
 
 
+def cli():
+    try:
+        main()
+        return
+    except IncompleteSweep as error:
+        skipped = {v for v in error.items if isinstance(v, str) and (
+            re.fullmatch(r"[1-9][0-9]{0,14}|[0-9]{4}-[0-9]{2}-[0-9]{2}", v) or v in {"retro", "proposals"})}
+    except ITEM_ERRORS:
+        skipped = {"retro"}
+    tokens = " ".join(sorted(skipped)[:100]) or "retro"
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as file:
+            file.write(f"skipped={tokens}\n")
+    raise SystemExit(f"Retro incomplete; retry: {tokens}")
+
+
 if __name__ == "__main__":
-    main()
+    cli()

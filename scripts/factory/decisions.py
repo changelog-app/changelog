@@ -459,16 +459,27 @@ def main():
     inbox, inbox_entries, waiting = None, [], []
     looked_up_inbox = False
     existing, existing_entries = None, []
-    failed = False
+    skipped = set()
+    tick = os.environ.get("FACTORY_TICK") == "true"
+
+    def skip(number):
+        if number not in skipped and len(skipped) < 100:
+            skipped.add(number)
+            if output := os.environ.get("GITHUB_OUTPUT"):
+                with open(output, "a", encoding="utf-8") as file:
+                    print("skipped=" + " ".join(map(str, sorted(skipped))), file=file)
+
     dispatch_candidates = []
     for issue in issues:
-        labels = {item["name"] for item in issue.get("labels", [])}
-        if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
-                or labels & {"factory:halt", "factory:rejected"}
-                or not labels.intersection({"needs:decision", "decision:made", "plan:posted", "factory:parked"})):
-            continue
         number = issue["number"]
+        if type(number) != int or number <= 0:
+            raise ValueError("invalid inventory number")
         try:
+            labels = {item["name"] for item in issue["labels"]}
+            if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
+                    or labels & {"factory:halt", "factory:rejected"}
+                    or not labels.intersection({"needs:decision", "decision:made", "plan:posted", "factory:parked"})):
+                continue
             labels = live_labels(repo, number)
             if not labels:
                 continue
@@ -521,8 +532,9 @@ def main():
                 if not reconcile and not (bound or orphan):
                     continue
                 if inbox is None:
-                    inbox = decision_inbox.ensure_inbox(repo)
-                    inbox_entries = comments(repo, inbox["number"])
+                    candidate = decision_inbox.ensure_inbox(repo)
+                    inbox_entries = comments(repo, candidate["number"])
+                    inbox = candidate
                 if orphan:
                     found = decision_inbox.find_card(repo, number, plan_id, inbox_entries)
                     if not found or found["id"] != orphan["id"]:
@@ -549,29 +561,32 @@ def main():
                                            inbox_number=None if legacy else inbox["number"])
             else:
                 unparked = "factory:parked" not in labels
-            if reconcile and assignable and enabled and unparked and not assigned and "plan:posted" in labels:
+            if not tick and reconcile and assignable and enabled and unparked and not assigned and "plan:posted" in labels:
                 dispatch_candidates.append(number)
         except json.JSONDecodeError:
             print(f"Decision follow-up read failed for issue #{number}.", file=sys.stderr)
-            failed = True
+            skip(number)
         except ValueError:
             try:
                 restore_waiting(repo, number)
             except (KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
                 pass
             print(f"Invalid decision evidence for issue #{number}.", file=sys.stderr)
-            failed = True
-        except (KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+            skip(number)
+        except (AttributeError, KeyError, OSError, TypeError, RuntimeError, subprocess.SubprocessError):
             print(f"Decision follow-up failed for issue #{number}.", file=sys.stderr)
-            failed = True
+            skip(number)
     if inbox:
         decision_inbox.notify(repo, inbox, waiting, inbox_entries)
     for number in dispatch_candidates:
-        labels = live_labels(repo, number)
-        if {"plan:posted", "decision:made"} <= labels and not labels & {"factory:parked", "needs:decision"}:
-            run("workflow", "run", "factory-assign.yml", "--repo", repo, "--ref", "main")
-            break
-    if failed:
+        try:
+            labels = live_labels(repo, number)
+            if {"plan:posted", "decision:made"} <= labels and not labels & {"factory:parked", "needs:decision"}:
+                run("workflow", "run", "factory-assign.yml", "--repo", repo, "--ref", "main")
+                break
+        except (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
+            skip(number)
+    if skipped and not tick:
         raise ValueError("one or more decision follow-ups failed")
 
 

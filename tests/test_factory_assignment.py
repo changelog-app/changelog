@@ -37,7 +37,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                        live_card=None, inboxes=None, retract_during_overlap=False,
                        queue=None, pulls=None, files=None, linked=None, passes=1,
                        expected_order=None, limit=3, major=False, other_comments=None, incomplete_files=False,
-                       expected_instructions=None):
+                       expected_instructions=None, tick=False, invalid_inventory=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             def at_issue(items, number):
@@ -78,7 +78,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 (root / f"pull-{pull['number']}.json").write_text(json.dumps(pull))
             items = pulls or []
             (root / "pulls.json").write_text(json.dumps(
-                [items[i:i + 100] for i in range(0, len(items), 100)] or [[]]))
+                {"incomplete": True} if invalid_inventory else ([items[i:i + 100] for i in range(0, len(items), 100)] or [[]])))
             for number, paths in (files or {}).items():
                 entries = [{"filename": path} for path in paths]
                 (root / f"files-{number}.json").write_text(json.dumps(
@@ -87,6 +87,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
             mock = root / "gh"
             mock.write_text(
                 "#!/bin/sh\nset -eu\n"
+                "printf . >> \"$FIXTURE_ROOT/cli-operations\"\n"
                 "read_fixture() {\n"
                 "  cat \"$FIXTURE_ROOT/$1.json\"\n"
                 "  if [ -f \"$FIXTURE_ROOT/next_$1.json\" ]; then "
@@ -125,6 +126,8 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 "PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
                 "GH_REPO": "kivarsha/changelog",
                 "TMPDIR": str(root),
+                "FACTORY_TICK": "true" if tick else "",
+                "GITHUB_OUTPUT": str(root / "outputs"),
                 "ASSIGN_LIMIT": str(limit), "ALLOWED_AUTHORS": '["kivarsha"]',
                 "IMPLEMENTER_MODEL": "" if missing_model else "gpt-6.2-sol",
                 "SENSITIVE_MODEL": "gpt-6.2-astra",
@@ -135,13 +138,20 @@ class AssignmentWorkflowTests(unittest.TestCase):
                     {"id": 198982749, "login": "copilot-swe-agent[bot]"}]}),
             }
             for _ in range(passes):
+                attempts = root / "cli-operations"
+                before = attempts.stat().st_size if attempts.exists() else 0
                 result = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
-                if missing_assignment or sweep_failure or sweep_read_failure or missing_model or invalid_reactions or incomplete_files:
+                errors = missing_assignment or sweep_failure or sweep_read_failure or missing_model or invalid_reactions or incomplete_files
+                if invalid_inventory or (errors and not tick):
                     self.assertNotEqual(result.returncode, 0)
                 else:
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                outputs = dict(line.split("=", 1) for line in (root / "outputs").read_text().splitlines())
+                self.assertEqual(int(outputs["gh_operations"]), attempts.stat().st_size - before)
+                if sweep_failure or sweep_read_failure:
+                    self.assertEqual(outputs.get("skipped"), "7")
             if sweep_failure:
-                expected_order = [7]
+                expected_order = [7, 8] if limit > 2 else [7]
             if sweep_read_failure:
                 expected_order = [8]
             if expected_order is not None:
@@ -209,6 +219,16 @@ class AssignmentWorkflowTests(unittest.TestCase):
         labeled = issue | {"labels": issue["labels"] + [{"name": "factory:unblocker"}]}
         self.run_assignment(labeled, comments, queue=queue, pulls=[waiting], limit=2, expected_order=[7])
         self.run_assignment(labeled, [], queue=queue, pulls=[waiting], limit=2, expected_order=[])
+
+    def test_tick_continues_after_ambiguous_post_but_reserves_its_slot(self):
+        issue, comments = self.fixture()
+        self.run_assignment(issue, comments, tick=True, sweep_failure=True)
+        self.run_assignment(issue, comments, tick=True, sweep_failure=True, limit=2)
+        self.run_assignment(issue, comments, tick=True, invalid_inventory=True, expected_order=[])
+
+    def test_repeat_tick_skips_live_assignment_even_with_free_slots(self):
+        issue, comments = self.fixture()
+        self.run_assignment(issue, comments, tick=True, passes=2, expected_order=[7])
 
     def test_overlap_clears_after_park_and_oldest_keeps_its_age(self):
         issue, comments = self.fixture()

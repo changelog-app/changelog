@@ -1,0 +1,135 @@
+"""Meter explicit API attempts separately from opaque gh commands in one sweep process."""
+
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from http.client import parse_headers
+import io
+import json
+import os
+import re
+import subprocess
+import time
+from urllib.parse import urlsplit
+
+
+def request_headers(page):
+    status = re.fullmatch(rb"HTTP/[\d.]+ (\d{3})(?: [^\r\n]*)?\r?\n", page.readline())
+    if not status:
+        raise RuntimeError("no HTTP response")
+    return int(status[1]), parse_headers(page)
+
+
+def retry_delay(status, headers, page, attempt, now):
+    if status not in {403, 429, 500, 502, 503, 504}:
+        return None
+    waits = [2 ** attempt]
+    limited = status == 429
+    if "Retry-After" in headers:
+        raw = headers["Retry-After"]
+        waits.append(int(raw) if raw.isdigit() else (parsedate_to_datetime(raw) - now).total_seconds())
+        limited = True
+    if headers.get("X-RateLimit-Remaining") == "0":
+        waits.append(int(headers["X-RateLimit-Reset"]) - now.timestamp() + 1)
+        limited = True
+    if status in {403, 429}:
+        message = page.read(8192).lower()
+        if b"secondary rate limit" in message or b"abuse detection" in message:
+            if not limited:
+                waits.append(60 * 2 ** attempt)
+            limited = True
+        if not limited:
+            return None
+    return max(waits)
+
+
+def next_page(path, link):
+    for url, rel in re.findall(r'<([^>]+)>;\s*rel="([^"]+)"', link):
+        if rel == "next":
+            # Retain the original endpoint. Only GitHub's cursor/query may change.
+            target = urlsplit(url)
+            if target.scheme != "https" or target.netloc != "api.github.com" or not target.query:
+                raise ValueError("invalid GitHub pagination link")
+            return path.partition("?")[0] + "?" + target.query
+    return None
+
+
+class Transport:
+    def __init__(self):
+        self.api_calls = self.gh_operations = 0
+        self.blocked = False
+
+    def output(self):
+        if target := os.environ.get("GITHUB_OUTPUT"):
+            with open(target, "a", encoding="utf-8") as file:
+                file.write(f"api_calls={self.api_calls}\ngh_operations={self.gh_operations}\n")
+
+    def _invoke(self, command, **kwargs):
+        if self.blocked:
+            raise RuntimeError("GitHub rate limit not cleared")
+        if command[1] == "api":
+            self.api_calls += 1
+        else:
+            self.gh_operations += 1
+        env = os.environ.copy()
+        env.pop("GH_DEBUG", None)
+        try:
+            return subprocess.run(command, env=env, timeout=90, **kwargs)
+        except subprocess.TimeoutExpired:
+            # TimeoutExpired includes argv, which can contain write payloads.
+            raise RuntimeError("GitHub request timed out") from None
+
+    def _read(self, path, options):
+        for attempt in range(4):
+            result = self._invoke(["gh", "api", "--include", path, *options], capture_output=True)
+            page = io.BytesIO(result.stdout)
+            status, headers = request_headers(page)
+            if 200 <= status < 300 and not result.returncode:
+                return headers, page.read().decode()
+            now = parsedate_to_datetime(headers["Date"]) if headers.get("Date") else datetime.now(timezone.utc)
+            try:
+                delay = retry_delay(status, headers, page, attempt, now)
+            except (TypeError, ValueError, KeyError, OverflowError):
+                self.blocked = status in {403, 429}
+                raise RuntimeError("invalid GitHub retry headers") from None
+            if delay is None or attempt == 3 or delay > 600:
+                self.blocked = status in {403, 429} and delay is not None
+                raise RuntimeError(f"GitHub HTTP {status}")
+            time.sleep(delay)
+
+    def read(self, path, *, paginate=False, options=()):
+        pages, seen = [], set()
+        while True:
+            if path in seen:
+                raise ValueError("repeated GitHub pagination link")
+            seen.add(path)
+            headers, body = self._read(path, options)
+            if not paginate:
+                return body
+            pages.append(json.loads(body))
+            path = next_page(path, headers.get("Link", ""))
+            if not path:
+                return json.dumps(pages)
+
+    def command(self, command, **kwargs):
+        """One opaque CLI operation or one API mutation; never replay either."""
+        if command[0] != "gh" or "--paginate" in command:
+            raise ValueError("expected a single gh operation")
+        try:
+            result = self._invoke(command, **kwargs)
+        except subprocess.CalledProcessError as err:
+            self._check_limit(err.stderr)
+            raise RuntimeError("GitHub operation failed") from None
+        if result.returncode:
+            self._check_limit(result.stderr)
+        return result
+
+    def _check_limit(self, stderr):
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode(errors="replace")
+        if isinstance(stderr, str) and re.search(
+            r"\bHTTP 429\b|secondary rate limit|API rate limit exceeded|abuse detection", stderr, re.I
+        ):
+            self.blocked = True
+
+
+transport = Transport()

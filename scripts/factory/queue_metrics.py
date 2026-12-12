@@ -9,6 +9,7 @@ import re
 from statistics import mean
 from urllib.parse import urlencode
 
+from .metrics import IncompleteSweep, ITEM_ERRORS
 from .watchdog import COPILOT_ID, REQUIRED_CHECKS, api, run, timestamp
 
 
@@ -96,23 +97,30 @@ def collect(repo, since, until):
                 contexts.setdefault(check["context"], set()).add(check.get("integration_id"))
     delays, repeats = [], []
     cohort = 0
+    skipped = set()
     for pull in api(f"{path}/pulls?state=closed&base=main&per_page=100", paginate=True):
-        if not pull["merged_at"] or not copilot(pull, repo):
-            continue
-        merged = timestamp(pull["merged_at"])
-        if not since <= merged < until:
-            continue
-        cohort += 1
-        opened = timestamp(pull["created_at"])
-        repeat = rechecks(path, pull, opened, merged)
-        if repeat is not None:
-            repeats.append(repeat)
-        sha = pull["head"]["sha"]
-        if REQUIRED_CHECKS <= contexts.keys() and re.fullmatch(r"[0-9a-f]{40}", sha):
-            checks = items(f"{path}/commits/{sha}/check-runs?filter=all&per_page=100", "check_runs")
-            green = first_green(checks, contexts, opened, merged)
-            if green is not None:
-                delays.append((merged - green).total_seconds() / 60)
+        try:
+            if not pull["merged_at"]:
+                continue
+            merged = timestamp(pull["merged_at"])
+            if not since <= merged < until or not copilot(pull, repo):
+                continue
+            cohort += 1
+            opened = timestamp(pull["created_at"])
+            repeat = rechecks(path, pull, opened, merged)
+            if repeat is not None:
+                repeats.append(repeat)
+            sha = pull["head"]["sha"]
+            if REQUIRED_CHECKS <= contexts.keys() and re.fullmatch(r"[0-9a-f]{40}", sha):
+                checks = items(f"{path}/commits/{sha}/check-runs?filter=all&per_page=100", "check_runs")
+                green = first_green(checks, contexts, opened, merged)
+                if green is not None:
+                    delays.append((merged - green).total_seconds() / 60)
+        except ITEM_ERRORS:
+            number = pull.get("number") if isinstance(pull, dict) else None
+            skipped.add(str(number) if type(number) is int and 0 < number < 10**15 else "retro")
+    if skipped:
+        raise IncompleteSweep(skipped)
     return {
         "merged_prs": cohort,
         "rechecks_per_merge": round(mean(repeats), 2) if repeats else None,
