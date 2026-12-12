@@ -214,9 +214,30 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check(BASE.sub("ci-ios:\n", "ci-ios:\n    secrets: inherit\n"))
   end
 
+  def test_watchdog_passes_only_the_environment_key_to_both_merge_phases
+    directory = File.join(__dir__, "..", ".github", "workflows")
+    watchdog = FactoryWorkflowInvariants.parse(File.read(File.join(directory, "factory-watchdog.yml")))
+    key = "FACTORY_APP_PRIVATE_KEY"
+    %w[prepare arm].each do |phase|
+      call = watchdog.fetch("jobs").fetch(phase)
+      assert_equal phase, call.dig("with", "phase")
+      assert_equal({ key => "${{ secrets.#{key} }}" }, call["secrets"])
+      assert_equal "./.github/workflows/factory-auto-merge.yml", call["uses"]
+    end
+    merger = FactoryWorkflowInvariants.parse(File.read(File.join(directory, "factory-auto-merge.yml")))
+    events = merger.fetch("on", merger[true])
+    assert_equal({ key => { "required" => true } }, events.dig("workflow_call", "secrets"))
+    job = merger.fetch("jobs").fetch("enable")
+    assert_equal "factory-write", job["environment"]
+    mint = job.fetch("steps").find { |step| step["uses"] == FactoryWorkflowInvariants::TOKEN_ACTION }
+    assert_equal "${{ secrets.#{key} }}", mint.dig("with", "private-key")
+  end
+
   def test_only_watchdog_can_call_local_merge_phases_with_election_outputs
     text = File.read(File.join(__dir__, "..", ".github", "workflows", "factory-watchdog.yml"))
     {
+      "FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}" => "FACTORY_APP_PRIVATE_KEY: ${{ secrets.OTHER }}",
+      "    secrets:\n" => "    secrets:\n      OTHER: ${{ secrets.OTHER }}\n",
       "phase: prepare" => "phase: arm",
       "needs.watchdog.outputs.tick == 'true'" => "true",
       "head: ${{ needs.elect.outputs.head }}" => "head: ${{ inputs.head }}",

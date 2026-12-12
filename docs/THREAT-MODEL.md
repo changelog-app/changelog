@@ -177,8 +177,10 @@ Requirements for hardened merge and release. Bootstrap uses strict CI.
   `publish` job give it to the pinned token action. None executes PR-head
   code. A stolen key could mint tokens up to the installation's full
   permissions; narrower job tokens do not reduce that risk. Keep it
-  out of the planner, assignment and `evaluate` jobs. If minting fails,
-  only the merger may fall back to `github.token`. The watchdog retries the
+  out of the planner, assignment and `evaluate` jobs. The watchdog passes
+  only the key name to the reusable merger; `enable` resolves its value
+  from `factory-write`. If minting fails, the merger stops before any PR
+  writes. It never arms with `github.token`. The watchdog retries the
   branch-update mint once, then skips the update. Report either condition.
   Check `push` and `pull_request` triggers at their resulting SHAs.
   Live trigger verification: [#63](https://github.com/kivarsha/changelog/issues/63).
