@@ -17,9 +17,12 @@ reach and require owner credentials.
 Privileged automation uses `workflow_run` after CI, `issue_comment` where a
 decision is needed, and scheduled reconciliation. These workflows run from
 `main`, read live PR state through GitHub's API, and do not check out PR code
-or consume run artifacts. The merger sweeps all open PRs targeting `main` on
-`CI` or `CI iOS` completion, manual dispatch, or schedule. It verifies each
-live head so replacing a pending run does not lose work for another PR.
+or consume run artifacts. The watchdog serializes merge selection across PR
+authors, including Dependabot. It calls the merger to nominate eligible PR
+heads and again to arm only the elected candidate. Direct merger dispatch
+and schedule dispatch the watchdog with `merge_only=true`, without running
+routine reporting or repair nudges.
+See [ADR 0013](0013-factory-watchdog.md) for triggers and handoff.
 CI rejects any workflow that declares `pull_request_target`; GitHub's
 default public-repo policy blocks that event at startup.
 
@@ -27,8 +30,10 @@ The merger's `enable` job uses a short-lived installation token from
 `factory-write` for readiness and native auto-merge. The App has no bypass.
 Its merges can trigger `push` workflows on `main`. After the first verified
 App merge, migrate eligible requests armed by `github-actions[bot]` one at
-a time. Mint failure warns and falls back to `github.token`; merges made
-with that token may not start downstream workflows.
+a time. Under [#78](https://github.com/kivarsha/changelog/issues/78#issuecomment-7651446188)
+and its [decision receipt](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060),
+the merger skips PR writes when minting fails. A workflow-token fallback
+could arm a PR outside the App-controlled handoff.
 
 The watchdog's `nudge` job may use `GH_AW_AGENT_TOKEN` in `factory-assign`
 to post a fixed, head-bound repair request as the owner. Bot-authored

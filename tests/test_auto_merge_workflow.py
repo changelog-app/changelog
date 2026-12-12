@@ -42,27 +42,23 @@ class AutoMergeWorkflowTests(unittest.TestCase):
              str(WORKFLOW)], check=True, stdout=subprocess.PIPE, text=True,
         )
         workflow = json.loads(source.stdout)
-        cls.workflow_run = workflow.get("on", workflow.get("true"))["workflow_run"]
+        cls.triggers = workflow.get("on", workflow.get("true"))
+        cls.relay = workflow["jobs"]["relay"]
         cls.job = workflow["jobs"]["enable"]
         cls.steps = {step["name"]: step for step in cls.job["steps"]}
         cls.script = cls.steps["Reconcile native auto-merge"]["run"]
 
     def execute(
-        self, pull, *, run_sha=SHA, conclusion="success", event_name="workflow_run", run_workflow="CI",
-        event_pull_requests=None, failed_merge_state=None, using_app=True,
+        self, pull, *, run_sha=SHA, conclusion="success", event_name="workflow_run",
+        phase="arm", candidate="7", head=SHA, base=BASE, main=BASE, failed_merge_state=None, using_app=True,
         verified=False, timeline=WORK, inline=(), checks=CHECKS, runs=RUNS, after_checks=None,
         after_ready=None, required=("ci-core", "ci-ios"), after_disarm=None, sweep=(7,), ready_timeline=None,
         pins=(), merge_state="CLEAN", after_arm=None, fail_api="", writer="", ready_runs=None, extra_rules=(),
-        ready_rules=None, second_runs=None, second_pull=None,
+        ready_rules=None, second_runs=None, second_pull=None, second_checks=None, checks_exit=0,
         links=(), issue=None, issue_comments=(), parked_label_exists=True, file_pages=((),), pr_comments=(),
         after_files=None,
     ):
-        if event_name == "workflow_run" and (
-            run_workflow not in self.workflow_run["workflows"] or "completed" not in self.workflow_run["types"]
-        ):
-            return 0, []
-
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             root = Path(directory)
             (root / "pull.json").write_text(json.dumps(pull))
             if second_pull is not None:
@@ -92,17 +88,10 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 (root / "ready-runs").write_text(json.dumps([{"check_runs": ready_runs, "total_count": len(ready_runs)}]))
             if second_runs is not None:
                 (root / "second-runs").write_text(json.dumps([{"check_runs": second_runs, "total_count": len(second_runs)}]))
+            if second_checks is not None:
+                (root / "second-checks").write_text(json.dumps(second_checks))
             if ready_rules is not None:
                 (root / "ready-rules").write_text(json.dumps(ready_rules))
-            event = {}
-            if event_name == "workflow_run":
-                event["workflow_run"] = {
-                    "name": run_workflow,
-                    "pull_requests": event_pull_requests if event_pull_requests is not None else [{"number": 7}],
-                    "head_sha": run_sha,
-                    "conclusion": conclusion,
-                }
-            (root / "event.json").write_text(json.dumps(event))
             gh = root / "gh"
             gh.write_text(
                 "#!/bin/sh\n"
@@ -118,11 +107,12 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 "*) [ \"$PARKED_LABEL_EXISTS\" = true ] ;; esac ;;\n"
                 "      *\"pulls?state=open&base=main&per_page=100\"*) printf '%s\\n' \"$SWEEP\" ;;\n"
                 "      *\"issues/\"*\"/timeline?per_page=100\") cat timeline ;;\n"
-                "      *\"issues/7/comments\"*) [ \"$GH_TOKEN\" = workflow-token ] || exit 1; "
+                "      *\"issues/7/comments\"*) [ \"$GH_TOKEN\" = app-token ] || exit 1; "
                 "case \"$*\" in *\"--method POST\"*) printf '%s\\n' \"$*\" >> calls ;; *) cat pr-comments ;; esac ;;\n"
                 "      *\"pulls/\"*\"/comments?per_page=100\") cat inline ;;\n"
                 "      *\"pulls/7/files?per_page=100\") [ ! -f after-files ] || mv after-files pull.json; cat files ;;\n"
                 "      *\"rules/branches/main\") cat rules ;;\n"
+                "      *\"git/ref/heads/main --jq .object.sha\") echo \"$MAIN_SHA\" ;;\n"
                 "      'api apps/github-actions --jq .id') echo 15368 ;;\n"
                 f"      *\"commits/{SHA}/check-runs?filter=latest&per_page=100\"|"
                 f"*\"commits/{OTHER_SHA}/check-runs?filter=latest&per_page=100\") cat runs ;;\n"
@@ -135,13 +125,14 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 "      *) echo \"unmatched API: $*\" >&2; exit 1 ;;\n"
                 "    esac ;;\n"
                 "  label) [ \"$GH_TOKEN\" = workflow-token ] || exit 1; printf '%s\\n' \"$*\" >> calls ;;\n"
-                "  pr) [ \"$GH_TOKEN\" = \"$PR_TOKEN\" ] || exit 1; shift; "
+                "  pr) [ \"$GH_TOKEN\" = app-token ] || exit 1; shift; "
                 "if [ \"$1\" = view ]; then case \"$*\" in "
                 "*'--json closingIssuesReferences') cat links ;; "
                 "*'--json mergeStateStatus,baseRefOid,headRefOid') cat merge-state ;; *) exit 1 ;; esac; exit; fi; "
                 "if [ \"$1\" = checks ]; then [ ! -f after-checks ] || mv after-checks pull.json; "
                 "if [ \"$2\" = 8 ] && [ -f second-runs ]; then mv second-runs runs; fi; "
-                "cat checks; exit 0; fi; printf 'pr %s\\n' \"$*\" >> calls; "
+                "if [ \"$2\" = 8 ] && [ -f second-checks ]; then cat second-checks; else cat checks; fi; "
+                "exit \"$CHECKS_EXIT\"; fi; printf 'pr %s\\n' \"$*\" >> calls; "
                 "if [ \"$FAIL_MERGE\" = true ]; then touch failed; exit 1; fi; "
                 "case \"$*\" in ready*) touch \"ready-$2\"; [ ! -f ready-timeline ] || mv ready-timeline timeline; "
                 "[ ! -f ready-rules ] || mv ready-rules rules; "
@@ -153,21 +144,24 @@ class AutoMergeWorkflowTests(unittest.TestCase):
             gh.chmod(0o755)
             env = os.environ | {
                 "PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
-                "GITHUB_EVENT_PATH": str(root / "event.json"),
+                "GITHUB_OUTPUT": str(root / "output"),
+                "PHASE": phase, "CANDIDATE": candidate, "HEAD": head, "BASE": base, "MAIN_SHA": main,
                 "GH_REPO": "kivarsha/changelog", "EVENT_NAME": event_name,
                 "RUN_SHA": run_sha, "RUN_CONCLUSION": conclusion,
                 "ALLOWED_AUTHORS": '["kivarsha"]',
                 "FACTORY_APP_ID": writer, "FAIL_API": fail_api,
-                "USING_APP": str(using_app).lower(), "MIGRATION_VERIFIED": str(verified).lower(),
+                "CHECKS_EXIT": str(checks_exit),
+                "MIGRATION_VERIFIED": str(verified).lower(),
                 "SWEEP": "\n".join(map(str, sweep)),
                 "FAIL_MERGE": str(failed_merge_state is not None).lower(),
-                "GH_TOKEN": "app-token" if using_app else "workflow-token",
-                "PR_TOKEN": "app-token" if using_app else "workflow-token",
+                "GH_TOKEN": "app-token" if using_app else "",
                 "ISSUE_TOKEN": "workflow-token",
                 "PARKED_LABEL_EXISTS": str(parked_label_exists).lower(),
             }
             result = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
             calls = (root / "calls").read_text().splitlines() if (root / "calls").exists() else []
+            self.nominees = (json.loads((root / "output").read_text().removeprefix("nominees="))
+                             if (root / "output").exists() else None)
             return result.returncode, calls
 
     def eligible_pull(self, **overrides):
@@ -191,51 +185,109 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(calls, [ARM])
 
-    def test_ios_completion_readies_and_arms_draft_after_ci(self):
+    def test_prepare_readies_and_nominates_draft_after_ci(self):
         pull = self.eligible_pull(draft=True, assignees=[{"id": 198982749}])
         pending_checks = [CHECKS[0], CHECKS[1] | {"state": "IN_PROGRESS"}]
         pending_runs = [RUNS[0], RUNS[1] | {"status": "in_progress", "conclusion": None}]
         self.assertEqual(self.execute(pull, checks=pending_checks, runs=pending_runs), (0, []))
 
-        for event_pull_requests in ([{"number": 7}], []):
-            with self.subTest(event_pull_requests=event_pull_requests):
-                self.assertEqual(self.execute(pull, run_workflow="CI iOS", event_pull_requests=event_pull_requests),
-                                 (0, [READY, ARM]))
+        self.assertEqual(self.execute(pull, phase="prepare"), (0, [READY]))
+        self.assertEqual(self.nominees, {"7": SHA})
+
+    def test_prepare_preserves_eligible_queued_pr_and_filters_unsafe_heads(self):
+        queued = self.eligible_pull(auto_merge={"enabled_by": {"login": "factory-app[bot]"}})
+        halted = queued | {"labels": [{"name": "factory:halt"}]}
+        self.assertEqual(self.execute(queued, phase="prepare", sweep=(7, 8), second_pull=halted),
+                         (0, [DISARM.replace(" 7 ", " 8 ")]))
+        self.assertEqual(self.nominees, {"7": SHA})
+        self.assertEqual(self.hardened(queued, phase="prepare"), (0, []))
+        self.assertEqual(self.nominees, {"7": SHA})
+
+    def test_bootstrap_binds_candidate_to_live_head_and_main(self):
+        for options in ({"head": OTHER_SHA}, {"base": OTHER_SHA}, {"main": OTHER_SHA}, {"candidate": "9"}):
+            with self.subTest(options=options):
+                self.assertEqual(self.execute(self.eligible_pull(auto_merge=LEGACY), **options), (0, [DISARM]))
+                self.assertEqual(self.execute(self.eligible_pull(), **options), (0, []))
+        self.assertEqual(self.execute(self.eligible_pull(auto_merge=LEGACY), verified=True,
+                                      after_disarm=self.eligible_pull(base={"ref": "main", "sha": OTHER_SHA})),
+                         (0, [DISARM]))
+        armed = self.eligible_pull(auto_merge={"enabled_by": {"login": "factory-app[bot]"}})
+        self.assertEqual(self.execute(armed, main=OTHER_SHA), (0, [DISARM]))
+        self.assertEqual(self.execute(armed, fail_api="/git/ref/heads/main"), (1, [DISARM]))
+
+    def test_pinned_behind_head_does_not_consume_lane(self):
+        behind = self.eligible_pull(mergeable_state="behind")
+        other = self.eligible_pull(head=behind["head"] | {"sha": OTHER_SHA}, mergeable_state="clean")
+        for request, writes in ((None, []), ({"enabled_by": {"login": "factory-app[bot]"}}, [DISARM])):
+            with self.subTest(request=request):
+                self.assertEqual(self.hardened(behind | {"auto_merge": request}, phase="prepare",
+                                               sweep=(7, 8), second_pull=other), (0, writes))
+                self.assertEqual(self.nominees, {"8": OTHER_SHA})
+        self.assertEqual(self.execute(behind, phase="prepare"), (0, []))
+        self.assertEqual(self.nominees, {"7": SHA})
+
+    def test_arm_sweeps_non_candidate_first_and_fails_closed(self):
+        queued = self.eligible_pull(auto_merge=LEGACY)
+        other_disarm = DISARM.replace(" 7 ", " 8 ")
+        self.assertEqual(self.execute(self.eligible_pull(), sweep=(7, 8), second_pull=queued),
+                         (0, [other_disarm, ARM]))
+        rotated = self.eligible_pull(head=queued["head"] | {"sha": OTHER_SHA})
+        self.assertEqual(self.execute(queued, candidate="8", head=OTHER_SHA, sweep=(8, 7), second_pull=rotated),
+                         (0, [DISARM, ARM.replace(" 7 ", " 8 ").replace(SHA, OTHER_SHA)]))
+        for failure in ("pulls/8", other_disarm):
+            with self.subTest(failure=failure):
+                status, calls = self.execute(queued, sweep=(7, 8), second_pull=queued, fail_api=failure)
+                self.assertNotEqual(status, 0)
+                self.assertIn(DISARM, calls)
+                self.assertNotIn(ARM, calls)
+        for candidate, status in (("", 0), ("bad", 1)):
+            self.assertEqual(self.execute(queued, candidate=candidate, head="", base="", sweep=(7, 8)),
+                             (status, [DISARM, other_disarm]))
 
     def test_surviving_completion_reconciles_both_open_prs(self):
         pull = self.eligible_pull(draft=True, assignees=[{"id": 198982749}])
         second = pull | {"head": pull["head"] | {"sha": OTHER_SHA}}
         # PR 7's pending completion was replaced by PR 8's. Only PR 8's event runs.
-        self.assertEqual(self.execute(pull, run_workflow="CI iOS", run_sha=OTHER_SHA,
-                                      event_pull_requests=[{"number": 8}], sweep=(7, 8), second_pull=second),
-                         (0, [READY, ARM, READY.replace(" 7 ", " 8 "),
-                              ARM.replace(" 7 ", " 8 ").replace(SHA, OTHER_SHA)]))
-        self.assertEqual(self.execute(pull, run_workflow="CI iOS", run_sha=OTHER_SHA, conclusion="failure",
-                                      event_pull_requests=[{"number": 8}], sweep=(7, 8),
+        self.assertEqual(self.execute(pull, phase="prepare", run_sha=OTHER_SHA, sweep=(7, 8), second_pull=second),
+                         (0, [READY, READY.replace(" 7 ", " 8 ")]))
+        self.assertEqual(self.nominees, {"7": SHA, "8": OTHER_SHA})
+        self.assertEqual(self.execute(pull, phase="prepare", run_sha=OTHER_SHA, conclusion="failure", sweep=(7, 8),
+                                      second_checks=[CHECKS[0] | {"state": "FAILURE"}],
                                       second_pull=second | {"draft": False, "auto_merge": LEGACY}),
-                         (0, [READY, ARM, DISARM.replace(" 7 ", " 8 ")]))
+                         (0, [READY, DISARM.replace(" 7 ", " 8 ")]))
+        self.assertEqual(self.nominees, {"7": SHA})
 
-    def test_schedule_sweeps_open_pull_requests(self):
-        for event in ("schedule", "workflow_dispatch"):
-            status, calls = self.execute(self.eligible_pull(), event_name=event)
-            self.assertEqual(status, 0)
-            self.assertEqual(calls, [ARM])
+    def test_direct_events_only_relay_to_main(self):
+        self.assertEqual(set(self.triggers), {"schedule", "workflow_dispatch", "workflow_call"})
+        self.assertIn("!inputs.phase", self.relay["if"])
+        self.assertIn("refs/heads/main", self.relay["if"])
+        self.assertEqual(self.relay["steps"][0]["run"],
+                         'gh workflow run factory-watchdog.yml --repo "$GH_REPO" --ref main -f merge_only=true')
+        self.assertIn("inputs.phase == 'prepare' || inputs.phase == 'arm'", self.job["if"])
+        self.assertIn("github.run_attempt == 1", self.job["if"])
 
-    def test_failed_ci_does_not_enable_auto_merge(self):
-        status, calls = self.execute(self.eligible_pull(), conclusion="failure")
-        self.assertEqual(status, 0)
-        self.assertEqual(calls, [])
+    def test_superseded_completion_never_overrides_live_required_checks(self):
+        queued = self.eligible_pull(auto_merge={"enabled_by": {"login": "factory-app[bot]"}})
+        self.assertNotIn("RUN_CONCLUSION", self.steps["Reconcile native auto-merge"]["env"])
+        for state, exit_code in (("IN_PROGRESS", 8), ("SUCCESS", 0), ("FAILURE", 1), ("CANCELLED", 1)):
+            checks = [CHECKS[0], CHECKS[1] | {"state": state}]
+            red = exit_code == 1
+            opts = {"checks": checks, "checks_exit": exit_code, "conclusion": "cancelled"}
+            with self.subTest(state=state):
+                self.assertEqual(self.execute(queued, phase="prepare", **opts), (0, [DISARM] if red else []))
+                self.assertEqual(self.nominees, {} if red else {"7": SHA})
+                self.assertEqual(self.execute(queued, **opts), (0, [DISARM] if red else []))
+                self.assertEqual(self.execute(self.eligible_pull(), **opts), (0, [] if red else [ARM]))
 
     def test_migrates_one_legacy_arm_only_with_verified_working_app(self):
         pull = self.eligible_pull(auto_merge=LEGACY)
-        for options in ({"verified": False}, {"verified": True, "using_app": False}):
-            self.assertEqual(self.execute(pull, **options), (0, []))
-            self.assertEqual(self.execute(pull, conclusion="failure", **options), (0, [DISARM]))
+        self.assertEqual(self.execute(pull, verified=False), (0, []))
+        self.assertEqual(self.execute(pull, checks=[CHECKS[0] | {"state": "FAILURE"}], verified=False), (0, [DISARM]))
         for login in ("owner", "factory-app[bot]"):
             self.assertEqual(self.execute(self.eligible_pull(auto_merge={"enabled_by": {"login": login}}),
                                           verified=True), (0, []))
         self.assertEqual(self.execute(pull, event_name="schedule", verified=True, sweep=(7, 8)),
-                         (0, [DISARM, ARM]))
+                         (0, [DISARM.replace(" 7 ", " 8 "), DISARM, ARM]))
         self.assertEqual(self.execute(pull, verified=True, after_disarm=self.eligible_pull(
             labels=[{"name": "factory:halt"}])), (0, [DISARM]))
 
@@ -260,18 +312,17 @@ class AutoMergeWorkflowTests(unittest.TestCase):
     def test_uses_trusted_events_without_pull_request_target_or_checkout(self):
         source = WORKFLOW.read_text()
         self.assertNotIn("pull_request_target:", source)
-        self.assertIn("workflow_run:", source)
+        self.assertIn("workflow_call:", source)
         self.assertIn("schedule:", source)
         self.assertNotIn("actions/checkout", source)
 
-    def test_fallback_is_visible_and_usable(self):
-        self.assertTrue(self.steps["Mint factory write token"]["continue-on-error"])
-        step = self.steps["Warn on factory token fallback"]
-        self.assertEqual(step["if"], "steps.app-token.outputs.token == ''")
-        self.assertIn("::warning::", step["run"])
+    def test_mint_failure_never_falls_back_to_workflow_token(self):
+        self.assertNotIn("continue-on-error", self.steps["Mint factory write token"])
         env = self.steps["Reconcile native auto-merge"]["env"]
-        self.assertEqual(env["GH_TOKEN"], "${{ steps.app-token.outputs.token || github.token }}")
-        self.assertEqual(self.execute(self.eligible_pull(), using_app=False), (0, [ARM]))
+        self.assertEqual(env["GH_TOKEN"], "${{ steps.app-token.outputs.token }}")
+        status, calls = self.execute(self.eligible_pull(), using_app=False)
+        self.assertNotEqual(status, 0)
+        self.assertEqual(calls, [])
 
     def test_only_completed_authorized_drafts_mark_ready(self):
         pull = self.eligible_pull(draft=True, assignees=[{"id": 198982749}])
@@ -289,16 +340,14 @@ class AutoMergeWorkflowTests(unittest.TestCase):
 
     def test_blocked_draft_parks_linked_issue_before_closing_even_on_red_ci(self):
         pull = self.eligible_pull(draft=True, title="Blocked: storage", assignees=[{"id": 198982749}])
-        for using_app in (True, False):
-            with self.subTest(using_app=using_app):
-                self.assertEqual(self.execute(
-                    pull, conclusion="failure", links=[LINK], parked_label_exists=False, using_app=using_app,
-                ), (0, [
-                    "label create factory:parked --repo kivarsha/changelog",
-                    "api --method POST repos/kivarsha/changelog/issues/9/labels -f labels[]=factory:parked --silent",
-                    f"api --method POST repos/kivarsha/changelog/issues/9/comments -f body={NOTICE} --silent",
-                    CLOSE,
-                ]))
+        self.assertEqual(self.execute(
+            pull, conclusion="failure", links=[LINK], parked_label_exists=False,
+        ), (0, [
+            "label create factory:parked --repo kivarsha/changelog",
+            "api --method POST repos/kivarsha/changelog/issues/9/labels -f labels[]=factory:parked --silent",
+            f"api --method POST repos/kivarsha/changelog/issues/9/comments -f body={NOTICE} --silent",
+            CLOSE,
+        ]))
 
     def test_blocked_draft_only_updates_a_single_open_local_issue(self):
         pull = self.eligible_pull(draft=True, title="Blocked: storage", user={"id": 198982749, "type": "Bot"})
@@ -359,7 +408,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
             {"timeline": WORK + [{"event": "convert_to_draft", "created_at": WORK[-1]["created_at"]}]},
             {"timeline": [WORK[0], WORK[1] | {"performed_via_github_app": {"id": 1}}]},
             {"inline": [mention | {"updated_at": WORK[-1]["created_at"]}]},
-            {"conclusion": "failure"}, {"checks": CHECKS[:1]}, {"required": ("ci-core", "ci-ios", "extra")},
+            {"checks": [CHECKS[0] | {"state": "FAILURE"}]}, {"checks": CHECKS[:1]}, {"required": ("ci-core", "ci-ios", "extra")},
             {"runs": RUNS + [RUNS[1] | {"status": "queued"}]},
             {"runs": [RUNS[0], RUNS[1] | {"app": {"id": 2}}]},
         ):
@@ -390,7 +439,9 @@ class AutoMergeWorkflowTests(unittest.TestCase):
 
     def test_only_complete_dedicated_app_pins_allow_enforcement(self):
         queued = self.eligible_pull(auto_merge={"enabled_by": {"login": "owner"}})
-        self.assertEqual(self.hardened(queued, writer="124"), (0, [DISARM, ARM]))
+        self.assertEqual(self.hardened(queued, writer="124"), (0, []))
+        self.assertEqual(self.hardened(queued, main=OTHER_SHA), (0, [DISARM]))
+        self.assertEqual(self.hardened(queued, merge_state="BEHIND"), (0, [DISARM]))
         for options in ({"pins": PINS[:1]}, {"pins": PINS + PINS[:1]}, {"writer": "123"},
                         {"pins": [p | {"integration_id": None} for p in PINS]},
                         {"pins": [p | {"integration_id": 15368} for p in PINS]},
@@ -426,11 +477,10 @@ class AutoMergeWorkflowTests(unittest.TestCase):
 
     def test_enforced_legacy_migration_requires_verified_app_and_one_slot(self):
         legacy = self.eligible_pull(auto_merge=LEGACY)
-        for options in ({"verified": False}, {"verified": True, "using_app": False}):
-            self.assertEqual(self.hardened(legacy, **options), (0, [DISARM]))
+        self.assertEqual(self.hardened(legacy, verified=False), (0, [DISARM]))
         second_runs = RUNS + [run | {"external_id": f"factory:v1:8:{BASE}:{SHA}"} for run in BOUND]
         self.assertEqual(self.hardened(legacy, verified=True, event_name="schedule", sweep=(7, 8), second_runs=second_runs),
-                         (0, [DISARM, ARM, DISARM.replace("merge 7", "merge 8")]))
+                         (0, [DISARM.replace("merge 7", "merge 8"), DISARM, ARM]))
 
     def test_enforced_api_failures_withdraw_unsafe_requests(self):
         legacy = self.eligible_pull(auto_merge=LEGACY)

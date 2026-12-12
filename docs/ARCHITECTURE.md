@@ -140,20 +140,31 @@ linked open issue in this repository. Unverified diffs stay open.
 
 Changelog Factory (`changelog-factory`, `changelog-factory[bot]`) uses
 short-lived installation tokens from `factory-write` for readiness,
-native auto-merge and watchdog branch updates. Watchdog updates at most
-one armed, behind PR per run. App merge triggered `push` workflows and App
-branch update triggered `pull_request` CI: [#63 evidence](https://github.com/kivarsha/changelog/issues/63).
-Merger warns and falls back to `github.token` on mint failure. Watchdog
-retries mint once, then skips update. Legacy auto-merge migration runs one
-at a time after first verified App merge.
+native auto-merge and watchdog branch updates. Only the App writes PRs.
+If minting fails, the merger skips PR writes. The updater retries once.
+App merge triggered `push` workflows and App branch update triggered
+`pull_request` CI: [#63 evidence](https://github.com/kivarsha/changelog/issues/63).
+
+`CI` and `CI iOS` completion for a PR or the current `main` push wakes the
+merge queue. Schedule and dispatch also run it. Standalone merger ticks
+dispatch with `merge_only=true` to skip routine reporting and repair nudges.
+The watchdog lock covers nomination through branch update. Keep one candidate
+while checks progress, even if a Dependabot PR becomes eligible. The election
+only proposes the next candidate. Disarm other PRs before arming it, then
+record the handoff and any update reservation in a bot-owned watchdog report
+comment. Recheck candidate, base and head before
+submitting an update. Never repeat a submission for that combination,
+even if the response was lost. A confirmed red result,
+60 minutes without progress, or a candidate leaving the queue lets the next
+eligible PR proceed without another `main` push. See [ADR 0013](decisions/0013-factory-watchdog.md).
 
 Unsigned simulator build verified. Device IPA packaging merged for local
 re-signing and sideloading. Successful device build unverified:
 [first run failed](https://github.com/kivarsha/changelog/actions/runs/48977482288).
 CI holds no signing credentials and publishes no TestFlight release.
 See [owner setup](OWNER-SETUP.md#try-changelog-on-an-iphone).
-Fallback-token merges may not trigger `push`. Six-hour sweep builds latest
-unbuilt `main` revision. Intermediate merges can batch into that artifact.
+Six-hour sweep builds the latest unbuilt `main` revision. Intermediate
+merges can batch into that artifact.
 
 ### Trusted checks
 
@@ -193,7 +204,8 @@ Owner must install the checks App and verify the source-pinned, strict
 ruleset with a synthetic PR. With pins active, draft-ready and merge gates
 check issuer, PR number, base and head in each result. A green result from
 another PR with the same commit is insufficient. Only a `CLEAN` PR gets a
-head-matched native merge request; pending requests are withdrawn.
+head-matched native merge request; pending requests are withdrawn. A behind
+PR cannot be armed in pinned mode, and the updater never writes an unarmed branch.
 GitHub’s manual merge UI checks the commit, not this PR binding. A passing result is a
 snapshot: expiry or a later issue edit does not revoke it. Keep ADR 0010’s
 residual risk until enforcement is verified. Signing and TestFlight follow

@@ -7,12 +7,17 @@ require "open3"
 require "yaml"
 
 module FactoryWorkflowInvariants
-  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|ci_concurrency|command_acks|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|metrics|planner|privacy|repo_settings|retro|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
+  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|ci_concurrency|command_acks|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|merge_candidate|metrics|planner|privacy|repo_settings|retro|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
   REQUIRED_JOBS = { ".github/workflows/ci.yml" => %w[ci-core], ".github/workflows/ci-ios.yml" => %w[ci-ios] }.freeze
   WRITE_JOBS = {
     ".github/workflows/factory-auto-merge.yml" => "enable",
     ".github/workflows/factory-watchdog.yml" => "update_behind"
   }.freeze
+  MAIN = "github.ref == 'refs/heads/main'"
+  CI_COMPLETION = { "workflows" => ["CI", "CI iOS"], "types" => ["completed"] }.freeze
+  MERGE_TICK = "#{MAIN} && !inputs.probe_pr && github.event.schedule != '17 4 * * *' && " \
+    "(github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request' || " \
+    "(github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))"
   DASHBOARD = ".github/workflows/factory-dashboard.yml"
   # Review both jobs together: Pages publishes the build's artifact. Workflow-level
   # defaults, triggers, or an extra job could otherwise bypass the privacy step.
@@ -21,7 +26,7 @@ module FactoryWorkflowInvariants
   ASSIGNMENT_JOBS = {
     [".github/workflows/factory-assign.yml", "assign"] => "3e5b2795a29e8f2f33c9785fd271e09764449a0cd411d75ddaee3827763b7de2",
     [".github/workflows/factory-canary.yml", "hashes"] => "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
-    [".github/workflows/factory-watchdog.yml", "nudge"] => "ad8575874176feece9866c8984679e42ae49304510c671f58373a63b01af2fb2"
+    [".github/workflows/factory-watchdog.yml", "nudge"] => "04503dcc68bc9cd074e03e683ea026b576b3b4a74e3fae00d2d5f5c0dd610e13"
   }.freeze
   TOKEN_ACTION = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
   UNTRUSTED_SOURCE = %r{
@@ -118,33 +123,43 @@ module FactoryWorkflowInvariants
       return false unless step["id"] == "app-token"
     end
     step["uses"] == TOKEN_ACTION &&
-      step["with"] == inputs && step["continue-on-error"] == true &&
+      step["with"] == inputs && step.fetch("continue-on-error", false) == (job_name == "update_behind") &&
       (step.keys - keys).empty? && !secret_reference?(step["name"])
+  end
+
+  # A local reusable call runs the caller's exact revision. Only these two
+  # watchdog jobs may use that exception to the external SHA pin rule.
+  def self.merge_phase_call?(path, name, job)
+    return false unless path == ".github/workflows/factory-watchdog.yml" &&
+      job["uses"] == "./.github/workflows/factory-auto-merge.yml"
+
+    fields = case name
+    when "prepare"
+      { "needs" => "watchdog", "if" => "${{ !cancelled() && needs.watchdog.outputs.tick == 'true' && github.run_attempt == 1 }}", "with" => { "phase" => name } }
+    when "arm"
+      inputs = %w[candidate head base].to_h { |key| [key, "${{ needs.elect.outputs.#{key} }}"] }
+      { "needs" => "elect", "if" => "needs.elect.outputs.valid == 'true' && github.run_attempt == 1", "with" => inputs.merge("phase" => name) }
+    else return false
+    end
+    job == fields.merge("uses" => "./.github/workflows/factory-auto-merge.yml",
+      "permissions" => { "actions" => "write", "issues" => "write", "contents" => "read" })
   end
 
   def self.write_job_errors(path, name, workflow, job, steps)
     errors = []
     events = workflow.fetch("on", workflow[true])
     triggers = events.is_a?(Hash) ? events.keys : Array(events)
-    allowed = %w[schedule workflow_dispatch]
-    ci_completion = events.is_a?(Hash) && events["workflow_run"] == { "workflows" => ["CI"], "types" => ["completed"] }
-    allowed << "workflow_run" if name == "update_behind" && ci_completion
-    allowed << "workflow_run" if name == "enable" && events.is_a?(Hash) &&
-      events["workflow_run"] == { "workflows" => ["CI", "CI iOS"], "types" => ["completed"] }
-    errors << "#{path}: untrusted factory-write trigger" unless !triggers.empty? && (triggers - allowed).empty?
-    main_guard = "github.ref == 'refs/heads/main'"
-    guards = [main_guard]
-    checkout_ref = "${{ github.sha }}"
     if name == "update_behind"
-      update_guard = "#{main_guard} && !inputs.probe_pr && github.event.schedule != '17 4 * * *'"
-      if ci_completion
-        guards = ["#{update_guard} && github.event_name != 'workflow_run'"]
-        checkout_ref = "main"
-      else
-        guards << update_guard
-      end
+      trusted = events.is_a?(Hash) && triggers.sort == %w[schedule workflow_dispatch workflow_run] && events["workflow_run"] == CI_COMPLETION
+      guard = "#{MERGE_TICK} && needs.elect.outputs.update == 'true' && github.run_attempt == 1 && needs.record.outputs.recorded == 'true'"
+      errors << "#{path}: branch update requires recorded handoff" unless Array(job["needs"]).sort == %w[elect record]
+      errors << "#{path}: merge ticks must be serialized" unless workflow["concurrency"] == { "group" => "factory-watchdog", "cancel-in-progress" => false }
+    else
+      trusted = events.is_a?(Hash) && triggers.sort == %w[schedule workflow_call workflow_dispatch] && events["workflow_dispatch"].nil?
+      guard = "#{MAIN} && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm')"
     end
-    errors << "#{path}: factory-write requires main" unless guards.any? { |g| [g, "${{ #{g} }}"].include?(job["if"]) }
+    errors << "#{path}: untrusted factory-write trigger" unless trusted
+    errors << "#{path}: untrusted factory-write condition" unless [guard, "${{ #{guard} }}"].include?(job["if"])
     token_steps, other_steps = steps.partition { |step| token_step?(step, name) }
     ids = name == "update_behind" ? %w[app-token app-token-retry] : %w[app-token]
     errors << "#{path}: unexpected App token steps" unless token_steps.map { |s| s["id"] } == ids
@@ -154,7 +169,7 @@ module FactoryWorkflowInvariants
 
       if step.key?("uses")
         checkout = name == "update_behind" && step["uses"].to_s.match?(/\Aactions\/checkout@[0-9a-f]{40}\z/) &&
-          step["with"] == { "ref" => checkout_ref, "persist-credentials" => false }
+          step["with"] == { "ref" => "main", "persist-credentials" => false }
         errors << "#{path}: untrusted factory-write action or checkout" unless checkout
       elsif UNTRUSTED_SOURCE.match?(step["run"].to_s)
         errors << "#{path}: fetching or executing PR code is forbidden"
@@ -259,6 +274,19 @@ module FactoryWorkflowInvariants
     jobs.each do |name, job|
       raise ArgumentError, "job must be a mapping" unless job.is_a?(Hash)
       check_keys(job, %w[name if needs continue-on-error steps permissions secrets environment uses runs-on container services strategy defaults env])
+      if path == ".github/workflows/factory-watchdog.yml" && name == "elect"
+        errors << "#{path}: election requires a fresh tick" unless job["if"] == "github.run_attempt == 1"
+      end
+      if path == ".github/workflows/factory-watchdog.yml" && name == "record"
+        errors << "#{path}: record only after successful arming on first attempt" unless
+          Array(job["needs"]).sort == %w[arm elect] && job["if"] == "needs.elect.outputs.record != '' && github.run_attempt == 1"
+      end
+      if path == ".github/workflows/factory-watchdog.yml" && name == "release_unused"
+        guard = "!cancelled() && github.run_attempt == 1 && needs.elect.outputs.update == 'true' && " \
+          "needs.record.result == 'success' && needs.update_behind.outputs.unused == 'true'"
+        errors << "#{path}: reservation release requires proof of non-submission on first attempt" unless
+          Array(job["needs"]).sort == %w[elect record update_behind] && job["if"] == guard
+      end
       if REQUIRED_JOBS.fetch(path, []).include?(name)
         errors << "#{path}: required job renamed or skippable" unless job.fetch("name", name) == name &&
           ((!job.key?("needs") && !job.key?("if")) || ["always()", "${{ always() }}", "!cancelled()", "${{ !cancelled() }}"].include?(job["if"])) &&
@@ -266,6 +294,9 @@ module FactoryWorkflowInvariants
       end
 
       effective = job.key?("permissions") ? permissions(job["permissions"]) : root_permissions
+      if path == ".github/workflows/factory-watchdog.yml" && name == "elect" && effective.value?(2)
+        errors << "#{path}: election must be read-only"
+      end
       errors << "#{path}: CI jobs must not have write permissions" if REQUIRED_JOBS.key?(path) && effective.value?(2)
       if untrusted_branch?(workflow) && (effective.value?(2) || secret_reference?(job))
         errors << "#{path}: untrusted branches must not receive secrets or write permissions"
@@ -300,6 +331,7 @@ module FactoryWorkflowInvariants
 
       if write_job
         errors << "#{path}: branch updates require a read-only workflow token" if name == "update_behind" && effective.value?(2)
+        errors << "#{path}: merger workflow token may write issues only" if name == "enable" && effective.except("issues").value?(2)
         errors << "#{path}: expected verified factory-write environment" unless
           environment == "factory-write" && trusted_environments.include?(environment)
         errors.concat(write_job_errors(path, name, workflow, job, steps))
@@ -315,7 +347,11 @@ module FactoryWorkflowInvariants
         end
       end
 
-      uses = [job["uses"]] + steps.filter_map { |step| step.is_a?(Hash) ? step["uses"] : nil }
+      uses = steps.filter_map { |step| step.is_a?(Hash) ? step["uses"] : nil }
+      uses << job["uses"] unless merge_phase_call?(path, name, job)
+      if job["uses"].to_s.match?(%r{\Akivarsha/changelog/\.github/workflows/factory-auto-merge\.yml@}i)
+        errors << "#{path}: merger calls must use the watchdog revision and election"
+      end
       uses.compact.each do |action|
         unless action.is_a?(String) && !action.start_with?(".", "docker://") &&
             action.match?(/\A[^@\s]+@[0-9a-f]{40}(?:[0-9a-f]{24})?\z/)
