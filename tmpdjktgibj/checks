@@ -1,1 +1,0 @@
-[{"name": "ci-core", "state": "SUCCESS"}, {"name": "ci-ios", "state": "SUCCESS"}, {"name": "factory/invariants", "state": "SUCCESS"}, {"name": "factory/privacy", "state": "SUCCESS"}, {"name": "factory/plan-scope", "state": "SUCCESS"}, {"name": "factory/review", "state": "SUCCESS"}]
