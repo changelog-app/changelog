@@ -225,15 +225,39 @@ module FactoryWorkflowInvariants
       job["needs"] == "evaluate" && job["if"] == "github.ref == 'refs/heads/main' && needs.evaluate.outputs.report != ''"
   end
 
+  def self.preserves_checkout_step?(step, original)
+    pinned_checkout = /\Aactions\/checkout@[0-9a-f]{40}(?:[0-9a-f]{24})?\z/i
+    step.is_a?(Hash) && original.is_a?(Hash) &&
+      step["uses"].to_s.match?(pinned_checkout) && original["uses"].to_s.match?(pinned_checkout) &&
+      step.except("uses") == original.except("uses")
+  end
+
+  def self.preserves_steps_except_checkout_pin?(steps, original)
+    steps.is_a?(Array) && original.is_a?(Array) && steps.length == original.length &&
+      steps.zip(original).all? do |step, original_step|
+        if step.is_a?(Hash) && original_step.is_a?(Hash) &&
+            step["uses"].to_s.start_with?("actions/checkout@") &&
+            original_step["uses"].to_s.start_with?("actions/checkout@")
+          preserves_checkout_step?(step, original_step)
+        else
+          step == original_step
+        end
+      end
+  end
+
   def self.preserves_preflight?(workflow, original)
     core = workflow.dig("jobs", "ci-core")
     base_core = original.dig("jobs", "ci-core")
-    return false unless core.is_a?(Hash) && base_core.is_a?(Hash) && core["steps"].is_a?(Array)
+    preflight = workflow.dig("jobs", "ci-preflight")
+    base_preflight = original.dig("jobs", "ci-preflight")
+    return false unless core.is_a?(Hash) && base_core.is_a?(Hash) &&
+      preflight.is_a?(Hash) && base_preflight.is_a?(Hash) && core["steps"].is_a?(Array)
 
     # Execution settings can suppress the guard even when its script stays intact.
     execution = %w[needs runs-on container services strategy defaults env]
     workflow.slice("defaults", "env") == original.slice("defaults", "env") &&
-      workflow.dig("jobs", "ci-preflight") == original.dig("jobs", "ci-preflight") &&
+      preflight.except("steps") == base_preflight.except("steps") &&
+      preserves_steps_except_checkout_pin?(preflight["steps"], base_preflight["steps"]) &&
       core.slice(*execution) == base_core.slice(*execution) &&
       core["steps"].first == base_core.fetch("steps").first
   end

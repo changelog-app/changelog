@@ -46,6 +46,10 @@ class WorkflowInvariantsTest < Minitest::Test
   def test_core_cannot_suppress_base_preflight_or_its_result
     path = ".github/workflows/ci.yml"
     base = File.read(File.join(__dir__, "..", path))
+    changed_pin = base.sub(/actions\/checkout@[0-9a-f]{40}/, "actions/checkout@#{SHA}")
+    assert_empty FactoryWorkflowInvariants.validate(path, changed_pin, base, [])
+    changed_action = base.sub(/actions\/checkout@[0-9a-f]{40}/, "actions/setup-node@#{SHA}")
+    refute_empty FactoryWorkflowInvariants.validate(path, changed_action, base, [])
     [
       ["needs: ci-preflight", "needs: []"],
       ["if: ${{ !cancelled() }}", "if: 'false'"],
