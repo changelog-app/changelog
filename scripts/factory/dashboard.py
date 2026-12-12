@@ -17,18 +17,38 @@ PAGE = "pageInfo { hasNextPage endCursor }"
 ACTOR = "__typename login ... on Bot { databaseId }"
 LABELS = "nodes { name } " + PAGE
 CONTEXTS = """nodes { ... on CheckRun {
-  name startedAt status conclusion checkSuite { workflowRun { event runNumber } }
+  name startedAt completedAt status conclusion checkSuite { workflowRun { event runNumber } }
 } } """ + PAGE
 COMMON = f"""
-  id number title updatedAt author {{ {ACTOR} }} editor {{ {ACTOR} }} lastEditedAt
+  id number title createdAt updatedAt author {{ {ACTOR} }} editor {{ {ACTOR} }} lastEditedAt
   renames: timelineItems(last: 1, itemTypes: [RENAMED_TITLE_EVENT]) {{
     nodes {{ ... on RenamedTitleEvent {{ actor {{ {ACTOR} }} }} }}
   }}
   labels(first: 100) {{ {LABELS} }}
 """
-ISSUE = COMMON + "assignees(first: 1) { totalCount }"
+MILESTONES = """
+  __typename
+  ... on LabeledEvent { createdAt label { name } }
+  ... on AssignedEvent { createdAt }
+  ... on ReopenedEvent { createdAt }
+"""
+ISSUE = COMMON + f"""
+  assignees(first: 1) {{ totalCount }}
+  activity: timelineItems(last: 20, itemTypes: [LABELED_EVENT, ASSIGNED_EVENT, REOPENED_EVENT]) {{
+    nodes {{ {MILESTONES} }}
+  }}
+"""
 PR = COMMON + f"""
   mergedAt headRepository {{ nameWithOwner }} isDraft autoMergeRequest {{ enabledAt }}
+  closingIssuesReferences(first: 25) {{ nodes {{ number repository {{ nameWithOwner }} }} }}
+  activity: timelineItems(last: 20, itemTypes: [LABELED_EVENT, ASSIGNED_EVENT, REOPENED_EVENT,
+    READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT]) {{
+    nodes {{
+      {MILESTONES}
+      ... on ReadyForReviewEvent {{ createdAt }}
+      ... on ConvertToDraftEvent {{ createdAt }}
+    }}
+  }}
   commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{
     id contexts(first: 100) {{ {CONTEXTS} }}
   }} }} }} }}
@@ -133,11 +153,43 @@ def pr_checks(repo, item):
             # Unstarted attempts must not inherit green from an older attempt.
             order = (workflow["runNumber"], run["startedAt"] or "9999")
             status = check_status(run)
+            at = run["completedAt"] if run["status"] == "COMPLETED" else run["startedAt"]
             if name not in latest or order > latest[name][0]:
-                latest[name] = (order, status)
-            elif order == latest[name][0] and latest[name][1] != status:
-                latest[name] = (order, "unknown")
-    return {name: latest[name][1] if name in latest else "unknown" for name in CHECKS}
+                latest[name] = (order, status, at)
+            elif order == latest[name][0] and latest[name][1:] != (status, at):
+                latest[name] = (order, status if latest[name][1] == status else "unknown", None)
+    return (
+        {name: latest[name][1] if name in latest else "unknown" for name in CHECKS},
+        {name: evidence[2] for name, evidence in latest.items() if evidence[2]},
+    )
+
+
+ACTIVITY = {
+    "AssignedEvent": "assigned", "ReopenedEvent": "reopened",
+    "ReadyForReviewEvent": "ready", "ConvertToDraftEvent": "draft",
+}
+LABEL_ACTIVITY = {
+    "plan:posted": "plan", "needs:decision": "decision-needed", "decision:made": "decision-made",
+    "factory:parked": "parked", "factory:halt": "halted",
+}
+
+
+def milestones(item, check_times):
+    events = [("opened", item["createdAt"])]
+    for event in item["activity"]["nodes"]:
+        event_type = event["__typename"]
+        kind = (LABEL_ACTIVITY.get(event["label"]["name"]) if event_type == "LabeledEvent"
+                else ACTIVITY.get(event_type))
+        if kind:
+            events.append((kind, event["createdAt"]))
+    if item.get("autoMergeRequest"):
+        events.append(("auto-merge", item["autoMergeRequest"]["enabledAt"]))
+    if item.get("mergedAt"):
+        events.append(("merged", item["mergedAt"]))
+    events.extend(check_times.items())
+    return [{"kind": kind, "at": at} for at, kind in sorted(
+        (iso(timestamp(at)), kind) for kind, at in events
+    )]
 
 
 def stage(item, labels, kind, checks):
@@ -193,10 +245,15 @@ def snapshot(name, allowed, now):
             if not admitted(item, allowed):
                 continue
             labels = {n["name"] for n in repo.children(item, "Issue" if kind == "issue" else "PullRequest", "labels", LABELS)}
-            checks = pr_checks(repo, item) if kind == "pr" else dict.fromkeys(CHECKS, "not-applicable")
+            checks, check_times = (pr_checks(repo, item) if kind == "pr"
+                                   else (dict.fromkeys(CHECKS, "not-applicable"), {}))
+            closing = item["closingIssuesReferences"]["nodes"] if kind == "pr" else []
             cards.append({
                 "stage": stage(item, labels, kind, checks), "kind": kind, "number": item["number"],
                 "title": item["title"], "updatedAt": iso(updated), "checks": checks,
+                "milestones": milestones(item, check_times),
+                "closes": sorted({issue["number"] for issue in closing
+                                  if issue["repository"]["nameWithOwner"] == name}),
             })
     dispatches = recent_human_dispatches(name, now)
     repo.read()  # Fail closed if visibility changed while collecting pages.
