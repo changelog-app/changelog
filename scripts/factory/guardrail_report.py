@@ -63,7 +63,7 @@ def _owned(item):
 def eligible(pr, repo, allowed):
     return (pr["state"] == "open" and pr["base"]["ref"] == "main" and
             (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"] == repo and
-            not any(label["name"] == "factory:halt" for label in pr["labels"]) and
+            not any(label["name"] in {"factory:halt", "factory:parked"} for label in pr["labels"]) and
             (pr["user"]["id"] in {198982749, 49699333} or
              pr["user"]["login"] in allowed or recovery_pull(pr)))
 
@@ -139,10 +139,11 @@ def reconcile_red(request, pr, repo, allowed):
         return
     if len(seen) < 2 and seen.issuperset(keys):
         return
-    def current():
+    def current(*, finish=False):
         live = request("GET", f"pulls/{n}")
         return (eligible(live, repo, allowed) and live["head"]["sha"] == head and
-                live["head"]["ref"] == pr["head"]["ref"])
+                live["head"]["ref"] == pr["head"]["ref"] and
+                (finish or not any(label["name"] == "needs:decision" for label in live["labels"])))
 
     for sha, attempt in keys:
         if len(seen) < 2 and (sha, attempt) not in seen:
@@ -151,9 +152,12 @@ def reconcile_red(request, pr, repo, allowed):
             request("POST", path, {"body": f"<!-- factory-ci-round:v1:{n}:{sha}:{attempt} -->"})
             seen.add((sha, attempt))
     if len(seen) >= 2:
-        if not current():
+        if not current(finish=True):
             return
-        request("POST", f"issues/{n}/labels", {"labels": ["needs:decision"]})
+        if not any(label["name"] == "needs:decision" for label in pr["labels"]):
+            request("POST", f"issues/{n}/labels", {"labels": ["needs:decision"]})
+        if not current(finish=True):
+            return
         request("POST", path, {"body": stalled})
 
 

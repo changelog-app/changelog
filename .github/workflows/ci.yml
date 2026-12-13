@@ -4,6 +4,9 @@ on:
   pull_request:
   merge_group:
     types: [checks_requested]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
@@ -12,9 +15,29 @@ concurrency:
 permissions: {}
 
 jobs:
+  dependabot-metadata:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 &&
+      github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Require recognized updates
+        env:
+          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: |
+          jq -en 'env.UPDATES | fromjson | type == "array" and length > 0 and
+            all(.[]; (.dependencyName | type == "string" and length > 0) and
+              (.updateType | IN("version-update:semver-patch","version-update:semver-minor","version-update:semver-major")))' >/dev/null
+
   ci-preflight:
     name: ci-preflight
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -79,7 +102,7 @@ jobs:
 
   ci-core:
     name: ci-core
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) }}
     needs: ci-preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -144,3 +167,154 @@ jobs:
           if ! swiftlint lint --config .swiftlint-complexity.yml --lenient; then
             echo "::warning::Complexity report was unavailable"
           fi
+
+  ci-ios:
+    name: ci-ios
+    if: >-
+      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Generate project
+        run: xcodegen generate
+      - name: Check unsigned device build arguments
+        if: github.event_name == 'pull_request'
+        run: bash scripts/build-unsigned-device.sh -showBuildSettings
+      - name: Build and test simulator
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if simulator="$(xcrun simctl list devices available -j | jq -er '
+              [
+                (.devices // {}) | to_entries[]
+                | (.key | capture("^com\\.apple\\.CoreSimulator\\.SimRuntime\\.iOS-(?<os>[0-9]+(-[0-9]+)*)$").os) as $os
+                | .value[]?
+                | select(.isAvailable != false and (.name | startswith("iPhone "))
+                          and (.udid // "" | test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"; "i")))
+                | {name, udid, os: ($os | split("-") | map(tonumber))}
+              ] as $phones
+              | ([$phones[] | select(.name == "iPhone 17")] | max_by(.os)) // $phones[0]
+              | select(. != null)
+              | [.udid, .name, (.os | join("."))] | @tsv
+            ')"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "No available iPhone simulator found after $attempt attempts. Installed simulator runtimes:" >&2
+              xcrun simctl list runtimes >&2 || true
+              exit 1
+            fi
+            delay=$((attempt * 5))
+            echo "iPhone simulator not found (attempt $attempt/3); retrying in ${delay}s." >&2
+            sleep "$delay"
+          done
+          IFS=$'\t' read -r sim_udid sim_name sim_os <<< "$simulator"
+          echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
+          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
+            -destination "platform=iOS Simulator,id=$sim_udid" \
+            CODE_SIGNING_ALLOWED=NO build test
+
+  resolve:
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      build: ${{ steps.result.outputs.build }}
+    steps:
+      - name: Check for an existing build on scheduled sweeps
+        id: result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = schedule ]; then
+            runs="$(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" | jq -sr --arg sha "$HEAD_SHA" '
+              [.[].artifacts[] | select(.expired == false and .workflow_run.head_sha == $sha and .workflow_run.head_branch == "main")]
+              | group_by(.workflow_run.id)[]
+              | select(map(.name) | index("Changelog-unsigned-device") != null and index("Changelog-unsigned-simulator") != null)
+              | .[0].workflow_run.id')"
+            for id in $runs; do
+              eligible="$(gh api "repos/$GH_REPO/actions/runs/$id" | jq -r '
+                select(.path == ".github/workflows/ci.yml" and
+                  (.event == "push" or .event == "workflow_dispatch" or .event == "schedule")) | .id')"
+              if [ -n "$eligible" ]; then
+                echo "build=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    concurrency: unsigned-build-${{ github.sha }}
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Build unsigned simulator app
+        run: |
+          xcodegen generate
+          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
+            -sdk iphonesimulator -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO build
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" \
+            "$RUNNER_TEMP/Changelog-simulator.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Changelog-unsigned-simulator
+          path: ${{ runner.temp }}/Changelog-simulator.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build unsigned iPhone app
+        run: bash scripts/build-unsigned-device.sh build
+      - name: Package device IPA
+        run: |
+          mkdir -p "$RUNNER_TEMP/device-ipa/Payload"
+          ditto "$RUNNER_TEMP/derived/Build/Products/Debug-iphoneos/Changelog.app" \
+            "$RUNNER_TEMP/device-ipa/Payload/Changelog.app"
+          cd "$RUNNER_TEMP/device-ipa"
+          zip -qr "$RUNNER_TEMP/Changelog-unsigned.ipa" Payload
+      - name: Verify unsigned device IPA
+        run: |
+          unzip -q "$RUNNER_TEMP/Changelog-unsigned.ipa" -d "$RUNNER_TEMP/verify-ipa"
+          app="$RUNNER_TEMP/verify-ipa/Payload/Changelog.app"
+          test -f "$app/Info.plist"
+          test -x "$app/Changelog"
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$app/_CodeSignature"
+          if codesign --display "$app" >/dev/null 2>&1; then
+            echo "::error::Expected an unsigned device app."
+            exit 1
+          fi
+          build_version="$(xcrun vtool -arch arm64 -show-build "$app/Changelog")"
+          grep -Eq '^[[:space:]]*platform[[:space:]]+IOS[[:space:]]*$' <<< "$build_version"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Changelog-unsigned-device
+          path: ${{ runner.temp }}/Changelog-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

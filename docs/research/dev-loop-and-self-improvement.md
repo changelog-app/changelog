@@ -4,7 +4,10 @@ Status: research, 2026-12-11. Not a decision. Proposed changes go through
 normal PR gates. Baseline only: 118 runs, 216 jobs, PRs #1–#8, issues
 #4–#5, all from 2026-12-11.
 
-## Merged since baseline
+## Merged since baseline (before consolidation)
+
+This section records the pre-consolidation factory. For current CI, controller
+and digest behavior, see [Architecture](../ARCHITECTURE.md#how-the-factory-works).
 
 - `CI` keeps branch checks. `CI iOS` runs on PRs and pushes to `main`.
   Copilot setup checks use path filters. `CI iOS` selects an available

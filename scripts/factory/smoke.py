@@ -12,6 +12,13 @@ import time
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 PREFIXES = (b".github/workflows/factory-", b"scripts/factory/", b".github/factory/")
 FAILED = {"failure", "startup_failure", "timed_out"}
+PROBES = {
+    "factory-controller.yml": {"assign", "enable", "decisions-probe", "report-probe"},
+    "factory-canary.yml": {"hashes", "smoke"},
+    "factory-planner.lock.yml": {"deduplicate"},
+    "factory-smoke.yml": {"detect"},
+    "factory-trusted-checks.yml": {"smoke_evaluate", "publish"},
+}
 
 
 def api(repo, route, *, data=None, pages=False):
@@ -26,9 +33,9 @@ def api(repo, route, *, data=None, pages=False):
     ).stdout)
 
 
-def inventory(names):
+def inventory():
     actual = {p.name for p in WORKFLOWS.glob("factory-*") if p.suffix in (".yml", ".yaml")}
-    if not names or sorted(names) != sorted(actual):
+    if PROBES.keys() != actual:
         raise ValueError("Smoke inventory differs from factory workflows")
 
 
@@ -58,7 +65,7 @@ def original_pr(repo, sha):
 
 
 def jobs(repo, run):
-    return [job for page in api(repo, f"actions/runs/{run}/jobs?per_page=100", pages=True)
+    return [job for page in api(repo, f"actions/runs/{run}/attempts/1/jobs?per_page=100", pages=True)
             for job in page["jobs"]]
 
 
@@ -71,11 +78,11 @@ def output(key, value):
         print(f"{key}={value}", file=out)
 
 
-def probe(repo, sha, names, deadline):
-    inventory(names)
+def probe(repo, sha, deadline):
+    inventory()
     pending = {}
     failures = []
-    for name in names:
+    for name in PROBES:
         try:
             response = api(repo, f"actions/workflows/{name}/dispatches", data={"ref": "main", "inputs": {"dry_run": True}})
             run = response["workflow_run_id"]
@@ -99,7 +106,8 @@ def probe(repo, sha, names, deadline):
                 result = api(repo, f"actions/runs/{run}")
             except (ValueError, subprocess.SubprocessError):
                 continue  # Reads may be retried until the deadline.
-            if (result["head_sha"] != sha or result["event"] != "workflow_dispatch"
+            if (result["head_sha"] != sha or result["event"] != "workflow_dispatch" or result["run_attempt"] != 1
+                    or (result.get("head_repository") or {}).get("full_name") != repo
                     or result["path"] != f".github/workflows/{name}" or result["head_branch"] != "main"):
                 # GitHub dispatch accepts a branch or tag, not a commit SHA.
                 # A concurrent main push is not evidence against this merge.
@@ -115,11 +123,14 @@ def probe(repo, sha, names, deadline):
             del pending[run]
             failed_job = next((job for job in children if job["conclusion"] in FAILED), None)
             bad = failed_job or next((job for job in children if job["conclusion"] not in ("success", "skipped")), None)
-            if bad or result["conclusion"] != "success" or not any(job["conclusion"] == "success" for job in children):
+            successful = {job["name"] for job in children if job["conclusion"] == "success"}
+            missing = PROBES[name] - successful
+            if bad or result["conclusion"] != "success" or missing:
+                skipped = next((job for job in children if job["name"] in missing and job["conclusion"] == "skipped"), None)
                 verified = (result["conclusion"] in FAILED or failed_job is not None
-                            or (result["conclusion"] == "success" and bool(children)
-                                and all(job["conclusion"] == "skipped" for job in children)))
-                failures.append((name, job_url(repo, run, bad) if bad else None, verified))
+                            or (result["conclusion"] == "success" and skipped is not None))
+                evidence = bad or skipped
+                failures.append((name, job_url(repo, run, evidence) if evidence else None, verified))
         if pending and not any(verified for _, _, verified in failures):
             time.sleep(10)
     if failures or pending:
@@ -141,9 +152,9 @@ def main(command):
         if number is not None:
             output("original_pr", int(number))
     elif command == "inventory":
-        inventory(os.environ["SMOKE_WORKFLOWS"].split())
+        inventory()
     elif command == "probe":
-        probe(repo, sha, os.environ["SMOKE_WORKFLOWS"].split(), time.monotonic() + 15 * 60)
+        probe(repo, sha, time.monotonic() + 15 * 60)
     else:
         raise ValueError("Unknown smoke command")
 

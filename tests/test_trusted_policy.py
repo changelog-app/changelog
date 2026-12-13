@@ -1,5 +1,6 @@
 import contextlib
 import io
+import re
 import subprocess
 import unittest
 
@@ -51,7 +52,7 @@ class TrustedPolicyTests(unittest.TestCase):
         original = subprocess.check_output(["git", "show", f"{self.sha}:{path}"], cwd=policy.ROOT).decode()
         change = {"path": path, "status": "D", "old": original, "new": None}
         self.assertFalse(self.check([change])[policy.INVARIANTS])
-        changed = original.replace("name: ci-core\n    if: ${{ !cancelled() }}", "name: ci-core\n    if: 'false'")
+        changed = re.sub(r"(    name: ci-core\n    if:) [^\n]+", r"\1 'false'", original, count=1)
         self.assertNotEqual(changed, original)
         change.update(status="M", new=changed)
         self.assertFalse(self.check([change])[policy.INVARIANTS])

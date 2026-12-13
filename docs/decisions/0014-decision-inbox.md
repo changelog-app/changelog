@@ -21,5 +21,7 @@ Each answer must remain bound to its source issue and be revalidated before
 assignment. Batching must not bypass a required decision.
 
 [#51](https://github.com/kivarsha/changelog/pull/51) merged the inbox,
-reaction polling and source commands. Phone push unverified. Weekly retro
-links `needs:decision` filters, not the pinned inbox. Inbox link pending.
+reaction polling and source commands. Under the [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753),
+the controller polls reactions on its backup schedule and handles `/decide`
+on comment events. Both paths record the owner’s choice on the source
+issue. Neither dispatches a separate assignment workflow. Phone push unverified.

@@ -27,10 +27,10 @@ zero repository-level secrets, place any future secrets only in environments
 restricted to `main`, and keep default `GITHUB_TOKEN` read-only. Verify
 effective settings rather than treating this record as live evidence.
 
-The tick passes credential names only to the reusable workflows that need
-them. The assignment job and repair nudge resolve `GH_AW_AGENT_TOKEN` in
+The controller isolates credentials by job. The assignment job and repair
+nudge resolve `GH_AW_AGENT_TOKEN` in
 `factory-assign`; App-token minting resolves `FACTORY_APP_PRIVATE_KEY` in
-`factory-write`. The watchdog passes only the App key to the merger.
+`factory-write`. The merger does not receive the assignment token.
 Do not copy either secret to repository scope or use `secrets: inherit`.
 
 On 2026-12-11, hosted synthetic canary passed on `main` (run 48771453490);
@@ -53,7 +53,7 @@ Static isolation tests run from the PR head, so a change can
 weaken its own checks. A trusted-base required check remains necessary; the
 tests do not independently establish isolation.
 
-The `factory-assign` owner PAT also authenticates the watchdog's `nudge`
+The `factory-assign` owner PAT also authenticates the controller's repair
 job. Its owner identity can wake Copilot and its permissions exceed comment
 creation. Keep the PAT out of the reporting and merge jobs. The
 allowlisted inline job executes no PR code and posts only fixed text with a
@@ -75,10 +75,10 @@ requires all four successes from `changelog-checks` for the live PR, base and
 head. The ruleset alone does not enforce this admission policy. The owner
 accepts the risk that an agent could weaken in-repo guards for future PRs.
 GitHub's default public-repository policy blocks `pull_request_target` runs
-at startup. Auto-merge and Dependabot workflows use trusted `workflow_run`
+at startup. Auto-merge and Dependabot jobs use trusted `workflow_run`
 after CI, `issue_comment` where needed, and scheduled reconciliation. They
 execute from `main` and never check out PR code or consume run artifacts.
-Auto-merge sweeps all open PRs targeting `main` on every trigger and verifies
+Auto-merge reconciles open PRs targeting `main` and verifies
 each live head through the API. A non-success completion disables auto-merge
 only for its matching live head; ineligible PRs can also be disarmed.
 For managed PRs, the merger checks that `gh pr merge --auto` produced a
@@ -187,8 +187,8 @@ Requirements for hardened merge and release.
   `factory-checks`. None of these jobs executes PR-head
   code. A stolen key could mint tokens up to the installation's full
   permissions; narrower job tokens do not reduce that risk. Keep it
-  out of the planner, assignment and `evaluate` jobs. The watchdog passes
-  only the key name to the reusable merger; `enable` resolves its value
+  out of the planner, assignment and `evaluate` jobs. The controller's
+  `enable` job resolves its value
   from `factory-write`. If minting fails, the merger stops before any PR
   writes. It never arms with `github.token`. Report a failed mint.
   Check `push` and `pull_request` triggers at their resulting SHAs.

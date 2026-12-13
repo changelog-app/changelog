@@ -11,21 +11,6 @@ on:
 
 permissions: {}
 
-env:
-  SMOKE_WORKFLOWS: |
-    factory-assign.yml
-    factory-auto-merge.yml
-    factory-canary.yml
-    factory-dashboard.yml
-    factory-decisions.yml
-    factory-dependabot.yml
-    factory-planner.lock.yml
-    factory-retro.yml
-    factory-smoke.yml
-    factory-tick.yml
-    factory-trusted-checks.yml
-    factory-watchdog.yml
-
 jobs:
   detect:
     if: github.ref == 'refs/heads/main'
@@ -38,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.workflow_sha }}
           fetch-depth: 2
           persist-credentials: false
       - if: github.event_name == 'workflow_dispatch'
@@ -50,7 +36,7 @@ jobs:
 
   probe:
     needs: detect
-    if: github.event_name == 'push' && needs.detect.outputs.original_pr != ''
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.detect.outputs.original_pr != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     permissions:
@@ -63,6 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - id: probes
         env:

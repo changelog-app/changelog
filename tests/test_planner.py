@@ -12,7 +12,6 @@ from unittest.mock import patch
 from scripts.factory import decision_inbox as inbox
 from scripts.factory import planner_followup as followup
 from scripts.factory import planner_recovery as recovery
-from scripts.factory import watchdog
 from scripts.factory.planner import (
     InvalidPlan, PlanReason, admitted, form_requires_decision, parse_comment, parse_plan, recommendation_letter,
 )
@@ -388,15 +387,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertNotEqual(self.dispatches[0]["inputs"]["title_hash"], self.dispatches[1]["inputs"]["title_hash"])
         self.assertIsNone(self.reconcile())
         self.now += timedelta(minutes=31)
-        with patch.dict(os.environ, {"FACTORY_PLANNER_ENABLED": "true", "GITHUB_REF": "refs/heads/main",
-                                     "GITHUB_RUN_ATTEMPT": "1", "FACTORY_TICK": "true",
-                                     "FACTORY_ALLOWED_AUTHORS": '["allowed"]'}), \
-             patch.object(watchdog, "api", self.api), patch.object(watchdog, "write_json", self.write):
-            skipped = watchdog.Skipped()
-            entry = watchdog.planner_failures(REPO, [self.issue], skipped, self.now)
-        self.assertEqual(skipped.retries, {(7, "planner"): 0})
-        self.assertEqual(skipped.reasons, {"7:planner_limit"})
-        self.assertEqual(entry["planner:7"]["text"], "- #7: two planner retries used; no verified plan.")
+        self.assertEqual(self.reconcile()["text"], "- #7: two planner retries used; no verified plan.")
         self.assertEqual(len(self.dispatches), 2)
 
     def test_incomplete_or_stopped_work_never_spends_a_retry(self):
@@ -421,7 +412,7 @@ class RecoveryTests(unittest.TestCase):
         self.issue["body"] = body.replace("### Acceptance criteria", "### Acceptance criteria (extra constraints)")
         self.assertIn("bad_form", self.reconcile()["text"])
         self.assertFalse(recovery.eligible(self.issue, frozenset({"allowed"})))
-        for content in ("### Observed behavior\nx\n### Reproduction steps\ny", watchdog.REPORT_MARKER + "\n" + body):
+        for content in ("### Observed behavior\nx\n### Reproduction steps\ny", "<!-- factory-watchdog:report:v1 -->\n" + body):
             self.issue["body"] = content
             self.assertIsNone(self.reconcile())
         self.assertFalse(self.comments or self.dispatches)
@@ -444,12 +435,7 @@ class RecoveryTests(unittest.TestCase):
         self.comments = [plan]
         self.assertIn("manual verification", self.reconcile()["text"])
         self.issue["labels"] = [{"name": "factory:plan-failed"}]
-        with patch.dict(os.environ, {"FACTORY_PLANNER_ENABLED": "true", "GITHUB_REF": "refs/heads/main",
-                                     "GITHUB_RUN_ATTEMPT": "1", "FACTORY_TICK": "true",
-                                     "FACTORY_ALLOWED_AUTHORS": '["allowed"]'}), \
-             patch.object(watchdog, "api", self.api), patch.object(watchdog, "write_json", self.write):
-            entry = watchdog.planner_failures(REPO, [self.issue], watchdog.Skipped(), self.now)
-            self.assertIn("manual verification", entry["planner:7"]["text"])
+        self.assertIsNone(self.reconcile())
         self.assertFalse(self.dispatches)
 
     def test_live_halt_race_and_an_unknown_dispatch_outcome_cannot_resend_a_reservation(self):
