@@ -1,7 +1,7 @@
 """Classify CI iOS failures from live Actions data. Caller serializes reconciliation."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import re
 import resource
@@ -120,7 +120,7 @@ def transition(health, events, now):
         elif not health or health.status == "clear":
             seen = latest[event.outcome]
             seen[event.pr] = event.stamp
-            if now - event.stamp <= HOUR and sum(event.stamp - at <= HOUR for at in seen.values()) >= 3:
+            if sum(event.stamp - at <= HOUR for at in seen.values()) >= 3:
                 health = Health(event.outcome, event.stamp)
     return health
 
@@ -130,21 +130,26 @@ def trusted_run(run, repo):
             and (run["event"] == "pull_request" or (run["event"] == "push" and run["head_branch"] == "main")))
 
 
-def runs(repo, now):
-    page = 1
-    while True:
+def runs(repo, health):
+    history = []
+    latest_pass = health.at if health else None
+    for page in range(1, 41):
         batch = wd.api(f"repos/{repo}/actions/workflows/ci-ios.yml/runs?per_page=100&page={page}")["workflow_runs"]
         if not isinstance(batch, list):
             raise ValueError("invalid ci-ios runs")
         for run in batch:
-            # Actions permits reruns for 30 days. Older runs cannot be retry targets.
-            if now - parse_time(run["created_at"]) > timedelta(days=31):
-                return
             if trusted_run(run, repo):
-                yield run
+                history.append(run)
+                if run["status"] == "completed" and run["conclusion"] == "success":
+                    start = parse_time(run["created_at"])
+                    latest_pass = max(latest_pass, start) if latest_pass else start
         if len(batch) < 100:
-            return
-        page += 1
+            return history, None
+        # Older runs may have been rerun late. Allow 30 days for a rerun, hosted
+        # queue time and the one-hour cluster window before trusting a checkpoint.
+        floor = parse_time(batch[-1]["created_at"]) + timedelta(days=32)
+        if latest_pass and latest_pass >= floor or page == 40:
+            return history, floor
 
 
 def outcome(repo, run, attempt):
@@ -183,23 +188,44 @@ def label_set(pull):
     return frozenset(label["name"] for label in pull["labels"])
 
 
+@dataclass
+class FailureWindow:
+    start: datetime
+    end: datetime
+    runs: set = field(default_factory=set)
+    prs: set = field(default_factory=set)
+
+
+def potential_groups(history, health):
+    """Run intervals bound job completion, including earlier attempts of a rerun."""
+    groups = []
+    for run in sorted(history, key=lambda r: parse_time(r["created_at"])):
+        if run["event"] != "pull_request" or not (
+                run["conclusion"] in {"failure", "timed_out"} or number(run["run_attempt"]) > 1):
+            continue
+        start, end = parse_time(run["created_at"]), parse_time(run["updated_at"])
+        if health and end <= health.at:
+            continue
+        if not groups or start - groups[-1].end > HOUR:
+            groups.append(FailureWindow(start, end))
+        group = groups[-1]
+        group.end = max(group.end, end)
+        run_id = number(run["id"])
+        group.runs.add(run_id)
+        group.prs.update([number(link["number"]) for link in run["pull_requests"]] or [-run_id])
+    return [g for g in groups if len(g.prs) >= 3]
+
+
 def inventory(repo, allowed, now, *, retries):
     health = previous(repo)
     if not retries and health and health.status != "clear":
         # Only the serialized watchdog may publish recovery from a recorded outage.
         return health, []
     events, candidates = [], []
-    # Include the hour preceding a recent threshold. Polls need not coincide with failures.
-    recent_window = now - 2 * HOUR
-    since = min(recent_window, health.at) if health and health.status != "clear" else recent_window
-    history = list(runs(repo, now))
-    possible = {number(link["number"]) for run in history if run["event"] == "pull_request"
-                and parse_time(run["updated_at"]) >= recent_window
-                and (run["conclusion"] in {"failure", "timed_out"} or number(run["run_attempt"]) > 1)
-                for link in run["pull_requests"]}
-    unlinked = any(run["event"] == "pull_request" and not run["pull_requests"]
-                   and parse_time(run["updated_at"]) >= recent_window for run in history)
-    inspect_health = len(possible) >= 3 or unlinked or health and health.status != "clear"
+    history, floor = runs(repo, health)
+    groups = potential_groups(history, health)
+    need_checkpoint = floor and (not health or health.at < floor)
+    inspect_health = groups or need_checkpoint or health and health.status != "clear"
     if not retries and not inspect_health:
         # In the common healthy case the read-only gate needs only run summaries.
         return health, []
@@ -217,16 +243,65 @@ def inventory(repo, allowed, now, *, retries):
             blobs[ref] = checked_sha(wd.api(f"repos/{repo}/contents/{WORKFLOW}?ref={ref}")["sha"])
         return blobs[ref]
 
+    def source_pr(run):
+        links = run["pull_requests"] or wd.api(
+            f"repos/{repo}/commits/{checked_sha(run['head_sha'])}/pulls?per_page=100", paginate=True)
+        if len(links) != 1:
+            raise ValueError("ambiguous ci-ios pull request")
+        pr = number(links[0]["number"])
+        if pr not in pulls:
+            pulls[pr] = wd.api(f"repos/{repo}/pulls/{pr}")
+        pull = pulls[pr]
+        if ((pull["head"]["repo"] or {}).get("full_name") == repo and pull["base"]["ref"] == "main"
+                and (pull["user"]["id"] in {wd.BOT_ID, wd.COPILOT_ID, wd.DEPENDABOT_ID}
+                     or pull["user"]["login"] in allowed) and pull["head"]["ref"] == run["head_branch"]):
+            return pr
+        return None
+
+    observed = {}
+
+    def observe(run, attempt):
+        key = number(run["id"]), attempt
+        if key not in observed:
+            if len(observed) >= 64:
+                raise ValueError("ci-ios outage inventory exceeds inspection limit")
+            observed[key] = outcome(repo, run, attempt)
+        return observed[key]
+
+    since = health.at if health else None
+    if inspect_health:
+        # A verified pass outside all possible clusters is a durable healthy
+        # checkpoint. No preceding failure can combine with a later cluster.
+        for run in sorted(history, key=lambda r: parse_time(r["updated_at"]), reverse=True):
+            start, end = parse_time(run["created_at"]), parse_time(run["updated_at"])
+            if since and end <= since:
+                break
+            if (run["status"] != "completed" or run["conclusion"] != "success"
+                    or any(start <= g.end and end >= g.start for g in groups)):
+                continue
+            if run["event"] == "pull_request" and (
+                    not source_pr(run) or workflow_blob(checked_sha(run["head_sha"])) != workflow_blob("main")):
+                continue
+            result = observe(run, number(run["run_attempt"]))
+            if result and result[1] == "success":
+                since = max(since, result[0]) if since else result[0]
+                events.append(Observation(result[0], 0, "success"))
+                break
+    if need_checkpoint and (not since or since < floor):
+        raise ValueError("ci-ios history lacks a verified checkpoint")
+    groups = [g for g in groups if not since or g.end >= since]
+    relevant = set().union(*(g.runs for g in groups))
+    observe_after = min((g.start for g in groups), default=None)
+
     for run in history:
         head = checked_sha(run["head_sha"])
         pr = 0
         updated = parse_time(run["updated_at"])
         latest = number(run["run_attempt"])
-        recent = inspect_health and updated >= recent_window
-        recover = (health and health.status != "clear" and updated > health.at
-                   and (run["conclusion"] == "success" or latest > 1))
-        inspect = ((recent or recover) and
-                   (latest > 1 or run["conclusion"] in {"success", "failure", "timed_out"}))
+        inspect = ((not since or updated > since) and (
+            run["id"] in relevant or
+            ((observe_after and updated >= observe_after or health and health.status != "clear")
+             and (run["conclusion"] == "success" or latest > 1))))
         # GitHub lists runs newest first. Even a pending run supersedes older failures.
         target = targets.pop((run["head_branch"], head), []) if run["event"] == "pull_request" else []
         retryable = (len(target) == 1 and latest == 1 and run["status"] == "completed"
@@ -235,21 +310,10 @@ def inventory(repo, allowed, now, *, retries):
         if not (retryable or inspect):
             continue
         if run["event"] == "pull_request":
-            links = run["pull_requests"]
-            if not links:
-                links = wd.api(f"repos/{repo}/commits/{head}/pulls?per_page=100", paginate=True)
-            if len(links) != 1:
-                if inspect:
-                    raise ValueError("ambiguous ci-ios pull request")
+            pr = source_pr(run)
+            if not pr:
                 continue
-            pr = number(links[0]["number"])
-            if pr not in pulls:
-                pulls[pr] = wd.api(f"repos/{repo}/pulls/{pr}")
             pull = pulls[pr]
-            if ((pull["head"]["repo"] or {}).get("full_name") != repo or pull["base"]["ref"] != "main"
-                    or not (pull["user"]["id"] in {wd.BOT_ID, wd.COPILOT_ID, wd.DEPENDABOT_ID}
-                            or pull["user"]["login"] in allowed) or pull["head"]["ref"] != run["head_branch"]):
-                continue
             retryable = retryable and target == [pr]
             if not inspect:
                 if retryable:
@@ -261,16 +325,16 @@ def inventory(repo, allowed, now, *, retries):
             if attempt == latest and (run["status"] != "completed"
                                       or run["conclusion"] not in {"failure", "timed_out", "success"}):
                 continue
-            result = outcome(repo, run, attempt)
+            result = observe(run, attempt)
             if result:
                 at, kind = result
                 if attempt == latest and kind == "success" and run["conclusion"] != "success":
                     continue
-                if at >= since and (pr or kind == "success"):
+                if (not since or at >= since) and (pr or kind == "success"):
                     events.append(Observation(at, pr, kind))
                 if retryable and attempt == 1 and kind in SIGNATURES:
                     candidates.append((pull, run, True))
-                if at < since:
+                if since and at < since:
                     break
     return transition(health, events, now), candidates
 

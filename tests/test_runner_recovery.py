@@ -169,6 +169,21 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(health.status, "timeout")
         self.assertEqual(runner.transition(health, events, NOW), health)
 
+    def test_delayed_first_sweep_reconstructs_outage_until_a_later_pass(self):
+        for n in (1, 2, 3):
+            self.fake.add(n, NOW + timedelta(minutes=5 * (n - 1)))
+        for delay in (timedelta(minutes=75), timedelta(days=4), timedelta(days=40)):
+            with self.subTest(delay=delay):
+                self.assertFalse(runner.recovery_clear(REPO, ALLOWED, NOW + delay))
+                found, paused = self.sweep(NOW + delay)
+                self.assertTrue(paused)
+                self.assertIn(runner.iso(NOW + timedelta(minutes=10)), found[runner.KEY]["text"])
+        later = NOW + timedelta(days=41)
+        self.fake.add(4, later, outcome="success")
+        # A later verified pass covers the older cluster without reopening its logs.
+        with patch.object(runner, "job_log", side_effect=AssertionError("obsolete log read")):
+            self.assertTrue(runner.recovery_clear(REPO, ALLOWED, later))
+
     def test_running_rerun_does_not_hide_first_failed_attempt(self):
         for n in (1, 2, 3):
             self.fake.add(n)
