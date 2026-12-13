@@ -8,13 +8,14 @@ import subprocess
 import sys
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, REPO, InvalidPlan, PlanReason, admitted,
-    check_plan, form_requires_decision, parse_comment, retry_context, revision, verify_comment,
+    ACTION_BOT_ID, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted,
+    check_plan, form_requires_decision, parse_comment, repository, retry_context, revision, verify_comment,
 )
 from scripts.factory.planner_recovery import RECEIPT, eligible, history
+from scripts.factory.owner_identity import owner_login
 
 
-def decision_brief(plan, comment_id):
+def decision_brief(plan, comment_id, *, mention=None):
     """Reconstruct a legacy source brief for read-only verification."""
     if not plan.decision_needed or type(comment_id) is not int or comment_id <= 0:
         raise InvalidPlan(PlanReason.BAD_DECISION)
@@ -27,7 +28,7 @@ def decision_brief(plan, comment_id):
     )
     return (
         f"{plan.question}\n\n{options}\n👎 Hold\n😕 Question\n\n"
-        f"👍 Recommendation: {plan.recommendation} @kivarsha\n\n"
+        f"👍 Recommendation: {plan.recommendation} @{mention or owner_login()}\n\n"
         "React to answer. Comment if you need more.\n\n"
         f"<!-- factory-decision:v2:{comment_id} -->\n"
     )
@@ -66,7 +67,7 @@ def retry_input(event, issue_number):
 
 
 def live_issue(issue_number):
-    return json.loads(gh("api", f"repos/{REPO}/issues/{issue_number}"))
+    return json.loads(gh("api", f"repos/{repository()}/issues/{issue_number}"))
 
 
 def verify_revision(issue, expected):
@@ -82,14 +83,14 @@ def check_recovery(issue_number, inputs, actor, issue, *, preflight=False, route
             or actor != issue["user"]["login"]):
         raise ValueError("Invalid planner recovery admission.")
     verify_revision(issue, (inputs["title_hash"], inputs["input_hash"]))
-    receipt = json.loads(gh("api", f"repos/{REPO}/issues/comments/{receipt_id}"))
+    receipt = json.loads(gh("api", f"repos/{repository()}/issues/comments/{receipt_id}"))
     verify_comment(receipt, issue_number)
     match = RECEIPT.fullmatch(receipt["body"])
     if (not match or match.groups()[1:] != revision(issue) or receipt["id"] != int(receipt_id)):
         raise ValueError("Invalid planner recovery reservation.")
     if preflight:
         pages = json.loads(gh("api", "--paginate", "--slurp",
-                              f"repos/{REPO}/issues/{issue_number}/comments?per_page=100"))
+                              f"repos/{repository()}/issues/{issue_number}/comments?per_page=100"))
         receipts = history([comment for page in pages for comment in page], issue_number)
         if not receipts or receipts[-1]["id"] != receipt["id"]:
             raise ValueError("Superseded planner recovery.")
@@ -104,7 +105,7 @@ def check_publication(routed=False, *, cleanup=False):
         comment_id = os.environ["COMMENT_ID"]
         if not re.fullmatch(r"[1-9][0-9]*", comment_id):
             raise InvalidPlan(PlanReason.UNVERIFIED_COMMENT)
-        plan = published_plan(json.loads(gh("api", f"repos/{REPO}/issues/comments/{comment_id}")), number)
+        plan = published_plan(json.loads(gh("api", f"repos/{repository()}/issues/comments/{comment_id}")), number)
         check_plan(plan, form_requires_decision(issue["body"]))
 
 
@@ -135,14 +136,14 @@ def recover(reason, issue_number, comment_path, event, expected):
     if recovery:
         return 1  # Watchdog owns the missing-plan budget and exhaustion report.
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
-        gh("issue", "comment", str(issue_number), "--repo", REPO,
+        gh("issue", "comment", str(issue_number), "--repo", repository(),
            "--body", f"{PLAN_FAILED_MARKER}{reason.value} -->")
-        gh("label", "create", PLAN_FAILED_LABEL, "--repo", REPO, "--color", "b60205", "--force")
-        gh("issue", "edit", str(issue_number), "--repo", REPO, "--add-label", PLAN_FAILED_LABEL)
+        gh("label", "create", PLAN_FAILED_LABEL, "--repo", repository(), "--color", "b60205", "--force")
+        gh("issue", "edit", str(issue_number), "--repo", repository(), "--add-label", PLAN_FAILED_LABEL)
         return 1
     if reason in (PlanReason.ISSUE_CHANGED, PlanReason.BAD_FORM) or os.environ["GITHUB_RUN_ATTEMPT"] != "1":
         return 1
-    gh("api", "--method", "POST", f"repos/{REPO}/actions/workflows/factory-planner.lock.yml/dispatches", "--input", "-",
+    gh("api", "--method", "POST", f"repos/{repository()}/actions/workflows/factory-planner.lock.yml/dispatches", "--input", "-",
        payload={"ref": "main", "inputs": {
            "issue_number": str(issue_number), "reason": reason.value,
            "title_hash": expected[0], "input_hash": expected[1],
@@ -164,7 +165,7 @@ def main():
             check_recovery(issue_number, inputs, actor, live_issue(issue_number))
     else:
         expected = revision(event["issue"])
-    comment_path = f"repos/{REPO}/issues/comments/{comment_id}" if comment_id else None
+    comment_path = f"repos/{repository()}/issues/comments/{comment_id}" if comment_id else None
     if comment_path:
         comment = json.loads(gh("api", comment_path))
         verify_comment(comment, issue_number)

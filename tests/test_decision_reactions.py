@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from scripts.factory.decision_reactions import select
 
@@ -26,6 +27,14 @@ class DecisionReactionTests(unittest.TestCase):
             with self.subTest(content=content):
                 reaction = self.reaction(content, "2026-01-02T00:00:00Z")
                 self.assertEqual(select([reaction], self.brief_time, 2)[0], expected)
+
+    def test_configured_owner_reaction_not_default_owner(self):
+        reactions = [
+            self.reaction("rocket", "2026-01-02T00:00:00Z", user="factory-lead"),
+            self.reaction("hooray", "2026-01-03T00:00:00Z", reaction_id=2),
+        ]
+        with patch.dict("os.environ", FACTORY_OWNER_LOGIN="Factory-Lead"):
+            self.assertEqual(select(reactions, self.brief_time, 2), ("A", 1, "rocket"))
 
     def test_same_timestamp_is_ambiguous(self):
         first = self.reaction("rocket", "2026-01-02T00:00:00Z")

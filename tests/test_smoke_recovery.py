@@ -216,7 +216,7 @@ class RecoveryTests(unittest.TestCase):
                                 (False, {"head": pr["head"] | {"ref": "fix/another"}})]:
             live = pr | change
             self.assertEqual(watchdog.update_candidate(live, REPO, set(), require_armed=False), allowed)
-            with patch.object(trusted_checks, "REPO", REPO), patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS="[]"), \
+            with patch.dict(os.environ, GITHUB_REPOSITORY=REPO, FACTORY_ALLOWED_AUTHORS="[]"), \
                     patch.object(trusted_checks, "api", side_effect=[[live], live]):
                 self.assertEqual(trusted_checks.candidate(run) is not None, allowed)
         self.assertFalse(watchdog.update_candidate(pr | {"draft": True}, REPO, set(), require_armed=False))

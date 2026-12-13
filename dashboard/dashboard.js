@@ -47,7 +47,9 @@ function validMilestone(event, item) {
 }
 
 function valid(data) {
-  return data && utc(data.updatedAt) && Array.isArray(data.cards) && data.cards.every((c) =>
+  return data && typeof data.repository === 'string' && /^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/.test(data.repository)
+    && !data.repository.endsWith('/.') && !data.repository.endsWith('/..')
+    && utc(data.updatedAt) && Array.isArray(data.cards) && data.cards.every((c) =>
     c && stages.has(c.stage) && ['issue', 'pr'].includes(c.kind)
     && Number.isSafeInteger(c.number) && c.number > 0 && typeof c.title === 'string'
     && c.title.trim() && utc(c.updatedAt) && c.checks
@@ -58,9 +60,9 @@ function valid(data) {
       && c.milestones.every((event) => validMilestone(event, c)))));
 }
 
-function link(kind, number, text, id) {
+function link(repoUrl, kind, number, text, id) {
   const anchor = node('a', '', text);
-  anchor.href = `https://github.com/kivarsha/changelog/${kind === 'pr' ? 'pull' : 'issues'}/${number}`;
+  anchor.href = `${repoUrl}/${kind === 'pr' ? 'pull' : 'issues'}/${number}`;
   anchor.id = id;
   return anchor;
 }
@@ -80,7 +82,7 @@ function elapsed(since, until) {
   return `${Math.floor(minutes / 1440)}d later`;
 }
 
-function history(item, key, related) {
+function history(repoUrl, item, key, related) {
   const panel = node('div', 'history');
   const heading = node('h4', '', 'Recorded milestones');
   panel.append(heading);
@@ -117,17 +119,17 @@ function history(item, key, related) {
     }
   }
   const links = node('div', 'history-links');
-  links.append(link(item.kind, item.number, 'Open on GitHub', `${key}-github`));
+  links.append(link(repoUrl, item.kind, item.number, 'Open on GitHub', `${key}-github`));
   for (const number of related) {
     const kind = item.kind === 'pr' ? 'issue' : 'pr';
-    links.append(link(kind, number, `${kind === 'pr' ? 'Related PR' : 'Related issue'} #${number}`,
+    links.append(link(repoUrl, kind, number, `${kind === 'pr' ? 'Related PR' : 'Related issue'} #${number}`,
       `${key}-related-${number}`));
   }
   panel.append(links);
   return panel;
 }
 
-function card(item, related) {
+function card(repoUrl, item, related) {
   const row = node('li', 'card');
   const key = `${item.kind}-${item.number}`;
   const detail = node('details', 'item');
@@ -143,7 +145,7 @@ function card(item, related) {
   time.className = 'item-age';
   time.dataset.label = merged ? 'Merged' : 'Last updated';
   summary.append(title, node('span', 'identifier', `${item.kind === 'pr' ? 'PR' : 'Issue'} #${item.number}`), time);
-  detail.append(summary, history(item, key, related));
+  detail.append(summary, history(repoUrl, item, key, related));
   row.append(detail);
   return row;
 }
@@ -167,6 +169,10 @@ function mergedAt(item) {
 }
 
 function draw(data) {
+  const repoUrl = `https://github.com/${data.repository}`;
+  $('repository-link').href = repoUrl;
+  $('repository-link').hidden = false;
+  setText($('repository-name'), data.repository);
   const groups = new Map([...stages.keys()].map((key) => [key, []]));
   const relatedPRs = new Map();
   for (const item of data.cards) {
@@ -188,14 +194,14 @@ function draw(data) {
   $('total').hidden = false;
   $('total').textContent = `${data.cards.length} ${data.cards.length === 1 ? 'item' : 'items'}`;
 
-  const signature = JSON.stringify(data.cards);
+  const signature = JSON.stringify([data.repository, data.cards]);
   if (signature === cardSignature) return;
   const focused = $('lanes').contains(document.activeElement) ? document.activeElement.id : '';
   const open = new Set([...$('lanes').querySelectorAll('details[open]')].map((detail) => detail.id));
   const listOf = (items) => {
     const list = node('ul', 'cards');
     for (const item of items) {
-      list.append(card(item, item.kind === 'pr' ? item.closes || [] : relatedPRs.get(item.number) || []));
+      list.append(card(repoUrl, item, item.kind === 'pr' ? item.closes || [] : relatedPRs.get(item.number) || []));
     }
     return list;
   };

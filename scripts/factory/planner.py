@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -13,8 +14,11 @@ _LENSES = ("architecture", "design", "security", "test")
 _SENSITIVE_OPTIONS = ("Data or privacy", "Money or billing", "Authentication or authorization")
 PLAN_FAILED_LABEL = "factory:plan-failed"
 PLAN_FAILED_MARKER = "<!-- factory-plan-failed:v1:"
-REPO = "kivarsha/changelog"
 ACTION_BOT_ID = 41898282
+
+
+def repository():
+    return os.environ["GITHUB_REPOSITORY"]
 
 
 class PlanReason(StrEnum):
@@ -51,7 +55,7 @@ def verify_comment(comment, issue_number):
         or comment["user"].get("id") != ACTION_BOT_ID
         or not isinstance(comment.get("created_at"), str)
         or comment.get("created_at") != comment.get("updated_at")
-        or comment.get("issue_url") != f"https://api.github.com/repos/{REPO}/issues/{issue_number}"
+        or comment.get("issue_url") != f"https://api.github.com/repos/{repository()}/issues/{issue_number}"
     ):
         raise InvalidPlan(PlanReason.UNVERIFIED_COMMENT)
 
@@ -62,7 +66,7 @@ def revision(issue):
 
 def retry_context(issue_number, actor):
     return {"item_type": "issue", "event_type": "issues", "item_number": str(issue_number),
-            "repo": REPO, "actor": actor, "trigger_label": "factory-plan-retry"}
+            "repo": repository(), "actor": actor, "trigger_label": "factory-plan-retry"}
 
 
 def form_requires_decision(body: str) -> bool:

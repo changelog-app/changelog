@@ -89,7 +89,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: python3 -m scripts.factory.session_recovery
 
   assign:
@@ -114,7 +115,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           GH_REPO: ${{ github.repository }}
           FACTORY_TICK: ${{ inputs.tick }}
-          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           ASSIGN_LIMIT: ${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}
           IMPLEMENTER_MODEL: ${{ needs.models.outputs.implementer }}
           SENSITIVE_MODEL: ${{ needs.models.outputs.sensitive }}
@@ -153,7 +155,9 @@ jobs:
 
           repo = os.environ["GH_REPO"]
           issues = f"repos/{repo}/issues"
-          owner = "kivarsha"
+          owner = (os.environ.get("FACTORY_OWNER_LOGIN") or "kivarsha").lower()
+          if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?", owner):
+              sys.exit("Invalid factory owner login.")
           bot_id = 41898282
           allowed = json.loads(os.environ["ALLOWED_AUTHORS"])
           if not isinstance(allowed, list) or not allowed or not all(isinstance(s, str) for s in allowed):
@@ -286,13 +290,14 @@ jobs:
               brief_top = f"{question}\n\n{options}\n👎 Hold\n😕 Question\n\n👍 Recommendation: "
               instructions = "\n\nReact to answer. Comment if you need more.\n\n"
               legacy_options = "\n".join(f"{letter}. {text.strip()}" for letter, text in zip("ABC", plan["options"]))
-              commands_only = (f"{question} @kivarsha\n\n{legacy_options}\n\nRecommendation: {proposed}\n\n"
-                               f"Reply `/decide A`, `/decide B`, `/decide C` or `/approve`.\n\n{marker}")
-              reaction_brief = f"{brief_top}{proposed} @kivarsha{instructions}{marker}"
+              mentions = {owner, "kivarsha"}
+              commands_only = {f"{question} @{login}\n\n{legacy_options}\n\nRecommendation: {proposed}\n\n"
+                               f"Reply `/decide A`, `/decide B`, `/decide C` or `/approve`.\n\n{marker}" for login in mentions}
+              reaction_briefs = {f"{brief_top}{proposed} @{login}{instructions}{marker}" for login in mentions}
               briefs = [c for c in entries if bot(c) and "<!-- factory-decision:v2:" in c["body"]]
               if briefs and (len(briefs) != 1 or not immutable(briefs[0]) or identifier(briefs[0]) <= plan_id
                              or timestamp(briefs[0]) < timestamp(plan_comment)
-                             or briefs[0]["body"].removesuffix("\n") not in (commands_only, reaction_brief)):
+                             or briefs[0]["body"].removesuffix("\n") not in commands_only | reaction_briefs):
                   return None
               links = [c for c in entries if bot(c) and "<!-- factory-inbox:" in c["body"]]
               inbox_entries = []
@@ -326,10 +331,10 @@ jobs:
                   if not (plan_id < card_id < identifier(link)
                           and timestamp(plan_comment) <= timestamp(card) <= timestamp(link)):
                       return None
-                  if briefs and (briefs[0]["body"].removesuffix("\n") != commands_only or
+                  if briefs and (briefs[0]["body"].removesuffix("\n") not in commands_only or
                                  identifier(briefs[0]) >= card_id or timestamp(briefs[0]) > timestamp(card)):
                       return None
-                  if briefs and any(c["user"].get("login") == owner and immutable(c)
+                  if briefs and any((c["user"].get("login") or "").lower() == owner and immutable(c)
                                     and timestamp(briefs[0]) < timestamp(c) <= timestamp(card)
                                     and reply(c, number, False) for c in entries):
                       return None
@@ -343,12 +348,12 @@ jobs:
                           or not legacy_only(number, plan_id, marker, entries)):
                       return None
                   card = briefs[0]
-                  read_reactions = card["body"].removesuffix("\n") == reaction_brief
+                  read_reactions = card["body"].removesuffix("\n") in reaction_briefs
 
               events = set()
               for kind, items in (("source", entries), ("inbox", inbox_entries)):
                   for c in items:
-                      if c["user"].get("login") != owner or not immutable(c) or timestamp(c) <= timestamp(card):
+                      if (c["user"].get("login") or "").lower() != owner or not immutable(c) or timestamp(c) <= timestamp(card):
                           continue
                       choice = reply(c, number, kind == "inbox")
                       if choice == "reject":
@@ -362,7 +367,7 @@ jobs:
                       event_id, when, content, login = identifier(r), timestamp(r), r["content"], r["user"]["login"]
                       if not isinstance(content, str) or not isinstance(login, str):
                           raise ValueError("Invalid reaction.")
-                      if login == owner and when >= timestamp(card) and content in mapping:
+                      if login.lower() == owner and when >= timestamp(card) and content in mapping:
                           events.add((when, "reaction", event_id, mapping[content]))
                   live = api(f"{issues}/comments/{identifier(card)}")
                   if not bot(live) or any(live[k] != card[k] for k in ("id", "issue_url", "body", "created_at", "updated_at")):
@@ -461,7 +466,7 @@ jobs:
               labels = {label["name"] for label in issue["labels"]}
               if ("pull_request" in issue or issue["state"] != "open" or issue["user"]["login"] not in allowed
                       or "plan:posted" not in labels or labels & {"factory:halt", "factory:parked", "factory:rejected"}
-                      or any(a["login"] != owner for a in issue["assignees"])):
+                      or any(a["login"].lower() != owner for a in issue["assignees"])):
                   return None
               entries = checked_comments(number, flatten(source_pages))
               plans = [c for c in entries if bot(c) and "Factory plan (v1)" in c["body"]]
@@ -709,13 +714,13 @@ jobs:
           read_major() {
             gh api "repos/$GH_REPO/pulls/$1" > "$issue_file" || exit 1
             # shellcheck disable=SC2016
-            predicate --arg repo "$GH_REPO" --argjson number "$1" '
+            predicate --arg repo "$GH_REPO" --argjson number "$1" --arg owner "${FACTORY_OWNER_LOGIN:-kivarsha}" '
               .number == $number and .state == "open" and .user.id == 49699333 and .user.login == "dependabot[bot]" and
               .base.ref == "main" and .base.repo.full_name == $repo and .head.repo.full_name == $repo and .draft == false and
               any(.labels[]?; .name == "factory:major-pending") and
               all(.labels[]?; .name != "factory:halt" and .name != "factory:parked" and .name != "needs:decision"
                 and .name != "factory:dependabot-ready" and .name != "factory:rejected" and .name != "factory:blocked"
-                and .name != "blocked") and all(.assignees[]; .login == "kivarsha")
+                and .name != "blocked") and all(.assignees[]; (.login | ascii_downcase) == ($owner | ascii_downcase))
             ' "$issue_file" >/dev/null
           }
           major_permitted() {
@@ -835,11 +840,13 @@ jobs:
         if: ${{ !cancelled() && !inputs.dry_run && inputs.tick && github.event.schedule == '23 4 * * *' }}
         env:
           GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         shell: python3 -I {0}
         run: |
           import http.client
           import json
           import os
+          import re
           from datetime import datetime, timedelta, timezone
 
           def request(method, path, body=None):
@@ -859,7 +866,15 @@ jobs:
 
           def probe(now):
               user, expiry = request("GET", "/user")
-              if str(user["id"]) != os.environ["GITHUB_REPOSITORY_OWNER_ID"]:
+              login = (os.environ.get("FACTORY_OWNER_LOGIN") or "kivarsha").lower()
+              if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?", login)
+                      or user["type"] != "User" or user["login"].lower() != login):
+                  return "failed"
+              expected = {"id": 49215128, "type": "User", "login": "kivarsha"}
+              if login != "kivarsha":
+                  expected, _ = request("GET", "/users/" + login)
+              if (expected["type"] != "User" or expected["login"].lower() != login
+                      or type(expected["id"]) is not int or expected["id"] < 1 or user["id"] != expected["id"]):
                   return "failed"
               owner, repo = os.environ["GITHUB_REPOSITORY"].split("/")
               query = """query($owner:String!, $repo:String!) {
@@ -902,6 +917,17 @@ jobs:
         if: inputs.dry_run
         env:
           GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: |
-          test "$(gh api user --jq '.id')" = "$GITHUB_REPOSITORY_OWNER_ID"
+          set -euo pipefail
+          owner="${FACTORY_OWNER_LOGIN,,}"
+          [[ "$owner" =~ ^[a-z0-9]([a-z0-9-]{0,37}[a-z0-9])?$ ]]
+          owner_id=49215128
+          if [ "$owner" != kivarsha ]; then
+            owner_id="$(gh api "users/$owner" | jq -er --arg owner "$owner" '
+              select(.type == "User" and (.login | ascii_downcase) == $owner) |
+              .id | select(type == "number" and . > 0 and floor == .)')"
+          fi
+          gh api user | jq -e --arg owner "$owner" --argjson owner_id "$owner_id" '
+            .type == "User" and (.login | ascii_downcase) == $owner and .id == $owner_id' >/dev/null
           gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=plan%3Aposted&per_page=1" --silent

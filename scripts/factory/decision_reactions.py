@@ -1,6 +1,7 @@
 """Interpret owner reactions to a verified decision brief."""
 
 from datetime import datetime
+from .owner_identity import is_owner
 
 
 REACTIONS = {
@@ -18,7 +19,7 @@ def candidates(reactions, brief_time, option_count):
     for reaction in reactions:
         if not isinstance(reaction, dict) or not isinstance(reaction.get("user"), dict):
             raise ValueError("invalid reaction")
-        if reaction["user"].get("login", "").casefold() != "kivarsha":
+        if not is_owner(reaction["user"]):
             continue
         content = reaction.get("content")
         if content not in REACTIONS:

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from scripts.factory.dependabot_policy import classify
+from tests.factory_fixtures import REPO
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +49,7 @@ class DependabotPolicyTests(unittest.TestCase):
         script = next(step["run"] for step in triage["steps"] if step.get("name") == "Classify live Dependabot updates")
         sha = "a" * 40
         pull = {"user": {"id": 49699333, "login": "dependabot[bot]"}, "state": "open", "draft": False,
-                "base": {"ref": "main"}, "head": {"repo": {"full_name": "kivarsha/changelog"}, "sha": sha},
+                "base": {"ref": "main"}, "head": {"repo": {"full_name": REPO}, "sha": sha},
                 "body": "Updates `actions/checkout` from 4.4.0 to 7.0.1\n\n"
                 "Updates `actions/upload-artifact` from 4.6.2 to 7.0.2"}
         with tempfile.TemporaryDirectory() as directory:
@@ -58,10 +59,11 @@ class DependabotPolicyTests(unittest.TestCase):
                 "#!/bin/sh\n"
                 "case \"$*\" in\n"
                 "  'api --paginate '*'/pulls?'*) printf '%s\\n' \"${NUMBERS:-8}\" ;;\n"
-                "  'api repos/kivarsha/changelog/pulls/7') exit 1 ;;\n"
-                "  'api repos/kivarsha/changelog/pulls/8') cat \"$RUNNER_TEMP/pull.json\" ;;\n"
-                f"  'api repos/kivarsha/changelog/commits/{sha}') cat \"$RUNNER_TEMP/head.json\" ;;\n"
-                "  'api repos/kivarsha/changelog/issues/comments/2') cat \"$RUNNER_TEMP/comment.json\" ;;\n"
+                f"  'api repos/{REPO}/pulls/7') exit 1 ;;\n"
+                f"  'api repos/{REPO}/pulls/8') cat \"$RUNNER_TEMP/pull.json\" ;;\n"
+                f"  'api repos/{REPO}/commits/{sha}') cat \"$RUNNER_TEMP/head.json\" ;;\n"
+                f"  'api repos/{REPO}/issues/comments/2') cat \"$RUNNER_TEMP/comment.json\" ;;\n"
+                "  'api users/factory-lead') echo '{\"type\":\"User\",\"id\":42,\"login\":\"factory-lead\"}' ;;\n"
                 "  'api --paginate --slurp '*'/issues/8/comments?'*) cat \"$RUNNER_TEMP/comments.json\" ;;\n"
                 "  'api --paginate --slurp '*'/issues/8/events?'*) cat \"$RUNNER_TEMP/events.json\" ;;\n"
                 "  'label create '*|'issue edit '*|'issue comment '*) echo \"$*\" >> \"$RUNNER_TEMP/writes\" ;;\n"
@@ -70,7 +72,7 @@ class DependabotPolicyTests(unittest.TestCase):
             )
             mock.chmod(0o755)
             env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
-                                "GH_REPO": "kivarsha/changelog", "EVENT_NAME": "workflow_dispatch",
+                                "GH_REPO": REPO, "EVENT_NAME": "workflow_dispatch",
                                 "GITHUB_OUTPUT": str(root / "output")}
             (root / "comments.json").write_text("[[]]")
             head_date = "2027-01-01T12:00:00Z"
@@ -83,8 +85,8 @@ class DependabotPolicyTests(unittest.TestCase):
                     subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True)
                     self.assertEqual(writes.read_text().splitlines(), [] if labels else [
                         "label create factory:major-pending --color c26b00 --force",
-                        "issue edit 8 --repo kivarsha/changelog --add-label factory:major-pending",
-                        f"issue comment 8 --repo kivarsha/changelog --body <!-- factory-dependabot-major:v1:{sha} -->",
+                        f"issue edit 8 --repo {REPO} --add-label factory:major-pending",
+                        f"issue comment 8 --repo {REPO} --body <!-- factory-dependabot-major:v1:{sha} -->",
                     ])
 
             env.update(EVENT_NAME="tick", NUMBERS="7\n8")
@@ -156,10 +158,31 @@ class DependabotPolicyTests(unittest.TestCase):
                             env=env | {"EVENT_NAME": trigger, "PR_NUMBER": "8", "COMMENT_ID": "2"},
                         )
                         self.assertEqual(writes.read_text().splitlines(), [
-                            "issue edit 8 --repo kivarsha/changelog --remove-label factory:major-pending",
+                            f"issue edit 8 --repo {REPO} --remove-label factory:major-pending",
                             "label create factory:dependabot-ready --color 146b3a --force",
-                            "issue edit 8 --repo kivarsha/changelog --add-label factory:dependabot-ready",
+                            f"issue edit 8 --repo {REPO} --add-label factory:dependabot-ready",
                         ] if accepted else [])
+
+            label = "needs:decision"
+            firebase = pull | {"body": "Updates `firebase-ios-sdk` from 10.1 to 11.0", "labels": [{"name": label}]}
+            (root / "pull.json").write_text(json.dumps(firebase))
+            receipt["body"] = f"<!-- factory-dependabot-decision:v1:{sha} -->"
+            for author in (42, 49215128):
+                reply = {"id": 2, "body": "/approve", "user": {"id": author, "login": "factory-lead"},
+                         "created_at": fresh, "updated_at": fresh}
+                (root / "comment.json").write_text(json.dumps(reply))
+                (root / "comments.json").write_text(json.dumps([[receipt, reply]]))
+                writes.write_text("")
+                subprocess.run(
+                    ["bash", "-c", script], cwd=ROOT, check=True,
+                    env=env | {"EVENT_NAME": "issue_comment", "PR_NUMBER": "8", "COMMENT_ID": "2",
+                               "FACTORY_OWNER_LOGIN": "Factory-Lead"},
+                )
+                self.assertEqual(writes.read_text().splitlines(), [
+                    f"issue edit 8 --repo {REPO} --remove-label needs:decision",
+                    "label create factory:dependabot-ready --color 146b3a --force",
+                    f"issue edit 8 --repo {REPO} --add-label factory:dependabot-ready",
+                ] if author == 42 else [])
 
     def test_config_excludes_generated_locks_and_limits_grouped_updates(self):
         result = subprocess.run(

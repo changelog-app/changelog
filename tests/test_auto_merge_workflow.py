@@ -5,21 +5,24 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.factory_fixtures import REPO
+
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/factory-auto-merge.yml"
 SHA = "a" * 40
 BASE = "b" * 40
 OTHER_SHA = "c" * 40
 TRUSTED = ["factory/invariants", "factory/privacy", "factory/plan-scope", "factory/review"]
-ARM = f"pr merge 7 --repo kivarsha/changelog --auto --merge --match-head-commit {SHA}"
-DISARM = "pr merge 7 --repo kivarsha/changelog --disable-auto"
-READY = "pr ready 7 --repo kivarsha/changelog"
-CLOSE = "pr close 7 --repo kivarsha/changelog --comment Closing this draft because Copilot marked the work blocked."
-DRAFT = "pr ready 7 --repo kivarsha/changelog --undo"
-LINK = {"number": 9, "repository": {"owner": {"login": "kivarsha"}, "name": "changelog"}}
+ARM = f"pr merge 7 --repo {REPO} --auto --merge --match-head-commit {SHA}"
+DISARM = f"pr merge 7 --repo {REPO} --disable-auto"
+READY = f"pr ready 7 --repo {REPO}"
+CLOSE = f"pr close 7 --repo {REPO} --comment Closing this draft because Copilot marked the work blocked."
+DRAFT = f"pr ready 7 --repo {REPO} --undo"
+REPO_OWNER, REPO_NAME = REPO.split("/")
+LINK = {"number": 9, "repository": {"owner": {"login": REPO_OWNER}, "name": REPO_NAME}}
 NOTICE = "Copilot reported blocked work in #7. The issue stays open for manual review."
 KEPT = "Keeping this draft open because it contains changes beyond toolchain pins. The blocker needs manual review."
-PR_NOTICE = f"api --method POST repos/kivarsha/changelog/issues/7/comments -f body={KEPT} --silent"
+PR_NOTICE = f"api --method POST repos/{REPO}/issues/7/comments -f body={KEPT} --silent"
 LEGACY = {"enabled_by": {"login": "github-actions[bot]"}}
 WORK = [
     {"event": event, "created_at": f"2026-01-01T00:0{i}:00Z", "performed_via_github_app": {"id": 1143301}}
@@ -146,7 +149,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 "PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
                 "GITHUB_OUTPUT": str(root / "output"),
                 "PHASE": phase, "CANDIDATE": candidate, "HEAD": head, "BASE": base, "MAIN_SHA": main,
-                "GH_REPO": "kivarsha/changelog", "EVENT_NAME": event_name,
+                "GH_REPO": REPO, "EVENT_NAME": event_name,
                 "RUN_SHA": run_sha, "RUN_CONCLUSION": conclusion,
                 "ALLOWED_AUTHORS": '["kivarsha"]',
                 "FACTORY_APP_ID": writer, "FAIL_API": fail_api,
@@ -171,7 +174,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
     def eligible_pull(self, **overrides):
         pull = {
             "state": "open", "base": {"ref": "main", "sha": BASE}, "head": {
-                "sha": SHA, "repo": {"full_name": "kivarsha/changelog"},
+                "sha": SHA, "repo": {"full_name": REPO},
             },
             "draft": False, "labels": [], "changed_files": 0,
             "user": {"login": "kivarsha", "type": "User", "id": 1},
@@ -327,17 +330,17 @@ class AutoMergeWorkflowTests(unittest.TestCase):
             auto_merge={"enabled_at": "2026-01-01T00:00:00Z"},
         ))
         self.assertEqual(status, 0)
-        self.assertEqual(calls, ["pr merge 7 --repo kivarsha/changelog --disable-auto"])
+        self.assertEqual(calls, [DISARM])
 
     def test_merge_race_only_ignores_failures_when_pull_is_closed(self):
         pull = self.eligible_pull(auto_merge=LEGACY)
         status, calls = self.execute(pull, verified=True, failed_merge_state=pull | {"state": "closed"})
         self.assertEqual(status, 0)
-        self.assertEqual(calls, ["pr merge 7 --repo kivarsha/changelog --disable-auto"])
+        self.assertEqual(calls, [DISARM])
 
         status, calls = self.execute(pull, verified=True, failed_merge_state=pull)
         self.assertNotEqual(status, 0)
-        self.assertEqual(calls, ["pr merge 7 --repo kivarsha/changelog --disable-auto"])
+        self.assertEqual(calls, [DISARM])
 
     def test_uses_trusted_events_without_pull_request_target_or_checkout(self):
         source = WORKFLOW.read_text()
@@ -386,15 +389,15 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertEqual(self.execute(
             pull, conclusion="failure", links=[LINK], parked_label_exists=False,
         ), (0, [
-            "label create factory:parked --repo kivarsha/changelog",
-            "api --method POST repos/kivarsha/changelog/issues/9/labels -f labels[]=factory:parked --silent",
-            f"api --method POST repos/kivarsha/changelog/issues/9/comments -f body={NOTICE} --silent",
+            f"label create factory:parked --repo {REPO}",
+            f"api --method POST repos/{REPO}/issues/9/labels -f labels[]=factory:parked --silent",
+            f"api --method POST repos/{REPO}/issues/9/comments -f body={NOTICE} --silent",
             CLOSE,
         ]))
 
     def test_blocked_draft_only_updates_a_single_open_local_issue(self):
         pull = self.eligible_pull(draft=True, title="Blocked: storage", user={"id": 198982749, "type": "Bot"})
-        external = LINK | {"repository": {"owner": {"login": "another-repo"}, "name": "changelog"}}
+        external = LINK | {"repository": {"owner": {"login": f"{REPO_OWNER}-fork"}, "name": REPO_NAME}}
         for options in ({"links": [external]}, {"links": [LINK, LINK | {"number": 10}]},
                         {"links": [LINK], "issue": {"state": "open", "labels": [{"name": "factory:halt"}]}},
                         {"links": [LINK], "issue": {"state": "closed", "labels": []}}):
@@ -414,8 +417,8 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                                   changed_files=2)
         files = [[{"filename": ".swift-version", "status": "modified"}],
                  [{"filename": "App/Feature.swift", "status": "removed"}]]
-        parked = ["api --method POST repos/kivarsha/changelog/issues/9/labels -f labels[]=factory:parked --silent",
-                  f"api --method POST repos/kivarsha/changelog/issues/9/comments -f body={NOTICE} --silent"]
+        parked = [f"api --method POST repos/{REPO}/issues/9/labels -f labels[]=factory:parked --silent",
+                  f"api --method POST repos/{REPO}/issues/9/comments -f body={NOTICE} --silent"]
         self.assertEqual(self.execute(pull, file_pages=files, links=[LINK]), (0, parked + [PR_NOTICE]))
         self.assertEqual(self.execute(pull | {"draft": False}, file_pages=files, links=[LINK]),
                          (0, [DRAFT] + parked + [PR_NOTICE]))
@@ -441,7 +444,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
     def test_blocked_closure_respects_author_scope_and_halt(self):
         pull = self.eligible_pull(draft=True, title="Blocked: storage", assignees=[{"id": 198982749}])
         for change in ({"assignees": []}, {"labels": [{"name": "factory:halt"}]},
-                       {"head": pull["head"] | {"repo": {"full_name": "fork/changelog"}}}):
+                       {"head": pull["head"] | {"repo": {"full_name": f"{REPO_OWNER}-fork/{REPO_NAME}"}}}):
             with self.subTest(change=change):
                 self.assertEqual(self.execute(pull | change, links=[LINK]), (0, []))
 
@@ -529,7 +532,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
 
     def test_enforced_api_failures_withdraw_unsafe_requests(self):
         legacy = self.eligible_pull(auto_merge=LEGACY)
-        for path in ("rules/branches/main", "apps/github-actions", "api repos/kivarsha/changelog/pulls/7",
+        for path in ("rules/branches/main", "apps/github-actions", f"api repos/{REPO}/pulls/7",
                      "check-runs?", "pr checks", "pr view", "after-arm"):
             with self.subTest(path=path):
                 _, calls = self.hardened(legacy, verified=True, fail_api=path)

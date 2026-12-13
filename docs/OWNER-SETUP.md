@@ -7,8 +7,10 @@ credentials or denylist contents in repository content, logs or chat.
 
 1. After reviewing this revision, the coordinator runs
    `bash scripts/repo-settings/apply.sh prepare` with owner credentials, then
-   `bash scripts/repo-settings/verify.sh`. In **Settings > Environments**,
-   verify that `factory`, `factory-assign`, `factory-write` and `factory-checks`
+   `bash scripts/repo-settings/verify.sh`. Both commands use `GITHUB_REPOSITORY`
+   when set, or resolve the checkout's repository through `gh`.
+   In **Settings > Environments**, verify that `factory`, `factory-assign`,
+   `factory-write` and `factory-checks`
    allow only the `main` branch, with no tag rules. Investigate
    any verification failures. No repository-level secrets are permitted.
 2. Verify **Settings > Copilot > Copilot in the cloud** has the firewall on,
@@ -41,7 +43,9 @@ credentials or denylist contents in repository content, logs or chat.
 7. Set the Actions repository variable `FACTORY_PLANNER_ENABLED` to `true`;
    leave `FACTORY_ASSIGN_ENABLED` unset. Submit a synthetic idea and inspect
    the live planner run while the assignment token remains a canary. The
-   default author allowlist is `kivarsha`. Confirm the owner receives a phone
+   `FACTORY_OWNER_LOGIN` repository variable identifies the human owner and
+   defaults to `kivarsha`. The author allowlist defaults to this login unless
+   `FACTORY_ALLOWED_AUTHORS` is set. Confirm the owner receives a phone
    notification for a synthetic decision brief.
 8. After the live isolation review, create the separate assignment token with
    **Only select repositories** and `changelog`. Set repository permissions
@@ -70,9 +74,11 @@ and [inference](https://github.github.com/gh-aw/reference/auth/#copilot_github_t
 
 ## Open the factory dashboard
 
-The [factory dashboard](https://kivarsha.github.io/changelog/) shows work by
-stage, with work that needs you at the top. Tap an item to see when it reached
-each recorded milestone, or follow its GitHub link. Shipped shows the latest
+Open the latest `github-pages` [deployment](https://github.com/kivarsha/changelog/deployments)
+to find the factory dashboard at the current repository owner's Pages URL.
+The dashboard shows work by stage, with work that needs you at the top.
+Tap an item to see when it reached each recorded milestone, or follow its
+GitHub link. Shipped shows the latest
 five merges. Expand that list to see the rest from the last seven days.
 
 Check the pinned **Decisions** issue for credential warnings and stalled
@@ -201,6 +207,14 @@ verify either trigger.
    A manual merge or another merger does not verify this PR binding.
    If reconciliation or cancellation fails, inspect open PRs for pending
    auto-merge requests before resuming.
+
+The [transfer prep](https://github.com/kivarsha/changelog/issues/137) adds
+`merge_group` runs for `ci-core` and `ci-ios`. It does not activate the merge
+queue or change the ruleset. Before activating the queue, check the live
+required contexts. If any `factory/*` contexts are required, leave the queue
+off until the trusted issuer can check queue SHAs without losing PR binding.
+Resolve open Decisions cards and planner retries before transferring the
+repository. Their saved links and command targets can contain the old slug.
 
 Signing credentials, App Store Connect and TestFlight setup follow hardening.
 

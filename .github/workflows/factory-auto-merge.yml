@@ -79,7 +79,7 @@ jobs:
           client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: changelog
+          repositories: ${{ github.event.repository.name || '!' }}
           permission-checks: read
           permission-contents: write
           permission-pull-requests: write
@@ -104,7 +104,7 @@ jobs:
           MIGRATION_VERIFIED: ${{ vars.FACTORY_APP_MERGE_VERIFIED }}
           FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
           GH_REPO: ${{ github.repository }}
-          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: |
           set -euo pipefail
           : "${GH_TOKEN:?Factory App token required}"

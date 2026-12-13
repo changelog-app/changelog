@@ -9,9 +9,9 @@ from unittest.mock import patch
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.factory import dashboard as board
+from tests.factory_fixtures import REPO
 
 
-REPO = "example/synthetic"
 NOW = board.timestamp("2026-12-10T12:00:00Z")
 TODAY = board.iso(NOW)
 OWNER = {"__typename": "User", "login": "fixture-owner"}
@@ -63,6 +63,7 @@ def collect(groups=None, dispatches=2):
     issues, pulls, merged = fixture() if groups is None else groups
 
     def respond(query, variables):
+        assert f"{variables['owner']}/{variables['name']}" == REPO
         repository = {"visibility": "PUBLIC"}
         if "items:" in query:
             nodes = issues if "items: issues" in query else merged if "states: MERGED" in query else pulls
@@ -79,7 +80,8 @@ def collect(groups=None, dispatches=2):
 class DashboardTests(unittest.TestCase):
     def test_synthetic_snapshot_stages_schema_and_missing_checks(self):
         result = collect()
-        self.assertEqual(set(result), {"updatedAt", "cards", "humanDispatches72h"})
+        self.assertEqual(set(result), {"repository", "updatedAt", "cards", "humanDispatches72h"})
+        self.assertEqual(result["repository"], REPO)
         self.assertEqual(result["humanDispatches72h"], 2)
         self.assertEqual(result["updatedAt"], TODAY)
         cards = {card["number"]: card for card in result["cards"]}
@@ -126,6 +128,13 @@ class DashboardTests(unittest.TestCase):
             {"kind": "ci-core", "at": passing["completedAt"]},
             {"kind": "merged", "at": TODAY},
         ])
+
+    def test_invalid_repo_refused_before_lookup(self):
+        with patch.object(board, "graphql") as api:
+            for repo in ("example/..", "https://example/repo", "example/repo?x", "example/repo\n"):
+                with self.subTest(repo=repo), self.assertRaises(ValueError):
+                    board.snapshot(repo, [OWNER["login"]], NOW)
+            api.assert_not_called()
 
     def test_incomplete_dispatch_evidence_preserves_board(self):
         result = collect(dispatches=None)

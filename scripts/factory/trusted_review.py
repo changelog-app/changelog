@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timezone, timedelta
 
 from .diff_inventory import classify
+from .owner_identity import owner_login
 from .trusted_policy import review_patch as _patch
 
 
@@ -76,7 +77,7 @@ def _model(claude, text):
 def _escalate(api, number, run):
     if (run.get("output") or {}).get("title") != "Owner notified":
         body = (
-            "@kivarsha This guardrail change has used both review rounds. Should work continue?\n\n"
+            f"@{owner_login()} This guardrail change has used both review rounds. Should work continue?\n\n"
             "A. Close this PR and approve a narrower plan in a new issue.\n"
             "B. Close this PR and defer the change.\n\n"
             "I recommend A if the guardrail still needs to change. This PR will stay blocked.\n"

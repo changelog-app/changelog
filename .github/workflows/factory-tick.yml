@@ -124,7 +124,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           TICK_SWEEPS: ${{ toJSON(needs) }}
         run: python3 -m scripts.factory.tick
       - name: Read queue inventory
@@ -138,6 +139,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PAT_STATUS: ${{ needs.assign.outputs.pat_status }}
           WRITER_STATUS: ${{ needs.watchdog.outputs.writer_status }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: |
           rc=0
           python3 -m scripts.factory.health_cards probe owner-pat "${PAT_STATUS:-unknown}" || rc=1

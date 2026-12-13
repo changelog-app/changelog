@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -224,6 +225,8 @@ def iso(value):
 
 
 def snapshot(name, allowed, now):
+    if not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", name) or name.endswith(("/.", "/..")):
+        raise ValueError("Invalid repository name")
     if not isinstance(allowed, list) or not allowed or not all(isinstance(s, str) and s for s in allowed):
         raise ValueError("Invalid author configuration")
     repo = Repository(name)
@@ -260,7 +263,7 @@ def snapshot(name, allowed, now):
     dispatches = recent_human_dispatches(name, now)
     repo.read()  # Fail closed if visibility changed while collecting pages.
     cards.sort(key=lambda card: (card["updatedAt"], card["number"]), reverse=True)
-    return {"updatedAt": iso(now), "cards": cards, "humanDispatches72h": dispatches}
+    return {"repository": name, "updatedAt": iso(now), "cards": cards, "humanDispatches72h": dispatches}
 
 
 if __name__ == "__main__":

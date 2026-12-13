@@ -5,6 +5,7 @@ import json
 import re
 
 from scripts.factory.planner import recommendation_letter
+from scripts.factory.owner_identity import is_owner, legacy_owner_logins, owner_login
 from scripts.factory.watchdog import api_pages, run as _gh
 
 
@@ -79,11 +80,16 @@ def source_body(repo, inbox_number, plan_id, card_id):
             f"<!-- factory-inbox:v1:{_positive_id(plan_id)}:{inbox_number}:{card_id} -->")
 
 
-def legacy_command_body(plan, plan_id):
+def legacy_command_body(plan, plan_id, *, mention=None):
     options = "\n".join(f"{letter}. {text}" for letter, text in zip("ABC", plan.options))
-    return (f"{plan.question} @kivarsha\n\n{options}\n\nRecommendation: {plan.recommendation}\n\n"
+    return (f"{plan.question} @{mention or owner_login()}\n\n{options}\n\nRecommendation: {plan.recommendation}\n\n"
             "Reply `/decide A`, `/decide B`, `/decide C` or `/approve`.\n\n"
             f"<!-- factory-decision:v2:{_positive_id(plan_id)} -->")
+
+
+def legacy_command_matches(body, plan, plan_id):
+    return any(body.rstrip("\n") == legacy_command_body(plan, plan_id, mention=login)
+               for login in legacy_owner_logins())
 
 
 def card_body(repo, number, plan, plan_id):
@@ -130,12 +136,12 @@ def ensure_card(repo, inbox, issue, plan, plan_id, source_comments, inbox_commen
     if legacy:
         brief = legacy[0]
         if not (len(legacy) == 1 and _immutable(brief) and brief.get("issue_url") == source_url
-                and brief["body"].rstrip("\n") == legacy_command_body(plan, plan_id)
+                and legacy_command_matches(brief["body"], plan, plan_id)
                 and _positive_id(brief["id"]) > plan_id and _time(brief) >= plan_time):
             raise ValueError("source already has a decision brief")
         # A reply to a legacy brief must not turn into a new request.
         for c in source_comments:
-            owner = c.get("user", {}).get("login", "").casefold() == "kivarsha"
+            owner = is_owner(c.get("user", {}))
             reply = owner and (_time(c) >= _time(brief) or c["body"].strip() == "/reject" and _time(c) > plan_time)
             ack = _bot(c) and "<!-- factory-command-ack:" in c["body"]
             if (reply or ack) and (card is None or _time(c) <= _time(card)):
@@ -166,7 +172,7 @@ def ensure_card(repo, inbox, issue, plan, plan_id, source_comments, inbox_commen
 def _notice(repo, inbox_number, pairs):
     links = "\n".join(f"- [#{number}]({_link(repo, inbox_number, card_id)})" for number, card_id in pairs)
     keys = ",".join(f"{number}:{card_id}" for number, card_id in pairs)
-    return f"@kivarsha Decisions waiting for you:\n\n{links}\n\n<!-- factory-inbox-notice:v1:{keys} -->"
+    return f"@{owner_login()} Decisions waiting for you:\n\n{links}\n\n<!-- factory-inbox-notice:v1:{keys} -->"
 
 
 def notify(repo, inbox, cards, inbox_comments):

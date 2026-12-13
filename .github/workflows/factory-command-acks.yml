@@ -40,9 +40,9 @@ jobs:
   acknowledge:
     if: >-
       github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'issue_comment' && github.event.comment.user.login == 'kivarsha' &&
+      ((github.event_name == 'issue_comment' && github.event.comment.user.login == (vars.FACTORY_OWNER_LOGIN || 'kivarsha') &&
         !github.event.issue.pull_request) ||
-       (github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.actor == 'kivarsha'))
+       (github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.actor == (vars.FACTORY_OWNER_LOGIN || 'kivarsha')))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -55,12 +55,15 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
           COMMENT_ID: ${{ github.event.comment.id || inputs.comment_id }}
           ASSIGN_ENABLED: ${{ vars.FACTORY_ASSIGN_ENABLED }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: |
           set -euo pipefail
           [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ && "$COMMENT_ID" =~ ^[1-9][0-9]*$ ]]
+          owner="${FACTORY_OWNER_LOGIN:-kivarsha}"
+          owner="${owner,,}"
           comment="$(gh api "repos/$GH_REPO/issues/comments/$COMMENT_ID")"
-          jq -e --arg url "https://api.github.com/repos/$GH_REPO/issues/$ISSUE_NUMBER" \
-            '.user.login == "kivarsha" and .issue_url == $url' <<<"$comment" >/dev/null
+          jq -e --arg owner "$owner" --arg url "https://api.github.com/repos/$GH_REPO/issues/$ISSUE_NUMBER" \
+            '((.user.login // "") | ascii_downcase) == $owner and .issue_url == $url' <<<"$comment" >/dev/null
           command="$(jq -r '.body' <<<"$comment")"
           case "$command" in
             /approve|/approve\ *|/reject|/decide|/decide\ *) ;;
@@ -84,7 +87,7 @@ jobs:
             exit 1
           fi
           if jq -en --slurpfile issue <(printf '%s' "$issue") --slurpfile pages <(printf '%s' "$pages") \
-            --slurpfile comment <(printf '%s' "$comment") --arg command "$command" '
+            --slurpfile comment <(printf '%s' "$comment") --arg command "$command" --arg owner "$owner" '
               $issue[0] as $issue | $pages[0] as $pages | $comment[0] as $comment |
               ($pages | add // []) as $comments |
               [$comments[] | select(.user.id == 41898282 and .created_at == .updated_at and
@@ -92,11 +95,11 @@ jobs:
               [$comments[] | select(.user.id == 41898282 and .created_at == .updated_at and
                 (.body | contains("<!-- factory-decision:v2:" + ($plans[0].id | tostring) + " -->")))] as $briefs |
               (try ($plans[0].body | capture("(?s)```json\\s*\\n(?<json>.*?)\\n```").json | fromjson) catch null) as $plan |
-              [$comments[] | select(.user.login == "kivarsha" and .created_at == .updated_at and
+              [$comments[] | select(((.user.login // "") | ascii_downcase) == $owner and .created_at == .updated_at and
                 .created_at > $briefs[0].created_at) | .body as $answer | $answer |
                 select(. == "/approve" or (test("^/decide [ABC]$") and
                   (["A", "B", "C"] | index($answer[-1:])) < ($plan.options | length)))] as $answers |
-              [$comments[] | select(.user.login == "kivarsha" and .created_at == .updated_at and
+              [$comments[] | select(((.user.login // "") | ascii_downcase) == $owner and .created_at == .updated_at and
                 .created_at > $briefs[0].created_at and .body == "/reject")] as $rejections |
               ($issue.state == "open" and ($issue | has("pull_request") | not) and
                 ([$issue.labels[].name] | index("needs:decision") != null or index("decision:made") != null) and

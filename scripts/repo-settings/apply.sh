@@ -2,9 +2,30 @@
 set -euo pipefail
 
 # Run with owner credentials only after reviewing the commands and phase.
-repo=kivarsha/changelog
-api="repos/$repo"
 phase="${1:-}"
+case "$phase" in
+  prepare|public|rules|auto-merge)
+    repo="${GITHUB_REPOSITORY:-}"
+    if [[ -z "$repo" ]]; then
+      repo="$(cd -- "$(dirname -- "$0")" && gh repo view --json nameWithOwner --jq .nameWithOwner)"
+    fi
+    if [[ ! "$repo" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ || "$repo" == */. || "$repo" == */.. ]]; then
+      echo "Expected GITHUB_REPOSITORY in owner/name form." >&2
+      exit 1
+    fi
+    api="repos/$repo"
+    ;;
+  final)
+    echo "This separate step is intentionally manual: only after proving PR jobs secretless," >&2
+    echo "disable Copilot's Require approval for workflow runs in repository settings." >&2
+    exit 1
+    ;;
+  *)
+    echo "Usage: bash scripts/repo-settings/apply.sh {prepare|public|rules|auto-merge|final}" >&2
+    echo "Never changes visibility or disables Copilot workflow approval." >&2
+    exit 2
+    ;;
+esac
 
 case "$phase" in
   prepare)
@@ -56,7 +77,7 @@ case "$phase" in
     echo "Interaction limits expire after six months and need renewal."
     ;;
   rules)
-    bash "$(dirname "$0")/verify.sh" issuer
+    GITHUB_REPOSITORY="$repo" bash "$(dirname "$0")/verify.sh" issuer
     if [[ "$(gh api "$api" --jq .private)" != false ]]; then
       echo "Verify ruleset availability before applying on a private repository." >&2
       exit 1
@@ -87,15 +108,5 @@ case "$phase" in
     fi
     gh api --method PATCH "$api" -F allow_auto_merge=true --silent
     echo "Auto-merge is available; individual PRs still require the protected factory workflow."
-    ;;
-  final)
-    echo "This separate step is intentionally manual: only after proving PR jobs secretless," >&2
-    echo "disable Copilot's Require approval for workflow runs in repository settings." >&2
-    exit 1
-    ;;
-  *)
-    echo "Usage: bash scripts/repo-settings/apply.sh {prepare|public|rules|auto-merge|final}" >&2
-    echo "Never changes visibility or disables Copilot workflow approval." >&2
-    exit 2
     ;;
 esac

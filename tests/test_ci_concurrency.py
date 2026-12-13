@@ -48,6 +48,18 @@ class CIConcurrencyTests(unittest.TestCase):
                                  "${{ github.workflow }}-${{ github.ref }}-"
                                  "${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}")
 
+    def test_queue_checks_use_event_checkout_and_leave_swift_shadow_off_queue(self):
+        for filename, job in (("ci.yml", "ci-core"), ("ci-ios.yml", "ci-ios")):
+            with self.subTest(workflow=filename):
+                workflow = load_workflow(WORKFLOWS / filename)
+                self.assertEqual(workflow["true"]["merge_group"], {"types": ["checks_requested"]})
+                checkout = next(step for step in workflow["jobs"][job]["steps"]
+                                if step.get("uses", "").startswith("actions/checkout@"))
+                self.assertNotIn("ref", checkout.get("with", {}))
+                self.assertNotIn("repository", checkout.get("with", {}))
+        shadow = load_workflow(WORKFLOWS / "codeql-swift-shadow.yml")
+        self.assertNotIn("merge_group", shadow["true"])
+
     def test_swift_shadow_gate_uses_base_classifier_and_fails_open(self):
         gate = load_workflow(WORKFLOWS / "codeql-swift-shadow.yml")["jobs"]["pr-inputs"]
         run = next(step["run"] for step in gate["steps"] if step.get("id") == "diff")

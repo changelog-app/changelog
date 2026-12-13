@@ -96,7 +96,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ASSIGN_ENABLED: ${{ vars.FACTORY_ASSIGN_ENABLED }}
           FACTORY_PLANNER_ENABLED: ${{ vars.FACTORY_PLANNER_ENABLED }}
           FACTORY_RUNNER_RECOVERY: ${{ github.run_attempt == 1 }}
@@ -164,7 +165,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
           NOMINEES: ${{ needs.prepare.outputs.nominees }}
           PREPARE_SKIPPED: ${{ needs.prepare.outputs.skipped }}
           FACTORY_TICK: ${{ inputs.tick }}
@@ -242,7 +243,7 @@ jobs:
           client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: changelog
+          repositories: ${{ github.event.repository.name || '!' }}
           permission-contents: write
           permission-pull-requests: write
           permission-workflows: write
@@ -255,7 +256,7 @@ jobs:
           client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: changelog
+          repositories: ${{ github.event.repository.name || '!' }}
           permission-contents: write
           permission-pull-requests: write
           permission-workflows: write
@@ -268,7 +269,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || steps.app-token-retry.outputs.token }}
           GH_REPO: ${{ github.repository }}
-          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
           CANDIDATE: ${{ needs.elect.outputs.candidate }}
           CANDIDATE_HEAD: ${{ needs.elect.outputs.head }}
           CANDIDATE_BASE: ${{ needs.elect.outputs.base }}
@@ -325,9 +326,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
-          OWNER_ID: ${{ github.repository_owner_id }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           GH_REPO: ${{ github.repository }}
-          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         shell: python3 -I {0}
         run: |
           import json
@@ -336,8 +337,7 @@ jobs:
           import subprocess
 
           repo = os.environ["GH_REPO"]
-          owner, _ = repo.split("/")
-          owner_id = int(os.environ["OWNER_ID"])
+          owner = os.environ["FACTORY_OWNER_LOGIN"].lower()
           comment_token = os.environ.pop("COMMENT_TOKEN")
           allowed = json.loads(os.environ["ALLOWED_AUTHORS"])
           if not isinstance(allowed, list) or not all(isinstance(login, str) for login in allowed):
@@ -392,7 +392,8 @@ jobs:
           def sent_heads(number):
               heads = set()
               for comment in items(f"issues/{number}/comments?per_page=100"):
-                  if comment["user"]["id"] != owner_id or comment["user"]["login"] != owner:
+                  if (comment["user"]["id"] != owner_id or
+                          (comment["user"].get("login") or "").lower() != owner):
                       continue
                   text = comment["body"] or ""
                   marker = re.search(r"<!-- factory-watchdog:nudge:v1:([0-9a-f]{40}) -->\Z", text)
@@ -437,10 +438,21 @@ jobs:
               posted = api(f"repos/{repo}/issues/{number}/comments", "--method", "POST",
                            "-f", f"body={body(number, sha)}", token=comment_token)
               if posted["user"]["id"] != owner_id:
-                  raise SystemExit("Repair comment not posted by repository owner.")
+                  raise SystemExit("Repair comment not posted by factory owner.")
 
           skipped = set()
           try:
+              if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?", owner):
+                  raise SystemExit("Invalid factory owner login.")
+              expected = ({"id": 49215128, "type": "User", "login": "kivarsha"} if owner == "kivarsha"
+                          else api(f"users/{owner}"))
+              owner_id = expected["id"]
+              principal = api("user", token=comment_token)
+              if (expected["type"] != "User" or expected["login"].lower() != owner
+                      or type(owner_id) is not int or owner_id < 1
+                      or principal["type"] != "User" or principal["login"].lower() != owner
+                      or principal["id"] != owner_id):
+                  raise SystemExit("Invalid factory owner credential.")
               for pr in items("pulls?state=open&base=main&per_page=100"):
                   try:
                       repair(pr)

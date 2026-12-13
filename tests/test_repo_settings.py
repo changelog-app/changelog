@@ -2,14 +2,20 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
+from tests.factory_fixtures import REPO
+
 APPLY = ROOT / "scripts/repo-settings/apply.sh"
 VERIFY = ROOT / "scripts/repo-settings/verify.sh"
 UPDATE = ROOT / "scripts/repo-settings/update_owner_issue.sh"
+CANONICAL_ID = "1492411414"
 
 FAKE_GH = r"""#!/usr/bin/env python3
 import json, os, sys
@@ -17,6 +23,9 @@ args = sys.argv[1:]
 payload = sys.stdin.read() if "--input" in args else ""
 with open(os.environ["MOCK_LOG"], "a") as log:
     log.write(json.dumps({"args": args, "payload": payload}) + "\n")
+if args == ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]:
+    print(os.environ["MOCK_REPO"])
+    sys.exit(0)
 mode = os.environ.get("MOCK_MODE", "")
 method = args[args.index("--method") + 1] if "--method" in args else "GET"
 endpoint = next((arg for arg in args if arg.startswith("repos/") or arg.startswith("apps/")), "")
@@ -38,7 +47,7 @@ elif endpoint.endswith("/deployment-branch-policies"):
     if mode == "extra-tag" and os.environ["MOCK_ENVIRONMENT"] in endpoint.split("/"):
         pages.append({"branch_policies": [{"name": "main", "type": "tag"}]})
     print(json.dumps(pages))
-elif endpoint == "repos/kivarsha/changelog":
+elif endpoint == "repos/" + os.environ["MOCK_REPO"]:
     print("true" if mode == "private" else "false")
 elif endpoint == "apps/github-actions":
     print("15368")
@@ -70,6 +79,8 @@ class RepoSettingsTests(unittest.TestCase):
                 "PATH": f"{path}:{os.environ['PATH']}",
                 "MOCK_LOG": str(log),
                 "MOCK_MODE": mode,
+                "MOCK_REPO": overrides.get("GITHUB_REPOSITORY") or REPO,
+                "GITHUB_REPOSITORY": REPO,
             } | overrides
             result = subprocess.run(
                 ["bash", str(script), phase], env=env, text=True, capture_output=True
@@ -82,7 +93,7 @@ class RepoSettingsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         permission_write = next(
             call for call in calls
-            if "repos/kivarsha/changelog/actions/permissions" in call["args"]
+            if f"repos/{REPO}/actions/permissions" in call["args"]
             and "PUT" in call["args"]
         )
         self.assertIn("allowed_actions=selected", permission_write["args"])
@@ -100,9 +111,19 @@ class RepoSettingsTests(unittest.TestCase):
     def test_public_phase_uses_six_month_interaction_limit(self):
         result, calls = self.run_apply("public")
         self.assertEqual(result.returncode, 0, result.stderr)
-        interaction = next(call for call in calls if "repos/kivarsha/changelog/interaction-limits" in call["args"])
+        interaction = next(call for call in calls if f"repos/{REPO}/interaction-limits" in call["args"])
         self.assertIn("limit=collaborators_only", interaction["args"])
         self.assertIn("expiry=six_months", interaction["args"])
+
+    def test_local_settings_use_checkout_repository(self):
+        for script, phase in ((APPLY, "public"), (VERIFY, "environments")):
+            with self.subTest(script=script.name):
+                result, calls = self.run_apply(phase, script=script, GITHUB_REPOSITORY="")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(len([c for c in calls if c["args"][:2] == ["repo", "view"]]), 1)
+                endpoints = [a for c in calls for a in c["args"] if a.startswith("repos/")]
+                self.assertTrue(endpoints)
+                self.assertTrue(all(a == f"repos/{REPO}" or a.startswith(f"repos/{REPO}/") for a in endpoints))
 
     def test_rules_pin_apps_and_never_grant_bypass(self):
         result, calls = self.run_apply(
@@ -158,7 +179,7 @@ class RepoSettingsTests(unittest.TestCase):
         result, calls = run(APPLY, original)
         self.assertEqual(result.returncode, 0, result.stderr)
         write = next(call for call in calls if "PUT" in call["args"])
-        self.assertIn("repos/kivarsha/changelog/rulesets/123", write["args"])
+        self.assertIn(f"repos/{REPO}/rulesets/123", write["args"])
         installed = json.loads(write["payload"])
         rules = installed["rules"]
         self.assertIn(original["rules"][0], rules)
@@ -185,36 +206,42 @@ class RepoSettingsTests(unittest.TestCase):
             with self.subTest(environment=name):
                 result, calls = self.run_apply("environments", "extra-tag", VERIFY, MOCK_ENVIRONMENT=name)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn(f"repos/kivarsha/changelog/environments/{name}/deployment-branch-policies",
+                self.assertIn(f"repos/{REPO}/environments/{name}/deployment-branch-policies",
                               calls[-1]["args"])
 
     def test_issue_update_only_writes_one_owned_marked_comment_on_main(self):
-        def run(ref, comments):
-            return self.run_apply("", script=UPDATE, GITHUB_REF=ref, GITHUB_REPOSITORY="kivarsha/changelog",
-                                  MOCK_COMMENTS=json.dumps(comments))
-        result, calls = run("refs/heads/feature", [[]])
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(calls, [])
-        result, calls = run("refs/heads/main", [[]])
+        def run(comments, **env):
+            return self.run_apply("", script=UPDATE, MOCK_COMMENTS=json.dumps(comments), **({
+                "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY_ID": CANONICAL_ID,
+            } | env))
+        for env in ({"GITHUB_REF": "refs/heads/feature"}, {"GITHUB_REPOSITORY_ID": "42"},
+                    {"GITHUB_REPOSITORY_ID": ""}, {"GITHUB_REPOSITORY": "example/.."}):
+            with self.subTest(env=env):
+                result, calls = run([[]], **env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls, [])
+        result, calls = run([[]])
         self.assertEqual(result.returncode, 0, result.stderr)
         post = next(call for call in calls if "POST" in call["args"])
+        self.assertIn(f"repos/{REPO}/issues/7/comments", post["args"])
         body = next(arg.removeprefix("body=") for arg in post["args"] if arg.startswith("body="))
         owned = {"id": 123, "body": body, "user": {"id": 41898282, "login": "github-actions[bot]"}}
         other = owned | {"user": {"id": 456, "login": "someone-else"}}
-        result, calls = run("refs/heads/main", [[other], [owned]])
+        result, calls = run([[other], [owned]])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(calls), 1)
-        result, calls = run("refs/heads/main", [[other], [owned | {"body": body.split("\n")[0] + "\nold"}]])
+        result, calls = run([[other], [owned | {"body": body.split("\n")[0] + "\nold"}]])
         self.assertEqual(result.returncode, 0, result.stderr)
         patch = next(call for call in calls if "PATCH" in call["args"])
-        self.assertIn("repos/kivarsha/changelog/issues/comments/123", patch["args"])
+        self.assertIn(f"repos/{REPO}/issues/comments/123", patch["args"])
         stale = owned | {"body": body.split("\n")[0] + "\nold"}
         for pages, success in (([[]], True), ([[other], [stale]], True), ([[stale], [stale]], False)):
             result, calls = self.run_apply("--dry-run", script=UPDATE, GITHUB_REF="refs/heads/main",
-                                           GITHUB_REPOSITORY="kivarsha/changelog", MOCK_COMMENTS=json.dumps(pages))
+                                           GITHUB_REPOSITORY=REPO, GITHUB_REPOSITORY_ID=CANONICAL_ID,
+                                           MOCK_COMMENTS=json.dumps(pages))
             self.assertEqual(result.returncode == 0, success)
             self.assertEqual([call["args"] for call in calls], [
-                ["api", "--paginate", "--slurp", "repos/kivarsha/changelog/issues/7/comments?per_page=100"]])
+                ["api", "--paginate", "--slurp", f"repos/{REPO}/issues/7/comments?per_page=100"]])
 
     def test_auto_merge_refuses_private_repo(self):
         result, calls = self.run_apply("auto-merge", "private")

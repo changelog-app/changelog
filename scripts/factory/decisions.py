@@ -15,6 +15,7 @@ from scripts.factory.planner_followup import decision_brief
 from scripts.factory.watchdog import api as sweep_api, metric, run
 from scripts.factory.sweep_transport import transport
 from scripts.factory.decision_reactions import candidates
+from scripts.factory.owner_identity import is_owner, legacy_owner_logins, owner_login
 
 
 _BOT = 41898282
@@ -36,7 +37,7 @@ def timestamp(value):
 def valid_reply(comment, brief_time, option_count, *, include_reject=False):
     if not isinstance(comment, dict) or not isinstance(comment.get("user"), dict):
         return False
-    if comment["user"].get("login", "").casefold() != "kivarsha":
+    if not is_owner(comment["user"]):
         return False
     if comment.get("updated_at") != comment.get("created_at") or timestamp(comment["created_at"]) <= brief_time:
         return False
@@ -100,7 +101,12 @@ def bot(comment):
 
 
 def owner(comment):
-    return comment.get("user", {}).get("login", "").casefold() == "kivarsha"
+    return is_owner(comment.get("user", {}))
+
+
+def reaction_brief_matches(body, plan, plan_id):
+    return any(body.rstrip("\n") == decision_brief(plan, plan_id, mention=login).rstrip("\n")
+               for login in legacy_owner_logins())
 
 
 def identifier(comment):
@@ -131,8 +137,8 @@ def legacy_brief(entries, plan, published):
     brief = briefs[0]
     if (len(briefs) != 1 or not immutable(brief) or identifier(brief) <= plan_id
             or brief["issue_url"] != published["issue_url"] or timestamp(brief["created_at"]) < timestamp(published["created_at"])
-            or brief["body"].rstrip("\n") not in (decision_inbox.legacy_command_body(plan, plan_id),
-                                                  decision_brief(plan, plan_id).rstrip("\n"))):
+            or not (reaction_brief_matches(brief["body"], plan, plan_id)
+                    or decision_inbox.legacy_command_matches(brief["body"], plan, plan_id))):
         raise ValueError("invalid legacy brief")
     return brief
 
@@ -219,9 +225,9 @@ def acknowledge_reaction(number, entries, plan_id, choice, assign_enabled, assig
     if any(item.get("user", {}).get("id") == _BOT and marker in item.get("body", "") for item in entries):
         return
     if result == "ambiguous":
-        message = "@kivarsha Two answers have the same timestamp. Please remove all but your choice."
+        message = f"@{owner_login()} Two answers have the same timestamp. Please remove all but your choice."
     elif result == "invalid":
-        message = "@kivarsha That reaction has no matching option. Please choose an option shown above."
+        message = f"@{owner_login()} That reaction has no matching option. Please choose an option shown above."
     elif result == "hold":
         message = ("Got it: hold (👎). Copilot is already assigned; please comment with changes."
                    if assigned else "Got it: hold (👎). Assignment is paused.")
@@ -253,7 +259,7 @@ def remind(number, entries, plan_id, brief, answer):
         message = ("Conflicting replies need resolving; remove superseded replies." if conflicted else
                    "A decision is waiting. If replies conflict, remove superseded replies.")
         transport.command(["gh", "issue", "comment", str(number), "--body",
-                        f"@kivarsha {message}\n\n{reminder}"],
+                        f"@{owner_login()} {message}\n\n{reminder}"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         metric("decision_reminded", number)
 
@@ -391,7 +397,7 @@ def restore_waiting(repo, number):
 
 
 def legacy_answer(repo, number, entries, plan, published, brief):
-    reactable = brief["body"].rstrip("\n") == decision_brief(plan, identifier(published)).rstrip("\n")
+    reactable = reaction_brief_matches(brief["body"], plan, identifier(published))
     reactions = api(f"repos/{repo}/issues/comments/{identifier(brief)}/reactions?per_page=100",
                     paginate=True) if reactable else []
     return latest_answer(repo, number, entries, [], reactions, plan, published, brief, legacy=True)
@@ -515,7 +521,7 @@ def main():
             orphan = None
             bound = any(bot(e) and "<!-- factory-inbox:v1:" in e["body"] for e in entries)
             if legacy:
-                reactable = legacy["body"].rstrip("\n") == decision_brief(plan, plan_id).rstrip("\n")
+                reactable = reaction_brief_matches(legacy["body"], plan, plan_id)
                 if bound and reactable:
                     raise ValueError("ambiguous reaction target")
                 prior_reply = any(owner(e) and (timestamp(e["created_at"]) >= timestamp(legacy["created_at"])

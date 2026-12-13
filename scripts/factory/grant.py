@@ -63,7 +63,7 @@ def covers(paths, changes):
     )
 
 
-def evaluate(*, issue_ids, changes, plan, approval, owner, planner, labels, now, prior_uses):
+def evaluate(*, repo, issue_ids, changes, plan, approval, owner, planner, labels, now, prior_uses):
     """Return whether supplied evidence is eligible for further trusted checks."""
     try:
         if (
@@ -88,7 +88,7 @@ def evaluate(*, issue_ids, changes, plan, approval, owner, planner, labels, now,
             return False
         if type(issue) is not int or issue != issue_ids[0]:
             return False
-        issue_url = f"https://api.github.com/repos/kivarsha/changelog/issues/{issue}"
+        issue_url = f"https://api.github.com/repos/{repo}/issues/{issue}"
         if plan["issue_url"] != issue_url or approval["issue_url"] != issue_url:
             return False
         if approval["body"].strip() != f"/approve {grant_id}":

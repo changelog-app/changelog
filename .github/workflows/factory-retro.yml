@@ -109,4 +109,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CREDIT_STATUS: ${{ steps.credits.outputs.status || 'unknown' }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: python3 -m scripts.factory.health_cards probe gh-aw-credits "$CREDIT_STATUS"

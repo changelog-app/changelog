@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-[[ "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_REPOSITORY:-}" == kivarsha/changelog ]]
+[[ "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_REPOSITORY_ID:-}" == 1492411414 ]]
+repo="${GITHUB_REPOSITORY:-}"
+[[ "$repo" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ && "$repo" != */. && "$repo" != */.. ]]
 [[ $# -le 1 && ( -z "${1:-}" || "${1:-}" == --dry-run ) ]]
-api="repos/kivarsha/changelog/issues"
+api="repos/$repo/issues"
 marker='<!-- factory-check-setup:v1 -->'
 body="$(cat "$(dirname "$0")/check-setup.txt")"
 body="$marker"$'\n\n'"$body"
