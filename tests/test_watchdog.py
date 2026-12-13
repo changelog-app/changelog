@@ -36,7 +36,7 @@ class WatchdogTests(unittest.TestCase):
                  patch.object(watchdog, "api", return_value=[pull()]), \
                  patch.object(watchdog, "queue_removal", return_value=None), \
                  patch.object(watchdog, "check_state", return_value=("green", None)), \
-                 patch.object("scripts.factory.guardrail_report.reconcile_red") as reconcile:
+                 patch("scripts.factory.guardrail_report.reconcile_red") as reconcile:
                 watchdog.process_pulls(REPO, {"kivarsha"}, NOW)
                 self.assertEqual(reconcile.called, expected)
 
