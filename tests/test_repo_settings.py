@@ -14,8 +14,6 @@ from tests.factory_fixtures import REPO
 
 APPLY = ROOT / "scripts/repo-settings/apply.sh"
 VERIFY = ROOT / "scripts/repo-settings/verify.sh"
-UPDATE = ROOT / "scripts/repo-settings/update_owner_issue.sh"
-CANONICAL_ID = "1492411414"
 
 FAKE_GH = r"""#!/usr/bin/env python3
 import json, os, sys
@@ -60,8 +58,6 @@ elif endpoint.endswith("/rulesets"):
         print("123")
 elif endpoint.endswith("/rulesets/123"):
     print(os.environ["MOCK_RULESET"])
-elif endpoint.endswith("/7/comments?per_page=100"):
-    print(os.environ.get("MOCK_COMMENTS", "[[]]"))
 else:
     raise SystemExit("unexpected fake API request: " + endpoint)
 """
@@ -208,40 +204,6 @@ class RepoSettingsTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"repos/{REPO}/environments/{name}/deployment-branch-policies",
                               calls[-1]["args"])
-
-    def test_issue_update_only_writes_one_owned_marked_comment_on_main(self):
-        def run(comments, **env):
-            return self.run_apply("", script=UPDATE, MOCK_COMMENTS=json.dumps(comments), **({
-                "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY_ID": CANONICAL_ID,
-            } | env))
-        for env in ({"GITHUB_REF": "refs/heads/feature"}, {"GITHUB_REPOSITORY_ID": "42"},
-                    {"GITHUB_REPOSITORY_ID": ""}, {"GITHUB_REPOSITORY": "example/.."}):
-            with self.subTest(env=env):
-                result, calls = run([[]], **env)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(calls, [])
-        result, calls = run([[]])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        post = next(call for call in calls if "POST" in call["args"])
-        self.assertIn(f"repos/{REPO}/issues/7/comments", post["args"])
-        body = next(arg.removeprefix("body=") for arg in post["args"] if arg.startswith("body="))
-        owned = {"id": 123, "body": body, "user": {"id": 41898282, "login": "github-actions[bot]"}}
-        other = owned | {"user": {"id": 456, "login": "someone-else"}}
-        result, calls = run([[other], [owned]])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(calls), 1)
-        result, calls = run([[other], [owned | {"body": body.split("\n")[0] + "\nold"}]])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        patch = next(call for call in calls if "PATCH" in call["args"])
-        self.assertIn(f"repos/{REPO}/issues/comments/123", patch["args"])
-        stale = owned | {"body": body.split("\n")[0] + "\nold"}
-        for pages, success in (([[]], True), ([[other], [stale]], True), ([[stale], [stale]], False)):
-            result, calls = self.run_apply("--dry-run", script=UPDATE, GITHUB_REF="refs/heads/main",
-                                           GITHUB_REPOSITORY=REPO, GITHUB_REPOSITORY_ID=CANONICAL_ID,
-                                           MOCK_COMMENTS=json.dumps(pages))
-            self.assertEqual(result.returncode == 0, success)
-            self.assertEqual([call["args"] for call in calls], [
-                ["api", "--paginate", "--slurp", f"repos/{REPO}/issues/7/comments?per_page=100"]])
 
     def test_auto_merge_refuses_private_repo(self):
         result, calls = self.run_apply("auto-merge", "private")

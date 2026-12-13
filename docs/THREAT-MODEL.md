@@ -142,8 +142,8 @@ Requirements for hardened merge and release.
   provide additional evidence, not proof.
 - Control-plane changes use the same approved plan and required checks as
   other changes, plus a cross-family Blocker review, at most two rounds and
-  an owner escalation thereafter. Notify the owner after guardrail changes
-  and in the weekly digest. Only the owner clears `factory:halt`. Only the
+  an owner escalation thereafter. Report merged guardrail changes in
+  Factory status and the weekly digest. Only the owner clears `factory:halt`. Only the
   owner or the trusted guard on a verified privacy hit may set this kill switch.
   Resuming deferred work never clears it.
   Firestore rules require emulator tests; signing changes require a build check.

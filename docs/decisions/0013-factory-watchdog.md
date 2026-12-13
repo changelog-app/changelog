@@ -4,6 +4,7 @@ Status: Accepted; amended by [choice A](https://github.com/kivarsha/changelog/is
 Stall notification amended by [choice A for #102](https://github.com/kivarsha/changelog/issues/102#issuecomment-7660514539).
 Dated session retries authorized by [choice A for #101](https://github.com/kivarsha/changelog/issues/101#issuecomment-7660515667).
 Native merge queue authorized by the [owner decision in #143](https://github.com/changelog-app/changelog/issues/143), 2026-12-13.
+Capability reporting amended by [choice A for #144](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095).
 
 ## Context
 Branches, PRs and planned ideas can stall between jobs.
@@ -21,7 +22,8 @@ by issue or PR number. Post one card per item and progress timestamp. Include
 the number, UTC timestamp and what the factory checked. Exclude work waiting
 for an owner decision, halted or parked work, and blocked or rejected work.
 Keep repair attempts, safety alerts and the weekly digest separate.
-Daily capability warnings use the same inbox. No external monitor or wake service.
+Daily capability warnings appear in Factory status. Decisions contains only
+owner decisions and the stall alert. No external monitor or wake service.
 The tick also runs assignment and decision-reminder controllers.
 Keep their gates. Emit structured metric events for actions.
 

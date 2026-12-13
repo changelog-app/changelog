@@ -10,8 +10,9 @@ Control-plane changes auto-merge under the same required checks as other PRs.
 Iteration 2 adds an approved narrow-scope plan, trusted
 privacy and workflow-invariant checks, and an App-issued cross-family review
 that blocks on Blocker findings. After two unsuccessful review rounds, the
-factory escalates a decision. A guardrail change is summarized to the owner
-after merge and in the weekly digest. The `factory:halt` kill switch remains.
+factory escalates a decision. Report merged guardrail changes in Factory status
+and in the weekly digest ([#144 decision receipt](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095)).
+The `factory:halt` kill switch remains.
 Rulesets, repository settings and environment secrets remain outside agents'
 reach and require owner credentials.
 Privileged automation uses `workflow_run` after CI, `issue_comment` where a

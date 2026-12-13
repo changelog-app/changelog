@@ -82,7 +82,8 @@ Tap an item to see when it reached each recorded milestone, or follow its
 GitHub link. Shipped shows the latest
 five merges. Expand that list to see the rest from the last seven days.
 
-Check the pinned **Decisions** issue for credential warnings and stalled
+Check **Factory status** for credential warnings, setup instructions, guardrail
+changes and repeated job failures. Check **Decisions** for questions and stalled
 work. After four hours without progress, the factory posts one card for the
 oldest eligible item. The card tells you when progress stopped and what the
 factory checked. If both the tick chain and GitHub Actions stop, no card can
@@ -101,8 +102,7 @@ privately; never paste the title or denylist into a public issue.
 
 Open the pinned **Decisions** issue and react on the comment for your idea.
 👍 accepts the recommendation, 🚀 picks A, 🎉 picks B, ❤️ picks C, 👎 puts
-the idea on hold, and 😕 pauses it for a question. 👀 means the factory saw
-a command. It never approves work.
+the idea on hold, and 😕 pauses it for a question. 👀 never approves work.
 
 The source issue links to your brief. Expect one inbox mention for a
 30-minute batch, or an earlier mention if a decision is urgent. The factory
@@ -176,8 +176,6 @@ Factory status reports it, and a second sweep neither requeues nor nudges that h
    private vulnerability reporting.
 2. Keep the four trusted checks advisory until the coordinator verifies and pins them.
    Follow the [publisher setup](../scripts/repo-settings/check-setup.txt).
-   The main-only setup workflow maintains one marked comment on issue #7.
-   It checks every six hours in case an automated merge did not trigger a push run.
    `bash scripts/repo-settings/verify.sh environments` checks the effective
    branch and tag settings for all four factory environments without reading secrets.
 3. Keep `FACTORY_PRIVACY_DENYLIST` in `factory` environment secrets. Never

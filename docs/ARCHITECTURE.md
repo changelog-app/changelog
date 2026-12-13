@@ -41,8 +41,9 @@ Strict CI live. Trusted scope, privacy, invariants and review gates not enforced
 
 ### Autonomy acceptance gate
 
-Status: unverified. Keep human and laptop recovery available until all three
-conditions hold:
+Status: unverified. Start the [#84 evidence window](https://github.com/changelog-app/changelog/issues/84)
+after [#144](https://github.com/changelog-app/changelog/issues/144) merges.
+Keep human and laptop recovery available until all three conditions hold:
 
 1. Three consecutive UTC days each have a daily canary merged within two
    hours of issue creation. Link the tick, issue, planner output, assignment,
@@ -132,8 +133,8 @@ labels trigger a tick with no privileged jobs. The dashboard observes that
 run's completion and dispatches a fresh tick on `main`. It reads no PR code or artifacts.
 Events carry no assignment or merge authority.
 
-Each full sweep runs watchdog (including native queue admission),
-assignment, decisions, Dependabot triage, and the retro due check. Jobs keep
+Tick alone starts automatic watchdog, queue admission, assignment and decision
+sweeps. Manual dispatch remains available. Jobs keep
 their own token permissions and environments. A bad item does not stop the
 other sweeps. The inventory job records failures, last observed progress
 and oldest eligible age by queue in one bot-owned watchdog issue comment.
@@ -152,13 +153,9 @@ count as progress. Planned, unassigned issues and Copilot assignments without
 a linked PR use their queue-entry or latest eligibility transition.
 Incomplete inventory cannot establish the oldest eligible item.
 
-Daily watchdog maintenance also checks protected `main` factory runs since
-the previous successful daily poll. Two consecutive runs with the same job,
-failed step and runner exit code file one `bug` labeled `factory:unblocker`.
-Timeouts and other recognized terminal errors use the job conclusion instead.
-A successful run breaks the streak. The bug links both run attempts.
-Unknown diagnostics never become public signatures. Replaying a signature
-does not recreate a closed bug.
+Factory status also shows setup and capability warnings, merged guardrail
+changes and repeated job failures. These observations create no work items
+and never grant assignment or merge authority.
 
 The watchdog reserves `ci-ios` reruns on the PR for missing simulators,
 lost runners, or timeouts without test failures. An outage pauses repair
@@ -173,7 +170,9 @@ outcome needs a fresh state check before another attempt.
 One full sweep runs at a time. A new full sweep can replace a pending one,
 never a running one. If work remains or inventory is incomplete, the final
 job waits 300 seconds and dispatches a fresh tick on `main`. An empty queue
-needs no sleeping runner. Events and backup cron can restart it.
+needs no sleeping runner. Restart retries honor rate-limit headers and use
+bounded backoff. Events and backup cron can restart the chain after exhaustion.
+Below 20% remaining REST budget, defer optional reporting, not safety checks.
 
 ### Plan and assign
 
@@ -257,7 +256,7 @@ pass. `changelog-checks` records each round in the review ledger before
 inference. A ledger entry from the former issuer blocks review; switching
 issuers must not reset the PR's two-round budget. Second unsuccessful round
 sends owner a brief. Guardrail changes, including assignment-secret
-allowlist changes, get a post-merge PR summary and weekly digest entry.
+allowlist changes, appear in Factory status and the weekly digest.
 
 For `factory/plan-scope`, link exactly one open plan issue via GitHub's
 closing-issue link. Owner posts one unedited comment on that issue:
@@ -295,7 +294,7 @@ Live assignment isolation coverage remains [open](https://github.com/kivarsha/ch
 
 ### Decisions and parking
 
-New briefs share pinned [Decisions inbox](https://github.com/kivarsha/changelog/issues/79)
+Only owner decisions and the stall alert use the pinned [Decisions inbox](https://github.com/kivarsha/changelog/issues/79)
 ([ADR 0014](decisions/0014-decision-inbox.md)). Source links its inbox
 comment without a mention. Inbox batches notices for 30 minutes.
 Urgent or blocking decisions can notify owner immediately. Rolling report

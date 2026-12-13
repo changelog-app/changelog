@@ -10,7 +10,7 @@ Changelog is a planned iPhone care log for feeds, diapers and growth, with widge
 
 The [iPhone build workflow](https://github.com/kivarsha/changelog/pull/56) has merged, but a successful device build is unverified. Find the [GitHub Pages dashboard](https://github.com/kivarsha/changelog/deployments) in the latest `github-pages` deployment.
 
-[Open PRs](https://github.com/kivarsha/changelog/pulls) · [Copilot agent sessions](https://github.com/kivarsha/changelog/agents) · [Watchdog report](https://github.com/kivarsha/changelog/issues/66)
+[Open PRs](https://github.com/kivarsha/changelog/pulls) · [Copilot agent sessions](https://github.com/kivarsha/changelog/agents)
 
 ## How it's built
 
@@ -24,6 +24,8 @@ Copilot implements the plan. The owner weighs in when a decision is needed. Elig
 ## Propose an idea
 
 Use the [Idea form](https://github.com/kivarsha/changelog/issues/new?template=idea.yml). You don't need to add labels.
+
+Check the pinned **Factory status** issue for progress, setup warnings, guardrail changes and repeated job failures. Open [Decisions](https://github.com/changelog-app/changelog/issues/79) to answer an owner question or inspect a stall alert. After you answer, the source issue records your choice.
 
 - `factory:parked` means the work is deferred. It can resume if its recorded condition is met.
 - `factory:halt` stops automation where the label applies until the owner clears it.

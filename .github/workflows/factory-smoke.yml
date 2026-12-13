@@ -16,12 +16,9 @@ env:
     factory-assign.yml
     factory-auto-merge.yml
     factory-canary.yml
-    factory-command-acks.yml
     factory-dashboard.yml
     factory-decisions.yml
     factory-dependabot.yml
-    factory-guardrail-report.yml
-    factory-owner-setup.yml
     factory-planner.lock.yml
     factory-retro.yml
     factory-smoke.yml
