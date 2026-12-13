@@ -246,6 +246,29 @@ class TickTests(unittest.TestCase):
         pr["base"]["sha"] = "c" * 40
         self.assertNotIn("factory/review", row(code)["reason"])
 
+    def test_trusted_diagnostics_round_trip_only_for_live_pr_and_base(self):
+        sha, base = "a" * 40, "b" * 40
+        items = {6: ("PR", sha, "review")}
+
+        def row(tokens, controller="watchdog"):
+            sweep = {controller: {"result": "success", "outputs": {"reasons": tokens}}}
+            text = tick.status.render(REPO, items, {}, NOW, True, 900, 1, 3, sweep, bases={6: base})
+            return tick.status.parse(text, REPO)["rows"][0]
+
+        for key, text in tick.status.TRUSTED_DIAGNOSTICS.items():
+            with self.subTest(key=key):
+                result = row(f"6:{key}:{sha}:{base}")
+                self.assertIn(text, result["reason"])
+                self.assertEqual(result["waiting"], "Trusted checks" if "_blocked_" in key else "Review and checks")
+        warning = f"6:trusted_warned_invariants:env_unverified:{sha}:{base}"
+        missing = f"6:trusted_warned_plan-scope:plan_missing:{sha}:{base}"
+        self.assertIn("env_unverified", row(f"{warning} {missing}")["reason"])
+        self.assertIn("plan_missing", row(f"{warning} {missing}")["reason"])
+        for invalid in (warning.replace(base, sha), warning.replace(sha, base), warning + ":extra",
+                        warning.replace("env_unverified", "private-text"), warning.replace("invariants", "review")):
+            self.assertEqual(row(invalid)["reason"], "Open pull request")
+        self.assertNotIn("env_unverified", row(warning, "assign")["reason"])
+
     def test_idle_ignores_forged_markers_duplicate_signals_do_not_write(self):
         api = Fixture()
         api.rows["issues", "open"].extend([issue(2, body=tick.REPORT_MARKER),

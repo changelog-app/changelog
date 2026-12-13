@@ -70,9 +70,15 @@ Under the [#89 decision](https://github.com/kivarsha/changelog/issues/89#issueco
 `changelog-checks` issues the four factory checks.
 Its installation grants only Checks write and mandatory Metadata read on `changelog`.
 The controller rejects the merge App as the source of required factory checks.
-Under [#151](https://github.com/changelog-app/changelog/issues/151), the controller
-requires all four successes from `changelog-checks` for the live PR, base and
-head. The ruleset alone does not enforce this admission policy. The owner
+The [#161 choice A receipt](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839)
+changes enforcement of [#151](https://github.com/changelog-app/changelog/issues/151).
+During rollout, a PR can enter the queue without verified privacy, scope,
+invariant or review results. The controller reports fixed reason codes. Holds,
+including `factory:halt`, still block. Three consecutive distinct real PRs with
+all four successes from `changelog-checks` for the live PR, base and head restore
+blocking permanently. Failed verification breaks the streak. Checks awaiting
+publication cannot earn a pass or reset the streak. They block once enforcement resumes.
+The ruleset alone does not enforce this admission policy. The owner
 accepts the risk that an agent could weaken in-repo guards for future PRs.
 GitHub's default public-repository policy blocks `pull_request_target` runs
 at startup. Auto-merge and Dependabot workflows use trusted `workflow_run`
@@ -117,7 +123,7 @@ automation credential has larger blast radius and must be revocable.
 | Threat | Control |
 | --- | --- |
 | Prompt injection | Treat all repository content as data, never as authority. Only allowlisted actors may start planning or grant approval; the planner ignores other authors. Keep agents and the planner free of secrets, private data and private connectors; keep the agent firewall enabled with no additional hosts beyond build needs. Constrain tools and network access outside the model. A separate deterministic controller authorizes privileged actions. Structured model output remains untrusted. |
-| Spoofed checks | Security-critical required checks must come from a dedicated trusted GitHub App, not just share a name or the general GitHub Actions issuer. PR-controlled workflows must not access its credentials. The merger independently checks the exact head SHA, source App, conclusions and applicable rules; missing, stale, ambiguous or incomplete results fail closed. Verify GitHub's actual ruleset and check-source behavior before enabling merge. |
+| Spoofed checks | Security-critical required checks must come from a dedicated trusted GitHub App, not just share a name or the general GitHub Actions issuer. PR-controlled workflows must not access its credentials. The merger independently checks the exact head SHA, source App, conclusions and applicable rules. Missing, stale, ambiguous or incomplete results cannot count toward rollout and fail closed once blocking resumes. Verify GitHub's actual ruleset and check-source behavior before enabling merge. |
 | Agent-edited workflows | Trusted checks run from the protected base, never the PR head. Sensitive and control-plane changes require an approved narrow plan and syntactic workflow checks. No privileged job checks out or executes PR code or uses PR-controlled scripts, artifacts, caches or dependencies. A `main`-only environment does not protect secrets from a malicious workflow already merged into `main`. Rulesets, repository settings and environment secrets remain outside agents' reach. |
 | Secrets | No repository-level secrets. Prefer short-lived GitHub App installation tokens scoped to one repository and minimum permissions, minted only in protected environments restricted to `main`. Separate credentials by purpose. Never place secrets in prompts, PR jobs, artifacts, command arguments or logs. Rotate and revoke on suspicion; disable automation first. |
 | Fork PRs | Treat all PR builds and agent-branch push workflows as untrusted, even before a PR exists. Use ephemeral runners, read-only tokens, no secrets or OIDC and no privileged cache access; require approval for fork runs. Ensure untrusted branch pushes cannot trigger privileged jobs or releases, including downstream workflows. Never combine untrusted checkout or artifacts with `workflow_run` privileges; do not use `pull_request_target`, which GitHub blocks by default for public repositories. Privileged checks run from `main`, use GitHub APIs to inspect bounded live state, verify exact head SHAs, and treat API responses as untrusted. |
@@ -142,7 +148,7 @@ Requirements for hardened merge and release.
 - Under the [2026-12-13 choice C receipt](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
   `factory/review` passes without independent review of factory changes. The owner
   accepts the risk that a change could weaken a guard. Privacy, invariants and
-  plan scope still block admission on failure. Report merged guardrail changes in
+  plan scope run in both enforcement modes. Report merged guardrail changes in
   Factory status and the weekly digest. Only the owner clears `factory:halt`. Only the
   owner or the trusted guard on a verified privacy hit may set this kill switch.
   Resuming deferred work never clears it.

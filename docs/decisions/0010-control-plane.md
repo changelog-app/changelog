@@ -9,8 +9,8 @@ Factory enforcement changes need independent safeguards.
 Control-plane changes auto-merge under the same required checks as other PRs.
 Under the [2026-12-13 choice C receipt](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
 `factory/review` passes without independent review of control-plane changes.
-The owner accepts this risk. An approved narrow-scope plan, trusted privacy
-checks and workflow invariants remain required. Report merged guardrail changes in Factory status
+The owner accepts this risk. Plan scope, privacy and workflow invariants
+still run. Report merged guardrail changes in Factory status
 and in the weekly digest ([#144 decision receipt](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095)).
 The `factory:halt` kill switch remains.
 Rulesets, repository settings and environment secrets remain outside agents'
@@ -21,21 +21,30 @@ decision is needed, and scheduled reconciliation. These workflows run from
 or consume run artifacts. Under the [owner decision in #143](https://github.com/changelog-app/changelog/issues/143),
 the merger admits each eligible head independently. GitHub serializes merges.
 
-The [direct owner decision in #151](https://github.com/changelog-app/changelog/issues/151)
-requires all four checks before the controller marks a PR ready or requests queue admission:
+The [choice A receipt in #161](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839)
+amends [#151](https://github.com/changelog-app/changelog/issues/151).
+Before marking a PR ready or requesting queue admission, check
 `factory/invariants`, `factory/privacy`, `factory/plan-scope` and `factory/review`.
-Each must report completed `success` on the live head, from `FACTORY_CHECKS_APP_ID`
+To count a pass, each must report completed `success` on the live head, from `FACTORY_CHECKS_APP_ID`
 (not the merge App), with `external_id` equal to `factory:v1:<PR>:<base SHA>:<head SHA>`.
-A hold or failed verification blocks admission. On reconciliation, the controller
-withdraws any queue entry or pending auto-merge request that no longer qualifies.
+Start in warn mode. Report trusted failures with fixed reason codes in Factory status;
+they do not block admission. A failure breaks the streak. Three consecutive distinct
+real PRs passing all four checks permanently restore blocking. Reruns cannot count
+as extra PRs. Pending checks neither count nor break a streak. In blocking mode,
+missing or failed verification prevents admission.
+On reconciliation, withdraw any queue entry or pending auto-merge request that no longer qualifies.
+Holds and required CI checks apply in both modes.
+The serialized merger keeps the streak on [merged PR #154](https://github.com/changelog-app/changelog/pull/154).
+It verifies the writer App's comment and label event and reads back each change. An unverifiable record blocks
+admission; the public Factory status table cannot reset or authorize the mode.
 If `main` advances, old successes no longer qualify. Rerunning PR CI triggers
 evaluation against the new base without changing the PR branch.
 
 Ruleset `29270149` still requires only `ci-core` and `ci-ios`. The trusted
 publisher runs after PR CI, not on `merge_group`. A PR-head result proves
 nothing about the queue's synthetic SHA. Do not require these contexts in the
-ruleset without evidence that all four report on that SHA. No permission
-changes or owner setup are needed.
+ruleset without evidence that all four report on that SHA. Environment checks
+use the evaluator's read-only workflow token. No App permission changes or owner setup are needed.
 
 Direct merger dispatch
 wakes the watchdog with `merge_only=true`, without routine reporting or
