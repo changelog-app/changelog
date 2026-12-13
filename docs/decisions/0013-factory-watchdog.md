@@ -2,6 +2,7 @@
 
 Status: Accepted; amended by [choice A](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060) for [#78](https://github.com/kivarsha/changelog/issues/78#issuecomment-7651417293).
 Stall notification amended by [choice A for #102](https://github.com/kivarsha/changelog/issues/102#issuecomment-7660514539).
+Dated session retries authorized by [choice A for #101](https://github.com/kivarsha/changelog/issues/101#issuecomment-7660515667).
 
 ## Context
 Branches, PRs and planned ideas can stall between jobs.
@@ -73,6 +74,22 @@ Check `factory:parked` issues daily. Verify one unedited bot notice bound
 to the current parking event (format in `AGENTS.md`). Remove only the parked
 label when the dependency is completed or the specified decision is answered.
 Skip halted issues. Only the owner clears a halt.
+
+For a stuck Copilot assignment, check the session timeline, linked PRs and
+pushes. Allow one reassignment through the normal assignment queue after
+30 minutes without a start, over 60 minutes running, or completion without
+output. If still stuck, park with the reason and a UTC retry date. Only
+verified stuck-session parks may resume by date. After two dated retries,
+leave the issue parked for manual review. Preserve budgets across heads.
+
+After 30 minutes without a plan, reserve and dispatch at most two retries
+on the eligible issue. Wait for active planner runs. Report exhaustion in
+the rolling watchdog issue.
+
+Retry a verified `ci-ios` infrastructure failure once per head, at most
+twice per PR. Three distinct PRs with the same failure signature within
+one hour pause repair nudges and parking. Record the outage in the rolling
+issue. A later successful `ci-ios` run clears it; elapsed time does not.
 
 ## Consequences
 The watchdog cannot create PRs, merge, close work, or bypass existing

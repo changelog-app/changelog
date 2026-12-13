@@ -150,6 +150,11 @@ A successful run breaks the streak. The bug links both run attempts.
 Unknown diagnostics never become public signatures. Replaying a signature
 does not recreate a closed bug.
 
+The watchdog reserves `ci-ios` reruns on the PR for missing simulators,
+lost runners, or timeouts without test failures. An outage pauses repair
+nudges and parking until a later run passes. Missing outage evidence also
+withholds clearance. See [ADR 0013](decisions/0013-factory-watchdog.md) for limits.
+
 The tick counts explicit API attempts, including pagination and retries.
 It lists opaque `gh` operations separately: one command can make several
 requests. Read retries respect rate-limit headers. A write with an unknown
@@ -166,7 +171,9 @@ Planner reviews architecture/simplicity, design/accessibility,
 security/privacy and tests. Verifier logs fixed reason codes, never rejected
 text. Invalid model output gets one retry on the same issue revision after
 the bot removes its unverified comment. Retry prompt gets only the code.
-Changed or malformed issue input blocks retry. Watchdog lists exhausted
+Changed or malformed issue input blocks retry. For a missing plan, the
+watchdog dispatches the planner on `main` with the issue number, revision
+and retry reservation. It does not replay a label. Watchdog lists exhausted
 retries by issue number and code; no owner ping. Clear `factory:plan-failed`
 before explicitly replanning an exhausted issue. Inference token stays outside gh-aw
 agent container. Owner decides consequential options, not routine PRs.
@@ -352,7 +359,10 @@ One main-only assignment job handles planned issues and Dependabot majors.
 It counts live Copilot PRs and reserves capacity from assignment until the
 linked PR exists. Closed, parked and halted PRs do not occupy slots. The
 reservation stays if the source issue closes or parks before the PR exists;
-stop the task before removing its Copilot assignee. Dependabot triage records
+ordinary parks do not release it. Stuck-session recovery checks the live
+assignment, links and push history before releasing a reservation. The
+assignment job rechecks eligibility before granting the slot again.
+Dependabot triage records
 the approved major-update head so a stale label cannot authorize a new head.
 Copilot's completion reply must postdate the head commit. Its final nonblank,
 unquoted line must be exactly `Factory major review complete.`
