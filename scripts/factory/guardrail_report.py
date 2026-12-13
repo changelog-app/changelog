@@ -10,11 +10,11 @@ from .smoke_identity import recovery_pull
 
 
 BOT = 41898282
-CI = {".github/workflows/ci.yml", ".github/workflows/ci-ios.yml"}
+CI = ".github/workflows/ci.yml"
 ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->")
 STALL = "<!-- factory-ci-stall:v1 -->"
-ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-assign.yml",
-             ".github/workflows/factory-canary.yml", ".github/workflows/factory-dependabot.yml"}
+ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-controller.yml",
+             ".github/workflows/factory-canary.yml"}
 CATEGORIES = {"assignment-secret isolation or its reviewed job allowlist", "workflow configuration",
               "guardrail tests", "repository settings controls", "factory policy code",
               "repository guardrail configuration"}
@@ -81,7 +81,7 @@ def red_history(request, pr, repo):
             red.add((run["head_sha"], str(run["run_attempt"])))
 
     for run in runs:
-        if (run["event"] != "pull_request" or run["path"] not in CI or run["head_branch"] != branch or
+        if (run["event"] != "pull_request" or run["path"] != CI or run["head_branch"] != branch or
                 (run["head_repository"] or {}).get("full_name") != repo):
             continue
         if (not re.fullmatch("[a-f0-9]{40}", run["head_sha"]) or type(run["id"]) is not int or run["id"] < 1

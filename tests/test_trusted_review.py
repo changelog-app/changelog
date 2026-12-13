@@ -166,7 +166,7 @@ class ReportingTests(unittest.TestCase):
                         "base": {"ref": "main", "repo": {"full_name": repo, "id": 3}}}
                 ci = run | {"head_branch": ref, "pull_requests": [pull]}
                 prior = ci | {"head_sha": "a" * 40}
-                history = [ci, ci | {"path": ".github/workflows/ci-ios.yml"},
+                history = [ci, ci | {"path": ".github/workflows/other.yml"},
                            prior | {"pull_requests": [pull | {"number": 9}]}]
                 live_head = "a" * 40  # Head moved while gathering evidence.
                 reports.reconcile_red(request, pull, repo, [])
