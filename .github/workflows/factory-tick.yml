@@ -12,6 +12,7 @@ on:
     types: [closed]
   schedule:
     - cron: '7,37 * * * *'
+    - cron: '23 4 * * *'
 
 permissions: {}
 concurrency:
@@ -108,6 +109,17 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
           TICK_SWEEPS: ${{ toJSON(needs) }}
         run: python3 -m scripts.factory.tick
+      - name: Report daily capability checks
+        if: ${{ !cancelled() && github.event.schedule == '23 4 * * *' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAT_STATUS: ${{ needs.assign.outputs.pat_status }}
+          WRITER_STATUS: ${{ needs.watchdog.outputs.writer_status }}
+        run: |
+          rc=0
+          python3 -m scripts.factory.health_cards probe owner-pat "${PAT_STATUS:-unknown}" || rc=1
+          python3 -m scripts.factory.health_cards probe factory-app "${WRITER_STATUS:-unknown}" || rc=1
+          exit "$rc"
 
   restart:
     needs: inventory

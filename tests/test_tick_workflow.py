@@ -13,7 +13,7 @@ class TickWorkflowTests(unittest.TestCase):
     def test_every_restart_event_reaches_protected_main(self):
         events = self.workflow["true"]
         self.assertIn("workflow_dispatch", events)
-        self.assertEqual(events["schedule"], [{"cron": "7,37 * * * *"}])
+        self.assertEqual(events["schedule"], [{"cron": "7,37 * * * *"}, {"cron": "23 4 * * *"}])
         self.assertEqual(set(events["issues"]["types"]),
                          {"opened", "labeled", "closed", "assigned", "unassigned"})
         self.assertEqual(set(events["issue_comment"]["types"]), {"created", "edited", "deleted"})

@@ -39,7 +39,10 @@ class RetroTests(unittest.TestCase):
                       "github.event.workflow_run.head_repository.full_name == github.repository"):
             self.assertIn(check, job["if"])
         self.assertEqual(job["steps"][0]["with"], {"ref": "main", "persist-credentials": False})
-        self.assertEqual(len(job["steps"]), 2)
+        self.assertEqual(len(job["steps"]), 4)
+        for probe_step in job["steps"][2:]:
+            self.assertEqual(probe_step["if"], "${{ !cancelled() && !inputs.tick && github.event.schedule == '37 3 * * *' }}")
+            self.assertEqual(probe_step["env"]["GH_TOKEN"], "${{ github.token }}")
 
     def test_quota_includes_closed_and_unlabeled_recent_proposals(self):
         closed = issue(1, "closed")

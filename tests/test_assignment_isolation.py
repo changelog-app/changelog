@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 ASSIGNMENT_JOBS = {
-    ("factory-assign.yml", "assign"): "dc470378218789bd267b0eed34eb2b574621820dee4fcdc8260789da8fae7c83",
+    ("factory-assign.yml", "assign"): "22e3d84bcf0582b16c17199c6849a2975ad2934213c11e13878a110c8ab36f31",
     ("factory-canary.yml", "hashes"): "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
     ("factory-watchdog.yml", "nudge"): "6c8184f7e7a9575d1b06ab89928343959e14ed298d32175a8a285501b14827f7",
 }
@@ -116,7 +116,11 @@ class AssignmentIsolationTests(unittest.TestCase):
                 self.assertEqual(environment, "factory-assign")
                 self.assertEqual(job.get("permissions"), {"checks": "read", "pull-requests": "read"} if name == "nudge" else {})
                 self.assertEqual(job.get("runs-on"), "ubuntu-24.04")
-                self.assertEqual(len(job.get("steps", [])), 1)
+                self.assertEqual(len(job.get("steps", [])), 2 if name == "assign" else 1)
+                if name == "assign":
+                    probe = job["steps"][1]
+                    self.assertEqual(probe["shell"], "python3 -I {0}")
+                    self.assertEqual(probe["env"], {"GH_TOKEN": "${{ secrets.GH_AW_AGENT_TOKEN }}"})
                 step = job["steps"][0]
                 self.assertNotIn("uses", step)
                 self.assertIsInstance(step.get("run"), str)

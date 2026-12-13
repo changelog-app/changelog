@@ -7,7 +7,7 @@ require "open3"
 require "yaml"
 
 module FactoryWorkflowInvariants
-  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|ci_concurrency|command_acks|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|merge_candidate|metrics|planner|privacy|repo_settings|retro|sweep_transport|tick|tick_workflow|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
+  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|capability_probes|ci_concurrency|command_acks|control_failures|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|merge_candidate|metrics|planner|privacy|repo_settings|retro|sweep_transport|tick|tick_workflow|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
   REQUIRED_JOBS = { ".github/workflows/ci.yml" => %w[ci-core], ".github/workflows/ci-ios.yml" => %w[ci-ios] }.freeze
   WRITE_JOBS = {
     ".github/workflows/factory-auto-merge.yml" => "enable",
@@ -44,7 +44,7 @@ module FactoryWorkflowInvariants
     "issues" => { "types" => %w[opened labeled closed assigned unassigned] },
     "issue_comment" => { "types" => %w[created edited deleted] },
     "pull_request" => { "types" => ["closed"] },
-    "schedule" => [{ "cron" => "7,37 * * * *" }]
+    "schedule" => [{ "cron" => "7,37 * * * *" }, { "cron" => "23 4 * * *" }]
   }.freeze
   LANE = { "group" => "factory-watchdog", "cancel-in-progress" => false }.freeze
   WORKER_JOBS = {
@@ -64,7 +64,7 @@ module FactoryWorkflowInvariants
   # These are the only inline steps in the tick workflow. Review checkout,
   # untrusted input handling and self-dispatch along with their authority.
   TICK_STEP_DIGESTS = {
-    "inventory" => "2efa73902cb22acead371c19b933b72926eee794f1cbfb94bc4328f153627e62",
+    "inventory" => "7a81b4d4bcbc8b23f6a3e4b5aa6095dc87ff39af1af488d52accad9d8fc6693e",
     "restart" => "f74a4b2b2163e09ab5f20e3cb081cc993873dc4119249acad8434b5064a90b6a"
   }.freeze
   MERGE_TICK = "#{MAIN} && (inputs.tick == true || (!inputs.probe_pr && github.event_name == 'workflow_dispatch'))"
@@ -74,7 +74,7 @@ module FactoryWorkflowInvariants
   DASHBOARD_DIGEST = "da51c1c4741a666838e90d8977a1b9283972331b9b6797994465b9ecd2629315"
   # Review the entire inline job, including its inputs and entry conditions.
   ASSIGNMENT_JOBS = {
-    [".github/workflows/factory-assign.yml", "assign"] => "dc470378218789bd267b0eed34eb2b574621820dee4fcdc8260789da8fae7c83",
+    [".github/workflows/factory-assign.yml", "assign"] => "22e3d84bcf0582b16c17199c6849a2975ad2934213c11e13878a110c8ab36f31",
     [".github/workflows/factory-canary.yml", "hashes"] => "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
     [".github/workflows/factory-watchdog.yml", "nudge"] => "6c8184f7e7a9575d1b06ab89928343959e14ed298d32175a8a285501b14827f7"
   }.freeze
@@ -327,10 +327,16 @@ module FactoryWorkflowInvariants
       (events.is_a?(Hash) && events.keys == ["workflow_run"])
   end
 
+  def self.check_triggers?(path, events)
+    path == ".github/workflows/factory-trusted-checks.yml" && events == {
+      "workflow_run" => { "workflows" => ["CI"], "types" => ["completed"] },
+      "schedule" => [{ "cron" => "29 4 * * *" }]
+    }
+  end
+
   def self.check_publisher?(path, name, environment, events, job)
-    path == ".github/workflows/factory-trusted-checks.yml" && name == "publish" && environment == "factory-checks" &&
-      events == { "workflow_run" => { "workflows" => ["CI"], "types" => ["completed"] } } &&
-      job["needs"] == "evaluate" && job["if"] == "github.ref == 'refs/heads/main' && needs.evaluate.outputs.report != ''"
+    check_triggers?(path, events) && name == "publish" && environment == "factory-checks" &&
+      digest(job) == "92db7b50b9674a25ae2a7f5692466ac515b4a0b41171e537fb1bc5269a66362f"
   end
 
   def self.preserves_preflight?(workflow, original)
@@ -534,7 +540,7 @@ module FactoryWorkflowInvariants
           options = step["with"].is_a?(Hash) ? step["with"] : {}
           check_keys(options, %w[ref repository])
           trusted_ref = ["main", "${{ github.workflow_sha }}"].include?(options["ref"]) ||
-            (workflow_run_only?(events) && options["ref"] == "${{ github.sha }}")
+            ((workflow_run_only?(events) || check_triggers?(path, events)) && options["ref"] == "${{ github.sha }}")
           errors << "#{path}: workflow_run checkout must use protected policy" unless trusted_ref
           errors << "#{path}: workflow_run checkout must use the current repository" if options.key?("repository")
           errors << "#{path}: protected worker checkout must not persist credentials" if worker && options["persist-credentials"] != false

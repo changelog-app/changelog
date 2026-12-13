@@ -16,6 +16,9 @@ on:
       base:
         type: string
     outputs:
+      mint_status:
+        description: Fixed outcome of the existing writer App mint
+        value: ${{ jobs.enable.outputs.mint_status }}
       nominees:
         description: Eligible PR numbers mapped to exact head SHAs from prepare
         value: ${{ jobs.enable.outputs.nominees }}
@@ -45,6 +48,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm')
     environment: factory-write
     outputs:
+      mint_status: ${{ steps.app-token.outcome == 'success' && steps.app-token.outputs.token != '' && 'healthy' || 'failed' }}
       nominees: ${{ steps.reconcile.outputs.nominees }}
       skipped: ${{ steps.reconcile.outputs.skipped }}
       gh_operations: ${{ steps.reconcile.outputs.gh_operations }}

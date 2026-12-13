@@ -359,7 +359,7 @@ class WatchdogTests(unittest.TestCase):
         with patch.object(watchdog, "api", side_effect=[[pull()], pull()]), \
              patch.object(watchdog, "check_state", return_value=("red", ago(3))), \
              patch.object(watchdog, "write") as write, patch.object(watchdog, "metric") as metric:
-            self.assertIn("pr:7", watchdog.process_pulls(repo, {"kivarsha"}, NOW))
+            self.assertTrue(watchdog.process_pulls(repo, {"kivarsha"}, NOW)["pr:7"]["inbox_alert"])
             write.assert_not_called()
             metric.assert_not_called()
 
@@ -465,24 +465,34 @@ class WatchdogTests(unittest.TestCase):
             self.assertNotIn("planner retry failed", write_json.call_args.args[2]["body"])
             api.assert_called_once()
 
-    def test_report_waits_two_hours_and_limits_owner_ping(self):
+    def test_rolling_ping_names_only_nonoverlapping_stalls(self):
         repo = "kivarsha/changelog"
-        found = {"pr:7": {"fingerprint": SHA, "text": "- #7: red checks"}}
-        state = {"pr:7": {"fingerprint": SHA, "since": ago(3)}}
+        found = {"pr:7": {"fingerprint": SHA, "text": "- #7: red checks", "inbox_alert": True}}
+        state = {"pr:7": {"fingerprint": SHA, "since": ago(5)}}
         body = (watchdog.REPORT_MARKER + "\n" + watchdog.STATE_MARKER +
                 json.dumps(state, sort_keys=True) + " -->\n\n- #7: red checks")
         report = {"number": 42, "user": {"id": watchdog.BOT_ID}, "body": body,
                   "labels": [{"name": "factory:stalled"}]}
+        with patch.object(watchdog, "api", side_effect=[[report]]), patch.object(watchdog, "write") as write:
+            watchdog.process_report(repo, found, NOW)
+            write.assert_not_called()
+        found["branch:work"] = {"fingerprint": SHA, "text": "- Branch: `work`"}
+        state["branch:work"] = {"fingerprint": SHA, "since": ago(3)}
+        report["body"] = (watchdog.REPORT_MARKER + "\n" + watchdog.STATE_MARKER +
+                          json.dumps(state, sort_keys=True) + " -->\n\n- Branch: `work`\n- #7: red checks")
         with patch.object(watchdog, "api", side_effect=[[report], []]), \
              patch.object(watchdog, "write") as write, patch.object(watchdog, "metric") as metric:
             watchdog.process_report(repo, found, NOW)
             self.assertIn(watchdog.OWNER_MARKER, write.call_args.args[-1])
+            self.assertIn("Branch: `work`", write.call_args.args[-1])
+            self.assertNotIn("#7", write.call_args.args[-1])
             metric.assert_called_once_with("owner_notified", 42)
         recent = [{"user": {"id": watchdog.BOT_ID}, "body": watchdog.OWNER_MARKER, "created_at": ago(1)}]
         with patch.object(watchdog, "api", side_effect=[[report], recent]), \
              patch.object(watchdog, "write") as write:
             watchdog.process_report(repo, found, NOW)
             write.assert_not_called()
+        del found["branch:work"]
         found["pr:7"]["fingerprint"] = "b" * 40
         with patch.object(watchdog, "api", return_value=[report]), \
              patch.object(watchdog, "write") as write, patch.object(watchdog, "write_json") as write_json, \

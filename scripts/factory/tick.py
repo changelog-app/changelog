@@ -14,7 +14,8 @@ from urllib.parse import urlencode
 
 from .decision_inbox import INBOX_MARKER
 from .sweep_transport import request_headers, retry_delay
-from .watchdog import BOT_ID, COPILOT_ID, DEPENDABOT_ID, REPORT_MARKER, STATE_MARKER, report_state
+from .watchdog import (BOT_ID, COPILOT_ID, DEPENDABOT_ID, REPORT_MARKER, STALL_STOPS,
+                       STATE_MARKER, report_state, stall_pull_eligible)
 
 
 MARKER = "<!-- factory-tick:liveness:v1 -->"
@@ -113,6 +114,9 @@ class Queues:
         self.oldest = {}
         self.progress = {}
         self.errors = set()
+        self.stall_items = {}
+        self.heads = {}
+        self.prior_heads = {}
 
     def advanced(self, kind, value):
         stamp = parse_time(value)
@@ -190,15 +194,19 @@ def linked_at(api, issue, assigned, pulls):
         seen.add(cursor)
 
 
-def inspect_issue(api, queues, issue, pulls, since):
+def inspect_issue(api, queues, issue, pulls, since, allowed):
     names = labels(issue)
     assigned = any(a["id"] == COPILOT_ID or a["login"] in AGENTS for a in issue["assignees"])
     if (not assigned and not names.intersection({"plan:posted", "needs:decision", "decision:made"})
             and parse_time(issue["updated_at"]) < since):
         return
     stamps, resumed = {}, {}
+    resumed_stall = None
     for event in api.pages(f"issues/{number(issue['number'])}/events"):
         name = (event.get("label") or {}).get("name")
+        if event["event"] == "unlabeled" and name in STALL_STOPS:
+            stamp = parse_time(event["created_at"])
+            resumed_stall = max(resumed_stall or stamp, stamp)
         kind = {"plan:posted": PLAN, "needs:decision": DECISION}.get(name)
         # A long-lived label is not a continuous wait across a halt, closure or assignment.
         eligible_again = set()
@@ -242,6 +250,9 @@ def inspect_issue(api, queues, issue, pulls, since):
                 queues.advanced(kind, iso(link))
             else:
                 queues.waiting(kind, iso(start))
+                if (kind in {PLAN, ASSIGNED} and not names & STALL_STOPS
+                        and issue["user"]["login"] in allowed):
+                    queues.stall_items[number(issue["number"])] = (max(start, resumed_stall or start), kind)
 
 
 def inspect_pull(api, queues, pull, allowed, pulls):
@@ -253,6 +264,10 @@ def inspect_pull(api, queues, pull, allowed, pulls):
         if stamp:
             queues.advanced(kind, stamp)
     start = parse_time(pull["created_at"])
+    last_progress = start
+    armed = (pull.get("auto_merge") or {}).get("enabled_at")
+    if armed:
+        last_progress = max(last_progress, parse_time(armed))
     copilot = pull["user"]["id"] == COPILOT_ID or pull["head"]["ref"].startswith("copilot/")
     if kind == PR and pull["state"] == "open" and (copilot or any(a["id"] == COPILOT_ID for a in pull["assignees"])):
         pulls.open_managed.add(pull["number"])
@@ -265,18 +280,35 @@ def inspect_pull(api, queues, pull, allowed, pulls):
         if (event["event"] == "reopened" or event["event"] == "unlabeled" and
                 (event.get("label") or {}).get("name") in STOPS):
             start = max(start, parse_time(event["created_at"]))
+        if event["event"] == "unlabeled" and (event.get("label") or {}).get("name") in STALL_STOPS:
+            last_progress = max(last_progress, parse_time(event["created_at"]))
         if (event["event"] in {"ready_for_review", "auto_merge_enabled", "head_ref_force_pushed", "merged"}
+                or event["event"] in {"copilot_work_started", "copilot_work_finished"}
+                and (event.get("performed_via_github_app") or {}).get("id") == 1143301
                 or event["event"] == "labeled" and (event.get("label") or {}).get("name") == "factory:dependabot-ready"):
             queues.advanced(kind, event["created_at"])
+            last_progress = max(last_progress, parse_time(event["created_at"]))
         if event["event"] == "reviewed" and pull["state"] == "open":
             reviewer = event.get("user") or {}
             if (reviewer.get("type") == "User" and reviewer.get("login") in allowed and
                     event.get("commit_id") == pull["head"]["sha"] and
                     event.get("state", "").lower() in {"approved", "changes_requested", "commented"}):
                 queues.advanced(kind, event["submitted_at"])
+                last_progress = max(last_progress, parse_time(event["submitted_at"]))
     if pull["state"] == "open" and not labels(pull) & STOPS:
         queues.advanced(kind, iso(start))
         queues.waiting(kind, iso(start))
+        if stall_pull_eligible(pull, api.repo, allowed):
+            n = number(pull["number"])
+            sha = pull["head"]["sha"]
+            if not re.fullmatch(r"[a-f0-9]{40}", sha):
+                raise ValueError("invalid PR head")
+            prior = queues.prior_heads.get(str(n))
+            # Commit dates are author-controlled. Bound the first sighting by GitHub's
+            # last PR update, then keep the bound across unrelated edits on the same head.
+            observed = parse_time(prior[1]) if prior and prior[0] == sha else parse_time(pull["updated_at"])
+            queues.heads[str(n)] = [sha, iso(observed)]
+            queues.stall_items[n] = (max(start, last_progress, observed), kind)
 
 
 def inspect_card(queues, repo, comment, active):
@@ -333,6 +365,10 @@ def inventory(api, allowed):
         # A partial listing cannot prove the singleton writer may create a report.
         raise ValueError("incomplete watchdog report inventory")
     previous = previous_comment(api, reports)
+    if previous:
+        heads = re.search(r"^<!-- heads:v1 (\{[^\n]*\}) -->$", previous["body"], re.M)
+        if heads:
+            queues.prior_heads = json.loads(heads[1])
     if api.now is None:
         raise ValueError("missing server clock")
     since = parse_time(previous["updated_at"]) if previous else api.now - timedelta(days=7)
@@ -344,14 +380,17 @@ def inventory(api, allowed):
     for closed in api.pages("issues", state="closed", since=iso(since)):
         queues.inspect(closed, lambda: inspect_pull(api, queues, api.call(f"pulls/{number(closed['number'])}"),
                                                    allowed, pulls) if "pull_request" in closed
-                       else inspect_issue(api, queues, closed, pulls, since))
+                       else inspect_issue(api, queues, closed, pulls, since, allowed))
     for i in issues:
-        queues.inspect(i, lambda: inspect_issue(api, queues, i, pulls, since))
+        queues.inspect(i, lambda: inspect_issue(api, queues, i, pulls, since, allowed))
     for i in inboxes:
         def cards():
             for comment in api.pages(f"issues/{i['number']}/comments"):
                 queues.inspect(i, lambda: inspect_card(queues, api.repo, comment, active))
         queues.inspect(i, cards)
+    for n in queues.errors:
+        if str(n) in queues.prior_heads:
+            queues.heads.setdefault(str(n), queues.prior_heads[str(n)])
     return queues, reports, previous
 
 
@@ -404,6 +443,7 @@ def render(queues, previous, now, errors):
             queues.advanced(kind, stamp)
     progress = {kind: iso(value) for kind, value in queues.progress.items()}
     lines = [MARKER, "<!-- progress:v1 " + json.dumps(progress, sort_keys=True) + " -->",
+             "<!-- heads:v1 " + json.dumps(queues.heads, sort_keys=True) + " -->",
              "", "### Factory tick", "", "| Work | Last observed progress (UTC) | Oldest eligible age |",
              "| --- | --- | --- |"]
     for kind in KINDS:
@@ -415,6 +455,25 @@ def render(queues, previous, now, errors):
     if errors:
         lines.extend(["", "Sweep failures: " + ", ".join(sorted(set(errors)))])
     return "\n".join(lines)
+
+
+def oldest_stall(queues, now):
+    if queues.errors or not queues.stall_items:
+        return None
+    n, (stamp, kind) = min(queues.stall_items.items(), key=lambda entry: (entry[1][0], entry[0]))
+    if now - stamp >= timedelta(hours=4):
+        return n, stamp, kind
+    return None
+
+
+def publish_stall(api, n, stamp, kind):
+    from . import health_cards
+
+    tried = {PLAN: "Checked the plan label and assignees.",
+             ASSIGNED: "Checked the assignment and searched for a linked pull request.",
+             PR: "Checked the pull request head and timeline.",
+             DEPENDABOT: "Checked the pull request head and timeline."}
+    health_cards.publish_stall(api, n, stamp, tried[kind])
 
 
 def reconcile(api, allowed, sweeps):
@@ -432,6 +491,8 @@ def reconcile(api, allowed, sweeps):
         api.call(f"issues/{number(reports[0]['number'])}/comments", "POST", {"body": body})
     elif body != previous["body"]:
         api.call(f"issues/comments/{number(previous['id'])}", "PATCH", {"body": body})
+    if incident := oldest_stall(queues, api.now):
+        publish_stall(api, *incident)
     return bool(queues.oldest or errors)
 
 

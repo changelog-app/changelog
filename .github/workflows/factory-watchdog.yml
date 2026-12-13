@@ -11,6 +11,9 @@ on:
       GH_AW_AGENT_TOKEN:
         required: true
     outputs:
+      writer_status:
+        description: Writer App mint outcome from the prepare phase
+        value: ${{ jobs.prepare.outputs.mint_status }}
       skipped:
         description: Item numbers skipped by watchdog and merge reconciliation
         value: ${{ format('{0} {1} {2} {3} {4} {5} {6} {7}', jobs.watchdog.outputs.skipped, jobs.prepare.outputs.skipped, jobs.elect.outputs.skipped, jobs.arm.outputs.skipped, jobs.nudge.outputs.skipped, jobs.record.outputs.skipped, jobs.update_behind.outputs.skipped, jobs.release_unused.outputs.skipped) }}
@@ -87,6 +90,14 @@ jobs:
           FACTORY_CHECK_PARKED: ${{ github.event.schedule == '17 4 * * *' }}
           FACTORY_TICK: ${{ inputs.tick }}
         run: python3 -m scripts.factory.watchdog
+      - name: File repeated control-plane failures
+        if: >-
+          !cancelled() && !inputs.merge_only && !inputs.tick && !inputs.probe_pr &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -m scripts.factory.control_failures
 
   prepare:
     needs: watchdog

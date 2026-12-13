@@ -1,6 +1,7 @@
 # Factory watchdog
 
 Status: Accepted; amended by [choice A](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060) for [#78](https://github.com/kivarsha/changelog/issues/78#issuecomment-7651417293).
+Stall notification amended by [choice A for #102](https://github.com/kivarsha/changelog/issues/102#issuecomment-7660514539).
 
 ## Context
 Branches, PRs and planned ideas can stall between jobs.
@@ -10,8 +11,16 @@ Run the watchdog from the main-only factory tick and on dispatch. The reporting 
 uses the Actions token; it never reads environment secrets or checks out PR code.
 Report stale branches and red or draft PRs in one rolling issue. Report a
 branch after 30 minutes observed at the same head; commit dates do not prove
-branch age. Ping owner at most once per rolling day when a reported stall
-persists for two hours. The tick also runs assignment and decision-reminder controllers.
+branch age. Keep the two-hour reminder for reported stalls outside the inbox rule,
+at most once per rolling day. Name only those items in the reminder.
+For eligible work, alert only in Decisions. After a complete tick inventory,
+select the oldest item with four hours of no observed progress. Break ties
+by issue or PR number. Post one card per item and progress timestamp. Include
+the number, UTC timestamp and what the factory checked. Exclude work waiting
+for an owner decision, halted or parked work, and blocked or rejected work.
+Keep repair attempts, safety alerts and the weekly digest separate.
+Daily capability warnings use the same inbox. No external monitor or wake service.
+The tick also runs assignment and decision-reminder controllers.
 Keep their gates. Emit structured metric events for actions.
 
 Completion of `CI` or `CI iOS` wakes the tick. It uses `main` and live
