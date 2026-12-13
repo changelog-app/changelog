@@ -71,6 +71,7 @@ def status_item(n=109, **extra):
     body = board.factory_status.render(
         REPO, {102: ("Issue", None, "plan"), 104: ("PR", "a" * 40, "draft")},
         {}, TODAY, True, 0, 2, 1, {"assign": {"outputs": {"skipped": "102"}}}, run_id="123",
+        daily=[("Guardrail change", "Merged #99: guardrail tests", "pull/99")],
     )
     return item(n, board.factory_status.TITLE, state="OPEN", author=WRITER, body=body) | extra
 
@@ -170,6 +171,7 @@ class DashboardTests(unittest.TestCase):
                 html = render()
                 self.assertIn(f"Last successful sweep: {TODAY} · API budget remaining: 0 · Slots used: 2/1", html)
                 self.assertIn(f'href="https://github.com/{REPO}/actions/runs/123"', html)
+                self.assertIn(f'href="https://github.com/{REPO}/pull/99">Guardrail change: Merged #99: guardrail tests', html)
                 for row in snapshot["factoryStatus"]["rows"]:
                     self.assertIn(f">{row['kind']} #{row['number']}</a>", html)
                     self.assertIn(f'href="{row["evidence"]}" id="status-{row["number"]}-evidence"', html)

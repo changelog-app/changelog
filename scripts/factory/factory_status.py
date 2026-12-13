@@ -5,6 +5,13 @@ from datetime import datetime
 
 
 TITLE = "Factory status"
+ACTOR = "__typename login ... on Bot { databaseId }"
+PROVENANCE = f"""
+  title author {{ {ACTOR} }} editor {{ {ACTOR} }} lastEditedAt
+  renames: timelineItems(last: 1, itemTypes: [RENAMED_TITLE_EVENT]) {{
+    nodes {{ ... on RenamedTitleEvent {{ actor {{ {ACTOR} }} }} }}
+  }}
+"""
 MARKER = "<!-- factory-status:v1 -->"
 EMPTY = "—"
 COLUMNS = "| Item | Head SHA | State | Reason | Since (UTC) | Waiting on | Next actor + action | Retries left | Evidence |"
@@ -107,6 +114,15 @@ RETIRED = {
 }
 QUEUE_CHECKS = {"queue_ci-core", "queue_ci-ios"}
 QUEUE_CODES = QUEUE_CHECKS | {"queue_failed", "queue_repair_sent", "queue_repair_limit"}
+
+
+def trusted_source(item):
+    def writer(actor):
+        return actor and actor["__typename"] == "Bot" and actor["databaseId"] == 41898282
+
+    return (item and item["title"] == TITLE and writer(item["author"])
+            and (not (item["lastEditedAt"] or item["editor"]) or writer(item["editor"]))
+            and all(event and writer(event["actor"]) for event in item["renames"]["nodes"]))
 
 
 def next_action(template, extra):

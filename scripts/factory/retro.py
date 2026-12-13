@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from statistics import median
+from time import monotonic
 from urllib.parse import urlencode
 
 from scripts.factory import dashboard, factory_status, guardrail_report, queue_metrics
@@ -44,7 +45,7 @@ def marked_comment(comments, marker):
 
 def save_comment(repo, number, existing, body):
     if not existing:
-        write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": body})
+        return write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": body})
     elif existing["body"] != body:
         write_json(f"repos/{repo}/issues/comments/{int(existing['id'])}", "PATCH", {"body": body})
 
@@ -71,8 +72,10 @@ def ledger(comments, day):
 
 def record_metrics(repo, number, comments, days):
     marker, comment, records = ledger(comments, days[0])
-    skipped = set()
+    deadline = monotonic() + 5 * 60
     for day in days:
+        if monotonic() >= deadline:
+            break
         key = str(day)
         previous = records.get(key, {})
         if previous and None not in previous.values():
@@ -80,14 +83,11 @@ def record_metrics(repo, number, comments, days):
         try:
             sample = collect(repo, day, require_pages=True)
         except ITEM_ERRORS:
-            skipped.add(key)
             continue
         records[key] = {k: previous[k] if previous.get(k) is not None else v for k, v in sample.items()}
     if records:
         save_comment(repo, number, comment,
                      marker + "\n" + json.dumps(records, sort_keys=True, allow_nan=False) + "\n-->")
-    if skipped:
-        raise IncompleteSweep(skipped)
     return records
 
 
@@ -244,29 +244,33 @@ def main(*, dry_run=False):
         return
     if marked_comment(comments, marker):
         return
-    skipped = set()
-
-    def attempt(action, *args, **kwargs):
+    def optional(action, *args):
         try:
-            return action(*args, **kwargs)
-        except IncompleteSweep as error:
-            skipped.update(error.items)
+            return action(*args)
         except ITEM_ERRORS:
-            skipped.add("retro")
-        return None
+            print("Weekly digest published; optional enrichment incomplete.")
+            return None
 
     start = until - 7 * DAY
     expiry = expiry_date(os.environ["ASSIGNMENT_EXPIRY"])
-    records = attempt(record_metrics, repo, number, comments, [sunday - i * DAY for i in range(7)])
-    queue = attempt(queue_metrics.collect, repo, start, until)
-    guardrails = attempt(guardrail_reviews, repo, start, until)
-    stalled = attempt(weekly_stalls, repo, start, until)
-    links = attempt(publish_proposals, repo, records, sunday, now) if records is not None else []
-    if skipped:
-        raise IncompleteSweep(skipped)
-    save_comment(repo, number, None, marker + "\n" + digest(repo, links, expiry, today, guardrails, stalled) +
-                 "\n\n" + dispatch_summary(records, sunday) +
-                 "\n<!-- factory-queue:v1 " + json.dumps(queue, sort_keys=True, allow_nan=False) + " -->")
+    guardrails = guardrail_reviews(repo, start, until)
+    stalled = weekly_stalls(repo, start, until)
+
+    def body(links, records, queue):
+        return (marker + "\n" + digest(repo, links, expiry, today, guardrails, stalled)
+                + "\n\n" + dispatch_summary(records, sunday) + "\n"
+                + ("Queue metrics: unknown (incomplete evidence)." if queue is None else
+                   "<!-- factory-queue:v1 " + json.dumps(queue, sort_keys=True, allow_nan=False) + " -->"))
+
+    initial = body([], {}, None)
+    posted = json.loads(save_comment(repo, number, None, initial))
+    if (posted["user"]["id"] != BOT_ID or posted["body"] != initial or type(posted["id"]) is not int
+            or posted["id"] <= 0):
+        raise ValueError("unverified digest")
+    records = optional(record_metrics, repo, number, comments, [sunday - i * DAY for i in range(7)]) or {}
+    queue = optional(queue_metrics.collect, repo, start, until)
+    links = optional(publish_proposals, repo, records, sunday, now) if len(records) == 7 else []
+    optional(save_comment, repo, number, posted, body(links, records, queue))
 
 
 def cli(*, dry_run=False):

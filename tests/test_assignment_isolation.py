@@ -75,7 +75,7 @@ class AssignmentIsolationTests(unittest.TestCase):
         elif key[0] == "factory-tick.yml":
             if key[1] == "retro":
                 self.assertEqual(rest["needs"], "budget")
-                guard += " && (inputs.dry_run || needs.budget.outputs.reporting == 'true')"
+                guard = "${{ !cancelled() && " + guard + " && (inputs.dry_run || needs.budget.outputs.reporting == 'true') }}"
             self.assertEqual(rest["if"], guard)
             self.assertEqual(rest["with"], {"tick": True, "dry_run": dry_run})
         elif key == ("factory-watchdog.yml", "merge"):

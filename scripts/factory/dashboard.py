@@ -16,17 +16,12 @@ from scripts.factory.metrics import recent_human_dispatches
 
 CHECKS = ("ci-core", "ci-ios")
 PAGE = "pageInfo { hasNextPage endCursor }"
-ACTOR = "__typename login ... on Bot { databaseId }"
+ACTOR = factory_status.ACTOR
 LABELS = "nodes { name } " + PAGE
 CONTEXTS = """nodes { ... on CheckRun {
   name startedAt completedAt status conclusion checkSuite { workflowRun { event runNumber } }
 } } """ + PAGE
-PROVENANCE = f"""
-  title author {{ {ACTOR} }} editor {{ {ACTOR} }} lastEditedAt
-  renames: timelineItems(last: 1, itemTypes: [RENAMED_TITLE_EVENT]) {{
-    nodes {{ ... on RenamedTitleEvent {{ actor {{ {ACTOR} }} }} }}
-  }}
-"""
+PROVENANCE = factory_status.PROVENANCE
 COMMON = f"""
   id number createdAt updatedAt {PROVENANCE}
   labels(first: 100) {{ {LABELS} }}
@@ -130,22 +125,13 @@ def admitted(item, allowed):
     return all(event and allowed_actor(event["actor"], allowed) for event in item["renames"]["nodes"])
 
 
-def status_source(item):
-    def writer(actor):
-        return actor and actor["__typename"] == "Bot" and actor["databaseId"] == 41898282
-
-    return (item and item["title"] == factory_status.TITLE and writer(item["author"])
-            and (not (item["lastEditedAt"] or item["editor"]) or writer(item["editor"]))
-            and all(event and writer(event["actor"]) for event in item["renames"]["nodes"]))
-
-
 def published_status(repo, name, candidates):
     found = None
     for number in candidates:
         # Bind the body to fresh provenance; the issue may have changed since listing.
         item = repo.read(f"issue(number: $number) {{ state body {PROVENANCE} }}",
                          ", $number: Int!", number=number)["issue"]
-        if not status_source(item) or item["state"] != "OPEN":
+        if not factory_status.trusted_source(item) or item["state"] != "OPEN":
             continue
         if not item["body"].startswith(factory_status.MARKER + "\n"):
             continue
@@ -272,7 +258,7 @@ def snapshot(name, allowed, now):
         ("pr", "pullRequests", 'states: MERGED, baseRefName: "main", orderBy: {field: UPDATED_AT, direction: DESC}', PR),
     ):
         for item in repo.listing(field, args, fields):
-            if kind == "issue" and status_source(item):
+            if kind == "issue" and factory_status.trusted_source(item):
                 status_candidates.append(item["number"])
                 continue
             updated = timestamp(item["updatedAt"])

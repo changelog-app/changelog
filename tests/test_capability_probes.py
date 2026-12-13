@@ -133,12 +133,11 @@ class CapabilityTests(unittest.TestCase):
         run = {"path": ".github/workflows/factory-planner.lock.yml", "head_repository": {"full_name": "sample/repo"},
                "head_branch": "main", "event": "issues", "id": 20, "run_attempt": 2}
         rows = [{"name": "activation", "conclusion": "skipped"}]
-        with patch.dict(os.environ, GH_TOKEN="synthetic", GITHUB_REPOSITORY="sample/repo"), patch.object(
-            probes, "get", side_effect=[{"workflow_runs": [run, run | {"head_branch": "other"}]},
-                                        {"total_count": 1, "jobs": rows}]
-        ) as get:
-            self.assertEqual(probes.credits(NOW), "unknown")
-            self.assertEqual(get.call_count, 2)
-            self.assertIn("event=issues", get.call_args_list[0].args[1])
-            self.assertIn("created=", get.call_args_list[0].args[1])
-            self.assertEqual(get.call_args.args[1], "/repos/sample/repo/actions/runs/20/attempts/2/jobs?per_page=100")
+        api = Mock(repo="sample/repo", now=NOW)
+        api.call.side_effect = [{"workflow_runs": [run, run | {"head_branch": "other"}]},
+                                {"total_count": 1, "jobs": rows}]
+        self.assertEqual(probes.credits(api), "unknown")
+        self.assertEqual(api.call.call_count, 2)
+        self.assertIn("event=issues", api.call.call_args_list[0].args[0])
+        self.assertIn("created=", api.call.call_args_list[0].args[0])
+        self.assertEqual(api.call.call_args.args[0], "actions/runs/20/attempts/2/jobs?per_page=100")

@@ -82,13 +82,6 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Stop work after two red CI rounds
-        if: inputs.tick && !inputs.dry_run && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
-          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
-        run: python3 -m scripts.factory.guardrail_report
       - name: Verify merge queue wakeup
         id: trigger
         if: >-

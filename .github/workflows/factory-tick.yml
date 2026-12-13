@@ -105,7 +105,7 @@ jobs:
 
   retro:
     needs: budget
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe' && (inputs.dry_run || needs.budget.outputs.reporting == 'true')
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe' && (inputs.dry_run || needs.budget.outputs.reporting == 'true') }}
     uses: ./.github/workflows/factory-retro.yml # zizmor: ignore[self-repository] - protected caller revision
     with:
       tick: true

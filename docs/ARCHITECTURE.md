@@ -37,7 +37,8 @@ flowchart LR
     Build -. planned .-> Release[TestFlight]
 ```
 
-Strict CI live. Trusted scope, privacy, invariants and review gates not enforced.
+The native merge queue requires `ci-core` and `ci-ios`. Trusted scope, privacy,
+invariants and review checks stay advisory until the issuer cutover.
 
 ### Autonomy acceptance gate
 
@@ -337,8 +338,9 @@ in that case. Recovery still needs end-to-end test.
 
 ### Weekly retro
 
-Weekly publication collects seven days of Actions metrics. One numeric ledger
-comment per ISO week on the controls issue. Group runs by UTC creation day. Count startup failures on
+Publish verified guardrail changes and stalled PRs before collecting optional
+metrics. Store available samples in one ledger comment per ISO week.
+Group runs by UTC creation day. Count startup failures on
 `main`, red push CI on `main`, distinct PR heads with failed required
 jobs, and human dispatches of factory workflows. Split observed PR and
 planner job durations by Linux/macOS (minutes, not billing). macOS queue
@@ -355,7 +357,7 @@ Check the bot-authored digest marker before collecting missing ledger days.
 
 Repeated failures or queue delays can produce `factory:improve` issues with
 a baseline, target and measurement window. At most three in seven days and
-three open. Unknown quota stops publication. Owner submits selected ideas
+three open. Unknown quota blocks proposals, not the digest. Owner submits selected ideas
 through normal planner and assignment checks. Only proposals that lower
 rigor need a Decisions inbox brief. Current templates preserve every check.
 No model, assignment credential, PR checkout or run artifact. `factory:halt`

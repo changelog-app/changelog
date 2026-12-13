@@ -77,8 +77,15 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Check reporting budget for manual publication
+        id: budget
+        if: inputs.tick != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.factory.sweep_transport --reporting-budget
       - name: Publish the last completed week's retro when due
         id: retro
+        if: inputs.tick == true || steps.budget.outputs.reporting == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -558,7 +558,6 @@ def publish_status(api, queues, sweeps, errors):
         if len(closed) > 1 or closed and closed[0]["title"] != status.TITLE:
             raise ValueError("ambiguous factory status")
         issue = next(iter(closed), None)
-    prior = status.parse(issue["body"], api.repo) if issue else {}
     items = dict(queues.items)
     for n in queues.errors & items.keys():
         items[n] = (*items[n][:2], "unknown")
@@ -567,29 +566,39 @@ def publish_status(api, queues, sweeps, errors):
         raise ValueError("invalid factory cap")
     used = sweeps.get("assign", {}).get("outputs", {}).get("slots_used", "")
     used = int(used) if re.fullmatch(status.COUNT, used) else None if queues.errors else len(queues.occupied)
+    owner, name = api.repo.split("/")
+
+    def verified(record):
+        response = api.call("graphql", "POST", {
+            "query": "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){"
+                     "id isPinned body state " + status.PROVENANCE + "}}}",
+            "variables": {"o": owner, "r": name, "n": number(record["number"])}})
+        live = response["data"]["repository"]["issue"]
+        if ("errors" in response or not status.trusted_source(live) or live["state"] != record["state"].upper()
+                or live["body"] != record["body"] or type(live["isPinned"]) is not bool):
+            raise ValueError("unverified factory status")
+        return live
+
+    pin = verified(issue) if issue else None
+    prior = status.parse(issue["body"], api.repo) if issue else {}
+    sampled = api.now
     daily = None
     if os.environ.get("TICK_DAILY_SIGNALS") == "true":
         from . import status_signals
 
-        since = parse_time(prior["sampled"]) if prior.get("sampled") else api.now - timedelta(days=1)
-        daily = status_signals.collect(api, sweeps, since)
-    body = status.render(api.repo, items, prior, iso(api.now), not errors, api.remaining, used, int(cap), sweeps,
+        since = parse_time(prior["sampled"]) if prior.get("sampled") else sampled - timedelta(days=1)
+        daily = status_signals.collect(api, sweeps, since, prior.get("signals", []))
+    body = status.render(api.repo, items, prior, iso(sampled), not errors, api.remaining, used, int(cap), sweeps,
                          os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("FACTORY_ASSIGN_ENABLED", "true") == "true",
                          daily=daily)
     if issue is None:
         issue = api.call("issues", "POST", {"title": status.TITLE, "body": body})
         if issue["user"]["id"] != BOT_ID or issue["title"] != status.TITLE or issue["body"] != body:
             raise ValueError("unverified factory status")
+        pin = verified(issue)
     n = number(issue["number"])
     if issue["state"] == "closed":
         api.call(f"issues/{n}", "PATCH", {"state": "open", "body": body})
-    owner, name = api.repo.split("/")
-    response = api.call("graphql", "POST", {
-        "query": "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){id isPinned}}}",
-        "variables": {"o": owner, "r": name, "n": n}})
-    pin = response["data"]["repository"]["issue"]
-    if "errors" in response or type(pin["isPinned"]) is not bool:
-        raise ValueError("unverified factory status pin")
     if not pin["isPinned"]:
         response = api.call("graphql", "POST", {
             "query": "mutation($id:ID!){pinIssue(input:{issueId:$id}){issue{id isPinned}}}",

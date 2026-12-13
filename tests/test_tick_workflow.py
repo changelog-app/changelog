@@ -71,7 +71,8 @@ class TickWorkflowTests(unittest.TestCase):
                                  "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}"})
             elif sweep == "retro":
                 self.assertEqual(call["needs"], "budget")
-                self.assertEqual(call["if"], guard + " && (inputs.dry_run || needs.budget.outputs.reporting == 'true')")
+                self.assertEqual(call["if"], "${{ !cancelled() && " + guard +
+                                 " && (inputs.dry_run || needs.budget.outputs.reporting == 'true') }}")
                 self.assertEqual(call["with"], forwarded)
             else:
                 self.assertEqual(call["if"], guard)

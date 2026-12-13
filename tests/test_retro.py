@@ -46,6 +46,11 @@ class RetroTests(unittest.TestCase):
         for check in ("github.ref == 'refs/heads/main'", "inputs.tick == true", "github.event_name == 'workflow_dispatch'"):
             self.assertIn(check, job["if"])
         self.assertEqual(job["steps"][0]["with"], {"ref": "main", "persist-credentials": False})
+        steps = {step["id"]: step for step in job["steps"] if "id" in step}
+        self.assertEqual(steps["budget"]["if"], "inputs.tick != true")
+        self.assertEqual(steps["budget"]["run"], "python3 -m scripts.factory.sweep_transport --reporting-budget")
+        self.assertEqual(steps["retro"]["if"], "inputs.tick == true || steps.budget.outputs.reporting == 'true'")
+        self.assertNotIn("budget", str(workflow["jobs"]["probe"]))
 
     def test_unset_controls_use_only_unique_verified_open_status(self):
         body = retro.factory_status.render("sample/repo", {}, {}, "2027-01-04T03:37:00Z", True, 5000, 0, 2, {})
@@ -131,9 +136,10 @@ class RetroTests(unittest.TestCase):
                 issues.append(item)
                 return json.dumps(item)
             if method == "PATCH":
-                comments[0]["body"] = data["body"]
+                next(c for c in comments if str(c["id"]) == path.rsplit("/", 1)[-1])["body"] = data["body"]
             else:
-                comments.append({"id": 3, "user": {"id": retro.BOT_ID}, "body": data["body"]})
+                comments.append({"id": len(comments) + 10, "user": {"id": retro.BOT_ID}, "body": data["body"]})
+                return json.dumps(comments[-1])
 
         with patch.dict("os.environ", GH_REPO=repo, FACTORY_CONTROLS_ISSUE="",
                         ASSIGNMENT_EXPIRY="2027-01-11"), \
@@ -190,15 +196,12 @@ class RetroTests(unittest.TestCase):
             self.assertEqual(api.call_count, 2)
             metrics.assert_not_called()
 
-    def test_failed_day_preserves_good_days_and_retries_before_publishing(self):
+    def test_optional_timeout_and_permanent_queue_error_do_not_hide_verified_digest(self):
         comments = []
-        failed_day = SUNDAY - 2 * retro.DAY
-        missed = []
-
         def collect(repo, day, *, require_pages):
             self.assertTrue(require_pages)
-            if day == failed_day and not missed:
-                missed.append(day)
+            self.assertIn("Stopped after two red CI rounds: #23.", comments[0]["body"])
+            if day == SUNDAY - retro.DAY:
                 raise RuntimeError("unavailable")
             return ROW
 
@@ -206,30 +209,31 @@ class RetroTests(unittest.TestCase):
             if existing:
                 existing["body"] = body
             else:
-                comments.append({"body": body, "user": {"id": retro.BOT_ID}})
+                comments.append({"id": len(comments) + 1, "body": body, "user": {"id": retro.BOT_ID}})
+                return json.dumps(comments[-1])
 
         with patch.dict("os.environ", GH_REPO="sample/repo",
                         FACTORY_CONTROLS_ISSUE="42", ASSIGNMENT_EXPIRY="2027-01-11"), \
                 patch.object(retro, "datetime", wraps=datetime) as clock, \
+                patch.object(retro, "monotonic", side_effect=[0, 0, 1, 300]), \
                 patch.object(retro, "api", side_effect=[issue(42), comments, issue(42), comments]), \
                 patch.object(retro, "collect", side_effect=collect) as reads, \
                 patch.object(retro, "save_comment", side_effect=save), \
-                patch.object(retro.queue_metrics, "collect", return_value={}) as queue, \
-                patch.object(retro, "guardrail_reviews", return_value=None), \
-                patch.object(retro, "weekly_stalls", return_value=set()), \
+                patch.object(retro.queue_metrics, "collect", side_effect=retro.IncompleteSweep({"123"})) as queue, \
+                patch.object(retro, "guardrail_reviews", return_value="Last week's guardrail changes:\n- #22: guardrail tests"), \
+                patch.object(retro, "weekly_stalls", return_value={23}), \
                 patch.object(retro, "publish_proposals", return_value=[]) as proposals:
             clock.now.return_value = NOW
-            with self.assertRaises(retro.IncompleteSweep) as result:
-                retro.main()
-            self.assertEqual(result.exception.items, {str(failed_day)})
-            self.assertEqual(reads.call_count, 7)
-            self.assertEqual(len(retro.ledger(comments, SUNDAY)[2]), 6)
-            self.assertEqual(len(comments), 1)
+            retro.main()
+            retro.main()
+            self.assertEqual(reads.call_count, 2)
+            self.assertEqual(retro.ledger(comments, SUNDAY)[2], {str(SUNDAY): ROW})
+            self.assertEqual(len(comments), 2)
             proposals.assert_not_called()
             queue.assert_called_once()
-            retro.main()
-            self.assertEqual(reads.call_count, 8)
-            self.assertIn("<!-- factory-digest:v1", comments[1]["body"])
+            self.assertIn("- #22: guardrail tests", comments[0]["body"])
+            self.assertIn("Queue metrics: unknown", comments[0]["body"])
+            self.assertIn("(UTC): unknown", comments[0]["body"])
 
     def test_skip_output_excludes_untrusted_data(self):
         with patch.object(retro, "main", side_effect=retro.IncompleteSweep({"1", "2027-01-01", "raw\ninput"})), \

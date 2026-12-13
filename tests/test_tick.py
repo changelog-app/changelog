@@ -45,6 +45,7 @@ class Fixture:
         self.writes = []
         self.status_writes = []
         self.pinned = False
+        self.editor = None
         self.links = []
         self.closed = {}
 
@@ -57,7 +58,10 @@ class Fixture:
                 if "mutation" in body["query"]:
                     self.pinned = True
                     return {"data": {"pinIssue": {"issue": {"id": "test", "isPinned": True}}}}
-                return {"data": {"repository": {"issue": {"id": "test", "isPinned": self.pinned}}}}
+                return {"data": {"repository": {"issue": {
+                    "id": "test", "isPinned": self.pinned, "body": self.status["body"], "title": self.status["title"],
+                    "state": self.status["state"].upper(), "author": {"__typename": "Bot", "databaseId": tick.BOT_ID},
+                    "lastEditedAt": NOW if self.editor else None, "editor": self.editor, "renames": {"nodes": []}}}}}
             return {"data": {"repository": {"issue": {"closedByPullRequestsReferences": {
                 "nodes": self.links, "pageInfo": {"hasNextPage": False}}}}}}
         if method == "GET":
@@ -126,6 +130,52 @@ class TickTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous factory status"):
             tick.reconcile(api, ["owner"], {})
         self.assertEqual(len(api.status_writes), 1)
+
+    def test_daily_rows_survive_event_wakes_without_republishing_user_edits(self):
+        api = Fixture()
+        from scripts.factory import status_signals as signals
+
+        with patch.dict(os.environ, TICK_DAILY_SIGNALS="true"), \
+                patch.object(signals.guardrail_report, "merged_changes", return_value=[(22, "guardrail tests")]), \
+                patch.object(signals.control_failures, "signals", return_value={("tick", "retro / weekly", "timed_out"): 45}), \
+                patch.object(signals.capability_probes, "credits", return_value="blocked"):
+            tick.reconcile(api, ["owner"], {"assign": {"result": "success", "outputs": {"pat_status": "expiring"}}})
+        body = api.status["body"]
+        self.assertIn("| Owner setup | Could not verify", body)
+        self.assertIn("| Owner PAT | Expires within 14 days", body)
+        self.assertIn("| Guardrail change | Merged #22: guardrail tests", body)
+        self.assertIn("| Repeated job failure | tick: retro / weekly (timed_out)", body)
+        self.assertIn("| Planner credits | Credit limit reached", body)
+        self.assertFalse(any(path.startswith("issues/79") for path, _, _ in api.writes))
+        with patch.dict(os.environ, TICK_DAILY_SIGNALS="false"):
+            tick.reconcile(api, ["owner"], {})
+            self.assertEqual(api.status["body"], body)
+            api.editor = {"__typename": "User", "databaseId": 7}
+            with self.assertRaisesRegex(ValueError, "unverified factory status"):
+                tick.reconcile(api, ["owner"], {})
+        for unsafe in (body.replace("/pull/22)", "/pull/23)"), body.replace("guardrail tests", "free text"),
+                       body.replace("retro / weekly", "untrusted"), body.replace("/actions/runs/45)", "/issues/45)")):
+            with self.assertRaises(ValueError):
+                tick.status.parse(unsafe, REPO)
+
+    def test_guardrail_inventory_retries_original_window_after_failed_daily_samples(self):
+        from scripts.factory import status_signals as signals
+
+        api = Fixture()
+        with patch.dict(os.environ, TICK_DAILY_SIGNALS="true"), patch.object(
+            signals.guardrail_report, "merged_changes", side_effect=[RuntimeError(), ValueError(), [(16, "guardrail tests")], []]
+        ) as changes:
+            for day in (3, 4, 5, 6):
+                api.now = api.now.replace(day=day)
+                tick.reconcile(api, ["owner"], {})
+                self.assertEqual(changes.call_args.args[1:], (api.now.replace(day=2 if day < 6 else 5), api.now))
+                body = api.status["body"]
+                if day < 5:
+                    self.assertIn("Could not verify changes since 2026-01-02T02:00:00Z", body)
+                    self.assertEqual(tick.status.parse(body, REPO)["sampled"], tick.iso(api.now))
+                elif day == 5:
+                    self.assertIn("Merged #16: guardrail tests", body)
+                    self.assertNotIn(signals.GUARD_RETRY, body)
 
     def test_queue_failure_and_repair_are_durable_only_for_the_verified_pr_head(self):
         sha, other = "a" * 40, "b" * 40

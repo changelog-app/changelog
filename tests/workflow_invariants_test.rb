@@ -364,6 +364,7 @@ class WorkflowInvariantsTest < Minitest::Test
     {
       "type: boolean" => "type: string",
       "inputs.tick == true" => "false",
+      "steps.budget.outputs.reporting == 'true'" => "true",
       "  workflow_call:" => "  workflow_call:\n    secrets:\n      GH_AW_AGENT_TOKEN:\n        required: true",
       "  weekly:" => "  other:"
     }.each do |old, replacement|

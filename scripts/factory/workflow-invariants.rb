@@ -61,9 +61,11 @@ module FactoryWorkflowInvariants
   WORKER_TRIGGER = "(inputs.tick == true || (toJSON(inputs.tick) != 'false' && github.event_name == 'workflow_dispatch'))"
   LIVE_WORKER = "#{MAIN} && !inputs.dry_run && #{WORKER_TRIGGER}"
   WORKER_ENTRY_GUARDS = {
-    "decisions" => LIVE_WORKER, "dependabot" => LIVE_WORKER, "retro" => LIVE_WORKER,
+    "decisions" => LIVE_WORKER, "dependabot" => LIVE_WORKER,
     "assign" => "(vars.FACTORY_ASSIGN_ENABLED == 'true' || inputs.dry_run) && #{MAIN} && #{WORKER_TRIGGER}"
   }.freeze
+  # Manual publication needs its own budget check; only tick can supply prior clearance.
+  RETRO_DIGEST = "a4078420635edd917025876da927c791ac4454f77e35bde7eb741df5a541bbf9"
   DASHBOARD = ".github/workflows/factory-dashboard.yml"
   REQUIRED_WORKFLOWS = (WAKEUP_NAMES.keys + [TICK, DASHBOARD] + WORKER_JOBS.keys.map { |name| ".github/workflows/factory-#{name}.yml" }).freeze
   # Review each inline job's entry conditions, permissions and steps together.
@@ -214,7 +216,7 @@ module FactoryWorkflowInvariants
       fields = { "needs" => "watchdog", "if" => "${{ !cancelled() && #{TICK_GUARD} }}",
         "with" => inputs.merge("recovery_clear" => "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}") }
     elsif name == "retro"
-      fields.merge!("needs" => "budget", "if" => "#{TICK_GUARD} && (inputs.dry_run || needs.budget.outputs.reporting == 'true')")
+      fields.merge!("needs" => "budget", "if" => "${{ !cancelled() && #{TICK_GUARD} && (inputs.dry_run || needs.budget.outputs.reporting == 'true') }}")
     end
     path == TICK && TICK_WORKERS.key?(name) && job == {
       "uses" => "./.github/workflows/factory-#{name}.yml", "permissions" => TICK_WORKERS[name]
@@ -376,6 +378,7 @@ module FactoryWorkflowInvariants
 
     worker = WORKER_PATHS[path]
     worker ||= "auto-merge" if path == MERGER
+    errors << "#{path}: preserve budget-gated weekly publication" if worker == "retro" && digest(workflow) != RETRO_DIGEST
     if worker
       errors << "#{path}: missing sweep job" unless (WORKER_JOBS.fetch(worker) - jobs.keys).empty?
       errors << "#{path}: preserve the reusable entry point" unless worker_call?(worker, events)

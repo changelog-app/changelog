@@ -17,10 +17,41 @@ on:
 
 permissions: {}
 concurrency:
-  group: factory-dashboard-${{ github.ref }}${{ github.event.workflow_run.name == 'Factory tick' && github.event.workflow_run.event == 'pull_request' && format('-wake-{0}', github.run_id) || (inputs.dry_run || github.event.workflow_run.display_title == 'Factory smoke probe') && format('-probe-{0}', github.run_id) || '' }}
+  group: >-
+    factory-dashboard-${{ github.ref }}${{ github.event.workflow_run.name == 'Factory tick' && github.event.workflow_run.event == 'pull_request' && format('-wake-{0}', github.run_id) ||
+    github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository &&
+    contains(fromJSON('[".github/workflows/ci.yml",".github/workflows/ci-ios.yml"]'), github.event.workflow_run.path) &&
+    contains(fromJSON('["failure","timed_out","action_required"]'), github.event.workflow_run.conclusion) && format('-red-{0}', github.run_id) ||
+    (inputs.dry_run || github.event.workflow_run.display_title == 'Factory smoke probe') && format('-probe-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
+  observe_red:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('[".github/workflows/ci.yml",".github/workflows/ci-ios.yml"]'), github.event.workflow_run.path) &&
+      contains(fromJSON('["failure","timed_out","action_required"]'), github.event.workflow_run.conclusion)
+    concurrency:
+      group: factory-ci-round-${{ github.event.workflow_run.head_branch }}
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+        run: python3 -m scripts.factory.guardrail_report
   wake:
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_run' &&
@@ -36,7 +67,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run factory-tick.yml --repo "$GITHUB_REPOSITORY" --ref main
   budget:
+    needs: observe_red
     if: >-
+      !cancelled() && needs.observe_red.result == 'skipped' &&
       github.ref == 'refs/heads/main' && github.event.workflow_run.display_title != 'Factory smoke probe' &&
       (github.event.workflow_run.name != 'Factory tick' || github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-24.04

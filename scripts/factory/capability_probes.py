@@ -4,7 +4,7 @@ import http.client
 import json
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from urllib.parse import urlencode
 
 
@@ -50,20 +50,17 @@ def credit_result(rows):
     return results[0] if len(results) == 1 else "unknown"
 
 
-def credits(now):
-    repo = os.environ["GITHUB_REPOSITORY"]
-    root = f"/repos/{repo}/actions/"
+def credits(api):
     path = ".github/workflows/factory-planner.lock.yml"
-    params = urlencode({"event": "issues", "branch": "main", "created": ">=" + (now - timedelta(days=1)).isoformat(),
+    params = urlencode({"event": "issues", "branch": "main", "created": ">=" + (api.now - timedelta(days=1)).isoformat(),
                         "per_page": 20})
-    token = os.environ["GH_TOKEN"]
-    runs = get("api.github.com", root + "workflows/factory-planner.lock.yml/runs?" + params, token)
+    runs = api.call("actions/workflows/factory-planner.lock.yml/runs?" + params)
     for run in runs["workflow_runs"]:
-        if (run["path"] != path or run["head_repository"]["full_name"] != repo or run["head_branch"] != "main" or
+        if (run["path"] != path or run["head_repository"]["full_name"] != api.repo or run["head_branch"] != "main" or
                 run["event"] != "issues" or type(run["id"]) is not int or type(run["run_attempt"]) is not int or
                 min(run["id"], run["run_attempt"]) < 1):
             return "unknown"
-        data = get("api.github.com", root + f"runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100", token)
+        data = api.call(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
         if data["total_count"] != len(data["jobs"]):
             return "unknown"
         result = credit_result(data["jobs"])
@@ -100,12 +97,12 @@ def check_credentials(api):
 
 
 def main(args):
-    if args not in (["copilot"], ["credits"]):
+    if args != ["copilot"]:
         return 2
     try:
-        result = copilot() if args == ["copilot"] else credits(datetime.now(timezone.utc))
+        result = copilot()
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError):
-        result = "failed" if args == ["copilot"] else "unknown"
+        result = "failed"
     print("status=" + result)
     return 0
 
