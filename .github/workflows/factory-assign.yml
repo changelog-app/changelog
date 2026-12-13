@@ -590,14 +590,17 @@ jobs:
                   .[0] | tonumber]}]
             ' <<<"$pulls")"
             occupied="$(jq -ec '
-              [.[] | select(all(.labels[]?; .name != "factory:halt" and .name != "factory:parked"))]
+              [.[] | select(all(.labels[]?; .name != "factory:halt" and .name != "factory:parked" and
+                .name != "factory:rejected"))]
             ' <<<"$managed")"
             slots="$(jq 'length' <<<"$occupied")"
-            if (( slots >= ASSIGN_LIMIT )); then return; fi
+            holders="$(jq -r 'sort_by(.number) | map("PR #\(.number)") | join("; ")' <<<"$occupied")"
             pending="$(jq -cnr --slurpfile assigned <(printf '%s' "$assigned") --slurpfile reserved <(printf '%s' "$reserved") \
               --slurpfile managed <(printf '%s' "$managed") '
               $assigned[0] as $assigned | $reserved[0] as $reserved | $managed[0] as $managed |
               ([$assigned[][] | select(has("pull_request") | not) |
+                select(.state == "open" and all(.labels[]?; .name != "factory:parked" and
+                  .name != "factory:halt" and .name != "factory:rejected")) |
                 select(any(.assignees[]?; .id == 198982749 or .login == "copilot-swe-agent[bot]")) | .number] +
                 ($reserved - [$managed[].number])) | unique | .[]
             ')"
@@ -633,6 +636,7 @@ jobs:
                           (.headRefName | startswith("copilot/")) end)))
               ' <<<"$linked" >/dev/null; then
                 slots=$((slots + 1))
+                holders+="${holders:+; }issue #$number"
               fi
             done <<<"$pending"
           }
@@ -654,7 +658,13 @@ jobs:
             ' "$issue_file" >/dev/null
           }
           summary() {
-            printf '%s\n' "$1" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+            printf '%s\n' "$1"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          report_cap() {
+            summary "Assignment cap reached ($ASSIGN_LIMIT). Slot holders: $holders."
           }
           pull_paths() {
             gh api --paginate --slurp "repos/$GH_REPO/pulls/$1/files?per_page=100" |
@@ -664,7 +674,9 @@ jobs:
           }
           overlaps() {
             local active files other
-            active="$(jq -r '.[].number' <<<"$occupied")"
+            active="$(jq -r --arg is_pr "$is_pr" '
+              .[] | select($is_pr == "true" or .user.id != 49699333 or .user.login != "dependabot[bot]") | .number
+            ' <<<"$occupied")"
             while IFS= read -r other; do
               [[ "$other" =~ ^[1-9][0-9]*$ ]] || continue
               files="$(pull_paths "$other")" || exit 1
@@ -742,6 +754,7 @@ jobs:
             slot_state
             rm "$issue_file.shared"
             if (( slots >= ASSIGN_LIMIT )); then
+              report_cap
               touch "$issue_file.full"
               return 0
             fi
@@ -780,8 +793,8 @@ jobs:
           }
           while IFS=$'\t' read -r number is_pr; do
             [[ "$number" =~ ^[1-9][0-9]*$ ]] || exit 1
-            if (( slots >= ASSIGN_LIMIT )) || [ -e "$issue_file.full" ]; then
-              summary "Assignment cap reached ($ASSIGN_LIMIT)."
+            if (( slots >= ASSIGN_LIMIT )); then
+              report_cap
               break
             fi
             # Calling a function in an if/|| disables errexit throughout its body.
@@ -789,6 +802,7 @@ jobs:
             (set -e; assign_one)
             status=$?
             set -e
+            [ ! -e "$issue_file.full" ] || break
             if (( status != 0 )); then
               if (( ${#skipped[@]} < 100 )); then skipped+=("$number"); fi
               printf 'skipped=%s\n' "${skipped[*]}" >> "${GITHUB_OUTPUT:-/dev/null}"

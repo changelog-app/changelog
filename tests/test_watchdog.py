@@ -377,6 +377,34 @@ class WatchdogTests(unittest.TestCase):
             write.assert_not_called()
             metric.assert_called_once_with("report_created", 42)
 
+    def test_report_lists_live_slot_holders_without_ping(self):
+        repo = "kivarsha/changelog"
+        agent = {"id": watchdog.COPILOT_ID, "login": "copilot-swe-agent[bot]"}
+        assigned = {"state": "open", "labels": [], "assignees": [agent], "user": {"id": 1}}
+        issues = [assigned | {"number": n} for n in (6, 8, 9)]
+        issues.append(assigned | {"number": 7, "labels": [{"name": "factory:parked"}]})
+        active = pull(number=10, user=agent, assignees=[], body="Fixes #8",
+                      created_at="2026-12-11T10:00:00Z")
+        linked = {"timelineItems": {"nodes": [{"createdAt": "2026-12-11T09:00:00Z", "assignee": agent}]},
+                  "closedByPullRequestsReferences": {"nodes": []}}
+        closed = {"number": 11, "state": "MERGED", "createdAt": "2026-12-11T10:00:00Z",
+                  "repository": {"nameWithOwner": repo}, "author": agent}
+
+        def graphql(*args):
+            refs = {"nodes": [closed] if args[-1] == "number=9" else []}
+            return json.dumps({"data": {"repository": {"issue": linked | {"closedByPullRequestsReferences": refs}}}})
+
+        with patch.dict(os.environ, {"FACTORY_ASSIGN_ENABLED": "true"}, clear=True), \
+             patch.object(watchdog, "api", side_effect=[issues, [active], [{"name": "factory:stalled"}]]), \
+             patch.object(watchdog, "run", side_effect=graphql) as run, \
+             patch.object(watchdog, "write") as write, \
+             patch.object(watchdog, "write_json", return_value='{"number":42}') as write_json:
+            watchdog.process_report(repo, {}, NOW)
+            report = write_json.call_args.args[2]["body"]
+            self.assertIn("Assignment slot holders: PR #10; issue #6.", report.splitlines())
+            self.assertEqual([call.args[-1] for call in run.call_args_list], ["number=6", "number=8", "number=9"])
+            write.assert_not_called()
+
     def test_exhausted_repairs_replace_stall_report_without_owner_ping(self):
         repo = "kivarsha/changelog"
         pr = pull(user={"id": watchdog.COPILOT_ID, "type": "Bot", "login": "Copilot"})
