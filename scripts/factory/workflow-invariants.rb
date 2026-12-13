@@ -71,7 +71,7 @@ module FactoryWorkflowInvariants
   # Review each inline job's entry conditions, permissions and steps together.
   TICK_JOB_DIGESTS = {
     "budget" => "d7d4ad9b6d6c931940b74ad4d88a8e995d081d2ba6c97f45de6cdf84fcd1c144",
-    "inventory" => "ce12052120697e26bc88b69e4696ebe613f2744874c8d8d16a60546227a0b1ad",
+    "inventory" => "8d9219074773742c8e0b03e47c7da03803e7bfbff3d106c3db774d56da74207a",
     "restart" => "facf30d55ae2ea7baaa0fafcca500e6a988f2242670e0114f0a57d5050206704"
   }.freeze
   # Review wake, build and deploy together: dispatch is main-only; Pages publishes only the guarded artifact.
@@ -83,7 +83,7 @@ module FactoryWorkflowInvariants
   # Recovery trusts outputs and code from the other main-only jobs; pin them too.
   SMOKE_DIGEST = "12addf1c11e1ff77f12db67a53a35bcc5f818255e251ec5274a379084e0fdbab"
   CHECKS = ".github/workflows/factory-trusted-checks.yml"
-  CHECKS_DIGEST = "b0a31db738c0e45aecc32fdea5415ebf3f1fc2c33294b4dc5b51a0acae436309"
+  CHECKS_DIGEST = "a1fd42e0dc37f8d96564d9739fefd77e4a538b969bb08b44cfaeb025fd53900a"
   # Review the entire inline job, including its inputs and entry conditions.
   ASSIGNMENT_JOBS = {
     [".github/workflows/factory-assign.yml", "assign"] => "0bbfcc3d862d5ccfb8ff5f5e933e541a60b2f54b53315d32e0ca8e6544129434",
