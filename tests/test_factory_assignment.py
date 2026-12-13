@@ -215,7 +215,10 @@ class AssignmentWorkflowTests(unittest.TestCase):
     def test_competing_triggers_share_lock_and_count_assignments_before_pr_creation(self):
         workflow = load_workflow(WORKFLOW)
         job = workflow["jobs"]["assign"]
-        self.assertEqual(job["concurrency"], {"group": "factory-assign", "cancel-in-progress": False})
+        self.assertEqual(job["concurrency"], {
+            "group": "${{ inputs.dry_run && format('factory-assign-smoke-{0}', github.run_id) || 'factory-assign' }}",
+            "cancel-in-progress": False,
+        })
         self.assertEqual(job["steps"][0]["env"]["ASSIGN_LIMIT"], "${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}")
         relay = load_workflow(WORKFLOW.with_name("factory-slot-signal.yml"))
         self.assertEqual(relay["permissions"], {})

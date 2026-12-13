@@ -63,6 +63,25 @@ class DecisionTests(unittest.TestCase):
         self.assertFalse(valid_reply(reply | {"updated_at": "2026-01-04T00:00:00Z"}, when, 2))
         self.assertTrue(valid_reply(reply | {"body": "/approve"}, when, 2))
 
+    def test_probe_verifies_existing_card_without_ensuring_inbox_or_card(self):
+        source = {"number": 2, "user": {"login": "fixture"}, "labels": [
+            {"name": "needs:decision"}, {"name": "plan:posted"}]}
+        inbox = {"number": 7}
+        card = {"id": 123}
+        with patch.dict(os.environ, {"GH_REPO": self.repo, "FACTORY_ALLOWED_AUTHORS": '["fixture"]'}), \
+                patch.object(sys, "argv", ["decisions.py", "probe"]), \
+                patch.object(decisions, "api", return_value=[source]) as inventory, \
+                patch.object(decisions, "comments", side_effect=[[card], self.comments]) as comments, \
+                patch.object(decisions.decision_inbox, "find_inbox", return_value=inbox), \
+                patch.object(decisions.decision_inbox, "find_card", return_value=card), \
+                patch.object(decisions, "reconcile_card") as reconcile, \
+                patch.object(decisions, "run", side_effect=AssertionError), \
+                patch.object(decisions.transport, "command", side_effect=AssertionError):
+            decisions.main()
+            inventory.assert_called_once_with(f"repos/{self.repo}/issues?state=open&per_page=100", paginate=True)
+            self.assertEqual([call.args[-1] for call in comments.call_args_list], [7, 2])
+            self.assertTrue(reconcile.call_args.kwargs["verify_only"])
+
     def test_state_identifies_replies_and_one_reminder(self):
         _, _, answered, reminded, _, _ = state(self.comments)
         self.assertFalse(answered)

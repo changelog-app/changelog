@@ -1,6 +1,11 @@
 name: Update factory setup on issue 7
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Exercise live reads without publishing changes
+        type: boolean
+        default: false
   schedule:
     - cron: '17 */6 * * *'
   push:
@@ -11,11 +16,27 @@ on:
       - scripts/repo-settings/update_owner_issue.sh
 permissions: {}
 concurrency:
-  group: factory-owner-setup-issue-7
+  group: factory-owner-setup-issue-7${{ inputs.dry_run && format('-probe-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 jobs:
+  probe:
+    if: github.repository == 'kivarsha/changelog' && github.ref == 'refs/heads/main' && inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Check setup instructions without posting
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$GITHUB_WORKSPACE/scripts/repo-settings/update_owner_issue.sh" --dry-run
   update:
-    if: github.repository == 'kivarsha/changelog' && github.ref == 'refs/heads/main'
+    if: github.repository == 'kivarsha/changelog' && github.ref == 'refs/heads/main' && !inputs.dry_run
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

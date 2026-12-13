@@ -4,28 +4,45 @@ on:
     types: [created]
   workflow_dispatch:
     inputs:
+      dry_run:
+        description: Read comment and issue state without acknowledging commands
+        type: boolean
+        default: false
       issue_number:
         description: Issue number to backfill
-        required: true
+        required: false
         type: string
       comment_id:
         description: Owner command comment ID
-        required: true
+        required: false
         type: string
 
 permissions: {}
 
 concurrency:
-  group: factory-command-${{ github.event.issue.number || inputs.issue_number }}
+  group: factory-command-${{ inputs.dry_run && format('smoke-{0}', github.run_id) || github.event.issue.number || inputs.issue_number }}
   cancel-in-progress: false
 
 jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: read
+    steps:
+      - name: Check comment and issue read access
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/comments?per_page=1" --silent
+          gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=1" --silent
   acknowledge:
     if: >-
       github.ref == 'refs/heads/main' &&
       ((github.event_name == 'issue_comment' && github.event.comment.user.login == 'kivarsha' &&
         !github.event.issue.pull_request) ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'kivarsha'))
+       (github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.actor == 'kivarsha'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

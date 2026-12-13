@@ -141,6 +141,8 @@ class ReportingTests(unittest.TestCase):
             else:
                 self.fail(path)
 
+        reports.report(request, now, dry_run=True)
+        self.assertEqual((history, weekly), ([], []))
         reports.report(request, now)
         reports.report(request, now)
         self.assertEqual((len(history), len(weekly)), (1, 1))

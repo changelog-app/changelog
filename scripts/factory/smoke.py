@@ -89,8 +89,8 @@ def probe(repo, sha, names, deadline):
                 continue
             del pending[run]
             children = jobs(repo, run)
-            if result["conclusion"] != "success" or not any(job["conclusion"] == "success" for job in children):
-                bad = next((job for job in children if job["conclusion"] not in ("success", "skipped")), None)
+            bad = next((job for job in children if job["conclusion"] not in ("success", "skipped")), None)
+            if bad or result["conclusion"] != "success" or not any(job["conclusion"] == "success" for job in children):
                 failures.append((name, job_url(repo, run, bad) if bad else None))
         if pending and not failures:
             time.sleep(10)

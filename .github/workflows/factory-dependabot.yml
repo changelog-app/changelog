@@ -1,8 +1,17 @@
 name: Triage Dependabot updates
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Exercise live reads without publishing changes
+        type: boolean
+        default: false
   workflow_call:
     inputs:
+      dry_run:
+        description: Exercise live reads without publishing changes
+        type: boolean
+        default: false
       tick:
         description: Reconcile open Dependabot PRs from live state
         type: boolean
@@ -23,9 +32,29 @@ on:
 permissions: {}
 
 jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Classify live Dependabot updates without triaging them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" |
+            python3 -m scripts.factory.dependabot_policy --inventory
   triage:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/main' && !inputs.dry_run &&
       (inputs.tick == true ||
       (toJSON(inputs.tick) != 'false' &&
        (github.event_name != 'workflow_run' || github.event.workflow_run.name == 'CI') &&

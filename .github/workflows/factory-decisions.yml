@@ -2,6 +2,10 @@ name: Factory decision follow-up
 on:
   workflow_call:
     inputs:
+      dry_run:
+        description: Exercise live reads without publishing changes
+        type: boolean
+        default: false
       tick:
         type: boolean
         required: true
@@ -16,17 +20,41 @@ on:
         description: Issue numbers whose decision reconciliation failed
         value: ${{ jobs.remind.outputs.skipped }}
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Exercise live reads without publishing changes
+        type: boolean
+        default: false
 
 permissions: {}
 
 concurrency:
-  group: factory-decision-reminders
+  group: factory-decision-reminders${{ inputs.dry_run && format('-probe-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && inputs.dry_run
+    environment: factory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify the live decision inbox
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+        run: python3 -m scripts.factory.decisions probe
   remind:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/main' && !inputs.dry_run &&
       (inputs.tick == true || (toJSON(inputs.tick) != 'false' && github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-24.04
     environment: factory

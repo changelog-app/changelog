@@ -45,6 +45,28 @@ def comment_body(raw):
 
 
 class AdmissionTests(unittest.TestCase):
+    def test_compiled_smoke_checks_credentials_but_cannot_activate_inference(self):
+        from tests.test_assignment_isolation import WORKFLOWS, load_workflow
+
+        workflow = load_workflow(WORKFLOWS / "factory-planner.lock.yml")
+        jobs = workflow["jobs"]
+        for name in ("activation", "pre_activation"):
+            self.assertIn("github.event_name == 'workflow_dispatch' && !inputs.dry_run", jobs[name]["if"])
+        self.assertIn("activation", jobs["agent"]["needs"])
+        self.assertNotIn("always()", jobs["agent"]["if"])
+        self.assertIn("needs.agent.result != 'skipped'", jobs["safe_outputs"]["if"])
+        self.assertIn("needs.agent.result != 'skipped'", jobs["detection"]["if"])
+        self.assertIn("needs.detection.result == 'success'", jobs["route"]["if"])
+        self.assertNotIn("needs.deduplicate.result", jobs["conclusion"]["if"])
+        smoke = jobs["deduplicate"]
+        self.assertIn("!cancelled()", smoke["if"])
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.dry_run", smoke["if"])
+        self.assertEqual(smoke["environment"], "factory")
+        self.assertEqual(smoke["permissions"], {"contents": "read", "issues": "read"})
+        step, = [s for s in smoke["steps"] if s.get("if") == "inputs.dry_run"]
+        self.assertIn("status=healthy", step["run"])
+        self.assertEqual(step["env"]["COPILOT_GITHUB_TOKEN"], "${{ secrets.COPILOT_GITHUB_TOKEN }}")
+
     def test_both_identities_must_be_explicitly_allowed(self):
         allowed = frozenset({"kivarsha", "trusted-collaborator"})
         self.assertTrue(admitted("KIVARSHA", "trusted-collaborator", allowed))

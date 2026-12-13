@@ -56,6 +56,12 @@ class SmokeTests(unittest.TestCase):
         self.observe([{"workflow_run_id": 42}, self.completed(), [{"jobs": [{"conclusion": "success"}]}]])
         self.output.assert_not_called()
 
+    def test_failed_child_job_cannot_hide_behind_green_summary(self):
+        with self.assertRaises(RuntimeError):
+            self.observe([{"workflow_run_id": 42}, self.completed(),
+                          [{"jobs": [{"id": 8, "conclusion": "success"}, {"id": 9, "conclusion": "cancelled"}]}]])
+        self.output.assert_any_call("failure_url", "https://github.com/example/repo/actions/runs/42/job/9")
+
     def test_different_main_revision_never_authorizes_recovery(self):
         with self.assertRaises(ValueError):
             self.observe([{"workflow_run_id": 42}, self.completed(head_sha="b" * 40)])
