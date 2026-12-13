@@ -10,6 +10,7 @@ import re
 import time
 from urllib.parse import quote
 
+from scripts.factory import major_session
 from scripts.factory.parking import PARKED, session_notice
 from scripts.factory.planner import parse_comment, revision
 from scripts.factory.sweep_transport import request_headers, transport
@@ -25,7 +26,7 @@ REASONS = {
 STOPS = {"factory:halt", "factory:rejected", "needs:decision", "factory:blocked", "blocked"}
 LINKS = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
 ref(qualifiedName:"refs/heads/main"){target{oid}}
-issue(number:$number){closedByPullRequestsReferences(first:1,includeClosedPrs:true){totalCount}}}}"""
+issue(number:$number){closedByPullRequestsReferences(first:100,includeClosedPrs:true){totalCount nodes{number state closedAt}}}}}"""
 RECENT_PULL = "pulls?state=all&sort=updated&direction=desc&per_page=1"
 
 
@@ -115,6 +116,9 @@ def classify(assignment, timeline, now):
 
 def fence(repo, number, issue, timeline):
     """Same digest read independently by the isolated job immediately before assignment."""
+    if "pull_request" in issue:
+        pull = major_session.load(api, repo, number, issue, timeline)
+        return major_session.fence(api, repo, pull, timeline) if pull else None
     owner, name = repo.split("/")
     response = json.loads(run("api", "graphql", "-f", "query=" + LINKS, "-f", "owner=" + owner,
                               "-f", "name=" + name, "-F", f"number={number}"))
@@ -122,10 +126,14 @@ def fence(repo, number, issue, timeline):
         raise ValueError("incomplete linked pull request evidence")
     source = response["data"]["repository"]
     sha = source["ref"]["target"]["oid"]
-    count = source["issue"]["closedByPullRequestsReferences"]["totalCount"]
-    if not re.fullmatch(r"[a-f0-9]{40}", sha) or type(count) is not int or count < 0:
+    refs = source["issue"]["closedByPullRequestsReferences"]
+    count = refs["totalCount"]
+    if not re.fullmatch(r"[a-f0-9]{40}", sha) or type(count) is not int or count != len(refs["nodes"]):
         raise ValueError("invalid repository evidence")
-    if count:
+    assigned = max(stamp(r["created_at"]) for r in timeline if r["event"] == "assigned" and
+                   r["assignee"]["id"] == COPILOT_ID)
+    if any(pr["state"] not in {"CLOSED", "MERGED"} or not pr["closedAt"] or stamp(pr["closedAt"]) >= assigned
+           for pr in refs["nodes"]):
         return None
     watermarks = []
     for path in ("activity?per_page=1", RECENT_PULL):
@@ -137,15 +145,31 @@ def fence(repo, number, issue, timeline):
                            for row in rows])
     facts = [sha, issue["state"], issue["user"]["login"], issue["updated_at"], sorted(l["name"] for l in issue["labels"]),
              sorted(a["id"] for a in issue["assignees"]), watermarks,
+             sorted((pr["number"], pr["state"], pr["closedAt"]) for pr in refs["nodes"]),
              [(r["event"], r.get("id"), r.get("created_at"), r.get("updated_at"),
                r.get("commit_id"), r.get("sha")) for r in timeline]]
     return hashlib.sha256(json.dumps(facts, separators=(",", ":")).encode()).hexdigest()
 
 
+def closing_issues(repo, number, sha):
+    owner, name = repo.split("/")
+    query = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
+    pullRequest(number:$number){headRefOid closingIssuesReferences(first:100){
+    totalCount nodes{number repository{nameWithOwner}}}}}}"""
+    data = json.loads(run("api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name,
+                          "-F", f"number={positive(number)}"))
+    source = data["data"]["repository"]["pullRequest"]
+    links = source["closingIssuesReferences"]
+    if (data.get("errors") or source["headRefOid"] != sha or type(links["totalCount"]) is not int
+            or links["totalCount"] != len(links["nodes"])):
+        return None
+    return {(n["repository"]["nameWithOwner"], positive(n["number"])) for n in links["nodes"]}
+
+
 def unrelated_branch(repo, ref, number, pushed):
     if not ref.startswith("refs/heads/"):
         return False
-    owner, name = repo.split("/")
+    owner = repo.split("/")[0]
     branch = ref.removeprefix("refs/heads/")
     prs = api(f"repos/{repo}/pulls?state=all&head={quote(owner + ':' + branch, safe='')}&per_page=100", paginate=True)
     if len(prs) != 1:
@@ -160,31 +184,54 @@ def unrelated_branch(repo, ref, number, pushed):
         comparison = api(f"repos/{repo}/compare/{pushed}...{sha}?per_page=1")
         if comparison["status"] != "ahead" or comparison["merge_base_commit"]["sha"] != pushed:
             return False
-    query = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
-    pullRequest(number:$number){headRefOid closingIssuesReferences(first:100){
-    totalCount nodes{number repository{nameWithOwner}}}}}}"""
-    data = json.loads(run("api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name,
-                          "-F", f"number={positive(pr['number'])}"))
-    source = data["data"]["repository"]["pullRequest"]
-    links = source["closingIssuesReferences"]
-    return (not data.get("errors") and source["headRefOid"] == sha
-            and links["totalCount"] == len(links["nodes"]) > 0
-            and all(n["repository"]["nameWithOwner"] == repo and positive(n["number"]) != number
-                    for n in links["nodes"]))
+    links = closing_issues(repo, pr["number"], sha)
+    return bool(links) and all(repository == repo and n != number for repository, n in links)
 
 
-def no_output(repo, number, timeline, since, now):
+def closing_clause(repo, number):
+    return re.compile(rf"(?i)\b(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))\s+"
+                      rf"(?:(?:{re.escape(repo)})?#|https://github\.com/{re.escape(repo)}/(?:issues|pull)/){number}\b")
+
+
+def unrelated_mention(repo, number, source):
+    n = source.get("number")
+    if type(n) is not int or n <= 0 or source["pull_request"].get("url") != f"https://api.github.com/repos/{repo}/pulls/{n}":
+        raise Unverifiable("unknown source of a pull request reference")
+    pr = api(f"repos/{repo}/pulls/{n}")
+    head = pr["head"]
+    if (pr["number"] != n or pr["base"]["repo"]["full_name"] != repo or not head["repo"] or
+            not isinstance(head["ref"], str) or not head["ref"] or not re.fullmatch(r"[a-f0-9]{40}", head["sha"])):
+        raise Unverifiable("unverified head of a referencing pull request")
+    if closing_clause(repo, number).search(pr["body"] or ""):
+        return False
+    links = closing_issues(repo, n, head["sha"])
+    if links is None:
+        raise Unverifiable("incomplete closing links on a referencing pull request")
+    if (repo, number) in links:
+        return False
+    agent = (positive(pr["user"]["id"]) == COPILOT_ID or head["ref"].startswith("copilot/") or
+             any(positive(a["id"]) == COPILOT_ID for a in pr["assignees"]))
+    if not agent and pr["user"]["type"] == "User" or links and all(r == repo for r, _ in links):
+        return True
+    raise Unverifiable("cannot attribute a referencing pull request")
+
+
+def no_output(repo, number, timeline, assignment, now, *, head_ref=None):
+    since = order(assignment)[0]
     if now - since > timedelta(days=364):
         raise Unverifiable("assignment exceeds activity retention")
-    for row in timeline:
+    # REST timeline is chronological. Some commit/cross-reference rows lack
+    # server timestamps; use the exact assignment event as the boundary.
+    for row in timeline[timeline.index(assignment) + 1:]:
         if row["event"] == "cross-referenced" and "pull_request" in row["source"]["issue"]:
+            if not unrelated_mention(repo, number, row["source"]["issue"]):
+                return False
+        if (row["event"] == "committed" and head_ref is None or
+                row["event"] in {"referenced", "head_ref_force_pushed", "connected"}):
             return False
-        if row["event"] in {"committed", "referenced", "head_ref_force_pushed", "connected"}:
-            return False
-    links = re.compile(rf"(?i)\b(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))\s+"
-                       rf"(?:{re.escape(repo)})?#{number}\b")
+    links = closing_clause(repo, number)
     pulls = api(f"repos/{repo}/pulls?state=open&per_page=100", paginate=True)
-    if any(links.search(pr["body"] or "") for pr in pulls):
+    if any(links.search(pr["body"] or "") for pr in pulls if head_ref is None or pr["number"] != number):
         return False
     # Session timeline need not contain a push. An unattributed Copilot branch
     # update might belong to this issue, even before a PR exists.
@@ -195,6 +242,9 @@ def no_output(repo, number, timeline, since, now):
         for row in page:
             if stamp(row["timestamp"]) < since:
                 return True
+            if (head_ref and row["ref"] == head_ref and
+                    row["activity_type"] in {"push", "force_push", "branch_creation", "branch_deletion"}):
+                return False
             if (row["activity_type"] in {"push", "force_push", "branch_creation"}
                     and (row["actor"]["id"] == COPILOT_ID or row["ref"].startswith("refs/heads/copilot/"))
                     and (row["ref"], row["after"]) not in unrelated):
@@ -246,9 +296,11 @@ def inspect(repo, number, allowed, now):
     path = f"repos/{repo}/issues/{number}"
     issue = api(path)
     labels = {row["name"] for row in issue["labels"]}
+    major = "pull_request" in issue
     if (issue["url"] != f"https://api.github.com/{path}" or issue["number"] != number
-            or issue["state"] != "open" or "pull_request" in issue
-            or issue["user"]["login"].casefold() not in allowed or "plan:posted" not in labels
+            or issue["state"] != "open"
+            or (major and (major_session.PENDING not in labels or not major_session.trusted(issue["user"])))
+            or (not major and (issue["user"]["login"].casefold() not in allowed or "plan:posted" not in labels))
             or labels & STOPS or any(a["id"] != COPILOT_ID and a["login"] != "kivarsha"
                                      for a in issue["assignees"])):
         return None
@@ -267,13 +319,14 @@ def inspect(repo, number, allowed, now):
     reason = classify(assignment, timeline, now)
     if not reason:
         return None
-    if not current_plan(issue, timeline):
+    pull = major_session.load(api, repo, number, issue, timeline) if major else None
+    if (major and not pull) or (not major and not current_plan(issue, timeline)):
         return None
     parks = ordered(row for row in timeline if row["event"] in {"labeled", "unlabeled"} and row["label"]["name"] == PARKED)
     retries, used_cycles = prior_cycles(changes, records, timeline, parks, event, issue["url"])
     mode = "park" if retries else "retry"
     record = records.get((mode, event))
-    if record and (order(record[1])[0] < order(assignment)[0] or record[0] != reason):
+    if record and order(record[1])[0] < order(assignment)[0]:
         return None
     parked = PARKED in labels
     if parked != bool(parks and parks[-1]["event"] == "labeled"):
@@ -288,7 +341,7 @@ def inspect(repo, number, allowed, now):
             return None
         cycle = used_cycles + 1
         retry = (order(parks[-1])[0] + timedelta(days=1)).date()
-        notice = session_notice(REASONS[reason], parks[-1]["id"], cycle, retry.isoformat())
+        notice = session_notice(REASONS[record[0]], parks[-1]["id"], cycle, retry.isoformat())
         notices = notices_for(timeline, parks[-1])
         if not notices and assigned:
             action = ("notice", notice)
@@ -310,8 +363,9 @@ def inspect(repo, number, allowed, now):
         action = ("release", None)
     else:
         action = ("park", None)
-    token = fence(repo, number, issue, timeline)
-    if not token or not no_output(repo, number, timeline, order(assignment)[0], now):
+    token = major_session.fence(api, repo, pull, timeline) if major else fence(repo, number, issue, timeline)
+    if not token or not no_output(repo, number, timeline, assignment, now,
+                                  head_ref="refs/heads/" + pull["head"]["ref"] if major else None):
         return None
     return (*action, token)
 
@@ -336,7 +390,8 @@ def reconcile(repo, number, allowed, clock, clear):
         if action == "notice":
             write_json(path + "/comments", "POST", {"body": body})
         elif action == "release":
-            write_json(path + "/assignees", "DELETE", {"assignees": ["copilot-swe-agent[bot]"]})
+            login, = [a["login"] for a in issue["assignees"] if a["id"] == COPILOT_ID]
+            write_json(path + "/assignees", "DELETE", {"assignees": [login]})
         elif action == "unpark":
             run("api", "--method", "DELETE", path + "/labels/factory%3Aparked")
         elif action == "park":
@@ -368,9 +423,10 @@ def main():
     try:
         clock = server_clock(repo)
         issues = api(f"repos/{repo}/issues?state=open&labels=plan%3Aposted&per_page=100", paginate=True)
-        for item in issues:
-            if "pull_request" in item or item["user"]["login"].casefold() not in allowed:
-                continue
+        majors = api(f"repos/{repo}/issues?state=open&labels=factory%3Amajor-pending&per_page=100", paginate=True)
+        candidates = [i for i in issues if "pull_request" not in i and i["user"]["login"].casefold() in allowed]
+        candidates.extend(i for i in majors if "pull_request" in i and major_session.trusted(i["user"]))
+        for item in candidates:
             n = positive(item["number"])
             try:
                 token = reconcile(repo, n, allowed, clock, recovery_clear)

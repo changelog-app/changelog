@@ -24,7 +24,7 @@ class Fixture:
                       "assignees": [AGENT], "labels": [{"name": "plan:posted"}]}
         self.rows = []
         self.writes = []
-        self.links = 0
+        self.links = []
         self.pulls = []
         self.activity = []
         self.sha = "a" * 40
@@ -55,7 +55,8 @@ class Fixture:
     def run(self, *args):
         if "graphql" in args:
             return json.dumps({"data": {"repository": {"ref": {"target": {"oid": self.sha}},
-                                "issue": {"closedByPullRequestsReferences": {"totalCount": self.links}}}}})
+                                "issue": {"closedByPullRequestsReferences": {
+                                    "totalCount": len(self.links), "nodes": self.links}}}}})
         self.assert_mutation(args == ("api", "--method", "DELETE", PATH + "/labels/factory%3Aparked"))
         self.writes.append("unpark")
         self.issue["labels"].remove({"name": session.PARKED})
@@ -153,7 +154,7 @@ class SessionRecoveryTests(unittest.TestCase):
                     elif change == "head":
                         f.sha = "b" * 40
                     elif change == "link":
-                        f.links = 1
+                        f.links = [{"number": 8, "state": "OPEN", "closedAt": None}]
                     elif change == "session":
                         f.event("copilot_work_started", performed_via_github_app={"id": 1143301})
                     else:
@@ -177,12 +178,34 @@ class SessionRecoveryTests(unittest.TestCase):
                 f.activity = [{"timestamp": "2026-01-02T10:30:00Z", "activity_type": "push", "actor": AGENT,
                                "ref": "refs/heads/copilot/unbound", "after": "a" * 40}]
             with patch.object(session, "unrelated_branch", return_value=False):
-                if kind == "push":
-                    with self.assertRaisesRegex(session.Unverifiable, "cannot attribute"):
+                if kind in {"timeline", "push"}:
+                    with self.assertRaises(session.Unverifiable):
                         f.reconcile()
                 else:
                     self.assertIsNone(f.reconcile())
             self.assertFalse(f.writes)
+
+    def test_reference_from_unrelated_pr_is_not_output(self):
+        f = Fixture()
+        assigned = f.rows[0]
+        source = {"number": 43, "pull_request": {"url": f"https://api.github.com/repos/{REPO}/pulls/43"}}
+        timeline = [assigned, {"event": "cross-referenced", "source": {"issue": source}}]
+        for author, branch, closes, outcome in (
+                (OWNER, "maintenance", [], True), (OWNER, "maintenance", [7], False),
+                (AGENT, "copilot/other", [], None), (AGENT, "copilot/other", [8], True)):
+            pr = {"number": 43, "body": "Similar to #7.", "assignees": [], "user": author | {"type": "User"},
+                  "base": {"repo": {"full_name": REPO}}, "head": {
+                      "ref": branch, "repo": {"full_name": REPO}, "sha": "a" * 40}}
+            links = {"totalCount": len(closes), "nodes": [{"repository": {"nameWithOwner": REPO}, "number": n} for n in closes]}
+            result = {"data": {"repository": {"pullRequest": {"headRefOid": "a" * 40, "closingIssuesReferences": links}}}}
+            with self.subTest(author=author, closes=closes), \
+                 patch.object(session, "api", side_effect=lambda path, **_: pr if path.endswith("/pulls/43") else []), \
+                 patch.object(session, "run", return_value=json.dumps(result)), patch.object(session, "api_pages", return_value=[[]]):
+                if outcome is None:
+                    with self.assertRaisesRegex(session.Unverifiable, "cannot attribute"):
+                        session.no_output(REPO, 7, timeline, assigned, f.now)
+                else:
+                    self.assertEqual(session.no_output(REPO, 7, timeline, assigned, f.now), outcome)
 
     def test_known_other_branch_requires_complete_links_at_same_head(self):
         head = {"repo": {"full_name": REPO}, "ref": "copilot/other", "sha": "a" * 40}
@@ -209,3 +232,33 @@ class SessionRecoveryTests(unittest.TestCase):
         f.rows[-2]["updated_at"] = f.now.isoformat().replace("+00:00", "Z")
         self.assertIsNone(f.reconcile())
         self.assertNotIn("unpark", f.writes)
+
+    def test_finished_session_keeps_running_intent_and_historical_links_do_not_veto(self):
+        f = Fixture()
+        f.links = [{"number": 90, "state": "CLOSED", "closedAt": "2026-01-01T10:00:00Z"}]
+        f.rows.insert(0, {"event": "cross-referenced", "source": {"issue": {"pull_request": {}}}})
+        f.now += timedelta(hours=1)
+        self.assertTrue(f.reconcile())
+        f.issue["assignees"].append(AGENT)
+        f.event("assigned", assignee=AGENT, actor=OWNER)
+        f.event("copilot_work_started", performed_via_github_app={"id": 1143301})
+        f.now += timedelta(minutes=61)
+        f.reconcile(lambda *_: len(f.writes) == 2)
+        self.assertEqual(f.writes[-1], "notice")
+        f.now += timedelta(seconds=1)
+        f.event("copilot_work_finished", performed_via_github_app={"id": 1143301})
+        f.reconcile()
+        self.assertEqual(f.writes[-3:], ["park", "notice", "release"])
+        self.assertIn(session.REASONS["running"], f.rows[-2]["body"])
+
+    def test_pr_progress_uses_server_push_not_commit_dates(self):
+        f = Fixture()
+        assigned = f.rows[0]
+        rows = [assigned, {"event": "committed", "sha": "a" * 40}]
+        branch = "refs/heads/dependabot/pip/example"
+        with patch.object(session, "api", return_value=[]), patch.object(session, "api_pages", return_value=[[]]):
+            self.assertTrue(session.no_output(REPO, 7, rows, assigned, f.now, head_ref=branch))
+        for kind in ("push", "force_push", "branch_creation", "branch_deletion"):
+            activity = {"timestamp": assigned["created_at"], "activity_type": kind, "ref": branch}
+            with patch.object(session, "api", return_value=[]), patch.object(session, "api_pages", return_value=[[activity]]):
+                self.assertFalse(session.no_output(REPO, 7, rows, assigned, f.now, head_ref=branch))

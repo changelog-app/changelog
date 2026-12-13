@@ -1,0 +1,107 @@
+import copy
+from datetime import timedelta
+import unittest
+
+from scripts.factory import major_session as major
+from tests.test_session_recovery import AGENT, BOT, OWNER, REPO, Fixture
+
+
+class MajorFixture(Fixture):
+    def __init__(self):
+        super().__init__()
+        self.agent = AGENT | {"login": "Copilot"}
+        self.issue.update(pull_request={}, user={"id": major.DEPENDABOT_ID, "login": "dependabot[bot]"},
+                          assignees=[self.agent], labels=[{"name": major.PENDING}])
+        self.rows.clear()
+        self.head = {"ref": "dependabot/pkg", "sha": self.sha, "repo": {"full_name": REPO}}
+        self.base = {"ref": "main", "sha": "b" * 40, "repo": {"full_name": REPO}}
+        self.children = []
+        self.receipt()
+        self.event("committed", sha=self.sha)
+        self.event("assigned", assignee=self.agent, actor=OWNER)
+        self.now += timedelta(minutes=31)
+
+    def receipt(self):
+        text = f"<!-- factory-dependabot-major:v1:{self.head['sha']} -->"
+        row = self.event("commented", user=BOT, issue_url=self.issue["url"], body=text)
+        row["updated_at"] = row["created_at"]
+
+    def api(self, path, **kwargs):
+        if path.endswith("/pulls/7"):
+            return copy.deepcopy(self.issue | {"head": self.head, "base": self.base, "draft": False})
+        if "pulls?state=all&base=" in path:
+            return self.children
+        return super().api(path, **kwargs)
+
+    def write(self, path, verb, payload):
+        if verb == "DELETE":
+            self.assert_mutation(payload == {"assignees": ["Copilot"]})
+            self.issue["assignees"].remove(self.agent)
+            self.event("unassigned", assignee=self.agent, actor=BOT)
+            self.writes.append("release")
+        else:
+            super().write(path, verb, payload)
+
+
+class MajorRecoveryTests(unittest.TestCase):
+    def test_old_head_and_quoted_completion_are_not_current_work(self):
+        f = MajorFixture()
+        f.rows[0]["created_at"] = f.rows[0]["updated_at"] = "2026-01-02T10:01:00Z"
+        for when, text in (("2026-01-02T10:00:00Z", "Factory major review complete."),
+                           ("2026-01-02T10:02:00Z", "Still waiting.\n> Factory major review complete.")):
+            f.event("commented", user=f.agent, created_at=when, updated_at=when, body=text)
+        self.assertTrue(f.reconcile())
+
+    def test_retry_budget_and_dated_parks_survive_new_approved_heads(self):
+        f = MajorFixture()
+        self.assertRegex(f.reconcile(), "^[0-9a-f]{64}$")
+        self.assertEqual(f.writes, ["notice", "release"])
+        for cycle in range(1, 4):
+            f.now += timedelta(minutes=1)
+            f.head["sha"] = str(cycle) * 40
+            f.receipt()
+            f.issue["assignees"].append(f.agent)
+            f.event("assigned", assignee=f.agent, actor=OWNER)
+            f.now += timedelta(minutes=31)
+            self.assertIsNone(f.reconcile())
+            self.assertEqual(f.writes[-4:], ["notice", "park", "notice", "release"])
+            f.now += timedelta(days=1)
+            self.assertEqual(bool(f.reconcile()), cycle <= 2)
+
+    def test_approval_work_and_outage_guards(self):
+        for kind in ("approved-other-head", "edited", "duplicate", "ready", "complete", "spoof", "child",
+                     "head-fork", "base-fork", "base-ref", "push", "outage", "late-head"):
+            with self.subTest(kind=kind):
+                f = MajorFixture()
+                if kind == "approved-other-head":
+                    f.head["sha"] = "d" * 40
+                elif kind == "edited":
+                    f.rows[0]["updated_at"] = "2026-01-09T00:00:00Z"
+                elif kind == "duplicate":
+                    f.receipt()
+                elif kind == "ready":
+                    f.issue["labels"].append({"name": major.READY})
+                elif kind == "complete":
+                    row = f.event("commented", user=f.agent, body="Factory major review complete.\n> Details")
+                    row["updated_at"] = row["created_at"]
+                elif kind == "spoof":
+                    f.issue["user"]["id"] = 123
+                elif kind == "child":
+                    f.children = [{"number": 15}]
+                elif kind == "head-fork":
+                    f.head["repo"]["full_name"] = "elsewhere/fork"
+                elif kind == "base-fork":
+                    f.base["repo"]["full_name"] = "elsewhere/fork"
+                elif kind == "base-ref":
+                    f.base["ref"] = "other"
+                elif kind == "push":
+                    f.activity = [{"timestamp": "2026-01-02T10:01:00Z", "activity_type": "force_push",
+                                   "ref": "refs/heads/dependabot/pkg", "actor": OWNER}]
+
+                def gate(*_):
+                    if kind == "late-head":
+                        f.head["sha"] = "d" * 40
+                    return kind != "outage"
+
+                self.assertIsNone(f.reconcile(gate))
+                self.assertFalse(f.writes)

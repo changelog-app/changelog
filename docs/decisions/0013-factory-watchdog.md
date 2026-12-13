@@ -81,6 +81,8 @@ pushes. Allow one reassignment through the normal assignment queue after
 output. If still stuck, park with the reason and a UTC retry date. Only
 verified stuck-session parks may resume by date. After two dated retries,
 leave the issue parked for manual review. Preserve budgets across heads.
+For a major dependency update, Copilot works on an existing PR. Check that
+PR's approved head, session, and review progress before treating it as stuck.
 
 After 30 minutes without a plan, reserve and dispatch at most two retries
 on the eligible issue. Wait for active planner runs. Report exhaustion in

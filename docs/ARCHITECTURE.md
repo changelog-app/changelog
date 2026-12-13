@@ -173,9 +173,10 @@ text. Invalid model output gets one retry on the same issue revision after
 the bot removes its unverified comment. Retry prompt gets only the code.
 Changed or malformed issue input blocks retry. For a missing plan, the
 watchdog dispatches the planner on `main` with the issue number, revision
-and retry reservation. It does not replay a label. Watchdog lists exhausted
-retries by issue number and code; no owner ping. Clear `factory:plan-failed`
-before explicitly replanning an exhausted issue. Inference token stays outside gh-aw
+and retry reservation. It does not replay a label. The watchdog lists spent
+retries and incomplete plan evidence by issue number without an owner ping.
+If invalid model output set `factory:plan-failed`, clear it before explicitly
+replanning. The inference token stays outside the gh-aw
 agent container. Owner decides consequential options, not routine PRs.
 One-way doors need cross-family council when verified tooling supports it.
 Assignment live since [#29](https://github.com/kivarsha/changelog/pull/29).
