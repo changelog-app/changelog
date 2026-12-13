@@ -83,7 +83,7 @@ module FactoryWorkflowInvariants
   # Recovery trusts outputs and code from the other main-only jobs; pin them too.
   SMOKE_DIGEST = "12addf1c11e1ff77f12db67a53a35bcc5f818255e251ec5274a379084e0fdbab"
   CHECKS = ".github/workflows/factory-trusted-checks.yml"
-  CHECKS_DIGEST = "a1fd42e0dc37f8d96564d9739fefd77e4a538b969bb08b44cfaeb025fd53900a"
+  CHECKS_DIGEST = "4fd12cb800adf07675891e01b39b708c5ccb0cd906259efceeaaf6e6407c796d"
   # Review the entire inline job, including its inputs and entry conditions.
   ASSIGNMENT_JOBS = {
     [".github/workflows/factory-assign.yml", "assign"] => "0bbfcc3d862d5ccfb8ff5f5e933e541a60b2f54b53315d32e0ca8e6544129434",

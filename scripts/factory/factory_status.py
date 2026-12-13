@@ -3,6 +3,8 @@
 import re
 from datetime import datetime
 
+from .trusted_reasons import CHECK_REASONS
+
 
 TITLE = "Factory status"
 ACTOR = "__typename login ... on Bot { databaseId }"
@@ -96,6 +98,15 @@ TRUSTED_UNVERIFIED = {"trusted_unverified": "Trusted check evidence could not be
                          for name in ("invariants", "privacy", "plan-scope", "review")}}
 SKIPS.update(TRUSTED_FAILED | TRUSTED_UNVERIFIED)
 
+TRUSTED_DIAGNOSTICS = {
+    f"trusted_{mode}_{name.removeprefix('factory/')}:{code}":
+        f"Trusted admission {mode}: {name} ({code})"
+    for mode in ("warned", "blocked")
+    for name, codes in CHECK_REASONS.items()
+    for code in codes | {"check_unverified"}
+}
+SKIPS.update(TRUSTED_DIAGNOSTICS)
+
 # Prefer the first actionable wait. Keep other observed skips in the reason cell.
 WAITS = [
     ({"assign_full", "assign_cap"}, "Free slot", "Factory: assign after a slot opens"),
@@ -106,6 +117,8 @@ WAITS = [
     ({"queue_repair_limit"}, "Manual review", "Maintainer: inspect failed merge-group checks"),
     ({"queue_repair_sent"}, "Repair", "Copilot: repair failed merge-group checks"),
     ({"queue_failed"}, "New head", "Author: resolve failed merge-group checks"),
+    ({key for key in TRUSTED_DIAGNOSTICS if key.startswith("trusted_blocked_")},
+     "Trusted checks", "Factory: recheck the current PR head and base"),
     (set(TRUSTED_FAILED), "Trusted checks", "Author: resolve the failed trusted checks"),
     (set(TRUSTED_UNVERIFIED), "Trusted checks", "Factory: recheck the current PR head and base"),
     ({"checks_failed", "repair_sent"}, "Repair", "Author: resolve failed checks"),
@@ -161,7 +174,12 @@ def notes(sweeps, items, bases):
             n, _, code = token.partition(":")
             if re.fullmatch(r"[1-9][0-9]{0,14}", n) and controller in SKIPS:
                 base, _, sha = code.partition(":")
-                if base in TRUSTED_FAILED or base in TRUSTED_UNVERIFIED:
+                if base.startswith(("trusted_warned_", "trusted_blocked_")):
+                    diagnostic, _, sha = sha.partition(":")
+                    base = f"{base}:{diagnostic}"
+                    if base not in TRUSTED_DIAGNOSTICS:
+                        continue
+                if base in TRUSTED_FAILED or base in TRUSTED_UNVERIFIED or base in TRUSTED_DIAGNOSTICS:
                     sha, _, target = sha.partition(":")
                     if (controller != "watchdog" or items.get(int(n), ())[:2] != ("PR", sha)
                             or not re.fullmatch(r"[a-f0-9]{40}", sha) or not re.fullmatch(r"[a-f0-9]{40}", target)

@@ -1,10 +1,11 @@
 import base64
 from datetime import datetime, timezone
 import hashlib
-import json
+import io
 import os
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from scripts.factory import trusted_checks as checks
 from tests.factory_fixtures import REPO as REPO_SLUG
@@ -21,8 +22,7 @@ RUN = {"path": ".github/workflows/ci.yml", "event": "pull_request", "head_sha": 
 
 class IssuerTests(unittest.TestCase):
     def test_issuer_environment_requires_exact_main_branch_policy(self):
-        def policies(method, path, credential):
-            self.assertIsNone(credential)
+        def policies(method, path):
             if not path.endswith("/deployment-branch-policies"):
                 return {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
             return {"total_count": 1, "branch_policies": [
@@ -52,20 +52,20 @@ class IssuerTests(unittest.TestCase):
         owner, name = REPO_SLUG.split("/")
         refs = {"totalCount": 1, "nodes": [{"number": 7, "repository": {"nameWithOwner": "other/repo"}}]}
         payload = {"data": {"repository": {"pullRequest": {"closingIssuesReferences": refs}}}}
-        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO_SLUG, GH_TOKEN="synthetic"), \
-                patch.object(checks.subprocess, "run") as graphql, patch.object(checks, "api") as api:
-            graphql.return_value.stdout = json.dumps(payload)
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO_SLUG), patch.object(checks, "api") as api:
+            api.return_value = payload
             self.assertIsNone(checks.approved_plan(PR))
-            api.assert_not_called()
+            api.assert_called_once()
+            method, path, body = api.call_args.args
+            self.assertEqual((method, path, api.call_args.kwargs), ("POST", "graphql", {"repository": False}))
+            self.assertIn("repository(owner:$owner,name:$name)", body["query"])
+            self.assertEqual(body["variables"], {"owner": owner, "name": name, "number": 17})
+            api.reset_mock()
             refs["nodes"][0]["repository"]["nameWithOwner"] = REPO_SLUG
-            graphql.return_value.stdout = json.dumps(payload)
-            api.side_effect = [{"comments": 0}, []]
+            api.side_effect = [payload, {"comments": 0}, []]
             with patch.object(checks, "approved_paths", return_value={"paths": ["App/View.swift"]}):
                 self.assertEqual(checks.approved_plan(PR), {"paths": ["App/View.swift"]})
-            query, *variables = graphql.call_args.args[0][4:]
-            self.assertIn("repository(owner:$owner,name:$name)", query)
-            self.assertEqual(variables, ["-f", f"owner={owner}", "-f", f"name={name}", "-F", "number=17"])
-            self.assertEqual([call.args for call in api.call_args_list],
+            self.assertEqual([call.args for call in api.call_args_list[1:]],
                              [("GET", "issues/7"), ("GET", "issues/7/comments?per_page=100")])
 
     def test_diff_reads_objects_not_patches_or_paths(self):
@@ -80,14 +80,50 @@ class IssuerTests(unittest.TestCase):
             self.assertEqual([c.args for c in api.call_args_list], [("GET", "git/blobs/" + oid)] * 2)
         for bad in (entry[:1] + ("120000",) + entry[2:], entry[:3] + (checks.LIMIT + 1,)):
             with patch.object(checks, "tree", side_effect=[{}, {"unsafe": bad}]), \
-                    patch.object(checks, "api") as api, self.assertRaises(ValueError):
+                    patch.object(checks, "api") as api, self.assertRaisesRegex(checks.EvaluationError, "^change_unsupported$"):
                 checks.changes_between(BASE, HEAD)
             api.assert_not_called()
 
     def test_rejects_truncated_tree(self):
-        with patch.object(checks, "api", side_effect=[{"sha": HEAD, "tree": {"sha": BASE}},
-                                                    {"sha": BASE, "truncated": True}]), self.assertRaises(ValueError):
-            checks.tree(HEAD)
+        with patch.object(checks, "api", side_effect=[{"sha": BASE, "tree": {"sha": HEAD}},
+                                                    {"sha": HEAD, "truncated": True}]), \
+                self.assertRaisesRegex(checks.EvaluationError, "^tree_incomplete$"):
+            checks.changes_between(BASE, HEAD)
+
+    def test_change_count_and_blob_failures_expose_no_content(self):
+        entry = ("blob", "100644", HEAD, 1)
+        for files, code in (({}, "change_count"), ({str(i): entry for i in range(201)}, "change_count"),
+                            ({"synthetic-sensitive-path": entry}, "blob_invalid")):
+            with self.subTest(code=code), patch.object(checks, "tree", side_effect=[{}, files]), \
+                    patch.object(checks, "api", return_value={"content": "synthetic-sensitive-text"}), \
+                    self.assertRaisesRegex(checks.EvaluationError, "^" + code + "$"):
+                checks.changes_between(BASE, HEAD)
+
+    def test_authenticated_environment_verification_distinguishes_rate_limits_from_access_denial(self):
+        diff = [{"status": "A", "path": "App/Example.swift", "old": None, "new": "reservedword"}]
+        for status, headers, body, expected in ((403, {"X-RateLimit-Remaining": "0"}, b"", "rate_limited"),
+                                                (403, {"Retry-After": "30"}, b"", "rate_limited"),
+                                                (403, {}, b"secondary rate limit", "rate_limited"),
+                                                (429, {}, b"", "rate_limited"), (403, {}, b"", "env_unverified")):
+            with self.subTest(status=status, headers=headers), patch.object(checks, "candidate", return_value=PR), \
+                    patch.object(checks, "changes_between", return_value=diff), \
+                    patch.object(checks, "approved_plan", side_effect=ValueError("private plan text")), \
+                    patch.dict(os.environ, GITHUB_REPOSITORY=REPO_SLUG, GH_TOKEN="synthetic",
+                               FACTORY_PRIVACY_DENYLIST="reservedword"), patch.object(checks, "build_opener") as opener:
+                send = opener.return_value.open
+                send.side_effect = HTTPError("https://example.invalid", status, "private response", headers, io.BytesIO(body))
+                reasons = checks.evaluate_run(RUN)["reasons"]
+                self.assertEqual(send.call_args.args[0].get_header("Authorization"), "Bearer " + os.environ["GH_TOKEN"])
+                self.assertEqual(reasons, {checks.INVARIANTS: expected, checks.PRIVACY: "policy_privacy",
+                                           checks.SCOPE: "plan_unverified", checks.REVIEW: "pass"})
+
+    def test_cannot_publish_raw_unexpected_errors_or_evaluate_halted_pull(self):
+        for labels, code in (([], "evaluation_incomplete"), ([{"name": "factory:halt"}], "policy_halted")):
+            with patch.object(checks, "candidate", return_value=PR | {"labels": labels}), \
+                    patch.object(checks, "changes_between", side_effect=ValueError("sensitive text")) as diff:
+                self.assertEqual(checks.evaluate_run(RUN)["reasons"], dict.fromkeys(checks.CHECKS, code))
+                if labels:
+                    diff.assert_not_called()
 
     def test_stale_pr_base_uses_real_policy_without_rebinding_report(self):
         app = "App/Example.swift"
@@ -112,14 +148,19 @@ class IssuerTests(unittest.TestCase):
                 for check in checks.CHECKS:
                     self.assertEqual(report["results"][check], check != failure, check)
 
-    def test_publisher_requires_exact_live_identity_and_boolean_results(self):
+    def test_publisher_requires_exact_live_identity_and_consistent_allowlisted_reasons(self):
         report = {"number": 17, "base": BASE, "head": HEAD, "metadata": checks.metadata(PR),
+                  "reasons": dict.fromkeys(checks.CHECKS, "pass"),
                   "results": dict.fromkeys(checks.CHECKS, True)}
         with patch.object(checks, "candidate", return_value=PR), patch.object(checks, "api") as api, \
                 patch.dict(os.environ, FACTORY_CHECKS_APP_ID="6187041"):
             with patch.dict(os.environ, FACTORY_CHECKS_APP_ID="6178861"), self.assertRaises(ValueError):
                 checks.publish(RUN, report)
-            for invalid in ({"head": BASE}, {"base": HEAD}, {"number": 18}, {"metadata": ""}, {"results": {}}):
+            for invalid in ({"head": BASE}, {"base": HEAD}, {"number": 18}, {"metadata": ""}, {"results": {}},
+                            {"reasons": {}}, {"reasons": report["reasons"] | {checks.SCOPE: "untrusted text"}},
+                            {"reasons": report["reasons"] | {checks.SCOPE: "policy_scope"}},
+                            {"results": report["results"] | {checks.SCOPE: False},
+                             "reasons": report["reasons"] | {checks.SCOPE: "policy_privacy"}}):
                 with self.assertRaises(ValueError):
                     checks.publish(RUN, report | invalid)
             api.assert_not_called()
@@ -128,20 +169,22 @@ class IssuerTests(unittest.TestCase):
             for call in api.call_args_list:
                 self.assertEqual(call.args[:2], ("POST", "check-runs"))
                 self.assertEqual(call.args[2]["head_sha"], HEAD)
+                self.assertEqual(call.args[2]["output"]["summary"], "pass")
                 self.assertEqual(call.args[2]["external_id"], f"factory:v1:17:{BASE}:{HEAD}")
                 self.assertEqual(call.kwargs, {"credential": "APP_TOKEN"})
             api.reset_mock()
             with patch.object(checks, "candidate", return_value=PR | {"labels": [{"name": "factory:halt"}]}):
                 checks.publish(RUN, report)
             self.assertEqual([c.args[2]["conclusion"] for c in api.call_args_list], ["failure"] * 4)
+            self.assertEqual([c.args[2]["output"]["summary"] for c in api.call_args_list], ["policy_halted"] * 4)
 
     def test_head_ci_success_cannot_override_policy_or_send_failed_privacy_input_to_review(self):
         diff = [{"status": "M", "path": "scripts/factory/privacy.py", "old": "policy", "new": "pass"}]
-        verdicts = dict.fromkeys(checks.CHECKS[:-1], True) | {"factory/privacy": False}
+        verdicts = dict.fromkeys(checks.CHECKS[:-1], "pass") | {"factory/privacy": "policy_privacy"}
         with patch.object(checks, "candidate", return_value=PR), \
                 patch.object(checks.subprocess, "check_output", return_value=BASE), \
                 patch.object(checks, "changes_between", return_value=diff), \
-                patch.object(checks, "verified_environments", return_value={"factory"}), \
+                patch.object(checks, "verified_environments", return_value=checks.ENVIRONMENTS), \
                 patch.object(checks, "approved_plan", return_value=None), \
                 patch("scripts.factory.trusted_policy.evaluate", return_value=verdicts), \
                 patch("scripts.factory.trusted_review.review") as review, \
@@ -153,6 +196,7 @@ class IssuerTests(unittest.TestCase):
             self.assertEqual(list(published.values()), ["failure", "success", "success", "success"])
             self.assertEqual(published["factory/privacy"], "failure")
             self.assertEqual(published["factory/review"], "success")
+            self.assertEqual(api.call_args_list[0].args[2]["output"]["summary"], "policy_privacy")
             review.assert_not_called()
 
     def test_approval_is_specific_to_owner_issue_plan_and_pr(self):
@@ -178,12 +222,11 @@ class IssuerTests(unittest.TestCase):
             self.assertIsNone(checks.approved_paths(issue, evidence + [approval, approval], 17, now))
             self.assertIsNone(checks.approved_paths(issue, evidence + [approval], 17, now.replace(day=9)))
             with patch.dict(os.environ, FACTORY_OWNER_LOGIN="Factory-Lead"), \
-                    patch.object(checks.subprocess, "check_output",
-                                 return_value=b'{"id":42,"type":"User","login":"factory-lead"}') as lookup:
+                    patch.object(checks, "api", return_value={"id": 42, "type": "User", "login": "factory-lead"}) as lookup:
                 configured = approval | {"user": {"login": "factory-lead", "id": 42}}
                 self.assertEqual(checks.approved_paths(issue, evidence + [configured], 17, now),
                                  {"paths": ["App/View.swift"]})
-                lookup.assert_called_once_with(["gh", "api", "users/factory-lead"], timeout=30)
+                lookup.assert_called_once_with("GET", "users/factory-lead", repository=False)
                 self.assertIsNone(checks.approved_paths(issue, evidence + [approval], 17, now))
                 wrong = configured | {"user": configured["user"] | {"id": 49215128}}
                 self.assertIsNone(checks.approved_paths(issue, evidence + [wrong], 17, now))

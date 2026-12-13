@@ -12,12 +12,10 @@ from pathlib import Path
 import subprocess
 
 from . import diff_inventory, grant, privacy
+from .trusted_reasons import INVARIANTS, PASS, PRIVACY, SCOPE
 
 
 ROOT = Path(__file__).resolve().parents[2]
-INVARIANTS = "factory/invariants"
-PRIVACY = "factory/privacy"
-SCOPE = "factory/plan-scope"
 
 
 def _inventory(changes):
@@ -85,11 +83,11 @@ def _invariants(pr, changes, inventory):
 
 
 def evaluate(pr, changes, plan, denylist):
-    results = dict.fromkeys((INVARIANTS, PRIVACY, SCOPE), False)
     try:
         inventory = _inventory(changes)
     except (TypeError, KeyError, ValueError):
-        return results
+        return dict.fromkeys((INVARIANTS, PRIVACY, SCOPE), "change_unsupported")
+    results = {PRIVACY: "policy_privacy_unavailable", SCOPE: "plan_missing", INVARIANTS: "policy_invariants"}
     try:
         texts = [pr["title"], pr["body"] if pr["body"] is not None else "", pr["head"]["ref"]]
         hunks = _hunks(changes)
@@ -99,15 +97,19 @@ def evaluate(pr, changes, plan, denylist):
             # Inspect unescaped old/new hunk text too, including review context.
             for side in ("-", "+"):
                 texts.append("".join(line[1:] for line in item["patch"] if line[:1] in (side, " ")))
-        results[PRIVACY] = privacy.passes("\n".join(texts), denylist)
+        results[PRIVACY] = PASS if privacy.passes("\n".join(texts), denylist) else "policy_privacy"
     except (AttributeError, TypeError, KeyError, ValueError):
         pass
     try:
-        results[SCOPE] = isinstance(plan, dict) and set(plan) == {"paths"} and grant.covers(plan["paths"], inventory)
+        if plan is not None:
+            results[SCOPE] = "policy_scope"
+            if isinstance(plan, dict) and set(plan) == {"paths"} and grant.covers(plan["paths"], inventory):
+                results[SCOPE] = PASS
     except (TypeError, ValueError):
         pass
     try:
-        results[INVARIANTS] = _invariants(pr, changes, inventory)
+        if _invariants(pr, changes, inventory):
+            results[INVARIANTS] = PASS
     except (OSError, subprocess.SubprocessError, TypeError, KeyError, ValueError):
         pass
     return results
