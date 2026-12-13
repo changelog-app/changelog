@@ -236,10 +236,10 @@ def process_branches(repo, skipped=None):
     return found
 
 
-def update_candidate(pull, repo, allowed, *, require_armed=True):
+def update_candidate(pull, repo, allowed):
     labels = {label["name"] for label in pull["labels"]}
     if (not trusted_pull(pull, repo, allowed) or pull["draft"] is not False or
-            (require_armed and pull.get("auto_merge") is None) or not safe_branch(pull["head"]["ref"]) or
+            not safe_branch(pull["head"]["ref"]) or
             labels & {"factory:halt", "factory:parked", "needs:decision", "factory:rejected",
                       "factory:major-pending", "factory:blocked", "blocked"}):
         return False
@@ -261,7 +261,7 @@ def behind_revision(repo, allowed, candidate, head, base):
     path = f"repos/{repo}/pulls/{candidate}"
     live = api(path)
     if (not update_candidate(live, repo, allowed) or live["head"]["sha"] != head or
-            live["base"]["sha"] != base or live["mergeable"] is not True or live["mergeable_state"] != "behind"):
+            live["mergeable"] is not True or live["mergeable_state"] != "behind"):
         return False
     return api(f"repos/{repo}/git/ref/heads/main")["object"]["sha"] == base
 

@@ -501,8 +501,6 @@ jobs:
                 refresh_pull || return 0
                 if ! same_revision || ! armable; then return 0; fi
               fi
-              # With pinned checks, a behind PR cannot arm or receive an armed-only branch update.
-              if [ "$issuer" != bootstrap ] && jq -e '.mergeable_state == "behind"' <<<"$pull" >/dev/null; then return 0; fi
               printf '%s' "$checked_sha" >&3
               return 0
             fi

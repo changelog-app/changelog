@@ -219,16 +219,20 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertEqual(self.execute(armed, main=OTHER_SHA), (0, [DISARM]))
         self.assertEqual(self.execute(armed, fail_api="/git/ref/heads/main"), (1, [DISARM]))
 
-    def test_pinned_behind_head_does_not_consume_lane(self):
+    def test_pinned_behind_head_can_be_nominated_but_only_arms_after_update(self):
         behind = self.eligible_pull(mergeable_state="behind")
-        other = self.eligible_pull(head=behind["head"] | {"sha": OTHER_SHA}, mergeable_state="clean")
+        behind["head"]["sha"] = OTHER_SHA
+        behind["base"]["sha"] = OTHER_SHA
+        other = self.eligible_pull(mergeable_state="clean")
         for request, writes in ((None, []), ({"enabled_by": {"login": "factory-app[bot]"}}, [DISARM])):
             with self.subTest(request=request):
                 self.assertEqual(self.hardened(behind | {"auto_merge": request}, phase="prepare",
                                                sweep=(7, 8), second_pull=other), (0, writes))
-                self.assertEqual(self.nominees, {"8": OTHER_SHA})
+                self.assertEqual(self.nominees, {"7": OTHER_SHA, "8": SHA})
+        self.assertEqual(self.hardened(behind, head=OTHER_SHA, merge_state="BEHIND"), (0, []))
+        self.assertEqual(self.hardened(self.eligible_pull(mergeable_state="clean")), (0, [ARM]))
         self.assertEqual(self.execute(behind, phase="prepare"), (0, []))
-        self.assertEqual(self.nominees, {"7": SHA})
+        self.assertEqual(self.nominees, {"7": OTHER_SHA})
 
     def test_arm_sweeps_non_candidate_first_and_fails_closed(self):
         queued = self.eligible_pull(auto_merge=LEGACY)

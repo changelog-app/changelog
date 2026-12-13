@@ -102,6 +102,28 @@ class ElectionTests(unittest.TestCase):
         self.assertEqual(self.tick(event=self.event(9)), result | {"update": "false"})
         self.assertEqual(len(self.comments), 1)
 
+    def test_tick_49070740240_elects_oldest_behind_green_head_and_updates_once(self):
+        self.main = "2339684".ljust(40, "0")
+        for n in (131, 129):
+            self.add(n)
+            self.status[str(n)] = False, 4
+        self.main = "0e62616".ljust(40, "0")
+        head = self.nominations["129"]
+        result = self.tick()
+        self.assertEqual(result, dict(candidate="129", head=head, base=self.main, update="true", valid="true"))
+        with patch.object(wd, "run") as request, patch.object(wd, "metric"):
+            wd.update_behind(REPO, {"owner"}, result["candidate"], head, result["base"])
+            request.assert_called_once_with("api", "--method", "PUT", f"repos/{REPO}/pulls/129/update-branch",
+                                            "-f", f"expected_head_sha={head}")
+        self.assertEqual(self.tick(), result | {"update": "false"})
+
+        updated = "b" * 40
+        self.pulls[129]["head"]["sha"] = self.nominations["129"] = updated
+        self.pulls[129]["base"]["sha"] = self.main
+        self.pulls[129]["mergeable_state"] = "clean"
+        self.behind[updated] = False
+        self.assertEqual(self.tick(), result | {"head": updated, "update": "false"})
+
     def test_armed_current_head_takes_initial_slot_then_stays_until_departure(self):
         self.add(1)
         self.add(5, behind=False)  # Up to date, but not previously armed.
@@ -162,8 +184,6 @@ class ElectionTests(unittest.TestCase):
         self.tick()
         self.add(1)
         self.main = "c" * 40
-        for pull in self.pulls.values():
-            pull["base"]["sha"] = self.main
         result = self.tick(65)
         self.assertEqual((result["candidate"], result["update"]), ("4", "true"))
         self.assertEqual(self.tick(124)["update"], "false")
@@ -220,9 +240,6 @@ class ElectionTests(unittest.TestCase):
 
     def test_main_head_or_eligibility_race_blocks_output(self):
         self.add(1)
-        self.pulls[1]["base"]["sha"] = "e" * 40
-        self.assertEqual(self.tick(), election.NONE)
-        self.pulls[1]["base"]["sha"] = BASE
         with patch.object(election, "main_sha", side_effect=[BASE, "f" * 40]):
             self.assertEqual(self.tick(), election.NONE)
         self.nominations["1"] = "d" * 40

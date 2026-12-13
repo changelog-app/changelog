@@ -38,7 +38,9 @@ Under the watchdog lock, the merger nominates eligible PR heads. Keep the
 active candidate while its checks progress. When starting without a candidate,
 prefer an armed PR already current with `main`. Use oldest first within each
 eligible group, including Dependabot. Election reads live state and proposes
-a handoff without recording it. A confirmed red candidate, 60 minutes
+a handoff without recording it. Use `behind_by` from the comparison of live
+`main` to the nominated head, not the PR's base SHA, to determine freshness.
+A confirmed red candidate, 60 minutes
 without progress, or a PR leaving the queue
 allows handoff on the same `main` SHA.
 
@@ -47,8 +49,8 @@ the arm job succeeds does the recorder write the handoff in a bot-owned
 comment on the rolling watchdog issue. If `main` advanced while arming,
 skip the stale proposal. A PUT requires a recorded reservation for the
 candidate PR, base SHA and head SHA. `update_behind`
-rechecks the reservation's head and current `main` before writing. Require an
-armed, non-draft, open PR from an eligible author and the same repository,
+rechecks the reservation's head and current `main` before writing. Require a
+non-draft, open PR from an eligible author and the same repository,
 targeting `main`, no halt or park, and `mergeable: true` with
 `mergeable_state: behind`. Send `expected_head_sha`. Release a reservation
 only when the workflow can prove it never sent the update. Keep the reservation
@@ -58,8 +60,8 @@ The App write starts normal PR checks; branch protection still controls the
 merge. Retry a failed token mint once, then skip the update and flag the run
 in the rolling watchdog issue. Never update with the Actions token.
 When the trusted checks are pinned, the merger can arm only a `CLEAN` PR.
-It cannot arm a behind PR to make it eligible for an update. The updater
-never updates an unarmed branch.
+The recorded candidate may receive one guarded update for its head and
+`main` SHA before arming ([decision receipt](https://github.com/kivarsha/changelog/issues/132#issuecomment-7666879019)).
 
 The separate `nudge` job runs on ticks or full watchdog dispatches
 from `main` when assignment is enabled. `CI iOS` completion never triggers a
