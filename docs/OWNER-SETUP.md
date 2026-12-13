@@ -131,7 +131,7 @@ is installed on `changelog` only.
 Keep `FACTORY_APP_ID` (`6178861`), `FACTORY_APP_CLIENT_ID` and the environment
 secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Do not grant the App
 ruleset bypass or use a personal access token for these writes.
-The merger and watchdog updater both request Contents, Pull requests and
+The merger, watchdog updater and smoke recovery job request Contents, Pull requests and
 Workflows write. Only the merger also requests Checks and Commit statuses
 read. Neither token can publish the factory checks.
 

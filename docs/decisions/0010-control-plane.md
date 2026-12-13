@@ -37,6 +37,13 @@ and its [decision receipt](https://github.com/kivarsha/changelog/issues/79#issue
 the merger skips PR writes when minting fails. A workflow-token fallback
 could arm a PR outside the App-controlled handoff.
 
+After a factory merge, smoke dispatches read-only probes on `main`. A failed
+probe can open one revert PR per original PR under the
+[#108 decision receipt](https://github.com/kivarsha/changelog/issues/108#issuecomment-7662003915).
+Only the separate recovery job uses the write App for this purpose.
+It files a bug with job evidence. Never revert a revert, push to `main`,
+or bypass a halt or required check.
+
 The watchdog's `nudge` job may use `GH_AW_AGENT_TOKEN` in `factory-assign`
 to post a fixed, head-bound repair request as the owner. Bot-authored
 mentions do not wake Copilot. The job runs inline from `main`, with no
