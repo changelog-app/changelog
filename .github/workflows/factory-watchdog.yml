@@ -264,7 +264,7 @@ jobs:
                       "failure", "timed_out", "action_required", "cancelled", "neutral", "skipped", "stale", "startup_failure"}
               # CI completion wakes the trusted publisher. Give evaluation and publish time to finish.
               core = latest("ci-core", 15368)
-              return (code == "check_unverified" and core and core["head_sha"] == sha and core["status"] == "completed" and
+              return (code in {"check_pending", "check_unverified"} and core and core["head_sha"] == sha and core["status"] == "completed" and
                       datetime.now(timezone.utc) - datetime.fromisoformat(core["completed_at"]) >= timedelta(minutes=20))
 
           def queue_state(number, sha, trusted):

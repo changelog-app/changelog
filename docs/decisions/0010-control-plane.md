@@ -30,11 +30,12 @@ To count a pass, each must report completed `success` on the live head, from `FA
 Start in warn mode. Report trusted failures with fixed reason codes in Factory status;
 they do not block admission. A failure breaks the streak. Three consecutive distinct
 real PRs passing all four checks permanently restore blocking. Reruns cannot count
-as extra PRs. In blocking mode, missing or failed verification prevents admission.
+as extra PRs. Pending checks neither count nor break a streak. In blocking mode,
+missing or failed verification prevents admission.
 On reconciliation, withdraw any queue entry or pending auto-merge request that no longer qualifies.
 Holds and required CI checks apply in both modes.
-The serialized merger keeps the streak on #161, in a bot comment identified by
-a bot label event. It reads back each change. An unverifiable record blocks
+The serialized merger keeps the streak on [merged PR #154](https://github.com/changelog-app/changelog/pull/154).
+It verifies the writer App's comment and label event and reads back each change. An unverifiable record blocks
 admission; the public Factory status table cannot reset or authorize the mode.
 If `main` advances, old successes no longer qualify. Rerunning PR CI triggers
 evaluation against the new base without changing the PR branch.

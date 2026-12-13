@@ -76,7 +76,8 @@ During rollout, a PR can enter the queue without verified privacy, scope,
 invariant or review results. The controller reports fixed reason codes. Holds,
 including `factory:halt`, still block. Three consecutive distinct real PRs with
 all four successes from `changelog-checks` for the live PR, base and head restore
-blocking permanently. Missing or failed verification breaks the streak.
+blocking permanently. Failed verification breaks the streak. Checks awaiting
+publication cannot earn a pass or reset the streak. They block once enforcement resumes.
 The ruleset alone does not enforce this admission policy. The owner
 accepts the risk that an agent could weaken in-repo guards for future PRs.
 GitHub's default public-repository policy blocks `pull_request_target` runs

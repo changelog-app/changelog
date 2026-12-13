@@ -184,7 +184,7 @@ During the [trusted-check rollout](https://github.com/changelog-app/changelog/is
 look in Factory status for warnings. After three consecutive PRs pass all four
 checks from `changelog-checks` for the current PR, base and head, failures
 block admission again. A manual merge does not verify this binding.
-Leave the rollout comment and its `factory:trusted-state-…` label on #161 in place.
+Leave the rollout comment and its `factory:trusted-state-…` label on [PR #154](https://github.com/changelog-app/changelog/pull/154) in place.
 If the merger reports `state_unverified`, inspect that record before retrying.
 Leave the ruleset and App permissions unchanged. If
 reconciliation or cancellation fails, inspect open PRs for pending auto-merge

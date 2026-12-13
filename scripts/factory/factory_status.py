@@ -103,7 +103,7 @@ TRUSTED_DIAGNOSTICS = {
         f"Trusted admission {mode}: {name} ({code})"
     for mode in ("warned", "blocked")
     for name, codes in CHECK_REASONS.items()
-    for code in codes | {"check_unverified"}
+    for code in codes | {"check_pending", "check_unverified"}
 }
 TRUSTED_DIAGNOSTICS["trusted_blocked_evidence:state_unverified"] = "Trusted admission blocked: state_unverified"
 SKIPS.update(TRUSTED_DIAGNOSTICS)

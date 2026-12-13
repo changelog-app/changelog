@@ -217,6 +217,8 @@ class WatchdogNudgeTests(unittest.TestCase):
         opts = {"pr": PR | {"mergeable_state": "clean"}, "merge": f"7:trusted_blocked_privacy:check_unverified:{SHA}:{BASE}"}
         for evidence in ([core], [stale, core], [stale | {"app": {"id": 1}}, core]):
             self.assertEqual(self.execute(**opts, runs=evidence), ["body=" + body(SHA, trusted="factory/privacy")])
+        self.assertEqual(self.execute(**(opts | {"merge": opts["merge"].replace("check_unverified", "check_pending")}),
+                                      runs=[core]), ["body=" + body(SHA, trusted="factory/privacy")])
         for evidence in ([], [core | {"status": "in_progress"}], [core | {"completed_at": "2099-01-01T00:00:00Z"}],
                          [core, stale | {"status": "in_progress", "external_id": f"factory:v1:7:{BASE}:{SHA}"}]):
             self.assertEqual(self.execute(**opts, runs=evidence), [])
