@@ -27,6 +27,7 @@ const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'always', sty
 const $ = (id) => document.getElementById(id);
 let snapshot;
 let cardSignature;
+let statusSignature;
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -46,9 +47,24 @@ function validMilestone(event, item) {
     || (item.kind === 'pr' && checks.includes(event.kind) && checkLabels.has(item.checks[event.kind])));
 }
 
+function validStatus(status, repository) {
+  const count = (value) => Number.isSafeInteger(value) && value >= 0;
+  const runPrefix = `https://github.com/${repository}/actions/runs/`;
+  return status == null || ((status.last_success === null || utc(status.last_success))
+    && (status.remaining === null || count(status.remaining)) && (status.used === null || count(status.used))
+    && count(status.cap) && status.cap > 0 && Array.isArray(status.rows) && status.rows.every((row) =>
+    row && ['Issue', 'PR'].includes(row.kind) && Number.isSafeInteger(row.number) && row.number > 0
+    && (row.head === null || (typeof row.head === 'string' && /^[a-f0-9]{40}$/.test(row.head)))
+    && utc(row.since) && ['state', 'reason', 'waiting', 'action', 'retries'].every((key) => typeof row[key] === 'string')
+    && (row.evidence === `https://github.com/${repository}/${row.kind === 'PR' ? 'pull' : 'issues'}/${row.number}`
+      || (typeof row.evidence === 'string' && row.evidence.startsWith(runPrefix)
+        && /^[1-9][0-9]{0,19}$/.test(row.evidence.slice(runPrefix.length))))));
+}
+
 function valid(data) {
   return data && typeof data.repository === 'string' && /^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/.test(data.repository)
     && !data.repository.endsWith('/.') && !data.repository.endsWith('/..')
+    && validStatus(data.factoryStatus, data.repository)
     && utc(data.updatedAt) && Array.isArray(data.cards) && data.cards.every((c) =>
     c && stages.has(c.stage) && ['issue', 'pr'].includes(c.kind)
     && Number.isSafeInteger(c.number) && c.number > 0 && typeof c.title === 'string'
@@ -168,8 +184,45 @@ function mergedAt(item) {
   return item.milestones?.find((event) => event.kind === 'merged')?.at;
 }
 
+function drawStatus(status, repoUrl) {
+  const summary = status
+    ? `Last successful sweep: ${status.last_success ?? 'Unknown'} · API budget remaining: ${status.remaining ?? 'Unknown'}`
+      + ` · Slots used: ${status.used ?? 'Unknown'}/${status.cap} (+1 for an unblocker).`
+      + (status.rows.length ? '' : ' No open items in this sweep.')
+    : 'Factory status unavailable.';
+  setText($('sweep-summary'), summary);
+  const rows = status?.rows ?? [];
+  const signature = JSON.stringify([repoUrl, rows]);
+  if (signature === statusSignature) return;
+  const focused = $('status-table').contains(document.activeElement) ? document.activeElement.id : '';
+  const fragment = document.createDocumentFragment();
+  for (const row of rows) {
+    const tr = node('tr');
+    const item = node('th');
+    item.scope = 'row';
+    const key = `status-${row.number}`;
+    item.append(link(repoUrl, row.kind.toLowerCase(), row.number, `${row.kind} #${row.number}`, key));
+    const head = node('td');
+    head.append(node('code', '', row.head ?? '—'));
+    tr.append(item, head, ...['state', 'reason', 'since', 'waiting', 'action', 'retries'].map((k) => node('td', '', row[k])));
+    const evidence = node('td');
+    const anchor = node('a', '', 'View');
+    anchor.href = row.evidence;
+    anchor.id = `${key}-evidence`;
+    anchor.setAttribute('aria-label', `View evidence for ${row.kind} #${row.number}`);
+    evidence.append(anchor);
+    tr.append(evidence);
+    fragment.append(tr);
+  }
+  $('status-rows').replaceChildren(fragment);
+  $('status-table').hidden = !rows.length;
+  if (focused) (rows.length && $(focused) || $('status-heading')).focus({ preventScroll: true });
+  statusSignature = signature;
+}
+
 function draw(data) {
   const repoUrl = `https://github.com/${data.repository}`;
+  drawStatus(data.factoryStatus, repoUrl);
   $('repository-link').href = repoUrl;
   $('repository-link').hidden = false;
   setText($('repository-name'), data.repository);
@@ -273,6 +326,7 @@ function updateState(failed) {
   $('notice').className = message ? 'notice' : '';
   setText($('notice'), message);
   if (!snapshot) {
+    setText($('sweep-summary'), 'Factory status unavailable.');
     for (const id of ['owners', 'open-prs', 'shipped']) $(id).textContent = 'N/A';
     $('dispatches').textContent = 'Unknown';
   }

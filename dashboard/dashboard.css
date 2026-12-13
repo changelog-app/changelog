@@ -48,6 +48,13 @@ h1 { font-size: clamp(1.9rem, 3.6vw, 2.8rem); line-height: 1.12; letter-spacing:
 h2 { font-size: 1.45rem; line-height: 1.2; letter-spacing: -.04em; font-weight: 650; }
 #total, .count { color: #47574d; background: #e7ece3; padding: 2px 7px; border-radius: 5px; font: .75rem/1.45 var(--mono); }
 .sync { color: var(--muted); font-size: .78rem; }
+.factory-status { margin-block: 20px 28px; }
+#sweep-summary { margin-block: 8px; color: var(--muted); }
+.status-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.status-scroll table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+.status-scroll th, .status-scroll td { text-align: left; vertical-align: top; padding: 8px 12px; }
+.status-scroll td, .status-scroll tbody th { border-top: 1px solid var(--line); }
+.status-scroll code { display: block; min-width: 9ch; overflow-wrap: anywhere; }
 .state { display: inline-flex; gap: 6px; align-items: center; padding: 2px 8px; border: 1px solid var(--line); border-radius: 20px; font-weight: 600; }
 .state::before { content: ""; width: 7px; height: 7px; background: currentColor; border-radius: 50%; }
 .current { color: #246746; background: #ebf4e8; }

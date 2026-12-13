@@ -2,7 +2,7 @@ name: Factory dashboard
 on:
   # Completion is a refresh signal. Never fetch the triggering head or its artifacts.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [CI, CI iOS, Factory Planner, Enable native auto-merge]
+    workflows: [Factory tick, CI, CI iOS, Factory Planner, Enable native auto-merge]
     types: [completed]
   issues:
     types: [opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned, transferred, deleted]

@@ -1,8 +1,14 @@
 """Offline screenshot data: python3 tests/test_dashboard.py --snapshot > site/data.json"""
 
 import json
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +22,8 @@ NOW = board.timestamp("2026-12-10T12:00:00Z")
 TODAY = board.iso(NOW)
 OWNER = {"__typename": "User", "login": "fixture-owner"}
 OUTSIDER = {"__typename": "User", "login": "fixture-outsider"}
+WRITER = {"__typename": "Bot", "login": "fixture-writer", "databaseId": 41898282}
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def page(nodes, after=None):
@@ -59,7 +67,15 @@ def fixture():
     )
 
 
-def collect(groups=None, dispatches=2):
+def status_item(n=109, **extra):
+    body = board.factory_status.render(
+        REPO, {102: ("Issue", None, "plan"), 104: ("PR", "a" * 40, "draft")},
+        {}, TODAY, True, 0, 2, 1, {"assign": {"outputs": {"skipped": "102"}}}, run_id="123",
+    )
+    return item(n, board.factory_status.TITLE, state="OPEN", author=WRITER, body=body) | extra
+
+
+def collect(groups=None, dispatches=2, live=None):
     issues, pulls, merged = fixture() if groups is None else groups
 
     def respond(query, variables):
@@ -68,6 +84,10 @@ def collect(groups=None, dispatches=2):
         if "items:" in query:
             nodes = issues if "items: issues" in query else merged if "states: MERGED" in query else pulls
             repository["items"] = page(nodes)
+            assert "body" not in query
+        elif "issue(number:" in query:
+            repository["issue"] = next(i for i in (issues if live is None else live)
+                                       if i["number"] == variables["number"])
         return {"repository": repository}
 
     with patch.object(board, "graphql", side_effect=respond), \
@@ -80,7 +100,8 @@ def collect(groups=None, dispatches=2):
 class DashboardTests(unittest.TestCase):
     def test_synthetic_snapshot_stages_schema_and_missing_checks(self):
         result = collect()
-        self.assertEqual(set(result), {"repository", "updatedAt", "cards", "humanDispatches72h"})
+        self.assertEqual(set(result), {"repository", "updatedAt", "cards", "humanDispatches72h", "factoryStatus"})
+        self.assertIsNone(result["factoryStatus"])
         self.assertEqual(result["repository"], REPO)
         self.assertEqual(result["humanDispatches72h"], 2)
         self.assertEqual(result["updatedAt"], TODAY)
@@ -96,6 +117,73 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(cards[105]["checks"]["ci-ios"], "pending")
         self.assertEqual(cards[108]["checks"], {"ci-core": "failing", "ci-ios": "unknown"})
         self.assertNotIn(OWNER["login"], json.dumps(result))
+
+    def test_publishes_only_parsed_rows_from_trusted_status(self):
+        source = status_item(editor=WRITER, lastEditedAt=TODAY)
+        groups = ([item(1, "Normal issue"), source], [], [])
+        result = collect(groups)
+        self.assertEqual(result["factoryStatus"], board.factory_status.parse(source["body"], REPO))
+        self.assertEqual([c["number"] for c in result["cards"]], [1])
+        self.assertNotIn(board.factory_status.MARKER, json.dumps(result))
+        for overrides in ({"author": OWNER}, {"author": WRITER | {"__typename": "User"}},
+                          {"author": WRITER | {"databaseId": 1}}, {"editor": OUTSIDER},
+                          {"editor": None}, {"renames": page([{"actor": OWNER}])},
+                          {"title": "factory status"}, {"state": "CLOSED"},
+                          {"body": "\n" + source["body"]}, {"body": source["body"] + "\nPrivate text"}):
+            with self.subTest(fields=list(overrides)):
+                self.assertIsNone(collect(groups, live=[source | overrides])["factoryStatus"])
+        self.assertIsNone(collect(([source, status_item(110)], [], []))["factoryStatus"])
+        # A nonwriter's lookalike is never queried for a body.
+        self.assertIsNone(collect(([source | {"author": OWNER}], [], []), live=[])["factoryStatus"])
+
+    @unittest.skipUnless(shutil.which("google-chrome") or shutil.which("chromium"), "Chrome not installed")
+    def test_browser_renders_header_and_linked_rows(self):
+        snapshot = collect(([status_item()], [], []))
+        files = {f"/{p.name}": p.read_bytes() for p in (ROOT / "dashboard").iterdir() if p.is_file()}
+        files["/data.json"] = json.dumps(snapshot).encode()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path not in files:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                mime = {".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
+                self.send_header("Content-Type", mime.get(Path(self.path).suffix, "text/html") + "; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(files[self.path])
+
+            def log_message(self, *_):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.TemporaryDirectory(dir=ROOT) as profile:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                chrome = shutil.which("google-chrome") or shutil.which("chromium")
+                cmd = [chrome, "--headless", "--no-sandbox", "--disable-background-networking", "--disable-dev-shm-usage",
+                       f"--user-data-dir={profile}", "--dump-dom", "--virtual-time-budget=2000",
+                       f"http://127.0.0.1:{server.server_port}/index.html"]
+                def render():
+                    return subprocess.run(cmd, check=True, capture_output=True, timeout=30, text=True,
+                                          env=os.environ | {"TMPDIR": profile}).stdout
+                html = render()
+                self.assertIn(f"Last successful sweep: {TODAY} · API budget remaining: 0 · Slots used: 2/1", html)
+                self.assertIn(f'href="https://github.com/{REPO}/actions/runs/123"', html)
+                for row in snapshot["factoryStatus"]["rows"]:
+                    self.assertIn(f">{row['kind']} #{row['number']}</a>", html)
+                    self.assertIn(f'href="{row["evidence"]}" id="status-{row["number"]}-evidence"', html)
+                    for field in ("state", "reason", "since", "waiting", "action", "retries"):
+                        self.assertIn(f"<td>{row[field]}</td>", html)
+                self.assertIn("a" * 40, html)
+                snapshot["factoryStatus"]["rows"][0]["evidence"] = "https://example.invalid/"
+                files["/data.json"] = json.dumps(snapshot).encode()
+                rejected = render()
+                self.assertIn("Could not load the board.", rejected)
+                self.assertNotIn("https://example.invalid/", rejected)
+            finally:
+                server.shutdown()
+                thread.join()
 
     def test_timeline_publishes_only_recognized_events_in_time_order(self):
         labels = ["plan:posted", "needs:decision", "decision:made", "arbitrary-label", "plan:posted"]
@@ -203,6 +291,7 @@ class DashboardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--snapshot"]:
-        print(json.dumps(collect(), ensure_ascii=False))
+        issues, pulls, merged = fixture()
+        print(json.dumps(collect((issues + [status_item()], pulls, merged)), ensure_ascii=False))
     else:
         unittest.main()

@@ -10,6 +10,7 @@ from pathlib import Path
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.factory import factory_status
 from scripts.factory.metrics import recent_human_dispatches
 
 
@@ -20,11 +21,14 @@ LABELS = "nodes { name } " + PAGE
 CONTEXTS = """nodes { ... on CheckRun {
   name startedAt completedAt status conclusion checkSuite { workflowRun { event runNumber } }
 } } """ + PAGE
-COMMON = f"""
-  id number title createdAt updatedAt author {{ {ACTOR} }} editor {{ {ACTOR} }} lastEditedAt
+PROVENANCE = f"""
+  title author {{ {ACTOR} }} editor {{ {ACTOR} }} lastEditedAt
   renames: timelineItems(last: 1, itemTypes: [RENAMED_TITLE_EVENT]) {{
     nodes {{ ... on RenamedTitleEvent {{ actor {{ {ACTOR} }} }} }}
   }}
+"""
+COMMON = f"""
+  id number createdAt updatedAt {PROVENANCE}
   labels(first: 100) {{ {LABELS} }}
 """
 MILESTONES = """
@@ -124,6 +128,34 @@ def admitted(item, allowed):
         return False
     # Title changes have their own timeline events, separate from body edits.
     return all(event and allowed_actor(event["actor"], allowed) for event in item["renames"]["nodes"])
+
+
+def status_source(item):
+    def writer(actor):
+        return actor and actor["__typename"] == "Bot" and actor["databaseId"] == 41898282
+
+    return (item and item["title"] == factory_status.TITLE and writer(item["author"])
+            and (not (item["lastEditedAt"] or item["editor"]) or writer(item["editor"]))
+            and all(event and writer(event["actor"]) for event in item["renames"]["nodes"]))
+
+
+def published_status(repo, name, candidates):
+    found = None
+    for number in candidates:
+        # Bind the body to fresh provenance; the issue may have changed since listing.
+        item = repo.read(f"issue(number: $number) {{ state body {PROVENANCE} }}",
+                         ", $number: Int!", number=number)["issue"]
+        if not status_source(item) or item["state"] != "OPEN":
+            continue
+        if not item["body"].startswith(factory_status.MARKER + "\n"):
+            continue
+        if found is not None:
+            return None
+        try:
+            found = factory_status.parse(item["body"], name)
+        except ValueError:
+            return None
+    return found
 
 
 def check_status(run):
@@ -233,12 +265,16 @@ def snapshot(name, allowed, now):
     repo.read()  # Check visibility before requesting any text.
     cutoff = now - timedelta(days=7)
     cards = []
+    status_candidates = []
     for kind, field, args, fields in (
         ("issue", "issues", "states: OPEN", ISSUE),
         ("pr", "pullRequests", 'states: OPEN, baseRefName: "main"', PR),
         ("pr", "pullRequests", 'states: MERGED, baseRefName: "main", orderBy: {field: UPDATED_AT, direction: DESC}', PR),
     ):
         for item in repo.listing(field, args, fields):
+            if kind == "issue" and status_source(item):
+                status_candidates.append(item["number"])
+                continue
             updated = timestamp(item["updatedAt"])
             if item.get("mergedAt"):
                 if updated < cutoff:
@@ -260,10 +296,12 @@ def snapshot(name, allowed, now):
                 "closes": sorted({issue["number"] for issue in closing
                                   if issue and issue["repository"]["nameWithOwner"] == name}),
             })
+    status = published_status(repo, name, status_candidates)
     dispatches = recent_human_dispatches(name, now)
     repo.read()  # Fail closed if visibility changed while collecting pages.
     cards.sort(key=lambda card: (card["updatedAt"], card["number"]), reverse=True)
-    return {"repository": name, "updatedAt": iso(now), "cards": cards, "humanDispatches72h": dispatches}
+    return {"repository": name, "updatedAt": iso(now), "cards": cards, "humanDispatches72h": dispatches,
+            "factoryStatus": status}
 
 
 if __name__ == "__main__":
