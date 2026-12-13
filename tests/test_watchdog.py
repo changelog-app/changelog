@@ -237,9 +237,9 @@ class WatchdogTests(unittest.TestCase):
         repo = "kivarsha/changelog"
         behind = pull(auto_merge={"merge_method": "merge"}, mergeable=True, mergeable_state="behind")
         for changes in (
-            {"draft": True}, {"auto_merge": None}, {"mergeable": None}, {"mergeable": False},
+            {"draft": True}, {"mergeable": None}, {"mergeable": False},
             {"mergeable_state": "dirty"}, {"mergeable_state": "blocked"}, {"mergeable_state": "clean"},
-            {"state": "closed"}, {"base": {"ref": "other"}}, {"base": {"ref": "main", "sha": SHA}},
+            {"state": "closed"}, {"base": {"ref": "other"}},
             {"head": behind["head"] | {"sha": "b" * 40}},
             {"head": behind["head"] | {"repo": {"full_name": "other/changelog"}}},
             {"user": {"id": 2, "login": "outside"}}, {"user": {"id": watchdog.DEPENDABOT_ID, "login": "bot"}},

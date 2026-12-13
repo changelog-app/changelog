@@ -264,8 +264,8 @@ def behind_revision(repo, allowed, candidate, head, base):
         raise ValueError("invalid merge candidate revision")
     path = f"repos/{repo}/pulls/{candidate}"
     live = api(path)
-    if (not update_candidate(live, repo, allowed) or live["head"]["sha"] != head or
-            live["base"]["sha"] != base or live["mergeable"] is not True or live["mergeable_state"] != "behind"):
+    if (not update_candidate(live, repo, allowed, require_armed=False) or live["head"]["sha"] != head or
+            live["mergeable"] is not True or live["mergeable_state"] != "behind"):
         return False
     return api(f"repos/{repo}/git/ref/heads/main")["object"]["sha"] == base
 

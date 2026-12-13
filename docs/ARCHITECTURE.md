@@ -273,7 +273,8 @@ active, draft-ready and merge gates
 check issuer, PR number, base and head in each result. A green result from
 another PR with the same commit is insufficient. Only a `CLEAN` PR gets a
 head-matched native merge request; pending requests are withdrawn. A behind
-PR cannot be armed in pinned mode, and the updater never writes an unarmed branch.
+PR cannot be armed in pinned mode. Only the recorded candidate may receive
+one guarded branch update for its head and `main` SHA before arming.
 GitHub’s manual merge UI checks the commit, not this PR binding. A passing result is a
 snapshot: expiry or a later issue edit does not revoke it. Keep ADR 0010’s
 residual risk until enforcement is verified. Signing and TestFlight follow

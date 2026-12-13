@@ -77,7 +77,7 @@ module FactoryWorkflowInvariants
   # defaults, triggers, or an extra job could otherwise bypass the privacy step.
   DASHBOARD_DIGEST = "9a301343c832d1720aecbe6abd325025dc101dd1ac43737187a17ce77e89fab0"
   # A manual probe may mint the writer token only in the reviewed read path.
-  MERGE_PROBE_DIGEST = "6286b0c7b2bd140be54b96598c79c97c1585911acde4f57c05484226893e54c5"
+  MERGE_PROBE_DIGEST = "720fc58ed2c9f5f4f185611d0c23bb4d09cb70f5e918e2679049e356425e0f1a"
   # Recovery trusts outputs and code from the other main-only jobs; pin them too.
   SMOKE_DIGEST = "9681f52425381afca80d4445e4d989ef6f91d1a4f7af7b59bdc37f58258b6b62"
   CHECKS = ".github/workflows/factory-trusted-checks.yml"

@@ -115,9 +115,8 @@ def save(repo, path, record, *, verify_main=False):
     return True
 
 
-def identity(pull, repo, allowed, head, base):
-    return (wd.update_candidate(pull, repo, allowed, require_armed=False) and
-            pull["head"]["sha"] == head and pull["base"]["sha"] == base)
+def identity(pull, repo, allowed, head):
+    return wd.update_candidate(pull, repo, allowed, require_armed=False) and pull["head"]["sha"] == head
 
 
 def run_id():
@@ -140,7 +139,7 @@ def record(repo, proposal):
             raise ValueError("invalid proposed candidate")
         live = wd.api(f"repos/{repo}/pulls/{n}")
         allowed = {proposal["login"]} if proposal["login"] else set()
-        if not identity(live, repo, allowed, state["head"], state["base"]):
+        if not identity(live, repo, allowed, state["head"]):
             return False
     return save(repo, path, state, verify_main=True)
 
@@ -181,14 +180,14 @@ def elect(repo, allowed, nominees, name, event, now, *, tick=False, skipped=None
         pull = wd.api(f"repos/{repo}/pulls/{n}")
         if not wd.update_candidate(pull, repo, allowed, require_armed=False):
             return
-        if opened.get(n) != head or pull["head"]["sha"] != head or pull["base"]["sha"] != base:
+        if opened.get(n) != head or pull["head"]["sha"] != head:
             if n == previous:
                 incumbent_stale = True
             stale = True
             return
         red, passed = checks(repo, n)
         if red:
-            if not identity(wd.api(f"repos/{repo}/pulls/{n}"), repo, allowed, head, base):
+            if not identity(wd.api(f"repos/{repo}/pulls/{n}"), repo, allowed, head):
                 if n == previous:
                     incumbent_stale = True
                 stale = True
@@ -224,7 +223,7 @@ def elect(repo, allowed, nominees, name, event, now, *, tick=False, skipped=None
         head = nominees[selected]
         pull, behind, passed = choices[selected]
         live = wd.api(f"repos/{repo}/pulls/{selected}")
-        if not identity(live, repo, allowed, head, base):
+        if not identity(live, repo, allowed, head):
             return NONE
         since = now.isoformat()
         if same_base and selected == previous and head == old["head"] and passed <= old["passed"]:
