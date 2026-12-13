@@ -7,7 +7,7 @@ require "open3"
 require "yaml"
 
 module FactoryWorkflowInvariants
-  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|capability_probes|ci_concurrency|command_acks|control_failures|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|merge_candidate|metrics|planner|privacy|repo_settings|retro|runner_recovery|session_recovery|sweep_transport|tick|tick_workflow|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
+  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|capability_probes|ci_concurrency|command_acks|control_failures|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|major_session|merge_candidate|metrics|planner|privacy|repo_settings|retro|runner_recovery|session_recovery|sweep_transport|tick|tick_workflow|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
   REQUIRED_JOBS = { ".github/workflows/ci.yml" => %w[ci-core], ".github/workflows/ci-ios.yml" => %w[ci-ios] }.freeze
   WRITE_JOBS = {
     ".github/workflows/factory-auto-merge.yml" => "enable",
@@ -75,9 +75,9 @@ module FactoryWorkflowInvariants
   DASHBOARD_DIGEST = "da51c1c4741a666838e90d8977a1b9283972331b9b6797994465b9ecd2629315"
   # Review the entire inline job, including its inputs and entry conditions.
   ASSIGNMENT_JOBS = {
-    [".github/workflows/factory-assign.yml", "assign"] => "cb316b76032202083a28597bb176bf7f34da6814d7dc61eed7525ffb128b18b6",
+    [".github/workflows/factory-assign.yml", "assign"] => "3b983dde13f3704b7ae238669e2967f1fc7b3fdb0a48ad3497e028d425e9ae5c",
     [".github/workflows/factory-canary.yml", "hashes"] => "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
-    [".github/workflows/factory-watchdog.yml", "nudge"] => "b1014a25c740944831d3683d370c9ec3a2ce342298c9cab8e91ac97b8300e82d"
+    [".github/workflows/factory-watchdog.yml", "nudge"] => "9b9e66be29304c027e93d1ad0a124b020aa55c254e221a28c42bd23f9e66cb76"
   }.freeze
   TOKEN_ACTION = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
   UNTRUSTED_SOURCE = %r{

@@ -441,6 +441,23 @@ class WatchdogTests(unittest.TestCase):
             self.assertFalse(watchdog.process_report("org/repo", {}, NOW))
             put.assert_not_called()
 
+    def test_outage_clearance_follows_persisted_report(self):
+        from scripts.factory.runner_recovery import Health
+
+        report = {"number": 42, "state": "open", "user": {"id": watchdog.BOT_ID},
+                  "body": watchdog.REPORT_MARKER + "\n" + watchdog.STATE_MARKER + "{} -->",
+                  "labels": [{"name": "factory:stalled"}]}
+        env = {"FACTORY_RUNNER_RECOVERY": "true", "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
+               "FACTORY_ALLOWED_AUTHORS": '["owner"]'}
+        for status, clear in (("timeout", False), ("clear", True)):
+            found = Health(status, NOW).report()
+            with patch.dict(os.environ, env), patch("scripts.factory.runner_recovery.reconcile",
+                    return_value=(found, not clear)), patch.object(watchdog, "api", side_effect=[[report], report]), \
+                 patch.object(watchdog, "write_json") as put:
+                self.assertEqual(watchdog.process_report("org/repo", {}, NOW), clear)
+                report["body"] = put.call_args.args[2]["body"]
+                self.assertIn(found["runner:health"]["text"], report["body"])
+
     def test_digest_links_waiting_issues_and_the_bot_inbox(self):
         issues = [
             {"number": 12, "user": {"id": watchdog.BOT_ID}, "title": "Decisions",

@@ -107,7 +107,7 @@ class WatchdogNudgeTests(unittest.TestCase):
     def test_revalidates_eligibility_head_and_conflict_before_post(self):
         changes = [{"labels": [{"name": label}]} for label in (
             "factory:halt", "factory:parked", "factory:blocked", "needs:decision", "factory:rejected",
-            "factory:major-pending", "blocked")]
+            "factory:major-pending", "blocked", "new-label")]
         changes += [{"base": {"ref": "other"}}, {"head": PR["head"] | {"repo": {"full_name": "fork/changelog"}}},
                     {"head": PR["head"] | {"sha": "b" * 40}}, {"title": "Blocked: decision"},
                     {"user": OWNER}, {"user": OWNER | {"login": "outsider"}, "assignees": [COPILOT]},

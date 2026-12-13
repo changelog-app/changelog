@@ -62,6 +62,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
             if next_issue is not None:
                 (root / "next_issue.json").write_text(json.dumps(next_issue))
             edits = {"lastEditedAt": edited_at, "timelineItems": {"totalCount": int(session_state is not None)}}
+            (root / "timeline.json").write_text("[[]]")
             (root / "edits.json").write_text(json.dumps({"data": {"repository": {"issue": edits}}}))
             if session_state is not None:
                 for key in ("timeline", "fence", "activity", "watermark"):
@@ -252,12 +253,14 @@ class AssignmentWorkflowTests(unittest.TestCase):
         issue["updated_at"] = "2026-01-03T00:00:00Z"
         release = {"event": "unassigned", "id": 73, "created_at": issue["updated_at"],
                    "actor": {"id": 41898282}, "assignee": {"id": 198982749}}
-        source = {"ref": {"target": {"oid": "a" * 40}}, "issue": {"closedByPullRequestsReferences": {"totalCount": 0}}}
-        state = {"timeline": [[release]], "fence": {"data": {"repository": source}}, "activity": [], "watermark": []}
+        assigned = release | {"event": "assigned", "id": 72, "created_at": "2026-01-02T00:00:00Z"}
+        refs = {"nodes": [{"number": 12, "state": "MERGED", "closedAt": "2026-01-01T00:00:00Z"}], "totalCount": 1}
+        source = {"ref": {"target": {"oid": "a" * 40}}, "issue": {"closedByPullRequestsReferences": refs}}
+        state = {"timeline": [[assigned, release]], "fence": {"data": {"repository": source}}, "activity": [], "watermark": []}
         self.run_assignment(issue, comments, session_state=state, expected_order=[])
         with patch.object(session_recovery, "api", return_value=[]), \
              patch.object(session_recovery, "run", return_value=json.dumps(state["fence"])):
-            token = session_recovery.fence("kivarsha/changelog", 7, issue, [release])
+            token = session_recovery.fence("kivarsha/changelog", 7, issue, [assigned, release])
         state["permits"] = {"7": token}
         self.run_assignment(issue, comments, session_state=state, expected_order=[7])
         self.run_assignment(issue, comments, session_state=state | {"next_watermark": [{"id": 90}]}, expected_order=[])
@@ -319,17 +322,34 @@ class AssignmentWorkflowTests(unittest.TestCase):
         sha = "a" * 40
         major = self.queue_item(8, "factory:major-pending", state="open", draft=False,
                                 user={"id": 49699333, "login": "dependabot[bot]"},
-                                head={"sha": sha, "repo": {"full_name": "kivarsha/changelog"}},
-                                base={"ref": "main"}, assignees=[])
+                                head={"sha": sha, "ref": "dependabot/pkg", "repo": {"full_name": "kivarsha/changelog"}},
+                                base={"ref": "main", "sha": "b" * 40, "repo": {"full_name": "kivarsha/changelog"}},
+                                updated_at="2026-01-09T01:00:00Z", assignees=[])
         receipt = [{"body": f"<!-- factory-dependabot-major:v1:{sha} -->", "user": {"id": 41898282},
                     "created_at": "2026-01-09T00:00:00Z", "updated_at": "2026-01-09T00:00:00Z"}]
         kwargs = {"queue": queue, "pulls": [major], "files": {8: ["README.md"]}, "major": True}
         self.run_assignment(issue, receipt, **kwargs, expected_order=[8], expected_model="major-policy-model")
+        for when, text, complete in (("2026-01-08", "Factory major review complete.", False),
+                                     ("2026-01-10", "> Factory major review complete.", False),
+                                     ("2026-01-10", "Factory major review complete.\n> Details", True)):
+            reply = {"user": {"id": 198982749}, "created_at": when + "T00:00:00Z",
+                     "updated_at": when + "T00:00:00Z", "body": text}
+            self.run_assignment(issue, [*receipt, reply], **kwargs, expected_order=[] if complete else [8],
+                                expected_model="major-policy-model")
         self.run_assignment(issue, receipt, **kwargs, missing_model=True, expected_order=[])
         self.run_assignment(issue, comments, **kwargs, expected_order=[])
         self.run_assignment(issue, receipt, **(kwargs | {"pulls": [major | {"draft": True}]}), expected_order=[])
         self.run_assignment(issue, receipt, **(kwargs | {"pulls": [major, self.copilot_pull()]}),
                             limit=2, expected_order=[])
+        release = {"event": "unassigned", "id": 13, "actor": {"id": 41898282}, "assignee": {"id": 198982749}}
+        state = {"timeline": [[release]], "fence": {}, "activity": [], "watermark": []}
+        self.run_assignment(issue, receipt, **kwargs, session_state=state, expected_order=[])
+        token = session_recovery.major_session.fence(lambda _: [], "kivarsha/changelog", major, [release])
+        state["permits"] = {"8": token}
+        self.run_assignment(issue, receipt, **kwargs, session_state=state, expected_order=[8],
+                            expected_model="major-policy-model")
+        stale = major | {"base": major["base"] | {"sha": "c" * 40}}
+        self.run_assignment(issue, receipt, **(kwargs | {"pulls": [stale]}), session_state=state, expected_order=[])
 
     def test_routine_plan_and_changed_issue(self):
         issue, comments = self.fixture()
