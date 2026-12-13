@@ -381,10 +381,14 @@ Cap skips log the holders in the job and its summary. Stuck-session recovery
 checks the assignment, session, links, and pushes before freeing a slot.
 After more than 24 hours idle, park the issue with a reason and unassign Copilot.
 Keep existing retry limits. Recheck eligibility before reassigning.
-Dependabot triage records
-the approved major-update head so a stale label cannot authorize a new head.
-Copilot's completion reply must postdate the head commit. Its final nonblank,
-unquoted line must be exactly `Factory major review complete.`
+Dependabot triage records the approved major head. The checkout-free
+`factory-assign` job uses the owner PAT to post a fixed `@copilot` request
+for that head. It treats release notes as untrusted data. The tick checks
+for `copilot_work_started` and allows one retry after 15 minutes without a
+start. After another 15 minutes, Factory status shows `Dependabot review not
+started` and the PR gets one report per head. No Decisions card or owner
+mention. Copilot's completion reply must postdate the head commit. Its final
+nonblank, unquoted line must be exactly `Factory major review complete.`
 The queue uses creation time. `FACTORY_MAX_IN_FLIGHT` sets normal capacity
 (default 3). One labeled `factory:unblocker` may occupy an extra slot.
 When normal work finishes, its slot is free even if the unblocker is still active.

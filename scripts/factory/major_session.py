@@ -17,6 +17,16 @@ def trusted(author):
     return author.get("id") == DEPENDABOT_ID and author.get("login") == "dependabot[bot]"
 
 
+def not_started(comment, sha, owner, issue_url):
+    author = comment.get("user") or {}
+    return (author.get("type") == "User" and (author.get("login") or "").lower() == owner.lower()
+            and comment.get("issue_url") == issue_url and comment.get("created_at")
+            and comment["created_at"] == comment.get("updated_at")
+            and comment.get("body") == (
+                f"Dependabot review not started for head `{sha}` after two launch attempts."
+                f"\n\n<!-- factory-dependabot-not-started:v1:{sha} -->"))
+
+
 def completed(comment, since):
     if (comment["user"]["id"] != COPILOT_ID or comment["created_at"] <= since
             or comment["created_at"] != comment["updated_at"]):

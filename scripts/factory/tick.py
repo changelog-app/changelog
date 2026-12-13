@@ -13,6 +13,7 @@ import time
 from urllib.parse import urlencode
 
 from . import factory_status as status
+from . import major_session
 from .decision_inbox import INBOX_MARKER
 from .planner_recovery import eligible as planner_eligible
 from .sweep_transport import request_headers, retry_delay
@@ -294,7 +295,14 @@ def inspect_pull(api, queues, pull, allowed, pulls):
     armed = (pull.get("auto_merge") or {}).get("enabled_at")
     if armed:
         last_progress = max(last_progress, parse_time(armed))
-    for event in api.pages(f"issues/{number(pull['number'])}/timeline"):
+    n = number(pull["number"])
+    for event in api.pages(f"issues/{n}/timeline"):
+        if (event["event"] == "commented" and kind == DEPENDABOT
+                and queues.items.get(n, (None, None, None))[2] == "major"
+                and major_session.not_started(event, pull["head"]["sha"],
+                                              os.environ.get("FACTORY_OWNER_LOGIN") or "kivarsha",
+                                              f"https://api.github.com/repos/{api.repo}/issues/{n}")):
+            queues.items[n] = ("PR", pull["head"]["sha"], "major_not_started")
         if (event["event"] == "reopened" or event["event"] == "unlabeled" and
                 (event.get("label") or {}).get("name") in STOPS):
             start = max(start, parse_time(event["created_at"]))
