@@ -81,8 +81,11 @@ execute from `main` and never check out PR code or consume run artifacts.
 Auto-merge sweeps all open PRs targeting `main` on every trigger and verifies
 each live head through the API. A non-success completion disables auto-merge
 only for its matching live head; ineligible PRs can also be disarmed.
-Schedule catches missed events and label changes; it is not an immediate
-emergency stop.
+For managed PRs, the merger checks that `gh pr merge --auto` produced a
+queue entry and withdraws a request left pending. If the runner stops
+between those calls, a writer's push can retain the pending request.
+After an interrupted admission, inspect pending auto-merge requests before
+pushing another head. Hold labels trigger reconciliation, not an atomic stop.
 Iteration 2 plan-scope and privacy checks must use `workflow_run`,
 `issue_comment` or `schedule`, never `pull_request_target`. Run artifacts and
 API responses are untrusted data.
