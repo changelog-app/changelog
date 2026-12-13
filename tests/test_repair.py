@@ -21,7 +21,7 @@ class RepairTests(unittest.TestCase):
         steps = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["repair"]["steps"]
         self.worker = {"__name__": "fixture"}
         exec(steps[0]["run"], self.worker)
-        self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"))
+        self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead", TRUSTED_MODE="block"))
 
     def test_one_post_per_head_two_per_pr_and_no_post_after_halt_or_session_start(self):
         comments, timeline = [], []
@@ -65,6 +65,9 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(problem(live, runs, "clear", at), "trusted factory check (factory/invariants)")
         self.assertIsNone(problem(live, [core, check | {"status": "in_progress"}], "clear", NOW + timedelta(hours=1)))
         self.assertIsNone(problem(live, [core, check], "wait", NOW))
+        for mode in ("warn", ""):
+            with patch.dict(os.environ, TRUSTED_MODE=mode):
+                self.assertIsNone(problem(live, [core, check], "clear", NOW))
 
     def test_unknown_or_outage_history_cannot_clear_runner_pause(self):
         recent = {"id": 1, "run_attempt": 1, "event": "push", "head_branch": "main", "head_sha": HEAD,

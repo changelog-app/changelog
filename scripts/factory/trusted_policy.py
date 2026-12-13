@@ -12,12 +12,14 @@ from pathlib import Path
 import subprocess
 
 from . import diff_inventory, grant, privacy
+from .trusted_reasons import INVARIANTS, PASS, PRIVACY, SCOPE
 
 
 ROOT = Path(__file__).resolve().parents[2]
-INVARIANTS = "factory/invariants"
-PRIVACY = "factory/privacy"
-SCOPE = "factory/plan-scope"
+
+
+class UnsupportedChange(ValueError):
+    pass
 
 
 def _inventory(changes):
@@ -45,10 +47,10 @@ def _hunks(changes):
     for change in changes:
         old, new = change["old"] or "", change["new"] or ""
         if change["status"] == "M" and old == new:
-            raise ValueError("Mode-only changes are unsupported")
+            raise UnsupportedChange("Mode-only changes are unsupported")
         before, after = old.splitlines(keepends=True), new.splitlines(keepends=True)
         if len(before) * len(after) > 50_000_000:
-            raise ValueError("Diff too large")
+            raise UnsupportedChange("Diff too large")
         patch = list(difflib.unified_diff(before, after, n=3))
         data.append({"path": change["path"], "status": change["status"], "patch": patch})
     return data
@@ -76,20 +78,23 @@ def _invariants(pr, changes, inventory):
     workflows = [change for change in changes if change["path"].startswith(".github/workflows/")
                  and change["path"].lower().endswith((".yaml", ".yml"))]
     data = {"base": pr["base"]["sha"], "environments": sorted(environments), "workflows": workflows}
-    return subprocess.run(
+    result = subprocess.run(
         ["ruby", "--disable-gems", ROOT / "scripts/factory/workflow-invariants.rb", "--overlay"],
         input=json.dumps(data).encode(), cwd=ROOT, timeout=30,
         env={"PATH": os.defpath, "LANG": "C.UTF-8"},
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    ).returncode == 0
+    )
+    if result.returncode not in (0, 1):
+        result.check_returncode()
+    return result.returncode == 0
 
 
 def evaluate(pr, changes, plan, denylist):
-    results = dict.fromkeys((INVARIANTS, PRIVACY, SCOPE), False)
     try:
         inventory = _inventory(changes)
     except (TypeError, KeyError, ValueError):
-        return results
+        return dict.fromkeys((INVARIANTS, PRIVACY, SCOPE), "change_unsupported")
+    results = {PRIVACY: "policy_privacy_unavailable", SCOPE: "plan_missing", INVARIANTS: "policy_invariants"}
     try:
         texts = [pr["title"], pr["body"] if pr["body"] is not None else "", pr["head"]["ref"]]
         hunks = _hunks(changes)
@@ -99,15 +104,21 @@ def evaluate(pr, changes, plan, denylist):
             # Inspect unescaped old/new hunk text too, including review context.
             for side in ("-", "+"):
                 texts.append("".join(line[1:] for line in item["patch"] if line[:1] in (side, " ")))
-        results[PRIVACY] = privacy.passes("\n".join(texts), denylist)
+        results[PRIVACY] = PASS if privacy.passes("\n".join(texts), denylist) else "policy_privacy"
+    except UnsupportedChange:
+        results[PRIVACY] = "change_unsupported"
     except (AttributeError, TypeError, KeyError, ValueError):
         pass
     try:
-        results[SCOPE] = isinstance(plan, dict) and set(plan) == {"paths"} and grant.covers(plan["paths"], inventory)
+        if plan is not None:
+            results[SCOPE] = "policy_scope"
+            if isinstance(plan, dict) and set(plan) == {"paths"} and grant.covers(plan["paths"], inventory):
+                results[SCOPE] = PASS
     except (TypeError, ValueError):
         pass
     try:
-        results[INVARIANTS] = _invariants(pr, changes, inventory)
+        if _invariants(pr, changes, inventory):
+            results[INVARIANTS] = PASS
     except (OSError, subprocess.SubprocessError, TypeError, KeyError, ValueError):
-        pass
+        results[INVARIANTS] = "evaluation_incomplete"
     return results

@@ -73,8 +73,10 @@ class ReportTests(unittest.TestCase):
         head, base = "a" * 40, "b" * 40
         item = {"number": 2, "head": {"sha": head}, "base": {"sha": base}, "labels": [], "draft": True,
                 "auto_merge": None, "updated_at": "2026-12-12T00:00:00Z"}
-        reason = "2:trusted_failed_privacy:"
-        for reasons, verified, expected in (({reason + head + ":" + base}, True, "Draft; Failed: factory/privacy"),
+        reason = "2:trusted_warned_privacy:policy_privacy:"
+        for reasons, verified, expected in (({reason + head + ":" + base}, True,
+                                             "Draft; Trusted admission warned: factory/privacy (policy_privacy)"),
+                                           ({"2:trusted_warned_privacy:private-text:" + head + ":" + base}, True, "Draft"),
                                            ({reason + head + ":" + head}, True, "Draft"),
                                            ({"2:queue_failed:" + head}, True, "Draft; Merge-group checks failed on this head"),
                                            ({"2:queue_failed:" + base}, True, "Draft"),

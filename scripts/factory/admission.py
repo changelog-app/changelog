@@ -7,9 +7,13 @@ import re
 import subprocess
 from urllib.parse import quote
 
+from .trusted_reasons import CHECK_REASONS
+
 holds = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected",
          "blocked", "factory:blocked"}
-trusted = {"factory/invariants", "factory/privacy", "factory/plan-scope", "factory/review"}
+trusted = set(CHECK_REASONS)
+errors = (ValueError, KeyError, TypeError, RuntimeError, AttributeError, IndexError, OSError)
+store, mode, observations, candidates = None, "unverified", {}, {}
 
 def gh(*args, issue=False, codes=(0,)):
     env = os.environ | {"GH_TOKEN": issue_token} if issue else os.environ
@@ -29,6 +33,135 @@ def api(path, *, pages=False, issue=False):
     if not isinstance(groups, list) or not groups or not all(type(page) is list for page in groups):
         raise ValueError("Invalid pages")
     return [row for page in groups for row in page]
+
+# Use a fixed merged PR for storage: only the protected writer App may author the ledger.
+LEDGER_PR = 154
+RECEIPT = 7681966839
+CHOICE = "<!-- factory-answer:v1:7681900192:7681957931:reaction:503529326:A -->"
+PREFIX = "factory:trusted-state-"
+HEADER = "<!-- factory-trusted-rollout:v1 -->\n"
+WRITER_BOT = 368122559
+
+def initial():
+    return {"credited": [], "failed": {}, "streak": 0}
+
+def encode(state):
+    return HEADER + json.dumps(state, separators=(",", ":"), sort_keys=True)
+
+def decode(body):
+    if not isinstance(body, str) or not body.startswith(HEADER) or len(body) > 64000:
+        raise ValueError("Invalid rollout state")
+    state = json.loads(body[len(HEADER):])
+    if state == "block" and body == encode("block"):
+        return state
+    if not isinstance(state, dict) or set(state) != {"credited", "failed", "streak"}:
+        raise ValueError("Invalid rollout state")
+    credited, failed, streak = state["credited"], state["failed"], state["streak"]
+    if (type(credited) is not list or any(type(n) is not int or n <= 0 for n in credited)
+            or credited != sorted(set(credited)) or type(streak) is not int or not 0 <= streak <= min(2, len(credited))
+            or type(failed) is not dict or not all(re.fullmatch(r"[1-9][0-9]*", n) and
+                type(sha) is str and re.fullmatch(r"[0-9a-f]{80}", sha) for n, sha in failed.items())
+            or body != encode(state)):
+        raise ValueError("Invalid rollout state")
+    return state
+
+def observe(state, n, base, head, passed):
+    if state == "block":
+        return state
+    credited, failed, streak = set(state["credited"]), state["failed"].copy(), state["streak"]
+    key = str(n)
+    if passed:
+        failed.pop(key, None)
+        if n not in credited:
+            credited.add(n)
+            streak += 1
+            if streak == 3:
+                return "block"
+    elif failed.get(key) != base + head:
+        failed[key] = base + head
+        streak = 0
+    return {"credited": sorted(credited), "failed": failed, "streak": streak}
+
+class Store:
+    def __init__(self):
+        self.path = f"issues/{LEDGER_PR}"
+        self.anchor = self.find_anchor()
+        if self.anchor is None:
+            # No prior label event: allow bootstrap only with the unedited decision receipt.
+            receipt = api(f"issues/comments/{RECEIPT}", issue=True)
+            if (receipt["id"] != RECEIPT or receipt["issue_url"].split("/repos/")[-1] != f"{repo}/issues/161"
+                    or receipt["user"]["id"] != 41898282 or receipt["created_at"] != receipt["updated_at"]
+                    or receipt["body"].splitlines()[-1:] != [CHOICE]):
+                raise ValueError("Cannot verify rollout decision")
+        self.state = self.read() if self.anchor else initial()
+
+    def find_anchor(self):
+        anchors = []
+        for event in api(f"{self.path}/events?per_page=100", pages=True):
+            if event["event"] not in {"labeled", "unlabeled"}:
+                continue
+            label = event["label"]["name"]
+            if label.lower().startswith(PREFIX):
+                node = label[len(PREFIX):]
+                if (event["event"] != "labeled" or event["actor"]["id"] != WRITER_BOT
+                        or not re.fullmatch(r"IC_[a-zA-Z0-9_-]{1,25}", node)):
+                    raise ValueError("Invalid rollout anchor")
+                anchors.append(node)
+        if len(anchors) > 1:
+            raise ValueError("Ambiguous rollout anchor")
+        return next(iter(anchors), None)
+
+    def read(self):
+        actor = "__typename ... on Bot { databaseId }"
+        query = ("query($id:ID!){node(id:$id){... on IssueComment{body lastEditedAt "
+                 "repository{nameWithOwner} pullRequest{number merged} author{" + actor + "} editor{" + actor + "}}}}")
+        result = json.loads(gh("api", "graphql", "-f", "query=" + query, "-f", "id=" + self.anchor))
+        comment = result["data"]["node"]
+        bot = {"__typename": "Bot", "databaseId": WRITER_BOT}
+        if (result.get("errors") or comment["repository"]["nameWithOwner"] != repo
+                or comment["pullRequest"] != {"number": LEDGER_PR, "merged": True} or comment["author"] != bot
+                or (comment["lastEditedAt"] or comment["editor"]) and comment["editor"] != bot):
+            raise ValueError("Unverified rollout record")
+        return decode(comment["body"])
+
+    def write(self, route, method, *fields):
+        return json.loads(gh("api", "--method", method, f"repos/{repo}/{route}",
+                             "-H", "X-Github-Next-Global-ID: 1", *fields))
+
+    def initialize(self):
+        row = self.write(f"{self.path}/comments", "POST", "-f", "body=" + encode(initial()))
+        node = row["node_id"]
+        if row["user"]["id"] != WRITER_BOT or not re.fullmatch(r"IC_[a-zA-Z0-9_-]{1,25}", node):
+            raise ValueError("Cannot anchor rollout record")
+        label = PREFIX + node
+        self.write("labels", "POST", "-f", "name=" + label, "-f", "color=ededed")
+        self.write(f"{self.path}/labels", "POST", "-f", "labels[]=" + label)
+        if self.find_anchor() != node:
+            raise ValueError("Rollout anchor write not verified")
+        self.anchor = node
+
+    def record(self, n, base, head, passed, real):
+        if self.anchor is None:
+            self.initialize()
+        if self.read() != self.state:
+            raise ValueError("Rollout state changed")
+        if real and passed is not None:
+            self.save(observe(self.state, n, base, head, passed))
+        return self.mode
+
+    def save(self, updated):
+        if updated != self.state:
+            body = encode(updated)
+            decode(body)
+            query = "mutation($id:ID!,$body:String!){updateIssueComment(input:{id:$id,body:$body}){clientMutationId}}"
+            gh("api", "graphql", "-f", "query=" + query, "-f", "id=" + self.anchor, "-f", "body=" + body)
+            if self.read() != updated:
+                raise ValueError("Rollout state write not verified")
+            self.state = updated
+
+    @property
+    def mode(self):
+        return "block" if self.state == "block" else "warn"
 
 def queue_rules():
     rules = api("rules/branches/main", pages=True)
@@ -52,28 +185,50 @@ def red(checks):
 def check_runs(head):
     pages = json.loads(gh("api", "--paginate", "--slurp",
                           f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100"))
-    return [c for page in pages for c in page["check_runs"]]
+    if (not pages or type(pages) is not list or
+            any(type(page["total_count"]) is not int or page["total_count"] != pages[0]["total_count"]
+                or type(page["check_runs"]) is not list for page in pages)):
+        raise ValueError("Invalid check run pages")
+    runs = [c for page in pages for c in page["check_runs"]]
+    if (len(runs) != pages[0]["total_count"] or any(type(c["id"]) is not int or c["id"] < 1 for c in runs)
+            or len({c["id"] for c in runs}) != len(runs)):
+        raise ValueError("Incomplete check run pages")
+    return runs
 
 def trusted_result(n, base, head):
+    """Map each trusted check that is not a current issuer-bound pass to a fixed reason code."""
     issuer, writer = os.environ["FACTORY_CHECKS_APP_ID"], os.environ["FACTORY_APP_ID"]
-    unknown = f"trusted_unverified:{head}:{base}"
+    unknown = {name: "check_unverified" for name in sorted(trusted)}
     if issuer != "6187041" or not re.fullmatch("[1-9][0-9]*", writer) or issuer == writer:
         return unknown
-    latest = {}
-    for run in check_runs(head):
-        name = run["name"]
-        if name in trusted and (run.get("app") or {}).get("id") == int(issuer):
-            if name not in latest or run["id"] > latest[name]["id"]:
-                latest[name] = run
+    latest, reported = {}, set()
+    try:
+        for run in check_runs(head):
+            name = run["name"]
+            if name in trusted:
+                reported.add(name)
+            if name in trusted and (run.get("app") or {}).get("id") == int(issuer):
+                if name not in latest or run["id"] > latest[name]["id"]:
+                    latest[name] = run
+    except errors:
+        return unknown
     identity = f"factory:v1:{n}:{base}:{head}"
+    failures = {}
     for name in sorted(trusted):
         run = latest.get(name)
-        suffix = name.removeprefix("factory/")
-        if (not run or run["head_sha"] != head or run.get("external_id") != identity
-                or run["status"] != "completed"):
-            return f"trusted_unverified_{suffix}:{head}:{base}"
-        if run["conclusion"] != "success":
-            return f"trusted_failed_{suffix}:{head}:{base}"
+        if name not in reported:
+            failures[name] = "check_pending"
+        elif not run or run.get("head_sha") != head or run.get("external_id") != identity:
+            failures[name] = "check_unverified"
+        elif run.get("status") in {"queued", "in_progress", "requested", "waiting", "pending"}:
+            failures[name] = "check_pending"
+        elif run.get("status") != "completed":
+            failures[name] = "check_unverified"
+        elif run.get("conclusion") != "success":
+            output = run.get("output")
+            code = output.get("summary") if type(output) is dict else None
+            failures[name] = code if type(code) is str and code in CHECK_REASONS[name] else "check_unverified"
+    return failures
 
 def green(head, rules, checks):
     if {r["context"] for r in rules} - {c["name"] for c in checks} or any(c["state"] != "SUCCESS" for c in checks):
@@ -273,25 +428,74 @@ def reconcile_blocked(n, p):
     elif (live() or {}).get("draft") is True:
         gh("pr", "close", str(n), "--repo", repo, "--comment", "Closing this draft because Copilot marked the work blocked.")
 
+def inspect_trusted(n, p):
+    """Record trusted evidence for the live PR and return it, or None after a revision change."""
+    global mode, store
+    head, base = p["head"]["sha"], p["base"]["sha"]
+    failures = trusted_result(n, base, head) if store else {}
+    live = api(f"pulls/{n}")
+    if (not same(live, head) or live["number"] != n or live["base"]["sha"] != base
+            or not authorized(live)):
+        return None
+    # Daily canary PRs need not carry the source issue's label. Their complete diff is one fixed file.
+    real = False
+    if store and mode == "warn":
+        count = live["changed_files"]
+        if type(count) is not int or count < 0:
+            raise ValueError("Invalid change count")
+        real = (count > 0 and live["user"]["id"] != 368122559 and not blocked(live)
+                and not labels(live) & {"factory:canary", "factory:smoke"})
+        if real and count == 1:
+            files = api(f"pulls/{n}/files?per_page=100", pages=True)
+            if len(files) != 1 or type(files[0]["filename"]) is not str:
+                raise ValueError("Incomplete diff")
+            real = files[0]["filename"] != "docs/factory-canary.md"
+            current = api(f"pulls/{n}")
+            if (not same(current, head) or current["base"]["sha"] != base or
+                    labels(current) != labels(live) or not authorized(current) or blocked(current) != blocked(live)):
+                return None
+    if store:
+        try:
+            passed = not failures if set(failures.values()) != {"check_pending"} else None
+            mode = store.record(n, base, head, passed, real)
+        except errors:
+            store, mode = None, "unverified"
+    if not store:
+        failures = {"evidence": "state_unverified"}
+    outcome = "warned" if mode == "warn" else "blocked"
+    observations[n] = [f"trusted_{outcome}_{name.removeprefix('factory/')}:{code}:{head}:{base}"
+                       for name, code in failures.items()]
+    return live
+
 def reconcile(n):
     q = queue(n)
 
     def verify(fn, *args):
         try:
             return fn(*args)
-        except (ValueError, KeyError, TypeError, RuntimeError):
+        except errors:
             withdrawn(n, q)
             raise
 
     p = verify(api, f"pulls/{n}")
-    if p["state"] != "open" or p["base"]["ref"] != "main":
+    if p["number"] != n or p["state"] != "open" or p["base"]["ref"] != "main":
         return
     head, base = p["head"]["sha"], p["base"]["sha"]
     if not all(re.fullmatch("[a-f0-9]{40}", sha) for sha in (head, base)):
         withdrawn(n, q)
         raise ValueError("Invalid PR revision")
+    if same(p, head) and q["headRefOid"] == head and authorized(p):
+        candidates[n] = p
+
     def eligible(p):
         return same(p, head) and p["base"]["sha"] == base and not labels(p) & holds and authorized(p) and not blocked(p)
+
+    def gate(p):
+        # Warn mode reports failures without holding admission; block mode holds on the first one.
+        if not inspect_trusted(n, p):
+            return "stale_revision"
+        if observations[n] and mode != "warn":
+            return observations[n][0]
 
     if not verify(eligible, p):
         withdrawn(n, q)
@@ -301,7 +505,7 @@ def reconcile(n):
     for draft in ([True, False] if p["draft"] else [False]):
         rules = verify(queue_rules)
         checks = verify(required, n)
-        reason = verify(trusted_result, n, base, head)
+        reason = verify(gate, p)
         q = verify(queue, n)
         p = verify(api, f"pulls/{n}")
         if not rules or not q["isMergeQueueEnabled"]:
@@ -320,7 +524,7 @@ def reconcile(n):
                 reason = verify(removal_gate, p, q)
         if not reason:
             # Recheck the independent issuer and PR after the slower session and queue reads.
-            reason = verify(trusted_result, n, base, head)
+            reason = verify(gate, p)
             live = verify(api, f"pulls/{n}")
             if not verify(eligible, live) or live["draft"] != draft or managed(live) != managed(p):
                 reason = "stale_revision"
@@ -373,40 +577,77 @@ def public_reason(row, reason):
         return "merge_error"
     if reason == f"queue_failed:{head}":
         return f"queue_failed:{head}"
-    codes = ["trusted_unverified", "checks_failed", "checks_waiting", "session_waiting"]
-    for name in trusted:
-        codes.extend(f"trusted_{status}_{name.split('/')[1]}" for status in ("failed", "unverified"))
-    for code in codes:
-        public = f"{code}:{head}:{base}"
-        if reason == public:
-            return public
-    return "stale_revision"
+    codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting")]
+    codes.append(f"trusted_blocked_evidence:state_unverified:{head}:{base}")
+    for name, reasons in CHECK_REASONS.items():
+        for code in reasons | {"check_pending", "check_unverified"}:
+            codes.extend(f"trusted_{outcome}_{name.removeprefix('factory/')}:{code}:{head}:{base}"
+                         for outcome in ("warned", "blocked"))
+    return reason if reason in codes else "stale_revision"
 
 
 def main():
-    global repo, owner, name, allowed, issue_token
+    global repo, owner, name, allowed, issue_token, store, mode
     repo = os.environ["GH_REPO"]
     owner, name = repo.split("/")
     allowed = json.loads(os.environ["ALLOWED_AUTHORS"])
     if not os.environ["GH_TOKEN"] or not isinstance(allowed, list) or not all(type(a) is str for a in allowed):
         raise SystemExit("Invalid merge credentials or author configuration")
     issue_token = os.environ.pop("ISSUE_TOKEN")
-    skipped, reasons = [], []
-    for row in api("pulls?state=open&base=main&per_page=100", pages=True):
-        n = row["number"]
-        if type(n) is not int or n <= 0:
-            raise ValueError("Invalid PR number")
+    inventory = api("pulls?state=open&per_page=100", pages=True)
+    if (any(type(p["number"]) is not int or p["number"] < 1 or p["state"] != "open" or
+            type(p["base"]["ref"]) is not str for p in inventory)
+            or len({p["number"] for p in inventory}) != len(inventory)):
+        raise ValueError("Incomplete open pull request inventory")
+    rows = {p["number"]: p for p in inventory if p["base"]["ref"] == "main"}
+    store, mode = None, "unverified"
+    try:
+        store = Store()
+        if store.state != "block":
+            open_numbers = {str(n) for n in (p["number"] for p in inventory)}
+            store.save(store.state | {"failed": {n: sha for n, sha in store.state["failed"].items() if n in open_numbers}})
+        mode = store.mode
+    except errors:
+        store = None  # Keep reconciling so unknown state withdraws existing admissions.
+    skipped, reasons = set(), {}
+
+    def run(n):
+        observations.pop(n, None)
+        candidates.pop(n, None)
         try:
             reason = reconcile(n)
-        except (RuntimeError, ValueError, KeyError, TypeError):
-            skipped.append(str(n))
+            # Independent holds still win. Report trusted diagnostics even when no admission was attempted.
+            if n in candidates and n not in observations and reason != "stale_revision":
+                inspect_trusted(n, candidates[n])
+        except errors:
+            skipped.add(n)
             reason = "merge_error"
-        if reason:
-            reasons.append(f"{n}:{public_reason(row, reason)}")
+        reasons[n] = reason
+
+    for n in rows:
+        run(n)
+    # A later PR may latch blocking, or expose a bad ledger. Revisit earlier admissions under that mode.
+    if mode == "block":
+        for n, prior in list(observations.items()):
+            if any(code.startswith("trusted_warned_") for code in prior):
+                run(n)
+    if mode == "unverified":
+        for n, p in candidates.items():
+            diagnostic = f"trusted_blocked_evidence:state_unverified:{p['head']['sha']}:{p['base']['sha']}"
+            observations[n] = [diagnostic]
+            if (reasons.get(n) or "").startswith("trusted_blocked_"):
+                reasons[n] = diagnostic
+            try:
+                withdrawn(n, queue(n))
+            except errors:
+                skipped.add(n)
+                reasons[n] = "merge_error"
+    public = [f"{n}:{public_reason(rows[n], code)}" for n, reason in reasons.items()
+              for code in dict.fromkeys([*observations.get(n, []), reason]) if code]
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        print("reasons=" + " ".join(reasons), file=output)
+        print("reasons=" + " ".join(public), f"trusted_mode={mode}", sep="\n", file=output)
     if skipped:
-        raise SystemExit("Could not reconcile PRs: " + ", ".join(skipped))
+        raise SystemExit("Could not reconcile PRs: " + ", ".join(map(str, sorted(skipped))))
 
 if __name__ == "__main__":
     main()

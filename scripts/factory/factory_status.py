@@ -4,6 +4,7 @@ import re
 from datetime import date, datetime
 
 from . import guardrail_report, status_signals
+from .trusted_reasons import CHECK_REASONS
 
 TITLE = "Factory status"
 MARKER = "<!-- factory-status:v1 -->"
@@ -18,15 +19,18 @@ COLUMNS = "| Item | Head | State | Last update (UTC) |"
 RULE = "| --- | --- | --- | --- |"
 STATES = {"Halted", "Parked", "Blocked", "Needs decision", "Rejected", "Assigned", "Planned",
           "Open", "Draft", "In review", "Merge requested", "Major update pending"}
-TRUSTED = {"trusted_unverified": "Cannot verify trusted checks"}
+TRUSTED = {"trusted_unverified": "Cannot verify trusted checks",
+           "trusted_blocked_evidence:state_unverified": "Trusted admission blocked: state_unverified"}
 CHECKS = {"checks_failed": "Required CI failed", "checks_waiting": "Waiting for required CI",
           "session_waiting": "Waiting for Copilot to finish"}
 DEQUEUED = "Merge-group checks failed on this head"
 STOPPED = "Stopped after two red CI rounds"
 EXHAUSTED = "Two repair requests used"
-for suffix in ("invariants", "privacy", "plan-scope", "review"):
-    TRUSTED["trusted_failed_" + suffix] = "Failed: factory/" + suffix
-    TRUSTED["trusted_unverified_" + suffix] = "Missing, stale or unverified: factory/" + suffix
+for check, codes in CHECK_REASONS.items():
+    for code in codes | {"check_pending", "check_unverified"}:
+        for outcome in ("warned", "blocked"):
+            TRUSTED[f"trusted_{outcome}_{check.removeprefix('factory/')}:{code}"] = (
+                f"Trusted admission {outcome}: {check} ({code})")
 
 
 def trusted_source(item):

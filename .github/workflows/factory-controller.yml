@@ -263,6 +263,7 @@ jobs:
       issues: write
     outputs:
       reasons: ${{ steps.admit.outputs.reasons }}
+      trusted_mode: ${{ steps.admit.outputs.trusted_mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: "${{ inputs.dry_run && github.workflow_sha || 'main' }}", persist-credentials: false}
@@ -358,9 +359,10 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
 
   repair:
-    needs: stop
+    needs: [stop, enable]
     if: >-
-      github.ref == 'refs/heads/main' && !inputs.dry_run && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/main' && !inputs.dry_run && github.run_attempt == 1 && !cancelled() &&
+      needs.stop.result == 'success' &&
       vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.stop.outputs.checked != '' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI'))
@@ -377,6 +379,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           CHECKED: ${{ needs.stop.outputs.checked }}
+          TRUSTED_MODE: ${{ needs.enable.outputs.trusted_mode }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: |
@@ -548,6 +551,8 @@ jobs:
                   for name in ("ci-core", "ci-ios")
               )):
                   return PROBLEM
+              if os.environ.get("TRUSTED_MODE") != "block":
+                  return None  # Warn mode admits despite trusted failures; do not spend repair rounds on them.
               core = latest.get(("ci-core", 15368))
               grace = core and core["status"] == "completed" and now - timestamp(core["completed_at"]) >= timedelta(minutes=20)
               for name in TRUSTED:

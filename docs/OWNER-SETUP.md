@@ -145,8 +145,8 @@ read. None of these tokens can publish the factory checks.
 The separate `changelog-checks` App (`6187041`) needs only **Checks: Read
 and write** and GitHub's required **Metadata: Read-only** on `changelog`.
 Keep `FACTORY_CHECKS_APP_ID`, `FACTORY_CHECKS_APP_CLIENT_ID` and the secret
-`FACTORY_CHECKS_APP_PRIVATE_KEY` in `factory-checks`. Control-plane review
-needs `COPILOT_GITHUB_TOKEN` (Copilot Requests: read-only) in `factory-checks`;
+`FACTORY_CHECKS_APP_PRIVATE_KEY` in `factory-checks`. The credential probe
+uses `COPILOT_GITHUB_TOKEN` (Copilot Requests: read-only) in `factory-checks`;
 the planner still needs it in `factory`. Remove any old copy from `factory-write`.
 
 To rotate the key, generate a new private key in the App settings. Replace
@@ -178,10 +178,13 @@ Factory status reports it, and a second sweep neither requeues nor nudges that h
 3. Keep `FACTORY_PRIVACY_DENYLIST` in `factory` environment secrets. Never
    show, print, commit or send its value.
 
-The controller requires all four checks from `changelog-checks` for the
-current PR, base and head. A manual merge does not verify this binding.
-The [owner's admission decision](https://github.com/changelog-app/changelog/issues/151)
-needs no setup: leave the ruleset and App permissions unchanged. If
+During the [trusted-check rollout](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839),
+look in Factory status for warnings. After three consecutive PRs pass all four
+checks from `changelog-checks` for the current PR, base and head, failures
+block admission again. A manual merge does not verify this binding.
+Leave the rollout comment and its `factory:trusted-state-…` label on [PR #154](https://github.com/changelog-app/changelog/pull/154) in place.
+If the merger reports `state_unverified`, inspect that record before retrying.
+Leave the ruleset and App permissions unchanged. If
 reconciliation or cancellation fails, inspect open PRs for pending auto-merge
 requests before resuming.
 
