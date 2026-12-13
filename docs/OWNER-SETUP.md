@@ -55,8 +55,9 @@ credentials or denylist contents in repository content, logs or chat.
    and renew both tokens before they expire.
    Then set `FACTORY_ASSIGN_ENABLED` to `true` and add a comment to the
    synthetic idea as the owner to trigger assignment. The queue defaults to
-   three slots, with the last reserved for an unblocker. To change the cap,
-   set `FACTORY_MAX_IN_FLIGHT` to a positive integer. `FACTORY_ASSIGN_ENABLED`
+   three normal slots. Set `FACTORY_MAX_IN_FLIGHT` to a positive integer to
+   change that number. When those slots are full, one item labeled
+   `factory:unblocker` can use an extra slot. `FACTORY_ASSIGN_ENABLED`
    also enables the watchdog's bounded repair mentions using the same owner PAT.
 9. Verify **Enable automations** is available for Agent Merge and test that
    it can repair failed CI on a same-repository PR. Agent Merge does not

@@ -41,7 +41,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                        queue=None, pulls=None, files=None, linked=None, passes=1,
                        expected_order=None, limit=3, major=False, other_comments=None, incomplete_files=False,
                        expected_instructions=None, tick=False, invalid_inventory=False,
-                       session_state=None, expected_log=None):
+                       session_state=None, expected_log=None, expected_reasons=None, expected_slots=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             def at_issue(items, number):
@@ -170,8 +170,12 @@ class AssignmentWorkflowTests(unittest.TestCase):
             if expected_log:
                 self.assertIn(expected_log, result.stdout.splitlines())
                 self.assertIn(expected_log, (root / "summary").read_text().splitlines())
+            if expected_reasons is not None:
+                self.assertEqual(outputs.get("reasons", "").split(), expected_reasons)
+            if expected_slots is not None:
+                self.assertEqual(outputs.get("slots_used"), str(expected_slots))
             if sweep_failure:
-                expected_order = [7, 8] if limit > 2 else [7]
+                expected_order = [7, 8] if limit > 1 else [7]
             if sweep_read_failure:
                 expected_order = [8]
             if expected_order is not None:
@@ -248,22 +252,42 @@ class AssignmentWorkflowTests(unittest.TestCase):
         issue, comments = self.fixture()
         queue = [self.queue_item(9), self.queue_item(8), self.queue_item(7)]
         # Model two triggers taking the Actions lock in turn, before any PR appears.
-        self.run_assignment(issue, comments, queue=queue, limit=2, passes=2, expected_order=[7])
+        self.run_assignment(issue, comments, queue=queue, limit=2, passes=2, expected_order=[7, 8],
+                            expected_slots=2, expected_reasons=["7:assign_taken", "8:assign_taken", "9:assign_cap"])
 
-    def test_reserves_last_slot_for_oldest_eligible_unblocker(self):
+    def test_one_normal_slot_and_only_one_explicit_unblocker_overflow(self):
         issue, comments = self.fixture()
         queue = [self.queue_item(7), self.queue_item(8)]
         waiting = self.copilot_pull(body="Blocked by #8")
-        self.run_assignment(issue, comments, queue=queue, pulls=[waiting], limit=2, expected_order=[8])
+        self.run_assignment(issue, comments, queue=queue, limit=1, expected_order=[7],
+                            expected_reasons=["8:assign_cap"], expected_slots=1)
+        self.run_assignment(issue, comments, queue=queue, pulls=[waiting], limit=1, expected_order=[],
+                            expected_reasons=["7:assign_cap", "8:assign_cap"], expected_slots=1)
         labeled = issue | {"labels": issue["labels"] + [{"name": "factory:unblocker"}]}
-        self.run_assignment(labeled, comments, queue=queue, pulls=[waiting], limit=2, expected_order=[7])
-        self.run_assignment(labeled, [], queue=queue, pulls=[waiting], limit=2, expected_order=[])
+        self.run_assignment(labeled, comments, queue=queue, pulls=[waiting], limit=1, expected_order=[7],
+                            expected_reasons=["8:assign_full"], expected_slots=2)
+        self.run_assignment(labeled, [], queue=queue, pulls=[waiting], limit=1, expected_order=[],
+                            expected_reasons=["7:assign_plan", "8:assign_plan"])
+
+    def test_normal_slot_freed_while_unblocker_remains(self):
+        issue, comments = self.fixture()
+        queue = [self.queue_item(6, "factory:unblocker", assignees=[{"id": 198982749}]), self.queue_item(7)]
+        self.run_assignment(issue, comments, queue=queue, limit=1, expected_order=[7], expected_slots=2)
+        linked = {"timelineItems": {"nodes": [{"createdAt": "2026-01-06T10:00:00Z",
+                                               "assignee": {"login": "copilot-swe-agent"}}]}}
+        self.run_assignment(issue, comments, queue=queue, pulls=[self.copilot_pull(body="Fixes #6")],
+                            linked=linked, limit=1, expected_order=[7], expected_slots=2)
+        self.run_assignment(issue, comments, queue=[self.queue_item(7)], limit=1,
+                            pulls=[self.copilot_pull(labels=[{"name": "factory:unblocker"}])],
+                            expected_order=[7], expected_slots=2)
 
     def test_tick_continues_after_ambiguous_post_but_reserves_its_slot(self):
         issue, comments = self.fixture()
         self.run_assignment(issue, comments, tick=True, sweep_failure=True)
-        self.run_assignment(issue, comments, tick=True, sweep_failure=True, limit=2)
-        self.run_assignment(issue, comments, tick=True, invalid_inventory=True, expected_order=[])
+        self.run_assignment(issue, comments, tick=True, sweep_failure=True, limit=1,
+                            expected_reasons=["7:assign_error", "8:assign_cap"], expected_slots=1)
+        self.run_assignment(issue, comments, tick=True, invalid_inventory=True, expected_order=[],
+                            expected_reasons=["7:assign_error"])
 
     def test_repeat_tick_skips_live_assignment_even_with_free_slots(self):
         issue, comments = self.fixture()
@@ -278,7 +302,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         refs = {"nodes": [{"number": 12, "state": "MERGED", "closedAt": "2026-01-01T00:00:00Z"}], "totalCount": 1}
         source = {"ref": {"target": {"oid": "a" * 40}}, "issue": {"closedByPullRequestsReferences": refs}}
         state = {"timeline": [[assigned, release]], "fence": {"data": {"repository": source}}, "activity": [], "watermark": []}
-        self.run_assignment(issue, comments, session_state=state, expected_order=[])
+        self.run_assignment(issue, comments, session_state=state, expected_order=[], expected_reasons=["7:assign_recovery"])
         with patch.object(session_recovery, "api", return_value=[]), \
              patch.object(session_recovery, "run", return_value=json.dumps(state["fence"])):
             token = session_recovery.fence(REPO, 7, issue, [assigned, release])
@@ -294,13 +318,14 @@ class AssignmentWorkflowTests(unittest.TestCase):
         active = self.copilot_pull()
         files = {10: ["scripts/factory/workflow-invariants.rb"]}
         self.run_assignment(issue, comments, queue=queue, pulls=[active], files=files, expected_order=[],
-                            expected_log="Skipped #7: file overlap with PR #10.")
+                            expected_log="Skipped #7: file overlap with PR #10.",
+                            expected_reasons=["7:assign_overlap", "8:assign_overlap"])
         self.run_assignment(issue, comments, queue=queue, pulls=[active], files=files,
                             other_comments=other_comments, expected_order=[8])
         self.run_assignment(issue, comments, queue=queue, pulls=[active | {"labels": [{"name": "factory:parked"}]}],
-                            files=files, limit=2, expected_order=[7])
+                            files=files, limit=1, expected_order=[7])
         self.run_assignment(issue, comments, queue=queue, pulls=[active], files={10: ["README.md"]},
-                            expected_order=[7])
+                            limit=2, expected_order=[7])
         self.run_assignment(issue, other_comments, next_comments=comments, queue=[self.queue_item(7)],
                             pulls=[active], files=files, expected_order=[])
 
@@ -325,13 +350,14 @@ class AssignmentWorkflowTests(unittest.TestCase):
         linked = {"timelineItems": {"nodes": [{"createdAt": "2026-01-06T10:00:00Z",
                                                 "assignee": {"login": "copilot-swe-agent"}}]}}
         active = self.copilot_pull(body="- Fixes #6")
-        self.run_assignment(issue, comments, queue=queue, pulls=[active], linked=linked, expected_order=[7])
+        self.run_assignment(issue, comments, queue=queue, pulls=[active], linked=linked, expected_order=[7],
+                            limit=2, expected_slots=2)
         linked["closedByPullRequestsReferences"] = {"nodes": [
             {"number": 10, "state": "CLOSED", "createdAt": "2026-01-10T00:00:00Z",
              "author": {"login": "copilot-swe-agent"}, "repository": {"nameWithOwner": REPO}}]}
-        self.run_assignment(issue, comments, queue=queue, linked=linked, limit=2, expected_order=[7])
+        self.run_assignment(issue, comments, queue=queue, linked=linked, limit=1, expected_order=[7])
         linked["closedByPullRequestsReferences"]["nodes"][0]["createdAt"] = "2026-01-05T00:00:00Z"
-        self.run_assignment(issue, comments, queue=queue, linked=linked, limit=2, expected_order=[])
+        self.run_assignment(issue, comments, queue=queue, linked=linked, limit=1, expected_order=[])
 
     def test_stopped_assignments_do_not_consume_slots(self):
         issue, comments = self.fixture()
@@ -339,6 +365,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                    for n, label in enumerate(("factory:parked", "factory:halt", "factory:rejected"), 1)]
         stopped.append(self.queue_item(4, state="closed", assignees=[{"id": 198982749}]))
         self.run_assignment(issue, comments, queue=[*stopped, self.queue_item(7)], limit=2, expected_order=[7])
+        self.run_assignment(issue, comments, queue=stopped, pulls=[self.copilot_pull()], expected_slots=1)
 
     def test_cap_logs_all_live_slot_holders(self):
         issue, comments = self.fixture()
@@ -374,12 +401,12 @@ class AssignmentWorkflowTests(unittest.TestCase):
             reply = {"user": {"id": 198982749}, "created_at": when + "T00:00:00Z",
                      "updated_at": when + "T00:00:00Z", "body": text}
             self.run_assignment(issue, [*receipt, reply], **kwargs, expected_order=[] if complete else [8],
-                                expected_model="major-policy-model")
+                                expected_model="major-policy-model", expected_reasons=["8:assign_major_done"] if complete else [])
         self.run_assignment(issue, receipt, **kwargs, missing_model=True, expected_order=[])
-        self.run_assignment(issue, comments, **kwargs, expected_order=[])
+        self.run_assignment(issue, comments, **kwargs, expected_order=[], expected_reasons=["8:assign_major"])
         self.run_assignment(issue, receipt, **(kwargs | {"pulls": [major | {"draft": True}]}), expected_order=[])
         self.run_assignment(issue, receipt, **(kwargs | {"pulls": [major, self.copilot_pull()]}),
-                            limit=2, expected_order=[])
+                            limit=1, expected_order=[])
         release = {"event": "unassigned", "id": 13, "actor": {"id": 41898282}, "assignee": {"id": 198982749}}
         state = {"timeline": [[release]], "fence": {}, "activity": [], "watermark": []}
         self.run_assignment(issue, receipt, **kwargs, session_state=state, expected_order=[])
@@ -394,7 +421,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         issue, comments = self.fixture()
         self.assertTrue(self.run_assignment(issue, comments))
         self.assertFalse(self.run_assignment(issue, comments, missing_model=True))
-        self.assertFalse(self.run_assignment(issue | {"body": FORM + "changed"}, comments))
+        self.assertFalse(self.run_assignment(issue | {"body": FORM + "changed"}, comments, expected_reasons=["7:assign_changed"]))
         self.assertFalse(self.run_assignment(issue | {"title": "Different idea"}, comments))
         self.run_assignment(issue, comments, missing_assignment=True)
         self.run_assignment(issue, comments, sweep_failure=True)
@@ -402,9 +429,11 @@ class AssignmentWorkflowTests(unittest.TestCase):
         self.assertFalse(self.run_assignment(issue, comments, "2026-01-03T00:00:00Z"))
         for label in ("factory:halt", "factory:parked", "factory:rejected"):
             with self.subTest(label=label):
-                self.assertFalse(self.run_assignment(issue | {"labels": issue["labels"] + [{"name": label}]}, comments))
+                reason = {"factory:halt": "assign_halted", "factory:parked": "assign_parked", "factory:rejected": "assign_rejected"}[label]
+                self.assertFalse(self.run_assignment(issue | {"labels": issue["labels"] + [{"name": label}]}, comments,
+                                                     expected_reasons=[f"7:{reason}"]))
         self.assertFalse(self.run_assignment(issue | {"assignees": [{"login": "copilot-swe-agent[bot]"}]}, comments))
-        self.assertFalse(self.run_assignment(issue | {"user": {"login": "outsider"}}, comments))
+        self.assertFalse(self.run_assignment(issue | {"user": {"login": "outsider"}}, comments, expected_reasons=["7:assign_state"]))
         self.assertFalse(self.run_assignment(issue, comments + [comments[0]]))
         bad_plan = json.loads(json.dumps(comments))
         bad_plan[0]["body"] = bad_plan[0]["body"].replace('"risk": "low"', '"risk": "high"')
@@ -643,11 +672,11 @@ class AssignmentWorkflowTests(unittest.TestCase):
         issue, entries, card, event, args = self.bound_fixture()
         entries[0]["body"] += "\nReview `Factory.swift`."
         queue = [self.queue_item(8), self.queue_item(7)]
-        args.update(queue=queue, cards=[card], reactions=[event | {"content": "rocket"}],
+        args.update(queue=queue, cards=[card], reactions=[event | {"content": "rocket"}], limit=2,
                     other_comments=self.fixture()[1], pulls=[self.copilot_pull()], files={10: ["README.md"]})
         self.run_assignment(issue, entries, expected_order=[7], **args)
         self.run_assignment(issue, entries, expected_order=[8], retract_during_overlap=True,
-                            **(args | {"expected_model": "gpt-6.2-sol"}))
+                            **(args | {"expected_model": "gpt-6.2-sol"}), expected_reasons=["7:assign_decision"])
 
     def test_only_unanswered_command_brief_can_migrate_to_inbox(self):
         issue, entries, card, event, args = self.bound_fixture()

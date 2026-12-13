@@ -309,7 +309,9 @@ def prior_cycles(changes, records, timeline, parks, current_id, url):
     return retries, cycles
 
 
-def inspect(repo, number, allowed, now):
+def inspect(repo, number, allowed, now, budgets=None):
+    if budgets is not None:
+        budgets.pop(number, None)
     path = f"repos/{repo}/issues/{number}"
     issue = api(path)
     labels = {row["name"] for row in issue["labels"]}
@@ -339,10 +341,14 @@ def inspect(repo, number, allowed, now):
     replacement = ((pull["head"]["sha"], pull["approved_at"])
                    if major and stamp(pull["approved_at"]) > order(assignment)[0] else None)
     reason = classify(assignment, timeline, now, stamp(replacement[1]) if replacement else None, stale=not major)
-    if not reason or (not major and not current_plan(issue, timeline)):
+    if not major and not current_plan(issue, timeline):
         return None
     parks = ordered(row for row in timeline if row["event"] in {"labeled", "unlabeled"} and row["label"]["name"] == PARKED)
     retries, used_cycles = prior_cycles(changes, records, timeline, parks, event, issue["url"])
+    if not reason:
+        if budgets is not None and assigned:
+            budgets[number] = max(0, 2 - used_cycles)
+        return None
     recorded_modes = [mode for mode in ("retry", "park") if (mode, event) in records]
     if len(recorded_modes) > 1:
         return None
@@ -371,12 +377,15 @@ def inspect(repo, number, allowed, now):
             action = ("notice", notice)
         elif not valid_notice(notices, notice, parks[-1], issue["url"]):
             return None
-        elif assigned:
-            action = ("release", None)
-        elif cycle <= 2 and changes[-1]["actor"]["id"] == BOT_ID and now.date() >= retry:
-            action = ("unpark", None)
         else:
-            return None
+            if budgets is not None:
+                budgets[number] = max(0, 2 - used_cycles)
+            if assigned:
+                action = ("release", None)
+            elif cycle <= 2 and changes[-1]["actor"]["id"] == BOT_ID and now.date() >= retry:
+                action = ("unpark", None)
+            else:
+                return None
     elif not assigned:
         if not record or changes[-1]["actor"]["id"] != BOT_ID:
             return None
@@ -392,14 +401,16 @@ def inspect(repo, number, allowed, now):
                                   head_ref="refs/heads/" + pull["head"]["ref"] if major else None,
                                   replacement=replacement):
         return None
+    if budgets is not None:
+        budgets[number] = max(0, 2 - used_cycles - int(mode == "park" and action[0] == "permit"))
     return (*action, token)
 
 
-def reconcile(repo, number, allowed, clock, clear):
+def reconcile(repo, number, allowed, clock, clear, budgets=None):
     path = f"repos/{repo}/issues/{number}"
     previous = None
     for _ in range(6):
-        state = inspect(repo, number, allowed, clock())
+        state = inspect(repo, number, allowed, clock(), budgets)
         # An eventually consistent read cannot authorize replay in this pass.
         if not state or state == previous:
             return None
@@ -444,6 +455,7 @@ def main():
         raise ValueError("invalid author allowlist")
     allowed = {s.casefold() for s in authors}
     permits = {}
+    budgets = {}
     skipped = []
     try:
         clock = server_clock(repo)
@@ -454,7 +466,7 @@ def main():
         for item in candidates:
             n = positive(item["number"])
             try:
-                token = reconcile(repo, n, allowed, clock, recovery_clear)
+                token = reconcile(repo, n, allowed, clock, recovery_clear, budgets)
                 if token:
                     permits[n] = token
             except Unverifiable as error:
@@ -465,12 +477,15 @@ def main():
                 skipped.append(str(n))
     except ITEM_ERRORS:
         permits.clear()
+        budgets.clear()
         skipped.append("inventory")
         raise
     finally:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as output:
             print("permits=" + json.dumps(permits, separators=(",", ":")), file=output)
             print("skipped=" + " ".join(skipped[:100]), file=output)
+            print("reasons=" + " ".join(f"{n}:assign_recovery" for n in skipped if n.isdecimal()), file=output)
+            print("retries=" + " ".join(f"{n}:session:{count}" for n, count in budgets.items()), file=output)
         transport.output()
 
 

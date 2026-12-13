@@ -23,6 +23,7 @@ class Fixture:
                       "title": "Synthetic issue", "body": "Synthetic request",
                       "assignees": [AGENT], "labels": [{"name": "plan:posted"}]}
         self.rows = []
+        self.budgets = {}
         self.writes = []
         self.links = []
         self.pulls = []
@@ -90,7 +91,7 @@ class Fixture:
             for name, f in (("api", self.api), ("api_pages", lambda *_: [self.activity]), ("run", self.run),
                             ("write_json", self.write)):
                 stack.enter_context(patch.object(session, name, side_effect=f))
-            return session.reconcile(REPO, 7, {"owner"}, lambda: self.now, gate)
+            return session.reconcile(REPO, 7, {"owner"}, lambda: self.now, gate, self.budgets)
 
 
 class SessionRecoveryTests(unittest.TestCase):
@@ -117,6 +118,7 @@ class SessionRecoveryTests(unittest.TestCase):
             f.event(kind, label={"name": session.PARKED}, actor=BOT)
         f.now += timedelta(minutes=30)
         self.assertRegex(f.reconcile(), "^[0-9a-f]{64}$")
+        self.assertEqual(f.budgets, {7: 2})
         self.assertEqual(f.writes, ["notice", "release"])
         f.reconcile()
         self.assertEqual(len(f.writes), 2)
@@ -131,9 +133,11 @@ class SessionRecoveryTests(unittest.TestCase):
             old = len(f.writes)
             self.assertIsNone(f.reconcile())
             self.assertEqual(len(f.writes), old)
+            self.assertEqual(f.budgets, {7: max(0, 3 - cycle)})
             f.now += timedelta(days=1)
             if cycle <= 2:
                 self.assertRegex(f.reconcile(), "^[a-f0-9]{64}$")
+                self.assertEqual(f.budgets, {7: 2 - cycle})
                 self.assertEqual(f.writes[-1], "unpark")
             else:
                 self.assertIsNone(f.reconcile())
