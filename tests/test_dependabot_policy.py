@@ -83,6 +83,8 @@ class DependabotPolicyTests(unittest.TestCase):
                     writes.write_text("")
                     (root / "pull.json").write_text(json.dumps(pull | {"labels": labels}))
                     subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True)
+                    if labels:
+                        self.assertIn("reasons=8:needs_decision\n", (root / "output").read_text())
                     self.assertEqual(writes.read_text().splitlines(), [] if labels else [
                         "label create factory:major-pending --color c26b00 --force",
                         f"issue edit 8 --repo {REPO} --add-label factory:major-pending",
@@ -94,7 +96,7 @@ class DependabotPolicyTests(unittest.TestCase):
             (root / "output").write_text("")
             self.assertNotEqual(subprocess.run(["bash", "-c", script], cwd=ROOT, env=env).returncode, 0)
             self.assertIn("issue edit 8 ", writes.read_text())
-            self.assertEqual((root / "output").read_text(), "skipped=7\ngh_operations=7\n")
+            self.assertEqual((root / "output").read_text(), "reasons=7:dependabot_error\nskipped=7\ngh_operations=7\n")
 
             env.update(NUMBERS="8")
             for tier, body, marker, author, reply, label in [

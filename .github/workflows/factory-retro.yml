@@ -11,6 +11,9 @@ on:
         type: boolean
         required: true
     outputs:
+      reasons:
+        description: Numbered retro skip reason codes
+        value: ${{ jobs.metrics.outputs.reasons }}
       skipped:
         description: Reconciliation action that failed
         value: ${{ jobs.metrics.outputs.skipped }}
@@ -74,6 +77,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       skipped: ${{ steps.retro.outputs.skipped }}
+      reasons: ${{ steps.retro.outputs.reasons }}
       api_calls: ${{ steps.retro.outputs.api_calls }}
       gh_operations: ${{ steps.retro.outputs.gh_operations }}
     permissions:

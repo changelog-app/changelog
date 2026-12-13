@@ -283,6 +283,9 @@ def cli(*, dry_run=False):
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as file:
             file.write(f"skipped={tokens}\n")
+            reasons = [f"{n}:retro_error" for n in sorted(skipped) if n.isdecimal()]
+            if reasons:
+                file.write("reasons=" + " ".join(reasons) + "\n")
     raise SystemExit(f"Retro incomplete; retry: {tokens}")
 
 

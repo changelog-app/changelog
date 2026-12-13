@@ -237,7 +237,19 @@ class RetroTests(unittest.TestCase):
             file = output.return_value
             with patch.object(file, "close"), self.assertRaises(SystemExit):
                 retro.cli()
-            self.assertEqual(file.getvalue(), "skipped=1 2027-01-01\n")
+            self.assertEqual(file.getvalue(), "skipped=1 2027-01-01\nreasons=1:retro_error\n")
+
+    def test_numeric_skip_reasons_cover_items_past_legacy_summary_limit(self):
+        issues = {str(n) for n in range(1, 106)}
+        with patch.object(retro, "main", side_effect=retro.IncompleteSweep(issues)), \
+                patch.dict("os.environ", GITHUB_OUTPUT="output"), \
+                patch("builtins.open", return_value=io.StringIO()) as output:
+            file = output.return_value
+            with patch.object(file, "close"), self.assertRaises(SystemExit):
+                retro.cli()
+            skipped, reasons = [line.partition("=")[2].split() for line in file.getvalue().splitlines()]
+            self.assertEqual(len(skipped), 100)
+            self.assertEqual(set(reasons), {f"{n}:retro_error" for n in issues})
 
     def test_weekly_stall_uses_only_verified_notices_in_window(self):
         start = NOW.replace(hour=0, minute=0) - 7 * retro.DAY

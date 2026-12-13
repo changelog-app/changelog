@@ -74,7 +74,7 @@ class WatchdogNudgeTests(unittest.TestCase):
             elif path == f"{ROOT}/issues/7/comments":
                 self.assertEqual(flags[:-1], ["--method", "POST", "-f"])
                 writes.append(flags[-1])
-                value = {"user": principal}
+                value = {"user": principal, "body": flags[-1].removeprefix("body=")}
             elif path == f"{ROOT}/pulls/7":
                 self.assertEqual(flags, [])
                 value = next(live_pulls)
@@ -92,6 +92,8 @@ class WatchdogNudgeTests(unittest.TestCase):
                           "".join(call.args[0] for call in output().write.call_args_list).splitlines())
             self.assertGreater(int(values["gh_operations"]), 0)
             self.skipped = values.get("skipped", "")
+            self.reasons = values.get("reasons", "")
+            self.retries = values.get("retries", "")
         return writes
 
     def test_posts_only_fixed_request_for_same_head_conflict_or_required_failure(self):
@@ -120,6 +122,7 @@ class WatchdogNudgeTests(unittest.TestCase):
         for change in changes:
             with self.subTest(change=change):
                 self.assertEqual(self.execute(final=PR | change), [])
+                self.assertEqual(self.reasons, "7:stale_revision")
         self.assertEqual(self.execute(pr=PR | {"head": PR["head"] | {"sha": "$(echo unsafe)"}}), [])
         self.assertEqual(self.execute(pr=PR | {"number": "7 $(echo unsafe)"}), [])
 
@@ -128,8 +131,10 @@ class WatchdogNudgeTests(unittest.TestCase):
                          [START, FINISH | {"performed_via_github_app": {"id": 12}}]):
             with self.subTest(timeline=timeline):
                 self.assertEqual(self.execute(timeline=timeline), [])
+                self.assertEqual(self.reasons, "7:session_waiting")
         self.assertEqual(self.execute(broken_route=f"{ROOT}/issues/7/timeline?per_page=100"), [])
         self.assertEqual(self.skipped, "7")
+        self.assertEqual(self.reasons, "7:watchdog_error")
         self.assertEqual(self.execute(first_bad=True), ["body=" + body(SHA)])
         self.assertEqual(self.skipped, "8")
 
@@ -139,7 +144,10 @@ class WatchdogNudgeTests(unittest.TestCase):
                 old | {"body": "copied: " + body(SHA)}, old | {"body": body(SHA).replace("#7", "#8")},
                 old | {"body": body(SHA).replace(SHA, "b" * 40, 1)}]
         self.assertEqual(self.execute(comments=[old, old, *fake]), ["body=" + body(SHA)])
-        for comments in ([comment(SHA)], [old, comment("c" * 40)]):
+        self.assertEqual(self.retries, "7:repair:0")
+        for comments, code in (([comment(SHA)], "repair_sent"), ([old, comment("c" * 40)], "repair_limit")):
             self.assertEqual(self.execute(comments=comments), [])
+            self.assertEqual(self.reasons, f"7:{code}")
+            self.assertEqual(self.retries, f"7:repair:{2 - len(comments)}")
         with self.assertRaises(SystemExit):
             self.execute(principal=OWNER | {"id": 11})

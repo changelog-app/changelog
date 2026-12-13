@@ -392,7 +392,10 @@ class RecoveryTests(unittest.TestCase):
                                      "GITHUB_RUN_ATTEMPT": "1", "FACTORY_TICK": "true",
                                      "FACTORY_ALLOWED_AUTHORS": '["allowed"]'}), \
              patch.object(watchdog, "api", self.api), patch.object(watchdog, "write_json", self.write):
-            entry = watchdog.planner_failures(REPO, [self.issue], watchdog.Skipped(), self.now)
+            skipped = watchdog.Skipped()
+            entry = watchdog.planner_failures(REPO, [self.issue], skipped, self.now)
+        self.assertEqual(skipped.retries, {(7, "planner"): 0})
+        self.assertEqual(skipped.reasons, {"7:planner_limit"})
         self.assertEqual(entry["planner:7"]["text"], "- #7: two planner retries used; no verified plan.")
         self.assertEqual(len(self.dispatches), 2)
 

@@ -23,6 +23,7 @@ TEMPLATES = {
     "decision": ("Decision", "Decision required", "Owner choice", "Owner: answer in Decisions"),
     "plan": ("Queued", "Plan posted", "Assignment", "Factory: verify eligibility and assign"),
     "idea": ("Planning", "No plan posted", "Plan", "Planner: check intake"),
+    "plan_failed": ("Blocked", "Planning failed", "Plan review", "Maintainer: inspect the failed plan"),
     "assign": ("Assigned", "Copilot assigned", "Pull request", "Copilot: publish the change"),
     "linked": ("Assigned", "Linked pull request", "Delivery", "Factory: track the pull request"),
     "manual": ("Manual", "Outside factory queue", "Maintainer", "Maintainer: review the item"),
@@ -30,7 +31,7 @@ TEMPLATES = {
     "review": ("Review", "Open pull request", "Review and checks", "Factory: check merge eligibility"),
     "armed": ("Merging", "Auto-merge enabled", "Required checks", "GitHub: merge when eligible"),
     "control": ("Tracking", "Factory record", "Next sweep", "Factory: refresh the record"),
-    "major": ("Decision", "Major dependency update", "Owner approval", "Owner: review the update"),
+    "major": ("Review", "Major dependency update", "Approved review", "Factory: verify approval and review"),
     "unknown": ("Unverified", "Inventory incomplete", "Verified data", "Tick: retry inventory"),
 }
 SKIPS = {
@@ -57,6 +58,7 @@ SKIPS = {
     "assign_error": "Assignment check failed",
     "watchdog_error": "Watchdog check failed",
     "merge_error": "Merge check failed",
+    "writer_unavailable": "Branch update credential unavailable",
     "stale_revision": "Revision changed during sweep",
     "checks_failed": "Required checks failed",
     "checks_waiting": "Required checks are not green",
@@ -87,6 +89,7 @@ WAITS = [
     ({"checks_failed", "repair_sent"}, "Repair", "Author: resolve failed checks"),
     ({"checks_waiting"}, "Required checks", "Factory: recheck the pull request head"),
     ({"session_waiting"}, "Copilot session", "Copilot: finish the session"),
+    ({"writer_unavailable"}, "Branch update credential", "Factory: retry the protected update"),
     ({"disabled"}, "Assignment configuration", "Owner: review assignment settings"),
 ]
 
@@ -114,9 +117,9 @@ def notes(sweeps):
         specific = set()
         for token in outputs.get("reasons", "").split():
             n, _, code = token.partition(":")
-            if re.fullmatch(r"[1-9][0-9]{0,14}", n) and code in SKIPS:
+            if re.fullmatch(r"[1-9][0-9]{0,14}", n) and controller in SKIPS:
                 specific.add(int(n))
-                reasons.setdefault(int(n), set()).add(SKIPS[code])
+                reasons.setdefault(int(n), set()).add(SKIPS.get(code, SKIPS[controller]))
         for n in outputs.get("skipped", "").split():
             if re.fullmatch(r"[1-9][0-9]{0,14}", n) and int(n) not in specific and controller in SKIPS:
                 reasons.setdefault(int(n), set()).add(SKIPS[controller])

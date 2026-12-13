@@ -168,6 +168,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 if (root / "output").exists() else {}
             self.nominees = json.loads(outputs["nominees"]) if "nominees" in outputs else None
             self.skipped = outputs.get("skipped", "").split()
+            self.reasons = outputs.get("reasons", "").split()
             self.operations = int(outputs.get("gh_operations", 0))
             return result.returncode, calls
 
@@ -197,9 +198,11 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         pending_checks = [CHECKS[0], CHECKS[1] | {"state": "IN_PROGRESS"}]
         pending_runs = [RUNS[0], RUNS[1] | {"status": "in_progress", "conclusion": None}]
         self.assertEqual(self.execute(pull, checks=pending_checks, runs=pending_runs), (0, []))
+        self.assertEqual(self.reasons, ["7:checks_waiting"])
 
         self.assertEqual(self.execute(pull, phase="prepare"), (0, [READY]))
         self.assertEqual(self.nominees, {"7": SHA})
+        self.assertEqual(self.reasons, [])
 
     def test_only_exact_factory_revert_can_enter_merge_lane(self):
         labels = [{"name": "factory:revert"}, {"name": "factory:unblocker"}]
@@ -462,6 +465,8 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         ):
             with self.subTest(options=options):
                 self.assertEqual(self.execute(pull, **options), (0, []))
+                self.assertEqual(self.reasons, ["7:session_waiting" if {"timeline", "inline"} & options.keys()
+                                                else "7:checks_waiting"])
 
     def test_new_request_after_ready_blocks_later_sweeps_and_disarms_existing_request(self):
         pull = self.eligible_pull(assignees=[{"id": 198982749}])

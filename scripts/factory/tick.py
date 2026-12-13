@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 from . import factory_status as status
 from .decision_inbox import INBOX_MARKER
+from .planner_recovery import eligible as planner_eligible
 from .sweep_transport import request_headers, retry_delay
 from .watchdog import (BOT_ID, COPILOT_ID, DEPENDABOT_ID, REPORT_MARKER, STALL_STOPS,
                        STATE_MARKER, report_state, stall_pull_eligible)
@@ -360,11 +361,14 @@ def previous_comment(api, reports):
 def status_template(item, allowed, pull=False):
     names = labels(item)
     for label, code in (("factory:halt", "halt"), ("factory:parked", "park"),
-                        ("factory:rejected", "reject"), ("blocked", "blocked"),
+                        ("factory:rejected", "reject"), ("blocked", "blocked"), ("factory:blocked", "blocked"),
+                        ("factory:plan-failed", "plan_failed"),
                         ("needs:decision", "decision")):
         if label in names:
             return code
     if pull:
+        if "factory:major-pending" in names:
+            return "major"
         if item.get("auto_merge"):
             return "armed"
         return "draft" if item.get("draft") else "review"
@@ -376,7 +380,7 @@ def status_template(item, allowed, pull=False):
         return "major"
     if "plan:posted" in names:
         return "plan"
-    if "idea" in names and item["user"]["login"] in allowed:
+    if planner_eligible(item, frozenset(allowed)):
         return "idea"
     return "manual"
 

@@ -233,6 +233,7 @@ class ElectionTests(unittest.TestCase):
         result = election.elect(REPO, {"owner"}, self.nominations, "schedule", {}, NOW, skipped=skipped)
         self.assertEqual(result["candidate"], "2")
         self.assertEqual(skipped.items, {"1"})
+        self.assertEqual(skipped.reasons, {"1:merge_error"})
         self.tick()
         del self.status["2"]
         self.assertEqual(self.tick(), election.NONE)

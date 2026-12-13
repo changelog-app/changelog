@@ -21,7 +21,7 @@ AGENT = {"id": tick.COPILOT_ID, "login": "copilot-swe-agent[bot]"}
 
 def issue(n, labels=(), assignees=(), **overrides):
     return {"number": n, "state": "open", "created_at": START, "updated_at": NOW, "labels": [
-        {"name": name} for name in labels], "assignees": assignees, "body": "", "title": "", "user": HUMAN} | overrides
+        {"name": name} for name in labels], "assignees": list(assignees), "body": "", "title": "", "user": HUMAN} | overrides
 
 
 def pull(n, **overrides):
@@ -104,7 +104,7 @@ class TickTests(unittest.TestCase):
             self.assertEqual((rows[6]["head"], rows[6]["retries"]), ("a" * 40, "repair: 1"))
             self.assertNotIn("private", first)
             api.now = tick.parse_time("2026-01-03T02:05:00Z")
-            sweeps["assign"] = {"result": "failure", "outputs": {"skipped": "3"}}
+            sweeps["assign"] = {"result": "failure", "outputs": {"skipped": "3", "reasons": "4:private_text"}}
             tick.reconcile(api, ["owner"], sweeps)
             second = tick.status.parse(api.status["body"], REPO)
             self.assertEqual(second["last_success"], NOW)

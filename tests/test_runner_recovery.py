@@ -95,7 +95,8 @@ class RecoveryTests(unittest.TestCase):
             self.enterContext(patch.object(obj, name, side_effect=effect))
 
     def sweep(self, now=NOW):
-        return runner.reconcile(REPO, ALLOWED, now, wd.Skipped())
+        self.skipped = wd.Skipped()
+        return runner.reconcile(REPO, ALLOWED, now, self.skipped)
 
     def test_only_specific_diagnostics_and_no_test_failure(self):
         for log, notes, conclusion, expected in [
@@ -122,6 +123,8 @@ class RecoveryTests(unittest.TestCase):
         self.sweep()
         self.assertEqual(self.fake.writes, [f"repos/{REPO}/actions/runs/{i}/rerun-failed-jobs" for i in (1, 3)])
         self.assertEqual(len(self.fake.comments[7]), 2)
+        self.assertEqual(self.skipped.retries, {(7, "runner"): 0})
+        self.assertEqual(self.skipped.reasons, {"7:runner_limit"})
 
     def test_rereads_before_both_mutations(self):
         for change in ("halt", "other label", "head"):

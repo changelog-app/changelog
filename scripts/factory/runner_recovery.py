@@ -339,7 +339,7 @@ def inventory(repo, allowed, now, *, retries):
     return transition(health, events, now), candidates
 
 
-def retry(repo, allowed, pull, run, classified):
+def retry(repo, allowed, pull, run, classified, *, skipped=None):
     pr = number(pull["number"])
     head = checked_sha(run["head_sha"])
     run_id = number(run["id"])
@@ -353,7 +353,11 @@ def retry(repo, allowed, pull, run, classified):
         if not marker or comment["created_at"] != comment["updated_at"]:
             raise ValueError("unverifiable ci-ios retry reservation")
         heads.append(marker[1])
+    if skipped is not None:
+        skipped.retry_count(pr, "runner", len(heads))
     if head in heads or len(heads) >= 2:
+        if skipped is not None:
+            skipped.reason(pr, "runner_limit")
         return
     if not classified:
         blobs = [checked_sha(wd.api(f"{prefix}/contents/{WORKFLOW}?ref={ref}")["sha"]) for ref in (head, "main")]
@@ -381,7 +385,11 @@ def retry(repo, allowed, pull, run, classified):
                 and label_set(current) == label_set(pull) and not label_set(current) & wd.STALL_STOPS)
 
     if still_eligible():
+        if skipped is not None:
+            skipped.retries.pop((pr, "runner"), None)
         wd.write_json(f"{prefix}/issues/{pr}/comments", "POST", {"body": f"{RESERVATION}{head}:{run_id} -->"})
+        if skipped is not None:
+            skipped.retry_count(pr, "runner", len(heads) + 1)
         # A lost response spends the reservation. Never replay a possibly accepted mutation.
         if still_eligible():
             wd.write(f"{prefix}/actions/runs/{run_id}/rerun-failed-jobs")
@@ -391,7 +399,7 @@ def retry(repo, allowed, pull, run, classified):
 def reconcile(repo, allowed, now, skipped):
     health, candidates = inventory(repo, allowed, now, retries=True)
     for pull, run, classified in candidates:
-        skipped.scan([pull], lambda item: retry(repo, allowed, item, run, classified), "runner retry")
+        skipped.scan([pull], lambda item: retry(repo, allowed, item, run, classified, skipped=skipped), "runner retry")
     return (health.report() if health else {}), bool(health and health.status != "clear")
 
 
