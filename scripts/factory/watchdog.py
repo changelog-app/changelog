@@ -496,7 +496,8 @@ def assignment_slot_holders(repo, issues):
 
 
 def process_report(repo, found, now, skipped=None):
-    issues = api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True)
+    issues_path = f"repos/{repo}/issues?state=open&per_page=100"
+    issues = api(issues_path, paginate=True)
     skipped = skipped or Skipped()
     reports = [issue for issue in issues if "pull_request" not in issue and
                issue["user"]["id"] == BOT_ID and REPORT_MARKER in (issue.get("body") or "")]
@@ -541,6 +542,7 @@ def process_report(repo, found, now, skipped=None):
     parking_day = day[1] if day else ""
     parked = [issue for issue in issues if "pull_request" not in issue and
               any(label["name"] == "factory:parked" for label in issue.get("labels", []))]
+    unparked = False
     if parked and os.environ.get("FACTORY_TICK") == "true" and parking_day != now.date().isoformat():
         from scripts.factory.parking import resume
 
@@ -548,7 +550,9 @@ def process_report(repo, found, now, skipped=None):
         errors = Skipped()
         # Tick already runs decisions. Only inspect parked issues here.
         def inspect(issue):
-            resume(repo, issue, allowed)
+            nonlocal unparked
+            if resume(repo, issue, allowed) == "unparked":
+                unparked = True
         errors.scan(parked, inspect, "parking")
         skipped.items.update(errors.items)
         if not errors.items:
@@ -556,7 +560,8 @@ def process_report(repo, found, now, skipped=None):
     slots = None
     if os.environ.get("FACTORY_ASSIGN_ENABLED") == "true":
         try:
-            holders = assignment_slot_holders(repo, issues)
+            live_issues = api(issues_path, paginate=True) if unparked else issues
+            holders = assignment_slot_holders(repo, live_issues)
             if holders or report or found or parking_day:
                 slots = "Assignment slot holders: " + ("; ".join(holders) or "none") + "."
         except ITEM_ERRORS as error:
