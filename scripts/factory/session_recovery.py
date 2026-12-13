@@ -94,7 +94,7 @@ def current_plan(issue, timeline):
                    for r in timeline)
 
 
-def classify(assignment, timeline, now):
+def classify(assignment, timeline, now, observation=None):
     states = ordered(row for row in timeline if row["event"] in {"copilot_work_started", "copilot_work_finished"})
     after = []
     for row in states:
@@ -103,15 +103,18 @@ def classify(assignment, timeline, now):
         if (row.get("performed_via_github_app") or {}).get("id") != 1143301 or order(row)[0] > now:
             raise Unverifiable("unverified Copilot session event")
         after.append(row)
+    since = observation or order(assignment)[0]
     if not after:
-        return "waiting" if now - order(assignment)[0] >= timedelta(minutes=30) else None
+        return "waiting" if now - since >= timedelta(minutes=30) else None
     sequence = [r["event"] for r in after]
     if sequence not in (["copilot_work_started"], ["copilot_work_started", "copilot_work_finished"]):
         raise Unverifiable("ambiguous Copilot session timeline")
     latest = after[-1]
     if latest["event"] == "copilot_work_finished":
+        if observation and order(latest)[0] <= since:
+            return "waiting" if now - since >= timedelta(minutes=30) else None
         return "finished"
-    return "running" if now - order(latest)[0] > timedelta(minutes=60) else None
+    return "running" if now - max(since, order(latest)[0]) > timedelta(minutes=60) else None
 
 
 def fence(repo, number, issue, timeline):
@@ -216,16 +219,20 @@ def unrelated_mention(repo, number, source):
     raise Unverifiable("cannot attribute a referencing pull request")
 
 
-def no_output(repo, number, timeline, assignment, now, *, head_ref=None):
+def no_output(repo, number, timeline, assignment, now, *, head_ref=None, replacement=None):
     since = order(assignment)[0]
     if now - since > timedelta(days=364):
         raise Unverifiable("assignment exceeds activity retention")
     # REST timeline is chronological. Some commit/cross-reference rows lack
     # server timestamps; use the exact assignment event as the boundary.
+    forces = []
     for row in timeline[timeline.index(assignment) + 1:]:
         if row["event"] == "cross-referenced" and "pull_request" in row["source"]["issue"]:
             if not unrelated_mention(repo, number, row["source"]["issue"]):
                 return False
+        if row["event"] == "head_ref_force_pushed" and replacement:
+            forces.append(row)
+            continue
         if (row["event"] == "committed" and head_ref is None or
                 row["event"] in {"referenced", "head_ref_force_pushed", "connected"}):
             return False
@@ -236,22 +243,25 @@ def no_output(repo, number, timeline, assignment, now, *, head_ref=None):
     # Session timeline need not contain a push. An unattributed Copilot branch
     # update might belong to this issue, even before a PR exists.
     unrelated = set()
+    pushes = []
     for page in api_pages(f"repos/{repo}/activity?direction=desc&time_period=year&per_page=100"):
         if not isinstance(page, list):
             raise ValueError("incomplete push history")
         for row in page:
             if stamp(row["timestamp"]) < since:
-                return True
-            if (head_ref and row["ref"] == head_ref and
-                    row["activity_type"] in {"push", "force_push", "branch_creation", "branch_deletion"}):
-                return False
+                return not replacement or major_session.only_replacements(pushes, forces, *replacement)
+            if head_ref and row["ref"] == head_ref:
+                if not replacement:
+                    return False
+                pushes.append(row)
+                continue
             if (row["activity_type"] in {"push", "force_push", "branch_creation"}
                     and (row["actor"]["id"] == COPILOT_ID or row["ref"].startswith("refs/heads/copilot/"))
                     and (row["ref"], row["after"]) not in unrelated):
                 if not unrelated_branch(repo, row["ref"], number, row["after"]):
                     raise Unverifiable("cannot attribute a Copilot push")
                 unrelated.add((row["ref"], row["after"]))
-    return True
+    return not replacement or major_session.only_replacements(pushes, forces, *replacement)
 
 
 def notices_for(timeline, event):
@@ -316,11 +326,13 @@ def inspect(repo, number, allowed, now):
         return None
     assignment = assignments[-1]
     event = assignment["id"]
-    reason = classify(assignment, timeline, now)
-    if not reason:
-        return None
     pull = major_session.load(api, repo, number, issue, timeline) if major else None
-    if (major and not pull) or (not major and not current_plan(issue, timeline)):
+    if major and not pull:
+        return None
+    replacement = ((pull["head"]["sha"], pull["approved_at"])
+                   if major and stamp(pull["approved_at"]) > order(assignment)[0] else None)
+    reason = classify(assignment, timeline, now, stamp(replacement[1]) if replacement else None)
+    if not reason or (not major and not current_plan(issue, timeline)):
         return None
     parks = ordered(row for row in timeline if row["event"] in {"labeled", "unlabeled"} and row["label"]["name"] == PARKED)
     retries, used_cycles = prior_cycles(changes, records, timeline, parks, event, issue["url"])
@@ -365,7 +377,8 @@ def inspect(repo, number, allowed, now):
         action = ("park", None)
     token = major_session.fence(api, repo, pull, timeline) if major else fence(repo, number, issue, timeline)
     if not token or not no_output(repo, number, timeline, assignment, now,
-                                  head_ref="refs/heads/" + pull["head"]["ref"] if major else None):
+                                  head_ref="refs/heads/" + pull["head"]["ref"] if major else None,
+                                  replacement=replacement):
         return None
     return (*action, token)
 

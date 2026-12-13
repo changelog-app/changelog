@@ -14,7 +14,7 @@ RECENT_PULL = "pulls?state=all&sort=updated&direction=desc&per_page=1"
 
 
 def trusted(author):
-    return author["id"] == DEPENDABOT_ID and author["login"] == "dependabot[bot]"
+    return author.get("id") == DEPENDABOT_ID and author.get("login") == "dependabot[bot]"
 
 
 def completed(comment, since):
@@ -44,7 +44,28 @@ def load(api, repo, number, issue, timeline):
             or receipts[0]["created_at"] != receipts[0]["updated_at"]
             or any(completed(c, receipts[0]["created_at"]) for c in comments)):
         return None
-    return pull
+    return pull | {"approved_at": receipts[0]["created_at"]}
+
+
+def only_replacements(pushes, forces, head, approval):
+    """Prove the entire head transition, newest push first, through the approved SHA."""
+    expected = head
+    witnessed = set()
+    for row in pushes:
+        if (row["activity_type"] not in {"push", "force_push"} or not trusted(row.get("actor") or {})
+                or row["timestamp"] >= approval or row["after"] != expected
+                or not re.fullmatch(r"[a-f0-9]{40}", row["before"]) or row["before"] == row["after"]):
+            return False
+        expected = row["before"]
+        if row["activity_type"] == "force_push":
+            witnessed.add((row["after"], row["timestamp"]))
+    for event in forces:
+        if not trusted(event.get("actor") or {}) or event["created_at"] >= approval:
+            return False
+        if not any(event.get("commit_id") == sha or (not event.get("commit_id") and event["created_at"] == when)
+                   for sha, when in witnessed):
+            return False
+    return bool(pushes)
 
 
 def fence(api, repo, pull, timeline):

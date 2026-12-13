@@ -3,6 +3,7 @@ from datetime import timedelta
 import unittest
 
 from scripts.factory import major_session as major
+from scripts.factory.session_recovery import stamp
 from tests.test_session_recovery import AGENT, BOT, OWNER, REPO, Fixture
 
 
@@ -46,11 +47,41 @@ class MajorFixture(Fixture):
 class MajorRecoveryTests(unittest.TestCase):
     def test_old_head_and_quoted_completion_are_not_current_work(self):
         f = MajorFixture()
-        f.rows[0]["created_at"] = f.rows[0]["updated_at"] = "2026-01-02T10:01:00Z"
-        for when, text in (("2026-01-02T10:00:00Z", "Factory major review complete."),
+        for when, text in (("2026-01-02T09:59:00Z", "Factory major review complete."),
                            ("2026-01-02T10:02:00Z", "Still waiting.\n> Factory major review complete.")):
             f.event("commented", user=f.agent, created_at=when, updated_at=when, body=text)
         self.assertTrue(f.reconcile())
+
+    def test_dependabot_replacement_restarts_clock_only_after_new_head_approval(self):
+        for change in ("verified", "unknown", "copilot-before-replacement", "broken-chain", "missing", "late"):
+            with self.subTest(change=change):
+                f = MajorFixture()
+                f.rows[-1]["created_at"] = "2026-01-02T13:21:00Z"
+                pushed = "2026-01-02T13:22:19Z"
+                f.now = stamp(pushed)
+                f.head["sha"] = "c" * 40
+                actor = f.issue["user"]
+                push = {"ref": "refs/heads/" + f.head["ref"], "timestamp": pushed, "activity_type": "force_push",
+                        "actor": actor, "before": "a" * 40, "after": f.head["sha"]}
+                f.event("head_ref_force_pushed", actor=actor, commit_id=f.head["sha"])
+                f.activity = [push]
+                if change == "unknown":
+                    f.activity = [push | {"actor": None}]
+                elif change in {"copilot-before-replacement", "broken-chain"}:
+                    old = push | {"before": "d" * 40, "after": push["before"], "timestamp": "2026-01-02T13:21:48Z"}
+                    f.activity.append(old | ({"actor": f.agent} if change.startswith("copilot") else {"after": "e" * 40}))
+                elif change == "missing":
+                    f.activity = []
+                elif change == "late":
+                    f.activity = [push | {"timestamp": "2026-01-02T13:25:00Z"}]
+                f.now = stamp("2026-01-02T13:24:33Z")
+                f.receipt()
+                f.now += timedelta(minutes=30, seconds=-1)
+                self.assertIsNone(f.reconcile())
+                self.assertFalse(f.writes)
+                f.now += timedelta(seconds=1)
+                self.assertEqual(bool(f.reconcile()), change == "verified")
+                self.assertEqual(f.writes, ["notice", "release"] if change == "verified" else [])
 
     def test_retry_budget_and_dated_parks_survive_new_approved_heads(self):
         f = MajorFixture()
