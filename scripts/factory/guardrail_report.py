@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from .diff_inventory import classify
+from .smoke_identity import recovery_pull
 
 
 BOT = 41898282
@@ -85,7 +86,8 @@ def record_red(request, event, repo, allowed):
     if len(pulls) != 1:
         return
     pr = pulls[0]
-    if pr["user"]["id"] not in {198982749, 49699333} and pr["user"]["login"] not in allowed:
+    if (pr["user"]["id"] not in {198982749, 49699333} and
+            pr["user"]["login"] not in allowed and not recovery_pull(pr)):
         return
     n = pr["number"]
     if type(n) is not int or n < 1:
@@ -117,7 +119,7 @@ def stalled_changes(comments, start, end):
     return stalled
 
 
-def report(request, now):
+def report(request, now, *, dry_run=False):
     end = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
     start = end - timedelta(days=7)
     digest = []
@@ -141,7 +143,7 @@ def report(request, now):
         if not summary:
             continue
         body = f"<!-- factory-guardrail:merged:v1:{n} -->\n@kivarsha #{n} changed {summary} on main."
-        if not any(_owned(c) and c["body"] == body for c in pages(request, f"issues/{n}/comments")):
+        if not any(_owned(c) and c["body"] == body for c in pages(request, f"issues/{n}/comments")) and not dry_run:
             request("POST", f"issues/{n}/comments", {"body": body})
         if _time(pr["merged_at"]) < end:
             digest.append((n, summary))
@@ -161,12 +163,17 @@ def report(request, now):
         if stalled:
             text += ("\n\n" if rows else "") + "Stopped after two red CI rounds: " + ", ".join(
                 f"#{n}" for n in sorted(stalled)) + "."
-        request("POST", "issues", {"title": title, "body": text})
+        if not dry_run:
+            request("POST", "issues", {"title": title, "body": text})
 
 
 if __name__ == "__main__":
     try:
-        if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
+        if sys.argv[1:] == ["--dry-run"]:
+            report(api, datetime.now(timezone.utc), dry_run=True)
+        elif sys.argv[1:]:
+            raise ValueError("unknown option")
+        elif os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
                 record_red(api, json.load(file), os.environ["GITHUB_REPOSITORY"],
                            json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"]))

@@ -2,6 +2,10 @@ name: Factory metrics and weekly retro
 on:
   workflow_call:
     inputs:
+      dry_run:
+        description: Exercise live reads without publishing changes
+        type: boolean
+        default: false
       tick:
         description: Reconcile the last completed ISO week when due
         type: boolean
@@ -25,6 +29,10 @@ on:
     - cron: '37 3 * * *'
   workflow_dispatch:
     inputs:
+      dry_run:
+        description: Exercise live reads without publishing changes
+        type: boolean
+        default: false
       retro:
         description: Publish the retro for the last completed ISO week
         type: boolean
@@ -33,9 +41,28 @@ on:
 permissions: {}
 
 jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Read controls and validate the weekly ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_CONTROLS_ISSUE: ${{ vars.FACTORY_CONTROLS_ISSUE }}
+          ASSIGNMENT_EXPIRY: ${{ vars.FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON || '2027-01-11' }}
+        run: python3 -m scripts.factory.retro --dry-run
   metrics:
     if: >-
-      github.ref == 'refs/heads/main' && (inputs.tick == true ||
+      github.ref == 'refs/heads/main' && !inputs.dry_run && (inputs.tick == true ||
       (toJSON(inputs.tick) != 'false' && (github.event_name != 'workflow_run' ||
       (github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&

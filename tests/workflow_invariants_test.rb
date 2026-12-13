@@ -147,7 +147,7 @@ class WorkflowInvariantsTest < Minitest::Test
     events = workflow.fetch("on", workflow[true])
     refute events.key?("workflow_run")
     assert_equal ["17 4 * * *"], events.fetch("schedule").map { |schedule| schedule.fetch("cron") }
-    assert_equal({ "group" => "factory-watchdog", "cancel-in-progress" => false }, workflow.fetch("concurrency"))
+    assert_equal FactoryWorkflowInvariants::LANE, workflow.fetch("concurrency")
     job = workflow.fetch("jobs").fetch("watchdog")
     assert_equal "github.ref == 'refs/heads/main'", job.fetch("if")
     checkout = job.fetch("steps").find { |step| step["uses"].to_s.start_with?("actions/checkout@") }
@@ -244,7 +244,7 @@ class WorkflowInvariantsTest < Minitest::Test
       "head: ${{ needs.elect.outputs.head }}" => "head: ${{ inputs.head }}",
       "needs.elect.outputs.valid == 'true'" => "always()",
       "needs.elect.outputs.valid == 'true' && github.run_attempt == 1" => "needs.elect.outputs.valid == 'true'",
-      "if: github.run_attempt == 1" => "if: always()",
+      "if: ${{ !inputs.dry_run && github.run_attempt == 1 }}" => "if: always()",
       "needs.elect.outputs.record != '' && github.run_attempt == 1" => "always()",
       "needs: [elect, arm]" => "needs: elect",
       "!cancelled() && github.run_attempt == 1 && needs.elect.outputs.update" => "!cancelled() && needs.elect.outputs.update",
@@ -277,6 +277,7 @@ class WorkflowInvariantsTest < Minitest::Test
       ->(w) { w["jobs"]["retro"]["needs"] = "assign" },
       ->(w) { w["jobs"]["watchdog"]["if"] = "github.event_name == 'pull_request'" },
       ->(w) { w["jobs"]["assign"]["with"]["tick"] = false },
+      ->(w) { w["jobs"]["assign"]["with"]["dry_run"] = false },
       ->(w) { w["jobs"]["assign"]["secrets"] = "inherit" },
       ->(w) { w["jobs"]["watchdog"]["secrets"].delete("FACTORY_APP_PRIVATE_KEY") },
       ->(w) { w["jobs"]["assign"]["secrets"]["GH_AW_AGENT_TOKEN"] = "${{ secrets.OTHER }}" },
@@ -344,7 +345,7 @@ class WorkflowInvariantsTest < Minitest::Test
                 permission-workflows: write
     YAML
     if job == "update_behind"
-      text = text.sub("jobs:", "concurrency: {group: factory-watchdog, cancel-in-progress: false}\njobs:")
+      text = text.sub("jobs:", "concurrency: #{JSON.generate(FactoryWorkflowInvariants::LANE)}\njobs:")
                  .sub("    if: github.ref == 'refs/heads/main'", <<~GUARD.lines.map { |line| "    #{line}" }.join.rstrip)
                    needs: [elect, record]
                    if: >-
@@ -359,7 +360,7 @@ class WorkflowInvariantsTest < Minitest::Test
     end
 
     text.sub("        continue-on-error: true\n", "")
-        .sub("if: github.ref == 'refs/heads/main'", "if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm')") +
+        .sub("if: github.ref == 'refs/heads/main'", "if: github.ref == 'refs/heads/main' && !inputs.dry_run && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm')") +
       "          permission-checks: read\n          permission-statuses: read\n"
   end
 
@@ -369,9 +370,69 @@ class WorkflowInvariantsTest < Minitest::Test
 
   def test_repository_workflow_invariants
     root = File.expand_path("..", __dir__)
-    Dir.glob(".github/workflows/*.{yml,yaml}", base: root).each do |path|
+    paths = Dir.glob(".github/workflows/*.{yml,yaml}", base: root)
+    smoke = FactoryWorkflowInvariants::SMOKE
+    assert_empty FactoryWorkflowInvariants.smoke_inventory_errors(paths, File.read(File.join(root, smoke)))
+    paths.each do |path|
       errors = FactoryWorkflowInvariants.validate(path, File.read(File.join(root, path)), nil, %w[factory factory-assign factory-write factory-checks])
       assert_empty errors, path
+    end
+  end
+
+  def test_smoke_inventory_matches_runnable_filenames_including_self
+    paths = %w[.github/workflows/factory-smoke.yml .github/workflows/factory-example.yaml .github/workflows/ci.yml
+               .github/workflows/factory-example.md .github/workflows/nested/factory-example.yml]
+    inventory = { "env" => { "SMOKE_WORKFLOWS" => "factory-smoke.yml\nfactory-example.yaml\n" } }
+    validate = ->(files, workflow) { FactoryWorkflowInvariants.smoke_inventory_errors(files, workflow) }
+    assert_empty validate.call(paths, YAML.dump(inventory))
+    refute_empty validate.call(paths, nil)
+    refute_empty validate.call(paths + [".github/workflows/factory-new.yml"], YAML.dump(inventory))
+    refute_empty validate.call(paths - [".github/workflows/factory-example.yaml"], YAML.dump(inventory))
+    %W[factory-smoke.yml\n factory-example.yaml\n factory-example.yaml\nfactory-example.yaml\n].each do |list|
+      inventory["env"]["SMOKE_WORKFLOWS"] = list
+      refute_empty validate.call(paths, YAML.dump(inventory))
+    end
+  end
+
+  def test_factory_dispatch_requires_boolean_dry_run
+    path = ".github/workflows/factory-example.yaml"
+    workflow = FactoryWorkflowInvariants.parse(BASE)
+    events = { "workflow_dispatch" => { "inputs" => { "dry_run" => { "type" => "boolean", "default" => false } } } }
+    workflow[true] = events
+    validate = -> { FactoryWorkflowInvariants.validate(path, YAML.dump(workflow), nil, []) }
+    assert_empty validate.call
+    events["workflow_dispatch"]["inputs"]["dry_run"]["type"] = "string"
+    refute_empty validate.call
+    events["workflow_dispatch"]["inputs"].delete("dry_run")
+    refute_empty validate.call
+    events.delete("workflow_dispatch")
+    refute_empty validate.call
+  end
+
+  def test_smoke_recovery_requires_exact_main_workflow_and_verified_environment
+    path = FactoryWorkflowInvariants::SMOKE
+    text = File.read(File.join(__dir__, "..", path))
+    validate = ->(candidate, environments = %w[factory-write], target = path) {
+      FactoryWorkflowInvariants.validate(target, candidate, nil, environments)
+    }
+    assert_empty validate.call(text)
+    refute_empty validate.call(text, [])
+    refute_empty validate.call(text, %w[factory-write], ".github/workflows/other.yml")
+    {
+      "branches: [main]" => "branches: ['**']",
+      "if: github.event_name == 'push'" => "if: always()",
+      "failure() &&" => "always() &&",
+      "ref: main" => "ref: ${{ github.head_ref }}",
+      "environment: factory-write" => "environment: factory",
+      "verified_failure: ${{ steps.probes.outputs.verified_failure }}" => "verified_failure: 'true'",
+      "        if: needs.probe.outputs.verified_failure == 'true'\n        id: app-token" => "        id: app-token",
+      "- name: Propose checked revert\n        if: needs.probe.outputs.verified_failure == 'true'" => "- name: Propose checked revert",
+      "issues: write\n      pull-requests: read" => "issues: write\n      pull-requests: write",
+      "failed_workflow: ${{ steps.probes.outputs.failed_workflow }}" => "failed_workflow: other"
+    }.each do |old, replacement|
+      changed = text.sub(old) { replacement }
+      refute_equal text, changed
+      refute_empty validate.call(changed), old
     end
   end
 
@@ -386,7 +447,7 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty write_check(text.sub("workflow_dispatch:", "pull_request:"))
     run = text.sub("workflow_dispatch:", "workflow_run:\n    workflows: [CI, CI iOS]\n    types: [completed]")
     refute_empty write_check(run)
-    refute_empty write_check(text.sub("workflow_dispatch:", "workflow_dispatch: {inputs: {phase: {type: string}}}"))
+    refute_empty write_check(text.sub("workflow_dispatch:\n    inputs:", "workflow_dispatch:\n    inputs:\n      phase: {type: string}"))
     refute_empty write_check(text.sub(" && (inputs.phase == 'prepare' || inputs.phase == 'arm')", ""))
     refute_empty write_check(text.sub(" && github.run_attempt == 1", ""))
     refute_empty write_check(text.sub("environment: factory-write", "environment: factory-write\n    permissions: {pull-requests: write}"))
@@ -459,7 +520,7 @@ class WorkflowInvariantsTest < Minitest::Test
       " && needs.record.outputs.recorded == 'true'" => "",
       " && github.run_attempt == 1" => "",
       "needs: [elect, record]" => "needs: [elect, arm]",
-      "group: factory-watchdog" => "group: 'per-run-${{ github.run_id }}'"
+      "|| 'factory-watchdog'" => "|| github.run_id"
     }.each do |old, replacement|
       changed = text.sub(old) { replacement }
       refute_equal text, changed
@@ -488,7 +549,7 @@ class WorkflowInvariantsTest < Minitest::Test
       "environment: factory-checks" => "environment: factory-write",
       "vars.FACTORY_CHECKS_APP_CLIENT_ID" => "vars.FACTORY_APP_CLIENT_ID",
       "secrets.FACTORY_CHECKS_APP_PRIVATE_KEY" => "secrets.FACTORY_APP_PRIVATE_KEY",
-      "permission-checks: write" => "permission-checks: write\n          permission-contents: write",
+      "permission-checks: ${{ inputs.dry_run && 'read' || 'write' }}" => "permission-checks: write",
       "secrets.COPILOT_GITHUB_TOKEN" => "secrets.FACTORY_CHECKS_APP_PRIVATE_KEY",
       "secrets.FACTORY_PRIVACY_DENYLIST" => "secrets['factory_checks_app_private_key']",
       "needs.evaluate.outputs.report != ''" => "true"
@@ -537,6 +598,7 @@ class WorkflowInvariantsTest < Minitest::Test
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_tick.py"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_sweep_transport.py"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_tick_workflow.py"])
+    assert FactoryWorkflowInvariants.control_plane?(["tests/test_smoke_recovery.py"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_merge_candidate.py"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_decision_reactions.py"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_watchdog_nudge.py"])

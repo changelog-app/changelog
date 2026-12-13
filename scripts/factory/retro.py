@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import sys
 from statistics import median
 from urllib.parse import urlencode
 
@@ -208,13 +209,13 @@ def expiry_date(value):
     raise ValueError("assignment expiry must be YYYY-MM-DD")
 
 
-def main():
+def main(*, dry_run=False):
     now = datetime.now(timezone.utc)
     today = now.date()
     until = now.replace(hour=0, minute=0, second=0, microsecond=0) - today.weekday() * DAY
     deadline = until + timedelta(hours=3, minutes=37)
-    tick = os.environ.get("FACTORY_TICK") == "true"
-    ci = not tick and os.environ.get("GITHUB_EVENT_NAME") == "workflow_run"
+    tick = not dry_run and os.environ.get("FACTORY_TICK") == "true"
+    ci = not dry_run and not tick and os.environ.get("GITHUB_EVENT_NAME") == "workflow_run"
     completed = timestamp(os.environ["CI_COMPLETED_AT"]) if ci else now
     due = os.environ.get("WEEKLY_RETRO") == "true" and deadline <= completed <= now
     if (tick or ci) and not due:
@@ -224,11 +225,17 @@ def main():
     controls = api(f"repos/{repo}/issues/{number}")
     if "pull_request" in controls or controls["state"] != "open":
         raise ValueError("configure an open controls issue")
-    if any(label["name"] == "factory:halt" for label in controls["labels"]):
+    if not dry_run and any(label["name"] == "factory:halt" for label in controls["labels"]):
         return
     comments = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)
     sunday = until.date() - DAY
     marker = f"<!-- factory-digest:v1 {week(sunday)} -->"
+    if dry_run:
+        _, _, records = ledger(comments, sunday)
+        marked_comment(comments, marker)
+        expiry_date(os.environ["ASSIGNMENT_EXPIRY"])
+        print(f"Validated {len(records)} daily metrics records for {week(sunday)}.")
+        return
     due = due and not marked_comment(comments, marker)
     skipped = set()
 
@@ -263,9 +270,9 @@ def main():
                  "\n<!-- factory-queue:v1 " + json.dumps(queue, sort_keys=True, allow_nan=False) + " -->")
 
 
-def cli():
+def cli(*, dry_run=False):
     try:
-        main()
+        main(dry_run=dry_run)
         return
     except IncompleteSweep as error:
         skipped = {v for v in error.items if isinstance(v, str) and (
@@ -281,6 +288,8 @@ def cli():
 
 if __name__ == "__main__":
     try:
-        cli()
+        if sys.argv[1:] not in ([], ["--dry-run"]):
+            raise SystemExit("unknown option")
+        cli(dry_run=bool(sys.argv[1:]))
     finally:
         transport.output()

@@ -21,6 +21,20 @@ def issue(number, state="open", created="2027-01-03T00:00:00Z"):
 
 
 class RetroTests(unittest.TestCase):
+    def test_probe_checks_live_ledger_even_when_tick_not_due(self):
+        marker = f"<!-- factory-metrics:v1 {retro.week(SUNDAY)}"
+        comment = {"user": {"id": retro.BOT_ID}, "body": marker + "\ninvalid\n-->"}
+        with patch.dict("os.environ", GH_REPO="sample/repo", FACTORY_TICK="true",
+                        FACTORY_CONTROLS_ISSUE="7", ASSIGNMENT_EXPIRY="2027-01-11"), \
+                patch.object(retro, "datetime", wraps=datetime) as clock, \
+                patch.object(retro, "api", side_effect=[issue(7), [comment]]) as reads, \
+                patch.object(retro, "write_json", side_effect=AssertionError):
+            clock.now.return_value = NOW
+            with self.assertRaises(ValueError):
+                retro.main(dry_run=True)
+            self.assertEqual(reads.call_args.args, ("repos/sample/repo/issues/7/comments?per_page=100",))
+            self.assertEqual(reads.call_args.kwargs, {"paginate": True})
+
     def test_workflow_shares_concurrency_and_uses_trusted_checkout(self):
         workflow = load_workflow(WORKFLOWS / "factory-retro.yml")
         events = workflow.get("on", workflow.get("true"))

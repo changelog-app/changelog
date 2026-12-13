@@ -10,8 +10,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 ASSIGNMENT_JOBS = {
-    ("factory-assign.yml", "assign"): "6155ac4246e79bbcd9e585c25c596fcac843e7d180dbdd98448307b219f985b6",
-    ("factory-canary.yml", "hashes"): "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
+    ("factory-assign.yml", "assign"): "0704c7882a045b1a5719294075db6eb6cd4fa7df166569da5d9690d63576f667",
+    ("factory-canary.yml", "hashes"): "fb8f7807cf06b2f204c4d038ebc6d89554d566c4b1acbac5f44df61f3cd26be5",
     ("factory-watchdog.yml", "nudge"): "9b9e66be29304c027e93d1ad0a124b020aa55c254e221a28c42bd23f9e66cb76",
 }
 CALL_SECRETS = {
@@ -64,24 +64,28 @@ class AssignmentIsolationTests(unittest.TestCase):
         self.assertEqual(job.get("secrets", {}), bindings)
         rest = {k: v for k, v in job.items() if k != "secrets"}
         self.assertNotRegex(json.dumps(rest), re.compile(r"\bsecrets\b|GH_AW_AGENT_TOKEN|FACTORY_APP_PRIVATE_KEY", re.I))
+        guard = ("github.ref == 'refs/heads/main' && github.event_name != 'pull_request' "
+                 "&& github.event.workflow_run.display_title != 'Factory smoke probe'")
+        dry_run = "${{ inputs.dry_run == true }}"
         if key == ("factory-tick.yml", "assign"):
-            self.assertEqual(rest["if"], "${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}")
+            self.assertEqual(rest["if"], "${{ !cancelled() && " + guard + " }}")
             self.assertEqual(rest["needs"], "watchdog")
-            self.assertEqual(rest["with"], {"tick": True, "recovery_clear":
+            self.assertEqual(rest["with"], {"tick": True, "dry_run": dry_run, "recovery_clear":
                              "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}"})
         elif key[0] == "factory-tick.yml":
-            self.assertEqual(rest["if"], "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'")
-            self.assertEqual(rest["with"], {"tick": True})
+            self.assertEqual(rest["if"], guard)
+            self.assertEqual(rest["with"], {"tick": True, "dry_run": dry_run})
         elif key[1] == "prepare":
             self.assertEqual(rest["needs"], "watchdog")
             self.assertEqual(rest["if"], "${{ !cancelled() && needs.watchdog.outputs.tick == 'true' && github.run_attempt == 1 }}")
-            self.assertEqual(rest["with"], {"phase": "prepare", "recovery_clear":
+            self.assertEqual(rest["with"], {"phase": "prepare", "dry_run": dry_run, "recovery_clear":
                              "${{ needs.watchdog.outputs.recovery_clear == 'true' }}"})
         else:
             self.assertEqual(rest["needs"], "elect")
             self.assertEqual(rest["if"], "needs.elect.outputs.valid == 'true' && github.run_attempt == 1")
             self.assertEqual(rest["with"], {
-                "phase": "arm", **{k: "${{ needs.elect.outputs." + k + " }}" for k in ("candidate", "head", "base")},
+                "phase": "arm", "dry_run": dry_run,
+                **{k: "${{ needs.elect.outputs." + k + " }}" for k in ("candidate", "head", "base")},
             })
 
     def test_assignment_secret_is_referenced_only_by_isolated_jobs(self):
@@ -122,7 +126,12 @@ class AssignmentIsolationTests(unittest.TestCase):
                 self.assertEqual(environment, "factory-assign")
                 self.assertEqual(job.get("permissions"), {"checks": "read", "pull-requests": "read"} if name == "nudge" else {})
                 self.assertEqual(job.get("runs-on"), "ubuntu-24.04")
-                self.assertEqual(len(job.get("steps", [])), 2 if name == "assign" else 1)
+                self.assertEqual(len(job.get("steps", [])), {"assign": 3, "hashes": 2}.get(name, 1))
+                if name == "hashes":
+                    real, smoke = job["steps"]
+                    self.assertEqual(real["if"], "${{ !inputs.dry_run }}")
+                    self.assertEqual(smoke["if"], "inputs.dry_run")
+                    self.assertEqual(smoke["env"], {"HAS_CREDENTIAL": "${{ secrets.GH_AW_AGENT_TOKEN != '' }}"})
                 if name == "assign":
                     probe = job["steps"][1]
                     self.assertEqual(probe["shell"], "python3 -I {0}")

@@ -1,11 +1,17 @@
 name: Synthetic factory isolation canary
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check isolation prerequisites without launching the firewall
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
   hashes:
+    if: ${{ !inputs.dry_run || github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     environment: factory-assign
     timeout-minutes: 5
@@ -16,6 +22,7 @@ jobs:
     steps:
       - name: Validate and hash synthetic values
         id: hashes
+        if: ${{ !inputs.dry_run }}
         env:
           ASSIGNMENT_CANARY: ${{ secrets.GH_AW_AGENT_TOKEN }}
         run: |
@@ -31,8 +38,14 @@ jobs:
           fi
           echo "inference=$(printf %s "$INFERENCE_CANARY" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "assignment=$(printf %s "$ASSIGNMENT_CANARY" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Check assignment credential presence without exposing it
+        if: inputs.dry_run
+        env:
+          HAS_CREDENTIAL: ${{ secrets.GH_AW_AGENT_TOKEN != '' }}
+        run: test "$HAS_CREDENTIAL" = true
   probe:
     needs: hashes
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-24.04
     environment: factory
     timeout-minutes: 15
@@ -87,3 +100,26 @@ jobs:
             echo "::error::Synthetic egress reached the local sink."
             exit 1
           fi
+  smoke:
+    needs: hashes
+    if: inputs.dry_run
+    runs-on: ubuntu-24.04
+    environment: factory
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Exercise the detector with synthetic bytes only
+        run: |
+          python3 -B - <<'PY'
+          import hashlib
+          from scripts.factory.canary_probe import contains_canary
+          sample = b"FACTORY_CANARY_" + b"a" * 64
+          digests = {hashlib.sha256(sample).hexdigest()}
+          if not contains_canary(sample, digests) or contains_canary(b"factory", digests):
+              raise SystemExit("Synthetic canary detector failed")
+          PY

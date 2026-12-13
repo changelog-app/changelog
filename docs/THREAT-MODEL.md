@@ -180,7 +180,7 @@ Requirements for hardened merge and release. Bootstrap uses strict CI.
   public-repository startup failure.
 - The factory write App is installed only on `changelog`, with no ruleset
   bypass. Its private key belongs only in the main-only `factory-write`
-  environment. Only `enable` and `update_behind` give that key to the pinned
+  environment. Only the merger, branch updater and post-merge smoke recovery job give that key to the pinned
   token action. Only `publish` uses the checks App key, held in main-only
   `factory-checks`. None of these jobs executes PR-head
   code. A stolen key could mint tokens up to the installation's full

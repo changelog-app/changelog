@@ -27,6 +27,18 @@ class DependabotPolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             classify("Dependabot grouped an update but supplied no version transition.")
 
+    def test_probe_reads_all_pages_and_classifies_only_eligible_pulls(self):
+        pull = {"user": {"id": 49699333, "login": "dependabot[bot]"}, "state": "open", "draft": False,
+                "base": {"ref": "main"}, "head": {"repo": {"full_name": "example/factory"}},
+                "labels": [], "body": "Updates `swift-format` from 1.0 to 2.0"}
+        pages = [[pull | {"draft": True, "body": None}], [pull]]
+        result = subprocess.run(
+            ["python3", "-m", "scripts.factory.dependabot_policy", "--inventory"],
+            cwd=ROOT, env=os.environ | {"GH_REPO": "example/factory"}, input=json.dumps(pages),
+            capture_output=True, check=True, text=True,
+        )
+        self.assertEqual(result.stdout, "tier=major\n")
+
     def test_dispatch_and_tick_reconcile_live_dependabot_prs(self):
         triage = json.loads(subprocess.check_output(
             ["ruby", "-ryaml", "-rjson", "-e", 'puts JSON.generate(YAML.safe_load_file(ARGV[0]).dig("jobs", "triage"))',

@@ -26,36 +26,46 @@ class TickWorkflowTests(unittest.TestCase):
 
     def test_duplicates_coalesce_only_with_equivalent_pending_runs(self):
         self.assertEqual(self.workflow["concurrency"], {
-            "group": "${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' "
+            "group": "${{ (inputs.dry_run || github.event.workflow_run.display_title == 'Factory smoke probe') "
+                     "&& format('factory-tick-smoke-{0}', github.run_id) || "
+                     "github.ref == 'refs/heads/main' && github.event_name != 'pull_request' "
                      "&& 'factory-tick' || 'factory-tick-signal' }}",
             "cancel-in-progress": False,
         })
         jobs = self.workflow["jobs"]
         for sweep in ("watchdog", "assign", "decisions", "dependabot", "retro"):
             call = jobs[sweep]
-            guard = "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'"
+            guard = ("github.ref == 'refs/heads/main' && github.event_name != 'pull_request' "
+                     "&& github.event.workflow_run.display_title != 'Factory smoke probe'")
+            forwarded = {"tick": True, "dry_run": "${{ inputs.dry_run == true }}"}
             if sweep == "assign":
                 self.assertEqual(call["if"], "${{ !cancelled() && " + guard + " }}")
                 self.assertEqual(call["needs"], "watchdog")
-                self.assertEqual(call["with"], {"tick": True, "recovery_clear":
+                self.assertEqual(call["with"], {**forwarded, "recovery_clear":
                                  "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}"})
             else:
                 self.assertEqual(call["if"], guard)
                 self.assertNotIn("needs", call)
-                self.assertEqual(call["with"], {"tick": True})
+                self.assertEqual(call["with"], forwarded)
             names = {"watchdog": ("FACTORY_APP_PRIVATE_KEY", "GH_AW_AGENT_TOKEN"),
                      "assign": ("GH_AW_AGENT_TOKEN",)}.get(sweep, ())
             self.assertEqual(call.get("secrets", {}), {key: "${{ secrets." + key + " }}" for key in names})
         inventory = jobs["inventory"]
         self.assertEqual(set(inventory["needs"]), {"watchdog", "assign", "decisions", "dependabot", "retro"})
         self.assertIn("!cancelled()", inventory["if"])
-        self.assertEqual(inventory["concurrency"], {"group": "factory-watchdog", "cancel-in-progress": False})
+        self.assertIn("github.event.workflow_run.display_title != 'Factory smoke probe'", inventory["if"])
+        self.assertEqual(inventory["concurrency"], {
+            "group": "${{ inputs.dry_run && format('factory-watchdog-smoke-{0}', github.run_id) || 'factory-watchdog' }}",
+            "cancel-in-progress": False,
+        })
 
     def test_restart_sleeps_and_dispatches_without_a_racy_run_lookup(self):
         restart = self.workflow["jobs"]["restart"]
         self.assertEqual(restart["needs"], "inventory")
         self.assertEqual(restart["permissions"], {"actions": "write"})
         self.assertIn("needs.inventory.outputs.pending != 'false'", restart["if"])
+        self.assertIn("github.event.workflow_run.display_title != 'Factory smoke probe'", restart["if"])
+        self.assertIn("!inputs.dry_run", restart["if"])
         run = restart["steps"][0]["run"]
         result = subprocess.run(
             ["bash", "-eu", "-c", 'sleep() { echo "sleep $*"; }; gh() { echo "gh $*"; };\n' + run],

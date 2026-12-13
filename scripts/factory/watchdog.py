@@ -237,6 +237,10 @@ def process_branches(repo, skipped=None):
 
 
 def update_candidate(pull, repo, allowed, *, require_armed=True):
+    from .smoke_identity import recovery_pull
+
+    if recovery_pull(pull):
+        allowed = {*allowed, pull["user"]["login"]}
     labels = {label["name"] for label in pull["labels"]}
     if (not trusted_pull(pull, repo, allowed) or pull["draft"] is not False or
             (require_armed and pull.get("auto_merge") is None) or not safe_branch(pull["head"]["ref"]) or

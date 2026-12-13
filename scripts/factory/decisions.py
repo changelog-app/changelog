@@ -441,7 +441,7 @@ def unpark_answered(repo, number, plan_id, brief_id, initial_entries, *, inbox_n
 
 def main():
     repo = os.environ["GH_REPO"]
-    if sys.argv[1:] not in (["remind"], ["reconcile"]):
+    if sys.argv[1:] not in (["remind"], ["reconcile"], ["probe"]):
         raise ValueError("invalid operation")
     reconcile = sys.argv[1] == "reconcile"
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
@@ -449,6 +449,23 @@ def main():
         raise ValueError("invalid allowlist")
     allowed = {login.casefold() for login in allowed}
     issues = api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True)
+    if sys.argv[1] == "probe":
+        inbox = decision_inbox.find_inbox(repo)
+        inbox_entries = comments(repo, inbox["number"]) if inbox else []
+        for issue in issues:
+            labels = {item["name"] for item in issue["labels"]}
+            if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
+                    or not {"plan:posted", "needs:decision"} <= labels or "factory:halt" in labels):
+                continue
+            number = issue["number"]
+            entries = comments(repo, number)
+            plan, published = verified_plan(repo, number, entries)
+            if plan.decision_needed:
+                card = decision_inbox.find_card(repo, number, identifier(published), inbox_entries)
+                if card:
+                    reconcile_card(repo, number, plan, published, entries, inbox_entries, card,
+                                   inbox["number"], verify_only=True)
+        return
     inbox, inbox_entries, waiting = None, [], []
     looked_up_inbox = False
     existing, existing_entries = None, []

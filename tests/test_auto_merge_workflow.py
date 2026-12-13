@@ -198,6 +198,22 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertEqual(self.execute(pull, phase="prepare"), (0, [READY]))
         self.assertEqual(self.nominees, {"7": SHA})
 
+    def test_only_exact_factory_revert_can_enter_merge_lane(self):
+        labels = [{"name": "factory:revert"}, {"name": "factory:unblocker"}]
+        app = {"type": "Bot", "id": 368122559, "login": "changelog-factory[bot]"}
+        pull = self.eligible_pull(user=app, labels=labels)
+        pull["head"]["ref"] = "fix/smoke-revert-123"
+        self.assertEqual(self.execute(pull), (0, [ARM]))
+        for amended in (
+            {"user": app | {"id": 42}}, {"user": app | {"login": "other[bot]"}},
+            {"head": pull["head"] | {"ref": "fix/smoke-revert-123-other"}},
+            {"head": pull["head"] | {"repo": {"full_name": "example/fork"}}},
+            {"labels": labels[:1]}, {"labels": labels[1:]},
+            {"labels": labels + [{"name": "factory:halt"}]},
+        ):
+            with self.subTest(amended=amended):
+                self.assertEqual(self.execute(pull | amended), (0, []))
+
     def test_prepare_preserves_eligible_queued_pr_and_filters_unsafe_heads(self):
         queued = self.eligible_pull(auto_merge={"enabled_by": {"login": "factory-app[bot]"}})
         halted = queued | {"labels": [{"name": "factory:halt"}]}
@@ -264,6 +280,12 @@ class AutoMergeWorkflowTests(unittest.TestCase):
     def test_direct_events_only_relay_to_main(self):
         self.assertEqual(set(self.triggers), {"workflow_dispatch", "workflow_call"})
         self.assertIn("!inputs.phase", self.relay["if"])
+        self.assertIn("!inputs.dry_run", self.relay["if"])
+        self.assertEqual(self.steps["Reconcile native auto-merge"]["if"], "${{ !inputs.dry_run }}")
+        probe = self.steps["Read merge queue with the writer token"]
+        self.assertEqual(probe["if"], "inputs.dry_run")
+        self.assertEqual(probe["env"], {"GH_TOKEN": "${{ steps.app-token.outputs.token }}"})
+        self.assertEqual(probe["run"], 'gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --silent')
         self.assertIn("refs/heads/main", self.relay["if"])
         self.assertEqual(self.relay["steps"][0]["run"],
                          'gh workflow run factory-watchdog.yml --repo "$GH_REPO" --ref main -f merge_only=true')

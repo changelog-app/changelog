@@ -1,4 +1,5 @@
 name: Enable native auto-merge
+run-name: ${{ inputs.dry_run && 'Factory smoke probe' || 'Enable native auto-merge' }}
 on:
   workflow_call:
     secrets:
@@ -6,6 +7,9 @@ on:
       FACTORY_APP_PRIVATE_KEY:
         required: true
     inputs:
+      dry_run:
+        type: boolean
+        default: false
       phase:
         required: true
         type: string
@@ -32,12 +36,17 @@ on:
         description: gh CLI invocations (pagination can issue additional requests)
         value: ${{ jobs.enable.outputs.gh_operations }}
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Mint the writer token and read the queue without merging
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
   relay:
-    if: github.ref == 'refs/heads/main' && !inputs.phase
+    if: github.ref == 'refs/heads/main' && !inputs.phase && !inputs.dry_run
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -48,7 +57,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: gh workflow run factory-watchdog.yml --repo "$GH_REPO" --ref main -f merge_only=true
   enable:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm')
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm' || inputs.dry_run)
     environment: factory-write
     outputs:
       mint_status: ${{ steps.app-token.outcome == 'success' && steps.app-token.outputs.token != '' && 'healthy' || 'failed' }}
@@ -56,7 +65,7 @@ jobs:
       skipped: ${{ steps.reconcile.outputs.skipped }}
       gh_operations: ${{ steps.reconcile.outputs.gh_operations }}
     concurrency:
-      group: factory-auto-merge
+      group: ${{ inputs.dry_run && format('factory-auto-merge-smoke-{0}', github.run_id) || 'factory-auto-merge' }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -76,8 +85,14 @@ jobs:
           permission-pull-requests: write
           permission-statuses: read
           permission-workflows: write
+      - name: Read merge queue with the writer token
+        if: inputs.dry_run
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --silent
       - name: Reconcile native auto-merge
         id: reconcile
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ISSUE_TOKEN: ${{ github.token }}
@@ -123,6 +138,9 @@ jobs:
               . as $pr | [.labels[].name] as $labels |
               (.user.type == "User" and ($allowed | index($pr.user.login) != null)) as $human |
               (.user.type == "Bot" and .user.id == 198982749) as $agent |
+              (.user.type == "Bot" and .user.id == 368122559 and .user.login == "changelog-factory[bot]" and
+               (.head.ref | test("^fix/smoke-revert-[1-9][0-9]*$")) and
+               ($labels | index("factory:revert") != null and index("factory:unblocker") != null)) as $revert |
               ($agent or ($human and any(.assignees[]?; .id == 198982749))) as $copilot |
               ($copilot and ((.title // "") | startswith("Blocked:"))) as $blocked |
               .state == "open" and .base.ref == "main" and
@@ -141,7 +159,7 @@ jobs:
                     (if .user.id == 49699333 then
                        ($labels | index("factory:dependabot-ready") != null and
                         index("factory:major-pending") == null)
-                     else $agent or ($allowed | index($pr.user.login) != null) end)
+                     else $agent or $revert or ($allowed | index($pr.user.login) != null) end)
                   end)
                end)' >/dev/null
           }

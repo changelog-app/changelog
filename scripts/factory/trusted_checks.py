@@ -104,6 +104,8 @@ def verified_environments():
 
 
 def candidate(run):
+    from .smoke_identity import recovery_pull
+
     head = sha(run["head_sha"])
     if (run["event"] != "pull_request" or run["path"] != ".github/workflows/ci.yml"
             or run["head_repository"]["full_name"] != REPO):
@@ -128,7 +130,7 @@ def candidate(run):
     if not isinstance(allowed, list) or not all(isinstance(s, str) and s for s in allowed):
         raise ValueError("Invalid author configuration")
     author = pr["user"]
-    if author["login"] not in allowed and not (
+    if author["login"] not in allowed and not recovery_pull(pr) and not (
         author["type"] == "Bot" and author["id"] in (198982749, 49699333)
     ):
         return None
