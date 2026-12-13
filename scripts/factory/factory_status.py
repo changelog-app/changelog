@@ -41,6 +41,7 @@ TEMPLATES = {
     "armed": ("Merging", "Auto-merge enabled", "Required checks", "GitHub: merge when eligible"),
     "control": ("Tracking", "Factory record", "Next sweep", "Factory: refresh the record"),
     "major": ("Review", "Major dependency update", "Approved review", "Factory: verify approval and review"),
+    "major_not_started": ("Blocked", "Dependabot review not started", "Manual review", "Maintainer: inspect the PR"),
     "unknown": ("Unverified", "Inventory incomplete", "Verified data", "Tick: retry inventory"),
 }
 SKIPS = {

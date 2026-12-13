@@ -83,6 +83,30 @@ class Fixture:
 
 
 class TickTests(unittest.TestCase):
+    def test_major_launch_failure_status_is_bound_to_owner_and_head(self):
+        api = Fixture()
+        sha = "a" * 40
+        head = {"ref": "dependabot/pkg", "repo": {"full_name": REPO}, "sha": sha}
+        api.rows["pulls", "open"] = [pull(5, head=head, labels=[{"name": "factory:major-pending"}],
+                                         user={"id": tick.DEPENDABOT_ID, "login": "dependabot[bot]"})]
+        report = {"event": "commented", "issue_url": f"https://api.github.com/repos/{REPO}/issues/5",
+                  "user": HUMAN | {"type": "User"}, "created_at": DONE, "updated_at": DONE,
+                  "body": f"Dependabot review not started for head `{sha}` after two launch attempts."
+                          f"\n\n<!-- factory-dependabot-not-started:v1:{sha} -->"}
+        timeline = api.rows["issues/5/timeline", None] = [
+            report | {"user": AGENT}, report | {"updated_at": NOW},
+        ]
+        with patch.dict(os.environ, {"FACTORY_OWNER_LOGIN": "owner"}):
+            tick.reconcile(api, ["owner"], {})
+            self.assertNotIn("Dependabot review not started", api.status["body"])
+            timeline.append(report)
+            tick.reconcile(api, ["owner"], {})
+            row = next(r for r in tick.status.parse(api.status["body"], REPO)["rows"] if r["number"] == 5)
+            self.assertEqual((row["head"], row["reason"]), (sha, "Dependabot review not started"))
+            api.rows["pulls", "open"][0]["head"] = head | {"sha": "b" * 40}
+            tick.reconcile(api, ["owner"], {})
+            self.assertNotIn("Dependabot review not started", api.status["body"])
+
     def test_pinned_status_edits_only_changed_rows_and_preserves_last_success_on_failure(self):
         api = Fixture()
         api.rows["issues", "open"].extend((issue(3, ["plan:posted"], title="private title"),

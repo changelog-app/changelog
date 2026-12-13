@@ -1,6 +1,7 @@
 import copy
 from datetime import timedelta
 import unittest
+from unittest.mock import patch
 
 from scripts.factory import major_session as major
 from scripts.factory.session_recovery import stamp
@@ -45,6 +46,15 @@ class MajorFixture(Fixture):
 
 
 class MajorRecoveryTests(unittest.TestCase):
+    @patch.dict("os.environ", {"FACTORY_OWNER_LOGIN": OWNER["login"]})
+    def test_comment_launch_disables_legacy_assignment_recovery_for_the_head(self):
+        f = MajorFixture()
+        row = f.event("commented", user=OWNER, issue_url=f.issue["url"],
+                      body=f"@copilot Review.\n\n<!-- factory-dependabot-launch:v1:{f.sha}:1 -->")
+        row["updated_at"] = row["created_at"]
+        self.assertIsNone(f.reconcile())
+        self.assertFalse(f.writes)
+
     def test_old_head_and_quoted_completion_are_not_current_work(self):
         f = MajorFixture()
         for when, text in (("2026-01-02T09:59:00Z", "Factory major review complete."),

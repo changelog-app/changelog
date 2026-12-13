@@ -338,6 +338,11 @@ def inspect(repo, number, allowed, now, budgets=None):
     pull = major_session.load(api, repo, number, issue, timeline) if major else None
     if major and not pull:
         return None
+    if major and any(r["event"] == "commented" and is_owner(r["user"])
+                     and r["issue_url"] == issue["url"] and r["created_at"] == r["updated_at"]
+                     and re.search(r"\n\n<!-- factory-dependabot-launch:v1:" + pull["head"]["sha"]
+                                   + r":[12] -->\Z", r["body"]) for r in timeline):
+        return None
     replacement = ((pull["head"]["sha"], pull["approved_at"])
                    if major and stamp(pull["approved_at"]) > order(assignment)[0] else None)
     reason = classify(assignment, timeline, now, stamp(replacement[1]) if replacement else None, stale=not major)
