@@ -71,8 +71,9 @@ and [inference](https://github.github.com/gh-aw/reference/auth/#copilot_github_t
 ## Open the factory dashboard
 
 The [factory dashboard](https://kivarsha.github.io/changelog/) shows work by
-stage. On a phone it uses a compact list. Tap an item to open it on GitHub.
-The timestamp tells you how recent the data is.
+stage, with work that needs you at the top. Tap an item to see when it reached
+each recorded milestone, or follow its GitHub link. Shipped shows the latest
+five merges. Expand that list to see the rest from the last seven days.
 
 To publish it for the first time, choose **Settings > Pages > Build and
 deployment > Source > GitHub Actions**. Under **Settings > Environments**,
