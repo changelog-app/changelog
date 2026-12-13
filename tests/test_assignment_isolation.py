@@ -21,6 +21,9 @@ class AssignmentIsolationTests(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
         self.assertFalse(any("uses" in step for step in job["steps"]))
         self.assertNotIn("GH_AW_AGENT_TOKEN", json.dumps(jobs["assignment-plan"]))
+        self.assertEqual(jobs["assignment-plan"]["outputs"]["grant"], "${{ steps.select.outputs.grant }}")
+        self.assertEqual([s["env"]["GRANT"] for s in job["steps"] if "GRANT" in s.get("env", {})],
+                         ["${{ needs.assignment-plan.outputs.grant }}"] * 2)
         writes = [s for s in job["steps"] if '"POST"' in s.get("run", "")]
         self.assertEqual(len(writes), 1)
         self.assertIn("!inputs.dry_run", writes[0]["if"])

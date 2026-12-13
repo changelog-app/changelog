@@ -288,7 +288,8 @@ their pins only via pinned gh-aw recompile. Read-only PR CI runs SHA-pinned
 `dependabot/fetch-metadata`. Its success on the current head is a hint, not
 authorization. The controller independently checks the signed Dependabot
 commit before triage. Patch and minor updates follow normal admission gates.
-Major updates wait for Copilot review. Firebase SDK majors need an owner decision.
+Major updates wait for Copilot review. For Firebase SDK majors, the owner first approves the review.
+After Copilot finishes, the owner replies `/accept <head SHA>` to accept the upgrade or `/defer <head SHA>` to keep it on hold.
 Live assignment isolation coverage remains [open](https://github.com/kivarsha/changelog/issues/28).
 
 ### Decisions and parking

@@ -84,3 +84,24 @@ class DependencyTests(unittest.TestCase):
             self.assertEqual(("remove", DECIDE) in writes, user == 77)
             self.assertEqual(("add", MAJOR) in writes, user == 77)
             self.assertNotIn(("add", READY), writes)
+
+    def test_review_permission_cannot_accept_firebase_upgrade(self):
+        sha = self.sha
+        rows = [self.comment(BOT, 1, f"brief\n<!-- factory-dependabot-decision:v1:{sha} -->"),
+                self.comment(77, 2, "/decide A"),
+                self.comment(BOT, 3, f"<!-- factory-dependabot-major:v1:{sha} -->"),
+                self.comment(77, 4, f"<!-- factory-dependabot-launch:v1:{sha}:1 -->"),
+                self.comment(COPILOT, 5, "Factory major review complete.")]
+        holds = [dict(event="labeled", label={"name": label}, actor={"id": BOT}, id=i, created_at=str(i))
+                 for i, label in ((3, MAJOR), (6, DECIDE))]
+        def actions(comments):
+            return plan("firebase", sha, {MAJOR, DECIDE}, comments, holds, 77)
+        [(action, prompt)] = actions(rows)
+        self.assertEqual(action, "comment")
+        self.assertIn(f"/accept {sha}", prompt)
+        rows.append(self.comment(BOT, 6, prompt))
+        for author, day, body in [(77, 5, f"/accept {sha}"), (77, 7, "/decide A"),
+                                  (77, 7, "/accept " + "b" * 40), (123, 7, f"/accept {sha}"),
+                                  (77, 7, f"/defer {sha}")]:
+            self.assertFalse(actions(rows + [self.comment(author, day, body)]))
+        self.assertIn(("add", READY), actions(rows + [self.comment(77, 7, f"/accept {sha}")]))

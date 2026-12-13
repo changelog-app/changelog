@@ -104,12 +104,50 @@ jobs:
           import hashlib, json, os, re, subprocess
           grant = json.loads(os.environ["GRANT"])
           repo = os.environ["GITHUB_REPOSITORY"]
-          for path, digest in grant["checks"].items():
+          n, role, checks = grant["number"], grant["role"], grant["checks"]
+          positive = lambda v: type(v) is int and v > 0
+          inventory, pulls = (f"{r}?state=open&per_page=100" for r in ("issues", "pulls"))
+          prefix = f"issues/{n}"
+          comments = prefix + "/comments?per_page=100"
+          required = {inventory, pulls, prefix, comments, prefix + "/timeline?per_page=100"}
+          fields = {"number", "role", "checks"}
+          if not positive(n) or not isinstance(checks, dict):
+              raise ValueError("invalid candidate")
+          if role == "major":
+              fields.add("head")
+              required.add(f"pulls/{n}")
+              if not re.fullmatch("[a-f0-9]{40}", grant["head"]):
+                  raise ValueError("invalid major head")
+          elif role in ("implementer", "implementer_sensitive"):
+              fields.update(("plan", "model"))
+              required.add(f"graph:{n}")
+              if not positive(grant["plan"]) or not re.fullmatch("[a-z0-9.-]{1,64}", grant["model"]):
+                  raise ValueError("invalid plan")
+              if role == "implementer_sensitive":
+                  fields.update(("choice", "receipt", "card", "inbox"))
+                  if (not all(positive(grant[k]) for k in ("receipt", "card"))
+                          or grant["choice"] not in ("A", "B", "C", "recommendation")
+                          or grant["inbox"] is not None and not positive(grant["inbox"])):
+                      raise ValueError("invalid decision")
+                  required.update(("issues?state=all&per_page=100", f"issues/comments/{grant['card']}/reactions?per_page=100"))
+                  if grant["inbox"]:
+                      required.add(f"issues/{grant['inbox']}/comments?per_page=100")
+          else:
+              raise ValueError("unknown assignment role")
+          if set(grant) != fields or not required <= checks.keys():
+              raise ValueError("incomplete assignment grant")
+          query = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
+          lastEditedAt timelineItems(last:100,itemTypes:[ASSIGNED_EVENT]){
+          nodes{... on AssignedEvent{createdAt assignee{... on Bot{login} ... on User{login}}}}}
+          closedByPullRequestsReferences(first:100,includeClosedPrs:true){totalCount nodes{
+          number state createdAt author{login} headRefName repository{nameWithOwner}}}}}}"""
+          for path, digest in checks.items():
               if re.fullmatch(r"graph:[1-9]\d*", path):
                   org, name = repo.split("/")
-                  args = ["graphql", "-f", "query=" + grant["query"], "-f", "org=" + org,
+                  args = ["graphql", "-f", "query=" + query, "-f", "org=" + org,
                           "-f", "repo=" + name, "-F", "n=" + path.split(":")[1]]
-              elif re.fullmatch(r"(?:issues|pulls)(?:/[a-z0-9]+)*(?:\?(?:state=open&)?per_page=100)?", path):
+              elif (path in (inventory, pulls, "issues?state=all&per_page=100") or re.fullmatch(
+                    r"(?:issues|pulls)/[1-9]\d*|issues/[1-9]\d*/(?:comments|timeline)\?per_page=100|issues/comments/[1-9]\d*/reactions\?per_page=100", path)):
                   args = (["--paginate", "--slurp"] if "per_page=" in path else []) + [f"repos/{repo}/{path}"]
               else:
                   raise ValueError("invalid read path")
@@ -122,7 +160,58 @@ jobs:
               if hashlib.sha256(raw).hexdigest() != digest:
                   print("Assignment evidence changed. Waiting for next wake.")
                   break
+              if path in (inventory, pulls):
+                  rows = [r for page in data for r in page]
+                  if path == inventory:
+                      matches = [r for r in rows if r["number"] == n and r["state"] == "open"]
+                      if len(matches) != 1 or ("pull_request" in matches[0]) != (role == "major"):
+                          raise ValueError("misbound inventory")
+                      for r in rows:
+                          if ("pull_request" not in r and any(u["id"] == 198982749 for u in r["assignees"]) and
+                                  not {l["name"] for l in r["labels"]} & {"factory:halt","factory:parked","factory:rejected","factory:blocked","blocked"}):
+                              required.add(f"graph:{r['number']}")
+                  else:
+                      if role == "major" and sum(r["number"] == n and r["head"]["sha"] == grant["head"]
+                              and any(l["name"] == "factory:major-pending" for l in r["labels"]) for r in rows) != 1:
+                          raise ValueError("missing major inventory")
+                      for r in rows:
+                          if any(l["name"] == "factory:major-pending" for l in r["labels"]):
+                              required.update(f"issues/{r['number']}/{k}?per_page=100" for k in ("comments", "timeline"))
+              if path == prefix:
+                  if data["number"] != n or data["state"] != "open" or ("pull_request" in data) != (role == "major"):
+                      raise ValueError("misbound candidate")
+              if path == f"pulls/{n}" and (data["number"] != n or data["head"]["sha"] != grant["head"]):
+                  raise ValueError("misbound major head")
+              if path == comments:
+                  rows = [c for page in data for c in page if c["issue_url"] == f"https://api.github.com/repos/{repo}/issues/{n}"
+                          and c["user"]["id"] == 41898282 and c["updated_at"] == c["created_at"]]
+                  if role == "major":
+                      if sum(c["body"] == f"<!-- factory-dependabot-major:v1:{grant['head']} -->" for c in rows) != 1:
+                          raise ValueError("missing major authorization")
+                  else:
+                      plans = [c for c in rows if c["id"] == grant["plan"] and c["body"].startswith("Factory plan (v1)\n")]
+                      if len(plans) != 1:
+                          raise ValueError("missing selected plan")
+                      blocks = re.findall(r"```json\s*\n(.*?)\n```", plans[0]["body"], re.S)
+                      if len(blocks) != 1 or json.loads(blocks[0])["decision_needed"] is not (role == "implementer_sensitive"):
+                          raise ValueError("misbound plan role")
+                      if role == "implementer_sensitive":
+                          plan, card, receipt, box = (grant[k] for k in ("plan", "card", "receipt", "inbox"))
+                          if receipt == plan:
+                              valid = any(c["id"] == card and f"<!-- factory-decision:v2:{plan} -->" in c["body"] for c in rows)
+                          else:
+                              valid = (positive(box) and any(f"<!-- factory-inbox:v1:{plan}:{box}:{card} -->" in c["body"] for c in rows)
+                                       and any(c["id"] == receipt and f"<!-- factory-answer:v1:{plan}:{card}:" in c["body"] for c in rows))
+                          if not valid:
+                              raise ValueError("misbound decision authority")
+              if path == "issues?state=all&per_page=100":
+                  boxes = [r for page in data for r in page if "pull_request" not in r and r["user"]["id"] == 41898282
+                           and (r["title"] == "Decisions" or r["body"] == "<!-- factory-decisions-inbox:v1 -->")]
+                  if [r["number"] for r in boxes] != ([grant["inbox"]] if grant["inbox"] else []):
+                      raise ValueError("misbound inbox")
           else:
+              if not required <= checks.keys():
+                  raise ValueError("incomplete capacity evidence")
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                   print("current=true", file=out)
       - name: Assign one issue or request one major review

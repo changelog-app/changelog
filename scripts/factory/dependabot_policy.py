@@ -73,9 +73,11 @@ def plan(tier, sha, labels, comments, events, owner):
         return last.get("event") == "labeled" and last["actor"]["id"] == BOT and last["created_at"] < before
 
     edits = []
+    when = receipt(major) if tier != "routine" else None
     if tier == "firebase":
         brief = receipt(decision)
         votes = [c for c in clean if brief and c["user"]["id"] == owner and c["created_at"] > brief
+                 and (not when or c["created_at"] < when)
                  and c["body"] in {"/approve", "/decide A", "/decide B"}]
         vote = max(votes, key=lambda c: c["id"], default=None)
         if not vote or vote["body"] == "/decide B":
@@ -87,7 +89,7 @@ def plan(tier, sha, labels, comments, events, owner):
                 edits.append(("comment", f"@{owner_login()}, should we review this Firebase major upgrade? "
                               f"Reply `/decide A` to review or `/decide B` to defer.\n\n{decision}"))
             return edits
-        if DECIDE in labels:
+        if DECIDE in labels and not when:
             if not own_hold(DECIDE, vote["created_at"]):
                 return []
             edits.append(("remove", DECIDE))
@@ -95,10 +97,9 @@ def plan(tier, sha, labels, comments, events, owner):
         return []
 
     if tier != "routine":
-        when = receipt(major)
         starts = [c["created_at"] for c in clean if when and c["created_at"] > when and c["user"]["id"] == owner
                   and c["body"].splitlines()[-1:] == [launch]]
-        reviews = [c["created_at"] for c in clean if starts and c["created_at"] > max(starts)
+        reviews = [c for c in clean if starts and c["created_at"] > max(starts)
                    and c["user"]["id"] == COPILOT and [line for line in c["body"].splitlines()
                    if not re.match(r"^\s*(>|$)", line)][-1:] == ["Factory major review complete."]]
         if not reviews:
@@ -109,8 +110,28 @@ def plan(tier, sha, labels, comments, events, owner):
             if not when:
                 edits.append(("comment", major))
             return edits
+        review = max(reviews, key=lambda c: c["id"])
+        if tier == "firebase":
+            marker = f"<!-- factory-dependabot-accept:v1:{sha}:{review['id']} -->"
+            prompt = receipt(marker)
+            choices = [c for c in clean if prompt and prompt > review["created_at"] and c["created_at"] > prompt
+                       and c["user"]["id"] == owner and c["body"] in {f"/accept {sha}", f"/defer {sha}"}]
+            choice = max(choices, key=lambda c: c["id"], default=None)
+            if not choice or choice["body"] != f"/accept {sha}":
+                if READY in labels:
+                    edits.append(("remove", READY))
+                if DECIDE not in labels:
+                    edits.append(("add", DECIDE))
+                if not prompt:
+                    edits.append(("comment", f"@{owner_login()}, Copilot finished its review. Should we accept this "
+                                  f"Firebase upgrade? Reply `/accept {sha}` or `/defer {sha}`.\n\n{marker}"))
+                return edits
+            if DECIDE in labels:
+                if not own_hold(DECIDE, choice["created_at"]):
+                    return []
+                edits.append(("remove", DECIDE))
         if MAJOR in labels:
-            if not own_hold(MAJOR, max(reviews)):
+            if not own_hold(MAJOR, review["created_at"]):
                 return edits
             edits.append(("remove", MAJOR))
     elif MAJOR in labels:
