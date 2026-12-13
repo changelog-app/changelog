@@ -12,7 +12,7 @@ WORKFLOWS = ROOT / ".github/workflows"
 ASSIGNMENT_JOBS = {
     ("factory-assign.yml", "assign"): "22e3d84bcf0582b16c17199c6849a2975ad2934213c11e13878a110c8ab36f31",
     ("factory-canary.yml", "hashes"): "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
-    ("factory-watchdog.yml", "nudge"): "6c8184f7e7a9575d1b06ab89928343959e14ed298d32175a8a285501b14827f7",
+    ("factory-watchdog.yml", "nudge"): "b1014a25c740944831d3683d370c9ec3a2ce342298c9cab8e91ac97b8300e82d",
 }
 CALL_SECRETS = {
     "factory-assign.yml": ("GH_AW_AGENT_TOKEN",),
@@ -64,13 +64,19 @@ class AssignmentIsolationTests(unittest.TestCase):
         self.assertEqual(job.get("secrets", {}), bindings)
         rest = {k: v for k, v in job.items() if k != "secrets"}
         self.assertNotRegex(json.dumps(rest), re.compile(r"\bsecrets\b|GH_AW_AGENT_TOKEN|FACTORY_APP_PRIVATE_KEY", re.I))
-        if key[0] == "factory-tick.yml":
+        if key == ("factory-tick.yml", "assign"):
+            self.assertEqual(rest["if"], "${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}")
+            self.assertEqual(rest["needs"], "watchdog")
+            self.assertEqual(rest["with"], {"tick": True, "recovery_clear":
+                             "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}"})
+        elif key[0] == "factory-tick.yml":
             self.assertEqual(rest["if"], "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'")
             self.assertEqual(rest["with"], {"tick": True})
         elif key[1] == "prepare":
             self.assertEqual(rest["needs"], "watchdog")
             self.assertEqual(rest["if"], "${{ !cancelled() && needs.watchdog.outputs.tick == 'true' && github.run_attempt == 1 }}")
-            self.assertEqual(rest["with"], {"phase": "prepare"})
+            self.assertEqual(rest["with"], {"phase": "prepare", "recovery_clear":
+                             "${{ needs.watchdog.outputs.recovery_clear == 'true' }}"})
         else:
             self.assertEqual(rest["needs"], "elect")
             self.assertEqual(rest["if"], "needs.elect.outputs.valid == 'true' && github.run_attempt == 1")

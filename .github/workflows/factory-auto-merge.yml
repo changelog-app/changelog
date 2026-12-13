@@ -9,6 +9,9 @@ on:
       phase:
         required: true
         type: string
+      recovery_clear:
+        type: boolean
+        default: false
       candidate:
         type: string
       head:
@@ -79,6 +82,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ISSUE_TOKEN: ${{ github.token }}
           PHASE: ${{ inputs.phase }}
+          RECOVERY_CLEAR: ${{ inputs.recovery_clear }}
           CANDIDATE: ${{ inputs.candidate }}
           HEAD: ${{ inputs.head }}
           BASE: ${{ inputs.base }}
@@ -456,7 +460,7 @@ jobs:
             [[ "$checked_sha" =~ ^[0-9a-f]{40}$ ]]
             if eligible blocked <<<"$pull"; then
               if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              if [ -z "$current" ]; then reconcile_blocked; fi
+              if [ -z "$current" ] && [ "$RECOVERY_CLEAR" = true ]; then reconcile_blocked; fi
               return 0
             fi
             if eligible ready <<<"$pull" && same_revision && completed_session && required_checks_green && completed_session; then

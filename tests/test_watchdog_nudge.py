@@ -41,7 +41,9 @@ class WatchdogNudgeTests(unittest.TestCase):
 
     def test_ci_completion_enables_only_main_nudges(self):
         self.assertNotIn("workflow_run", self.workflow["true"])
-        self.assertEqual(self.job["if"], "vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' "
+        self.assertEqual(self.job["needs"], "watchdog")
+        self.assertEqual(self.job["if"], "needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 && "
+                         "vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' "
                          "&& !inputs.probe_pr && !inputs.merge_only && (inputs.tick == true || github.event_name == 'workflow_dispatch') && "
                          "!(github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI iOS')")
 

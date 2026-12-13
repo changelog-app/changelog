@@ -76,7 +76,7 @@ module FactoryWorkflowInvariants
   ASSIGNMENT_JOBS = {
     [".github/workflows/factory-assign.yml", "assign"] => "22e3d84bcf0582b16c17199c6849a2975ad2934213c11e13878a110c8ab36f31",
     [".github/workflows/factory-canary.yml", "hashes"] => "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
-    [".github/workflows/factory-watchdog.yml", "nudge"] => "6c8184f7e7a9575d1b06ab89928343959e14ed298d32175a8a285501b14827f7"
+    [".github/workflows/factory-watchdog.yml", "nudge"] => "b1014a25c740944831d3683d370c9ec3a2ce342298c9cab8e91ac97b8300e82d"
   }.freeze
   TOKEN_ACTION = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
   UNTRUSTED_SOURCE = %r{
@@ -170,10 +170,14 @@ module FactoryWorkflowInvariants
   end
 
   def self.tick_call?(path, name, job)
+    fields = { "if" => TICK_GUARD, "with" => { "tick" => true } }
+    if name == "assign"
+      fields = { "needs" => "watchdog", "if" => "${{ !cancelled() && #{TICK_GUARD} }}",
+        "with" => { "tick" => true, "recovery_clear" => "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}" } }
+    end
     path == TICK && TICK_WORKERS.key?(name) && job == {
-      "if" => TICK_GUARD, "with" => { "tick" => true },
       "uses" => "./.github/workflows/factory-#{name}.yml", "permissions" => TICK_WORKERS[name]
-    }.merge(named_secrets(name))
+    }.merge(named_secrets(name)).merge(fields)
   end
 
   def self.tick_control?(name, job)
@@ -214,6 +218,7 @@ module FactoryWorkflowInvariants
     else
       { "tick" => { "type" => "boolean", "required" => true } }
     end
+    expected["recovery_clear"] = { "type" => "boolean", "default" => false } if %w[assign auto-merge].include?(worker)
     inputs.transform_values { |v| v.is_a?(Hash) && v.except("description") } == expected
   end
 
@@ -242,7 +247,8 @@ module FactoryWorkflowInvariants
 
     fields = case name
     when "prepare"
-      { "needs" => "watchdog", "if" => "${{ !cancelled() && needs.watchdog.outputs.tick == 'true' && github.run_attempt == 1 }}", "with" => { "phase" => name } }
+      { "needs" => "watchdog", "if" => "${{ !cancelled() && needs.watchdog.outputs.tick == 'true' && github.run_attempt == 1 }}",
+        "with" => { "phase" => name, "recovery_clear" => "${{ needs.watchdog.outputs.recovery_clear == 'true' }}" } }
     when "arm"
       inputs = %w[candidate head base].to_h { |key| [key, "${{ needs.elect.outputs.#{key} }}"] }
       { "needs" => "elect", "if" => "needs.elect.outputs.valid == 'true' && github.run_attempt == 1", "with" => inputs.merge("phase" => name) }
