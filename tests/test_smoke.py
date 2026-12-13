@@ -1,6 +1,6 @@
 import unittest
 import subprocess
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from scripts.factory import smoke
 
@@ -26,6 +26,35 @@ class SmokeTests(unittest.TestCase):
                     patch.object(smoke, "api", return_value=[[pull | {"merge_commit_sha": "b" * 40}], [pull]]) as api:
                 self.assertEqual(smoke.original_pr(REPO, SHA), 17)
                 api.assert_called_once_with(REPO, f"commits/{SHA}/pulls?per_page=100", pages=True)
+
+    def test_fetches_missing_merge_sha_from_full_pr(self):
+        pull = {"number": 17, "merged_at": "now",
+                "base": {"ref": "main", "repo": {"full_name": REPO}}}
+        other = pull | {"number": 16}
+        with patch.object(smoke, "factory_merge", return_value=True), \
+                patch.object(smoke, "api", side_effect=[
+                    [[other, pull]], other | {"merge_commit_sha": "b" * 40}, pull | {"merge_commit_sha": SHA},
+                ]) as api:
+            self.assertEqual(smoke.original_pr(REPO, SHA), 17)
+            self.assertEqual(api.call_args_list, [
+                call(REPO, f"commits/{SHA}/pulls?per_page=100", pages=True),
+                call(REPO, "pulls/16"),
+                call(REPO, "pulls/17"),
+            ])
+
+    def test_detect_outputs_pr_for_landed_merge_queue_commit(self):
+        pull = {"number": 17, "merged_at": "now",
+                "base": {"ref": "main", "repo": {"full_name": REPO}},
+                "head": {"ref": "feature", "sha": "b" * 40}}
+        queue_pull = pull | {"number": 18, "merge_commit_sha": SHA, "merged_at": None,
+                             "head": {"ref": "gh-readonly-queue/main/pr-17", "sha": SHA}}
+        with patch.dict(smoke.os.environ, {"GITHUB_REPOSITORY": REPO, "GITHUB_SHA": SHA}), \
+                patch.object(smoke.subprocess, "check_output", return_value=b"scripts/factory/smoke.py\0"), \
+                patch.object(smoke, "api", side_effect=[[[
+                    queue_pull, pull | {"merge_commit_sha": None},
+                ]], pull | {"merge_commit_sha": SHA}]), patch.object(smoke, "output") as output:
+            smoke.main("detect")
+            output.assert_called_once_with("original_pr", 17)
 
     def observe(self, results, names=(WORKFLOW,)):
         with patch.object(smoke, "inventory"), patch.object(smoke, "api", side_effect=results) as api, \
