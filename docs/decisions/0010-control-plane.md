@@ -20,6 +20,21 @@ decision is needed, and scheduled reconciliation. These workflows run from
 `main`, read live PR state through GitHub's API, and do not check out PR code
 or consume run artifacts. Under the [owner decision in #143](https://github.com/changelog-app/changelog/issues/143),
 the merger admits each eligible head independently. GitHub serializes merges.
+
+The [direct owner decision in #151](https://github.com/changelog-app/changelog/issues/151)
+requires all four checks before the controller marks a PR ready or requests queue admission:
+`factory/invariants`, `factory/privacy`, `factory/plan-scope` and `factory/review`.
+Each must report completed `success` on the live head, from `FACTORY_CHECKS_APP_ID`
+(not the merge App), with `external_id` equal to `factory:v1:<PR>:<base SHA>:<head SHA>`.
+A hold or failed verification blocks admission. On reconciliation, the controller
+withdraws any queue entry or pending auto-merge request that no longer qualifies.
+
+Ruleset `29270149` still requires only `ci-core` and `ci-ios`. The trusted
+publisher runs after PR CI, not on `merge_group`. A PR-head result proves
+nothing about the queue's synthetic SHA. Do not require these contexts in the
+ruleset without evidence that all four report on that SHA. No permission
+changes or owner setup are needed.
+
 Direct merger dispatch
 wakes the watchdog with `merge_only=true`, without routine reporting or
 repair nudges. Regular reconciliation runs through the factory tick under
@@ -65,9 +80,7 @@ API data remain untrusted, privileged jobs must not execute either.
   separates the check issuer from the merger. Only `publish` mints a
   `changelog-checks` token in `factory-checks`, limited to Checks write.
   This App issues the checks and review-round ledger; `evaluate` uses no App key.
-  The controller rejects the writer as a pinned issuer. The four checks
-  remain advisory until the coordinator verifies a post-merge published run
-  and pins all four required contexts to integration ID `6187041`.
+  The independent issuer's integration ID is `6187041`.
 - [#63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
   verified an App-armed merge triggered `push` workflows on `main`.
   Owner set `FACTORY_APP_MERGE_VERIFIED=true`. Legacy arming migration enabled.

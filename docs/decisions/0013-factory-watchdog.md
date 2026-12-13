@@ -5,6 +5,7 @@ Stall notification amended by [choice A for #102](https://github.com/kivarsha/ch
 Dated session retries authorized by [choice A for #101](https://github.com/kivarsha/changelog/issues/101#issuecomment-7660515667).
 Native merge queue authorized by the [owner decision in #143](https://github.com/changelog-app/changelog/issues/143), 2026-12-13.
 Capability reporting amended by [choice A for #144](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095).
+Trusted-check repairs authorized by the [direct owner decision in #151](https://github.com/changelog-app/changelog/issues/151).
 
 ## Context
 Branches, PRs and planned ideas can stall between jobs.
@@ -51,8 +52,12 @@ from `main` when assignment is enabled. `CI iOS` completion never triggers a
 nudge. It uses the owner's assignment credential only
 in `factory-assign` for the comment POST. Use the read-only workflow token for
 PR state and check runs. Recheck the open, same-repository Copilot PR and expected
-head before posting. Require a conflict, failed required check or failed dequeue and no
-active Copilot session. Send fixed text once per head, at most twice per PR.
+head before posting. Do not nudge an active Copilot session. A conflict,
+failed required check, failed dequeue or named trusted-check failure can trigger repair.
+For missing or stale trusted results, wait at least 20 minutes after `ci-core`
+completes on the live head. A current pending trusted check waits without a nudge.
+All repair reasons share one budget: send fixed text once per head, at most twice per PR.
+Trusted-check repairs need no additional permission.
 Report unresolved PRs at the limit without pinging the owner.
 
 Check `factory:parked` issues daily. Verify one unedited bot notice bound

@@ -18,6 +18,8 @@ START = "2026-01-01T10:00:00Z"
 FINISH = "2026-01-01T10:05:00Z"
 LATER = "2026-01-01T10:15:00Z"
 APP = "changelog-factory[bot]"
+CHECKS_APP = 6187041
+CONTEXTS = ("factory/invariants", "factory/privacy", "factory/plan-scope", "factory/review")
 OWNER = "synthetic-owner"
 LINK = {"number": 9, "repository": {"owner": {"login": REPO.split("/")[0]}, "name": REPO.split("/")[1]}}
 
@@ -34,6 +36,9 @@ class AutoMergeWorkflowTests(unittest.TestCase):
 
     def setUp(self):
         self.pulls, self.queue, self.last, self.writes = {}, {}, {}, []
+        self.trusted = {}
+        self.checks_app_id = str(CHECKS_APP)
+        self.writer_app_id = "123"
         self.add(7)
         self.rules = [{"type": "merge_queue"}, {"type": "required_status_checks", "parameters": {
             "required_status_checks": [{"context": n, "integration_id": 1} for n in ("ci-core", "ci-ios")]}}]
@@ -54,7 +59,8 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.hook = lambda args: None
         self.fail_call = lambda args: False
 
-    def add(self, n, *, head=HEAD, queued=False, armed=False, **change):
+    def add(self, n, *, head=None, queued=False, armed=False, **change):
+        head = head or (HEAD if n == 7 else f"{n:040x}")
         self.pulls[n] = {"number": n, "state": "open", "draft": False, "labels": [], "title": "Synthetic change",
                          "assignees": [], "user": {"id": 17, "login": OWNER, "type": "User"},
                          "head": {"ref": f"feat/test-{n}", "sha": head, "repo": {"full_name": REPO}},
@@ -63,6 +69,11 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                          "mergeQueueEntry": {"id": f"Q_{n}"} if queued else None,
                          "autoMergeRequest": {"enabledBy": {"login": APP}} if armed else None}
         self.last[n] = []
+        self.trusted[head] = [
+            {"id": 100 + i, "name": name, "app": {"id": CHECKS_APP}, "status": "completed", "conclusion": "success",
+             "head_sha": head, "external_id": f"factory:v1:{n}:{self.pulls[n]['base']['sha']}:{head}"}
+            for i, name in enumerate(CONTEXTS)
+        ]
         return self.pulls[n]
 
     def fixture(self, cmd, *, env, capture_output, text):
@@ -96,7 +107,9 @@ class AutoMergeWorkflowTests(unittest.TestCase):
             elif route == "rules/branches/main":
                 result = self.rules
             elif route.startswith("commits/") and "/check-runs?" in route:
-                result = {"check_runs": self.runs}
+                head = route.split("/")[1]
+                result = {"check_runs": [c | {"id": i, "head_sha": head, "external_id": ""}
+                                         for i, c in enumerate(self.runs, 1)] + self.trusted.get(head, [])}
             elif route.startswith("activity?"):
                 ref = unquote(route.split("ref=")[1])
                 head = next(p["head"] for p in self.pulls.values() if ref == "refs/heads/" + p["head"]["ref"])
@@ -152,7 +165,8 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             output = Path(directory) / "output"
             env = {"GH_REPO": REPO, "GH_TOKEN": self.token, "ISSUE_TOKEN": "issue-test",
-                   "GITHUB_OUTPUT": str(output), "FACTORY_APP_ID": "123", "ALLOWED_AUTHORS": json.dumps([OWNER]),
+                   "GITHUB_OUTPUT": str(output), "FACTORY_APP_ID": self.writer_app_id,
+                   "FACTORY_CHECKS_APP_ID": self.checks_app_id, "ALLOWED_AUTHORS": json.dumps([OWNER]),
                    "MIGRATION_VERIFIED": str(self.verified).lower(), "RECOVERY_CLEAR": str(self.recovery).lower()}
             with patch.dict(os.environ, env), patch.object(subprocess, "run", self.fixture):
                 if error:
@@ -210,17 +224,104 @@ class AutoMergeWorkflowTests(unittest.TestCase):
 
     def test_native_entries_need_neither_clean_nor_base_update(self):
         self.add(7, mergeable_state="behind")
-        self.add(8, armed=True)
         self.assertEqual(self.sweep(), [(7, "arm")])
+
+    def test_existing_writer_request_with_green_evidence_needs_fresh_admission(self):
+        self.add(7, armed=True)
+        self.assertEqual(self.sweep(), [(7, "disarm")])
+        self.assertEqual(self.sweep(), [(7, "arm")])
+
+    def test_writer_request_appearing_before_enqueue_is_withdrawn(self):
+        reads = 0
+        def arm_during_recheck(args):
+            nonlocal reads
+            if args[:2] == ["pr", "checks"]:
+                reads += 1
+                if reads == 2:
+                    self.queue[7]["autoMergeRequest"] = {"enabledBy": {"login": APP}}
+        self.hook = arm_during_recheck
+        self.assertEqual(self.sweep(), [(7, "disarm")])
 
     def test_red_head_disarms_or_dequeues_but_pending_head_stays_queued(self):
         self.add(7, queued=True)
         self.add(8, armed=True)
         self.checks[-1]["state"] = "IN_PROGRESS"
-        self.assertEqual(self.sweep(), [])
+        self.assertEqual(self.sweep(), [(8, "disarm")])
+        self.add(8, armed=True)
         self.checks[-1]["state"] = "FAILURE"
         self.assertEqual(self.sweep(), [(7, "dequeue"), (8, "disarm")])
         self.assertEqual(self.outputs["reasons"], "7:checks_failed 8:checks_failed")
+
+    def test_missing_trusted_context_withdraws_only_affected_pr(self):
+        self.add(8, queued=True)
+        for context in CONTEXTS:
+            with self.subTest(context=context):
+                self.add(7, queued=True, armed=True)
+                self.trusted[HEAD] = [r for r in self.trusted[HEAD] if r["name"] != context]
+                self.assertEqual(self.sweep(), [(7, "dequeue"), (7, "disarm")])
+                self.assertEqual(self.outputs["reasons"], f"7:trusted_unverified_{context.split('/')[1]}:{HEAD}:{BASE}")
+                self.assertEqual(self.sweep(), [])
+
+    def test_only_newest_id_from_trusted_issuer_counts(self):
+        self.add(7, queued=True)
+        runs = self.trusted[HEAD]
+        green = runs[-1]
+        red = green | {"id": green["id"] + 1, "conclusion": "failure"}
+        runs.insert(0, red)
+        runs.append(green | {"id": red["id"] + 5, "app": {"id": int(self.writer_app_id)}})
+        self.assertEqual(self.sweep(), [(7, "dequeue")])
+        self.assertEqual(self.outputs["reasons"], f"7:trusted_failed_review:{HEAD}:{BASE}")
+        runs.insert(1, green | {"id": red["id"] + 1})
+        self.assertEqual(self.sweep(), [(7, "arm")])
+
+    def test_unbound_or_incomplete_evidence_cannot_reuse_previous_success(self):
+        for change in ({"head_sha": OLDER}, {"external_id": f"factory:v1:7:{BASE}:{OLDER}"},
+                       {"external_id": f"factory:v1:7:{OLDER}:{HEAD}"},
+                       {"external_id": f"factory:v1:8:{BASE}:{HEAD}"},
+                       {"external_id": None}, {"status": "in_progress", "conclusion": None}):
+            with self.subTest(change=change):
+                self.draft()
+                run = self.trusted[HEAD][-1]
+                self.trusted[HEAD].append(run | {"id": run["id"] + 1} | change)
+                self.assertEqual(self.sweep(), [])
+                self.assertEqual(self.outputs["reasons"], f"7:trusted_unverified_review:{HEAD}:{BASE}")
+
+    def test_trusted_issuer_must_be_numeric_checks_app(self):
+        for issuer in (int(self.writer_app_id), str(CHECKS_APP)):
+            with self.subTest(issuer=issuer):
+                self.add(7, armed=True)
+                self.trusted[HEAD][-1]["app"] = {"id": issuer}
+                self.assertEqual(self.sweep(), [(7, "disarm")])
+                self.assertEqual(self.outputs["reasons"], f"7:trusted_unverified_review:{HEAD}:{BASE}")
+
+    def test_writer_cannot_serve_as_trusted_issuer(self):
+        self.writer_app_id = self.checks_app_id
+        self.add(7, queued=True, armed=True)
+        self.assertEqual(self.sweep(), [(7, "dequeue"), (7, "disarm")])
+        self.assertEqual(self.outputs["reasons"], f"7:trusted_unverified:{HEAD}:{BASE}")
+
+    def test_changed_trusted_result_blocks_ready_and_enqueue(self):
+        for before_ready in (True, False):
+            with self.subTest(before_ready=before_ready):
+                self.draft()
+                seen_pr = False
+                def change(args):
+                    nonlocal seen_pr
+                    reread = args[:2] == ["api", f"repos/{REPO}/pulls/7"]
+                    if (before_ready and reread and seen_pr) or (not before_ready and args[:2] == ["pr", "ready"]):
+                        self.trusted[HEAD][-1]["conclusion"] = "failure"
+                    seen_pr |= reread
+                self.hook = change
+                self.assertEqual(self.sweep(), [] if before_ready else [(7, "ready")])
+                self.assertEqual(self.outputs["reasons"], f"7:trusted_failed_review:{HEAD}:{BASE}")
+
+    def test_base_change_after_ready_invalidates_green_proof_before_enqueue(self):
+        p = self.draft()
+        def move_base(args):
+            if args[:2] == ["pr", "ready"]:
+                p["base"]["sha"] = OLDER
+        self.hook = move_base
+        self.assertEqual(self.sweep(), [(7, "ready")])
 
     def test_unavailable_session_evidence_withdraws_known_requests(self):
         for path in ("/activity?", "/timeline?", "/pulls/7/comments?"):
@@ -255,6 +356,13 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertEqual(self.sweep(), [(7, "disarm")])
         self.assertEqual(self.sweep(), [(7, "arm")])
 
+    def test_unverified_legacy_request_cannot_keep_failed_evidence(self):
+        self.add(7, armed=True)
+        self.queue[7]["autoMergeRequest"]["enabledBy"]["login"] = "github-actions[bot]"
+        self.trusted[HEAD][-1]["conclusion"] = "failure"
+        self.assertEqual(self.sweep(), [(7, "disarm")])
+        self.assertEqual(self.outputs["reasons"], f"7:trusted_failed_review:{HEAD}:{BASE}")
+
     def draft(self, **changes):
         return self.add(7, draft=True, assignees=[{"id": 198982749}], **changes)
 
@@ -281,6 +389,11 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.push = LATER
         self.assertEqual(self.sweep(), [(7, "disarm")])
         self.assertEqual(self.outputs["reasons"], "7:session_waiting")
+
+    def test_owner_request_without_queue_receipt_withdraws_pending_auto_merge(self):
+        self.pending_after_arm = True
+        self.assertEqual(self.sweep(), [(7, "arm"), (7, "disarm")])
+        self.assertIsNone(self.queue[7]["autoMergeRequest"])
 
     def test_managed_postwrite_read_failure_attempts_both_withdrawals(self):
         self.add(7, assignees=[{"id": 198982749}])
@@ -414,6 +527,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         step = self.steps["Reconcile native auto-merge"]
         self.assertEqual(step["if"], "${{ !inputs.dry_run }}")
         self.assertEqual(step["env"]["GH_TOKEN"], "${{ steps.app-token.outputs.token }}")
+        self.assertEqual(step["env"]["FACTORY_CHECKS_APP_ID"], "${{ vars.FACTORY_CHECKS_APP_ID || '6187041' }}")
         self.assertEqual(self.steps["Read merge queue with the writer token"]["if"], "inputs.dry_run")
         self.assertNotIn("continue-on-error", self.steps["Mint factory write token"])
         self.token = ""

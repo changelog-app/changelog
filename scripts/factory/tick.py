@@ -126,6 +126,7 @@ class Queues:
         self.heads = {}
         self.prior_heads = {}
         self.items = {}
+        self.bases = {}
         self.occupied = set()
         self.status_issue = None
 
@@ -454,6 +455,7 @@ def inventory(api, allowed):
             if code == "review" and not pull_kind(pull, api.repo, allowed):
                 code = "manual"
             queues.items[n] = ("PR", sha, code)
+            queues.bases[n] = pull["base"].get("sha")
             inspect_pull(api, queues, pull, allowed, pulls)
         queues.inspect(pull, inspect_open)
     # Retain completed work even when it both entered and left a queue between ticks.
@@ -598,7 +600,7 @@ def publish_status(api, queues, sweeps, errors):
         daily = status_signals.collect(api, sweeps, since, prior.get("signals", []))
     body = status.render(api.repo, items, prior, iso(sampled), not errors, api.remaining, used, int(cap), sweeps,
                          os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("FACTORY_ASSIGN_ENABLED", "true") == "true",
-                         daily=daily)
+                         daily=daily, bases=queues.bases)
     if issue is None:
         issue = api.call("issues", "POST", {"title": status.TITLE, "body": body})
         if issue["user"]["id"] != BOT_ID or issue["title"] != status.TITLE or issue["body"] != body:

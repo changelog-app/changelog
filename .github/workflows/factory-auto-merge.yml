@@ -92,6 +92,8 @@ jobs:
           RECOVERY_CLEAR: ${{ inputs.recovery_clear }}
           MIGRATION_VERIFIED: ${{ vars.FACTORY_APP_MERGE_VERIFIED }}
           FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          # factory-checks owns the environment variable; its public issuer pin needs no second setup.
+          FACTORY_CHECKS_APP_ID: ${{ vars.FACTORY_CHECKS_APP_ID || '6187041' }}
           GH_REPO: ${{ github.repository }}
           ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         shell: python3 -I {0}
@@ -153,12 +155,36 @@ jobs:
               pending = {"SUCCESS", "EXPECTED", "PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "SKIPPED", "NEUTRAL"}
               return any(c["state"] not in pending for c in checks)
 
+          def check_runs(head):
+              pages = json.loads(gh("api", "--paginate", "--slurp",
+                                    f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100"))
+              return [c for page in pages for c in page["check_runs"]]
+
+          def trusted_result(n, base, head):
+              issuer, writer = os.environ["FACTORY_CHECKS_APP_ID"], os.environ["FACTORY_APP_ID"]
+              unknown = f"trusted_unverified:{head}:{base}"
+              if issuer != "6187041" or not re.fullmatch("[1-9][0-9]*", writer) or issuer == writer:
+                  return unknown
+              latest = {}
+              for run in check_runs(head):
+                  name = run["name"]
+                  if name in trusted and (run.get("app") or {}).get("id") == int(issuer):
+                      if name not in latest or run["id"] > latest[name]["id"]:
+                          latest[name] = run
+              identity = f"factory:v1:{n}:{base}:{head}"
+              for name in sorted(trusted):
+                  run = latest.get(name)
+                  suffix = name.removeprefix("factory/")
+                  if (not run or run["head_sha"] != head or run.get("external_id") != identity
+                          or run["status"] != "completed"):
+                      return f"trusted_unverified_{suffix}:{head}:{base}"
+                  if run["conclusion"] != "success":
+                      return f"trusted_failed_{suffix}:{head}:{base}"
+
           def green(head, rules, checks):
               if {r["context"] for r in rules} - {c["name"] for c in checks} or any(c["state"] != "SUCCESS" for c in checks):
                   return False
-              pages = json.loads(gh("api", "--paginate", "--slurp",
-                                    f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100"))
-              runs = [c for page in pages for c in page["check_runs"]]
+              runs = check_runs(head)
               for rule in rules:
                   issuer = rule.get("integration_id")
                   matches = [c for c in runs if c["name"] == rule["context"] and
@@ -368,9 +394,27 @@ jobs:
               p = verify(api, f"pulls/{n}")
               if p["state"] != "open" or p["base"]["ref"] != "main":
                   return
-              head = p["head"]["sha"]
+              head, base = p["head"]["sha"], p["base"]["sha"]
+              if not all(re.fullmatch("[a-f0-9]{40}", sha) for sha in (head, base)):
+                  withdrawn(n, q)
+                  raise ValueError("Invalid PR revision")
               def eligible(p):
-                  return same(p, head) and not labels(p) & holds and authorized(p) and not blocked(p)
+                  return same(p, head) and p["base"]["sha"] == base and not labels(p) & holds and authorized(p) and not blocked(p)
+
+              def admission(p):
+                  reason = verify(trusted_result, n, base, head)
+                  live = verify(api, f"pulls/{n}")
+                  if not eligible(live) or live["draft"] != p["draft"] or managed(live) != managed(p):
+                      reason = "stale_revision"
+                  if reason:
+                      withdrawn(n, verify(queue, n))
+                  return reason
+
+              def pending(q):
+                  # Preserve the verified migration boundary for legacy Actions requests.
+                  if (managed(p) or os.environ["MIGRATION_VERIFIED"] == "true" or
+                          q["autoMergeRequest"]["enabledBy"]["login"] != "github-actions[bot]"):
+                      withdrawn(n, q)
               if not eligible(p):
                   withdrawn(n, q)
                   if same(p, head) and not labels(p) & holds and blocked(p) and os.environ["RECOVERY_CLEAR"] == "true":
@@ -398,7 +442,10 @@ jobs:
                       return "session_waiting"
                   p = verify(api, f"pulls/{n}")
                   if not eligible(p) or not p["draft"] or not managed(p):
+                      withdrawn(n, q)
                       return "stale_revision"
+                  if reason := admission(p):
+                      return reason
                   gh("pr", "ready", str(n), "--repo", repo)
 
               p = verify(api, f"pulls/{n}")
@@ -411,16 +458,16 @@ jobs:
               if session_required and not verify(finished, n, p):
                   withdrawn(n, q)
                   return "session_waiting"
+              if q["mergeQueueEntry"] is not None or q["autoMergeRequest"] is not None:
+                  if reason := admission(p):
+                      return reason
               if q["mergeQueueEntry"] is not None:
                   return
               if reason := verify(removal_gate, p, q):
                   withdrawn(n, q)
                   return reason
               if q["autoMergeRequest"] is not None:
-                  if (not session_required and (os.environ["MIGRATION_VERIFIED"] != "true" or
-                          q["autoMergeRequest"]["enabledBy"]["login"] != "github-actions[bot]")):
-                      return
-                  withdrawn(n, q)
+                  pending(q)
                   return  # Fresh reconciliation before rearming with App.
               rules = verify(queue_rules)
               if not rules:
@@ -440,43 +487,40 @@ jobs:
               if reason := verify(removal_gate, p, q):
                   withdrawn(n, q)
                   return reason
+              if reason := admission(p):
+                  return reason
               if q["mergeQueueEntry"] is not None or q["autoMergeRequest"] is not None:
-                  if session_required and q["mergeQueueEntry"] is None:
-                      withdrawn(n, q)
+                  if q["mergeQueueEntry"] is None:
+                      pending(q)
                   return
               # No strategy or --admin fallback; gh must observe the queue too.
               submission_failed = False
               try:
                   gh("pr", "merge", str(n), "--repo", repo, "--auto", "--match-head-commit", head)
               except RuntimeError:
-                  if not session_required:
-                      if api(f"pulls/{n}")["state"] != "closed":
-                          raise
-                      return
                   # The response may be lost after GitHub accepted the request.
                   submission_failed = True
-              if session_required:
+              try:
+                  after = queue(n)
+              except (RuntimeError, ValueError, TypeError, KeyError):
+                  # No receipt. Attempt both withdrawals; neither write can admit a PR.
                   try:
-                      after = queue(n)
-                  except (RuntimeError, ValueError, TypeError, KeyError):
-                      # No receipt. Attempt both withdrawals; neither write can admit a PR.
-                      try:
-                          dequeue(q["id"])
-                      finally:
-                          gh("pr", "merge", str(n), "--repo", repo, "--disable-auto")
-                      raise
-                  q = after
-                  p = verify(api, f"pulls/{n}")
-                  if p["state"] == "closed":
-                      return
-                  if q["headRefOid"] != head or not eligible(p) or p["draft"] or not q["isMergeQueueEnabled"]:
-                      withdrawn(n, q)
-                      return "stale_revision"
-                  if q["mergeQueueEntry"] is None:
-                      withdrawn(n, q)
-                      if submission_failed:
-                          raise RuntimeError("Admission not confirmed")
-                      return "checks_waiting"
+                      dequeue(q["id"])
+                  finally:
+                      gh("pr", "merge", str(n), "--repo", repo, "--disable-auto")
+                  raise
+              q = after
+              p = verify(api, f"pulls/{n}")
+              if p["state"] == "closed":
+                  return
+              if q["headRefOid"] != head or not eligible(p) or p["draft"] or not q["isMergeQueueEnabled"]:
+                  withdrawn(n, q)
+                  return "stale_revision"
+              if q["mergeQueueEntry"] is None:
+                  withdrawn(n, q)
+                  if submission_failed:
+                      raise RuntimeError("Admission not confirmed")
+                  return "checks_waiting"
 
           skipped, reasons = [], []
           for row in api("pulls?state=open&base=main&per_page=100", pages=True):

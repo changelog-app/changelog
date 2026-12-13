@@ -37,8 +37,8 @@ flowchart LR
     Build -. planned .-> Release[TestFlight]
 ```
 
-The native merge queue requires `ci-core` and `ci-ios`. Trusted scope, privacy,
-invariants and review checks stay advisory until the issuer cutover.
+The controller requires all four PR-bound trusted checks before queue admission.
+The native merge queue requires `ci-core` and `ci-ios`.
 
 ### Autonomy acceptance gate
 
@@ -249,8 +249,9 @@ truncated responses, over 200 paths or over 2 MiB of changed blobs) fail
 closed. The publishing job rechecks the live PR and posts results on its
 head with a Checks-write token from `changelog-checks` (App ID `6187041`)
 in `factory-checks`. The evaluator stays in `factory` without an App key.
-Checks remain advisory until the coordinator verifies post-merge publication
-and pins all four required contexts to `6187041` in `factory-main`.
+Before marking a PR ready or requesting admission, the controller verifies
+all four successes for the live PR, base and head. A failed recheck withdraws
+an existing queue entry or disarms pending auto-merge.
 Control-plane review starts only after the other three checks pass.
 Neither model receives credentials or the privacy denylist. Each round
 asks both model families for Blockers. A missing or invalid verdict cannot

@@ -92,7 +92,10 @@ class IssuerTests(unittest.TestCase):
     def test_publisher_requires_exact_live_identity_and_boolean_results(self):
         report = {"number": 17, "base": BASE, "head": HEAD, "metadata": checks.metadata(PR),
                   "results": dict.fromkeys(checks.CHECKS, True)}
-        with patch.object(checks, "candidate", return_value=PR), patch.object(checks, "api") as api:
+        with patch.object(checks, "candidate", return_value=PR), patch.object(checks, "api") as api, \
+                patch.dict(os.environ, FACTORY_CHECKS_APP_ID="6187041"):
+            with patch.dict(os.environ, FACTORY_CHECKS_APP_ID="6178861"), self.assertRaises(ValueError):
+                checks.publish(RUN, report)
             for invalid in ({"head": BASE}, {"base": HEAD}, {"number": 18}, {"metadata": ""}, {"results": {}}):
                 with self.assertRaises(ValueError):
                     checks.publish(RUN, report | invalid)
@@ -115,7 +118,7 @@ class IssuerTests(unittest.TestCase):
                 patch.object(checks, "approved_plan", return_value=None), \
                 patch("scripts.factory.trusted_policy.evaluate", return_value=verdicts), \
                 patch("scripts.factory.trusted_review.review") as review, \
-                patch.dict(os.environ, FACTORY_PRIVACY_DENYLIST="synthetic"), \
+                patch.dict(os.environ, FACTORY_PRIVACY_DENYLIST="synthetic", FACTORY_CHECKS_APP_ID="6187041"), \
                 patch.object(checks, "api") as api:
             run = RUN | {"conclusion": "success"}
             checks.publish(run, checks.evaluate_run(run))

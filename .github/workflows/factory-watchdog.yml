@@ -130,9 +130,9 @@ jobs:
       recovery_clear: ${{ needs.watchdog.outputs.recovery_clear == 'true' }}
 
   nudge:
-    needs: watchdog
+    needs: [watchdog, merge]
     if: >-
-      needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 &&
+      !cancelled() && needs.watchdog.result == 'success' && needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 &&
       vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' && !inputs.probe_pr && !inputs.merge_only &&
       (inputs.tick == true || github.event_name == 'workflow_dispatch') &&
       !(github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI iOS')
@@ -154,11 +154,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           WATCHDOG_REASONS: ${{ needs.watchdog.outputs.reasons }}
+          MERGE_REASONS: ${{ needs.merge.result == 'success' && needs.merge.outputs.reasons || '' }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           GH_REPO: ${{ github.repository }}
           ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         shell: python3 -I {0}
         run: |
+          from datetime import datetime, timedelta, timezone
           import json
           import os
           import re
@@ -213,10 +215,13 @@ jobs:
                   event["event"] == ("copilot_work_finished" if i % 2 else "copilot_work_started")
                   for i, event in enumerate(work))
 
-          def body(number, sha, queue=False, checks=""):
-              problem = "failed merge-group checks" if queue else "merge conflict or failed required checks"
-              if checks:
-                  problem += f" ({checks})"
+          trusted_names = ("factory/invariants", "factory/privacy", "factory/plan-scope", "factory/review")
+
+          def body(number, sha, queue=False, checks="", trusted=""):
+              problem = ("trusted factory check" if trusted else
+                         "failed merge-group checks" if queue else "merge conflict or failed required checks")
+              if trusted or checks:
+                  problem += f" ({trusted or checks})"
               return (f"@copilot Repair the {problem} on PR #{number} at {sha}.\n\n"
                       f"<!-- factory-watchdog:nudge:v1:{sha} -->")
 
@@ -229,6 +234,7 @@ jobs:
                   text = comment["body"] or ""
                   marker = re.search(r"<!-- factory-watchdog:nudge:v1:([0-9a-f]{40}) -->\Z", text)
                   if marker and (text == body(number, marker[1]) or any(
+                          text == body(number, marker[1], trusted=name) for name in trusted_names) or any(
                           text == body(number, marker[1], True, checks)
                           for checks in ("", "ci-core", "ci-ios", "ci-core, ci-ios"))):
                       heads.add(marker[1])
@@ -245,12 +251,28 @@ jobs:
                          run["status"] == "completed" and run["conclusion"] in {"failure", "timed_out", "action_required"}
                          for run in items(f"commits/{sha}/check-runs?filter=latest&per_page=100", "check_runs"))
 
-          def queue_state(number, sha):
+          def trusted_repair(number, sha, base, name, state):
+              runs = list(items(f"commits/{sha}/check-runs?filter=latest&per_page=100", "check_runs"))
+              def latest(context, issuer):
+                  return max((r for r in runs if r["name"] == context and r["app"]["id"] == issuer),
+                             key=lambda r: r["id"], default=None)
+              run = latest(name, 6187041)
+              if run and run["status"] != "completed":
+                  return False
+              if run and run["head_sha"] == sha and run["external_id"] == f"factory:v1:{number}:{base}:{sha}":
+                  return state == "failed" and run["conclusion"] in {
+                      "failure", "timed_out", "action_required", "cancelled", "neutral", "skipped", "stale", "startup_failure"}
+              # CI completion wakes the trusted publisher. Give evaluation and publish time to finish.
+              core = latest("ci-core", 15368)
+              return (state == "unverified" and core and core["head_sha"] == sha and core["status"] == "completed" and
+                      datetime.now(timezone.utc) - datetime.fromisoformat(core["completed_at"]) >= timedelta(minutes=20))
+
+          def queue_state(number, sha, trusted):
               query = """query($owner:String!,$name:String!,$number:Int!){
-                repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid mergeQueueEntry{id}
+                repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid mergeQueueEntry{id} autoMergeRequest{enabledAt}
                   timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
                     nodes{__typename ... on RemovedFromMergeQueueEvent{
-                      beforeCommit{oid parents(first:3){nodes{oid}}} reason}}
+                      beforeCommit{oid parents(first:3){nodes{oid}}} reason actor{login ... on Bot{databaseId}}}}
                   }
                 }}
               }"""
@@ -260,7 +282,7 @@ jobs:
               if value.get("errors"):
                   raise ValueError("Incomplete queue history.")
               pr = value["data"]["repository"]["pullRequest"]
-              if pr["headRefOid"] != sha or pr["mergeQueueEntry"] is not None:
+              if pr["headRefOid"] != sha or pr["mergeQueueEntry"] is not None or trusted and pr["autoMergeRequest"] is not None:
                   return "skip"
               nodes = pr["timelineItems"]["nodes"]
               if not isinstance(nodes, list) or len(nodes) > 1:
@@ -268,7 +290,12 @@ jobs:
               if not nodes or nodes[0]["__typename"] == "AddedToMergeQueueEvent":
                   return "clear"
               event = nodes[0]
-              if event["__typename"] != "RemovedFromMergeQueueEvent" or not event["beforeCommit"]:
+              if event["__typename"] != "RemovedFromMergeQueueEvent":
+                  return "skip"
+              if (trusted and (event["reason"] or "").lower() == "manual" and
+                      event["actor"] == {"login": "changelog-factory[bot]", "databaseId": 368122559}):
+                  return "clear"
+              if not event["beforeCommit"]:
                   return "skip"
               parents = event["beforeCommit"]["parents"]["nodes"]
               if not isinstance(parents, list) or len(parents) != 2 or not all(
@@ -288,6 +315,10 @@ jobs:
                   return
               resource = f"repos/{repo}/pulls/{number}"
               failed_queue = f"{number}:queue_failed:{sha}" in observations
+              base = pr["base"].get("sha")
+              trusted = next(((name, state) for name in trusted_names for state in ("failed", "unverified")
+                              if re.fullmatch(r"[0-9a-f]{40}", base or "") and
+                              f"{number}:trusted_{state}_{name.split('/')[1]}:{sha}:{base}" in merge_observations), None)
               expected_labels = {label["name"] for label in pr["labels"]}
               heads = sent_heads(number)
               if len(heads) <= 2:
@@ -300,28 +331,34 @@ jobs:
                   return
               live = api(resource)
               if (not eligible(live) or live["number"] != number or live["head"]["sha"] != sha or
-                      {label["name"] for label in live["labels"]} != expected_labels):
+                      {label["name"] for label in live["labels"]} != expected_labels or
+                      trusted and live["base"]["sha"] != base):
                   reason(number, "stale_revision")
                   return
               dirty = live["mergeable_state"] == "dirty"
               if not idle(number):
                   reason(number, "session_waiting")
                   return
-              if not failed_queue and not dirty and not required_failure(sha):
+              if not failed_queue and not dirty and not trusted and not required_failure(sha):
                   return
-              queue = queue_state(number, sha)
+              queue = queue_state(number, sha, trusted)
               if queue == "skip" or (failed_queue and queue == "clear"):
                   return
+              check = ""
+              if trusted and not failed_queue and not dirty:
+                  check = trusted[0] if trusted_repair(number, sha, base, *trusted) else ""
+                  if not check and not required_failure(sha):
+                      return
               live = api(resource)
               if (not eligible(live) or live["number"] != number or live["head"]["sha"] != sha or
                       {label["name"] for label in live["labels"]} != expected_labels or
-                      (dirty and live["mergeable_state"] != "dirty")):
+                      (dirty and live["mergeable_state"] != "dirty") or trusted and live["base"]["sha"] != base):
                   reason(number, "stale_revision")
                   return
               retries.pop(number, None)
               details = ", ".join(name for name in ("ci-core", "ci-ios")
                                   if f"{number}:queue_{name}:{sha}:{queue}" in observations)
-              message = body(number, sha, queue != "clear", details)
+              message = body(number, sha, queue != "clear", details, trusted=check if queue == "clear" else "")
               posted = api(f"repos/{repo}/issues/{number}/comments", "--method", "POST",
                            "-f", f"body={message}", token=comment_token)
               if posted["user"]["id"] != owner_id:
@@ -330,11 +367,14 @@ jobs:
                   retries[number] = 1 - len(heads)
                   if queue != "clear":
                       reason(number, f"queue_repair_sent:{sha}")
+                  elif check:
+                      reason(number, "repair_sent")
 
           skipped = set()
           reasons = set()
           retries = {}
           observations = set(os.environ["WATCHDOG_REASONS"].split())
+          merge_observations = set(os.environ["MERGE_REASONS"].split())
           def reason(number, code):
               if type(number) is int and number > 0:
                   reasons.add(f"{number}:{code}")

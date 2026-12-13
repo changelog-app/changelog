@@ -241,6 +241,8 @@ def evaluate_run(run):
 def publish(run, report):
     from .trusted_review import review
 
+    if os.environ.get("FACTORY_CHECKS_APP_ID") != "6187041":
+        raise ValueError("Unexpected checks issuer")
     pr = candidate(run)
     if (not pr or identity(pr) != (report["number"], report["base"], report["head"])
             or metadata(pr) != report["metadata"]):

@@ -371,7 +371,10 @@ class WatchdogTests(unittest.TestCase):
         prior = [comment(SHA), comment(SHA), comment(other, "untrusted")]
         with patch.object(watchdog, "api", return_value=prior):
             self.assertFalse(watchdog.repair_limit_reached(repo, pr, set(), "red"))
-        with patch.object(watchdog, "api", side_effect=[[pr], prior + [comment(other)],
+        trusted = comment(other)
+        trusted["body"] = trusted["body"].replace("merge conflict or failed required checks",
+                                                  "trusted factory check (factory/review)")
+        with patch.object(watchdog, "api", side_effect=[[pr], prior + [trusted],
                                                         pr | {"mergeable_state": "clean"}]), \
              patch.object(watchdog, "queue_removal", return_value=None), \
              patch.object(watchdog, "check_state", return_value=("red", ago(4))):

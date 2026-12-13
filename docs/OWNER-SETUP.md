@@ -174,39 +174,18 @@ Factory status reports it, and a second sweep neither requeues nor nudges that h
 1. Keep interaction limits at collaborators only and renew before expiration.
    Verify secret scanning, push protection, Dependabot alerts, CodeQL and
    private vulnerability reporting.
-2. Keep the four trusted checks advisory until the coordinator verifies and pins them.
-   Follow the [publisher setup](../scripts/repo-settings/check-setup.txt).
+2. For publisher recovery, see the [existing setup](../scripts/repo-settings/check-setup.txt).
    `bash scripts/repo-settings/verify.sh environments` checks the effective
    branch and tag settings for all four factory environments without reading secrets.
 3. Keep `FACTORY_PRIVACY_DENYLIST` in `factory` environment secrets. Never
    show, print, commit or send its value.
-4. Keep PR-only trusted checks advisory while the queue is active. Before any
-   cutover, the issuer must support merge-group SHAs without losing the PR binding.
-   The coordinator verifies all four checks
-   on the current head of a fresh synthetic control-plane PR. A PR with review
-   ledger entries from the former issuer fails closed rather than getting two more rounds.
-   Each check on the fresh PR must come from
-   `changelog-checks` (App ID `6187041`). Link a run in [#89](https://github.com/kivarsha/changelog/issues/89).
-   Then pause the merge workflow, let any running reconciliations finish, and
-   cancel native auto-merge requests on open PRs before changing the rules.
-   Pin all four required checks in `factory-main` to `6187041`. Never select **Any source**.
-   Instead of editing the ruleset in the browser, the coordinator can review and run
-   `FACTORY_CHECKS_APP_ID=6187041 bash scripts/repo-settings/apply.sh rules`.
-   It keeps unrelated required contexts and their issuers. Run
-   `FACTORY_CHECKS_APP_ID=6187041 bash scripts/repo-settings/verify.sh rules` after
-   either setup path. Confirm GitHub blocks stale or wrong-source results
-   before re-enabling the workflow. The settings scripts do not prove this behavior.
-   After cutover, reduce **Checks** to **Read-only** for the `changelog-factory`
-   installation on `changelog`. The merger still needs to read check results.
-5. Once `main` requires any of `factory/invariants`, `factory/privacy`,
-   `factory/plan-scope` or `factory/review`, the workflow expects all four
-   from the same dedicated App. Test with two synthetic PRs that share a
-   head: only the PR named in all four successful check runs should merge.
-   Keep the no-bypass rule in place. GitHub's required checks apply to the commit. The controller must
-   also verify that the results belong to the PR it is about to merge.
-   A manual merge or another merger does not verify this PR binding.
-   If reconciliation or cancellation fails, inspect open PRs for pending
-   auto-merge requests before resuming.
+
+The controller requires all four checks from `changelog-checks` for the
+current PR, base and head. A manual merge does not verify this binding.
+The [owner's admission decision](https://github.com/changelog-app/changelog/issues/151)
+needs no setup: leave the ruleset and App permissions unchanged. If
+reconciliation or cancellation fails, inspect open PRs for pending auto-merge
+requests before resuming.
 
 The [owner's queue decision](https://github.com/changelog-app/changelog/issues/143)
 uses non-strict required checks for PR heads. `ci-core` and `ci-ios` also run on `merge_group`.

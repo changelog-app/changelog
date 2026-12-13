@@ -11,10 +11,11 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/factory-watc
 REPO = "owner/changelog"
 ROOT = f"repos/{REPO}"
 SHA = "a" * 40
+BASE = "b" * 40
 OWNER = {"type": "User", "id": 10, "login": "factory-lead"}
 COPILOT = {"type": "Bot", "id": 198982749, "login": "copilot-swe-agent[bot]"}
 PR = {"number": 7, "head": {"repo": {"full_name": REPO}, "sha": SHA},
-      "base": {"ref": "main"}, "user": COPILOT, "assignees": [], "state": "open",
+      "base": {"ref": "main", "sha": BASE}, "user": COPILOT, "assignees": [], "state": "open",
       "title": "Synthetic $(echo unsafe) title", "labels": [], "mergeable_state": "dirty"}
 CI = {"name": "ci-core", "head_sha": SHA, "app": {"id": 15368},
       "status": "completed", "conclusion": "failure"}
@@ -23,8 +24,10 @@ START = {"event": "copilot_work_started", "created_at": "2026-01-01T00:00:00Z",
 FINISH = START | {"event": "copilot_work_finished", "created_at": "2026-01-01T00:01:00Z"}
 
 
-def body(sha, *, queue=False, checks=""):
+def body(sha, *, queue=False, checks="", trusted=""):
     problem = "failed merge-group checks" if queue else "merge conflict or failed required checks"
+    if trusted:
+        problem = f"trusted factory check ({trusted})"
     if checks:
         problem += f" ({checks})"
     return (f"@copilot Repair the {problem} on PR #7 at {sha}.\n\n"
@@ -44,14 +47,18 @@ class WatchdogNudgeTests(unittest.TestCase):
 
     def test_ci_completion_enables_only_main_nudges(self):
         self.assertNotIn("workflow_run", self.workflow["true"])
-        self.assertEqual(self.job["needs"], "watchdog")
-        self.assertEqual(self.job["if"], "needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 && "
+        self.assertEqual(self.job["needs"], ["watchdog", "merge"])
+        self.assertEqual(self.job["steps"][0]["env"]["MERGE_REASONS"],
+                         "${{ needs.merge.result == 'success' && needs.merge.outputs.reasons || '' }}")
+        self.assertEqual(self.job["if"], "!cancelled() && needs.watchdog.result == 'success' && "
+                         "needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 && "
                          "vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' "
                          "&& !inputs.probe_pr && !inputs.merge_only && (inputs.tick == true || github.event_name == 'workflow_dispatch') && "
                          "!(github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI iOS')")
 
     def execute(self, *, pr=PR, live=None, final=None, timeline=(), comments=(), principal=OWNER,
-                runs=(), broken_route=None, first_bad=False, event=None, queued=False, observations=""):
+                runs=(), broken_route=None, first_bad=False, event=None, queued=False, observations="",
+                merge="", armed=False):
         writes = []
         live_pulls = iter([live or pr, final or live or pr])
         responses = {
@@ -80,6 +87,7 @@ class WatchdogNudgeTests(unittest.TestCase):
                 self.assertEqual(flags[-1], "number=7")
                 value = {"data": {"repository": {"pullRequest": {
                     "headRefOid": SHA, "mergeQueueEntry": {"id": "entry"} if queued else None,
+                    "autoMergeRequest": {"enabledAt": "now"} if armed else None,
                     "timelineItems": {"nodes": [event] if event else []},
                 }}}}
             elif path == f"{ROOT}/issues/7/comments":
@@ -96,6 +104,7 @@ class WatchdogNudgeTests(unittest.TestCase):
 
         with patch.dict(os.environ, {"GH_REPO": REPO, "ALLOWED_AUTHORS": '["factory-lead"]',
                                      "FACTORY_OWNER_LOGIN": "Factory-Lead", "WATCHDOG_REASONS": observations,
+                                     "MERGE_REASONS": merge,
                                      "GH_TOKEN": "read", "COMMENT_TOKEN": "comment", "GITHUB_OUTPUT": "output"}), \
              patch("subprocess.run", side_effect=gh), patch("builtins.open", mock_open()) as output:
             exec(self.script, {})
@@ -172,6 +181,44 @@ class WatchdogNudgeTests(unittest.TestCase):
         self.assertEqual(self.reasons, "7:watchdog_error")
         self.assertEqual(self.execute(first_bad=True), ["body=" + body(SHA)])
         self.assertEqual(self.skipped, "8")
+
+    def test_trusted_gate_repair_rechecks_context_revision_queue_and_shared_budget(self):
+        red = CI | {"id": 20, "app": {"id": 6187041}, "name": "factory/review",
+                    "external_id": f"factory:v1:7:{BASE}:{SHA}"}
+        clean = PR | {"mergeable_state": "clean"}
+        actor = {"login": "changelog-factory[bot]", "databaseId": 368122559}
+        removal = {"__typename": "RemovedFromMergeQueueEvent", "reason": "MANUAL", "actor": actor, "beforeCommit": None}
+        failed = f"7:trusted_failed_review:{SHA}:{BASE}"
+        opts = {"pr": clean, "event": removal, "runs": [red], "merge": failed}
+        text = body(SHA, trusted="factory/review")
+        self.assertEqual(self.execute(**opts, comments=[comment("c" * 40)]), ["body=" + text])
+        self.assertEqual(self.retries, "7:repair:0")
+        for change in (
+            {"runs": [red, red | {"id": 21, "conclusion": "success"}]},
+            {"runs": [red | {"app": {"id": 999}}]}, {"runs": [red | {"external_id": ""}]},
+            {"runs": [red | {"head_sha": BASE}]}, {"runs": [red | {"status": "in_progress"}]},
+            {"queued": True}, {"armed": True},
+            {"merge": f"7:trusted_failed_review:{SHA}:{'c' * 40}"}, {"merge": failed.replace("review", "unsafe")},
+            {"merge": "", "observations": failed}, {"timeline": [START]},
+            {"final": clean | {"base": {"ref": "main", "sha": "c" * 40}}},
+            {"final": clean | {"labels": [{"name": "factory:halt"}]}},
+            {"event": removal | {"actor": actor | {"databaseId": 9}}},
+            {"comments": [{"user": OWNER, "body": text}]},
+            {"comments": [comment("c" * 40), comment("d" * 40)]},
+        ):
+            with self.subTest(change=change):
+                self.assertEqual(self.execute(**(opts | change)), [])
+
+    def test_missing_or_stale_trusted_check_waits_for_publisher(self):
+        core = CI | {"id": 3, "conclusion": "success", "completed_at": "2026-01-01T10:00:00Z"}
+        stale = CI | {"id": 4, "name": "factory/privacy", "app": {"id": 6187041},
+                      "external_id": f"factory:v1:7:{'c' * 40}:{SHA}"}
+        opts = {"pr": PR | {"mergeable_state": "clean"}, "merge": f"7:trusted_unverified_privacy:{SHA}:{BASE}"}
+        for evidence in ([core], [stale, core], [stale | {"app": {"id": 1}}, core]):
+            self.assertEqual(self.execute(**opts, runs=evidence), ["body=" + body(SHA, trusted="factory/privacy")])
+        for evidence in ([], [core | {"status": "in_progress"}], [core | {"completed_at": "2099-01-01T00:00:00Z"}],
+                         [core, stale | {"status": "in_progress", "external_id": f"factory:v1:7:{BASE}:{SHA}"}]):
+            self.assertEqual(self.execute(**opts, runs=evidence), [])
 
     def test_only_exact_owner_requests_consume_per_head_and_per_pr_budget(self):
         old = comment("b" * 40)
