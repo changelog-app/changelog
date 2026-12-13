@@ -89,12 +89,20 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - id: issuer
+      - name: Check budget for daily credential probes
+        id: budget
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.factory.sweep_transport --reporting-budget
+      - name: Request checks token
+        id: issuer
+        if: github.event_name != 'schedule' || steps.budget.outputs.reporting == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.FACTORY_CHECKS_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_CHECKS_APP_PRIVATE_KEY }}
-          permission-checks: ${{ inputs.dry_run && 'read' || 'write' }}
+          permission-checks: ${{ (inputs.dry_run || github.event_name == 'schedule') && 'read' || 'write' }}
       - name: Verify the checks issuer without publishing or inference
         if: inputs.dry_run
         env:
@@ -119,20 +127,7 @@ jobs:
           REPORT: ${{ needs.evaluate.outputs.report }}
         run: python3 -I -c 'import runpy, sys; sys.path.append("scripts"); runpy.run_module("factory.trusted_checks", run_name="__main__")' publish
       - name: Check Copilot authentication without inference
-        id: copilot
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.budget.outputs.reporting == 'true' }}
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-        run: python3 -I scripts/factory/capability_probes.py copilot >> "$GITHUB_OUTPUT"
-      - name: Report daily check credentials
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHECKS_STATUS: ${{ steps.issuer.outcome == 'success' && steps.issuer.outputs.token != '' && 'healthy' || 'failed' }}
-          COPILOT_STATUS: ${{ steps.copilot.outputs.status || 'unknown' }}
-          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
-        run: |
-          rc=0
-          python3 -m scripts.factory.health_cards probe checks-app "$CHECKS_STATUS" || rc=1
-          python3 -m scripts.factory.health_cards probe copilot-token "$COPILOT_STATUS" || rc=1
-          exit "$rc"
+        run: test "$(python3 -I scripts/factory/capability_probes.py copilot)" = status=healthy

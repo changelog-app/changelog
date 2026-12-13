@@ -72,6 +72,33 @@ def credits(now):
     return "unknown"  # No recent admitted run. Do not start a billable planner as a health check.
 
 
+def check_credentials(api):
+    """Read only named steps from the protected daily credential probe's current attempt."""
+    from .control_failures import trusted
+    from .tick import number, parse_time
+
+    names = {"Request checks token": "Checks App", "Check Copilot authentication without inference": "Copilot token"}
+    results = dict.fromkeys(names.values(), "unknown")
+    runs = api.call("actions/workflows/factory-trusted-checks.yml/runs?"
+                    "event=schedule&branch=main&status=completed&per_page=1")["workflow_runs"]
+    if not runs:
+        return results
+    run = runs[0]
+    if (not trusted(run, api.repo, "trusted-checks") or run["event"] != "schedule" or run["status"] != "completed"
+            or not timedelta(0) <= api.now - parse_time(run["created_at"]) <= timedelta(hours=36)):
+        return results
+    run_id, attempt = number(run["id"]), number(run["run_attempt"])
+    data = api.call(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
+    jobs = [job for job in data["jobs"] if job["name"] == "publish" and job["run_id"] == run_id
+            and job["head_sha"] == run["head_sha"] and job["status"] == "completed"]
+    if data["total_count"] == len(data["jobs"]) and len(jobs) == 1:
+        for name, title in names.items():
+            observed = [s["conclusion"] for s in jobs[0]["steps"] if s["name"] == name]
+            if observed in (["success"], ["failure"]):
+                results[title] = "healthy" if observed == ["success"] else "failed"
+    return results
+
+
 def main(args):
     if args not in (["copilot"], ["credits"]):
         return 2

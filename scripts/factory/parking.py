@@ -1,7 +1,6 @@
 """Verify a bot's parking notice against live state in the same repository."""
 
 import re
-import sys
 
 from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, metric, run
 
@@ -84,20 +83,3 @@ def resume(repo, issue, allowed):
         run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
         metric("issue_unparked", number)
         return "unparked"
-
-
-def sweep(repo, allowed):
-    issues = api(f"repos/{repo}/issues?state=open&labels=factory%3Aparked&per_page=100", paginate=True)
-    allowed = {login.casefold() for login in allowed}
-    failed = decisions_pending = False
-    for issue in issues:
-        try:
-            if resume(repo, issue, allowed) == "decision":
-                decisions_pending = True
-        except (KeyError, TypeError, ValueError, RuntimeError):
-            print(f"Parking check failed for issue #{issue['number']}.", file=sys.stderr)
-            failed = True
-    if decisions_pending:
-        run("workflow", "run", "factory-decisions.yml", "--repo", repo, "--ref", "main")
-    if failed:
-        raise RuntimeError("parked issue reconciliation incomplete")

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts.factory import capability_probes as probes
-from scripts.factory import health_cards, tick
+from scripts.factory import tick
 from scripts.factory.decision_inbox import BOT_ID, INBOX_MARKER
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
@@ -22,7 +22,6 @@ class Inbox:
         self.issue = {"number": 79, "user": {"id": BOT_ID}, "state": "open", "title": "Decisions",
                       "body": INBOX_MARKER}
         self.cards = []
-        self.edits = 0
 
     def pages(self, path):
         assert path == "issues/79/comments"
@@ -33,10 +32,6 @@ class Inbox:
             return self.issue
         if (method, path) == ("POST", "issues/79/comments"):
             self.cards.append({"id": len(self.cards) + 1, "user": {"id": BOT_ID}, **body})
-        elif method == "PATCH":
-            assert path == f"issues/comments/{self.cards[-1]['id']}"
-            self.edits += 1
-            self.cards[-1].update(body)
         else:
             raise AssertionError((method, path))
 
@@ -54,45 +49,21 @@ class HealthCardTests(unittest.TestCase):
         tick.publish_stall(api, 7, NOW + timedelta(hours=5), tick.ASSIGNED)
         self.assertEqual(len(api.cards), 2)
 
-    def test_probe_edits_until_recovery_then_files_new_card(self):
-        api = Inbox()
-        def sample(status):
-            health_cards.publish_probe(api, "owner-pat", status)
-
-        sample("healthy")
-        self.assertFalse(api.cards)
-        sample("expiring")
-        api.now += timedelta(days=1)
-        sample("expiring")
-        self.assertEqual(api.edits, 0)
-        sample("failed")
-        self.assertIn("Stalled since: 2026-06-01T00:00:00Z", api.cards[0]["body"])
-        self.assertIn("Tried: Checked the expiry header and assignment access.", api.cards[0]["body"])
-        sample("healthy")
-        sample("healthy")
-        self.assertEqual(api.edits, 2)
-        self.assertEqual(len(api.cards), 1)
-        sample("unknown")
-        self.assertEqual(len(api.cards), 2)
-
-    def test_health_card_mentions_configured_owner(self):
-        api = Inbox()
-        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="Factory-Lead"):
-            health_cards.publish_probe(api, "owner-pat", "failed")
-        self.assertTrue(api.cards[0]["body"].startswith("@factory-lead "))
-
-    def test_untrusted_marker_does_not_silence_alert_and_invalid_input_cannot_publish(self):
-        api = Inbox()
-        health_cards.publish_probe(api, "factory-app", "failed")
-        api.cards[0]["user"] = {"id": 5}
-        health_cards.publish_probe(api, "factory-app", "failed")
-        self.assertEqual(len(api.cards), 2)
-        with self.assertRaises(ValueError):
-            health_cards.publish_probe(api, "factory-app", "arbitrary diagnostic")
-        api.issue["user"] = {"id": 5}
-        with self.assertRaises(ValueError):
-            health_cards.publish_probe(api, "checks-app", "failed")
-        self.assertEqual(len(api.cards), 2)
+    def test_daily_credentials_require_recent_protected_run_and_exact_job(self):
+        api = Mock(repo="sample/repo", now=NOW)
+        run = dict(id=19, run_attempt=2, event="schedule", path=".github/workflows/factory-trusted-checks.yml",
+                   status="completed", head_repository={"full_name": api.repo}, head_branch="main", head_sha="a" * 40,
+                   created_at=(NOW - timedelta(days=1)).isoformat())
+        job = dict(name="publish", run_id=19, head_sha=run["head_sha"], status="completed", steps=[
+            {"name": "Request checks token", "conclusion": "failure"},
+            {"name": "Check Copilot authentication without inference", "conclusion": "success"}])
+        api.call.side_effect = [{"workflow_runs": [run]}, {"total_count": 1, "jobs": [job]}]
+        self.assertEqual(probes.check_credentials(api), {"Checks App": "failed", "Copilot token": "healthy"})
+        self.assertIn("19/attempts/2", api.call.call_args.args[0])
+        for changes in ({"head_branch": "fork"}, {"event": "pull_request"},
+                        {"created_at": (NOW - timedelta(days=2)).isoformat()}):
+            api.call.side_effect = [{"workflow_runs": [run | changes]}]
+            self.assertEqual(set(probes.check_credentials(api).values()), {"unknown"})
 
 
 class CapabilityTests(unittest.TestCase):

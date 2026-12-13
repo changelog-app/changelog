@@ -112,43 +112,24 @@ class ReviewTests(unittest.TestCase):
 
 
 class ReportingTests(unittest.TestCase):
-    def test_renamed_allowlist_and_previous_week_stall_reported_without_pr_text(self):
+    def test_renamed_allowlist_collects_verified_category_without_pr_text_or_writes(self):
         now = datetime(2026, 12, 14, tzinfo=timezone.utc)
         date = "2026-12-10T00:00:00Z"
         pull = {"number": 5, "updated_at": date, "merged_at": date}
-        notice = {"user": {"id": reports.BOT}, "created_at": date, "updated_at": date,
-                  "issue_url": "https://api.github.com/repos/example/repo/issues/9",
-                  "body": reports.STALL + "\n@kivarsha #9 stopped after two red CI rounds. Please review the failed checks."}
-        history, weekly = [], []
-
         def request(method, path, body=None):
-            if method == "POST":
-                collection = weekly if path == "issues" else history
-                collection.append({**body, "user": {"id": reports.BOT}, "updated_at": date, "created_at": date})
-            elif path.startswith("pulls?"):
+            self.assertEqual(method, "GET")
+            if path.startswith("pulls?"):
                 return [pull]
             elif path == "pulls/5":
                 return {**pull, "base": {"ref": "main"}, "changed_files": 1, "merged": True}
             elif path.startswith("pulls/5/files?"):
                 return [{"status": "renamed", "previous_filename": "tests/test_assignment_isolation.py",
                          "filename": "synthetic-sensitive-path", "patch": "untrusted-string"}]
-            elif path.startswith("issues/comments?"):
-                return [notice]
-            elif path.startswith("issues/5/comments?"):
-                return history
-            elif path.startswith("issues?"):
-                return weekly
             else:
                 self.fail(path)
 
-        reports.report(request, now, dry_run=True)
-        self.assertEqual((history, weekly), ([], []))
-        reports.report(request, now)
-        reports.report(request, now)
-        self.assertEqual((len(history), len(weekly)), (1, 1))
-        self.assertIn("allowlist", history[0]["body"])
-        self.assertIn("#9", weekly[0]["body"])
-        self.assertNotRegex(str(history) + str(weekly), "synthetic-sensitive|untrusted-string")
+        self.assertEqual(reports.merged_changes(request, now.replace(day=7), now),
+                         [(5, "assignment-secret isolation or its reviewed job allowlist")])
 
     def test_red_ci_rounds_across_workflows_request_one_decision(self):
         head = "b" * 40

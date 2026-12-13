@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import subprocess
 import unittest
@@ -13,6 +14,15 @@ def reply(status, body=b"", headers=b"", stderr=b""):
 
 
 class SweepTransportTests(unittest.TestCase):
+    def test_reporting_budget_boundary_and_unavailable_read(self):
+        for remaining, allowed in ((199, False), (200, True), (201, True), (None, False), (1001, False)):
+            with self.subTest(remaining=remaining):
+                body = json.dumps({"resources": {"core": {"limit": 1000, "remaining": remaining}}})
+                with patch.object(sweep.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, body)):
+                    self.assertIs(sweep.reporting_budget(), allowed)
+        with patch.object(sweep.subprocess, "run", side_effect=subprocess.TimeoutExpired([], 30)):
+            self.assertFalse(sweep.reporting_budget())
+
     def setUp(self):
         self.meter = sweep.Transport()
         self.enterContext(patch.object(watchdog, "transport", self.meter))

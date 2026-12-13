@@ -35,8 +35,6 @@ on:
       gh_operations:
         description: gh operation counts from instrumented steps (not HTTP request counts)
         value: ${{ format('{0} {1} {2}', jobs.watchdog.outputs.gh_operations, jobs.merge.outputs.gh_operations, jobs.nudge.outputs.gh_operations) }}
-  schedule:
-    - cron: '17 4 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -79,16 +77,23 @@ jobs:
       pull-requests: read
       statuses: read
     steps:
-      - name: Verify merge queue wakeup
-        id: trigger
-        if: >-
-          inputs.tick == true || (!inputs.probe_pr && github.event_name == 'workflow_dispatch')
-        run: echo 'tick=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ !inputs.dry_run }}
         with:
           ref: main
           persist-credentials: false
+      - name: Stop work after two red CI rounds
+        if: inputs.tick && !inputs.dry_run && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+        run: python3 -m scripts.factory.guardrail_report
+      - name: Verify merge queue wakeup
+        id: trigger
+        if: >-
+          inputs.tick == true || (!inputs.probe_pr && github.event_name == 'workflow_dispatch')
+        run: echo 'tick=true' >> "$GITHUB_OUTPUT"
       - name: Check watchdog history
         id: history
         if: ${{ !inputs.dry_run && !inputs.merge_only && !inputs.tick }}
@@ -96,9 +101,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           FACTORY_PROBE_PR: ${{ inputs.probe_pr }}
-          FACTORY_CHECK_PARKED: ${{ github.event.schedule == '17 4 * * *' }}
         run: python3 -m scripts.factory.watchdog --check-history
-      - name: ${{ (inputs.probe_pr || github.event.schedule == '17 4 * * *') && 'Run watchdog maintenance' || 'Reconcile stalled work' }}
+      - name: ${{ inputs.probe_pr && 'Run watchdog maintenance' || 'Reconcile stalled work' }}
         id: reconcile
         if: ${{ !inputs.dry_run && (inputs.tick == true || steps.history.outputs.run == 'true') }}
         env:
@@ -110,7 +114,6 @@ jobs:
           FACTORY_PLANNER_ENABLED: ${{ vars.FACTORY_PLANNER_ENABLED }}
           FACTORY_RUNNER_RECOVERY: ${{ github.run_attempt == 1 }}
           FACTORY_PROBE_PR: ${{ inputs.probe_pr }}
-          FACTORY_CHECK_PARKED: ${{ github.event.schedule == '17 4 * * *' }}
           FACTORY_TICK: ${{ inputs.tick }}
         run: python3 -m scripts.factory.watchdog
       - name: Read watchdog run history
@@ -118,14 +121,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api "repos/$GITHUB_REPOSITORY/actions/workflows/factory-watchdog.yml/runs?branch=main&per_page=1" --silent
-      - name: File repeated control-plane failures
-        if: >-
-          !cancelled() && !inputs.dry_run && !inputs.merge_only && !inputs.tick && !inputs.probe_pr &&
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: python3 -m scripts.factory.control_failures
 
   merge:
     needs: watchdog

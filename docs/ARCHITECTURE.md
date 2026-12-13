@@ -325,8 +325,8 @@ an already-started session.
 An answer clears `factory:parked` only for a decision-specific deferral.
 The bot's unedited parking notice must identify the active parking label
 event and say `Resume when: the owner answers plan comment <plan-id>.`
-The daily watchdog sends these parks to the decision controller so it checks
-both source and inbox answers. The watchdog checks completed dependencies itself.
+Tick's decision sweep checks both source and inbox answers. The watchdog
+checks completed dependencies during daily parking maintenance.
 An isolation check, dependency, unknown condition or `factory:halt` remains
 in force after the owner answers.
 

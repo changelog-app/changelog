@@ -550,7 +550,7 @@ def process_report(repo, found, now, skipped=None):
         skipped.preserve.add("runner:health")
     prior = report["body"] if report else ""
     if os.environ.get("FACTORY_TICK") == "true":
-        check_schedule_health(repo, os.environ["GITHUB_EVENT_NAME"], now, workflow=TICK_RUNS)
+        check_schedule_health(repo, os.environ["GITHUB_EVENT_NAME"], now)
     day = re.search(r"(?m)^" + re.escape(PARKING_DAY) + r"(\d{4}-\d{2}-\d{2}) -->$", prior)
     parking_day = day[1] if day else ""
     parked = [issue for issue in issues if "pull_request" not in issue and
@@ -712,13 +712,13 @@ def probe_copilot(repo, value):
     metric("copilot_probe", number)
 
 
-def check_schedule_health(repo, event, now, *, workflow=WORKFLOW_RUNS):
+def check_schedule_health(repo, event, now):
     if event == "schedule":
         return
     since = quote((now - timedelta(days=1)).isoformat(), safe="")
-    runs = api(f"repos/{repo}/{workflow}?event=schedule&created=%3E%3D{since}&per_page=1")
+    runs = api(f"repos/{repo}/{TICK_RUNS}?event=schedule&created=%3E%3D{since}&per_page=1")
     if runs["total_count"] == 0:
-        print("::warning::No scheduled watchdog run seen in the last 24 hours.")
+        print("::warning::No scheduled factory tick seen in the last 24 hours.")
         metric("schedule_missing_24h")
 
 
@@ -741,7 +741,7 @@ def check_history():
     repo = os.environ["GH_REPO"]
     now = datetime.now(timezone.utc)
     check_schedule_health(repo, os.environ["GITHUB_EVENT_NAME"], now)
-    maintenance = os.environ.get("FACTORY_PROBE_PR") or os.environ.get("FACTORY_CHECK_PARKED") == "true"
+    maintenance = os.environ.get("FACTORY_PROBE_PR")
     should_run = maintenance or not reconciled_recently(repo, now)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"run={str(bool(should_run)).lower()}\n")
@@ -756,11 +756,6 @@ def main():
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if not isinstance(allowed, list) or not allowed or not all(isinstance(user, str) for user in allowed):
         raise ValueError("invalid author allowlist")
-    if os.environ.get("FACTORY_CHECK_PARKED") == "true":
-        from scripts.factory.parking import sweep
-
-        sweep(repo, set(allowed))
-        return
     now = datetime.now(timezone.utc)
     failures = []
     found = {}

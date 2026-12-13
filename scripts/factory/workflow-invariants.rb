@@ -54,35 +54,34 @@ module FactoryWorkflowInvariants
   WORKER_JOBS = {
     "watchdog" => %w[watchdog merge nudge],
     "decisions" => %w[remind], "assign" => %w[models assign],
-    "dependabot" => %w[triage], "retro" => %w[metrics], "auto-merge" => %w[relay enable]
+    "dependabot" => %w[triage], "retro" => %w[weekly], "auto-merge" => %w[relay enable]
   }.freeze
   REMOTE_WORKER = %r{\A[^/@\s]+/[^/@\s]+/\.github/workflows/factory-(?:#{WORKER_JOBS.keys.join("|")})\.ya?ml@}i.freeze
-  # Review both sides of each disjunction: tick input cannot bypass main,
-  # native events cannot gain authority through a missing/false input.
+  # Manual dispatch has no tick input; an explicit false from a caller must not authorize work.
+  WORKER_TRIGGER = "(inputs.tick == true || (toJSON(inputs.tick) != 'false' && github.event_name == 'workflow_dispatch'))"
+  LIVE_WORKER = "#{MAIN} && !inputs.dry_run && #{WORKER_TRIGGER}"
   WORKER_ENTRY_GUARDS = {
-    "decisions" => "22952c4fb8003f90bd55a4677a2e3be23264792052564980fbde9adfc3330129",
-    "assign" => "b0f7b715c191fb031893a9fbf1871d2be56cc6d44a21d34b0ac45485d0f5c4fb",
-    "dependabot" => "c8061df27114f52e554498e32680caff4de0fbe2e846d773d48006f31a894184",
-    "retro" => "fdde3a3b9467c74b6a4504174a1f8cb867c97d179aae26c323b59361a6d6e9e9"
+    "decisions" => LIVE_WORKER, "dependabot" => LIVE_WORKER, "retro" => LIVE_WORKER,
+    "assign" => "(vars.FACTORY_ASSIGN_ENABLED == 'true' || inputs.dry_run) && #{MAIN} && #{WORKER_TRIGGER}"
   }.freeze
   DASHBOARD = ".github/workflows/factory-dashboard.yml"
   REQUIRED_WORKFLOWS = (WAKEUP_NAMES.keys + [TICK, DASHBOARD] + WORKER_JOBS.keys.map { |name| ".github/workflows/factory-#{name}.yml" }).freeze
-  # These are the only inline steps in the tick workflow. Review checkout,
-  # untrusted input handling and self-dispatch along with their authority.
-  TICK_STEP_DIGESTS = {
-    "inventory" => "92af9af6dbfcb03e486fef1baf7c82caf003eec9b2e5b2f44fad10ad55afa771",
-    "restart" => "f74a4b2b2163e09ab5f20e3cb081cc993873dc4119249acad8434b5064a90b6a"
+  # Review each inline job's entry conditions, permissions and steps together.
+  TICK_JOB_DIGESTS = {
+    "budget" => "d7d4ad9b6d6c931940b74ad4d88a8e995d081d2ba6c97f45de6cdf84fcd1c144",
+    "inventory" => "ce12052120697e26bc88b69e4696ebe613f2744874c8d8d16a60546227a0b1ad",
+    "restart" => "facf30d55ae2ea7baaa0fafcca500e6a988f2242670e0114f0a57d5050206704"
   }.freeze
   # Review wake, build and deploy together: dispatch is main-only; Pages publishes only the guarded artifact.
-  DASHBOARD_DIGEST = "e16a188f93744cf2b4f4d4f72d16a7ecaa621381e8ad3930fcc4e9a01dec3707"
+  DASHBOARD_DIGEST = "0efad3146893ce1503ce782ac66c342240eddc796f4b90d4602d56d15983d7be"
   # Review mint, probe, mutation steps and token consumers together.
   MERGER_DIGEST = "1c7f9dcbeba03939c5a2eedfd2b39891f76678e34f531b189af6bacb9dfd06e8"
   # This job's outputs authorize the merge call. Inspect its inputs, checkout and commands together.
-  WATCHDOG_ENTRY_DIGEST = "d962302d52738e9e24e0814a13a113f817459584248d6f61af798fb2624602ef"
+  WATCHDOG_ENTRY_DIGEST = "1b6012f702f20d92799354399ffb1924e253e41ee2337b671259d9a2320378b7"
   # Recovery trusts outputs and code from the other main-only jobs; pin them too.
-  SMOKE_DIGEST = "e17ee94ca9dc7a4fe4725482b68d0770e9a645e5f161df12481b60c5e346b12d"
+  SMOKE_DIGEST = "12addf1c11e1ff77f12db67a53a35bcc5f818255e251ec5274a379084e0fdbab"
   CHECKS = ".github/workflows/factory-trusted-checks.yml"
-  CHECKS_DIGEST = "051f8018f90191b6ef74a2a1ce35a825d27fa61c4c5912da1cb54dd2d9f79c3a"
+  CHECKS_DIGEST = "b0a31db738c0e45aecc32fdea5415ebf3f1fc2c33294b4dc5b51a0acae436309"
   # Review the entire inline job, including its inputs and entry conditions.
   ASSIGNMENT_JOBS = {
     [".github/workflows/factory-assign.yml", "assign"] => "9a64bbca611e87b1eab8f03d0309cb41cf7015042d4c0f5f34229dcdc6d6cbd3",
@@ -107,11 +106,12 @@ module FactoryWorkflowInvariants
     "permission-workflows" => "write"
   }.freeze
   CHECK_TOKEN_STEP = {
-    "id" => "issuer", "uses" => TOKEN_ACTION,
+    "name" => "Request checks token", "id" => "issuer", "uses" => TOKEN_ACTION,
+    "if" => "github.event_name != 'schedule' || steps.budget.outputs.reporting == 'true'",
     "with" => {
       "client-id" => "${{ vars.FACTORY_CHECKS_APP_CLIENT_ID }}",
       "private-key" => "${{ secrets.FACTORY_CHECKS_APP_PRIVATE_KEY }}",
-      "permission-checks" => "${{ inputs.dry_run && 'read' || 'write' }}"
+      "permission-checks" => "${{ (inputs.dry_run || github.event_name == 'schedule') && 'read' || 'write' }}"
     }
   }.freeze
   LEVELS = { "none" => 0, "read" => 1, "write" => 2 }.freeze
@@ -213,32 +213,18 @@ module FactoryWorkflowInvariants
     if name == "assign"
       fields = { "needs" => "watchdog", "if" => "${{ !cancelled() && #{TICK_GUARD} }}",
         "with" => inputs.merge("recovery_clear" => "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}") }
+    elsif name == "retro"
+      fields.merge!("needs" => "budget", "if" => "#{TICK_GUARD} && (inputs.dry_run || needs.budget.outputs.reporting == 'true')")
     end
     path == TICK && TICK_WORKERS.key?(name) && job == {
       "uses" => "./.github/workflows/factory-#{name}.yml", "permissions" => TICK_WORKERS[name]
     }.merge(named_secrets(name)).merge(fields)
   end
 
-  def self.tick_control?(name, job)
-    fields = case name
-    when "inventory"
-      return false unless Array(job["needs"]).sort == TICK_WORKERS.keys.sort
-      { "needs" => job["needs"], "concurrency" => LANE, "if" => "${{ !cancelled() && #{TICK_GUARD} }}",
-        "permissions" => { "contents" => "read", "issues" => "write", "pull-requests" => "read" },
-        "outputs" => { "pending" => "${{ steps.state.outputs.pending }}" }, "timeout-minutes" => 10 }
-    when "restart"
-      { "needs" => "inventory", "if" => "${{ !cancelled() && #{TICK_GUARD} && !inputs.dry_run && needs.inventory.outputs.pending != 'false' }}",
-        "permissions" => { "actions" => "write" }, "timeout-minutes" => 8 }
-    else return false
-    end
-    job.except("steps") == fields.merge("runs-on" => "ubuntu-24.04") && digest(job["steps"]) == TICK_STEP_DIGESTS[name]
-  end
-
   def self.worker_call?(worker, events)
-    return false unless events.is_a?(Hash) && events["workflow_call"].is_a?(Hash)
-    if %w[assign decisions].include?(worker)
-      return false unless events.keys.sort == %w[workflow_call workflow_dispatch] && dry_run_only_dispatch?(events)
-    end
+    return false unless events.is_a?(Hash) && events.keys.sort == %w[workflow_call workflow_dispatch] &&
+      events["workflow_call"].is_a?(Hash)
+    return false unless worker == "watchdog" || dry_run_only_dispatch?(events)
 
     call = events["workflow_call"]
     inputs = call["inputs"]
@@ -385,7 +371,7 @@ module FactoryWorkflowInvariants
         workflow["concurrency"] == { "group" => group, "cancel-in-progress" => false }
       errors << "#{path}: unexpected tick workflow defaults" unless
         (workflow.keys - ["on", true, "name", "permissions", "concurrency", "jobs"]).empty?
-      errors << "#{path}: missing or extra tick job" unless jobs.keys.sort == (TICK_WORKERS.keys + TICK_STEP_DIGESTS.keys).sort
+      errors << "#{path}: missing or extra tick job" unless jobs.keys.sort == (TICK_WORKERS.keys + TICK_JOB_DIGESTS.keys).sort
     end
 
     worker = WORKER_PATHS[path]
@@ -396,8 +382,6 @@ module FactoryWorkflowInvariants
     end
     if worker == "watchdog"
       errors << "#{path}: unexpected watchdog job" unless jobs.keys.sort == WORKER_JOBS.fetch(worker).sort
-      errors << "#{path}: untrusted watchdog trigger" unless events.is_a?(Hash) &&
-        events.keys.sort == %w[schedule workflow_call workflow_dispatch] && events["schedule"] == [{ "cron" => "17 4 * * *" }]
       errors << "#{path}: recovery clearance must come from reconciliation" unless events.is_a?(Hash) &&
         events.dig("workflow_call", "outputs", "recovery_clear", "value") == "${{ jobs.watchdog.outputs.recovery_clear }}"
       errors << "#{path}: watchdog ticks must be serialized" unless workflow["concurrency"] == LANE
@@ -427,8 +411,8 @@ module FactoryWorkflowInvariants
       raise ArgumentError, "job must be a mapping" unless job.is_a?(Hash)
       check_keys(job, %w[name if needs continue-on-error steps permissions secrets environment uses runs-on container services strategy defaults env concurrency])
       if worker && WORKER_ENTRY_GUARDS.key?(worker) && name == WORKER_JOBS.fetch(worker).first
-        errors << "#{path}: sweep entry must accept protected ticks and verified native signals" unless
-          !job.key?("needs") && digest(job["if"]) == WORKER_ENTRY_GUARDS[worker]
+        errors << "#{path}: preserve protected tick and manual dispatch guards" unless
+          !job.key?("needs") && job["if"] == WORKER_ENTRY_GUARDS[worker]
       end
       if worker == "watchdog"
         if name == "merge" && !merge_call?(path, name, job)
@@ -453,7 +437,7 @@ module FactoryWorkflowInvariants
       errors << "#{path}: CI jobs must not have write permissions" if REQUIRED_JOBS.key?(path) && effective.value?(2)
       tick_call = tick_call?(path, name, job)
       merge_call = merge_call?(path, name, job)
-      reviewed_tick = path == TICK && tick_events && (tick_call || tick_control?(name, job))
+      reviewed_tick = path == TICK && tick_events && (tick_call || TICK_JOB_DIGESTS[name] == digest(job))
       errors << "#{path}: unreviewed tick job #{name}" if path == TICK && !reviewed_tick
       # Only exact, reviewed local calls can forward environment secret names.
       # All other jobs retain every secret check below, including their steps.

@@ -38,7 +38,7 @@ class WatchdogTests(unittest.TestCase):
                 if event == "schedule":
                     api.assert_not_called()
                 else:
-                    self.assertIn("event=schedule&created=%3E%3D2026-12-10", api.call_args.args[0])
+                    self.assertIn("factory-tick.yml/runs?event=schedule&created=%3E%3D2026-12-10", api.call_args.args[0])
                 if event != "schedule" and not total:
                     metric.assert_called_once_with("schedule_missing_24h")
                     output.assert_called_once()
@@ -76,9 +76,8 @@ class WatchdogTests(unittest.TestCase):
             watchdog.check_history()
             output().write.assert_called_once_with("run=true\n")
 
-    def test_history_gate_preserves_daily_sweep_and_owner_probe(self):
-        for extra, expected in (({}, "false"), ({"FACTORY_CHECK_PARKED": "true"}, "true"),
-                                ({"FACTORY_PROBE_PR": "7"}, "true")):
+    def test_history_gate_preserves_owner_probe(self):
+        for extra, expected in (({}, "false"), ({"FACTORY_PROBE_PR": "7"}, "true")):
             with self.subTest(extra=extra), patch.dict(os.environ, {
                 "GH_REPO": REPO, "GITHUB_EVENT_NAME": "workflow_run",
                 "GITHUB_OUTPUT": "/unused",
@@ -566,12 +565,10 @@ class WatchdogTests(unittest.TestCase):
             (completed | {"repository_url": "https://api.github.com/repos/org/elsewhere"}, issue, False),
         ):
             with self.subTest(dependency=dependency, live=live), \
-                 patch.dict(os.environ, {"GH_REPO": repo, "FACTORY_ALLOWED_AUTHORS": '["Owner"]',
-                                         "FACTORY_CHECK_PARKED": "true"}), \
-                 patch.object(parking, "api", side_effect=[[issue], [notice], [event], dependency, live]) as api, \
+                 patch.object(parking, "api", side_effect=[[notice], [event], dependency, live]) as api, \
                  patch.object(parking, "run") as run, patch.object(parking, "metric"):
-                watchdog.main()
-                self.assertEqual(api.call_args_list[3].args, ("repos/org/repo/issues/7",))
+                parking.resume(repo, issue, {"owner"})
+                self.assertEqual(api.call_args_list[2].args, ("repos/org/repo/issues/7",))
                 if remove:
                     run.assert_called_once_with("api", "--method", "DELETE", "repos/org/repo/issues/4/labels/factory%3Aparked")
                 else:
@@ -596,23 +593,18 @@ class WatchdogTests(unittest.TestCase):
                 with self.subTest(notices=notices):
                     self.assertFalse(parking.decision_matches("org/repo", 4, notices, 42))
 
-    def test_daily_decision_parks_share_one_serialized_recheck(self):
-        labels = [{"name": "factory:parked"}]
-        issues = [{"number": n, "user": {"login": "owner"}, "labels": labels} for n in (4, 5)]
-        with patch.object(parking, "api", side_effect=[issues, [], []]), \
-             patch.object(parking, "condition", return_value=("decision", 42)), patch.object(parking, "run") as run:
-            parking.sweep("org/repo", {"owner"})
-            run.assert_called_once_with("workflow", "run", "factory-decisions.yml", "--repo", "org/repo", "--ref", "main")
-
     def test_unavailable_evidence_leaves_issue_parked_without_stopping_sweep(self):
         labels = [{"name": "factory:parked"}]
-        issue = {"number": 4, "user": {"login": "owner"}, "labels": labels}
-        issues = [issue, issue | {"number": 5}, issue | {"number": 6, "user": {"login": "outside"}},
+        issue = {"number": 4, "user": {"id": 8, "login": "owner"}, "labels": labels}
+        issues = [issue, issue | {"number": 5}, issue | {"number": 6, "user": {"id": 9, "login": "outside"}},
                   issue | {"number": 7, "labels": labels + [{"name": "factory:halt"}]}]
-        with patch.object(parking, "api", side_effect=[issues, RuntimeError(), [], []]) as api, \
+        skipped = watchdog.Skipped()
+        with patch.dict(os.environ, FACTORY_TICK="true", FACTORY_ALLOWED_AUTHORS='["owner"]', GITHUB_EVENT_NAME="schedule"), \
+             patch.object(watchdog, "api", return_value=issues), \
+             patch.object(parking, "api", side_effect=[RuntimeError(), [], []]) as api, \
              patch.object(parking, "run") as run:
-            with self.assertRaises(RuntimeError):
-                parking.sweep("org/repo", {"owner"})
+            watchdog.process_report("org/repo", {}, NOW, skipped)
+            self.assertEqual(skipped.items, {"4"})
             self.assertEqual(api.call_args_list[-1].args, ("repos/org/repo/issues/5/events?per_page=100",))
             run.assert_not_called()
 

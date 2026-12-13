@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import urlsplit
@@ -150,3 +151,24 @@ class Transport:
 
 
 transport = Transport()
+
+
+def reporting_budget():
+    # Optional reporting never waits on or competes with essential work.
+    try:
+        result = subprocess.run(["gh", "api", "rate_limit"], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, check=True, timeout=30)
+        core = json.loads(result.stdout)["resources"]["core"]
+        limit, remaining = core["limit"], core["remaining"]
+        return (type(limit) is int and type(remaining) is int and limit > 0
+                and 0 <= remaining <= limit and 5 * remaining >= limit)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return False
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--reporting-budget"]:
+    reporting = reporting_budget()
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        print(f"reporting={str(reporting).lower()}", file=output)
+    if not reporting:
+        print("Deferring optional reporting: REST budget below 20% or unavailable.")

@@ -1,6 +1,6 @@
-"""Reconcile merged guardrail PRs and the previous complete week's digest."""
+"""Collect guardrail changes and enforce the two-red-round stop."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 import json
 import os
 import re
@@ -18,6 +18,9 @@ ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d
 STALL = "<!-- factory-ci-stall:v1 -->"
 ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-assign.yml",
              ".github/workflows/factory-canary.yml", ".github/workflows/factory-dependabot.yml"}
+CATEGORIES = {"assignment-secret isolation or its reviewed job allowlist", "workflow configuration",
+              "guardrail tests", "repository settings controls", "factory policy code",
+              "repository guardrail configuration"}
 
 
 def api(method, path, body=None):
@@ -125,14 +128,12 @@ def stalled_changes(comments, start, end):
     return stalled
 
 
-def report(request, now, *, dry_run=False):
-    end = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
-    start = end - timedelta(days=7)
+def merged_changes(request, start, end):
     digest = []
     for listed in pages(request, "pulls?state=closed&base=main&sort=updated&direction=desc"):
         if _time(listed["updated_at"]) < start:
             break
-        if not listed["merged_at"] or not start <= _time(listed["merged_at"]) <= now:
+        if not listed["merged_at"] or not start <= _time(listed["merged_at"]) < end:
             continue
         n = listed["number"]
         if type(n) is not int or n < 1:
@@ -146,48 +147,17 @@ def report(request, now, *, dry_run=False):
         paths = {f["filename"] for f in files}
         paths.update(f["previous_filename"] for f in files if f["status"] == "renamed")
         summary = categories(paths)
-        if not summary:
-            continue
-        marker = f"<!-- factory-guardrail:merged:v1:{n} -->\n"
-        suffix = f" #{n} changed {summary} on main."
-        body = f"{marker}@{owner_login()}{suffix}"
-        old_notice = re.escape(marker) + rf"@{LOGIN_PATTERN}" + re.escape(suffix)
-        if not any(_owned(c) and re.fullmatch(old_notice, c["body"])
-                   for c in pages(request, f"issues/{n}/comments")) and not dry_run:
-            request("POST", f"issues/{n}/comments", {"body": body})
-        if _time(pr["merged_at"]) < end:
+        if summary:
             digest.append((n, summary))
-    stalled = stalled_changes(pages(request, f"issues/comments?since={start:%Y-%m-%dT%H:%M:%SZ}"), start, end)
-    if not digest and not stalled:
-        return
-    title = f"Guardrail changes for the week of {start.date()}"
-    marker = f"<!-- factory-guardrail:weekly:v1:{start.date()} -->"
-    # Issue updated_at also changes on comments. Authenticate creator and exact issue marker instead.
-    recent = pages(request, f"issues?state=all&creator=github-actions%5Bbot%5D&since={end:%Y-%m-%dT%H:%M:%SZ}")
-    if not any(i["user"]["id"] == BOT and "pull_request" not in i and i["title"] == title and
-               (i["body"] or "").startswith(marker + "\n") for i in recent):
-        rows = "\n".join(f"- #{n}: {summary}" for n, summary in sorted(digest))
-        text = marker + "\n"
-        if rows:
-            text += f"Last week's guardrail changes:\n{rows}"
-        if stalled:
-            text += ("\n\n" if rows else "") + "Stopped after two red CI rounds: " + ", ".join(
-                f"#{n}" for n in sorted(stalled)) + "."
-        if not dry_run:
-            request("POST", "issues", {"title": title, "body": text})
+    return sorted(digest)
 
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["--dry-run"]:
-            report(api, datetime.now(timezone.utc), dry_run=True)
-        elif sys.argv[1:]:
-            raise ValueError("unknown option")
-        elif os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
-            with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
-                record_red(api, json.load(file), os.environ["GITHUB_REPOSITORY"],
-                           json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"]))
-        else:
-            report(api, datetime.now(timezone.utc))
+        if os.environ["GITHUB_REF"] != "refs/heads/main" or os.environ["GITHUB_EVENT_NAME"] != "workflow_run":
+            raise ValueError("main CI completion required")
+        with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
+            record_red(api, json.load(file), os.environ["GITHUB_REPOSITORY"],
+                       json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"]))
     except Exception:
         sys.exit("Guardrail reporting incomplete.")

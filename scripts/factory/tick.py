@@ -21,6 +21,7 @@ from .watchdog import (BOT_ID, COPILOT_ID, DEPENDABOT_ID, REPORT_MARKER, STALL_S
 
 
 MARKER = "<!-- factory-tick:liveness:v1 -->"
+TICK_DISPATCH = "actions/workflows/factory-tick.yml/dispatches"
 KINDS = ("managed PR", "plan:posted unassigned", "assigned without PR", "open decision card",
          "needs:decision", "Dependabot PR")
 PR, PLAN, ASSIGNED, CARD, DECISION, DEPENDABOT = KINDS
@@ -88,16 +89,16 @@ class API:
                     if path != "graphql":
                         value = headers.get("X-RateLimit-Remaining", "")
                         self.remaining = int(value) if re.fullmatch(r"[0-9]{1,10}", value) else None
-                    return json.load(page)
+                    return None if path == TICK_DISPATCH else json.load(page)
                 throttle = status in {403, 429} or "Retry-After" in headers or headers.get("X-RateLimit-Remaining") == "0"
                 try:
                     delay = retry_delay(status, headers, page, attempt, self.now or datetime.now(timezone.utc))
                 except (TypeError, ValueError, KeyError, OverflowError):
                     self.rate_limited = throttle
                     raise RuntimeError("invalid GitHub retry headers") from None
-            # A failed create may already have posted. Only replay explicit throttles.
+            # A restart is a coalesced wake signal. Never retry ambiguous issue creates.
             if (delay is None or attempt == 3 or delay > self.wait_budget or
-                    (method == "POST" and path != "graphql" and status not in {403, 429})):
+                    (method == "POST" and path not in {"graphql", TICK_DISPATCH} and status not in {403, 429})):
                 self.rate_limited = delay is not None and throttle
                 raise RuntimeError(f"GitHub HTTP {status}")
             self.wait_budget -= delay
@@ -566,8 +567,15 @@ def publish_status(api, queues, sweeps, errors):
         raise ValueError("invalid factory cap")
     used = sweeps.get("assign", {}).get("outputs", {}).get("slots_used", "")
     used = int(used) if re.fullmatch(status.COUNT, used) else None if queues.errors else len(queues.occupied)
+    daily = None
+    if os.environ.get("TICK_DAILY_SIGNALS") == "true":
+        from . import status_signals
+
+        since = parse_time(prior["sampled"]) if prior.get("sampled") else api.now - timedelta(days=1)
+        daily = status_signals.collect(api, sweeps, since)
     body = status.render(api.repo, items, prior, iso(api.now), not errors, api.remaining, used, int(cap), sweeps,
-                         os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("FACTORY_ASSIGN_ENABLED", "true") == "true")
+                         os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("FACTORY_ASSIGN_ENABLED", "true") == "true",
+                         daily=daily)
     if issue is None:
         issue = api.call("issues", "POST", {"title": status.TITLE, "body": body})
         if issue["user"]["id"] != BOT_ID or issue["title"] != status.TITLE or issue["body"] != body:
@@ -610,7 +618,8 @@ def reconcile(api, allowed, sweeps):
         api.call(f"issues/comments/{number(previous['id'])}", "PATCH", {"body": body})
     if incident := oldest_stall(queues, api.now):
         publish_stall(api, *incident)
-    publish_status(api, queues, sweeps, errors)
+    if os.environ.get("TICK_REPORTING", "true") == "true":
+        publish_status(api, queues, sweeps, errors)
     return bool(queues.oldest or errors)
 
 
@@ -627,6 +636,9 @@ def main():
         if not isinstance(raw, dict) or not all(isinstance(s, dict) and isinstance(s.get("outputs", {}), dict)
                                                  for s in raw.values()):
             raise ValueError("invalid sweep results")
+        raw.pop("budget", None)
+        if os.environ.get("TICK_REPORTING") == "false" and raw.get("retro", {}).get("result") == "skipped":
+            del raw["retro"]  # Deferred reporting is not pending work.
         sweeps = raw
         pending = reconcile(api, allowed, sweeps)
     except Exception as error:
@@ -645,4 +657,12 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--restart"]:
+        if os.environ.get("GITHUB_REF") != "refs/heads/main":
+            sys.exit("main required")
+        try:
+            API(os.environ["GH_REPO"]).call(TICK_DISPATCH, "POST", {"ref": "main"})
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+            sys.exit("Tick restart failed; backup wake remains scheduled.")
+        sys.exit(0)
     sys.exit(main())

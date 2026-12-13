@@ -388,6 +388,53 @@ class TickTests(unittest.TestCase):
                 output().write.assert_called_once_with(f"pending={want}\n")
                 self.assertEqual(run.called, ref == "main")
 
+    def test_restart_retries_through_reset_and_retry_after_but_never_past_cap(self):
+        now = int(tick.parse_time(NOW).timestamp())
+        replies = [
+            (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(now + 12), "Retry-After": "9"}),
+            (503, {"Retry-After": "7"}), (502, {}),
+        ]
+        for final in (204, 503):
+            with self.subTest(final=final):
+                api = tick.API(REPO)
+                pending = iter([*replies, (final, {})])
+
+                def gh(args, **kw):
+                    self.assertEqual(args, ["gh", "api", "--include", "--method", "POST",
+                                     f"repos/{REPO}/{tick.TICK_DISPATCH}", "--input", "-"])
+                    self.assertEqual(json.loads(kw["input"]), {"ref": "main"})
+                    status, headers = next(pending)
+                    out = kw["stdout"]
+                    out.write(f"HTTP/2 {status}\r\nDate: Sat, 03 Jan 2026 02:00:00 GMT\r\n".encode())
+                    for name, value in headers.items():
+                        out.write(f"{name}: {value}\r\n".encode())
+                    out.write(b"\r\n")
+                    return type("Response", (), {"returncode": int(status >= 400)})()
+
+                with (patch.object(tick.subprocess, "run", gh), patch.object(tick.time, "sleep") as sleep,
+                      patch.object(tick.tempfile, "TemporaryFile", side_effect=io.BytesIO)):
+                    if final == 204:
+                        api.call(tick.TICK_DISPATCH, "POST", {"ref": "main"})
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            api.call(tick.TICK_DISPATCH, "POST", {"ref": "main"})
+                    self.assertEqual([c.args[0] for c in sleep.call_args_list], [13, 7, 4])
+                    self.assertEqual(api.calls, 4)
+
+    def test_low_budget_defers_status_without_turning_idle_into_pending(self):
+        api = Fixture()
+        api.calls = 0
+        sweeps = {"retro": {"result": "skipped"}, "watchdog": {"result": "success"},
+                  "budget": {"result": "success", "outputs": {"reporting": "false"}}}
+        env = {"GH_REPO": REPO, "FACTORY_ALLOWED_AUTHORS": '["owner"]', "GITHUB_REF": "refs/heads/main",
+               "GITHUB_OUTPUT": "actions-output", "TICK_SWEEPS": json.dumps(sweeps), "TICK_REPORTING": "false"}
+        with (patch.dict(os.environ, env, clear=True), patch.object(tick, "API", return_value=api),
+              patch("builtins.open", mock_open()) as output, redirect_stdout(io.StringIO())):
+            self.assertEqual(tick.main(), 0)
+            output().write.assert_called_once_with("pending=false\n")
+            self.assertEqual(api.status_writes, [])
+            self.assertNotIn("Sweep failures", api.writes[0][2])
+
     def test_budget_appended_to_job_summary_not_watchdog_report(self):
         readings = {"assign": {"result": "success", "outputs": {"api_calls": "7", "gh_operations": "3"}}}
         env = {"GH_REPO": REPO, "FACTORY_ALLOWED_AUTHORS": '["owner"]', "GITHUB_REF": "refs/heads/main",

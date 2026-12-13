@@ -13,7 +13,7 @@ WORKFLOWS = ".github/workflows/"
 REQUIRED = {WORKFLOWS + "ci.yml": "ci-core", WORKFLOWS + "ci-ios.yml": "ci-ios"}
 LINUX_ONLY = {WORKFLOWS + name for name in (
     "ci.yml", "copilot-setup-steps.yml", "factory-assign.yml", "factory-auto-merge.yml",
-    "factory-canary.yml", "factory-command-acks.yml", "factory-decisions.yml",
+    "factory-canary.yml", "factory-decisions.yml",
     "factory-dependabot.yml", "factory-planner.lock.yml", "factory-retro.yml",
     "factory-watchdog.yml", "factory-tick.yml", "release.yml",
 )}

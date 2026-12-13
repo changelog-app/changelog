@@ -9,6 +9,8 @@ MARKER = "<!-- factory-status:v1 -->"
 EMPTY = "—"
 COLUMNS = "| Item | Head SHA | State | Reason | Since (UTC) | Waiting on | Next actor + action | Retries left | Evidence |"
 RULE = "| --- " * 9 + "|"
+SIGNALS = "| Signal | Observation | Evidence |"
+SIGNAL_RULE = "| --- | --- | --- |"
 STAMP = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
 COUNT = r"(?:0|[1-9][0-9]{0,9})"
 HEADER = (rf"Last successful sweep: ({STAMP}|{EMPTY}) · API budget remaining: ({COUNT}|{EMPTY})"
@@ -156,7 +158,8 @@ def notes(sweeps, items):
     return reasons, retries
 
 
-def render(repo, items, prior, now, success, remaining, used, cap, sweeps, run_id="", assign_enabled=True):
+def render(repo, items, prior, now, success, remaining, used, cap, sweeps, run_id="", assign_enabled=True,
+           *, daily=None):
     reasons, retries = notes(sweeps, items)
     last = stamp(now) if success else prior.get("last_success")
     old = {r["number"]: r for r in prior.get("rows", [])}
@@ -195,6 +198,12 @@ def render(repo, items, prior, now, success, remaining, used, cap, sweeps, run_i
             evidence = previous["evidence"] if unchanged else f"https://github.com/{repo}/actions/runs/{run_id}"
         lines.append(f"| {kind} #{n} | {head or EMPTY} | {state} | {reason} | {since} | {waiting} | "
                      f"{action} | {left or EMPTY} | [View]({evidence}) |")
+    sampled = now if daily is not None else prior.get("sampled")
+    signals = daily if daily is not None else prior.get("signals", [])
+    if sampled:
+        lines += ["", f"Daily signals checked: {stamp(sampled)}", "", SIGNALS, SIGNAL_RULE]
+        lines.extend(f"| {kind} | {detail} | [View](https://github.com/{repo}/{path}) |"
+                     for kind, detail, path in signals)
     body = "\n".join(lines)
     parse(body, repo)  # Apply the same public schema before either publication.
     return body
@@ -207,6 +216,22 @@ def parse(body, repo):
             or not (header := re.fullmatch(HEADER, lines[2]))):
         raise ValueError("invalid factory status header")
     last, remaining, used, cap = header.groups()
+    sampled, signals = None, []
+    if "" in lines[6:]:
+        from .status_signals import valid
+
+        boundary = lines.index("", 6)
+        section, lines = lines[boundary + 1:], lines[:boundary]
+        if (len(section) < 4 or section[1:4] != ["", SIGNALS, SIGNAL_RULE]
+                or not section[0].startswith("Daily signals checked: ")):
+            raise ValueError("invalid signal table")
+        sampled = stamp(section[0].removeprefix("Daily signals checked: "))
+        for line in section[4:]:
+            match = re.fullmatch(r"\| ([^|]+) \| ([^|]+) \| \[View\]\(https://github\.com/"
+                                 + re.escape(repo) + r"/([a-zA-Z0-9/_.-]+)\) \|", line)
+            if not match or not valid(*match.groups()):
+                raise ValueError("invalid signal row")
+            signals.append(match.groups())
     rows = []
     for line in lines[6:]:
         fields = line.removeprefix("| ").removesuffix(" |").split(" | ")
@@ -233,4 +258,4 @@ def parse(body, repo):
                          evidence=run[1] if run else url))
     return dict(last_success=None if last == EMPTY else stamp(last),
                 remaining=None if remaining == EMPTY else int(remaining),
-                used=None if used == EMPTY else int(used), cap=int(cap), rows=rows)
+                used=None if used == EMPTY else int(used), cap=int(cap), rows=rows, sampled=sampled, signals=signals)
