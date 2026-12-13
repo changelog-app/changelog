@@ -48,6 +48,8 @@ class DependabotPolicyTests(unittest.TestCase):
                 "  'api --paginate '*'/pulls?'*) printf '%s\\n' \"${NUMBERS:-8}\" ;;\n"
                 "  'api repos/kivarsha/changelog/pulls/7') exit 1 ;;\n"
                 "  'api repos/kivarsha/changelog/pulls/8') cat \"$RUNNER_TEMP/pull.json\" ;;\n"
+                f"  'api repos/kivarsha/changelog/commits/{sha}') cat \"$RUNNER_TEMP/head.json\" ;;\n"
+                "  'api repos/kivarsha/changelog/issues/comments/2') cat \"$RUNNER_TEMP/comment.json\" ;;\n"
                 "  'api --paginate --slurp '*'/issues/8/comments?'*) cat \"$RUNNER_TEMP/comments.json\" ;;\n"
                 "  'api --paginate --slurp '*'/issues/8/events?'*) cat \"$RUNNER_TEMP/events.json\" ;;\n"
                 "  'label create '*|'issue edit '*|'issue comment '*) echo \"$*\" >> \"$RUNNER_TEMP/writes\" ;;\n"
@@ -59,6 +61,8 @@ class DependabotPolicyTests(unittest.TestCase):
                                 "GH_REPO": "kivarsha/changelog", "EVENT_NAME": "workflow_dispatch",
                                 "GITHUB_OUTPUT": str(root / "output")}
             (root / "comments.json").write_text("[[]]")
+            head_date = "2027-01-01T12:00:00Z"
+            (root / "head.json").write_text(json.dumps({"commit": {"committer": {"date": head_date}}}))
             writes = root / "writes"
             for labels in ([{"name": "needs:decision"}], []):
                 with self.subTest(labels=labels):
@@ -86,9 +90,9 @@ class DependabotPolicyTests(unittest.TestCase):
             ]:
                 with self.subTest(tier=tier):
                     comments = [[{"body": f"<!-- factory-dependabot-{marker}:v1:{sha} -->", "user": {"id": 41898282},
-                                  "id": 1, "created_at": "2027-01-01", "updated_at": "2027-01-01"},
+                                  "id": 1, "created_at": "2027-01-01T00:00:00Z", "updated_at": "2027-01-01T00:00:00Z"},
                                  {"body": reply, "user": {"id": author}, "id": 2,
-                                  "created_at": "2027-01-02", "updated_at": "2027-01-02"}]]
+                                  "created_at": "2027-01-02T00:00:00Z", "updated_at": "2027-01-02T00:00:00Z"}]]
                     (root / "comments.json").write_text(json.dumps(comments))
                     event = {"id": 3, "actor": {"id": 41898282}, "label": {"name": label},
                              "event": "labeled", "created_at": "2027-01-01"}
@@ -107,6 +111,43 @@ class DependabotPolicyTests(unittest.TestCase):
                     (root / "pull.json").write_text(json.dumps(pull | {"body": body, "labels": [{"name": label}]}))
                     subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True)
                     self.assertEqual(writes.read_text(), "")
+
+            label = "factory:major-pending"
+            phrase = "Factory major review complete."
+            receipt_date = "2027-01-01T00:00:00Z"
+            fresh = "2027-01-02T00:00:00Z"
+            receipt = {"id": 1, "user": {"id": 41898282}, "body": f"<!-- factory-dependabot-major:v1:{sha} -->",
+                       "created_at": receipt_date, "updated_at": receipt_date}
+            event = {"id": 3, "actor": {"id": 41898282}, "label": {"name": label},
+                     "event": "labeled", "created_at": receipt_date}
+            (root / "events.json").write_text(json.dumps([[event]]))
+            (root / "pull.json").write_text(json.dumps(pull | {"labels": [{"name": label}]}))
+            for name, body, author, timestamp, accepted in [
+                ("plain", phrase, 198982749, fresh, True),
+                ("quoted reply", f"> @copilot review this\n\n{phrase}", 198982749, fresh, True),
+                ("trailing quote", f"{phrase}\r\n  > quoted text\r\n \r\n", 198982749, fresh, True),
+                ("quote only", f"> {phrase}", 198982749, fresh, False),
+                ("trailing text", f"{phrase}\nExtra text", 198982749, fresh, False),
+                ("wrong author", phrase, 49215128, fresh, False),
+                ("stale", phrase, 198982749, "2027-01-01T06:00:00Z", False),
+                ("same time as head", phrase, 198982749, head_date, False),
+            ]:
+                reply = {"id": 2, "body": body, "user": {"id": author},
+                         "created_at": timestamp, "updated_at": timestamp}
+                (root / "comment.json").write_text(json.dumps(reply))
+                (root / "comments.json").write_text(json.dumps([[receipt, reply]]))
+                for trigger in ("issue_comment", "tick"):
+                    with self.subTest(case=name, trigger=trigger):
+                        writes.write_text("")
+                        subprocess.run(
+                            ["bash", "-c", script], cwd=ROOT, check=True,
+                            env=env | {"EVENT_NAME": trigger, "PR_NUMBER": "8", "COMMENT_ID": "2"},
+                        )
+                        self.assertEqual(writes.read_text().splitlines(), [
+                            "issue edit 8 --repo kivarsha/changelog --remove-label factory:major-pending",
+                            "label create factory:dependabot-ready --color 146b3a --force",
+                            "issue edit 8 --repo kivarsha/changelog --add-label factory:dependabot-ready",
+                        ] if accepted else [])
 
     def test_config_excludes_generated_locks_and_limits_grouped_updates(self):
         result = subprocess.run(
