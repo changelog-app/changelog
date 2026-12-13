@@ -36,12 +36,15 @@ def labeled(name, stamp=PLAN_TIME, event="labeled"):
 class Fixture:
     now = tick.parse_time(NOW)
     repo = REPO
+    remaining = 4210
 
     def __init__(self):
         self.report = issue(99, body=f"{tick.REPORT_MARKER}\n{tick.STATE_MARKER}{{}} -->\nKeep watchdog state",
                             user=BOT)
         self.rows = {("issues", "open"): [self.report]}
         self.writes = []
+        self.status_writes = []
+        self.pinned = False
         self.links = []
         self.closed = {}
 
@@ -50,10 +53,23 @@ class Fixture:
 
     def call(self, path, method="GET", body=None):
         if path == "graphql":
+            if "isPinned" in body["query"]:
+                if "mutation" in body["query"]:
+                    self.pinned = True
+                    return {"data": {"pinIssue": {"issue": {"id": "test", "isPinned": True}}}}
+                return {"data": {"repository": {"issue": {"id": "test", "isPinned": self.pinned}}}}
             return {"data": {"repository": {"issue": {"closedByPullRequestsReferences": {
                 "nodes": self.links, "pageInfo": {"hasNextPage": False}}}}}}
         if method == "GET":
             return self.closed[path]
+        if body.get("title") == tick.status.TITLE or path == "issues/100":
+            self.status_writes.append((path, method, body["body"]))
+            if method == "POST":
+                self.status = issue(100, user=BOT, **body)
+                self.rows["issues", "open"].append(self.status)
+            else:
+                self.status.update(body)
+            return self.status
         self.writes.append((path, method, body["body"]))
         if path == "issues":
             report = issue(99, user=BOT, **body)
@@ -63,6 +79,54 @@ class Fixture:
 
 
 class TickTests(unittest.TestCase):
+    def test_pinned_status_edits_only_changed_rows_and_preserves_last_success_on_failure(self):
+        api = Fixture()
+        api.rows["issues", "open"].extend((issue(3, ["plan:posted"], title="private title"),
+                                           issue(4, ["factory:parked"], body="private reason"),
+                                           issue(5, title=tick.status.TITLE, body=tick.status.MARKER)))
+        api.rows["issues/3/events", None] = [labeled("plan:posted")]
+        api.rows["pulls", "open"] = [pull(6, draft=True), pull(7, base={"ref": "release"})]
+        sweeps = {"assign": {"result": "success", "outputs": {"reasons": "3:assign_cap 4:private_text"}},
+                  "watchdog": {"result": "success", "outputs": {"retries": "6:repair:1"}}}
+        with patch.dict(os.environ, {"FACTORY_MAX_IN_FLIGHT": "1", "GITHUB_RUN_ID": "73"}):
+            tick.reconcile(api, ["owner"], sweeps)
+            tick.reconcile(api, ["owner"], sweeps)
+            self.assertTrue(api.pinned)
+            self.assertEqual(len(api.status_writes), 1)
+            first = api.status["body"]
+            snapshot = tick.status.parse(first, REPO)
+            self.assertEqual((snapshot["last_success"], snapshot["remaining"], snapshot["used"], snapshot["cap"]),
+                             (NOW, 4210, 2, 1))
+            rows = {r["number"]: r for r in snapshot["rows"]}
+            self.assertEqual(set(rows), {3, 4, 5, 6, 7, 99})
+            self.assertEqual(rows[3]["waiting"], "Free slot")
+            self.assertEqual(rows[3]["evidence"], f"https://github.com/{REPO}/actions/runs/73")
+            self.assertEqual((rows[6]["head"], rows[6]["retries"]), ("a" * 40, "repair: 1"))
+            self.assertNotIn("private", first)
+            api.now = tick.parse_time("2026-01-03T02:05:00Z")
+            sweeps["assign"] = {"result": "failure", "outputs": {"skipped": "3"}}
+            tick.reconcile(api, ["owner"], sweeps)
+            second = tick.status.parse(api.status["body"], REPO)
+            self.assertEqual(second["last_success"], NOW)
+            self.assertEqual(second["rows"][0]["since"], tick.iso(api.now))
+            self.assertIn("Assignment checks incomplete", second["rows"][0]["reason"])
+            self.assertEqual(api.status_writes[-1][:2], ("issues/100", "PATCH"))
+            self.assertEqual(first.splitlines()[7:], api.status["body"].splitlines()[7:])
+
+    def test_status_rejects_untrusted_cells_links_and_ambiguous_identity(self):
+        api = Fixture()
+        tick.reconcile(api, ["owner"], {})
+        body = api.status["body"]
+        for unsafe in (body.replace("Factory record", "copied issue title"),
+                       body.replace(f"https://github.com/{REPO}/issues/99", "https://example.com/"),
+                       body.replace("| — | [View]", "| private | [View]")):
+            with self.assertRaises(ValueError):
+                tick.status.parse(unsafe, REPO)
+        api.rows["issues", "open"].append(dict(api.status, number=101))
+        with self.assertRaisesRegex(ValueError, "ambiguous factory status"):
+            tick.reconcile(api, ["owner"], {})
+        self.assertEqual(len(api.status_writes), 1)
+
     def test_idle_ignores_forged_markers_duplicate_signals_do_not_write(self):
         api = Fixture()
         api.rows["issues", "open"].extend([issue(2, body=tick.REPORT_MARKER),
@@ -202,7 +266,8 @@ class TickTests(unittest.TestCase):
     def test_forks_paused_work_and_existing_links_do_not_keep_tick_alive(self):
         api = Fixture()
         api.rows["issues", "open"] += [issue(2, assignees=[AGENT]), issue(4, ["plan:posted", "factory:parked"])]
-        api.rows["pulls", "open"] = [pull(5, head={"repo": {"full_name": "fork/synthetic"}, "ref": "copilot/test"}),
+        api.rows["pulls", "open"] = [pull(5, head={"repo": {"full_name": "fork/synthetic"}, "ref": "copilot/test",
+                                                   "sha": "a" * 40}),
                                      pull(6, labels=[{"name": "factory:halt"}])]
         api.rows["issues/2/events", None] = [{"event": "assigned", "assignee": AGENT, "created_at": PLAN_TIME}]
         api.links.append({"createdAt": DONE, "author": {"login": "copilot-swe-agent"}, "number": 7,
@@ -218,7 +283,8 @@ class TickTests(unittest.TestCase):
         sweeps = {"decisions": {"result": "failure", "outputs": {"skipped": "32 private@value"}},
                   "watchdog": {"result": "success", "outputs": {"skipped": "runner"}},
                   "retro": {"result": "success", "outputs": {"skipped": "retro"}}}
-        self.assertTrue(tick.reconcile(api, ["owner"], sweeps))
+        with self.assertRaisesRegex(ValueError, "incomplete factory status inventory"):
+            tick.reconcile(api, ["owner"], sweeps)
         body = api.writes[0][2]
         self.assertIn("inventory: #17", body)
         self.assertIn("inventory: unidentified item", body)
