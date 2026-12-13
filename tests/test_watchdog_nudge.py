@@ -23,8 +23,11 @@ START = {"event": "copilot_work_started", "created_at": "2026-01-01T00:00:00Z",
 FINISH = START | {"event": "copilot_work_finished", "created_at": "2026-01-01T00:01:00Z"}
 
 
-def body(sha):
-    return (f"@copilot Repair the merge conflict or failed required checks on PR #7 at {sha}.\n\n"
+def body(sha, *, queue=False, checks=""):
+    problem = "failed merge-group checks" if queue else "merge conflict or failed required checks"
+    if checks:
+        problem += f" ({checks})"
+    return (f"@copilot Repair the {problem} on PR #7 at {sha}.\n\n"
             f"<!-- factory-watchdog:nudge:v1:{sha} -->")
 
 
@@ -48,7 +51,7 @@ class WatchdogNudgeTests(unittest.TestCase):
                          "!(github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI iOS')")
 
     def execute(self, *, pr=PR, live=None, final=None, timeline=(), comments=(), principal=OWNER,
-                runs=(), broken_route=None, first_bad=False):
+                runs=(), broken_route=None, first_bad=False, event=None, queued=False, observations=""):
         writes = []
         live_pulls = iter([live or pr, final or live or pr])
         responses = {
@@ -71,6 +74,14 @@ class WatchdogNudgeTests(unittest.TestCase):
             if path in ("user", "users/factory-lead"):
                 self.assertEqual(flags, [])
                 value = principal if path == "user" else OWNER
+            elif path == "graphql":
+                self.assertEqual(flags[0], "-f")
+                self.assertIn("timelineItems(last:1", flags[1])
+                self.assertEqual(flags[-1], "number=7")
+                value = {"data": {"repository": {"pullRequest": {
+                    "headRefOid": SHA, "mergeQueueEntry": {"id": "entry"} if queued else None,
+                    "timelineItems": {"nodes": [event] if event else []},
+                }}}}
             elif path == f"{ROOT}/issues/7/comments":
                 self.assertEqual(flags[:-1], ["--method", "POST", "-f"])
                 writes.append(flags[-1])
@@ -84,7 +95,7 @@ class WatchdogNudgeTests(unittest.TestCase):
             return subprocess.CompletedProcess(args, int(path == broken_route), json.dumps(value), "")
 
         with patch.dict(os.environ, {"GH_REPO": REPO, "ALLOWED_AUTHORS": '["factory-lead"]',
-                                     "FACTORY_OWNER_LOGIN": "Factory-Lead",
+                                     "FACTORY_OWNER_LOGIN": "Factory-Lead", "WATCHDOG_REASONS": observations,
                                      "GH_TOKEN": "read", "COMMENT_TOKEN": "comment", "GITHUB_OUTPUT": "output"}), \
              patch("subprocess.run", side_effect=gh), patch("builtins.open", mock_open()) as output:
             exec(self.script, {})
@@ -125,6 +136,30 @@ class WatchdogNudgeTests(unittest.TestCase):
                 self.assertEqual(self.reasons, "7:stale_revision")
         self.assertEqual(self.execute(pr=PR | {"head": PR["head"] | {"sha": "$(echo unsafe)"}}), [])
         self.assertEqual(self.execute(pr=PR | {"number": "7 $(echo unsafe)"}), [])
+
+    def test_failed_merge_group_requests_one_repair_even_when_pr_checks_pass(self):
+        removal = {"__typename": "RemovedFromMergeQueueEvent", "reason": "failed_checks",
+                   "beforeCommit": {"oid": "d" * 40, "parents": {"nodes": [{"oid": "b" * 40}, {"oid": SHA}]}}}
+        opts = {"pr": PR | {"mergeable_state": "clean"}, "event": removal,
+                "observations": f"7:queue_failed:{SHA}"}
+        self.assertEqual(self.execute(**opts), ["body=" + body(SHA, queue=True)])
+        self.assertEqual(self.reasons, f"7:queue_repair_sent:{SHA}")
+        group = removal["beforeCommit"]["oid"]
+        details = f" 7:queue_ci-ios:{SHA}:{group} 7:queue_ci-core:{SHA}:{'c' * 40}"
+        self.assertEqual(self.execute(**(opts | {"observations": opts["observations"] + details})),
+                         ["body=" + body(SHA, queue=True, checks="ci-ios")])
+        sent = {"user": OWNER, "body": body(SHA, queue=True, checks="ci-ios")}
+        self.assertEqual(self.execute(**opts, comments=[sent]), [])
+        self.assertEqual(self.reasons, f"7:queue_repair_sent:{SHA}")
+        self.assertEqual(self.execute(**opts, comments=[comment("b" * 40), comment("c" * 40)]), [])
+        self.assertEqual(self.reasons, f"7:queue_repair_limit:{SHA}")
+        for change in ({"queued": True}, {"event": {"__typename": "AddedToMergeQueueEvent"}},
+                       {"timeline": [START]}, {"final": PR | {"labels": [{"name": "factory:halt"}]}},
+                       {"event": removal | {"beforeCommit": {"parents": {"nodes": [{"oid": SHA}, {"oid": "b"*40}]}}}},
+                       *({"event": removal | {"reason": r}} for r in ("manual", "merge_conflict", None))):
+            with self.subTest(change=change):
+                self.assertEqual(self.execute(**(opts | change)), [])
+        self.assertEqual(self.execute(event=removal | {"reason": "manual"}), [])
 
     def test_unpaired_or_ambiguous_work_events_block(self):
         for timeline in ([START], [FINISH], [START, FINISH, START | {"created_at": "2026-01-01T00:02:00Z"}],

@@ -24,7 +24,6 @@ env:
     factory-owner-setup.yml
     factory-planner.lock.yml
     factory-retro.yml
-    factory-slot-signal.yml
     factory-smoke.yml
     factory-tick.yml
     factory-trusted-checks.yml

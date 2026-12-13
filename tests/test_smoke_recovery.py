@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import ANY, patch
 
-from scripts.factory import smoke, smoke_recovery as recovery, trusted_checks, watchdog
+from scripts.factory import smoke, smoke_recovery as recovery, trusted_checks
 from scripts.factory.smoke_identity import LABELS, WRITER, WRITER_ID
 
 
@@ -206,7 +206,7 @@ class RecoveryTests(unittest.TestCase):
         self.api.assert_not_called()
         self.branch.assert_not_called()
 
-    def test_only_exact_writer_reverts_can_enter_normal_queue_and_trusted_checks(self):
+    def test_only_exact_writer_reverts_can_receive_trusted_checks(self):
         self.recover()
         pr = self.pulls[0]
         pr["head"]["sha"] = SHA
@@ -215,12 +215,9 @@ class RecoveryTests(unittest.TestCase):
         for allowed, change in [(True, {}), (False, {"labels": []}), (False, {"user": WRITER_USER | {"id": 5}}),
                                 (False, {"head": pr["head"] | {"ref": "fix/another"}})]:
             live = pr | change
-            self.assertEqual(watchdog.update_candidate(live, REPO, set(), require_armed=False), allowed)
             with patch.dict(os.environ, GITHUB_REPOSITORY=REPO, FACTORY_ALLOWED_AUTHORS="[]"), \
                     patch.object(trusted_checks, "api", side_effect=[[live], live]):
                 self.assertEqual(trusted_checks.candidate(run) is not None, allowed)
-        self.assertFalse(watchdog.update_candidate(pr | {"draft": True}, REPO, set(), require_armed=False))
-        self.assertFalse(watchdog.update_candidate(pr, REPO, set(), require_armed=True))
 
 
 class GitRecoveryTests(unittest.TestCase):

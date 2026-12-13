@@ -10,9 +10,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 ASSIGNMENT_JOBS = {
-    ("factory-assign.yml", "assign"): "db88a0bf3b3c442e18655773b82f3da8bcea347ff669fdc7b524776f6915ef96",
+    ("factory-assign.yml", "assign"): "9a64bbca611e87b1eab8f03d0309cb41cf7015042d4c0f5f34229dcdc6d6cbd3",
     ("factory-canary.yml", "hashes"): "fb8f7807cf06b2f204c4d038ebc6d89554d566c4b1acbac5f44df61f3cd26be5",
-    ("factory-watchdog.yml", "nudge"): "780a9f78e311c40339aaba61d21d1043107f24fe61fd1988dc5c93b16c0d6920",
+    ("factory-watchdog.yml", "nudge"): "1911b809248ef8625cf60c80aee4193bbf165fcdb20dfbb3f480e2afa25a2345",
 }
 CALL_SECRETS = {
     "factory-assign.yml": ("GH_AW_AGENT_TOKEN",),
@@ -22,7 +22,7 @@ CALL_SECRETS = {
 CALL_TARGETS = {
     **{("factory-tick.yml", name): f"factory-{name}.yml"
        for name in ("assign", "watchdog", "decisions", "dependabot", "retro")},
-    **{("factory-watchdog.yml", phase): "factory-auto-merge.yml" for phase in ("prepare", "arm")},
+    ("factory-watchdog.yml", "merge"): "factory-auto-merge.yml",
 }
 
 
@@ -75,18 +75,11 @@ class AssignmentIsolationTests(unittest.TestCase):
         elif key[0] == "factory-tick.yml":
             self.assertEqual(rest["if"], guard)
             self.assertEqual(rest["with"], {"tick": True, "dry_run": dry_run})
-        elif key[1] == "prepare":
+        elif key == ("factory-watchdog.yml", "merge"):
             self.assertEqual(rest["needs"], "watchdog")
             self.assertEqual(rest["if"], "${{ !cancelled() && needs.watchdog.outputs.tick == 'true' && github.run_attempt == 1 }}")
-            self.assertEqual(rest["with"], {"phase": "prepare", "dry_run": dry_run, "recovery_clear":
+            self.assertEqual(rest["with"], {"reconcile": True, "dry_run": dry_run, "recovery_clear":
                              "${{ needs.watchdog.outputs.recovery_clear == 'true' }}"})
-        else:
-            self.assertEqual(rest["needs"], "elect")
-            self.assertEqual(rest["if"], "needs.elect.outputs.valid == 'true' && github.run_attempt == 1")
-            self.assertEqual(rest["with"], {
-                "phase": "arm", "dry_run": dry_run,
-                **{k: "${{ needs.elect.outputs." + k + " }}" for k in ("candidate", "head", "base")},
-            })
 
     def test_assignment_secret_is_referenced_only_by_isolated_jobs(self):
         found = set()

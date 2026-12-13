@@ -522,10 +522,6 @@ jobs:
               plan = json.loads(raw[1])
               if plan["risk"] not in ("low", "medium", "high") or type(plan["decision_needed"]) is not bool:
                   return "assign_plan"
-              texts = [posted["body"], *(plan.get(key) for key in ("architecture", "design", "security", "test"))]
-              hints = {hint for text in texts if isinstance(text, str) for hint in re.findall(r"`([^`\r\n]+)`", text)}
-              if isinstance(plan.get("files"), list):
-                  hints.update(path for path in plan["files"] if isinstance(path, str))
               if plan["decision_needed"]:
                   answer = decision(number, entries, posted, plan, labels)
                   if answer:
@@ -536,10 +532,10 @@ jobs:
                           instructions = (f"Recorded your choice: {letter} — {option}\n"
                                           f"Decision receipt: https://github.com/{repo}/issues/{number}#issuecomment-{receipt_id}")
                       return {"token": (identifier(posted), answer), "model": os.environ["SENSITIVE_MODEL"],
-                              "hints": sorted(hints), "instructions": instructions}
+                              "instructions": instructions}
               elif ("needs:decision" not in labels and plan["risk"] != "high" and
                     not any(re.search(r"^- \[[xX]\] " + s + r"\s*$", body, re.M) for s in sensitive)):
-                  return {"token": None, "model": os.environ["IMPLEMENTER_MODEL"], "hints": sorted(hints)}
+                  return {"token": None, "model": os.environ["IMPLEMENTER_MODEL"]}
               return "assign_decision"
 
           def major_permitted(number, pull, entries):
@@ -722,32 +718,6 @@ jobs:
           skip() {
             printf '%s\n' "$1" > "$state_dir/reason"
           }
-          pull_paths() {
-            gh api --paginate --slurp "repos/$GH_REPO/pulls/$1/files?per_page=100" |
-              jq -ec 'select(type == "array" and length > 0 and all(.[]; type == "array")) |
-                [.[][]] | select(length < 3000) | map(.filename, (.previous_filename // empty)) |
-                select(all(.[]; type == "string" and length > 0))'
-          }
-          overlaps() {
-            local active files other
-            active="$(jq -r --arg is_pr "$is_pr" '
-              .[] | select($is_pr == "true" or .user.id != 49699333 or .user.login != "dependabot[bot]") | .number
-            ' <<<"$occupied")"
-            while IFS= read -r other; do
-              [[ "$other" =~ ^[1-9][0-9]*$ ]] || continue
-              files="$(pull_paths "$other")" || exit 1
-              # shellcheck disable=SC2016
-              if predicate -n --slurpfile files <(printf '%s' "$files") --slurpfile hints <(printf '%s' "$hints") \
-                '$files[0] as $files | $hints[0] as $hints | any($hints[]; . as $hint |
-                  any($files[]; . == $hint or
-                    (($hint | contains("/") | not) and (split("/") | last) == $hint)))' >/dev/null; then
-                summary "Skipped #$number: file overlap with PR #$other."
-                skip assign_overlap
-                return 0
-              fi
-            done <<<"$active"
-            return 1
-          }
           read_major() {
             gh api "repos/$GH_REPO/pulls/$1" > "$issue_file" || exit 1
             # shellcheck disable=SC2016
@@ -793,7 +763,6 @@ jobs:
             fi
             token="$(jq -c '.token' <<<"$selection")" || exit 1
             model="$(jq -er '.model | strings' <<<"$selection")" || exit 1
-            hints="$(jq -ec '.hints | arrays' <<<"$selection")" || exit 1
             instructions="$(jq -r '.instructions // empty' <<<"$selection")" || exit 1
           }
           slot_state
@@ -804,7 +773,6 @@ jobs:
               head="$(jq -er '.head.sha | select(test("^[0-9a-f]{40}$"))' "$issue_file")"
               major_permitted "$number" || return 0
               model="$DEPENDABOT_MODEL"
-              hints="$(pull_paths "$number")"
             else
               read_state "$number"
               resolve_model || return 0
@@ -820,13 +788,10 @@ jobs:
               return 0
             fi
             if [ "$is_pr" != true ]; then
-              checked_hints="$hints"
-              if [ "$hints" != '[]' ] && overlaps; then return 0; fi
-              # Read owner evidence after potentially slow PR file lookups.
+              # Read owner evidence again after the slot inventory.
               read_state "$number"
               resolve_model || return 0
-              if [[ "$prior_token" != null && "$token" != "$prior_token" ||
-                    "$occupied" != '[]' && "$hints" != "$checked_hints" ]]; then
+              if [[ "$prior_token" != null && "$token" != "$prior_token" ]]; then
                 skip assign_changed
                 return
               fi
@@ -836,7 +801,6 @@ jobs:
               skip assign_cap
               return 0
             fi
-            if [[ "$is_pr" = true && "$hints" != '[]' ]] && overlaps; then return 0; fi
             [ -n "$model" ]
             if [ "$is_pr" = true ]; then
               read_major "$number" || { skip assign_changed; return; }

@@ -17,11 +17,12 @@ class TickWorkflowTests(unittest.TestCase):
         self.assertEqual(set(events["issues"]["types"]),
                          {"opened", "labeled", "closed", "assigned", "unassigned"})
         self.assertEqual(set(events["issue_comment"]["types"]), {"created", "edited", "deleted"})
-        self.assertEqual(events["pull_request"]["types"], ["closed"])
-        signal = load_workflow(WORKFLOWS / "factory-slot-signal.yml")
-        self.assertIn("closed", signal["on"]["pull_request"]["types"])
+        self.assertNotIn("pull_request", events)
+        ios = load_workflow(WORKFLOWS / "ci-ios.yml")
+        self.assertEqual(set(ios["true"]["pull_request"]["types"]), {"opened", "synchronize", "reopened", "closed"})
+        self.assertEqual(ios["jobs"]["ci-ios"]["name"], "${{ github.event.action == 'closed' && 'Closed PR' || 'ci-ios' }}")
         self.assertEqual(set(events["workflow_run"]["workflows"]),
-                         {"CI", "CI iOS", "Factory Planner", signal["name"]})
+                         {"CI", ios["name"], "Factory Planner"})
         self.assertEqual(events["workflow_run"]["types"], ["completed"])
 
     def test_duplicates_coalesce_only_with_equivalent_pending_runs(self):

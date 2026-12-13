@@ -3,19 +3,21 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   merge_group:
     types: [checks_requested]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && github.event.action != 'closed' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
 
 permissions: {}
 
 jobs:
   ci-ios:
-    name: ci-ios
-    if: ${{ !cancelled() }}
+    # The skipped close run wakes tick without issuing a required check.
+    name: ${{ github.event.action == 'closed' && 'Closed PR' || 'ci-ios' }}
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
     runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 30
     permissions:

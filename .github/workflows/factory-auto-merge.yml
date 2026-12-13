@@ -3,25 +3,18 @@ run-name: ${{ inputs.dry_run && 'Factory smoke probe' || 'Enable native auto-mer
 on:
   workflow_call:
     secrets:
-      # The enable job resolves this name from the protected factory-write environment.
       FACTORY_APP_PRIVATE_KEY:
         required: true
     inputs:
       dry_run:
         type: boolean
         default: false
-      phase:
+      reconcile:
         required: true
-        type: string
+        type: boolean
       recovery_clear:
         type: boolean
         default: false
-      candidate:
-        type: string
-      head:
-        type: string
-      base:
-        type: string
     outputs:
       reasons:
         description: Numbered merge reconciliation skip reason codes
@@ -29,9 +22,6 @@ on:
       mint_status:
         description: Fixed outcome of the existing writer App mint
         value: ${{ jobs.enable.outputs.mint_status }}
-      nominees:
-        description: Eligible PR numbers mapped to exact head SHAs from prepare
-        value: ${{ jobs.enable.outputs.nominees }}
       skipped:
         description: PR numbers skipped during reconciliation
         value: ${{ jobs.enable.outputs.skipped }}
@@ -49,7 +39,7 @@ permissions: {}
 
 jobs:
   relay:
-    if: github.ref == 'refs/heads/main' && !inputs.phase && !inputs.dry_run
+    if: github.ref == 'refs/heads/main' && !inputs.reconcile && !inputs.dry_run
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -60,11 +50,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: gh workflow run factory-watchdog.yml --repo "$GH_REPO" --ref main -f merge_only=true
   enable:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm' || inputs.dry_run)
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.reconcile || inputs.dry_run)
     environment: factory-write
     outputs:
       mint_status: ${{ steps.app-token.outcome == 'success' && steps.app-token.outputs.token != '' && 'healthy' || 'failed' }}
-      nominees: ${{ steps.reconcile.outputs.nominees }}
       skipped: ${{ steps.reconcile.outputs.skipped }}
       reasons: ${{ steps.reconcile.outputs.reasons }}
       gh_operations: ${{ steps.reconcile.outputs.gh_operations }}
@@ -72,7 +61,7 @@ jobs:
       group: ${{ inputs.dry_run && format('factory-auto-merge-smoke-{0}', github.run_id) || 'factory-auto-merge' }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       issues: write
     steps:
@@ -100,520 +89,358 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ISSUE_TOKEN: ${{ github.token }}
-          PHASE: ${{ inputs.phase }}
           RECOVERY_CLEAR: ${{ inputs.recovery_clear }}
-          CANDIDATE: ${{ inputs.candidate }}
-          HEAD: ${{ inputs.head }}
-          BASE: ${{ inputs.base }}
           MIGRATION_VERIFIED: ${{ vars.FACTORY_APP_MERGE_VERIFIED }}
           FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
           GH_REPO: ${{ github.repository }}
           ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+        shell: python3 -I {0}
         run: |
-          set -euo pipefail
-          : "${GH_TOKEN:?Factory App token required}"
-          # Subshells share this append-only counter. Never log arguments, headers or credentials.
-          counter=".factory-merge-operations.$BASHPID"
-          (set -C; : > "$counter")
-          trap 'printf "gh_operations=%s\n" "$(wc -l < "$counter")" >> "$GITHUB_OUTPUT"; rm -f -- "$counter"' EXIT
-          gh() { printf '.\n' >> "$counter"; command gh "$@"; }
-          nominees='{}'
-          # A newer pending run can replace an older one, so every wakeup sweeps all open PRs.
-          numbers="$(gh api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq '.[].number')"
+          from datetime import datetime
+          import json
+          import os
+          import re
+          import subprocess
+          from urllib.parse import quote
 
-          merge_or_closed() {
-            if gh pr merge "$number" --repo "$GH_REPO" "$@"; then
-              return 0
-            fi
-            current="$(gh api "repos/$GH_REPO/pulls/$number")" || return 78
-            if [ "$(jq -r '.state' <<<"$current")" = closed ]; then
-              echo "PR #$number closed during reconciliation."
-              return 0
-            fi
-            echo "::error::Failed to reconcile open PR #$number."
-            if [ "$1" = --disable-auto ]; then return 78; fi
-            return 1
-          }
+          repo = os.environ["GH_REPO"]
+          owner, name = repo.split("/")
+          allowed = json.loads(os.environ["ALLOWED_AUTHORS"])
+          if not os.environ["GH_TOKEN"] or not isinstance(allowed, list) or not all(type(a) is str for a in allowed):
+              raise SystemExit("Invalid merge credentials or author configuration")
+          issue_token = os.environ.pop("ISSUE_TOKEN")
+          holds = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected"}
+          trusted = {"factory/invariants", "factory/privacy", "factory/plan-scope", "factory/review"}
+          operations = 0
 
-          # Readiness, merge, and blocked handling share the live PR identity checks.
-          eligible() {
-            jq -e --arg action "$1" --arg sha "$checked_sha" --arg repo "$GH_REPO" \
-              --argjson allowed "$ALLOWED_AUTHORS" '
-              . as $pr | [.labels[].name] as $labels |
-              (.user.type == "User" and ($allowed | index($pr.user.login) != null)) as $human |
-              (.user.type == "Bot" and .user.id == 198982749) as $agent |
-              (.user.type == "Bot" and .user.id == 368122559 and .user.login == "changelog-factory[bot]" and
-               (.head.ref | test("^fix/smoke-revert-[1-9][0-9]*$")) and
-               ($labels | index("factory:revert") != null and index("factory:unblocker") != null)) as $revert |
-              ($agent or ($human and any(.assignees[]?; .id == 198982749))) as $copilot |
-              ($copilot and ((.title // "") | startswith("Blocked:"))) as $blocked |
-              .state == "open" and .base.ref == "main" and
-              .head.repo.full_name == $repo and .head.sha == $sha and
-              ($labels | index("factory:halt") == null) and
-              (if $action == "blocked" then
-                 $blocked
-               else
-                 ($labels | index("factory:parked") == null and
-                  index("needs:decision") == null and index("factory:rejected") == null) and
-                 ($blocked | not) and
-                 (if $action != "arm" then
-                    .draft == ($action == "ready") and $copilot
-                  else
-                    .draft == false and
-                    (if .user.id == 49699333 then
-                       ($labels | index("factory:dependabot-ready") != null and
-                        index("factory:major-pending") == null)
-                     else $agent or $revert or ($allowed | index($pr.user.login) != null) end)
-                  end)
-               end)' >/dev/null
-          }
+          def gh(*args, issue=False, codes=(0,)):
+              global operations
+              operations += 1
+              env = os.environ | {"GH_TOKEN": issue_token} if issue else os.environ
+              result = subprocess.run(["gh", *args], env=env, capture_output=True, text=True)
+              if args[:2] == ("pr", "checks") and result.returncode == 1 and not result.stdout.strip():
+                  if re.match(r"no (required )?checks reported on ", result.stderr):
+                      return "[]"
+                  raise RuntimeError("Cannot verify required checks")
+              if result.returncode not in codes:
+                  raise RuntimeError("GitHub operation failed")
+              return result.stdout
 
-          issue_gh() {
-            GH_TOKEN="$ISSUE_TOKEN" gh "$@"
-          }
+          def api(path, *, pages=False, issue=False):
+              if not pages:
+                  return json.loads(gh("api", f"repos/{repo}/{path}", issue=issue))
+              groups = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/{path}", issue=issue))
+              if not isinstance(groups, list) or not groups or not all(type(page) is list for page in groups):
+                  raise ValueError("Invalid pages")
+              return [row for page in groups for row in page]
 
-          comment_once() {
-            local path="$1" notice="$2" actor="$3" client="$4" comments
-            comments="$("$client" api --paginate --slurp "$path/comments?per_page=100")"
-            if ! jq -e --arg notice "$notice" --arg actor "$actor" '
-              any(.[][]; (.user.id == 41898282 or
-                  ($actor != "" and (.performed_via_github_app.id | tostring) == $actor)) and .body == $notice)' \
-              <<<"$comments" >/dev/null; then
-              if [ "$client" = issue_gh ]; then live_park_target "$path" || return 0; fi
-              "$client" api --method POST "$path/comments" -f "body=$notice" --silent
-            fi
-          }
+          def queue_rules():
+              rules = api("rules/branches/main", pages=True)
+              types = {r["type"] for r in rules}
+              checks = [c for r in rules if r["type"] == "required_status_checks"
+                        for c in r["parameters"]["required_status_checks"]]
+              names = {c["context"] for c in checks}
+              # PR-bound factory checks cannot authorize a merge-group revision.
+              return checks if "merge_queue" in types and {"ci-core", "ci-ios"} <= names and not names & trusted else []
 
-          live_park_target() {
-            same_blocked_revision "$count" && issue_gh api "$1" | jq -e '
-              .state == "open" and (has("pull_request") | not) and
-              all(.labels[]; .name != "factory:halt")' >/dev/null
-          }
+          def required(n):
+              raw = gh("pr", "checks", str(n), "--repo", repo, "--required", "--json", "name,state", codes=(0, 1, 8))
+              checks = json.loads(raw)
+              if not isinstance(checks, list) or not all(type(c["state"]) is str and type(c["name"]) is str for c in checks):
+                  raise ValueError("Invalid required checks")
+              return checks
 
-          park_blocked_issue() {
-            local links issue path live
-            links="$(gh pr view "$number" --repo "$GH_REPO" --json closingIssuesReferences)"
-            issue="$(jq -r --arg repo "$GH_REPO" '
-              [.closingIssuesReferences[] |
-               select((.repository.owner.login + "/" + .repository.name | ascii_downcase) ==
-                      ($repo | ascii_downcase)) | .number] | unique |
-              if length == 1 then .[0] else empty end
-            ' <<<"$links")"
-            if [ -n "$issue" ]; then
-              [[ "$issue" =~ ^[1-9][0-9]*$ ]]
-              path="repos/$GH_REPO/issues/$issue"
-              live="$(issue_gh api "$path")"
-              if jq -e '.state == "open" and (has("pull_request") | not) and
-                all(.labels[]; .name != "factory:halt")' <<<"$live" >/dev/null; then
-                if ! jq -e 'any(.labels[]; .name == "factory:parked")' <<<"$live" >/dev/null; then
-                  if ! issue_gh api "repos/$GH_REPO/labels/factory%3Aparked" --silent; then
-                    live_park_target "$path" || return 0
-                    issue_gh label create factory:parked --repo "$GH_REPO" ||
-                      issue_gh api "repos/$GH_REPO/labels/factory%3Aparked" --silent
-                  fi
-                  live_park_target "$path" || return 0
-                  issue_gh api --method POST "$path/labels" -f 'labels[]=factory:parked' --silent
-                fi
-                comment_once "$path" "Copilot reported blocked work in #$number. The issue stays open for manual review." "" issue_gh
-              fi
-            else
-              echo "::warning::Blocked PR #$number has no unambiguous linked issue in this repository."
-            fi
-          }
+          def red(checks):
+              pending = {"SUCCESS", "EXPECTED", "PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "SKIPPED", "NEUTRAL"}
+              return any(c["state"] not in pending for c in checks)
 
-          same_blocked_revision() {
-            refresh_pull && eligible blocked <<<"$pull" &&
-              jq -e --arg base "$checked_base" --argjson count "$1" '
-                .base.sha == $base and .changed_files == $count and .auto_merge == null' <<<"$pull" >/dev/null
-          }
+          def green(head, rules, checks):
+              if {r["context"] for r in rules} - {c["name"] for c in checks} or any(c["state"] != "SUCCESS" for c in checks):
+                  return False
+              pages = json.loads(gh("api", "--paginate", "--slurp",
+                                    f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100"))
+              runs = [c for page in pages for c in page["check_runs"]]
+              for rule in rules:
+                  issuer = rule.get("integration_id")
+                  matches = [c for c in runs if c["name"] == rule["context"] and
+                             (issuer in (None, -1) or c["app"]["id"] == issuer)]
+                  if (not matches and issuer not in (None, -1) or
+                          any(c["status"] != "completed" or c["conclusion"] != "success" for c in matches)):
+                      return False
+              return True
 
-          reconcile_blocked() {
-            local count kind
-            count="$(jq -r '.changed_files' <<<"$pull")"
-            if ! [[ "$count" =~ ^[0-9]+$ && "$checked_base" =~ ^[0-9a-f]{40}$ ]] ||
-              ! kind="$(gh api --paginate --slurp "repos/$GH_REPO/pulls/$number/files?per_page=100" |
-                jq -er --argjson count "$count" '
-                  def path: type == "string" and length > 0;
-                  def pin: . == ".swift-version" or . == ".xcode-version" or . == ".tool-versions";
-                  select(type == "array" and length > 0 and all(.[]; type == "array")) |
-                  add |
-                  select(length == $count and (map(.filename) | unique | length) == $count and
-                    all(.[]; (.filename | path) and
-                      (if .status == "renamed" or .status == "copied" then (.previous_filename | path)
-                       else .status == "added" or .status == "modified" or .status == "removed" or .status == "changed"
-                       end))) |
-                  if all(.[]; (.filename | pin) and ((.previous_filename // .filename) | pin))
-                  then "placeholder" else "real" end')"; then
-              echo "::warning::Keeping blocked PR #$number open: could not verify its complete diff."
-              incomplete=1
-              return
-            fi
-            same_blocked_revision "$count" || return 0
-            if [ "$kind" = real ]; then
-              if jq -e '.draft == false' <<<"$pull" >/dev/null; then
-                gh pr ready "$number" --repo "$GH_REPO" --undo
-              fi
-              park_blocked_issue
-              comment_once "repos/$GH_REPO/issues/$number" \
-                "Keeping this draft open because it contains changes beyond toolchain pins. The blocker needs manual review." "$FACTORY_APP_ID" gh
-            elif jq -e '.draft == true' <<<"$pull" >/dev/null; then
-              park_blocked_issue
-              same_blocked_revision "$count" && jq -e '.draft == true' <<<"$pull" >/dev/null || return 0
-              gh pr close "$number" --repo "$GH_REPO" \
-                --comment "Closing this draft because Copilot marked the work blocked."
-            fi
-          }
+          def labels(p):
+              return {label["name"] for label in p["labels"]}
 
-          completed_session() {
-            local finished timeline comments
-            timeline="$(gh api --paginate --slurp "repos/$GH_REPO/issues/$number/timeline?per_page=100")" ||
-              { incomplete=1; return 1; }
-            finished="$(jq -er '
-                add as $events |
-                [$events[] | select((.event // "") | startswith("copilot_work_"))] |
-                sort_by(.created_at) as $work | length as $n |
-                select($n > 0 and $n % 2 == 0 and all(range($n); . as $i |
-                  $work[$i] | .performed_via_github_app.id == 1143301 and
-                  (.created_at | fromdateiso8601) != null and
-                  ($i == 0 or .created_at > $work[$i-1].created_at) and
-                  .event == (if $i % 2 == 0 then "copilot_work_started" else "copilot_work_finished" end))) |
-                $work[-1].created_at as $finish |
-                select(any($events[];
-                  (.event == "convert_to_draft" and (.created_at // "unknown") >= $finish) or
-                  ((.event == "reviewed" or .event == "commented") and
-                   (.updated_at // .submitted_at // .created_at // "unknown") >= $finish and
-                   ((.body // "") | test("@copilot\\b"; "i")))) | not) | $finish' <<<"$timeline")" || return 1
-            comments="$(gh api --paginate --slurp "repos/$GH_REPO/pulls/$number/comments?per_page=100")" ||
-              { incomplete=1; return 1; }
-            jq -e --arg finish "$finished" 'any(.[][];
-                (.updated_at // .created_at // "unknown") >= $finish and
-                ((.body // "") | test("@copilot\\b"; "i"))) | not' <<<"$comments" >/dev/null
-          }
+          def managed(p):
+              u = p["user"]
+              return (u["type"] == "Bot" and u["id"] == 198982749 or
+                      u["type"] == "User" and u["login"] in allowed and
+                      any(a["id"] == 198982749 for a in p["assignees"]))
 
-          trusted='["factory/invariants","factory/privacy","factory/plan-scope","factory/review"]'
-          read_rules() {
-            local actions
-            rules="$(gh api --paginate --slurp "repos/$GH_REPO/rules/branches/main")" || return 1
-            issuer="$(jq -er --argjson trusted "$trusted" --arg writer "$FACTORY_APP_ID" '
-              select(type == "array" and length > 0 and all(.[]; type == "array")) |
-              add as $rules | select(all($rules[]; (.type | type == "string" and length > 0))) |
-              [$rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks] as $lists |
-              select(all($lists[]; type == "array") and all($lists[][]; .context | type == "string" and length > 0)) |
-              [$lists[][] | select(.context as $n | $trusted | index($n) != null)] as $pins |
-              if $pins == [] then "bootstrap" else
-                select(all($rules[]; .type != "merge_queue")) |
-                select(($pins | map(.context) | sort) == ($trusted | sort)) |
-                $pins | map(.integration_id) | unique | select(length == 1) | first |
-                select(type == "number" and . > 0 and . == floor) |
-                select($writer == "" or (($writer | test("^[1-9][0-9]*$")) and tostring != $writer))
-              end' <<<"$rules")" || return 1
-            if [ "$issuer" != bootstrap ]; then
-              actions="$(gh api apps/github-actions --jq '.id')" || return 1
-              [[ "$actions" =~ ^[1-9][0-9]*$ && "$issuer" != "$actions" ]] || return 1
-            fi
-          }
+          def authorized(p):
+              u, tags = p["user"], labels(p)
+              return (managed(p) or u["type"] == "User" and u["login"] in allowed or
+                      u["type"] == "Bot" and (
+                          u["id"] == 49699333 and "factory:dependabot-ready" in tags or
+                          u["id"] == 368122559 and u["login"] == "changelog-factory[bot]" and
+                          re.fullmatch(r"fix/smoke-revert-[1-9][0-9]*", p["head"]["ref"]) and
+                          {"factory:revert", "factory:unblocker"} <= tags))
 
-          refresh_rules() {
-            if ! read_rules; then
-              echo "::error::Cannot verify required check issuers for PR #$number."
-              issuer=unknown
-              failed=1
-            fi
-          }
+          def same(p, head):
+              return (p["state"] == "open" and p["base"]["ref"] == "main" and
+                      (p["head"]["repo"] or {}).get("full_name") == repo and p["head"]["sha"] == head)
 
-          required_checks_green() {
-            local checks runs status=0
-            checks="$(gh pr checks "$number" --repo "$GH_REPO" --required --json name,state 2>&1)" || status=$?
-            if [ "$status" != 0 ]; then
-              if [[ "$status" != 1 && "$status" != 8 ]] ||
-                { ! jq -e 'type == "array"' <<<"$checks" >/dev/null 2>&1 &&
-                  [[ "$checks" != "no required checks reported on "* && "$checks" != "no checks reported on "* ]]; }; then
-                incomplete=1
-              fi
-              return 1
-            fi
-            runs="$(gh api --paginate --slurp "repos/$GH_REPO/commits/$checked_sha/check-runs?filter=latest&per_page=100")" ||
-              { incomplete=1; return 1; }
-            jq -e --slurpfile rules <(printf '%s' "$rules") --slurpfile checks <(printf '%s' "$checks") --arg issuer "$issuer" \
-                --argjson trusted "$trusted" --arg binding "factory:v1:$number:$checked_base:$checked_sha" --arg head "$checked_sha" '
-                $rules[0] as $rules | $checks[0] as $checks |
-                [.[] | .check_runs[]] as $runs |
-                [$rules[][] | select(.type == "required_status_checks") |
-                 .parameters.required_status_checks[]] as $contexts |
-                [$contexts[].context] as $names |
-                ($names | index("ci-core") != null and index("ci-ios") != null) and
-                ($names - [$checks[].name] | length == 0) and all($checks[]; .state == "SUCCESS") and
-                ($issuer == "bootstrap" or all(.[]; .total_count == ($runs | length))) and
-                all($contexts[]; . as $rule |
-                  [$runs[] | select(.name == $rule.context and
-                    ($rule.integration_id == null or $rule.integration_id == -1 or .app.id == $rule.integration_id))] |
-                  (if ($trusted | index($rule.context)) != null then
-                     length == 1 and .[0].head_sha == $head and .[0].external_id == $binding
-                   else true end) and
-                  (length > 0 or $rule.integration_id == null or $rule.integration_id == -1) and
-                  all(.[]; .status == "completed" and .conclusion == "success"))' <<<"$runs" >/dev/null
-          }
+          def pushed(p):
+              ref = "refs/heads/" + p["head"]["ref"]
+              [activity] = api("activity?direction=desc&per_page=1&ref=" + quote(ref, safe=""))
+              if activity["ref"] != ref or activity["after"] != p["head"]["sha"]:
+                  raise ValueError("Cannot verify current head push")
+              return datetime.fromisoformat(activity["timestamp"])
 
-          # A completion wakes the lane. Its conclusion may belong to a superseded run on the same head.
-          live_checks_allow_queue() {
-            local rows status=0
-            rows="$(gh pr checks "$number" --repo "$GH_REPO" --required --json name,state 2>&1)" || status=$?
-            if [ "$status" = 1 ] && [[ "$rows" == "no required checks reported on "* || "$rows" == "no checks reported on "* ]]; then
-              return 0
-            fi
-            if [[ "$status" != 0 && "$status" != 1 && "$status" != 8 ]] ||
-              ! jq -e 'type == "array" and all(.[]; .state | type == "string")' <<<"$rows" >/dev/null; then
-              incomplete=1
-              return 1
-            fi
-            jq -e 'all(.[]; .state | IN("SUCCESS", "EXPECTED", "PENDING", "QUEUED", "IN_PROGRESS",
-              "WAITING", "REQUESTED", "SKIPPED", "NEUTRAL"))' <<<"$rows" >/dev/null
-          }
+          def finished(n, p):
+              events = api(f"issues/{n}/timeline?per_page=100", pages=True)
+              work = sorted((e for e in events if e["event"].startswith("copilot_work_")), key=lambda e: e["created_at"])
+              if not work or len(work) % 2:
+                  return False
+              times = [datetime.fromisoformat(e["created_at"]) for e in work]
+              if (any(e["performed_via_github_app"]["id"] != 1143301 or
+                      e["event"] != ("copilot_work_finished" if i % 2 else "copilot_work_started")
+                      for i, e in enumerate(work)) or any(a >= b for a, b in zip(times, times[1:])) or
+                      pushed(p) > times[-1]):
+                  return False
+              inline = api(f"pulls/{n}/comments?per_page=100", pages=True)
+              for e in [*events, *inline]:
+                  kind = e.get("event", "commented")
+                  if (kind == "convert_to_draft" or kind in {"commented", "reviewed"} and
+                          re.search(r"@copilot\b", e.get("body") or "", re.I)):
+                      when = e.get("updated_at") or e.get("submitted_at") or e["created_at"]
+                      if datetime.fromisoformat(when) >= times[-1]:
+                          return False
+              return True
 
-          # A new request can arrive after mark-ready, including between reconciliations.
-          armable() {
-            eligible arm <<<"$pull" && { ! eligible managed <<<"$pull" || gate session_waiting; }
-          }
+          query = """query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){
+            pullRequest(number:$n){id headRefOid autoMergeRequest{enabledBy{login}} mergeQueueEntry{id}
+              timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
+                nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt actor{login}
+                  beforeCommit{parents(first:2){totalCount nodes{oid}}}}}}}}}"""
 
-          gate() {
-            case "$1" in
-              session_waiting) completed_session && return 0 ;;
-              checks_waiting) required_checks_green && return 0 ;;
-              checks_failed) live_checks_allow_queue && return 0 ;;
-            esac
-            wait_reason="$1"
-            return 1
-          }
+          def queue(n):
+              response = json.loads(gh("api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner,
+                                       "-f", "repo=" + name, "-F", f"n={n}"))
+              if response.get("errors"):
+                  raise ValueError("Incomplete queue response")
+              q = response["data"]["repository"]["pullRequest"]
+              if (type(q["id"]) is not str or not q["id"] or not re.fullmatch("[0-9a-f]{40}", q["headRefOid"]) or
+                      not isinstance(q["timelineItems"]["nodes"], list) or len(q["timelineItems"]["nodes"]) > 1):
+                  raise ValueError("Invalid queue state")
+              for key in ("autoMergeRequest", "mergeQueueEntry"):
+                  if q[key] is not None and not isinstance(q[key], dict):
+                      raise ValueError("Invalid queue state")
+              return q
 
-          migration_allowed() {
-            [ "$MIGRATION_VERIFIED" = true ]
-          }
+          def withdrawn(n, q):
+              if q["mergeQueueEntry"] is not None:
+                  gh("api", "graphql", "-f", "query=mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}",
+                     "-f", "id=" + q["id"])
+                  q = queue(n)
+                  if q["mergeQueueEntry"] is not None:
+                      raise RuntimeError("Queue withdrawal not verified")
+              if q["autoMergeRequest"] is not None:
+                  gh("pr", "merge", str(n), "--repo", repo, "--disable-auto")
+                  q = queue(n)
+                  if q["autoMergeRequest"] is not None or q["mergeQueueEntry"] is not None:
+                      raise RuntimeError("Auto-merge withdrawal not verified")
 
-          refresh_pull() {
-            if pull="$(gh api "repos/$GH_REPO/pulls/$number" |
-              jq -ec 'select((.state == "closed" or .state == "open") and has("auto_merge"))')"; then
-              if [ "${1:-}" = initial ] || [ "$issuer" = bootstrap ] ||
-                 ! jq -e '.state == "open" and .auto_merge != null' <<<"$pull" >/dev/null; then return 0; fi
-            else
-              incomplete=1
-            fi
-            merge_or_closed --disable-auto || failed=1
-            return 1
-          }
+          def removal_gate(p, q):
+              nodes = q["timelineItems"]["nodes"]
+              if not nodes:
+                  return None
+              [event] = nodes
+              if event["__typename"] == "AddedToMergeQueueEvent":
+                  return None
+              if event["__typename"] != "RemovedFromMergeQueueEvent":
+                  raise ValueError("Unknown queue event")
+              reason = (event["reason"] or "").lower()
+              if reason == "manual" and (event["actor"] or {}).get("login") == "changelog-factory[bot]":
+                  return None  # Hold released after our own dequeue.
+              parents = (event["beforeCommit"] or {}).get("parents") or {}
+              nodes = parents.get("nodes", [])
+              if (parents.get("totalCount") != 2 or len(nodes) != 2 or
+                      not all(re.fullmatch("[0-9a-f]{40}", c["oid"]) for c in nodes)):
+                  return "queue_unverified"
+              if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
+                  return f"queue_failed:{p['head']['sha']}"
+              if p["head"]["sha"] in {c["oid"] for c in nodes} or pushed(p) <= datetime.fromisoformat(event["createdAt"]):
+                  return "queue_unverified"
+              return None
 
-          same_revision() {
-            [[ "$checked_base" =~ ^[0-9a-f]{40}$ ]] &&
-              jq -e --arg base "$checked_base" '.base.sha == $base' <<<"$pull" >/dev/null
-          }
+          def blocked(p):
+              return managed(p) and (p["title"] or "").startswith("Blocked:")
 
-          clean_revision() {
-            local revision
-            revision="$(gh pr view "$number" --repo "$GH_REPO" --json mergeStateStatus,baseRefOid,headRefOid)" ||
-              { incomplete=1; return 1; }
-            jq -e --arg base "$checked_base" --arg head "$checked_sha" '
-              .mergeStateStatus == "CLEAN" and .baseRefOid == $base and .headRefOid == $head' <<<"$revision" >/dev/null
-          }
+          def reconcile_blocked(n, p):
+              count, head, base = p["changed_files"], p["head"]["sha"], p["base"]["sha"]
+              files = api(f"pulls/{n}/files?per_page=100", pages=True)
+              paths = set()
+              if type(count) is not int or len(files) != count or len({f["filename"] for f in files}) != count:
+                  raise ValueError("Incomplete diff")
+              for f in files:
+                  if f["status"] in {"renamed", "copied"}:
+                      paths.add(f["previous_filename"])
+                  elif f["status"] not in {"added", "modified", "removed", "changed"}:
+                      raise ValueError("Invalid file status")
+                  paths.add(f["filename"])
+              if not all(type(path) is str and path for path in paths):
+                  raise ValueError("Missing diff path")
 
-          on_elected_base() {
-            local main
-            main="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')" || { failed=1; return 1; }
-            [[ "$main" =~ ^[0-9a-f]{40}$ ]] || { failed=1; return 1; }
-            [ "$main" = "$BASE" ]
-          }
+              def live():
+                  row = api(f"pulls/{n}")
+                  return (row if same(row, head) and blocked(row) and not labels(row) & holds and
+                          row["base"]["sha"] == base and row["changed_files"] == count and row["auto_merge"] is None
+                          else None)
 
-          keep_pinned_request() {
-            local original_rules="$rules" checked_sha="$HEAD" checked_base="$BASE"
-            local pull="$pull" rules="$rules" issuer="$issuer"
-            armable && required_checks_green && clean_revision &&
-              read_rules && [ "$rules" = "$original_rules" ] &&
-              pull="$(gh api "repos/$GH_REPO/pulls/$number")" &&
-              same_revision && armable && jq -e '.auto_merge != null and
-                .mergeable_state != "behind" and (.auto_merge.enabled_by.login | type == "string" and
-                  length > 0 and . != "github-actions[bot]")' <<<"$pull" >/dev/null &&
-              on_elected_base
-          }
+              def comment(path, text, *, issue=False, verify):
+                  comments = api(path + "/comments?per_page=100", pages=True, issue=issue)
+                  if not any((c["user"]["id"] == 41898282 or not issue and os.environ["FACTORY_APP_ID"] and
+                              str((c.get("performed_via_github_app") or {}).get("id")) == os.environ["FACTORY_APP_ID"])
+                             and c["body"] == text for c in comments) and verify():
+                      gh("api", "--method", "POST", f"repos/{repo}/{path}/comments", "-f", "body=" + text, "--silent", issue=issue)
 
-          failed=0
-          skipped=()
-          reasons=()
-          reason() {
-            reasons+=("$number:$1")
-          }
-          skip() {
-            echo "::warning::Skipped merge reconciliation for PR #$number." >&2
-            if (( ${#skipped[@]} < 100 )); then skipped+=("$number"); else failed=1; fi
-            reason merge_error
-          }
-          if [ "$PHASE" = arm ]; then
-            if [[ -n "$CANDIDATE$HEAD$BASE" ]] &&
-              ! [[ "$CANDIDATE" =~ ^[1-9][0-9]*$ && "$HEAD" =~ ^[0-9a-f]{40}$ && "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
-              CANDIDATE=""
-              failed=1
-            fi
-            selected=""
-            while IFS= read -r number; do
-              [ -n "$number" ] || continue
-              [[ "$number" =~ ^[1-9][0-9]*$ ]]
-              if [ "$number" = "$CANDIDATE" ]; then selected="$number"; continue; fi
-              current=""
-              issuer=unknown
-              refresh_pull initial || { failed=1; skip; continue; }
-              if jq -e '.state == "open" and .auto_merge != null' <<<"$pull" >/dev/null; then
-                merge_or_closed --disable-auto || { failed=1; skip; continue; }
-                refresh_pull || { failed=1; skip; continue; }
-              fi
-            done <<<"$numbers"
-            numbers="$selected"
-          elif [ "$PHASE" != prepare ]; then
-            exit 1
-          fi
-          reconcile() {
-            local incomplete=0 wait_reason=""
-            if [ "$PHASE" = prepare ]; then local failed=0; fi
-            reconcile_one
-            if [ "$failed" != 0 ]; then return 78; fi
-            if [ "$incomplete" != 0 ]; then return 79; fi
-          }
+              row = live()
+              if not row:
+                  return
+              real = bool(paths - {".swift-version", ".xcode-version", ".tool-versions"})
+              if real and not row["draft"]:
+                  gh("pr", "ready", str(n), "--repo", repo, "--undo")
+              elif not real and not row["draft"]:
+                  return
+              links = json.loads(gh("pr", "view", str(n), "--repo", repo, "--json", "closingIssuesReferences"))
+              issues = {i["number"] for i in links["closingIssuesReferences"] if
+                        (i["repository"]["owner"]["login"] + "/" + i["repository"]["name"]).lower() == repo.lower()}
+              if len(issues) == 1:
+                  [i] = issues
+                  if type(i) is not int or i <= 0:
+                      raise ValueError("Invalid issue")
+                  path = f"issues/{i}"
 
-          reconcile_one() {
-            current=""
-            legacy=false
-            refresh_rules
-            refresh_pull initial || return 0
-            if [ "$(jq -r '.state == "open" and .base.ref == "main"' <<<"$pull")" != true ]; then
-              return 0
-            fi
-            if [ "$PHASE" = arm ] && { [ "$failed" != 0 ] || ! jq -e --arg head "$HEAD" --arg base "$BASE" \
-              '.head.sha == $head and .base.sha == $base' <<<"$pull" >/dev/null; }; then
-              printf '%s' stale_revision >&3
-              if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              return 0
-            fi
-            if [ "$issuer" = unknown ]; then
-              if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              return 0
-            fi
-            if [ "$PHASE" = arm ] && [ "$issuer" != bootstrap ] && jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then
-              if jq -e '.auto_merge.enabled_by.login == "github-actions[bot]"' <<<"$pull" >/dev/null; then legacy=true; fi
-              if [ "$legacy" = false ] && keep_pinned_request; then return 0; fi
-              merge_or_closed --disable-auto
-              if [ -n "$current" ]; then return 0; fi
-              if [ "$legacy" = true ] && ! migration_allowed; then return 0; fi
-              refresh_rules
-              if [ "$issuer" = unknown ] || [ "$failed" != 0 ]; then return 0; fi
-              refresh_pull || return 0
-              if ! jq -e '.state == "open" and .base.ref == "main"' <<<"$pull" >/dev/null; then return 0; fi
-            fi
-            checked_sha="$(jq -r '.head.sha' <<<"$pull")"
-            checked_base="$(jq -r '.base.sha' <<<"$pull")"
-            [[ "$checked_sha" =~ ^[0-9a-f]{40}$ ]]
-            if eligible blocked <<<"$pull"; then
-              if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              if [ -z "$current" ] && [ "$RECOVERY_CLEAR" = true ]; then reconcile_blocked; fi
-              return 0
-            fi
-            if eligible ready <<<"$pull" && same_revision && gate session_waiting &&
-              gate checks_waiting && gate session_waiting; then
-              refresh_pull || return 0
-              if ! same_revision || ! eligible ready <<<"$pull"; then printf '%s' stale_revision >&3; return 0; fi
-              gh pr ready "$number" --repo "$GH_REPO"
-              refresh_rules
-              refresh_pull || return 0
-              if [ "$issuer" = unknown ]; then return 0; fi
-              if ! eligible managed <<<"$pull"; then return 0; fi
-            fi
-            if ! armable; then
-              printf '%s' "$wait_reason" >&3
-              if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              return 0
-            fi
-            if ! live_checks_allow_queue; then
-              printf '%s' checks_failed >&3
-              if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              return 0
-            fi
-            if [ "$PHASE" = prepare ]; then
-              refresh_pull initial || return 0
-              if ! same_revision || ! armable; then
-                printf '%s' "${wait_reason:-stale_revision}" >&3
-                if jq -e '.state == "open" and .auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-                return 0
-              fi
-              if [ "$issuer" != bootstrap ] && jq -e '.auto_merge != null' <<<"$pull" >/dev/null &&
-                { jq -e '.mergeable_state == "behind"' <<<"$pull" >/dev/null || ! required_checks_green || ! clean_revision; }; then
-                if jq -e '.auto_merge.enabled_by.login == "github-actions[bot]"' <<<"$pull" >/dev/null; then legacy=true; fi
-                merge_or_closed --disable-auto
-                if [ "$legacy" = true ] && ! migration_allowed; then return 0; fi
-                refresh_pull || return 0
-                if ! same_revision || ! armable; then return 0; fi
-              fi
-              printf '%s' "$checked_sha" >&3
-              return 0
-            fi
-            if [ "$checked_sha" != "$HEAD" ] || [ "$checked_base" != "$BASE" ] || ! same_revision ||
-              ! on_elected_base; then
-              printf '%s' stale_revision >&3
-              if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              return 0
-            fi
-            if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then
-              if ! migration_allowed ||
-                 ! jq -e '.auto_merge.enabled_by.login == "github-actions[bot]"' <<<"$pull" >/dev/null; then
-                return 0
-              fi
-              merge_or_closed --disable-auto
-              if [ -n "$current" ]; then return 0; fi
-              refresh_rules
-              refresh_pull || return 0
-              if [ "$issuer" = unknown ] || ! armable || jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then return 0; fi
-            fi
-            if [ "$issuer" != bootstrap ]; then
-              if ! same_revision; then printf '%s' stale_revision >&3; return 0; fi
-              if ! required_checks_green; then printf '%s' checks_waiting >&3; return 0; fi
-              refresh_pull || return 0
-              if ! same_revision || ! armable; then printf '%s' "${wait_reason:-stale_revision}" >&3; return 0; fi
-              if ! clean_revision; then return 0; fi
-            fi
-            refresh_pull || return 0
-            if ! same_revision || ! armable || ! gate checks_failed || ! on_elected_base; then
-              printf '%s' "${wait_reason:-stale_revision}" >&3
-              if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              return 0
-            fi
-            if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then return 0; fi
-            if ! merge_or_closed --auto --merge --match-head-commit "$HEAD"; then
-              if [ "$issuer" != bootstrap ]; then merge_or_closed --disable-auto; fi
-              exit 1
-            fi
-            if [ "$issuer" != bootstrap ] && [ -z "$current" ]; then
-              refresh_pull || return 0
-            fi
-          }
+                  def target():
+                      issue = api(path, issue=True)
+                      return live() and issue["state"] == "open" and "pull_request" not in issue and "factory:halt" not in labels(issue)
 
-          while IFS= read -r number; do
-            [ -n "$number" ] || continue
-            [[ "$number" =~ ^[1-9][0-9]*$ ]]
-            # Keep errexit inside each PR. Calling reconcile in an `if` would disable it.
-            set +e
-            nominee="$(set -e; reconcile 3>&1 >&2)"
-            status=$?
-            set -e
-            if (( status != 0 )); then
-              skip
-              if [[ "$PHASE" = arm || "$status" = 78 ]]; then failed=1; fi
-              continue
-            fi
-            case "$nominee" in
-              checks_failed|checks_waiting|session_waiting|stale_revision) reason "$nominee"; continue ;;
-            esac
-            if [ -n "$nominee" ]; then
-              [[ "$nominee" =~ ^[0-9a-f]{40}$ ]]
-              nominees="$(jq -c --arg n "$number" --arg sha "$nominee" '.[$n] = $sha' <<<"$nominees")"
-            fi
-          done <<<"$numbers"
-          if (( ${#skipped[@]} )); then printf 'skipped=%s\n' "${skipped[*]}" >> "$GITHUB_OUTPUT"; fi
-          if (( ${#reasons[@]} )); then printf 'reasons=%s\n' "${reasons[*]}" >> "$GITHUB_OUTPUT"; fi
-          if [ "$PHASE" = prepare ] && [ "$failed" = 0 ]; then
-            printf 'nominees=%s\n' "$nominees" >> "$GITHUB_OUTPUT"
-          fi
-          exit "$failed"
+                  if target():
+                      if "factory:parked" not in labels(api(path, issue=True)):
+                          try:
+                              gh("api", f"repos/{repo}/labels/factory%3Aparked", "--silent", issue=True)
+                          except RuntimeError:
+                              if not target():
+                                  return
+                              gh("label", "create", "factory:parked", "--repo", repo, issue=True)
+                          if not target():
+                              return
+                          gh("api", "--method", "POST", f"repos/{repo}/{path}/labels", "-f", "labels[]=factory:parked", "--silent", issue=True)
+                      comment(path, f"Copilot reported blocked work in #{n}. The issue stays open for manual review.",
+                              issue=True, verify=target)
+              if real:
+                  comment(f"issues/{n}", "Keeping this draft open because it contains changes beyond toolchain pins. The blocker needs manual review.", verify=live)
+              elif (live() or {}).get("draft") is True:
+                  gh("pr", "close", str(n), "--repo", repo, "--comment", "Closing this draft because Copilot marked the work blocked.")
+
+          def reconcile(n):
+              q = queue(n)
+
+              def verify(fn, *args):
+                  try:
+                      return fn(*args)
+                  except (ValueError, KeyError, TypeError, RuntimeError):
+                      withdrawn(n, q)
+                      raise
+
+              p = verify(api, f"pulls/{n}")
+              if p["state"] != "open" or p["base"]["ref"] != "main":
+                  return
+              head = p["head"]["sha"]
+              def eligible(p):
+                  return same(p, head) and not labels(p) & holds and authorized(p) and not blocked(p)
+              if not eligible(p):
+                  withdrawn(n, q)
+                  if same(p, head) and not labels(p) & holds and blocked(p) and os.environ["RECOVERY_CLEAR"] == "true":
+                      reconcile_blocked(n, p)
+                  return
+              if q["headRefOid"] != head:
+                  withdrawn(n, q)
+                  return "stale_revision"
+              if (p["draft"] and not managed(p)) or (managed(p) and not verify(finished, n, p)):
+                  withdrawn(n, q)
+                  return "session_waiting" if managed(p) else None
+              rules = verify(queue_rules)
+              if not rules:
+                  withdrawn(n, q)
+                  raise ValueError("Native queue rules not verified")
+              checks = verify(required, n)
+              if red(checks):
+                  withdrawn(n, q)
+                  return "checks_failed"
+              if p["draft"]:
+                  if not verify(green, head, rules, checks):
+                      return "checks_waiting"
+                  if not verify(finished, n, p):
+                      return "session_waiting"
+                  p = verify(api, f"pulls/{n}")
+                  if not eligible(p) or not p["draft"] or not managed(p):
+                      return "stale_revision"
+                  gh("pr", "ready", str(n), "--repo", repo)
+
+              p = verify(api, f"pulls/{n}")
+              q = verify(queue, n)
+              if q["headRefOid"] != head or not eligible(p) or p["draft"] or managed(p) and not verify(finished, n, p):
+                  withdrawn(n, q)
+                  return "stale_revision"
+              if q["mergeQueueEntry"] is not None:
+                  return
+              if reason := verify(removal_gate, p, q):
+                  withdrawn(n, q)
+                  return reason
+              if q["autoMergeRequest"] is not None:
+                  if (os.environ["MIGRATION_VERIFIED"] != "true" or
+                          q["autoMergeRequest"]["enabledBy"]["login"] != "github-actions[bot]"):
+                      return
+                  withdrawn(n, q)
+                  return  # Fresh reconciliation before rearming with App.
+              if not verify(queue_rules):
+                  raise ValueError("Native queue no longer verified")
+              if red(verify(required, n)):
+                  withdrawn(n, q)
+                  return "checks_failed"
+              p = verify(api, f"pulls/{n}")
+              q = verify(queue, n)
+              if not eligible(p) or p["draft"]:
+                  withdrawn(n, q)
+                  return "stale_revision"
+              if q["headRefOid"] != head:
+                  withdrawn(n, q)
+                  return "stale_revision"
+              if reason := verify(removal_gate, p, q):
+                  withdrawn(n, q)
+                  return reason
+              if q["mergeQueueEntry"] is not None or q["autoMergeRequest"] is not None:
+                  return
+              # No strategy or --admin fallback; gh must observe the queue too.
+              gh("pr", "merge", str(n), "--repo", repo, "--auto", "--match-head-commit", head)
+
+          skipped, reasons = [], []
+          for row in api("pulls?state=open&base=main&per_page=100", pages=True):
+              n = row["number"]
+              if type(n) is not int or n <= 0:
+                  raise ValueError("Invalid PR number")
+              try:
+                  reason = reconcile(n)
+              except (RuntimeError, ValueError, KeyError, TypeError):
+                  skipped.append(str(n))
+                  reason = "merge_error"
+              if reason:
+                  reasons.append(f"{n}:{reason}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print("skipped=" + " ".join(skipped), "reasons=" + " ".join(reasons),
+                    f"gh_operations={operations}", sep="\n", file=output)
+          if skipped:
+              raise SystemExit("Could not reconcile PRs: " + ", ".join(skipped))

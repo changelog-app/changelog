@@ -43,7 +43,6 @@ SKIPS = {
     "disabled": "Assignment disabled",
     "assign_cap": "Normal slots full",
     "assign_full": "All slots full",
-    "assign_overlap": "Plan paths overlap an open pull request",
     "assign_state": "Not eligible for assignment",
     "assign_halted": "Assignment halted",
     "assign_parked": "Assignment parked",
@@ -58,13 +57,17 @@ SKIPS = {
     "assign_error": "Assignment check failed",
     "watchdog_error": "Watchdog check failed",
     "merge_error": "Merge check failed",
-    "writer_unavailable": "Branch update credential unavailable",
     "stale_revision": "Revision changed during sweep",
     "checks_failed": "Required checks failed",
     "checks_waiting": "Required checks are not green",
     "session_waiting": "Copilot session not complete",
-    "merge_timeout": "Merge candidate timed out",
-    "merge_waiting": "Another merge candidate has priority",
+    "queue_failed": "GitHub removed this head after merge-group checks failed",
+    "queue_ci-core": "Failed merge-group check: ci-core",
+    "queue_ci-ios": "Failed merge-group check: ci-ios",
+    "queue_unverified": "Queue history not verified",
+    "queue_repair_sent": "Repair requested for this head",
+    "queue_repair_limit": "No repair requests left for this pull request",
+    "queue_no_receipt": "No repair request confirmed for this head",
     "planner_limit": "Planner retries exhausted",
     "runner_limit": "Runner retry limit reached",
     "repair_limit": "Repair requests exhausted",
@@ -80,24 +83,36 @@ SKIPS = {
 # Prefer the first actionable wait. Keep other observed skips in the reason cell.
 WAITS = [
     ({"assign_full", "assign_cap"}, "Free slot", "Factory: assign after a slot opens"),
-    ({"assign_overlap"}, "Conflicting pull request", "Factory: recheck changed paths"),
     ({"assign_plan", "planner_limit"}, "Verified plan", "Maintainer: review the plan"),
     ({"assign_decision", "decision_invalid", "assign_major", "needs_decision"},
      "Owner decision", "Owner: review the decision"),
     ({"repair_limit", "runner_limit"}, "Manual review", "Maintainer: inspect failed checks"),
-    ({"merge_waiting"}, "Merge slot", "Factory: recheck the merge queue"),
+    ({"queue_repair_limit"}, "Manual review", "Maintainer: inspect failed merge-group checks"),
+    ({"queue_repair_sent"}, "Repair", "Copilot: repair failed merge-group checks"),
+    ({"queue_failed"}, "New head", "Author: resolve failed merge-group checks"),
     ({"checks_failed", "repair_sent"}, "Repair", "Author: resolve failed checks"),
     ({"checks_waiting"}, "Required checks", "Factory: recheck the pull request head"),
     ({"session_waiting"}, "Copilot session", "Copilot: finish the session"),
-    ({"writer_unavailable"}, "Branch update credential", "Factory: retry the protected update"),
     ({"disabled"}, "Assignment configuration", "Owner: review assignment settings"),
 ]
+
+# Accept previously published rows on the first sweep after upgrading. Never emit them.
+RETIRED = {
+    "Plan paths overlap an open pull request": ("Conflicting pull request", "Factory: recheck changed paths"),
+    "Merge candidate timed out": None,
+    "Another merge candidate has priority": ("Merge slot", "Factory: recheck the merge queue"),
+    "Branch update credential unavailable": ("Branch update credential", "Factory: retry the protected update"),
+}
+QUEUE_CHECKS = {"queue_ci-core", "queue_ci-ios"}
+QUEUE_CODES = QUEUE_CHECKS | {"queue_failed", "queue_repair_sent", "queue_repair_limit"}
 
 
 def next_action(template, extra):
     state, _, waiting, action = TEMPLATES[template]
     if template not in {"halt", "park", "reject", "blocked", "unknown"}:
         for codes, wait, act in WAITS:
+            if codes & QUEUE_CODES and template not in {"review", "armed", "draft"}:
+                continue
             if any(SKIPS[c] in extra for c in codes):
                 return state, wait, act
     return state, waiting, action
@@ -110,7 +125,7 @@ def stamp(value):
     return value
 
 
-def notes(sweeps):
+def notes(sweeps, items):
     reasons, retries = {}, {}
     for controller, result in sweeps.items():
         outputs = result.get("outputs", {})
@@ -118,6 +133,17 @@ def notes(sweeps):
         for token in outputs.get("reasons", "").split():
             n, _, code = token.partition(":")
             if re.fullmatch(r"[1-9][0-9]{0,14}", n) and controller in SKIPS:
+                base, _, sha = code.partition(":")
+                if base in QUEUE_CODES:
+                    item = items.get(int(n))
+                    if base in QUEUE_CHECKS:
+                        sha, _, group = sha.partition(":")
+                        if not re.fullmatch(r"[a-f0-9]{40}", group):
+                            continue
+                    if (controller != "watchdog" or not item or item[:2] != ("PR", sha)
+                            or not re.fullmatch(r"[a-f0-9]{40}", sha)):
+                        continue
+                    code = base
                 specific.add(int(n))
                 reasons.setdefault(int(n), set()).add(SKIPS.get(code, SKIPS[controller]))
         for n in outputs.get("skipped", "").split():
@@ -131,7 +157,7 @@ def notes(sweeps):
 
 
 def render(repo, items, prior, now, success, remaining, used, cap, sweeps, run_id="", assign_enabled=True):
-    reasons, retries = notes(sweeps)
+    reasons, retries = notes(sweeps, items)
     last = stamp(now) if success else prior.get("last_success")
     old = {r["number"]: r for r in prior.get("rows", [])}
     lines = [MARKER, "", f"Last successful sweep: {last or EMPTY} · API budget remaining: "
@@ -139,6 +165,7 @@ def render(repo, items, prior, now, success, remaining, used, cap, sweeps, run_i
              f"{used if used is not None else EMPTY}/{cap} (+1 unblocker)", "", COLUMNS, RULE]
     for n, (kind, head, template) in sorted(items.items()):
         extra = reasons.get(n, set())
+        previous = old.get(n, {})
         for stage, templates in (("assign", {"plan", "major"}), ("decisions", {"decision"}),
                                  ("watchdog", {"draft", "review", "armed", "idea", "park", "assign"})):
             result = sweeps.get(stage, {})
@@ -149,9 +176,16 @@ def render(repo, items, prior, now, success, remaining, used, cap, sweeps, run_i
             elif (result.get("result") in {"skipped", "cancelled", "failure"}
                   or "inventory" in result.get("outputs", {}).get("skipped", "").split()):
                 extra = extra | {SKIPS[stage]}
+        if (kind == "PR" and head and head == previous.get("head") and
+                ("watchdog" not in sweeps or SKIPS["queue_unverified"] in extra or SKIPS["watchdog"] in extra)):
+            # Preserve a verified failure through an incomplete read, never across heads.
+            extra = extra | (set(previous["reason"].split("; ")) & {SKIPS[c] for c in QUEUE_CODES})
+        if extra & {SKIPS["queue_repair_sent"], SKIPS["queue_repair_limit"]}:
+            extra = extra | {SKIPS["queue_failed"]}
+        elif SKIPS["queue_failed"] in extra:
+            extra = extra | {SKIPS["queue_no_receipt"]}
         state, waiting, action = next_action(template, extra)
         reason = "; ".join([TEMPLATES[template][1], *sorted(extra)])
-        previous = old.get(n, {})
         unchanged = (previous.get("reason"), previous.get("head")) == (reason, head)
         since = previous["since"] if unchanged else now
         left = ", ".join(f"{key}: {value}" for key, value in sorted(retries.get(n, {}).items()))
@@ -181,9 +215,11 @@ def parse(body, repo):
         item, head, state, reason, since, waiting, action, left, link = fields
         ident = re.fullmatch(r"(Issue|PR) #([1-9][0-9]{0,14})", item)
         base, *extra = reason.split("; ")
-        if (not ident or not any(base == fields[1] and (state, waiting, action) == next_action(key, extra)
+        if (not ident or not any(base == fields[1] and fields[0] == state and
+                                 ((state, waiting, action) == next_action(key, extra)
+                                  or any(RETIRED.get(text) == (waiting, action) for text in extra))
                                  for key, fields in TEMPLATES.items())
-                or not set(extra) <= set(SKIPS.values()) or not re.fullmatch(r"[a-f0-9]{40}|—", head)
+                or not set(extra) <= set(SKIPS.values()) | RETIRED.keys() or not re.fullmatch(r"[a-f0-9]{40}|—", head)
                 or left != EMPTY and not re.fullmatch(r"(?:planner|repair|runner|session): [012]"
                                                        r"(?:, (?:planner|repair|runner|session): [012])*", left)):
             raise ValueError("invalid factory status fields")

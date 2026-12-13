@@ -127,9 +127,9 @@ The dashboard cannot approve, assign or merge work.
 ### Restart and reconciliation
 
 `factory-tick.yml` runs from `main` on dispatch, CI or planner completion,
-issue and comment changes, and backup cron at minutes 7 and 37. A merge to
-`main` wakes the tick. An unmerged close frees its slot on the next sweep.
-Privileged jobs never execute a PR revision.
+issue and comment changes, and backup cron at minutes 7 and 37. On PR close,
+`CI iOS` skips the build under a non-required check name. Its completion wakes
+the tick on `main`. Privileged jobs never execute a PR revision.
 Events carry no assignment or merge authority.
 
 Each full sweep runs watchdog (including native queue admission),

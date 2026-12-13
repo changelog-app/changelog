@@ -8,8 +8,7 @@ from .tick import API, number, parse_time
 from .watchdog import BOT_ID
 
 
-WATCHDOG = ("watchdog", "prepare / enable", "elect", "arm / enable", "record",
-            "update_behind", "release_unused", "nudge")
+WATCHDOG = ("watchdog", "merge / enable", "nudge")
 JOBS = {
     "assign": ("models", "assign"),
     "auto-merge": ("relay", "enable"),
@@ -23,7 +22,6 @@ JOBS = {
     "planner.lock": ("activation", "agent", "conclusion", "deduplicate", "detection",
                      "pre_activation", "route", "safe_outputs"),
     "retro": ("metrics",),
-    "slot-signal": ("signal",),
     "trusted-checks": ("evaluate", "publish"),
     "watchdog": WATCHDOG,
     "tick": ("inventory", "restart", "assign / models", "assign / assign", "decisions / remind",
