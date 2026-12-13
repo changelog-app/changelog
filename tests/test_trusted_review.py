@@ -155,6 +155,8 @@ class ReportingTests(unittest.TestCase):
         repo = "example/repo"
         run = {"event": "pull_request", "path": ".github/workflows/ci.yml", "conclusion": "failure",
                "head_repository": {"full_name": repo}, "head_sha": head, "run_attempt": 1}
+        app = {"id": 368122559, "login": "changelog-factory[bot]", "type": "Bot"}
+        recovery_labels = [{"name": "factory:revert"}, {"name": "factory:unblocker"}]
         comments, labels = [], []
 
         def request(method, path, body=None):
@@ -164,14 +166,22 @@ class ReportingTests(unittest.TestCase):
                 else:
                     labels.append(body)
             elif path.endswith("/pulls?page=1&per_page=100"):
-                return [{"number": 8, "state": "open", "user": {"id": 198982749, "login": "bot"},
-                         "head": {"sha": head, "repo": {"full_name": repo}},
+                return [{"number": 8, "state": "open", "user": author, "labels": pr_labels,
+                         "head": {"sha": head, "ref": ref, "repo": {"full_name": repo}},
                          "base": {"ref": "main", "repo": {"full_name": repo}}}]
             else:
                 return comments
 
-        for path, attempt in [("ci.yml", 1), ("ci-ios.yml", 1), ("ci.yml", 2), ("ci-ios.yml", 2)]:
-            event = {"workflow_run": {**run, "path": ".github/workflows/" + path, "run_attempt": attempt}}
-            reports.record_red(request, event, repo, [])
-        self.assertEqual(labels, [{"labels": ["needs:decision"]}])
-        self.assertEqual(len(comments), 3)
+        for author, ref, pr_labels, eligible in [
+                ({"id": 198982749, "login": "bot"}, "copilot/example", [], True),
+                (app, "fix/smoke-revert-17", recovery_labels, True),
+                (app, "fix/smoke-revert-17", [], False),
+                (app, "fix/unrelated", recovery_labels, False)]:
+            with self.subTest(author=author, ref=ref, labels=pr_labels):
+                comments.clear()
+                labels.clear()
+                for path, attempt in [("ci.yml", 1), ("ci-ios.yml", 1), ("ci.yml", 2), ("ci-ios.yml", 2)]:
+                    event = {"workflow_run": {**run, "path": ".github/workflows/" + path, "run_attempt": attempt}}
+                    reports.record_red(request, event, repo, [])
+                self.assertEqual(labels, [{"labels": ["needs:decision"]}] if eligible else [])
+                self.assertEqual(len(comments), 3 if eligible else 0)

@@ -11,6 +11,7 @@ import time
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 PREFIXES = (b".github/workflows/factory-", b"scripts/factory/", b".github/factory/")
+FAILED = {"failure", "startup_failure", "timed_out"}
 
 
 def api(repo, route, *, data=None, pages=False):
@@ -74,33 +75,54 @@ def probe(repo, sha, names, deadline):
             if type(run) is not int or run <= 0 or run in pending:
                 raise ValueError("Missing or repeated dispatch receipt")
             pending[run] = name
+        except subprocess.CalledProcessError as error:
+            # A rejected workflow on the same protected revision is evidence.
+            # An ambiguous transport failure is not. Never replay a dispatch.
+            try:
+                status = str(json.loads(error.stdout)["status"])
+            except (TypeError, KeyError, ValueError):
+                status = ""
+            rejected = status in {"404", "422"} and api(repo, "git/ref/heads/main")["object"]["sha"] == sha
+            failures.append((name, None, rejected))
         except (KeyError, ValueError, subprocess.SubprocessError):
-            failures.append((name, None))
-    while pending and not failures and time.monotonic() < deadline:
+            failures.append((name, None, False))
+    while pending and not any(verified for _, _, verified in failures) and time.monotonic() < deadline:
         for run, name in list(pending.items()):
-            result = api(repo, f"actions/runs/{run}")
+            try:
+                result = api(repo, f"actions/runs/{run}")
+            except (ValueError, subprocess.SubprocessError):
+                continue  # Reads may be retried until the deadline.
             if (result["head_sha"] != sha or result["event"] != "workflow_dispatch"
                     or result["path"] != f".github/workflows/{name}" or result["head_branch"] != "main"):
                 # GitHub dispatch accepts a branch or tag, not a commit SHA.
                 # A concurrent main push is not evidence against this merge.
-                output("unattributed", "true")
-                raise ValueError("Dispatch receipt does not identify the merged revision")
+                del pending[run]
+                failures.append((name, None, False))
+                continue
             if result["status"] != "completed":
                 continue
+            try:
+                children = jobs(repo, run)
+            except (ValueError, subprocess.SubprocessError):
+                continue
             del pending[run]
-            children = jobs(repo, run)
-            bad = next((job for job in children if job["conclusion"] not in ("success", "skipped")), None)
+            failed_job = next((job for job in children if job["conclusion"] in FAILED), None)
+            bad = failed_job or next((job for job in children if job["conclusion"] not in ("success", "skipped")), None)
             if bad or result["conclusion"] != "success" or not any(job["conclusion"] == "success" for job in children):
-                failures.append((name, job_url(repo, run, bad) if bad else None))
-        if pending and not failures:
+                verified = (result["conclusion"] in FAILED or failed_job is not None
+                            or (result["conclusion"] == "success" and bool(children)
+                                and all(job["conclusion"] == "skipped" for job in children)))
+                failures.append((name, job_url(repo, run, bad) if bad else None, verified))
+        if pending and not any(verified for _, _, verified in failures):
             time.sleep(10)
     if failures or pending:
-        name, url = failures[0] if failures else (next(iter(pending.values())), None)
-        if not url and api(repo, "git/ref/heads/main")["object"]["sha"] != sha:
-            output("unattributed", "true")
+        name, url, verified = max(failures, key=lambda failure: failure[2]) if failures else (
+            next(iter(pending.values())), None, False)
         output("failed_workflow", name)
         if url:
             output("failure_url", url)
+        if verified:
+            output("verified_failure", "true")
         raise RuntimeError(f"No successful smoke result for {name}")
 
 

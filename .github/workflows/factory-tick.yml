@@ -114,6 +114,7 @@ jobs:
       pending: ${{ steps.state.outputs.pending }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: ${{ !inputs.dry_run }}
         with:
           ref: main
           persist-credentials: false

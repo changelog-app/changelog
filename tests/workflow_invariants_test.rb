@@ -424,7 +424,10 @@ class WorkflowInvariantsTest < Minitest::Test
       "failure() &&" => "always() &&",
       "ref: main" => "ref: ${{ github.head_ref }}",
       "environment: factory-write" => "environment: factory",
-      "issues: write" => "issues: write\n      pull-requests: write",
+      "verified_failure: ${{ steps.probes.outputs.verified_failure }}" => "verified_failure: 'true'",
+      "        if: needs.probe.outputs.verified_failure == 'true'\n        id: app-token" => "        id: app-token",
+      "- name: Propose checked revert\n        if: needs.probe.outputs.verified_failure == 'true'" => "- name: Propose checked revert",
+      "issues: write\n      pull-requests: read" => "issues: write\n      pull-requests: write",
       "failed_workflow: ${{ steps.probes.outputs.failed_workflow }}" => "failed_workflow: other"
     }.each do |old, replacement|
       changed = text.sub(old) { replacement }

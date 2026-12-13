@@ -1,4 +1,5 @@
 import unittest
+import subprocess
 from unittest.mock import patch
 
 from scripts.factory import smoke
@@ -41,16 +42,31 @@ class SmokeTests(unittest.TestCase):
     def test_dispatch_receipt_selects_exact_job(self):
         with self.assertRaises(RuntimeError):
             self.observe([{"workflow_run_id": 42}, self.completed(conclusion="failure"),
-                          [{"jobs": [{"id": 8, "conclusion": "skipped"}, {"id": 9, "conclusion": "failure"}]}]])
+                          [{"jobs": [{"id": 8, "conclusion": "cancelled"}, {"id": 9, "conclusion": "failure"}]}]])
         self.assertEqual(self.api.call_args_list[0].kwargs["data"], {"ref": "main", "inputs": {"dry_run": True}})
         self.output.assert_any_call("failure_url", "https://github.com/example/repo/actions/runs/42/job/9")
         self.output.assert_any_call("failed_workflow", WORKFLOW)
+        self.output.assert_any_call("verified_failure", "true")
 
     def test_rejects_all_skipped_or_missing_receipt(self):
-        for results in ([{"workflow_run_id": 42}, self.completed(), [{"jobs": [{"conclusion": "skipped"}]}]],
-                        [{}]):
-            with self.subTest(results=results), self.assertRaises(RuntimeError):
-                self.observe(results + [{"object": {"sha": SHA}}])
+        with self.assertRaises(RuntimeError):
+            self.observe([{"workflow_run_id": 42}, self.completed(), [{"jobs": [{"conclusion": "skipped"}]}]])
+        self.output.assert_any_call("verified_failure", "true")
+        with self.assertRaises(RuntimeError):
+            self.observe([{}])
+        self.output.assert_called_once_with("failed_workflow", WORKFLOW)
+
+    def test_only_confirmed_dispatch_rejection_can_authorize_recovery(self):
+        error = subprocess.CalledProcessError(1, ["gh"], output='{"status":"422"}')
+        for observed in (SHA, "b" * 40):
+            with self.subTest(observed=observed), self.assertRaises(RuntimeError):
+                self.observe([error, {"object": {"sha": observed}}])
+            self.assertEqual(len(self.output.call_args_list), 2 if observed == SHA else 1)
+
+    def test_poll_timeout_is_inconclusive(self):
+        with patch.object(smoke.time, "monotonic", return_value=float("inf")), self.assertRaises(RuntimeError):
+            self.observe([{"workflow_run_id": 42}])
+        self.output.assert_called_once_with("failed_workflow", WORKFLOW)
 
     def test_successful_dry_run(self):
         self.observe([{"workflow_run_id": 42}, self.completed(), [{"jobs": [{"conclusion": "success"}]}]])
@@ -59,10 +75,25 @@ class SmokeTests(unittest.TestCase):
     def test_failed_child_job_cannot_hide_behind_green_summary(self):
         with self.assertRaises(RuntimeError):
             self.observe([{"workflow_run_id": 42}, self.completed(),
-                          [{"jobs": [{"id": 8, "conclusion": "success"}, {"id": 9, "conclusion": "cancelled"}]}]])
+                          [{"jobs": [{"id": 8, "conclusion": "success"}, {"id": 9, "conclusion": "failure"}]}]])
         self.output.assert_any_call("failure_url", "https://github.com/example/repo/actions/runs/42/job/9")
+        self.output.assert_any_call("verified_failure", "true")
+
+    def test_cancelled_run_opens_incident_only(self):
+        with self.assertRaises(RuntimeError):
+            self.observe([{"workflow_run_id": 42}, self.completed(conclusion="cancelled"),
+                          [{"jobs": [{"id": 9, "conclusion": "cancelled"}]}]])
+        self.output.assert_any_call("failure_url", "https://github.com/example/repo/actions/runs/42/job/9")
+        self.assertNotIn(("verified_failure", "true"), [c.args for c in self.output.call_args_list])
 
     def test_different_main_revision_never_authorizes_recovery(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaises(RuntimeError):
             self.observe([{"workflow_run_id": 42}, self.completed(head_sha="b" * 40)])
-        self.output.assert_called_once_with("unattributed", "true")
+        self.output.assert_called_once_with("failed_workflow", WORKFLOW)
+
+    def test_missing_receipt_does_not_hide_another_workflows_failure(self):
+        with self.assertRaises(RuntimeError):
+            self.observe([{}, {"workflow_run_id": 42}, self.completed(conclusion="failure"),
+                          [{"jobs": [{"id": 9, "conclusion": "failure"}]}]], names=("factory-other.yml", WORKFLOW))
+        self.output.assert_any_call("failed_workflow", WORKFLOW)
+        self.output.assert_any_call("verified_failure", "true")

@@ -68,7 +68,7 @@ module FactoryWorkflowInvariants
   # These are the only inline steps in the tick workflow. Review checkout,
   # untrusted input handling and self-dispatch along with their authority.
   TICK_STEP_DIGESTS = {
-    "inventory" => "495ba86d94ae693068f11bc7f258a3f5de5cdd612a08c4efcb2bd7e2c2e1df2f",
+    "inventory" => "b7cd9872869b392a0caa9c7f730a46013c96c18981bce43b082fe87b7bcb4323",
     "restart" => "f74a4b2b2163e09ab5f20e3cb081cc993873dc4119249acad8434b5064a90b6a"
   }.freeze
   MERGE_TICK = "#{MAIN} && (inputs.tick == true || (!inputs.probe_pr && github.event_name == 'workflow_dispatch'))"
@@ -79,9 +79,9 @@ module FactoryWorkflowInvariants
   # A manual probe may mint the writer token only in the reviewed read path.
   MERGE_PROBE_DIGEST = "6286b0c7b2bd140be54b96598c79c97c1585911acde4f57c05484226893e54c5"
   # Recovery trusts outputs and code from the other main-only jobs; pin them too.
-  SMOKE_DIGEST = "d78907bd5ce5950ea4692b6f47431175ea085f327d8195fc744f8e1475d53da7"
+  SMOKE_DIGEST = "9681f52425381afca80d4445e4d989ef6f91d1a4f7af7b59bdc37f58258b6b62"
   CHECKS = ".github/workflows/factory-trusted-checks.yml"
-  CHECKS_DIGEST = "4dc2bc0ac406a61ed3b08416c3574a74a5d4ea9a12237f7838484fdfffe13187"
+  CHECKS_DIGEST = "d1ae4fcd2711cd92c0b33ea56631e8b89f70d2ebcc88604421f6f4a9950e1f67"
   # Review the entire inline job, including its inputs and entry conditions.
   ASSIGNMENT_JOBS = {
     [".github/workflows/factory-assign.yml", "assign"] => "eb1e28a516d99d7931d503d8e3f6e3215e7887dca165763ae96e5135e50982ab",

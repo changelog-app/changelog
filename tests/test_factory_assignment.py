@@ -212,6 +212,19 @@ class AssignmentWorkflowTests(unittest.TestCase):
         return {"number": 10, "user": {"id": 198982749}, "labels": [],
                 "created_at": "2026-01-10T00:00:00Z"} | fields
 
+    def test_dry_run_resolves_policy_only_from_dispatched_main_revision(self):
+        jobs = load_workflow(WORKFLOW)["jobs"]
+        models = jobs["models"]
+        self.assertEqual(models["if"], "(vars.FACTORY_ASSIGN_ENABLED == 'true' || inputs.dry_run) && "
+                         "github.ref == 'refs/heads/main' && (inputs.tick == true || "
+                         "(toJSON(inputs.tick) != 'false' && github.event_name == 'workflow_dispatch'))")
+        self.assertEqual(jobs["assign"]["if"], "github.ref == 'refs/heads/main'")
+        self.assertEqual([(s.get("if"), s["with"]) for s in models["steps"]
+                          if s.get("uses", "").startswith("actions/checkout@")], [
+            ("${{ !inputs.dry_run }}", {"ref": "main", "persist-credentials": False}),
+            ("inputs.dry_run", {"ref": "${{ github.workflow_sha }}", "persist-credentials": False}),
+        ])
+
     def test_competing_triggers_share_lock_and_count_assignments_before_pr_creation(self):
         workflow = load_workflow(WORKFLOW)
         job = workflow["jobs"]["assign"]

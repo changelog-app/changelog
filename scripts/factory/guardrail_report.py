@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from .diff_inventory import classify
+from .smoke_identity import recovery_pull
 
 
 BOT = 41898282
@@ -85,7 +86,8 @@ def record_red(request, event, repo, allowed):
     if len(pulls) != 1:
         return
     pr = pulls[0]
-    if pr["user"]["id"] not in {198982749, 49699333} and pr["user"]["login"] not in allowed:
+    if (pr["user"]["id"] not in {198982749, 49699333} and
+            pr["user"]["login"] not in allowed and not recovery_pull(pr)):
         return
     n = pr["number"]
     if type(n) is not int or n < 1:

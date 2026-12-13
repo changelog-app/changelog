@@ -203,9 +203,12 @@ App merge triggered `push` workflows and App branch update triggered
 On a `main` push, smoke inspects the full first-parent diff. A merged PR
 touching `.github/workflows/factory-*`, `scripts/factory/` or `.github/factory/`
 dispatches each factory workflow with `dry_run: true`. Smoke tracks returned
-run IDs and checks the tested SHA. A run for a different SHA cannot authorize
-a revert. The recovery job files one bug and proposes at most one revert per
-original PR; normal merge checks still apply.
+run IDs and checks the tested SHA. A timeout, missing receipt or run for a
+different SHA files an incident; none establishes a failure of that merge.
+GitHub rejecting a dispatch with `404` or `422` counts as a failure only
+while `main` still names the merge. Recovery records the bug before minting
+the App token. A verified failure can propose at most one revert per original
+PR; normal merge checks still apply.
 
 `CI` and `CI iOS` completion wake the merge queue through the tick.
 Standalone merger dispatch wakes the watchdog with `merge_only=true` to

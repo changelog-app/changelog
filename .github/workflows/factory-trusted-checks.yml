@@ -102,8 +102,8 @@ jobs:
           EXPECTED_APP_ID: ${{ vars.FACTORY_CHECKS_APP_ID }}
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
         run: |
-          [[ "$EXPECTED_APP_ID" =~ ^[1-9][0-9]*$ ]]
-          test "$(gh api "apps/$APP_SLUG" --jq '.id')" = "$EXPECTED_APP_ID"
+          test "$APP_SLUG" = changelog-checks
+          test "$EXPECTED_APP_ID" = 6187041
           gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=1" --silent
           test "$(python3 -I scripts/factory/capability_probes.py copilot)" = status=healthy
       - name: Publish for the verified live head

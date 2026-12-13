@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 
 from .smoke_identity import LABELS, WRITER, WRITER_ID, writer
 
@@ -60,7 +61,7 @@ def halted(*rows):
     return any(row and "factory:halt" in label_names(row) for row in rows)
 
 
-def prepare_branch(repo, branch, sha, *, can_push):
+def prepare_branch(repo, branch, sha, *, can_push, expected=None):
     # A full main checkout is required. Never apply the reverse patch on main itself.
     command(["gh", "auth", "setup-git", "--hostname", "github.com"], token="GH_TOKEN")
     if git("remote", "get-url", "origin") not in (f"https://github.com/{repo}", f"https://github.com/{repo}.git"):
@@ -73,6 +74,21 @@ def prepare_branch(repo, branch, sha, *, can_push):
     parents = git("show", "-s", "--format=%P", sha).split()
     if len(parents) not in (1, 2):
         raise ValueError("unsupported parent count")
+    ref = f"refs/heads/{branch}"
+    existing = None
+    if git("ls-remote", "--refs", "origin", ref):
+        git("fetch", "--no-tags", "origin", ref)
+        existing = git("rev-parse", "FETCH_HEAD")
+        if expected and existing != expected:
+            raise ValueError("reserved recovery head changed")
+        previous = git("show", "-s", "--format=%P", existing).split()
+        # Replay against its original main revision, never check out the recovery head.
+        mainline = git("rev-list", "--first-parent", f"{sha}^1..{base}").splitlines()
+        if len(previous) != 1 or previous[0] not in mainline or sha not in mainline:
+            raise ValueError("unexpected recovery parent")
+        base = previous[0]
+    elif expected:
+        raise ValueError("reserved recovery branch missing")
     git("switch", "--detach", base)
     args = ["git", "-c", "core.hooksPath=/dev/null", "revert", "--no-commit"]
     result = command([*args, *(["-m", "1"] if len(parents) == 2 else []), sha], check=False)
@@ -84,23 +100,47 @@ def prepare_branch(repo, branch, sha, *, can_push):
     tree = git("write-tree")
     if tree == git("rev-parse", "HEAD^{tree}"):
         return False
-    ref = f"refs/heads/{branch}"
-    if git("ls-remote", "--refs", "origin", ref):
-        # Resume a push whose PR creation failed, but never adopt an unrelated branch.
-        git("fetch", "--no-tags", "origin", ref)
-        if git("show", "-s", "--format=%P %T", "FETCH_HEAD") != f"{base} {tree}":
+    if existing:
+        if git("rev-parse", existing + "^{tree}") != tree:
             raise ValueError("unexpected recovery branch")
-    else:
-        commit = git("-c", f"user.name={WRITER}", "-c",
-                     f"user.email={WRITER_ID}+{WRITER}@users.noreply.github.com",
-                     "commit-tree", tree, "-p", base, "-m", f"Revert factory merge {sha}")
-        if not can_push():
+        return existing
+    commit = git("-c", f"user.name={WRITER}", "-c",
+                 f"user.email={WRITER_ID}+{WRITER}@users.noreply.github.com",
+                 "commit-tree", tree, "-p", base, "-m", f"Revert factory merge {sha}")
+    if not can_push():
+        return None
+    git("push", f"--force-with-lease={ref}:", "origin", f"{commit}:{ref}")
+    return commit
+
+
+def unused_request(repo, n, sha, body, requested):
+    """Return a reserved head only when a lost create cannot account for any PR."""
+    lines = body.splitlines()
+    heads = [line for line in lines if line.startswith("<!-- factory-smoke-head:")]
+    requests = [line for line in lines if line.startswith("<!-- factory-smoke-pr-request:")]
+    if len(heads) != 1 or requests != [requested] or (requested, heads[0]) not in zip(lines, lines[1:]):
+        return None
+    head = re.fullmatch(r"<!-- factory-smoke-head:v1:([a-f0-9]{40}) -->", heads[0])
+    if not head:
+        return None
+    # Head lookups miss renamed branches. Paginate every PR in creation order, including closed PRs.
+    pulls = api(repo, "pulls?state=all&sort=created&direction=asc&per_page=100", pages=True)
+    seen = set()
+    for row in pulls:
+        number = row.get("number")
+        if type(number) is not int or number < 1 or number in seen:
             return None
-        git("push", f"--force-with-lease={ref}:", "origin", f"{commit}:{ref}")
-    return True
+        seen.add(number)
+        if number == n and row.get("merge_commit_sha") != sha:
+            return None
+        if number > n:
+            user_id = (row.get("user") or {}).get("id")
+            if type(user_id) is not int or user_id < 1 or user_id == WRITER_ID:
+                return None
+    return head[1] if n in seen else None
 
 
-def recover(repo, n, sha, url, workflow):
+def recover(repo, n, sha, url, workflow, *, incident_only=False):
     from .smoke import original_pr
 
     if (not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or
@@ -136,12 +176,14 @@ def recover(repo, n, sha, url, workflow):
     if halted(*bugs, *prior):
         return
     bug = bugs[0] if bugs else api(repo, "issues", data={
-        "title": f"Factory smoke failed after #{n}: {workflow}",
-        "body": f"{incident}\n\n`{workflow}` failed after #{n} merged.\n\n[Failing job]({url}).",
+        "title": f"Factory smoke could not verify #{n}: {workflow}",
+        "body": f"{incident}\n\nSmoke could not verify merge #{n} while checking `{workflow}`.\n\n[Failing job]({url}).",
         "labels": ["bug"],
     }, issue=True)
     if bug["user"]["id"] != 41898282:
         raise ValueError("unexpected incident author")
+    if incident_only:
+        return
     bug_path = f"issues/{bug['number']}"
 
     def note(message):
@@ -153,7 +195,7 @@ def recover(repo, n, sha, url, workflow):
         return not halted(api(repo, f"pulls/{n}"), api(repo, bug_path, issue=True))
 
     if was_revert:
-        note("No automatic revert: the failing merge is itself a revert.")
+        note("No automatic revert: this merge is itself a revert.")
         return
     if prior:
         pull = prior[0]
@@ -161,13 +203,17 @@ def recover(repo, n, sha, url, workflow):
                 pull["head"]["ref"] != branch or pull["base"]["ref"] != "main" or
                 (pull["head"]["repo"] or {}).get("full_name") != repo):
             raise ValueError("unverified prior revert")
-    elif requested in bug["body"].splitlines() or "<!-- factory-smoke-revert-pr:v1:" in bug["body"]:
-        # A lost create response or a renamed head cannot authorize a second PR.
+    elif "<!-- factory-smoke-revert-pr:v1:" in bug["body"]:
         return
     else:
         if not clear():
             return
-        created = prepare_branch(repo, branch, sha, can_push=clear)
+        reserved = None
+        if "<!-- factory-smoke-pr-request:" in bug["body"] or "<!-- factory-smoke-head:" in bug["body"]:
+            reserved = unused_request(repo, int(n), sha, bug["body"], requested)
+            if not reserved:
+                return
+        created = prepare_branch(repo, branch, sha, can_push=clear, expected=reserved)
         if created is None:
             return
         if not created:
@@ -175,8 +221,10 @@ def recover(repo, n, sha, url, workflow):
             return
         if not clear():
             return
-        note(requested)
-        if requested not in api(repo, bug_path, issue=True)["body"].splitlines() or not clear():
+        intent = f"{requested}\n<!-- factory-smoke-head:v1:{created} -->"
+        if not reserved:
+            note(intent)
+        if intent not in api(repo, bug_path, issue=True)["body"] or not clear():
             return
         pull = api(repo, "pulls", data={
             "title": f"Revert factory merge #{n} after smoke failure",
@@ -186,15 +234,32 @@ def recover(repo, n, sha, url, workflow):
     if not writer(pull["user"]):
         raise ValueError("unexpected recovery PR author")
     note(f"Revert: #{pull['number']}.\n{reverted(pull['number'])}")
-    if pull["state"] == "open" and not LABELS <= label_names(pull) and not halted(
-            api(repo, f"pulls/{n}"), api(repo, bug_path, issue=True), api(repo, f"pulls/{pull['number']}")):
+    if pull["state"] == "open" and not LABELS <= label_names(pull):
+        live = api(repo, f"pulls/{pull['number']}")
+        record = api(repo, bug_path, issue=True)
+        if live["state"] != "open" or halted(api(repo, f"pulls/{n}"), record, live):
+            return
+        if f"<!-- factory-smoke-head:v1:{live['head']['sha']} -->" not in record["body"].splitlines():
+            raise ValueError("recovery head changed before labeling")
         existing = {label["name"] for label in api(repo, "labels?per_page=100", pages=True, issue=True)}
         for missing in sorted(LABELS - existing):
-            api(repo, "labels", data={"name": missing, "color": "b60205"}, issue=True)
+            try:
+                api(repo, "labels", data={"name": missing, "color": "b60205"}, issue=True)
+            except RuntimeError:
+                # Another original PR may have created the repository label concurrently.
+                if api(repo, f"labels/{missing}", issue=True)["name"] != missing:
+                    raise
         assigned = api(repo, f"issues/{pull['number']}/labels", data={"labels": sorted(LABELS)}, issue=True)
         if not LABELS <= {label["name"] for label in assigned}:
             raise ValueError("missing recovery labels")
 
 
+def main(args):
+    if args not in ([], ["incident"]):
+        raise ValueError("unexpected smoke recovery arguments")
+    recover(*(os.environ[k] for k in ("GH_REPO", "ORIGINAL_PR", "MERGE_SHA", "FAILURE_URL", "FAILED_WORKFLOW")),
+            incident_only=bool(args))
+
+
 if __name__ == "__main__":
-    recover(*(os.environ[k] for k in ("GH_REPO", "ORIGINAL_PR", "MERGE_SHA", "FAILURE_URL", "FAILED_WORKFLOW")))
+    main(sys.argv[1:])
