@@ -73,6 +73,9 @@ class AssignmentIsolationTests(unittest.TestCase):
             self.assertEqual(rest["with"], {"tick": True, "dry_run": dry_run, "recovery_clear":
                              "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}"})
         elif key[0] == "factory-tick.yml":
+            if key[1] == "retro":
+                self.assertEqual(rest["needs"], "budget")
+                guard = "${{ !cancelled() && " + guard + " && (inputs.dry_run || needs.budget.outputs.reporting == 'true') }}"
             self.assertEqual(rest["if"], guard)
             self.assertEqual(rest["with"], {"tick": True, "dry_run": dry_run})
         elif key == ("factory-watchdog.yml", "merge"):

@@ -1,16 +1,17 @@
-"""Publish numeric snapshots and propose fixes without assigning or changing work."""
+"""Publish the last completed week's retro without assigning or changing work."""
 
 from datetime import date, datetime, timedelta, timezone
 import json
 import math
 import os
 import re
+import subprocess
 import sys
 from statistics import median
+from time import monotonic
 from urllib.parse import urlencode
 
-from scripts.factory import queue_metrics
-from scripts.factory.guardrail_report import stalled_changes
+from scripts.factory import dashboard, factory_status, guardrail_report, queue_metrics
 from scripts.factory.metrics import IncompleteSweep, ITEM_ERRORS, KEYS, collect
 from scripts.factory.watchdog import BOT_ID, api, run, timestamp, write_json
 from scripts.factory.sweep_transport import transport
@@ -44,7 +45,7 @@ def marked_comment(comments, marker):
 
 def save_comment(repo, number, existing, body):
     if not existing:
-        write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": body})
+        return write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": body})
     elif existing["body"] != body:
         write_json(f"repos/{repo}/issues/comments/{int(existing['id'])}", "PATCH", {"body": body})
 
@@ -69,29 +70,24 @@ def ledger(comments, day):
     return marker, comment, records
 
 
-def record_metrics(repo, number, comments, days, *, missing_only=False):
+def record_metrics(repo, number, comments, days):
     marker, comment, records = ledger(comments, days[0])
-    skipped = set()
+    deadline = monotonic() + 5 * 60
     for day in days:
+        if monotonic() >= deadline:
+            break
         key = str(day)
         previous = records.get(key, {})
-        if missing_only and previous and None not in previous.values():
+        if previous and None not in previous.values():
             continue
         try:
             sample = collect(repo, day, require_pages=True)
         except ITEM_ERRORS:
-            skipped.add(key)
             continue
-        records[key] = {k: previous[k] if missing_only and previous.get(k) is not None else
-                        v if v is not None else previous.get(k) for k, v in sample.items()}
-        # A recorded count covers a complete UTC day; later job-status refreshes do not revise it.
-        if previous.get("human_dispatches") is not None:
-            records[key]["human_dispatches"] = previous["human_dispatches"]
+        records[key] = {k: previous[k] if previous.get(k) is not None else v for k, v in sample.items()}
     if records:
         save_comment(repo, number, comment,
                      marker + "\n" + json.dumps(records, sort_keys=True, allow_nan=False) + "\n-->")
-    if skipped:
-        raise IncompleteSweep(skipped)
     return records
 
 
@@ -151,19 +147,15 @@ def publish_proposals(repo, records, sunday, now):
     return links
 
 
-def guardrail_reviews(repo, sunday):
-    marker = f"<!-- factory-guardrail:weekly:v1:{sunday - 6 * DAY} -->\n"
-    query = urlencode({"creator": "github-actions[bot]", "since": f"{sunday + DAY}T00:00:00Z"})
-    for issue in api(f"repos/{repo}/issues?state=open&{query}&per_page=100", paginate=True):
-        if ("pull_request" not in issue and issue["user"]["id"] == BOT_ID and
-                (issue.get("body") or "").startswith(marker)):
-            return f"Review the weekly guardrail report: #{int(issue['number'])}."
-    return None
+def guardrail_reviews(repo, start, end):
+    changes = guardrail_report.merged_changes(lambda _, path: api(f"repos/{repo}/{path}"), start, end)
+    if changes:
+        return "Last week's guardrail changes:\n" + "\n".join(f"- #{n}: {category}" for n, category in changes)
 
 
 def weekly_stalls(repo, start, end):
     query = urlencode({"since": start.isoformat(), "per_page": 100})
-    return stalled_changes(api(f"repos/{repo}/issues/comments?{query}", paginate=True), start, end)
+    return guardrail_report.stalled_changes(api(f"repos/{repo}/issues/comments?{query}", paginate=True), start, end)
 
 
 def dispatch_summary(records, sunday):
@@ -209,22 +201,36 @@ def expiry_date(value):
     raise ValueError("assignment expiry must be YYYY-MM-DD")
 
 
+def controls_issue(repo):
+    configured = os.environ.get("FACTORY_CONTROLS_ISSUE")
+    if configured:
+        if not re.fullmatch(r"[1-9][0-9]{0,14}", configured):
+            raise IncompleteSweep({"controls"})
+        return int(configured)
+    listed = api(f"repos/{repo}/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100", paginate=True)
+    candidates = [i["number"] for i in listed if "pull_request" not in i and i["user"]["id"] == BOT_ID
+                  and i["title"] == factory_status.TITLE and (i.get("body") or "").startswith(factory_status.MARKER + "\n")]
+    if len(candidates) == 1 and type(candidates[0]) is int and candidates[0] > 0:
+        try:
+            if dashboard.published_status(dashboard.Repository(repo), repo, candidates) is not None:
+                return candidates[0]
+        except subprocess.SubprocessError:
+            pass
+    raise IncompleteSweep({"controls"})
+
+
 def main(*, dry_run=False):
     now = datetime.now(timezone.utc)
     today = now.date()
     until = now.replace(hour=0, minute=0, second=0, microsecond=0) - today.weekday() * DAY
     deadline = until + timedelta(hours=3, minutes=37)
-    tick = not dry_run and os.environ.get("FACTORY_TICK") == "true"
-    ci = not dry_run and not tick and os.environ.get("GITHUB_EVENT_NAME") == "workflow_run"
-    completed = timestamp(os.environ["CI_COMPLETED_AT"]) if ci else now
-    due = os.environ.get("WEEKLY_RETRO") == "true" and deadline <= completed <= now
-    if (tick or ci) and not due:
+    if not dry_run and now < deadline:
         return
     repo = os.environ["GH_REPO"]
-    number = int(os.environ["FACTORY_CONTROLS_ISSUE"])
+    number = controls_issue(repo)
     controls = api(f"repos/{repo}/issues/{number}")
     if "pull_request" in controls or controls["state"] != "open":
-        raise ValueError("configure an open controls issue")
+        raise IncompleteSweep({"controls"})
     if not dry_run and any(label["name"] == "factory:halt" for label in controls["labels"]):
         return
     comments = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)
@@ -236,38 +242,35 @@ def main(*, dry_run=False):
         expiry_date(os.environ["ASSIGNMENT_EXPIRY"])
         print(f"Validated {len(records)} daily metrics records for {week(sunday)}.")
         return
-    due = due and not marked_comment(comments, marker)
-    skipped = set()
-
-    def attempt(action, *args, **kwargs):
-        try:
-            return action(*args, **kwargs)
-        except IncompleteSweep as error:
-            skipped.update(error.items)
-        except ITEM_ERRORS:
-            skipped.add("retro")
-        return None
-
-    if not (tick or ci) and (not due or today - DAY != sunday):
-        attempt(record_metrics, repo, number, comments, [today - DAY])
-    if not due:
-        if skipped:
-            raise IncompleteSweep(skipped)
+    if marked_comment(comments, marker):
         return
+    def optional(action, *args):
+        try:
+            return action(*args)
+        except ITEM_ERRORS:
+            print("Weekly digest published; optional enrichment incomplete.")
+            return None
 
     start = until - 7 * DAY
     expiry = expiry_date(os.environ["ASSIGNMENT_EXPIRY"])
-    records = attempt(record_metrics, repo, number, comments, [sunday - i * DAY for i in range(7)],
-                      missing_only=True)
-    queue = attempt(queue_metrics.collect, repo, start, until)
-    guardrails = attempt(guardrail_reviews, repo, sunday)
-    stalled = attempt(weekly_stalls, repo, start, until)
-    links = attempt(publish_proposals, repo, records, sunday, now) if records is not None else []
-    if skipped:
-        raise IncompleteSweep(skipped)
-    save_comment(repo, number, None, marker + "\n" + digest(repo, links, expiry, today, guardrails, stalled) +
-                 "\n\n" + dispatch_summary(records, sunday) +
-                 "\n<!-- factory-queue:v1 " + json.dumps(queue, sort_keys=True, allow_nan=False) + " -->")
+    guardrails = guardrail_reviews(repo, start, until)
+    stalled = weekly_stalls(repo, start, until)
+
+    def body(links, records, queue):
+        return (marker + "\n" + digest(repo, links, expiry, today, guardrails, stalled)
+                + "\n\n" + dispatch_summary(records, sunday) + "\n"
+                + ("Queue metrics: unknown (incomplete evidence)." if queue is None else
+                   "<!-- factory-queue:v1 " + json.dumps(queue, sort_keys=True, allow_nan=False) + " -->"))
+
+    initial = body([], {}, None)
+    posted = json.loads(save_comment(repo, number, None, initial))
+    if (posted["user"]["id"] != BOT_ID or posted["body"] != initial or type(posted["id"]) is not int
+            or posted["id"] <= 0):
+        raise ValueError("unverified digest")
+    records = optional(record_metrics, repo, number, comments, [sunday - i * DAY for i in range(7)]) or {}
+    queue = optional(queue_metrics.collect, repo, start, until)
+    links = optional(publish_proposals, repo, records, sunday, now) if len(records) == 7 else []
+    optional(save_comment, repo, number, posted, body(links, records, queue))
 
 
 def cli(*, dry_run=False):
@@ -276,7 +279,7 @@ def cli(*, dry_run=False):
         return
     except IncompleteSweep as error:
         skipped = {v for v in error.items if isinstance(v, str) and (
-            re.fullmatch(r"[1-9][0-9]{0,14}|[0-9]{4}-[0-9]{2}-[0-9]{2}", v) or v in {"retro", "proposals"})}
+            re.fullmatch(r"[1-9][0-9]{0,14}|[0-9]{4}-[0-9]{2}-[0-9]{2}", v) or v in {"controls", "retro", "proposals"})}
     except ITEM_ERRORS:
         skipped = {"retro"}
     tokens = " ".join(sorted(skipped)[:100]) or "retro"

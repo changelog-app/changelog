@@ -1,11 +1,6 @@
-"""File unblockers for consecutive matching failures in protected factory runs."""
+"""Read consecutive matching failures in protected factory runs. Never file issues."""
 
-from datetime import timedelta
-import os
-import sys
-
-from .tick import API, number, parse_time
-from .watchdog import BOT_ID
+from .tick import number, parse_time
 
 
 WATCHDOG = ("watchdog", "merge / enable", "nudge")
@@ -13,19 +8,16 @@ JOBS = {
     "assign": ("models", "assign"),
     "auto-merge": ("relay", "enable"),
     "canary": ("hashes", "probe"),
-    "command-acks": ("acknowledge",),
-    "dashboard": ("build", "deploy", "wake"),
+    "dashboard": ("budget", "build", "deploy", "wake"),
     "decisions": ("remind",),
     "dependabot": ("triage",),
-    "guardrail-report": ("report",),
-    "owner-setup": ("update",),
     "planner.lock": ("activation", "agent", "conclusion", "deduplicate", "detection",
                      "pre_activation", "route", "safe_outputs"),
-    "retro": ("metrics",),
+    "retro": ("weekly",),
     "trusted-checks": ("evaluate", "publish"),
     "watchdog": WATCHDOG,
-    "tick": ("inventory", "restart", "assign / models", "assign / assign", "decisions / remind",
-             "dependabot / triage", "retro / metrics", *("watchdog / " + j for j in WATCHDOG)),
+    "tick": ("inventory", "restart", "budget", "assign / models", "assign / assign", "decisions / remind",
+             "dependabot / triage", "retro / weekly", *("watchdog / " + j for j in WATCHDOG)),
 }
 EVENTS = {"push", "workflow_dispatch", "workflow_run", "schedule", "issues", "issue_comment"}
 TERMINAL_ERRORS = {"timed_out", "action_required", "startup_failure"}
@@ -40,25 +32,19 @@ def trusted(run, repo, workflow):
 
 
 def history(api, workflow, since):
-    """Include the run before the last daily poll, even for rarely executed jobs."""
-    seen = set()
-    page = 1
-    result = []
-    while True:
-        # Without search filters the Actions API can page past 1,000 results.
-        path = f"actions/workflows/factory-{workflow}.yml/runs?per_page=100&page={page}"
-        runs = api.call(path)["workflow_runs"]
-        for run in runs:
-            if not trusted(run, api.repo, workflow) or number(run["id"]) in seen:
-                continue
-            seen.add(run["id"])
-            result.append(run)
-            if (parse_time(run["created_at"]) < since and run["status"] == "completed"
-                    and parse_time(run["updated_at"]) < since):
-                return result[::-1]
-        if len(runs) < 100:
-            return result[::-1]
-        page += 1
+    """Bound polling even when many coalesced ticks were cancelled before starting."""
+    path = f"actions/workflows/factory-{workflow}.yml/runs?branch=main&status=completed&per_page=50"
+    latest = {}
+    for run in api.call(path)["workflow_runs"]:
+        if (trusted(run, api.repo, workflow) and run["status"] == "completed"
+                and run["conclusion"] not in {"cancelled", "skipped"}):
+            latest.setdefault(number(run["id"]), run)
+        if len(latest) == 2:
+            newer, older = latest.values()
+            if parse_time(newer["updated_at"]) >= since:
+                return older, newer
+            break
+    return ()
 
 
 def failures(api, workflow, run):
@@ -90,55 +76,14 @@ def failures(api, workflow, run):
         page += 1
 
 
-def incidents(api, workflow, runs):
-    """Compare adjacent distinct runs, never count two attempts of one run."""
-    previous, previous_failures = None, None
-    for run in runs:
-        if run["status"] != "completed" or run["conclusion"] not in TERMINAL_ERRORS | {"failure", "cancelled"}:
-            previous, previous_failures = None, None
-            continue
-        if previous is not None:
-            if previous_failures is None:
-                previous_failures = failures(api, workflow, previous)
-            current = failures(api, workflow, run)
-            for name, code in current.items():
-                if previous_failures.get(name) == code:
-                    yield name, code, previous, run
-            previous_failures = current
-        previous = run
-
-
-def reconcile(api):
-    path = "actions/workflows/factory-watchdog.yml/runs?event=schedule&branch=main&status=success&per_page=1"
-    prior = api.call(path)["workflow_runs"]
-    # First deployment: inspect the preceding day. After a missed/failed poll, catch up.
-    since = api.now - timedelta(days=1)
-    if prior and trusted(prior[0], api.repo, "watchdog"):
-        since = min(since, parse_time(prior[0]["created_at"]))
-
-    known = None
+def signals(api, since):
+    observed = {}
     for workflow in JOBS:
-        for name, code, older, newer in incidents(api, workflow, history(api, workflow, since)):
-            if known is None:
-                known = {(issue["body"] or "").split("\n", 1)[0] for issue in api.pages(
-                    "issues", state="all", creator="github-actions[bot]")
-                    if "pull_request" not in issue and issue["user"]["id"] == BOT_ID}
-            marker = f"<!-- factory-control-failure:v1:{workflow}:{name}:{code} -->"
-            if marker in known:
-                continue
-            title = f"Factory {workflow}: {name} failed twice ({code})"
-            links = [f"https://github.com/{api.repo}/actions/runs/{number(r['id'])}/attempts/{number(r['run_attempt'])}"
-                     for r in (older, newer)]
-            api.call("issues", "POST", {"title": title, "labels": ["bug", "factory:unblocker"],
-                     "body": f"{marker}\nTwo consecutive main runs reported `{code}` for `{name}`.\n\n"
-                             f"- {links[0]}\n- {links[1]}"})
-            known.add(marker)
-
-
-if __name__ == "__main__":
-    try:
-        if os.environ["GITHUB_REF"] != "refs/heads/main":
-            raise ValueError("untrusted ref")
-        reconcile(API(os.environ["GH_REPO"]))
-    except Exception:
-        sys.exit("Control-plane failure inventory incomplete.")
+        runs = history(api, workflow, since)
+        if runs and all(r["conclusion"] in TERMINAL_ERRORS | {"failure"} for r in runs):
+            older, newer = runs
+            previous = failures(api, workflow, older)
+            for name, code in failures(api, workflow, newer).items():
+                if previous.get(name) == code:
+                    observed[workflow, name, code] = number(newer["id"])
+    return observed

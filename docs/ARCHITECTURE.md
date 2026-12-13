@@ -37,12 +37,14 @@ flowchart LR
     Build -. planned .-> Release[TestFlight]
 ```
 
-Strict CI live. Trusted scope, privacy, invariants and review gates not enforced.
+The native merge queue requires `ci-core` and `ci-ios`. Trusted scope, privacy,
+invariants and review checks stay advisory until the issuer cutover.
 
 ### Autonomy acceptance gate
 
-Status: unverified. Keep human and laptop recovery available until all three
-conditions hold:
+Status: unverified. Start the [#84 evidence window](https://github.com/changelog-app/changelog/issues/84)
+after [#144](https://github.com/changelog-app/changelog/issues/144) merges.
+Keep human and laptop recovery available until all three conditions hold:
 
 1. Three consecutive UTC days each have a daily canary merged within two
    hours of issue creation. Link the tick, issue, planner output, assignment,
@@ -80,8 +82,9 @@ or send a card until GitHub starts another run.
 
 `factory-dashboard.yml` rebuilds the [Pages dashboard](https://github.com/kivarsha/changelog/deployments)
 from public issue, PR and Actions metadata on factory events, manual dispatch and a
-backup schedule. It runs from `main`; upstream run artifacts and PR code never
-enter the build. The snapshot job screens `data.json` before upload. Only the
+backup schedule. Below 20% REST budget, the previous snapshot stays up.
+The PR wake relay does not depend on publication. The build runs from `main`;
+upstream run artifacts and PR code never enter it. The snapshot job screens `data.json` before upload. Only the
 deploy job can publish to Pages. GitHub reports the deployed URL for the
 current repository (`https://<repo-owner>.github.io/<repo-name>/` by default).
 
@@ -132,8 +135,8 @@ labels trigger a tick with no privileged jobs. The dashboard observes that
 run's completion and dispatches a fresh tick on `main`. It reads no PR code or artifacts.
 Events carry no assignment or merge authority.
 
-Each full sweep runs watchdog (including native queue admission),
-assignment, decisions, Dependabot triage, and the retro due check. Jobs keep
+Tick alone starts automatic watchdog, queue admission, assignment and decision
+sweeps. Manual dispatch remains available. Jobs keep
 their own token permissions and environments. A bad item does not stop the
 other sweeps. The inventory job records failures, last observed progress
 and oldest eligible age by queue in one bot-owned watchdog issue comment.
@@ -152,13 +155,9 @@ count as progress. Planned, unassigned issues and Copilot assignments without
 a linked PR use their queue-entry or latest eligibility transition.
 Incomplete inventory cannot establish the oldest eligible item.
 
-Daily watchdog maintenance also checks protected `main` factory runs since
-the previous successful daily poll. Two consecutive runs with the same job,
-failed step and runner exit code file one `bug` labeled `factory:unblocker`.
-Timeouts and other recognized terminal errors use the job conclusion instead.
-A successful run breaks the streak. The bug links both run attempts.
-Unknown diagnostics never become public signatures. Replaying a signature
-does not recreate a closed bug.
+Factory status also shows setup and capability warnings, merged guardrail
+changes and repeated job failures. These observations create no work items
+and never grant assignment or merge authority.
 
 The watchdog reserves `ci-ios` reruns on the PR for missing simulators,
 lost runners, or timeouts without test failures. An outage pauses repair
@@ -173,7 +172,9 @@ outcome needs a fresh state check before another attempt.
 One full sweep runs at a time. A new full sweep can replace a pending one,
 never a running one. If work remains or inventory is incomplete, the final
 job waits 300 seconds and dispatches a fresh tick on `main`. An empty queue
-needs no sleeping runner. Events and backup cron can restart it.
+needs no sleeping runner. Restart retries honor rate-limit headers and use
+bounded backoff. Events and backup cron can restart the chain after exhaustion.
+Below 20% remaining REST budget, defer optional reporting, not safety checks.
 
 ### Plan and assign
 
@@ -257,7 +258,7 @@ pass. `changelog-checks` records each round in the review ledger before
 inference. A ledger entry from the former issuer blocks review; switching
 issuers must not reset the PR's two-round budget. Second unsuccessful round
 sends owner a brief. Guardrail changes, including assignment-secret
-allowlist changes, get a post-merge PR summary and weekly digest entry.
+allowlist changes, appear in Factory status and the weekly digest.
 
 For `factory/plan-scope`, link exactly one open plan issue via GitHub's
 closing-issue link. Owner posts one unedited comment on that issue:
@@ -295,7 +296,7 @@ Live assignment isolation coverage remains [open](https://github.com/kivarsha/ch
 
 ### Decisions and parking
 
-New briefs share pinned [Decisions inbox](https://github.com/kivarsha/changelog/issues/79)
+Only owner decisions and the stall alert use the pinned [Decisions inbox](https://github.com/kivarsha/changelog/issues/79)
 ([ADR 0014](decisions/0014-decision-inbox.md)). Source links its inbox
 comment without a mention. Inbox batches notices for 30 minutes.
 Urgent or blocking decisions can notify owner immediately. Rolling report
@@ -304,8 +305,8 @@ Phone-push delivery still needs owner confirmation. Weekly digest links
 issues and PRs marked `needs:decision`, including parked briefs awaiting answers.
 
 Only `kivarsha` answers: 👍 accepts the recommended letter, 🚀 selects A,
-🎉 selects B, ❤️ selects C, 👎 holds, and 😕 asks a question. 👀 acknowledges
-receipt only. Commands: `/decide A` or `/approve` on source; `/decide #34 A`
+🎉 selects B, ❤️ selects C, 👎 holds, and 😕 asks a question. 👀 grants no approval.
+Commands: `/decide A` or `/approve` on source; `/decide #34 A`
 or `/approve #34` in inbox. `kivarsha/changelog#34` also works.
 While a decision is open, the tick waits five minutes between sweeps.
 Runner queues and sweep duration can extend the poll interval.
@@ -325,8 +326,8 @@ an already-started session.
 An answer clears `factory:parked` only for a decision-specific deferral.
 The bot's unedited parking notice must identify the active parking label
 event and say `Resume when: the owner answers plan comment <plan-id>.`
-The daily watchdog sends these parks to the decision controller so it checks
-both source and inbox answers. The watchdog checks completed dependencies itself.
+Tick's decision sweep checks both source and inbox answers. The watchdog
+checks completed dependencies during daily parking maintenance.
 An isolation check, dependency, unknown condition or `factory:halt` remains
 in force after the owner answers.
 
@@ -337,8 +338,9 @@ in that case. Recovery still needs end-to-end test.
 
 ### Weekly retro
 
-Seven daily Actions metrics. One numeric ledger comment per ISO week on
-controls issue. Group runs by UTC creation day. Count startup failures on
+Publish verified guardrail changes and stalled PRs before collecting optional
+metrics. Store available samples in one ledger comment per ISO week.
+Group runs by UTC creation day. Count startup failures on
 `main`, red push CI on `main`, distinct PR heads with failed required
 jobs, and human dispatches of factory workflows. Split observed PR and
 planner job durations by Linux/macOS (minutes, not billing). macOS queue
@@ -348,22 +350,23 @@ The weekly digest totals dispatches for the final three UTC days of that
 week. Use the dashboard's rolling window to evaluate the gate at its
 snapshot time.
 
-The first tick at or after Monday 03:37 UTC can publish the previous week's
-retro. Same-repository push CI can also publish it. The daily metrics job
-shares their concurrency group.
-Retro checks the bot-authored digest marker for the previous ISO week-year
-before doing weekly work. Collect missing ledger days after missed cron.
+The first tick with reporting budget at or after Monday 03:37 UTC can publish
+the previous week's retro. Manual dispatch uses the same weekly marker.
+If `FACTORY_CONTROLS_ISSUE` is unset, use the verified Factory status issue.
+Check the bot-authored digest marker before collecting missing ledger days.
 
 Repeated failures or queue delays can produce `factory:improve` issues with
 a baseline, target and measurement window. At most three in seven days and
-three open. Unknown quota stops publication. Owner submits selected ideas
+three open. Unknown quota blocks proposals, not the digest. Owner submits selected ideas
 through normal planner and assignment checks. Only proposals that lower
 rigor need a Decisions inbox brief. Current templates preserve every check.
 No model, assignment credential, PR checkout or run artifact. `factory:halt`
 on controls pauses collection and filing.
 
-Digest links verified PR stalls after two red CI rounds. No routine owner
-mention. Compare agent docs and README status with merged work and open
+Digest links verified PR stalls after two red CI rounds. Tick checks CI history
+so a missed completion event does not erase a round. A run from an old head
+alone cannot stop the current head. No routine owner mention in the digest.
+Compare agent docs and README status with merged work and open
 issues. Batch README status changes in one PR; use `humanizer`. This step
 remains manual: retro has no approved PR publishing credential.
 Hidden numeric data on the digest records the queue collector's rechecks

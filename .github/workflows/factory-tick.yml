@@ -84,8 +84,28 @@ jobs:
       issues: write
       pull-requests: write
 
+  budget:
+    needs: [watchdog, assign, decisions, dependabot]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      reporting: ${{ steps.check.outputs.reporting }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.factory.sweep_transport --reporting-budget
+
   retro:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe'
+    needs: budget
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe' && (inputs.dry_run || needs.budget.outputs.reporting == 'true') }}
     uses: ./.github/workflows/factory-retro.yml # zizmor: ignore[self-repository] - protected caller revision
     with:
       tick: true
@@ -98,7 +118,7 @@ jobs:
       pull-requests: read
 
   inventory:
-    needs: [watchdog, assign, decisions, dependabot, retro]
+    needs: [watchdog, assign, decisions, dependabot, budget, retro]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe' }}
     concurrency:
       group: ${{ inputs.dry_run && format('factory-watchdog-smoke-{0}', github.run_id) || 'factory-watchdog' }}
@@ -106,6 +126,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      actions: read
+      checks: read
       contents: read
       issues: write
       pull-requests: read
@@ -126,6 +148,8 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           TICK_SWEEPS: ${{ toJSON(needs) }}
+          TICK_DAILY_SIGNALS: ${{ github.event.schedule == '23 4 * * *' }}
+          TICK_REPORTING: ${{ needs.budget.outputs.reporting == 'true' }}
           FACTORY_ASSIGN_ENABLED: ${{ vars.FACTORY_ASSIGN_ENABLED }}
           FACTORY_MAX_IN_FLIGHT: ${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}
         run: python3 -m scripts.factory.tick
@@ -134,32 +158,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=1" --silent
-      - name: Report daily capability checks
-        if: ${{ !cancelled() && !inputs.dry_run && github.event.schedule == '23 4 * * *' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PAT_STATUS: ${{ needs.assign.outputs.pat_status }}
-          WRITER_STATUS: ${{ needs.watchdog.outputs.writer_status }}
-          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
-        run: |
-          rc=0
-          python3 -m scripts.factory.health_cards probe owner-pat "${PAT_STATUS:-unknown}" || rc=1
-          python3 -m scripts.factory.health_cards probe factory-app "${WRITER_STATUS:-unknown}" || rc=1
-          exit "$rc"
 
   restart:
     needs: inventory
     # A failed/incomplete inventory cannot prove the factory is idle.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe' && !inputs.dry_run && needs.inventory.outputs.pending != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 18
     permissions:
       actions: write
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
       - name: Schedule the next sweep
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           sleep 300
-          gh workflow run factory-tick.yml --repo "$GH_REPO" --ref main
+          python3 -m scripts.factory.tick --restart

@@ -177,13 +177,20 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check(change.sub("[push]", "{workflow_run: {}, pull_request: {}}"))
   end
 
-  def test_watchdog_preserves_main_only_execution_and_daily_maintenance
+  def test_workers_reject_standalone_wakes
+    FactoryWorkflowInvariants::WORKER_PATHS.each do |path, name|
+      text = File.read(File.join(__dir__, "..", path))
+      %w[schedule workflow_run issue_comment].each do |trigger|
+        changed = text.sub("  workflow_call:", "  #{trigger}:\n  workflow_call:")
+        assert_includes write_check(changed, "factory-#{name}"), "#{path}: preserve the reusable entry point"
+      end
+    end
+  end
+
+  def test_watchdog_preserves_main_only_execution
     path = ".github/workflows/factory-watchdog.yml"
     text = File.read(File.join(__dir__, "..", path))
     workflow = FactoryWorkflowInvariants.parse(text)
-    events = workflow.fetch("on", workflow[true])
-    refute events.key?("workflow_run")
-    assert_equal ["17 4 * * *"], events.fetch("schedule").map { |schedule| schedule.fetch("cron") }
     assert_equal FactoryWorkflowInvariants::LANE, workflow.fetch("concurrency")
     job = workflow.fetch("jobs").fetch("watchdog")
     assert_equal "github.ref == 'refs/heads/main'", job.fetch("if")
@@ -195,7 +202,6 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty write_check(text.sub("run: python3 -m scripts.factory.watchdog\n", "run: gh pr checkout 42\n"), "factory-watchdog")
     refute_empty write_check(text.sub("recovery_clear: ${{ steps.reconcile.outputs.recovery_clear }}", "recovery_clear: 'true'"), "factory-watchdog")
     refute_empty write_check(text.sub("value: ${{ jobs.watchdog.outputs.recovery_clear }}", "value: 'true'"), "factory-watchdog")
-    refute_empty write_check(text.sub("  workflow_call:", "  workflow_run:\n  workflow_call:"), "factory-watchdog")
   end
 
   def test_dashboard_wakeup_build_and_deploy_require_the_reviewed_workflow
@@ -207,6 +213,8 @@ class WorkflowInvariantsTest < Minitest::Test
     {
       "github.event.workflow_run.path == '.github/workflows/factory-tick.yml'" => "true",
       "github.event.workflow_run.event == 'pull_request'\n    runs-on:" => "true\n    runs-on:",
+      "  wake:\n" => "  wake:\n    needs: budget\n",
+      "needs.budget.outputs.reporting == 'true'" => "true",
       'gh workflow run factory-tick.yml --repo "$GITHUB_REPOSITORY" --ref main' => 'gh workflow run factory-tick.yml --ref "$GITHUB_HEAD_REF"',
       "ref: main" => "ref: ${{ github.event.workflow_run.head_sha }}",
       "permissions: {}" => "permissions: {}\ndefaults: {run: {shell: 'true {0}'}}",
@@ -324,7 +332,11 @@ class WorkflowInvariantsTest < Minitest::Test
       ->(w) { w.fetch("on", w[true])["pull_request"]["types"].delete("closed") },
       ->(w) { w["concurrency"]["group"] = "factory-tick" },
       ->(w) { w["jobs"].delete("dependabot") },
+      ->(w) { w["jobs"].delete("budget") },
+      ->(w) { w["jobs"]["budget"]["permissions"] = { "issues" => "write" } },
+      ->(w) { w["jobs"]["watchdog"]["needs"] = "budget" },
       ->(w) { w["jobs"]["retro"]["needs"] = "assign" },
+      ->(w) { w["jobs"]["retro"]["if"] = FactoryWorkflowInvariants::TICK_GUARD },
       ->(w) { w["jobs"]["watchdog"]["if"] = "github.event_name == 'pull_request'" },
       ->(w) { w["jobs"]["assign"]["with"]["tick"] = false },
       ->(w) { w["jobs"]["assign"]["with"]["dry_run"] = false },
@@ -337,7 +349,7 @@ class WorkflowInvariantsTest < Minitest::Test
       ->(w) { w["jobs"]["inventory"].delete("concurrency") },
       ->(w) { w["jobs"]["inventory"]["permissions"]["contents"] = "write" },
       ->(w) { w["jobs"]["restart"]["permissions"]["issues"] = "write" },
-      ->(w) { w["jobs"]["restart"]["steps"][0]["run"] = "true" }
+      ->(w) { w["jobs"]["restart"]["steps"].last["run"] = "true" }
     ]
     mutations.each do |mutate|
       workflow = FactoryWorkflowInvariants.parse(text)
@@ -352,8 +364,9 @@ class WorkflowInvariantsTest < Minitest::Test
     {
       "type: boolean" => "type: string",
       "inputs.tick == true" => "false",
+      "steps.budget.outputs.reporting == 'true'" => "true",
       "  workflow_call:" => "  workflow_call:\n    secrets:\n      GH_AW_AGENT_TOKEN:\n        required: true",
-      "  metrics:" => "  other:"
+      "  weekly:" => "  other:"
     }.each do |old, replacement|
       changed = text.sub(old) { replacement }
       refute_equal text, changed
@@ -518,7 +531,8 @@ class WorkflowInvariantsTest < Minitest::Test
       "environment: factory-checks" => "environment: factory-write",
       "vars.FACTORY_CHECKS_APP_CLIENT_ID" => "vars.FACTORY_APP_CLIENT_ID",
       "secrets.FACTORY_CHECKS_APP_PRIVATE_KEY" => "secrets.FACTORY_APP_PRIVATE_KEY",
-      "permission-checks: ${{ inputs.dry_run && 'read' || 'write' }}" => "permission-checks: write",
+      "permission-checks: ${{ (inputs.dry_run || github.event_name == 'schedule') && 'read' || 'write' }}" => "permission-checks: write",
+      "github.event_name != 'schedule' || steps.budget.outputs.reporting == 'true'" => "steps.budget.outputs.reporting == 'true'",
       "secrets.COPILOT_GITHUB_TOKEN" => "secrets.FACTORY_CHECKS_APP_PRIVATE_KEY",
       "secrets.FACTORY_PRIVACY_DENYLIST" => "secrets['factory_checks_app_private_key']",
       "needs.evaluate.outputs.report != ''" => "true"

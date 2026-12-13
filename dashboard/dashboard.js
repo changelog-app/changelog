@@ -51,6 +51,10 @@ function validStatus(status, repository) {
   const count = (value) => Number.isSafeInteger(value) && value >= 0;
   const runPrefix = `https://github.com/${repository}/actions/runs/`;
   return status == null || ((status.last_success === null || utc(status.last_success))
+    && (status.sampled == null || utc(status.sampled))
+    && (status.signals === undefined || (Array.isArray(status.signals) && status.signals.every((row) =>
+      Array.isArray(row) && row.length === 3 && row.every((cell) => typeof cell === 'string')
+      && /^(actions(?:\/runs\/[1-9][0-9]*)?|pull\/[1-9][0-9]*|blob\/main\/docs\/OWNER-SETUP\.md)$/.test(row[2]))))
     && (status.remaining === null || count(status.remaining)) && (status.used === null || count(status.used))
     && count(status.cap) && status.cap > 0 && Array.isArray(status.rows) && status.rows.every((row) =>
     row && ['Issue', 'PR'].includes(row.kind) && Number.isSafeInteger(row.number) && row.number > 0
@@ -192,8 +196,17 @@ function drawStatus(status, repoUrl) {
     : 'Factory status unavailable.';
   setText($('sweep-summary'), summary);
   const rows = status?.rows ?? [];
-  const signature = JSON.stringify([repoUrl, rows]);
+  const signals = status?.signals ?? [];
+  setText($('signal-summary'), status?.sampled ? `Daily signals checked: ${status.sampled}` : '');
+  const signature = JSON.stringify([repoUrl, rows, signals]);
   if (signature === statusSignature) return;
+  $('signal-rows').replaceChildren(...signals.map(([kind, detail, path]) => {
+    const item = node('li');
+    const evidence = node('a', '', `${kind}: ${detail}`);
+    evidence.href = `${repoUrl}/${path}`;
+    item.append(evidence);
+    return item;
+  }));
   const focused = $('status-table').contains(document.activeElement) ? document.activeElement.id : '';
   const fragment = document.createDocumentFragment();
   for (const row of rows) {

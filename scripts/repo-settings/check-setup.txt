@@ -10,4 +10,4 @@ Only after that verification, the coordinator follows the [ruleset cutover steps
 
 After cutover, reduce the `changelog-factory` installation's **Checks** permission to **Read-only**. The merger still reads check results; only `changelog-checks` needs to write them.
 
-No values, screenshots, files or replies are needed on this issue. Enter secrets only in GitHub's protected environment settings, never in chat, issues, logs or repository secrets.
+Enter secrets only in GitHub's protected environment settings, never in chat, issues, logs or repository secrets.

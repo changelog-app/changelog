@@ -1,4 +1,4 @@
-name: Factory metrics and weekly retro
+name: Factory weekly retro
 on:
   workflow_call:
     inputs:
@@ -13,31 +13,20 @@ on:
     outputs:
       reasons:
         description: Numbered retro skip reason codes
-        value: ${{ jobs.metrics.outputs.reasons }}
+        value: ${{ jobs.weekly.outputs.reasons }}
       skipped:
         description: Reconciliation action that failed
-        value: ${{ jobs.metrics.outputs.skipped }}
+        value: ${{ jobs.weekly.outputs.skipped }}
       api_calls:
         description: Observed GitHub API calls
-        value: ${{ jobs.metrics.outputs.api_calls }}
+        value: ${{ jobs.weekly.outputs.api_calls }}
       gh_operations:
         description: High-level gh operations with unknown HTTP request counts
-        value: ${{ jobs.metrics.outputs.gh_operations }}
-  # Completion is a signal. Do not trust the triggering checkout or artifacts.
-  workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
-  schedule:
-    - cron: '37 3 * * *'
+        value: ${{ jobs.weekly.outputs.gh_operations }}
   workflow_dispatch:
     inputs:
       dry_run:
         description: Exercise live reads without publishing changes
-        type: boolean
-        default: false
-      retro:
-        description: Publish the retro for the last completed ISO week
         type: boolean
         default: false
 
@@ -63,13 +52,10 @@ jobs:
           FACTORY_CONTROLS_ISSUE: ${{ vars.FACTORY_CONTROLS_ISSUE }}
           ASSIGNMENT_EXPIRY: ${{ vars.FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON || '2027-01-11' }}
         run: python3 -m scripts.factory.retro --dry-run
-  metrics:
+  weekly:
     if: >-
       github.ref == 'refs/heads/main' && !inputs.dry_run && (inputs.tick == true ||
-      (toJSON(inputs.tick) != 'false' && (github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository))))
+      (toJSON(inputs.tick) != 'false' && github.event_name == 'workflow_dispatch'))
     concurrency:
       group: factory-metrics-and-retro
       cancel-in-progress: false
@@ -91,27 +77,18 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Record metrics and reconcile the weekly retro
+      - name: Check reporting budget for manual publication
+        id: budget
+        if: inputs.tick != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.factory.sweep_transport --reporting-budget
+      - name: Publish the last completed week's retro when due
         id: retro
+        if: inputs.tick == true || steps.budget.outputs.reporting == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           FACTORY_CONTROLS_ISSUE: ${{ vars.FACTORY_CONTROLS_ISSUE }}
           ASSIGNMENT_EXPIRY: ${{ vars.FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON || '2027-01-11' }}
-          FACTORY_TICK: ${{ inputs.tick == true }}
-          WEEKLY_RETRO: ${{ inputs.tick == true || github.event_name == 'workflow_run' || inputs.retro == true }}
-          CI_COMPLETED_AT: ${{ github.event.workflow_run.updated_at }}
         run: python3 -m scripts.factory.retro
-      - name: Check last observed planner credit guardrail
-        id: credits
-        if: ${{ !cancelled() && !inputs.tick && github.event.schedule == '37 3 * * *' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -I scripts/factory/capability_probes.py credits >> "$GITHUB_OUTPUT"
-      - name: Report planner credit guardrail
-        if: ${{ !cancelled() && !inputs.tick && github.event.schedule == '37 3 * * *' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CREDIT_STATUS: ${{ steps.credits.outputs.status || 'unknown' }}
-          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
-        run: python3 -m scripts.factory.health_cards probe gh-aw-credits "$CREDIT_STATUS"

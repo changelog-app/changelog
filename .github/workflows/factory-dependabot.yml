@@ -26,11 +26,6 @@ on:
       gh_operations:
         description: gh CLI invocations; pagination and high-level commands can make multiple HTTP requests
         value: ${{ jobs.triage.outputs.gh_operations }}
-  workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [CI]
-    types: [completed]
-  issue_comment: # zizmor: ignore[dangerous-triggers]
-    types: [created]
 
 permissions: {}
 
@@ -58,15 +53,7 @@ jobs:
   triage:
     if: >-
       github.ref == 'refs/heads/main' && !inputs.dry_run &&
-      (inputs.tick == true ||
-      (toJSON(inputs.tick) != 'false' &&
-       (github.event_name != 'workflow_run' || github.event.workflow_run.name == 'CI') &&
-      (github.event_name != 'issue_comment' ||
-       (github.event.issue.pull_request != null &&
-        (github.event.comment.user.id == 198982749 ||
-         ((vars.FACTORY_OWNER_LOGIN || 'kivarsha') == 'kivarsha' && github.event.comment.user.id == 49215128) ||
-         ((vars.FACTORY_OWNER_LOGIN || 'kivarsha') != 'kivarsha' &&
-          github.event.comment.user.login == vars.FACTORY_OWNER_LOGIN))))))
+      (inputs.tick == true || (toJSON(inputs.tick) != 'false' && github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -90,10 +77,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ inputs.tick == true && 'tick' || github.event_name }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-          PR_NUMBER: ${{ github.event.issue.number }}
-          COMMENT_ID: ${{ github.event.comment.id }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: |
           set -euo pipefail
@@ -116,27 +99,8 @@ jobs:
             ')"
           fi
           numbers="$RUNNER_TEMP/dependabot-pr-numbers"
-          case "$EVENT_NAME" in
-            workflow_run)
-              [[ "$RUN_SHA" =~ ^[0-9a-f]{40}$ ]]
-              jq -r '.workflow_run.pull_requests[]?.number // empty' "$GITHUB_EVENT_PATH" | sort -nu > "$numbers"
-              if [ ! -s "$numbers" ]; then
-                gh api --paginate "repos/$GH_REPO/commits/$RUN_SHA/pulls" --jq '.[].number' | sort -nu > "$numbers"
-              fi
-              ;;
-            issue_comment)
-              [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
-              printf '%s\n' "$PR_NUMBER" > "$numbers"
-              ;;
-            tick|workflow_dispatch)
-              gh api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" \
-                --jq '.[] | select(.user.id == 49699333) | .number' > "$numbers"
-              ;;
-            *)
-              echo "::error::Unsupported trigger."
-              exit 1
-              ;;
-          esac
+          gh api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" \
+            --jq '.[] | select(.user.id == 49699333) | .number' > "$numbers"
 
           has_label() {
             jq -e --arg label "$1" 'any(.labels[]; .name == $label)' "$pull_file" >/dev/null
@@ -185,60 +149,9 @@ jobs:
               echo "PR #$PR_NUMBER is not an eligible open Dependabot PR; skipping."
               return
             fi
-            if [ "$EVENT_NAME" = workflow_run ] &&
-               [ "$(jq -r '.head.sha' "$pull_file")" != "$RUN_SHA" ]; then
-              echo "PR #$PR_NUMBER has advanced beyond this CI run; skipping."
-              reason stale_revision
-              return
-            fi
             if jq -e '[.labels[].name] | index("factory:halt") != null' "$pull_file" >/dev/null; then
               echo "factory:halt blocks Dependabot triage for PR #$PR_NUMBER."
               reason halted
-              return
-            fi
-
-            if [ "$EVENT_NAME" = issue_comment ]; then
-              [[ "$COMMENT_ID" =~ ^[1-9][0-9]*$ ]]
-              comment_file="$RUNNER_TEMP/dependabot-comment-$PR_NUMBER.json"
-              comments_file="$RUNNER_TEMP/dependabot-comments-$PR_NUMBER.json"
-              gh api "repos/$GH_REPO/issues/comments/$COMMENT_ID" > "$comment_file"
-              gh api --paginate --slurp "repos/$GH_REPO/issues/$PR_NUMBER/comments?per_page=100" > "$comments_file"
-              comment_user="$(jq -r '.user.id' "$comment_file")"
-              comment_body="$(jq -r '.body' "$comment_file")"
-              comment_current="$(jq -r '.created_at == .updated_at' "$comment_file")"
-              head_sha="$(jq -er '.head.sha | select(test("^[0-9a-f]{40}$"))' "$pull_file")"
-              marker="<!-- factory-dependabot-decision:v1:$head_sha -->"
-              if [ "$comment_user" = 198982749 ] &&
-                 [ "$comment_current" = true ] &&
-                 jq -e "${major_review_filter} major_review_complete" "$comment_file" >/dev/null; then
-                head_date="$(head_commit_date "$head_sha")"
-                reply="$(jq -er '.created_at' "$comment_file")"
-                [[ "$reply" > "$head_date" ]] || return 0
-                jq -e '[.labels[].name] | index("factory:major-pending") != null and index("factory:halt") == null' "$pull_file" >/dev/null
-                if jq -e '[.labels[].name] | index("factory:major-pending") != null' "$pull_file" >/dev/null; then
-                  gh issue edit "$PR_NUMBER" --repo "$GH_REPO" --remove-label factory:major-pending
-                fi
-                add_label factory:dependabot-ready 146b3a
-                return
-              fi
-              if [ "$comment_user" = "$owner_id" ] && [ "$comment_current" = true ] &&
-                 { [ "$comment_body" = '/approve' ] || [ "$comment_body" = '/decide A' ] || [ "$comment_body" = '/decide B' ]; }; then
-                jq -e --arg marker "$marker" --argjson comment_id "$COMMENT_ID" --argjson owner_id "$owner_id" '
-                  [.[][] | select(.user.id == 41898282 and
-                    .created_at == .updated_at and (.body | contains($marker)))] as $briefs |
-                  [.[][] | select(.id == $comment_id and .user.id == $owner_id and
-                    .created_at == .updated_at)] as $replies |
-                  ($briefs | length == 1) and ($replies | length == 1) and
-                  $replies[0].created_at > $briefs[0].created_at
-                ' "$comments_file" >/dev/null
-                jq -e '[.labels[].name] | index("needs:decision") != null' "$pull_file" >/dev/null
-                if [ "$comment_body" = '/approve' ] || [ "$comment_body" = '/decide A' ]; then
-                  gh issue edit "$PR_NUMBER" --repo "$GH_REPO" --remove-label needs:decision
-                  add_label factory:dependabot-ready 146b3a
-                fi
-                return
-              fi
-              echo "Comment is not a valid current Dependabot decision; no labels changed."
               return
             fi
 

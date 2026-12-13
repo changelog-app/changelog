@@ -62,7 +62,6 @@ class DependabotPolicyTests(unittest.TestCase):
                 f"  'api repos/{REPO}/pulls/7') exit 1 ;;\n"
                 f"  'api repos/{REPO}/pulls/8') cat \"$RUNNER_TEMP/pull.json\" ;;\n"
                 f"  'api repos/{REPO}/commits/{sha}') cat \"$RUNNER_TEMP/head.json\" ;;\n"
-                f"  'api repos/{REPO}/issues/comments/2') cat \"$RUNNER_TEMP/comment.json\" ;;\n"
                 "  'api users/factory-lead') echo '{\"type\":\"User\",\"id\":42,\"login\":\"factory-lead\"}' ;;\n"
                 "  'api --paginate --slurp '*'/issues/8/comments?'*) cat \"$RUNNER_TEMP/comments.json\" ;;\n"
                 "  'api --paginate --slurp '*'/issues/8/events?'*) cat \"$RUNNER_TEMP/events.json\" ;;\n"
@@ -72,7 +71,7 @@ class DependabotPolicyTests(unittest.TestCase):
             )
             mock.chmod(0o755)
             env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
-                                "GH_REPO": REPO, "EVENT_NAME": "workflow_dispatch",
+                                "GH_REPO": REPO,
                                 "GITHUB_OUTPUT": str(root / "output")}
             (root / "comments.json").write_text("[[]]")
             head_date = "2027-01-01T12:00:00Z"
@@ -91,7 +90,7 @@ class DependabotPolicyTests(unittest.TestCase):
                         f"issue comment 8 --repo {REPO} --body <!-- factory-dependabot-major:v1:{sha} -->",
                     ])
 
-            env.update(EVENT_NAME="tick", NUMBERS="7\n8")
+            env.update(NUMBERS="7\n8")
             writes.write_text("")
             (root / "output").write_text("")
             self.assertNotEqual(subprocess.run(["bash", "-c", script], cwd=ROOT, env=env).returncode, 0)
@@ -150,35 +149,30 @@ class DependabotPolicyTests(unittest.TestCase):
             ]:
                 reply = {"id": 2, "body": body, "user": {"id": author},
                          "created_at": timestamp, "updated_at": timestamp}
-                (root / "comment.json").write_text(json.dumps(reply))
                 (root / "comments.json").write_text(json.dumps([[receipt, reply]]))
-                for trigger in ("issue_comment", "tick"):
-                    with self.subTest(case=name, trigger=trigger):
-                        writes.write_text("")
-                        subprocess.run(
-                            ["bash", "-c", script], cwd=ROOT, check=True,
-                            env=env | {"EVENT_NAME": trigger, "PR_NUMBER": "8", "COMMENT_ID": "2"},
-                        )
-                        self.assertEqual(writes.read_text().splitlines(), [
-                            f"issue edit 8 --repo {REPO} --remove-label factory:major-pending",
-                            "label create factory:dependabot-ready --color 146b3a --force",
-                            f"issue edit 8 --repo {REPO} --add-label factory:dependabot-ready",
-                        ] if accepted else [])
+                with self.subTest(case=name):
+                    writes.write_text("")
+                    subprocess.run(["bash", "-c", script], cwd=ROOT, check=True, env=env)
+                    self.assertEqual(writes.read_text().splitlines(), [
+                        f"issue edit 8 --repo {REPO} --remove-label factory:major-pending",
+                        "label create factory:dependabot-ready --color 146b3a --force",
+                        f"issue edit 8 --repo {REPO} --add-label factory:dependabot-ready",
+                    ] if accepted else [])
 
             label = "needs:decision"
-            firebase = pull | {"body": "Updates `firebase-ios-sdk` from 10.1 to 11.0", "labels": [{"name": label}]}
+            firebase = pull | {"body": "Updates `firebase-ios-sdk` from 10.1 to 11.0", "labels": [{"name": label}],
+                               "assignees": [{"id": 42}]}
+            (root / "events.json").write_text(json.dumps([[event | {"label": {"name": label}}]]))
             (root / "pull.json").write_text(json.dumps(firebase))
             receipt["body"] = f"<!-- factory-dependabot-decision:v1:{sha} -->"
             for author in (42, 49215128):
                 reply = {"id": 2, "body": "/approve", "user": {"id": author, "login": "factory-lead"},
                          "created_at": fresh, "updated_at": fresh}
-                (root / "comment.json").write_text(json.dumps(reply))
                 (root / "comments.json").write_text(json.dumps([[receipt, reply]]))
                 writes.write_text("")
                 subprocess.run(
                     ["bash", "-c", script], cwd=ROOT, check=True,
-                    env=env | {"EVENT_NAME": "issue_comment", "PR_NUMBER": "8", "COMMENT_ID": "2",
-                               "FACTORY_OWNER_LOGIN": "Factory-Lead"},
+                    env=env | {"FACTORY_OWNER_LOGIN": "Factory-Lead"},
                 )
                 self.assertEqual(writes.read_text().splitlines(), [
                     f"issue edit 8 --repo {REPO} --remove-label needs:decision",
@@ -210,9 +204,10 @@ class DependabotPolicyTests(unittest.TestCase):
     def test_dependabot_triage_uses_trusted_events_and_live_api_state(self):
         source = (ROOT / ".github/workflows/factory-dependabot.yml").read_text()
         self.assertNotIn("pull_request_target:", source)
-        self.assertIn("workflow_run:", source)
+        self.assertNotIn("workflow_run:", source)
+        self.assertNotIn("issue_comment:", source)
         self.assertIn("workflow_dispatch:", source)
-        self.assertIn("commits/$RUN_SHA/pulls", source)
+        self.assertIn("workflow_call:", source)
         self.assertIn('ref: main', source)
         self.assertNotIn("GH_AW_AGENT_TOKEN", source)
 

@@ -35,10 +35,28 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run factory-tick.yml --repo "$GITHUB_REPOSITORY" --ref main
-  build:
+  budget:
     if: >-
       github.ref == 'refs/heads/main' && github.event.workflow_run.display_title != 'Factory smoke probe' &&
       (github.event.workflow_run.name != 'Factory tick' || github.event.workflow_run.event != 'pull_request')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      reporting: ${{ steps.check.outputs.reporting }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.factory.sweep_transport --reporting-budget
+  build:
+    needs: budget
+    if: github.ref == 'refs/heads/main' && (inputs.dry_run || needs.budget.outputs.reporting == 'true')
     environment: factory
     runs-on: ubuntu-24.04
     timeout-minutes: 10
