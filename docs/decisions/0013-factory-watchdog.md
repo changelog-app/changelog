@@ -33,8 +33,10 @@ until GitHub delivers another wake.
 
 On each full sweep, verify Copilot finished work on the live head before
 marking a managed draft ready. Request `gh pr merge --auto` for each
-eligible ready head with the writer App token. GitHub orders the queue
-and checks each merge group. Never update PR branches to catch up with `main`.
+eligible ready head with the writer App token. For a Copilot head, wait for
+green required checks and verify queue admission. Withdraw a request still
+pending outside the queue: it could survive another push. GitHub orders the
+queue and checks each merge group. Never update PR branches to catch up with `main`.
 `factory:halt`, `factory:parked`, `needs:decision` and `factory:major-pending`
 cancel pending auto-merge or remove the queued entry.
 

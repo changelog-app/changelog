@@ -14,7 +14,7 @@ JOBS = {
     "auto-merge": ("relay", "enable"),
     "canary": ("hashes", "probe"),
     "command-acks": ("acknowledge",),
-    "dashboard": ("build", "deploy"),
+    "dashboard": ("build", "deploy", "wake"),
     "decisions": ("remind",),
     "dependabot": ("triage",),
     "guardrail-report": ("report",),

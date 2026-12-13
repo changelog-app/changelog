@@ -38,6 +38,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.rules = [{"type": "merge_queue"}, {"type": "required_status_checks", "parameters": {
             "required_status_checks": [{"context": n, "integration_id": 1} for n in ("ci-core", "ci-ios")]}}]
         self.checks = [{"name": n, "state": "SUCCESS"} for n in ("ci-core", "ci-ios")]
+        self.no_checks = False
         self.runs = [{"name": c["name"], "app": {"id": 1}, "status": "completed", "conclusion": "success"}
                      for c in self.checks]
         self.work = [{"event": e, "created_at": t, "performed_via_github_app": {"id": 1143301}}
@@ -49,6 +50,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.recovery = True
         self.verified = False
         self.token = "writer-test"
+        self.pending_after_arm = False
         self.hook = lambda args: None
         self.fail_call = lambda args: False
 
@@ -57,7 +59,8 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                          "assignees": [], "user": {"id": 17, "login": OWNER, "type": "User"},
                          "head": {"ref": f"feat/test-{n}", "sha": head, "repo": {"full_name": REPO}},
                          "base": {"sha": BASE, "ref": "main"}, "changed_files": 0, "auto_merge": None} | change
-        self.queue[n] = {"id": f"PR_{n}", "headRefOid": head, "mergeQueueEntry": {"id": f"Q_{n}"} if queued else None,
+        self.queue[n] = {"id": f"PR_{n}", "headRefOid": head, "isMergeQueueEnabled": True,
+                         "mergeQueueEntry": {"id": f"Q_{n}"} if queued else None,
                          "autoMergeRequest": {"enabledBy": {"login": APP}} if armed else None}
         self.last[n] = []
         return self.pulls[n]
@@ -81,6 +84,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 self.writes.append((n, "dequeue"))
             else:
                 self.assertIn("ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT", query)
+                self.assertIn("isMergeQueueEnabled", query)
                 n = int(args[-1].removeprefix("n="))
                 result = {"data": {"repository": {"pullRequest": self.queue[n] | {"timelineItems": {"nodes": self.last[n]}}}}}
         elif args[0] == "api":
@@ -118,6 +122,8 @@ class AutoMergeWorkflowTests(unittest.TestCase):
             if action == "view":
                 result = {"closingIssuesReferences": self.links}
             elif action == "checks":
+                if self.no_checks:
+                    return subprocess.CompletedProcess(cmd, 1, "", "no required checks reported on the branch\n")
                 result = self.checks
             elif action == "merge":
                 if "--disable-auto" in args:
@@ -126,7 +132,10 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 else:
                     self.assertEqual(args[3:], ["--repo", REPO, "--auto", "--match-head-commit", self.pulls[n]["head"]["sha"]])
                     self.writes.append((n, "arm"))
-                    self.queue[n]["mergeQueueEntry"] = {"id": f"Q_{n}"}
+                    if self.pending_after_arm:
+                        self.queue[n]["autoMergeRequest"] = {"enabledBy": {"login": APP}}
+                    else:
+                        self.queue[n]["mergeQueueEntry"] = {"id": f"Q_{n}"}
             elif action == "ready":
                 self.pulls[n]["draft"] = "--undo" in args
                 self.writes.append((n, "draft" if "--undo" in args else "ready"))
@@ -177,7 +186,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertEqual((self.outputs["skipped"], self.outputs["reasons"]), ("7", "7:merge_error"))
 
     def test_queue_rules_verified_before_request_no_direct_merge_fallback(self):
-        for bad in ([], self.rules[1:], self.rules[:1], self.rules + [{"type": "required_status_checks", "parameters": {
+        for bad in ([], self.rules[:1], self.rules + [{"type": "required_status_checks", "parameters": {
                     "required_status_checks": [{"context": "factory/review", "integration_id": 123}]}}]):
             with self.subTest(bad=bad):
                 self.rules = bad
@@ -187,11 +196,17 @@ class AutoMergeWorkflowTests(unittest.TestCase):
             "required_status_checks": [{"context": n} for n in ("ci-core", "ci-ios")]}}]
         def drop_rule(args):
             if args[:2] == ["api", f"repos/{REPO}/pulls/7"] and getattr(self, "seen", False):
-                self.rules.pop(0)
+                self.queue[7]["isMergeQueueEnabled"] = False
             if args[:2] == ["api", f"repos/{REPO}/pulls/7"]:
                 self.seen = True
         self.hook = drop_rule
         self.assertEqual(self.sweep(error=True), [])
+
+    def test_classic_merge_queue_needs_no_duplicate_ruleset_queue(self):
+        self.rules = self.rules[1:]
+        self.assertEqual(self.sweep(), [(7, "arm")])
+        self.queue[7]["isMergeQueueEnabled"] = False
+        self.assertEqual(self.sweep(error=True), [(7, "dequeue")])
 
     def test_native_entries_need_neither_clean_nor_base_update(self):
         self.add(7, mergeable_state="behind")
@@ -252,6 +267,31 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.push = LATER
         self.assertEqual(self.sweep(), [])
         self.assertEqual(self.outputs["reasons"], "7:session_waiting")
+        self.push = FINISH
+        self.assertEqual(self.sweep(), [])
+
+    def test_managed_head_never_leaves_a_pending_auto_merge_request(self):
+        self.add(7, assignees=[{"id": 198982749}])
+        self.checks[-1]["state"] = "IN_PROGRESS"
+        self.assertEqual(self.sweep(), [])
+        self.checks[-1]["state"] = "SUCCESS"
+        self.pending_after_arm = True
+        self.assertEqual(self.sweep(), [(7, "arm"), (7, "disarm")])
+        self.add(7, head=OLDER, armed=True, assignees=[{"id": 198982749}])
+        self.push = LATER
+        self.assertEqual(self.sweep(), [(7, "disarm")])
+        self.assertEqual(self.outputs["reasons"], "7:session_waiting")
+
+    def test_managed_postwrite_read_failure_attempts_both_withdrawals(self):
+        self.add(7, assignees=[{"id": 198982749}])
+        self.fail_call = lambda args: (7, "arm") in self.writes and args[:2] == ["api", "graphql"] and "mutation" not in args[3]
+        self.assertEqual(self.sweep(error=True), [(7, "arm"), (7, "dequeue"), (7, "disarm")])
+
+    def test_failed_merge_request_ignored_only_when_closed_or_confirmed_queued(self):
+        self.fail_call = lambda args: args[:2] == ["pr", "merge"]
+        self.assertEqual(self.sweep(error=True), [])
+        self.hook = lambda args: self.pulls[7].update(state="closed") if self.fail_call(args) else None
+        self.assertEqual(self.sweep(), [])
 
     def test_ambiguous_finish_or_new_request_never_readies_or_keeps_entry(self):
         original = self.work
@@ -270,6 +310,10 @@ class AutoMergeWorkflowTests(unittest.TestCase):
 
     def test_draft_requires_current_success_for_all_required_contexts(self):
         self.draft()
+        self.no_checks = True
+        self.assertEqual(self.sweep(), [])
+        self.assertEqual(self.outputs["reasons"], "7:checks_waiting")
+        self.no_checks = False
         self.checks.pop()
         self.assertEqual(self.sweep(), [])
         self.checks.append({"name": "ci-ios", "state": "PENDING"})
@@ -278,6 +322,10 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.runs[-1]["app"]["id"] = 2
         self.assertEqual(self.sweep(), [])
         self.assertEqual(self.outputs["reasons"], "7:checks_waiting")
+
+    def test_completed_pr_without_reported_checks_requests_native_auto_merge(self):
+        self.no_checks = True
+        self.assertEqual(self.sweep(), [(7, "arm")])
 
     def test_mid_sweep_change_prevents_ready_or_arm(self):
         for during, expected in (("checks", []), ("ready", [(7, "ready")])):
@@ -291,7 +339,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
 
     def removal(self, *, parent=HEAD, reason="failed_checks", actor="github", time=FINISH):
         return {"__typename": "RemovedFromMergeQueueEvent", "reason": reason, "createdAt": time,
-                "actor": {"login": actor}, "beforeCommit": {"parents": {
+                "actor": {"login": actor}, "beforeCommit": {"oid": "d" * 40, "parents": {
                     "totalCount": 2, "nodes": [{"oid": BASE}, {"oid": parent}]}}}
 
     def test_repeated_discovery_of_failed_group_blocks_same_head_only(self):

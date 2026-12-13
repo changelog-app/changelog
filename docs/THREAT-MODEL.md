@@ -55,7 +55,7 @@ tests do not independently establish isolation.
 
 The `factory-assign` owner PAT also authenticates the watchdog's `nudge`
 job. Its owner identity can wake Copilot and its permissions exceed comment
-creation. Keep the PAT out of the reporting and branch-update jobs. The
+creation. Keep the PAT out of the reporting and merge jobs. The
 allowlisted inline job executes no PR code and posts only fixed text with a
 validated PR number and SHA. It checks live eligibility and session history.
 The two-request limit relies on retaining the owner's marked comments;
@@ -63,8 +63,10 @@ editing or deleting them can erase that history. GitHub's comment API has
 no conditional head write. A head can move after the final read; the
 comment names the checked SHA and does not authorize a merge.
 
-Owner reports `factory-main` requires PR, strict `ci-core` and `ci-ios`
-checks from GitHub Actions, and no bypass. Under the [#89 decision](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044),
+The [owner's queue decision](https://github.com/changelog-app/changelog/issues/143)
+keeps `ci-core` and `ci-ios` required with no bypass. GitHub tests merge
+groups against `main` without requiring each PR branch to stay current.
+Under the [#89 decision](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044),
 `changelog-checks` issues the four factory checks and owns the review-round ledger.
 Its installation grants only Checks write and mandatory Metadata read on `changelog`.
 The controller rejects the merge App as the source of required factory checks.
@@ -121,7 +123,7 @@ automation credential has larger blast radius and must be revocable.
 
 ## Approval, merge and release invariants
 
-Requirements for hardened merge and release. Bootstrap uses strict CI.
+Requirements for hardened merge and release.
 
 - Each protected change binds exactly one issue to an immutable plan revision
   and a specific owner approval. Bind the grant to the repository, PR, base

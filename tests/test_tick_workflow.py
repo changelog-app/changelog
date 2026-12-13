@@ -17,13 +17,31 @@ class TickWorkflowTests(unittest.TestCase):
         self.assertEqual(set(events["issues"]["types"]),
                          {"opened", "labeled", "closed", "assigned", "unassigned"})
         self.assertEqual(set(events["issue_comment"]["types"]), {"created", "edited", "deleted"})
-        self.assertNotIn("pull_request", events)
-        ios = load_workflow(WORKFLOWS / "ci-ios.yml")
-        self.assertEqual(set(ios["true"]["pull_request"]["types"]), {"opened", "synchronize", "reopened", "closed"})
-        self.assertEqual(ios["jobs"]["ci-ios"]["name"], "${{ github.event.action == 'closed' && 'Closed PR' || 'ci-ios' }}")
+        self.assertEqual(set(events["pull_request"]["types"]), {"closed", "labeled"})
         self.assertEqual(set(events["workflow_run"]["workflows"]),
-                         {"CI", ios["name"], "Factory Planner"})
+                         {"CI", "CI iOS", "Factory Planner"})
         self.assertEqual(events["workflow_run"]["types"], ["completed"])
+
+    def test_dashboard_relays_only_pr_signals_without_interfering_with_refreshes(self):
+        dashboard = load_workflow(WORKFLOWS / "factory-dashboard.yml")
+        source = dashboard["true"]["workflow_run"]
+        self.assertIn(self.workflow["name"], source["workflows"])
+        self.assertEqual(source["types"], ["completed"])
+        jobs = dashboard["jobs"]
+        wake = jobs["wake"]
+        self.assertEqual(wake["if"], "github.ref == 'refs/heads/main' && github.event_name == 'workflow_run' && "
+                         "github.event.workflow_run.name == 'Factory tick' && "
+                         "github.event.workflow_run.path == '.github/workflows/factory-tick.yml' && "
+                         "github.event.workflow_run.event == 'pull_request'")
+        self.assertEqual(wake["permissions"], {"actions": "write"})
+        self.assertEqual(wake["steps"], [{"env": {"GH_TOKEN": "${{ github.token }}"},
+                         "run": 'gh workflow run factory-tick.yml --repo "$GITHUB_REPOSITORY" --ref main'}])
+        self.assertIn("github.event.workflow_run.name == 'Factory tick' && "
+                      "github.event.workflow_run.event == 'pull_request' && format('-wake-{0}', github.run_id)",
+                      dashboard["concurrency"]["group"])
+        self.assertIn("(github.event.workflow_run.name != 'Factory tick' || "
+                      "github.event.workflow_run.event != 'pull_request')", jobs["build"]["if"])
+        self.assertEqual(jobs["deploy"]["needs"], "build")
 
     def test_duplicates_coalesce_only_with_equivalent_pending_runs(self):
         self.assertEqual(self.workflow["concurrency"], {

@@ -13,12 +13,6 @@ module FactoryWorkflowInvariants
     "group" => "${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}",
     "cancel-in-progress" => "${{ github.event_name == 'pull_request' }}"
   }.freeze
-  IOS = ".github/workflows/ci-ios.yml"
-  IOS_OPEN_PR = "github.event_name == 'pull_request' && github.event.action != 'closed'"
-  IOS_CONCURRENCY = CI_CONCURRENCY.transform_values { |v| v.sub("github.event_name == 'pull_request'", IOS_OPEN_PR) }.freeze
-  IOS_PR_EVENTS = { "types" => %w[opened synchronize reopened closed] }.freeze
-  IOS_JOB_NAME = "${{ github.event.action == 'closed' && 'Closed PR' || 'ci-ios' }}"
-  IOS_JOB_IF = "${{ !cancelled() && github.event.action != 'closed' }}"
   MERGER = ".github/workflows/factory-auto-merge.yml"
   MAIN = "github.ref == 'refs/heads/main'"
   SMOKE = ".github/workflows/factory-smoke.yml"
@@ -52,6 +46,7 @@ module FactoryWorkflowInvariants
     "workflow_run" => { "workflows" => WAKEUP_NAMES.values, "types" => ["completed"] },
     "issues" => { "types" => %w[opened labeled closed assigned unassigned] },
     "issue_comment" => { "types" => %w[created edited deleted] },
+    "pull_request" => { "types" => %w[closed labeled] },
     "schedule" => [{ "cron" => "7,37 * * * *" }, { "cron" => "23 4 * * *" }]
   }.freeze
   LANE = { "group" => "${{ inputs.dry_run && format('factory-watchdog-smoke-{0}', github.run_id) || 'factory-watchdog' }}",
@@ -70,19 +65,18 @@ module FactoryWorkflowInvariants
     "dependabot" => "c8061df27114f52e554498e32680caff4de0fbe2e846d773d48006f31a894184",
     "retro" => "fdde3a3b9467c74b6a4504174a1f8cb867c97d179aae26c323b59361a6d6e9e9"
   }.freeze
-  REQUIRED_WORKFLOWS = (WAKEUP_NAMES.keys + [TICK] + WORKER_JOBS.keys.map { |name| ".github/workflows/factory-#{name}.yml" }).freeze
+  DASHBOARD = ".github/workflows/factory-dashboard.yml"
+  REQUIRED_WORKFLOWS = (WAKEUP_NAMES.keys + [TICK, DASHBOARD] + WORKER_JOBS.keys.map { |name| ".github/workflows/factory-#{name}.yml" }).freeze
   # These are the only inline steps in the tick workflow. Review checkout,
   # untrusted input handling and self-dispatch along with their authority.
   TICK_STEP_DIGESTS = {
     "inventory" => "92af9af6dbfcb03e486fef1baf7c82caf003eec9b2e5b2f44fad10ad55afa771",
     "restart" => "f74a4b2b2163e09ab5f20e3cb081cc993873dc4119249acad8434b5064a90b6a"
   }.freeze
-  DASHBOARD = ".github/workflows/factory-dashboard.yml"
-  # Review both jobs together: Pages publishes the build's artifact. Workflow-level
-  # defaults, triggers, or an extra job could otherwise bypass the privacy step.
-  DASHBOARD_DIGEST = "6cc9eb23a79d50346404ab7177069eac8fa5723a31ac31a9cc7502fceeb3b88e"
+  # Review wake, build and deploy together: dispatch is main-only; Pages publishes only the guarded artifact.
+  DASHBOARD_DIGEST = "e16a188f93744cf2b4f4d4f72d16a7ecaa621381e8ad3930fcc4e9a01dec3707"
   # Review mint, probe, mutation steps and token consumers together.
-  MERGER_DIGEST = "eacd7d8f0f354aa396272bc6b1b1be34bc51831d5d0730f8a4f336542f375241"
+  MERGER_DIGEST = "1c7f9dcbeba03939c5a2eedfd2b39891f76678e34f531b189af6bacb9dfd06e8"
   # This job's outputs authorize the merge call. Inspect its inputs, checkout and commands together.
   WATCHDOG_ENTRY_DIGEST = "d962302d52738e9e24e0814a13a113f817459584248d6f61af798fb2624602ef"
   # Recovery trusts outputs and code from the other main-only jobs; pin them too.
@@ -369,7 +363,7 @@ module FactoryWorkflowInvariants
       errors << "#{path}: a tick completion source was renamed"
     end
     if path == DASHBOARD && Digest::SHA256.hexdigest(JSON.generate(sorted(workflow), ascii_only: true)) != DASHBOARD_DIGEST
-      errors << "#{path}: unreviewed dashboard build or deployment"
+      errors << "#{path}: unreviewed dashboard wake, build or deployment"
     end
     reviewed_smoke = path == SMOKE && Digest::SHA256.hexdigest(text) == SMOKE_DIGEST
     errors << "#{path}: unreviewed smoke recovery workflow" if path == SMOKE && !reviewed_smoke
@@ -411,18 +405,14 @@ module FactoryWorkflowInvariants
     if REQUIRED_JOBS.key?(path)
       errors << "#{path}: required CI must run on every merge group check request" unless
         events.is_a?(Hash) && events["merge_group"] == { "types" => ["checks_requested"] }
-      errors << "#{path}: preserve separate queue runs and PR-only cancellation" unless
-        workflow["concurrency"] == (path == IOS ? IOS_CONCURRENCY : CI_CONCURRENCY)
-      errors << "#{path}: preserve required PR checks and the close wakeup" if path == IOS &&
-        !(events.is_a?(Hash) && events["pull_request"] == IOS_PR_EVENTS)
-      errors << "#{path}: close wakeup must not execute PR code" if path == IOS && jobs.keys != ["ci-ios"]
+      errors << "#{path}: preserve separate queue runs and PR-only cancellation" unless workflow["concurrency"] == CI_CONCURRENCY
       if base_text
         original = parse(base_text)
         if path == ".github/workflows/ci.yml" && original.fetch("jobs").key?("ci-preflight") && !preserves_preflight?(workflow, original)
           errors << "#{path}: preserve protected preflight and its prerequisite success guard"
         end
         base_events = original.fetch("on", original[true])
-        if path != IOS && base_events.is_a?(Hash) && base_events.key?("pull_request")
+        if base_events.is_a?(Hash) && base_events.key?("pull_request")
           errors << "#{path}: preserve required pull request trigger" unless
             events.is_a?(Hash) && events.key?("pull_request") && events["pull_request"] == base_events["pull_request"]
         end
@@ -450,14 +440,8 @@ module FactoryWorkflowInvariants
         end
       end
       if REQUIRED_JOBS.fetch(path, []).include?(name)
-        runs = if path == IOS
-          # A close-only skip must never publish a successful required ci-ios check for the same SHA.
-          job["name"] == IOS_JOB_NAME && job["if"] == IOS_JOB_IF && !job.key?("needs")
-        else
-          job.fetch("name", name) == name && ((!job.key?("needs") && !job.key?("if")) ||
-            ["always()", "${{ always() }}", "!cancelled()", "${{ !cancelled() }}"].include?(job["if"]))
-        end
-        errors << "#{path}: required job renamed or skippable" unless runs &&
+        errors << "#{path}: required job renamed or skippable" unless job.fetch("name", name) == name &&
+          ((!job.key?("needs") && !job.key?("if")) || ["always()", "${{ always() }}", "!cancelled()", "${{ !cancelled() }}"].include?(job["if"])) &&
           job.fetch("continue-on-error", false) == false && !job.key?("strategy") && !job.key?("concurrency")
       end
 

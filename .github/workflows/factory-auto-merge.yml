@@ -136,12 +136,11 @@ jobs:
 
           def queue_rules():
               rules = api("rules/branches/main", pages=True)
-              types = {r["type"] for r in rules}
               checks = [c for r in rules if r["type"] == "required_status_checks"
                         for c in r["parameters"]["required_status_checks"]]
               names = {c["context"] for c in checks}
               # PR-bound factory checks cannot authorize a merge-group revision.
-              return checks if "merge_queue" in types and {"ci-core", "ci-ios"} <= names and not names & trusted else []
+              return checks if {"ci-core", "ci-ios"} <= names and not names & trusted else []
 
           def required(n):
               raw = gh("pr", "checks", str(n), "--repo", repo, "--required", "--json", "name,state", codes=(0, 1, 8))
@@ -207,7 +206,7 @@ jobs:
               if (any(e["performed_via_github_app"]["id"] != 1143301 or
                       e["event"] != ("copilot_work_finished" if i % 2 else "copilot_work_started")
                       for i, e in enumerate(work)) or any(a >= b for a, b in zip(times, times[1:])) or
-                      pushed(p) > times[-1]):
+                      pushed(p) >= times[-1]):
                   return False
               inline = api(f"pulls/{n}/comments?per_page=100", pages=True)
               for e in [*events, *inline]:
@@ -220,10 +219,10 @@ jobs:
               return True
 
           query = """query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){
-            pullRequest(number:$n){id headRefOid autoMergeRequest{enabledBy{login}} mergeQueueEntry{id}
+            pullRequest(number:$n){id headRefOid isMergeQueueEnabled autoMergeRequest{enabledBy{login}} mergeQueueEntry{id}
               timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
                 nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt actor{login}
-                  beforeCommit{parents(first:2){totalCount nodes{oid}}}}}}}}}"""
+                  beforeCommit{oid parents(first:2){totalCount nodes{oid}}}}}}}}}"""
 
           def queue(n):
               response = json.loads(gh("api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner,
@@ -232,6 +231,7 @@ jobs:
                   raise ValueError("Incomplete queue response")
               q = response["data"]["repository"]["pullRequest"]
               if (type(q["id"]) is not str or not q["id"] or not re.fullmatch("[0-9a-f]{40}", q["headRefOid"]) or
+                      type(q["isMergeQueueEnabled"]) is not bool or
                       not isinstance(q["timelineItems"]["nodes"], list) or len(q["timelineItems"]["nodes"]) > 1):
                   raise ValueError("Invalid queue state")
               for key in ("autoMergeRequest", "mergeQueueEntry"):
@@ -239,10 +239,13 @@ jobs:
                       raise ValueError("Invalid queue state")
               return q
 
+          def dequeue(pr_id):
+              gh("api", "graphql", "-f", "query=mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}",
+                 "-f", "id=" + pr_id)
+
           def withdrawn(n, q):
               if q["mergeQueueEntry"] is not None:
-                  gh("api", "graphql", "-f", "query=mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}",
-                     "-f", "id=" + q["id"])
+                  dequeue(q["id"])
                   q = queue(n)
                   if q["mergeQueueEntry"] is not None:
                       raise RuntimeError("Queue withdrawal not verified")
@@ -264,9 +267,10 @@ jobs:
               reason = (event["reason"] or "").lower()
               if reason == "manual" and (event["actor"] or {}).get("login") == "changelog-factory[bot]":
                   return None  # Hold released after our own dequeue.
-              parents = (event["beforeCommit"] or {}).get("parents") or {}
+              group = event["beforeCommit"] or {}
+              parents = group.get("parents") or {}
               nodes = parents.get("nodes", [])
-              if (parents.get("totalCount") != 2 or len(nodes) != 2 or
+              if (not re.fullmatch("[0-9a-f]{40}", group.get("oid") or "") or parents.get("totalCount") != 2 or len(nodes) != 2 or
                       not all(re.fullmatch("[0-9a-f]{40}", c["oid"]) for c in nodes)):
                   return "queue_unverified"
               if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
@@ -355,6 +359,12 @@ jobs:
                       withdrawn(n, q)
                       raise
 
+              def require_queue():
+                  # GitHub exposes classic branch protection and ruleset queues through this PR field.
+                  if not q["isMergeQueueEnabled"]:
+                      withdrawn(n, q)
+                      raise ValueError("Native queue not enabled")
+
               p = verify(api, f"pulls/{n}")
               if p["state"] != "open" or p["base"]["ref"] != "main":
                   return
@@ -369,6 +379,7 @@ jobs:
               if q["headRefOid"] != head:
                   withdrawn(n, q)
                   return "stale_revision"
+              require_queue()
               if (p["draft"] and not managed(p)) or (managed(p) and not verify(finished, n, p)):
                   withdrawn(n, q)
                   return "session_waiting" if managed(p) else None
@@ -392,40 +403,80 @@ jobs:
 
               p = verify(api, f"pulls/{n}")
               q = verify(queue, n)
-              if q["headRefOid"] != head or not eligible(p) or p["draft"] or managed(p) and not verify(finished, n, p):
+              require_queue()
+              if q["headRefOid"] != head or not eligible(p) or p["draft"]:
                   withdrawn(n, q)
                   return "stale_revision"
+              session_required = managed(p)
+              if session_required and not verify(finished, n, p):
+                  withdrawn(n, q)
+                  return "session_waiting"
               if q["mergeQueueEntry"] is not None:
                   return
               if reason := verify(removal_gate, p, q):
                   withdrawn(n, q)
                   return reason
               if q["autoMergeRequest"] is not None:
-                  if (os.environ["MIGRATION_VERIFIED"] != "true" or
-                          q["autoMergeRequest"]["enabledBy"]["login"] != "github-actions[bot]"):
+                  if (not session_required and (os.environ["MIGRATION_VERIFIED"] != "true" or
+                          q["autoMergeRequest"]["enabledBy"]["login"] != "github-actions[bot]")):
                       return
                   withdrawn(n, q)
                   return  # Fresh reconciliation before rearming with App.
-              if not verify(queue_rules):
+              rules = verify(queue_rules)
+              if not rules:
                   raise ValueError("Native queue no longer verified")
-              if red(verify(required, n)):
+              checks = verify(required, n)
+              if red(checks):
                   withdrawn(n, q)
                   return "checks_failed"
-              p = verify(api, f"pulls/{n}")
+              if session_required and not verify(green, head, rules, checks):
+                  return "checks_waiting"
               q = verify(queue, n)
-              if not eligible(p) or p["draft"]:
-                  withdrawn(n, q)
-                  return "stale_revision"
-              if q["headRefOid"] != head:
+              require_queue()
+              p = verify(api, f"pulls/{n}")
+              if q["headRefOid"] != head or not eligible(p) or p["draft"] or managed(p) != session_required:
                   withdrawn(n, q)
                   return "stale_revision"
               if reason := verify(removal_gate, p, q):
                   withdrawn(n, q)
                   return reason
               if q["mergeQueueEntry"] is not None or q["autoMergeRequest"] is not None:
+                  if session_required and q["mergeQueueEntry"] is None:
+                      withdrawn(n, q)
                   return
               # No strategy or --admin fallback; gh must observe the queue too.
-              gh("pr", "merge", str(n), "--repo", repo, "--auto", "--match-head-commit", head)
+              submission_failed = False
+              try:
+                  gh("pr", "merge", str(n), "--repo", repo, "--auto", "--match-head-commit", head)
+              except RuntimeError:
+                  if not session_required:
+                      if api(f"pulls/{n}")["state"] != "closed":
+                          raise
+                      return
+                  # The response may be lost after GitHub accepted the request.
+                  submission_failed = True
+              if session_required:
+                  try:
+                      after = queue(n)
+                  except (RuntimeError, ValueError, TypeError, KeyError):
+                      # No receipt. Attempt both withdrawals; neither write can admit a PR.
+                      try:
+                          dequeue(q["id"])
+                      finally:
+                          gh("pr", "merge", str(n), "--repo", repo, "--disable-auto")
+                      raise
+                  q = after
+                  p = verify(api, f"pulls/{n}")
+                  if p["state"] == "closed":
+                      return
+                  if q["headRefOid"] != head or not eligible(p) or p["draft"] or not q["isMergeQueueEnabled"]:
+                      withdrawn(n, q)
+                      return "stale_revision"
+                  if q["mergeQueueEntry"] is None:
+                      withdrawn(n, q)
+                      if submission_failed:
+                          raise RuntimeError("Admission not confirmed")
+                      return "checks_waiting"
 
           skipped, reasons = [], []
           for row in api("pulls?state=open&base=main&per_page=100", pages=True):

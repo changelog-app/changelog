@@ -198,13 +198,16 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty write_check(text.sub("  workflow_call:", "  workflow_run:\n  workflow_call:"), "factory-watchdog")
   end
 
-  def test_pages_build_and_deploy_require_the_reviewed_workflow
+  def test_dashboard_wakeup_build_and_deploy_require_the_reviewed_workflow
     path = FactoryWorkflowInvariants::DASHBOARD
     text = File.read(File.join(__dir__, "..", path))
     validate = ->(candidate, environments = ["factory"]) { FactoryWorkflowInvariants.validate(path, candidate, text, environments) }
     assert_empty validate.call(text)
     refute_empty validate.call(text, [])
     {
+      "github.event.workflow_run.path == '.github/workflows/factory-tick.yml'" => "true",
+      "github.event.workflow_run.event == 'pull_request'\n    runs-on:" => "true\n    runs-on:",
+      'gh workflow run factory-tick.yml --repo "$GITHUB_REPOSITORY" --ref main' => 'gh workflow run factory-tick.yml --ref "$GITHUB_HEAD_REF"',
       "ref: main" => "ref: ${{ github.event.workflow_run.head_sha }}",
       "permissions: {}" => "permissions: {}\ndefaults: {run: {shell: 'true {0}'}}",
       "name: Guard final snapshot" => "name: Guard final snapshot\n        continue-on-error: true",
@@ -317,7 +320,8 @@ class WorkflowInvariantsTest < Minitest::Test
     mutations = [
       ->(w) { w.fetch("on", w[true]).delete("schedule") },
       ->(w) { w.fetch("on", w[true])["issue_comment"]["types"].delete("deleted") },
-      ->(w) { w.fetch("on", w[true])["push"] = { "branches" => ["**"] } },
+      ->(w) { w.fetch("on", w[true])["pull_request"]["types"].delete("labeled") },
+      ->(w) { w.fetch("on", w[true])["pull_request"]["types"].delete("closed") },
       ->(w) { w["concurrency"]["group"] = "factory-tick" },
       ->(w) { w["jobs"].delete("dependabot") },
       ->(w) { w["jobs"]["retro"]["needs"] = "assign" },
@@ -354,20 +358,6 @@ class WorkflowInvariantsTest < Minitest::Test
       changed = text.sub(old) { replacement }
       refute_equal text, changed
       refute_empty write_check(changed, "factory-retro"), old
-    end
-  end
-
-  def test_ios_close_signal_cannot_satisfy_required_check_or_cancel_an_open_run
-    path = FactoryWorkflowInvariants::IOS
-    text = File.read(File.join(__dir__, "..", path))
-    validate = ->(candidate) { FactoryWorkflowInvariants.validate(path, candidate, text, []) }
-    assert_empty validate.call(text)
-    { "reopened, closed" => "reopened", "'Closed PR' || 'ci-ios'" => "'ci-ios' || 'ci-ios'",
-      "!cancelled() && github.event.action != 'closed'" => "!cancelled()",
-      "&& github.event.action != 'closed' && 'pr'" => "&& 'pr'" }.each do |old, replacement|
-      changed = text.sub(old) { replacement }
-      refute_equal text, changed
-      refute_empty validate.call(changed)
     end
   end
 

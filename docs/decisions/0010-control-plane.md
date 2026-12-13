@@ -31,8 +31,8 @@ default public-repo policy blocks that event at startup.
 The merger's `enable` job uses a short-lived installation token from
 `factory-write` for readiness and native auto-merge. The App has no bypass.
 Its merges can trigger `push` workflows on `main`. After the first verified
-App merge, migrate eligible requests armed by `github-actions[bot]` one at
-a time. Under [#78](https://github.com/kivarsha/changelog/issues/78#issuecomment-7651446188)
+App merge, withdraw legacy requests armed by `github-actions[bot]`. Recheck
+each head before requesting admission with the App. Under [#78](https://github.com/kivarsha/changelog/issues/78#issuecomment-7651446188)
 and its [decision receipt](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060),
 the merger skips PR writes when minting fails. A workflow-token fallback
 could arm a PR outside the App-controlled handoff.

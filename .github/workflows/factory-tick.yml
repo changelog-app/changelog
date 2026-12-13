@@ -13,6 +13,9 @@ on:
     types: [opened, labeled, closed, assigned, unassigned]
   issue_comment: # zizmor: ignore[dangerous-triggers] - comment content conveys no authority.
     types: [created, edited, deleted]
+  # Signal only: dashboard relays this run's completion onto protected main.
+  pull_request:
+    types: [closed, labeled]
   schedule:
     - cron: '7,37 * * * *'
     - cron: '23 4 * * *'
