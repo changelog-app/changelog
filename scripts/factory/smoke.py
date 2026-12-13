@@ -42,9 +42,16 @@ def factory_merge(sha):
 def original_pr(repo, sha):
     if not factory_merge(sha):
         return None
-    matches = {pr["number"] for page in api(repo, f"commits/{sha}/pulls?per_page=100", pages=True)
-               for pr in page if pr.get("merged_at") and pr["merge_commit_sha"] == sha
-               and pr["base"]["ref"] == "main" and pr["base"]["repo"]["full_name"] == repo}
+    matches = set()
+    for page in api(repo, f"commits/{sha}/pulls?per_page=100", pages=True):
+        for pr in page:
+            if not pr.get("merged_at"):
+                continue
+            if pr.get("merge_commit_sha") is None:
+                pr = api(repo, f"pulls/{pr['number']}")
+            if (pr.get("merged_at") and pr.get("merge_commit_sha") == sha
+                    and pr["base"]["ref"] == "main" and pr["base"]["repo"]["full_name"] == repo):
+                matches.add(pr["number"])
     if len(matches) > 1:
         raise ValueError("Ambiguous merged PR")
     return next(iter(matches), None)
