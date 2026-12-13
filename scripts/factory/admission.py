@@ -363,6 +363,26 @@ def reconcile(n):
             raise RuntimeError("Admission not confirmed")
         return f"checks_waiting:{head}:{base}"
 
+def public_reason(row, reason):
+    """Only publish fixed codes and revision IDs from the PR inventory."""
+    for code in ("merge_error", "stale_revision", "queue_unverified"):
+        if reason == code:
+            return code
+    head, base = row["head"]["sha"], row["base"]["sha"]
+    if not all(re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (head, base)):
+        return "merge_error"
+    if reason == f"queue_failed:{head}":
+        return f"queue_failed:{head}"
+    codes = ["trusted_unverified", "checks_failed", "checks_waiting", "session_waiting"]
+    for name in trusted:
+        codes.extend(f"trusted_{status}_{name.split('/')[1]}" for status in ("failed", "unverified"))
+    for code in codes:
+        public = f"{code}:{head}:{base}"
+        if reason == public:
+            return public
+    return "stale_revision"
+
+
 def main():
     global repo, owner, name, allowed, issue_token
     repo = os.environ["GH_REPO"]
@@ -382,7 +402,7 @@ def main():
             skipped.append(str(n))
             reason = "merge_error"
         if reason:
-            reasons.append(f"{n}:{reason}")
+            reasons.append(f"{n}:{public_reason(row, reason)}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print("reasons=" + " ".join(reasons), file=output)
     if skipped:

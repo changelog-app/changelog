@@ -57,6 +57,12 @@ class AdmissionTests(unittest.TestCase):
         a.reconcile(7)
         self.assertEqual(self.writes, ["enqueue", "dequeue", "disarm"])
 
+    def test_public_status_never_forwards_diagnostics_or_mismatched_revisions(self):
+        bound = f"trusted_failed_privacy:{self.head}:{self.base}"
+        self.assertEqual(a.public_reason(self.p, bound), bound)
+        for reason in (bound + "\nother=value", f"queue_failed:{self.base}", "synthetic diagnostic"):
+            self.assertEqual(a.public_reason(self.p, reason), "stale_revision")
+
     def test_failed_missing_stale_spoofed_or_pending_issuer_proof(self):
         latest = self.runs.pop()
         for change in (None, {"head_sha": self.base}, {"external_id": f"factory:v1:7:{self.head}:{self.head}"},
