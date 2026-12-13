@@ -100,6 +100,15 @@ jobs:
               gh issue edit "$PR_NUMBER" --repo "$GH_REPO" --add-label "$1"
             fi
           }
+          major_review_filter='def major_review_complete:
+            (.body // "" | split("\n") |
+              map(select(test("^\\s*(>|$)") | not) | sub("\r$"; "")) |
+              .[-1] == "Factory major review complete.");
+          '
+          head_commit_date() {
+            gh api "repos/$GH_REPO/commits/$1" |
+              jq -er '.commit.committer.date | select((fromdateiso8601 | todateiso8601) == .)'
+          }
           apply_reply() {
             local label="$1" reply="$2" events_file="$RUNNER_TEMP/dependabot-events-$PR_NUMBER.json"
             if has_label "$label"; then
@@ -150,8 +159,11 @@ jobs:
               head_sha="$(jq -er '.head.sha | select(test("^[0-9a-f]{40}$"))' "$pull_file")"
               marker="<!-- factory-dependabot-decision:v1:$head_sha -->"
               if [ "$comment_user" = 198982749 ] &&
-                 [ "$comment_body" = 'Factory major review complete.' ] &&
-                 [ "$comment_current" = true ]; then
+                 [ "$comment_current" = true ] &&
+                 jq -e "${major_review_filter} major_review_complete" "$comment_file" >/dev/null; then
+                head_date="$(head_commit_date "$head_sha")"
+                reply="$(jq -er '.created_at' "$comment_file")"
+                [[ "$reply" > "$head_date" ]] || return 0
                 jq -e '[.labels[].name] | index("factory:major-pending") != null and index("factory:halt") == null' "$pull_file" >/dev/null
                 if jq -e '[.labels[].name] | index("factory:major-pending") != null' "$pull_file" >/dev/null; then
                   gh issue edit "$PR_NUMBER" --repo "$GH_REPO" --remove-label factory:major-pending
@@ -200,14 +212,17 @@ jobs:
                   [.[][] | select(.user.id == 41898282 and .created_at == .updated_at and
                    .body == $marker)] | if length > 1 then error("ambiguous receipt")
                    else .[0].created_at // empty end' "$comments_file")"
-                reply="$(jq -r --arg receipt "$receipt" '
+                reply="$(jq -r --arg receipt "$receipt" "$major_review_filter"'
                   [.[][] | select(.user.id == 198982749 and .created_at == .updated_at and
-                   .created_at > $receipt and .body == "Factory major review complete.")] |
+                   .created_at > $receipt and major_review_complete)] |
                   max_by(.id).created_at // empty' "$comments_file")"
                 if [ -n "$receipt" ] && [ -n "$reply" ] &&
                   { has_label factory:major-pending || has_label factory:dependabot-ready; }; then
-                  apply_reply factory:major-pending "$reply"
-                  return 0
+                  head_date="$(head_commit_date "$head_sha")"
+                  if [[ "$reply" > "$head_date" ]]; then
+                    apply_reply factory:major-pending "$reply"
+                    return 0
+                  fi
                 fi
                 if has_label factory:dependabot-ready; then
                   gh issue edit "$PR_NUMBER" --repo "$GH_REPO" --remove-label factory:dependabot-ready
