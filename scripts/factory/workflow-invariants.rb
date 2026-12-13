@@ -73,25 +73,25 @@ module FactoryWorkflowInvariants
   # These are the only inline steps in the tick workflow. Review checkout,
   # untrusted input handling and self-dispatch along with their authority.
   TICK_STEP_DIGESTS = {
-    "inventory" => "e7716f305bd01e323d31497e49205961447aefd11379466f2365b4e531aa8268",
+    "inventory" => "92af9af6dbfcb03e486fef1baf7c82caf003eec9b2e5b2f44fad10ad55afa771",
     "restart" => "f74a4b2b2163e09ab5f20e3cb081cc993873dc4119249acad8434b5064a90b6a"
   }.freeze
   MERGE_TICK = "#{MAIN} && (inputs.tick == true || (!inputs.probe_pr && github.event_name == 'workflow_dispatch'))"
   DASHBOARD = ".github/workflows/factory-dashboard.yml"
   # Review both jobs together: Pages publishes the build's artifact. Workflow-level
   # defaults, triggers, or an extra job could otherwise bypass the privacy step.
-  DASHBOARD_DIGEST = "7fe9e453cd796f22e3b175f05f07dd5615103704612ff435e42a2a64be233bca"
+  DASHBOARD_DIGEST = "6cc9eb23a79d50346404ab7177069eac8fa5723a31ac31a9cc7502fceeb3b88e"
   # A manual probe may mint the writer token only in the reviewed read path.
-  MERGE_PROBE_DIGEST = "9eee87fe0c60339ff1fd68d7b7eba7a41a759e28459443e8b488e3e4714b89b3"
+  MERGE_PROBE_DIGEST = "14747ae38e2a0e247dc6e6d2e531c45fd200eb3db26320b2bb36628b7df3574d"
   # Recovery trusts outputs and code from the other main-only jobs; pin them too.
   SMOKE_DIGEST = "04e19c6ea1cc988c80ca84a7b635a95a4bdd10d6266a3b8375d1ec24f4c77627"
   CHECKS = ".github/workflows/factory-trusted-checks.yml"
   CHECKS_DIGEST = "051f8018f90191b6ef74a2a1ce35a825d27fa61c4c5912da1cb54dd2d9f79c3a"
   # Review the entire inline job, including its inputs and entry conditions.
   ASSIGNMENT_JOBS = {
-    [".github/workflows/factory-assign.yml", "assign"] => "44c93c15a0d7d1a342f44d54421f7c187642196bcb4041d1b6d44c4b9c67d89d",
+    [".github/workflows/factory-assign.yml", "assign"] => "db88a0bf3b3c442e18655773b82f3da8bcea347ff669fdc7b524776f6915ef96",
     [".github/workflows/factory-canary.yml", "hashes"] => "fb8f7807cf06b2f204c4d038ebc6d89554d566c4b1acbac5f44df61f3cd26be5",
-    [".github/workflows/factory-watchdog.yml", "nudge"] => "f38c46acc71f6d2e120843c1267a01589a8a17b58bc6bf162a96d7c12af5f0ee"
+    [".github/workflows/factory-watchdog.yml", "nudge"] => "780a9f78e311c40339aaba61d21d1043107f24fe61fd1988dc5c93b16c0d6920"
   }.freeze
   TOKEN_ACTION = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
   UNTRUSTED_SOURCE = %r{

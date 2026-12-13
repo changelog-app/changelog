@@ -137,6 +137,13 @@ their own token permissions and environments. A bad item does not stop the
 other sweeps. The inventory job records failures, last observed progress
 and oldest eligible age by queue in one bot-owned watchdog issue comment.
 It uses GitHub timestamps and holds the watchdog lock when writing.
+Under that lock the tick also edits the pinned **Factory status** issue.
+Each open issue and PR has a row. `Since` is the first sweep that observed
+that reason on that head. Unchanged rows keep their timestamp. The header
+shows the last complete sweep, the remaining REST budget and occupied slots.
+Retry counts come from verified controller records; a dash means no count
+was reported. Pages reads the same fixed-template table. Neither surface
+grants permission to assign, retry or merge.
 For stall alerts, inventory compares progress on individual items. A review
 on one PR cannot reset another PR's clock. For a new PR head, use GitHub's
 last PR update as a conservative bound; later comments on that head do not
@@ -382,8 +389,10 @@ Dependabot triage records
 the approved major-update head so a stale label cannot authorize a new head.
 Copilot's completion reply must postdate the head commit. Its final nonblank,
 unquoted line must be exactly `Factory major review complete.`
-The queue uses creation time and holds the final slot for `factory:unblocker`
-or an issue named by a `Blocked by #N` line in an occupied PR. It compares
+The queue uses creation time. `FACTORY_MAX_IN_FLIGHT` sets normal capacity
+(default 3). One labeled `factory:unblocker` may occupy an extra slot.
+When normal work finishes, its slot is free even if the unblocker is still active.
+A `Blocked by #N` line alone does not grant the extra slot. The queue compares
 backticked plan paths with live PR diffs (including renamed paths). Dependabot
 PRs do not block planned issues on overlap. Log the overlapping PR on a skip.
 A skip does not reset queue age. A no-secret workflow relays close and park events

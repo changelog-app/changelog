@@ -14,6 +14,12 @@ on:
       GH_AW_AGENT_TOKEN:
         required: true
     outputs:
+      reasons:
+        description: Numbered watchdog and merge queue skip reason codes
+        value: ${{ format('{0} {1} {2} {3} {4} {5} {6} {7}', jobs.watchdog.outputs.reasons, jobs.prepare.outputs.reasons, jobs.elect.outputs.reasons, jobs.arm.outputs.reasons, jobs.nudge.outputs.reasons, jobs.record.outputs.reasons, jobs.update_behind.outputs.reasons, jobs.release_unused.outputs.reasons) }}
+      retries:
+        description: Verified per-item planner, repair, and runner retries remaining
+        value: ${{ format('{0} {1}', jobs.watchdog.outputs.retries, jobs.nudge.outputs.retries) }}
       recovery_clear:
         description: Full reconciliation verified no active runner outage
         value: ${{ jobs.watchdog.outputs.recovery_clear }}
@@ -61,6 +67,8 @@ jobs:
       tick: ${{ steps.trigger.outputs.tick }}
       recovery_clear: ${{ steps.reconcile.outputs.recovery_clear }}
       skipped: ${{ steps.reconcile.outputs.skipped }}
+      reasons: ${{ steps.reconcile.outputs.reasons }}
+      retries: ${{ steps.reconcile.outputs.retries }}
       api_calls: ${{ steps.reconcile.outputs.api_calls }}
       gh_operations: ${{ steps.reconcile.outputs.gh_operations }}
     permissions:
@@ -153,6 +161,7 @@ jobs:
       update: ${{ steps.queue.outputs.update }}
       record: ${{ steps.queue.outputs.record }}
       skipped: ${{ steps.queue.outputs.skipped }}
+      reasons: ${{ steps.queue.outputs.reasons }}
       api_calls: ${{ steps.queue.outputs.api_calls }}
       gh_operations: ${{ steps.queue.outputs.gh_operations }}
     steps:
@@ -196,6 +205,7 @@ jobs:
     outputs:
       recorded: ${{ steps.journal.outputs.recorded }}
       skipped: ${{ steps.journal.outcome == 'failure' && needs.elect.outputs.candidate || '' }}
+      reasons: ${{ needs.elect.outputs.candidate && steps.journal.outcome == 'failure' && format('{0}:merge_error', needs.elect.outputs.candidate) || needs.elect.outputs.candidate && steps.journal.outputs.recorded != 'true' && format('{0}:stale_revision', needs.elect.outputs.candidate) || '' }}
       api_calls: ${{ steps.journal.outputs.api_calls }}
       gh_operations: ${{ steps.journal.outputs.gh_operations }}
     permissions:
@@ -226,6 +236,7 @@ jobs:
     outputs:
       unused: ${{ steps.update.outcome == 'skipped' || steps.update.outputs.unused == 'true' }}
       skipped: ${{ steps.update.outcome != 'success' && needs.elect.outputs.candidate || '' }}
+      reasons: ${{ steps.update.outcome == 'skipped' && format('{0}:writer_unavailable', needs.elect.outputs.candidate) || steps.update.outcome == 'failure' && format('{0}:merge_error', needs.elect.outputs.candidate) || steps.update.outputs.unused == 'true' && format('{0}:stale_revision', needs.elect.outputs.candidate) || '' }}
       api_calls: ${{ steps.update.outputs.api_calls }}
       gh_operations: ${{ steps.update.outputs.gh_operations }}
     permissions:
@@ -284,6 +295,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       skipped: ${{ steps.release.outcome == 'failure' && needs.elect.outputs.candidate || '' }}
+      reasons: ${{ steps.release.outcome == 'failure' && format('{0}:merge_error', needs.elect.outputs.candidate) || '' }}
       api_calls: ${{ steps.release.outputs.api_calls }}
       gh_operations: ${{ steps.release.outputs.gh_operations }}
     permissions:
@@ -316,6 +328,8 @@ jobs:
     timeout-minutes: 10
     outputs:
       skipped: ${{ steps.repairs.outputs.skipped }}
+      reasons: ${{ steps.repairs.outputs.reasons }}
+      retries: ${{ steps.repairs.outputs.retries }}
       gh_operations: ${{ steps.repairs.outputs.gh_operations }}
     permissions:
       checks: read
@@ -421,26 +435,42 @@ jobs:
               resource = f"repos/{repo}/pulls/{number}"
               expected_labels = {label["name"] for label in pr["labels"]}
               heads = sent_heads(number)
+              if len(heads) <= 2:
+                  retries[number] = 2 - len(heads)
               if sha in heads or len(heads) >= 2:
+                  reason(number, "repair_limit" if len(heads) >= 2 else "repair_sent")
                   return
               live = api(resource)
               if (not eligible(live) or live["number"] != number or live["head"]["sha"] != sha or
                       {label["name"] for label in live["labels"]} != expected_labels):
+                  reason(number, "stale_revision")
                   return
               dirty = live["mergeable_state"] == "dirty"
-              if not idle(number) or (not dirty and not required_failure(sha)):
+              if not idle(number):
+                  reason(number, "session_waiting")
+                  return
+              if not dirty and not required_failure(sha):
                   return
               live = api(resource)
               if (not eligible(live) or live["number"] != number or live["head"]["sha"] != sha or
                       {label["name"] for label in live["labels"]} != expected_labels or
                       (dirty and live["mergeable_state"] != "dirty")):
+                  reason(number, "stale_revision")
                   return
+              retries.pop(number, None)
               posted = api(f"repos/{repo}/issues/{number}/comments", "--method", "POST",
                            "-f", f"body={body(number, sha)}", token=comment_token)
               if posted["user"]["id"] != owner_id:
                   raise SystemExit("Repair comment not posted by factory owner.")
+              if posted.get("body") == body(number, sha):
+                  retries[number] = 1 - len(heads)
 
           skipped = set()
+          reasons = set()
+          retries = {}
+          def reason(number, code):
+              if type(number) is int and number > 0:
+                  reasons.add(f"{number}:{code}")
           try:
               if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?", owner):
                   raise SystemExit("Invalid factory owner login.")
@@ -460,9 +490,14 @@ jobs:
                       number = pr.get("number") if isinstance(pr, dict) else None
                       item = str(number) if type(number) is int and number > 0 else "nudge"
                       skipped.add(item)
+                      reason(number, "watchdog_error")
                       print(f"::warning::Repair skipped: {item} ({type(error).__name__}).")
           finally:
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                   print(f"gh_operations={operations}", file=output)
                   if skipped:
                       print("skipped=" + " ".join(sorted(skipped)[:100]), file=output)
+                  if reasons:
+                      print("reasons=" + " ".join(sorted(reasons)), file=output)
+                  if retries:
+                      print("retries=" + " ".join(f"{n}:repair:{c}" for n, c in sorted(retries.items())), file=output)

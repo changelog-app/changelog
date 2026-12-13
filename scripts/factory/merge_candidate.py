@@ -181,12 +181,14 @@ def elect(repo, allowed, nominees, name, event, now, *, tick=False, skipped=None
         if not wd.update_candidate(pull, repo, allowed, require_armed=False):
             return
         if opened.get(n) != head or pull["head"]["sha"] != head:
+            skipped.reason(row["number"], "stale_revision")
             if n == previous:
                 incumbent_stale = True
             stale = True
             return
         red, passed = checks(repo, n)
         if red:
+            skipped.reason(row["number"], "checks_failed")
             if not identity(wd.api(f"repos/{repo}/pulls/{n}"), repo, allowed, head):
                 if n == previous:
                     incumbent_stale = True
@@ -213,6 +215,9 @@ def elect(repo, allowed, nominees, name, event, now, *, tick=False, skipped=None
 
     eligible = (n for n in choices if n not in timeouts)
     selected = min(eligible, key=rank, default="")
+    for n in choices:
+        if n != selected:
+            skipped.reason(int(n), "merge_timeout" if n in timeouts else "merge_waiting")
     if not selected and not previous and (stale or skipped.items):
         return NONE
     result = dict(NONE, valid="true")
@@ -224,6 +229,7 @@ def elect(repo, allowed, nominees, name, event, now, *, tick=False, skipped=None
         pull, behind, passed = choices[selected]
         live = wd.api(f"repos/{repo}/pulls/{selected}")
         if not identity(live, repo, allowed, head):
+            skipped.reason(int(selected), "stale_revision")
             return NONE
         since = now.isoformat()
         if same_base and selected == previous and head == old["head"] and passed <= old["passed"]:
@@ -238,6 +244,8 @@ def elect(repo, allowed, nominees, name, event, now, *, tick=False, skipped=None
             result["update"] = "true"
 
     if main_sha(repo) != base:
+        if selected:
+            skipped.reason(int(selected), "stale_revision")
         return NONE
     state = dict(candidate=selected, head=result["head"], base=base, since=since, passed=passed,
                  reserved=reserved, lease=lease, timeouts=timeouts)

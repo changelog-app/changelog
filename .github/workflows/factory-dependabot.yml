@@ -17,6 +17,9 @@ on:
         type: boolean
         required: true
     outputs:
+      reasons:
+        description: Numbered dependency triage skip reason codes
+        value: ${{ jobs.triage.outputs.reasons }}
       skipped:
         description: Space-separated PR numbers that could not be reconciled
         value: ${{ jobs.triage.outputs.skipped }}
@@ -71,6 +74,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       skipped: ${{ steps.triage.outputs.skipped }}
+      reasons: ${{ steps.triage.outputs.reasons }}
       gh_operations: ${{ steps.triage.outputs.gh_operations }}
     permissions:
       contents: read
@@ -169,6 +173,7 @@ jobs:
             fi
           }
 
+          reason() { printf '%s:%s\n' "$PR_NUMBER" "$1" >&3; }
           triage_one() {
             pull_file="$RUNNER_TEMP/dependabot-pr-$PR_NUMBER.json"
             gh api "repos/$GH_REPO/pulls/$PR_NUMBER" > "$pull_file"
@@ -183,10 +188,12 @@ jobs:
             if [ "$EVENT_NAME" = workflow_run ] &&
                [ "$(jq -r '.head.sha' "$pull_file")" != "$RUN_SHA" ]; then
               echo "PR #$PR_NUMBER has advanced beyond this CI run; skipping."
+              reason stale_revision
               return
             fi
             if jq -e '[.labels[].name] | index("factory:halt") != null' "$pull_file" >/dev/null; then
               echo "factory:halt blocks Dependabot triage for PR #$PR_NUMBER."
+              reason halted
               return
             fi
 
@@ -245,6 +252,7 @@ jobs:
                 ;;
               major)
                 if jq -e '[.labels[].name] | index("needs:decision") != null' "$pull_file" >/dev/null; then
+                  reason needs_decision
                   return 0
                 fi
                 head_sha="$(jq -er '.head.sha | select(test("^[0-9a-f]{40}$"))' "$pull_file")"
@@ -324,19 +332,23 @@ jobs:
           }
 
           skipped=()
+          reasons=()
           while IFS= read -r PR_NUMBER; do
             [ -n "$PR_NUMBER" ] || continue
             [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
             # A conditional function invocation disables errexit throughout its body.
             set +e
-            (set -e; triage_one)
+            why="$(set -e; triage_one 3>&1 >&2)"
             status=$?
             set -e
             if [ "$status" != 0 ]; then
               echo "::error::Dependabot triage skipped PR #$PR_NUMBER."
               skipped+=("$PR_NUMBER")
+              why="$PR_NUMBER:dependabot_error"
             fi
+            if [[ -n "$why" ]]; then reasons+=("$why"); fi
           done < "$numbers"
+          if (( ${#reasons[@]} )); then printf 'reasons=%s\n' "${reasons[*]}" >> "$GITHUB_OUTPUT"; fi
           if [ "${#skipped[@]}" != 0 ]; then
             echo "skipped=${skipped[*]:0:100}" >> "$GITHUB_OUTPUT"
             exit 1

@@ -146,6 +146,7 @@ class DecisionTests(unittest.TestCase):
              patch.object(sys, "argv", ["decisions.py", "reconcile"]):
             decisions.main()
             output().write.assert_any_call("skipped=1")
+            output().write.assert_any_call("reasons=1:decision_error")
             update.assert_called_once_with(self.repo, 2, {"plan:posted", "needs:decision"}, True)
             dispatch.assert_not_called()
 

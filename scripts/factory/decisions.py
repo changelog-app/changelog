@@ -446,6 +446,23 @@ def unpark_answered(repo, number, plan_id, brief_id, initial_entries, *, inbox_n
 
 
 def main():
+    skipped = set()
+    reasons = set()
+
+    def skip(number, code="decision_error"):
+        skipped.add(number)
+        reasons.add(f"{number}:{code}")
+
+    try:
+        sweep(skip, skipped)
+    finally:
+        if reasons and (output := os.environ.get("GITHUB_OUTPUT")):
+            with open(output, "a", encoding="utf-8") as file:
+                print("skipped=" + " ".join(map(str, sorted(skipped)[:100])), file=file)
+                print("reasons=" + " ".join(sorted(reasons)), file=file)
+
+
+def sweep(skip, skipped):
     repo = os.environ["GH_REPO"]
     if sys.argv[1:] not in (["remind"], ["reconcile"], ["probe"]):
         raise ValueError("invalid operation")
@@ -475,15 +492,7 @@ def main():
     inbox, inbox_entries, waiting = None, [], []
     looked_up_inbox = False
     existing, existing_entries = None, []
-    skipped = set()
     tick = os.environ.get("FACTORY_TICK") == "true"
-
-    def skip(number):
-        if number not in skipped and len(skipped) < 100:
-            skipped.add(number)
-            if output := os.environ.get("GITHUB_OUTPUT"):
-                with open(output, "a", encoding="utf-8") as file:
-                    print("skipped=" + " ".join(map(str, sorted(skipped))), file=file)
 
     dispatch_candidates = []
     for issue in issues:
@@ -588,7 +597,7 @@ def main():
             except (KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
                 pass
             print(f"Invalid decision evidence for issue #{number}.", file=sys.stderr)
-            skip(number)
+            skip(number, "decision_invalid")
         except (AttributeError, KeyError, OSError, TypeError, RuntimeError, subprocess.SubprocessError):
             print(f"Decision follow-up failed for issue #{number}.", file=sys.stderr)
             skip(number)

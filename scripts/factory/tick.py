@@ -12,7 +12,9 @@ import tempfile
 import time
 from urllib.parse import urlencode
 
+from . import factory_status as status
 from .decision_inbox import INBOX_MARKER
+from .planner_recovery import eligible as planner_eligible
 from .sweep_transport import request_headers, retry_delay
 from .watchdog import (BOT_ID, COPILOT_ID, DEPENDABOT_ID, REPORT_MARKER, STALL_STOPS,
                        STATE_MARKER, report_state, stall_pull_eligible)
@@ -70,6 +72,7 @@ class API:
         self.calls = 0
         self.now = None
         self.rate_limited = False
+        self.remaining = None
         self.wait_budget = 300
 
     def call(self, path, method="GET", body=None):
@@ -82,6 +85,9 @@ class API:
                 if headers.get("Date"):
                     self.now = parsedate_to_datetime(headers["Date"]).astimezone(timezone.utc)
                 if 200 <= status < 300:
+                    if path != "graphql":
+                        value = headers.get("X-RateLimit-Remaining", "")
+                        self.remaining = int(value) if re.fullmatch(r"[0-9]{1,10}", value) else None
                     return json.load(page)
                 throttle = status in {403, 429} or "Retry-After" in headers or headers.get("X-RateLimit-Remaining") == "0"
                 try:
@@ -117,6 +123,9 @@ class Queues:
         self.stall_items = {}
         self.heads = {}
         self.prior_heads = {}
+        self.items = {}
+        self.occupied = set()
+        self.status_issue = None
 
     def advanced(self, kind, value):
         stamp = parse_time(value)
@@ -248,15 +257,31 @@ def inspect_issue(api, queues, issue, pulls, since, allowed):
             link = linked_at(api, issue["number"], entered, pulls) if kind == ASSIGNED else None
             if link:
                 queues.advanced(kind, iso(link))
+                if kind == ASSIGNED:
+                    queues.items[issue["number"]] = ("Issue", None, "linked")
             else:
                 queues.waiting(kind, iso(start))
+                if kind == ASSIGNED:
+                    queues.occupied.add(issue["number"])
                 if (kind in {PLAN, ASSIGNED} and not names & STALL_STOPS
                         and issue["user"]["login"] in allowed):
                     queues.stall_items[number(issue["number"])] = (max(start, resumed_stall or start), kind)
 
 
 def inspect_pull(api, queues, pull, allowed, pulls):
+    copilot = (pull["user"]["id"] == COPILOT_ID or
+               (pull["head"]["repo"] or {}).get("full_name") == api.repo and pull["head"]["ref"].startswith("copilot/"))
+    managed = copilot or any(a["id"] == COPILOT_ID for a in pull["assignees"])
+    if managed and pull["state"] == "open":
+        pulls.open_managed.add(pull["number"])
+        if not labels(pull) & STOPS:
+            queues.occupied.add(pull["number"])
     kind = pull_kind(pull, api.repo, allowed)
+    if copilot and (kind == PR or pull["state"] == "open"):
+        for value in LINK.findall(pull.get("body") or ""):
+            issue = int(value)
+            stamp = parse_time(pull["created_at"])
+            pulls.by_issue[issue] = max(stamp, pulls.by_issue.get(issue, stamp))
     if kind is None:
         return
     queues.advanced(kind, pull["created_at"])
@@ -268,14 +293,6 @@ def inspect_pull(api, queues, pull, allowed, pulls):
     armed = (pull.get("auto_merge") or {}).get("enabled_at")
     if armed:
         last_progress = max(last_progress, parse_time(armed))
-    copilot = pull["user"]["id"] == COPILOT_ID or pull["head"]["ref"].startswith("copilot/")
-    if kind == PR and pull["state"] == "open" and (copilot or any(a["id"] == COPILOT_ID for a in pull["assignees"])):
-        pulls.open_managed.add(pull["number"])
-    if kind == PR and copilot:
-        for value in LINK.findall(pull.get("body") or ""):
-            issue = int(value)
-            stamp = parse_time(pull["created_at"])
-            pulls.by_issue[issue] = max(stamp, pulls.by_issue.get(issue, stamp))
     for event in api.pages(f"issues/{number(pull['number'])}/timeline"):
         if (event["event"] == "reopened" or event["event"] == "unlabeled" and
                 (event.get("label") or {}).get("name") in STOPS):
@@ -341,25 +358,68 @@ def previous_comment(api, reports):
     return comments[0] if comments else None
 
 
+def status_template(item, allowed, pull=False):
+    names = labels(item)
+    for label, code in (("factory:halt", "halt"), ("factory:parked", "park"),
+                        ("factory:rejected", "reject"), ("blocked", "blocked"), ("factory:blocked", "blocked"),
+                        ("factory:plan-failed", "plan_failed"),
+                        ("needs:decision", "decision")):
+        if label in names:
+            return code
+    if pull:
+        if "factory:major-pending" in names:
+            return "major"
+        if item.get("auto_merge"):
+            return "armed"
+        return "draft" if item.get("draft") else "review"
+    if any(a["id"] == COPILOT_ID or a["login"] in AGENTS for a in item["assignees"]):
+        return "assign"
+    if item["assignees"]:
+        return "manual"
+    if "factory:major-pending" in names:
+        return "major"
+    if "plan:posted" in names:
+        return "plan"
+    if planner_eligible(item, frozenset(allowed)):
+        return "idea"
+    return "manual"
+
+
+def status_candidate(item):
+    return (isinstance(item, dict) and "pull_request" not in item and (item.get("user") or {}).get("id") == BOT_ID
+            and (item.get("title") == status.TITLE or (item.get("body") or "").startswith(status.MARKER)))
+
+
 def inventory(api, allowed):
     queues = Queues()
     issues, reports, inboxes, active = [], [], [], set()
 
     def classify(i):
+        n = number(i["number"])
         if "pull_request" in i:
+            queues.items[n] = ("PR", None, "unknown")
             return
+        queues.items[n] = ("Issue", None, "unknown")
         if i["user"]["id"] == BOT_ID:
             if REPORT_MARKER in (i["body"] or ""):
+                queues.items[n] = ("Issue", None, "control")
                 reports.append(i)
                 return
             if i["body"] == INBOX_MARKER and i["title"] == "Decisions":
+                queues.items[n] = ("Issue", None, "control")
                 inboxes.append(i)
                 return
         issues.append(i)
+        queues.items[n] = ("Issue", None, status_template(i, allowed))
         if not labels(i) & DECISION_STOPS:
             active.add(i["number"])
 
     for i in api.pages("issues", state="open"):
+        if status_candidate(i):
+            if queues.status_issue or i.get("title") != status.TITLE:
+                raise ValueError("ambiguous factory status")
+            queues.status_issue = i
+            continue
         queues.inspect(i, lambda: classify(i))
     if not reports and queues.errors:
         # A partial listing cannot prove the singleton writer may create a report.
@@ -374,8 +434,19 @@ def inventory(api, allowed):
     since = parse_time(previous["updated_at"]) if previous else api.now - timedelta(days=7)
     since -= timedelta(minutes=5)
     pulls = PullLinks()
-    for pull in api.pages("pulls", state="open", base="main"):
-        queues.inspect(pull, lambda: inspect_pull(api, queues, pull, allowed, pulls))
+    for pull in api.pages("pulls", state="open"):
+        def inspect_open():
+            n = number(pull["number"])
+            queues.items[n] = ("PR", None, "unknown")
+            sha = pull["head"]["sha"]
+            if not re.fullmatch(r"[a-f0-9]{40}", sha):
+                raise ValueError("invalid PR head")
+            code = status_template(pull, allowed, pull=True)
+            if code == "review" and not pull_kind(pull, api.repo, allowed):
+                code = "manual"
+            queues.items[n] = ("PR", sha, code)
+            inspect_pull(api, queues, pull, allowed, pulls)
+        queues.inspect(pull, inspect_open)
     # Retain completed work even when it both entered and left a queue between ticks.
     for closed in api.pages("issues", state="closed", since=iso(since)):
         queues.inspect(closed, lambda: inspect_pull(api, queues, api.call(f"pulls/{number(closed['number'])}"),
@@ -476,6 +547,51 @@ def publish_stall(api, n, stamp, kind):
     health_cards.publish_stall(api, n, stamp, tried[kind])
 
 
+def publish_status(api, queues, sweeps, errors):
+    issue = queues.status_issue
+    if not issue:
+        if 0 in queues.errors:
+            raise ValueError("incomplete factory status inventory")
+        # A closed singleton is still ours. Avoid search-index lag on create.
+        closed = [i for i in api.pages("issues", state="closed") if status_candidate(i)]
+        if len(closed) > 1 or closed and closed[0]["title"] != status.TITLE:
+            raise ValueError("ambiguous factory status")
+        issue = next(iter(closed), None)
+    prior = status.parse(issue["body"], api.repo) if issue else {}
+    items = dict(queues.items)
+    for n in queues.errors & items.keys():
+        items[n] = (*items[n][:2], "unknown")
+    cap = os.environ.get("FACTORY_MAX_IN_FLIGHT", "3")
+    if not re.fullmatch(r"[1-9][0-9]{0,8}", cap):
+        raise ValueError("invalid factory cap")
+    used = sweeps.get("assign", {}).get("outputs", {}).get("slots_used", "")
+    used = int(used) if re.fullmatch(status.COUNT, used) else None if queues.errors else len(queues.occupied)
+    body = status.render(api.repo, items, prior, iso(api.now), not errors, api.remaining, used, int(cap), sweeps,
+                         os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("FACTORY_ASSIGN_ENABLED", "true") == "true")
+    if issue is None:
+        issue = api.call("issues", "POST", {"title": status.TITLE, "body": body})
+        if issue["user"]["id"] != BOT_ID or issue["title"] != status.TITLE or issue["body"] != body:
+            raise ValueError("unverified factory status")
+    n = number(issue["number"])
+    if issue["state"] == "closed":
+        api.call(f"issues/{n}", "PATCH", {"state": "open", "body": body})
+    owner, name = api.repo.split("/")
+    response = api.call("graphql", "POST", {
+        "query": "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){id isPinned}}}",
+        "variables": {"o": owner, "r": name, "n": n}})
+    pin = response["data"]["repository"]["issue"]
+    if "errors" in response or type(pin["isPinned"]) is not bool:
+        raise ValueError("unverified factory status pin")
+    if not pin["isPinned"]:
+        response = api.call("graphql", "POST", {
+            "query": "mutation($id:ID!){pinIssue(input:{issueId:$id}){issue{id isPinned}}}",
+            "variables": {"id": pin["id"]}})
+        if "errors" in response or response["data"]["pinIssue"]["issue"] != {"id": pin["id"], "isPinned": True}:
+            raise ValueError("factory status not pinned")
+    if issue["state"] == "open" and issue["body"] != body:
+        api.call(f"issues/{n}", "PATCH", {"body": body})
+
+
 def reconcile(api, allowed, sweeps):
     queues, reports, previous = inventory(api, allowed)
     errors = sweep_errors(sweeps)
@@ -487,12 +603,14 @@ def reconcile(api, allowed, sweeps):
         if report["user"]["id"] != BOT_ID or report["body"] != initial:
             raise ValueError("unverified watchdog report")
         reports.append(report)
+        queues.items[number(report["number"])] = ("Issue", None, "control")
     if previous is None:
         api.call(f"issues/{number(reports[0]['number'])}/comments", "POST", {"body": body})
     elif body != previous["body"]:
         api.call(f"issues/comments/{number(previous['id'])}", "PATCH", {"body": body})
     if incident := oldest_stall(queues, api.now):
         publish_stall(api, *incident)
+    publish_status(api, queues, sweeps, errors)
     return bool(queues.oldest or errors)
 
 

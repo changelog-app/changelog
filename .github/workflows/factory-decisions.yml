@@ -10,6 +10,9 @@ on:
         type: boolean
         required: true
     outputs:
+      reasons:
+        description: Numbered decision skip reason codes
+        value: ${{ jobs.remind.outputs.reasons }}
       api_calls:
         description: Metered GitHub API calls during decision reconciliation
         value: ${{ jobs.remind.outputs.api_calls }}
@@ -61,6 +64,7 @@ jobs:
     environment: factory
     outputs:
       skipped: ${{ steps.reconcile.outputs.skipped }}
+      reasons: ${{ steps.reconcile.outputs.reasons }}
       api_calls: ${{ steps.reconcile.outputs.api_calls }}
       gh_operations: ${{ steps.reconcile.outputs.gh_operations }}
     timeout-minutes: 10

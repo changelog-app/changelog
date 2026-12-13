@@ -105,7 +105,7 @@ def idle(repo, api):
     return True
 
 
-def reconcile(repo, issue, now, allowed, api, write_json):
+def reconcile(repo, issue, now, allowed, api, write_json, *, skipped=None):
     if repo != repository() or not eligible(issue, allowed, inspecting=True):
         return
     number = issue["number"]
@@ -139,6 +139,8 @@ def reconcile(repo, issue, now, allowed, api, write_json):
         receipts = history(comments, number)
     except ValueError:
         return manual(number)
+    if skipped is not None and receipts is not None:
+        skipped.retry_count(number, "planner", len(receipts))
     if posted or receipts is None:
         if not (posted and verified_plan(current, comments)) and idle(repo, api):
             return manual(number)
@@ -148,6 +150,8 @@ def reconcile(repo, issue, now, allowed, api, write_json):
     if not idle(repo, api):
         return
     if len(receipts) == 2:
+        if skipped is not None:
+            skipped.reason(number, "planner_limit")
         return {"fingerprint": str(receipts[-1]["id"]), "text": f"- #{number}: two planner retries used; no verified plan."}
 
     if live() != receipts:
@@ -155,9 +159,14 @@ def reconcile(repo, issue, now, allowed, api, write_json):
     expected = revision(current)
     ordinal = len(receipts) + 1
     body = f"{PREFIX}{ordinal}:{expected[0]}:{expected[1]} -->"
+    if skipped is not None:
+        # A lost POST response may have spent the reservation.
+        skipped.retries.pop((number, "planner"), None)
     reserved = reservation(json.loads(write_json(f"{path}/comments", "POST", {"body": body})), number)
     if reserved["body"] != body:
         raise ValueError("invalid planner retry reservation")
+    if skipped is not None:
+        skipped.retry_count(number, "planner", ordinal)
     # Unknown dispatch outcomes spend the reservation. Never resend it.
     if not idle(repo, api) or live() != [*receipts, reserved]:
         return

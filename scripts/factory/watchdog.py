@@ -35,6 +35,16 @@ class Skipped:
     def __init__(self):
         self.items = set()
         self.preserve = set()
+        self.reasons = set()
+        self.retries = {}
+
+    def reason(self, number, code):
+        if type(number) is int and number > 0:
+            self.reasons.add(f"{number}:{code}")
+
+    def retry_count(self, number, kind, count):
+        if type(number) is int and number > 0 and count in (0, 1, 2):
+            self.retries[number, kind] = 2 - count
 
     def scan(self, rows, inspect, kind):
         for row in rows:
@@ -46,15 +56,21 @@ class Skipped:
                 label = str(number) if type(number) is int and number > 0 else kind
                 self.items.add(label)
                 if label != kind:
+                    self.reason(number, "merge_error" if kind == "elect" else "watchdog_error")
                     self.preserve.update(f"{prefix}:{label}" for prefix in ("planner", "pr", "repair"))
                 elif kind == "branches" and isinstance(row, dict) and isinstance(row.get("name"), str):
                     self.preserve.add("branch:" + row["name"])
                 print(f"::warning::Watchdog skipped {kind} {label}: {error_description(error)}")
 
     def output(self):
-        if self.items and os.environ.get("GITHUB_OUTPUT"):
+        if (self.items or self.reasons or self.retries) and os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                print("skipped=" + " ".join(sorted(self.items)[:100]), file=output)
+                if self.items:
+                    print("skipped=" + " ".join(sorted(self.items)[:100]), file=output)
+                if self.reasons:
+                    print("reasons=" + " ".join(sorted(self.reasons)), file=output)
+                if self.retries:
+                    print("retries=" + " ".join(f"{n}:{k}:{v}" for (n, k), v in sorted(self.retries.items())), file=output)
 
 
 class GitHubOperationError(RuntimeError):
@@ -331,7 +347,7 @@ def recent_mint_failure(repo, base, runs, events):
     return {}
 
 
-def repair_limit_reached(repo, pull, allowed, checks):
+def repair_limit_reached(repo, pull, allowed, checks, skipped=None):
     author = pull["user"]
     copilot = (author.get("type") == "Bot" and author["id"] == COPILOT_ID or
                author.get("type") == "User" and author["login"] in allowed and
@@ -346,6 +362,8 @@ def repair_limit_reached(repo, pull, allowed, checks):
     comments = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)
     heads = {match[1] for comment in comments if is_owner(comment["user"])
              and (match := template.fullmatch(comment.get("body") or ""))}
+    if skipped is not None:
+        skipped.retry_count(number, "repair", len(heads))
     if len(heads) < 2:
         return False
     live = api(f"repos/{repo}/pulls/{number}")
@@ -361,6 +379,7 @@ def repair_limit_reached(repo, pull, allowed, checks):
 
 def process_pulls(repo, allowed, now, skipped=None):
     found = {}
+    skipped = skipped or Skipped()
     pulls = api(f"repos/{repo}/pulls?state=open&base=main&per_page=100", paginate=True)
     def inspect(pull):
         if (not trusted_pull(pull, repo, allowed) or
@@ -368,7 +387,8 @@ def process_pulls(repo, allowed, now, skipped=None):
             return
         number = pull["number"]
         checks, red_since = ("unknown", None) if pull["draft"] else check_state(number)
-        if repair_limit_reached(repo, pull, allowed, checks):
+        if repair_limit_reached(repo, pull, allowed, checks, skipped):
+            skipped.reason(number, "repair_limit")
             sha = pull["head"]["sha"]
             found[f"repair:{number}"] = {"fingerprint": sha,
                                          "text": f"- #{number} at `{sha}`: two repair requests used; no more nudges."}
@@ -382,7 +402,7 @@ def process_pulls(repo, allowed, now, skipped=None):
         found[f"pr:{number}"] = {"fingerprint": fingerprint, "text": f"- #{number}: {reason}",
                                  "inbox_alert": stall_pull_eligible(pull, repo, allowed)}
 
-    (skipped or Skipped()).scan(pulls, inspect, "pulls")
+    skipped.scan(pulls, inspect, "pulls")
     return found
 
 
@@ -420,7 +440,7 @@ def planner_failures(repo, issues, skipped, now):
             found[f"planner:{issue['number']}"] = manual(issue["number"])
             return
         if PLAN_FAILED_LABEL not in labels or "plan:posted" in labels:
-            if recover and (entry := reconcile(repo, issue, now, allowed, api, write_json)):
+            if recover and (entry := reconcile(repo, issue, now, allowed, api, write_json, skipped=skipped)):
                 found[f"planner:{issue['number']}"] = entry
             return
         number = issue["number"]
@@ -560,6 +580,7 @@ def process_report(repo, found, now, skipped=None):
                 unparked = True
         errors.scan(parked, inspect, "parking")
         skipped.items.update(errors.items)
+        skipped.reasons.update(errors.reasons)
         if not errors.items:
             parking_day = now.date().isoformat()
     slots = None

@@ -10,9 +10,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 ASSIGNMENT_JOBS = {
-    ("factory-assign.yml", "assign"): "44c93c15a0d7d1a342f44d54421f7c187642196bcb4041d1b6d44c4b9c67d89d",
+    ("factory-assign.yml", "assign"): "db88a0bf3b3c442e18655773b82f3da8bcea347ff669fdc7b524776f6915ef96",
     ("factory-canary.yml", "hashes"): "fb8f7807cf06b2f204c4d038ebc6d89554d566c4b1acbac5f44df61f3cd26be5",
-    ("factory-watchdog.yml", "nudge"): "f38c46acc71f6d2e120843c1267a01589a8a17b58bc6bf162a96d7c12af5f0ee",
+    ("factory-watchdog.yml", "nudge"): "780a9f78e311c40339aaba61d21d1043107f24fe61fd1988dc5c93b16c0d6920",
 }
 CALL_SECRETS = {
     "factory-assign.yml": ("GH_AW_AGENT_TOKEN",),
