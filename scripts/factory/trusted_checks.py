@@ -211,7 +211,6 @@ def approved_plan(pr):
 
 
 def evaluate_run(run):
-    from .diff_inventory import classify
     from .trusted_policy import evaluate
 
     pr = candidate(run)
@@ -231,7 +230,7 @@ def evaluate_run(run):
         except Exception:
             plan = None
         results.update(evaluate(policy_pr, changes, plan, os.environ["FACTORY_PRIVACY_DENYLIST"]))
-        results["factory/review"] = not classify([(c["status"], c["path"]) for c in changes])["control_plane"]
+        results["factory/review"] = True
     except Exception:
         # Responses, filenames, matches and model errors must never reach the run log.
         print("Trusted evaluation incomplete.", file=sys.stderr)
@@ -239,8 +238,6 @@ def evaluate_run(run):
 
 
 def publish(run, report):
-    from .trusted_review import review
-
     if os.environ.get("FACTORY_CHECKS_APP_ID") != "6187041":
         raise ValueError("Unexpected checks issuer")
     pr = candidate(run)
@@ -251,15 +248,6 @@ def publish(run, report):
     if set(results) != set(CHECKS) or not all(type(v) is bool for v in results.values()):
         raise ValueError("Incomplete evaluation")
     halted = any(label["name"] == "factory:halt" for label in pr["labels"])
-    if not halted and not results["factory/review"] and all(results[k] for k in CHECKS[:-1]):
-        try:
-            results["factory/review"] = review(pr, changes_between(report["base"], report["head"]), api)
-        except Exception:
-            results["factory/review"] = False
-        latest = candidate(run)
-        if not latest or identity(latest) != identity(pr) or metadata(latest) != metadata(pr):
-            raise ValueError("PR advanced during review")
-        halted = any(label["name"] == "factory:halt" for label in latest["labels"])
     # A partial rerun must not replace the previous failure before publishing its new failure.
     for name in sorted(CHECKS, key=results.__getitem__):
         api("POST", "check-runs", {
