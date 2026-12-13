@@ -480,7 +480,7 @@ def sweep_errors(results):
             elif name == "retro" and (value == "proposals" or re.fullmatch(r"\d{4}-\d\d-\d\d", value, re.ASCII)):
                 failures.append(f"{name}: {value}")
             elif value in {"retro", "branches", "report", "inventory", "pulls", "planner",
-                           "assignment", "decisions", "parking", "nudge", "elect", "runner"}:
+                           "assignment", "decisions", "parking", "nudge", "runner"}:
                 failures.append(f"{name}: {value}")
             else:
                 failures.append(f"{name}: unidentified item")

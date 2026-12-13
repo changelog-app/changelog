@@ -159,12 +159,9 @@ Requirements for hardened merge and release. Bootstrap uses strict CI.
   validated base cannot change between validation and merge. Validate the
   actual merge candidate and policy revision, make halt remove queued work,
   and reconcile ambiguous merge outcomes before retrying. If unavailable,
-  keep automated merge disabled. GitHub's [documented merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
-  is available for public repositories owned by organizations, not this personal
-  repository. GitHub's strict required-check policy requires branch up to
-  date at merge, but does not validate other mutable predicates here.
-- Public ruleset uses GitHub's strict required checks for base
-  freshness. This does not bind owner label to head SHA: issue-label
+  keep automated merge disabled.
+- The organization's native queue checks merge groups against the current base.
+  This does not bind owner label to head SHA: issue-label
   event records actor and time, not labeled head, and commit dates
   can be chosen by author. Trusted record of labeled head needed.
   Nor does passing commit check expire when approval, issue, label or PR
@@ -180,7 +177,7 @@ Requirements for hardened merge and release. Bootstrap uses strict CI.
   public-repository startup failure.
 - The factory write App is installed only on `changelog`, with no ruleset
   bypass. Its private key belongs only in the main-only `factory-write`
-  environment. Only the merger, branch updater and post-merge smoke recovery job give that key to the pinned
+  environment. Only the merger and post-merge smoke recovery job give that key to the pinned
   token action. Only `publish` uses the checks App key, held in main-only
   `factory-checks`. None of these jobs executes PR-head
   code. A stolen key could mint tokens up to the installation's full
@@ -188,8 +185,7 @@ Requirements for hardened merge and release. Bootstrap uses strict CI.
   out of the planner, assignment and `evaluate` jobs. The watchdog passes
   only the key name to the reusable merger; `enable` resolves its value
   from `factory-write`. If minting fails, the merger stops before any PR
-  writes. It never arms with `github.token`. The watchdog retries the
-  branch-update mint once, then skips the update. Report either condition.
+  writes. It never arms with `github.token`. Report a failed mint.
   Check `push` and `pull_request` triggers at their resulting SHAs.
   Live trigger verification: [#63](https://github.com/kivarsha/changelog/issues/63).
   Privileged auto-merge and Dependabot handling run from `main`

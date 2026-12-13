@@ -138,7 +138,7 @@ is installed on `changelog` only.
 Keep `FACTORY_APP_ID` (`6178861`), `FACTORY_APP_CLIENT_ID` and the environment
 secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Do not grant the App
 ruleset bypass or use a personal access token for these writes.
-The merger, watchdog updater and smoke recovery job request Contents, Pull requests and
+The merger and smoke recovery job request Contents, Pull requests and
 Workflows write. Only the merger also requests Checks and Commit statuses
 read. None of these tokens can publish the factory checks.
 
@@ -155,19 +155,19 @@ Verify that the merger mints a token without a fallback warning, then delete
 the old key in the App settings. If a key may have leaked, disable automation
 and revoke that key immediately.
 
-Use a fresh dispatch on `main` to check a repair. The watchdog looks for
-merger fallbacks and skipped branch updates in runs created in the past hour. An older run that you
-re-run keeps its original creation time; check its warning step directly.
+Use a fresh dispatch on `main` to check a repair. Check the merger's token
+step if Factory status reports a credential problem.
 
 After the controller is deployed on `main`, let it merge a fresh eligible
 PR. Record that PR and its `push` run at the merge commit SHA on `main`
 in [issue #63](https://github.com/kivarsha/changelog/issues/63).
 Confirm the factory App performed the merge before setting the Actions variable
 `FACTORY_APP_MERGE_VERIFIED` to `true` to migrate legacy auto-merge requests.
-For a watchdog branch update, record the PR number, new head SHA and the
-`pull_request` runs for `ci-core` and `ci-ios` at that SHA in the same issue.
-An owner merge, a manual CI dispatch or a run for the previous SHA does not
-verify either trigger.
+
+To verify the queue controller after deployment, queue two eligible synthetic PRs
+at the same time. Record both merges and their merge-group checks. On a synthetic
+Copilot PR, fail a required merge-group check. Confirm GitHub removes the PR,
+Factory status reports it, and a second sweep neither requeues nor nudges that head again.
 
 ## Later hardening
 
@@ -182,7 +182,9 @@ verify either trigger.
    branch and tag settings for all four factory environments without reading secrets.
 3. Keep `FACTORY_PRIVACY_DENYLIST` in `factory` environment secrets. Never
    show, print, commit or send its value.
-4. After the publisher change merges, the coordinator verifies all four checks
+4. Keep PR-only trusted checks advisory while the queue is active. Before any
+   cutover, the issuer must support merge-group SHAs without losing the PR binding.
+   The coordinator verifies all four checks
    on the current head of a fresh synthetic control-plane PR. A PR with review
    ledger entries from the former issuer fails closed rather than getting two more rounds.
    Each check on the fresh PR must come from
@@ -202,20 +204,14 @@ verify either trigger.
    `factory/plan-scope` or `factory/review`, the workflow expects all four
    from the same dedicated App. Test with two synthetic PRs that share a
    head: only the PR named in all four successful check runs should merge.
-   Keep strict CI checks and the no-bypass rule in place. Leave merge queues
-   off. GitHub's required checks apply to the commit. The controller must
+   Keep the no-bypass rule in place. GitHub's required checks apply to the commit. The controller must
    also verify that the results belong to the PR it is about to merge.
    A manual merge or another merger does not verify this PR binding.
    If reconciliation or cancellation fails, inspect open PRs for pending
    auto-merge requests before resuming.
 
-The [transfer prep](https://github.com/kivarsha/changelog/issues/137) adds
-`merge_group` runs for `ci-core` and `ci-ios`. It does not activate the merge
-queue or change the ruleset. Before activating the queue, check the live
-required contexts. If any `factory/*` contexts are required, leave the queue
-off until the trusted issuer can check queue SHAs without losing PR binding.
-Resolve open Decisions cards and planner retries before transferring the
-repository. Their saved links and command targets can contain the old slug.
+The [owner's queue decision](https://github.com/changelog-app/changelog/issues/143)
+uses non-strict required checks for PR heads. `ci-core` and `ci-ios` also run on `merge_group`.
 
 Signing credentials, App Store Connect and TestFlight setup follow hardening.
 
