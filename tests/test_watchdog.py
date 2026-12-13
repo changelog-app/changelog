@@ -424,6 +424,40 @@ class WatchdogTests(unittest.TestCase):
             watchdog.process_report(repo, found, NOW)
             self.assertIn("No stalled work.", write_json.call_args.args[2]["body"])
 
+    def test_outage_report_cannot_clear_on_failed_read_or_racing_halt(self):
+        state = {"runner:health": {"fingerprint": "runner-lost " + ago(1), "since": ago(1)}}
+        report = {"number": 42, "state": "open", "user": {"id": watchdog.BOT_ID},
+                  "body": watchdog.REPORT_MARKER + "\n" + watchdog.STATE_MARKER + json.dumps(state) + " -->",
+                  "labels": [{"name": "factory:stalled"}]}
+        env = {"FACTORY_RUNNER_RECOVERY": "true", "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
+               "FACTORY_ALLOWED_AUTHORS": '["owner"]'}
+        with patch.dict(os.environ, env), patch("scripts.factory.runner_recovery.reconcile", side_effect=ValueError), \
+             patch.object(watchdog, "api", side_effect=[[report], report]), patch.object(watchdog, "write_json") as put:
+            self.assertFalse(watchdog.process_report("org/repo", {}, NOW))
+            self.assertEqual(watchdog.report_state(put.call_args.args[2]["body"]), state)
+        with patch.dict(os.environ, env), patch("scripts.factory.runner_recovery.reconcile", return_value=({}, False)), \
+             patch.object(watchdog, "api", side_effect=[[report], report | {"labels": [{"name": "factory:halt"}]}]), \
+             patch.object(watchdog, "write_json") as put:
+            self.assertFalse(watchdog.process_report("org/repo", {}, NOW))
+            put.assert_not_called()
+
+    def test_outage_clearance_follows_persisted_report(self):
+        from scripts.factory.runner_recovery import Health
+
+        report = {"number": 42, "state": "open", "user": {"id": watchdog.BOT_ID},
+                  "body": watchdog.REPORT_MARKER + "\n" + watchdog.STATE_MARKER + "{} -->",
+                  "labels": [{"name": "factory:stalled"}]}
+        env = {"FACTORY_RUNNER_RECOVERY": "true", "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
+               "FACTORY_ALLOWED_AUTHORS": '["owner"]'}
+        for status, clear in (("timeout", False), ("clear", True)):
+            found = Health(status, NOW).report()
+            with patch.dict(os.environ, env), patch("scripts.factory.runner_recovery.reconcile",
+                    return_value=(found, not clear)), patch.object(watchdog, "api", side_effect=[[report], report]), \
+                 patch.object(watchdog, "write_json") as put:
+                self.assertEqual(watchdog.process_report("org/repo", {}, NOW), clear)
+                report["body"] = put.call_args.args[2]["body"]
+                self.assertIn(found["runner:health"]["text"], report["body"])
+
     def test_digest_links_waiting_issues_and_the_bot_inbox(self):
         issues = [
             {"number": 12, "user": {"id": watchdog.BOT_ID}, "title": "Decisions",

@@ -11,6 +11,9 @@ on:
       GH_AW_AGENT_TOKEN:
         required: true
     outputs:
+      recovery_clear:
+        description: Full reconciliation verified no active runner outage
+        value: ${{ jobs.watchdog.outputs.recovery_clear }}
       writer_status:
         description: Writer App mint outcome from the prepare phase
         value: ${{ jobs.prepare.outputs.mint_status }}
@@ -49,6 +52,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       tick: ${{ steps.trigger.outputs.tick }}
+      recovery_clear: ${{ steps.reconcile.outputs.recovery_clear }}
       skipped: ${{ steps.reconcile.outputs.skipped }}
       api_calls: ${{ steps.reconcile.outputs.api_calls }}
       gh_operations: ${{ steps.reconcile.outputs.gh_operations }}
@@ -86,6 +90,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
           FACTORY_ASSIGN_ENABLED: ${{ vars.FACTORY_ASSIGN_ENABLED }}
+          FACTORY_PLANNER_ENABLED: ${{ vars.FACTORY_PLANNER_ENABLED }}
+          FACTORY_RUNNER_RECOVERY: ${{ github.run_attempt == 1 }}
           FACTORY_PROBE_PR: ${{ inputs.probe_pr }}
           FACTORY_CHECK_PARKED: ${{ github.event.schedule == '17 4 * * *' }}
           FACTORY_TICK: ${{ inputs.tick }}
@@ -111,6 +117,7 @@ jobs:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
     with:
       phase: prepare
+      recovery_clear: ${{ needs.watchdog.outputs.recovery_clear == 'true' }}
 
   elect:
     needs: prepare
@@ -282,7 +289,9 @@ jobs:
         run: python3 -m scripts.factory.merge_candidate --release
 
   nudge:
+    needs: watchdog
     if: >-
+      needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 &&
       vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' && !inputs.probe_pr && !inputs.merge_only &&
       (inputs.tick == true || github.event_name == 'workflow_dispatch') &&
       !(github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI iOS')
@@ -394,17 +403,20 @@ jobs:
               if type(number) is not int or number < 1 or not re.fullmatch(r"[0-9a-f]{40}", sha):
                   return
               resource = f"repos/{repo}/pulls/{number}"
+              expected_labels = {label["name"] for label in pr["labels"]}
               heads = sent_heads(number)
               if sha in heads or len(heads) >= 2:
                   return
               live = api(resource)
-              if not eligible(live) or live["number"] != number or live["head"]["sha"] != sha:
+              if (not eligible(live) or live["number"] != number or live["head"]["sha"] != sha or
+                      {label["name"] for label in live["labels"]} != expected_labels):
                   return
               dirty = live["mergeable_state"] == "dirty"
               if not idle(number) or (not dirty and not required_failure(sha)):
                   return
               live = api(resource)
               if (not eligible(live) or live["number"] != number or live["head"]["sha"] != sha or
+                      {label["name"] for label in live["labels"]} != expected_labels or
                       (dirty and live["mergeable_state"] != "dirty")):
                   return
               posted = api(f"repos/{repo}/issues/{number}/comments", "--method", "POST",

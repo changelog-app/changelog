@@ -33,9 +33,16 @@ class TickWorkflowTests(unittest.TestCase):
         jobs = self.workflow["jobs"]
         for sweep in ("watchdog", "assign", "decisions", "dependabot", "retro"):
             call = jobs[sweep]
-            self.assertEqual(call["if"], "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'")
-            self.assertNotIn("needs", call)
-            self.assertEqual(call["with"], {"tick": True})
+            guard = "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'"
+            if sweep == "assign":
+                self.assertEqual(call["if"], "${{ !cancelled() && " + guard + " }}")
+                self.assertEqual(call["needs"], "watchdog")
+                self.assertEqual(call["with"], {"tick": True, "recovery_clear":
+                                 "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}"})
+            else:
+                self.assertEqual(call["if"], guard)
+                self.assertNotIn("needs", call)
+                self.assertEqual(call["with"], {"tick": True})
             names = {"watchdog": ("FACTORY_APP_PRIVATE_KEY", "GH_AW_AGENT_TOKEN"),
                      "assign": ("GH_AW_AGENT_TOKEN",)}.get(sweep, ())
             self.assertEqual(call.get("secrets", {}), {key: "${{ secrets." + key + " }}" for key in names})

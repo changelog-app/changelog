@@ -22,6 +22,7 @@ class DiffInventoryTests(unittest.TestCase):
             "tests/test_ci_concurrency.py", "tests/test_watchdog.py", "tests/test_watchdog_nudge.py",
             "tests/test_merge_candidate.py",
             "tests/test_metrics.py", "tests/test_retro.py",
+            "tests/test_runner_recovery.py", "tests/test_session_recovery.py", "tests/test_major_session.py",
             "tests/test_tick.py", "tests/test_tick_workflow.py",
             "tests/test_sweep_transport.py",
         ):

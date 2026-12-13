@@ -41,14 +41,20 @@ jobs:
       statuses: read
 
   assign:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: watchdog
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     uses: ./.github/workflows/factory-assign.yml # zizmor: ignore[self-repository] - protected caller revision
     with:
       tick: true
+      recovery_clear: ${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}
     secrets:
       GH_AW_AGENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
     permissions:
+      actions: read
+      checks: read
       contents: read
+      issues: write
+      pull-requests: read
 
   decisions:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

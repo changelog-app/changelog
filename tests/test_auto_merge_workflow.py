@@ -56,7 +56,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         pins=(), merge_state="CLEAN", after_arm=None, fail_api="", writer="", ready_runs=None, extra_rules=(),
         ready_rules=None, second_runs=None, second_pull=None, second_checks=None, checks_exit=0,
         links=(), issue=None, issue_comments=(), parked_label_exists=True, file_pages=((),), pr_comments=(),
-        after_files=None,
+        after_files=None, recovery_clear=True,
     ):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             root = Path(directory)
@@ -157,6 +157,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 "GH_TOKEN": "app-token" if using_app else "",
                 "ISSUE_TOKEN": "workflow-token",
                 "PARKED_LABEL_EXISTS": str(parked_label_exists).lower(),
+                "RECOVERY_CLEAR": str(recovery_clear).lower(),
             }
             result = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
             calls = (root / "calls").read_text().splitlines() if (root / "calls").exists() else []
@@ -355,6 +356,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
 
     def test_blocked_draft_parks_linked_issue_before_closing_even_on_red_ci(self):
         pull = self.eligible_pull(draft=True, title="Blocked: storage", assignees=[{"id": 198982749}])
+        self.assertEqual(self.execute(pull, links=[LINK], recovery_clear=False), (0, []))
         self.assertEqual(self.execute(
             pull, conclusion="failure", links=[LINK], parked_label_exists=False,
         ), (0, [
@@ -368,6 +370,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         pull = self.eligible_pull(draft=True, title="Blocked: storage", user={"id": 198982749, "type": "Bot"})
         external = LINK | {"repository": {"owner": {"login": "another-repo"}, "name": "changelog"}}
         for options in ({"links": [external]}, {"links": [LINK, LINK | {"number": 10}]},
+                        {"links": [LINK], "issue": {"state": "open", "labels": [{"name": "factory:halt"}]}},
                         {"links": [LINK], "issue": {"state": "closed", "labels": []}}):
             with self.subTest(options=options):
                 self.assertEqual(self.execute(pull, event_name="schedule", **options), (0, [CLOSE]))

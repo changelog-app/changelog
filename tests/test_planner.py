@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 from scripts.factory import decision_inbox as inbox
 from scripts.factory import planner_followup as followup
+from scripts.factory import planner_recovery as recovery
+from scripts.factory import watchdog
 from scripts.factory.planner import (
     InvalidPlan, PlanReason, admitted, form_requires_decision, parse_comment, parse_plan, recommendation_letter,
 )
@@ -306,6 +308,179 @@ class FollowupTests(unittest.TestCase):
                 self.assertEqual((result, output, summary),
                                  (0 if retryable else 1, "", f"Planner verification failed: {reason}\n"))
                 self.assertEqual(len(writes), 2 if retryable else 1)
+
+
+class RecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.issue = FollowupTests.issue | {"number": 7, "labels": [], "assignees": [],
+                                            "created_at": (self.now - timedelta(minutes=30)).isoformat()}
+        self.comments = []
+        self.dispatches = []
+        self.active = None
+        self.path = f"repos/{followup.REPO}/issues/7"
+
+    def api(self, path, *, paginate=False):
+        if path == self.path:
+            return self.issue
+        if path == self.path + "/comments?per_page=100" and paginate:
+            return self.comments.copy()
+        if f"{recovery.WORKFLOW}/runs?branch=main&status=" in path:
+            runs = [1] if f"status={self.active}&" in path else []
+            return {"total_count": len(runs), "workflow_runs": runs}
+        self.fail(path)
+
+    def write(self, path, method, data):
+        self.assertEqual(method, "POST")
+        if path == self.path + "/comments":
+            receipt = {"id": len(self.comments) + 10, "user": {"id": followup.ACTION_BOT_ID},
+                       "body": data["body"], "created_at": self.now.isoformat(), "updated_at": self.now.isoformat(),
+                       "issue_url": "https://api.github.com/" + self.path}
+            self.comments.append(receipt)
+            return json.dumps(receipt | {"reactions": {"total_count": 0}})
+        self.assertEqual(path, f"repos/{followup.REPO}/{recovery.WORKFLOW}/dispatches")
+        self.dispatches.append(data)
+
+    def reconcile(self, *, write=None):
+        return recovery.reconcile(followup.REPO, self.issue, self.now, frozenset({"allowed"}),
+                                  self.api, write or self.write)
+
+    def test_dead_workflow_retries_twice_across_revisions_then_reports_without_a_ping(self):
+        self.now -= timedelta(seconds=1)
+        self.reconcile()
+        self.assertFalse(self.comments)
+        self.now += timedelta(seconds=1)
+        self.reconcile()
+        self.reconcile()
+        self.assertEqual(len(self.dispatches), 1)
+        self.assertEqual(self.dispatches[0]["inputs"]["recovery_id"], "10")
+        self.issue["title"] += " edited"
+        self.now += timedelta(minutes=30)
+        self.reconcile()
+        self.assertEqual(len(self.dispatches), 2)
+        self.assertNotEqual(self.dispatches[0]["inputs"]["title_hash"], self.dispatches[1]["inputs"]["title_hash"])
+        self.assertIsNone(self.reconcile())
+        self.now += timedelta(minutes=31)
+        with patch.dict(os.environ, {"FACTORY_PLANNER_ENABLED": "true", "GITHUB_REF": "refs/heads/main",
+                                     "GITHUB_RUN_ATTEMPT": "1", "FACTORY_TICK": "true",
+                                     "FACTORY_ALLOWED_AUTHORS": '["allowed"]'}), \
+             patch.object(watchdog, "api", self.api), patch.object(watchdog, "write_json", self.write):
+            entry = watchdog.planner_failures(followup.REPO, [self.issue], watchdog.Skipped(), self.now)
+        self.assertEqual(entry["planner:7"]["text"], "- #7: two planner retries used; no verified plan.")
+        self.assertEqual(len(self.dispatches), 2)
+
+    def test_incomplete_or_stopped_work_never_spends_a_retry(self):
+        for label in ("plan:posted", "needs:decision", "factory:halt", "factory:plan-failed", "factory:parked"):
+            self.issue["labels"] = [{"name": label}]
+            self.reconcile()
+        self.issue["labels"] = []
+        self.issue["user"] = {"login": "other"}
+        self.reconcile()
+        self.issue["user"] = {"login": "allowed"}
+        for marker in ("Factory plan (v1)", "<!-- factory-input:v2:", "<!-- factory-grant:v1"):
+            self.comments = [{"user": {"id": followup.ACTION_BOT_ID}, "body": marker}]
+            self.reconcile()
+            self.assertEqual(len(self.comments), 1)
+        self.comments.clear()
+        for self.active in ("queued", "in_progress", "pending", "requested", "waiting"):
+            self.reconcile()
+        self.assertFalse(self.comments or self.dispatches)
+
+    def test_malformed_idea_reports_without_dispatching_non_ideas_or_relaxing_the_form(self):
+        body = self.issue["body"]
+        self.issue["body"] = body.replace("### Acceptance criteria", "### Acceptance criteria (extra constraints)")
+        self.assertIn("bad_form", self.reconcile()["text"])
+        self.assertFalse(recovery.eligible(self.issue, frozenset({"allowed"})))
+        for content in ("### Observed behavior\nx\n### Reproduction steps\ny", watchdog.REPORT_MARKER + "\n" + body):
+            self.issue["body"] = content
+            self.assertIsNone(self.reconcile())
+        self.assertFalse(self.comments or self.dispatches)
+
+    def test_partial_or_stale_plan_reports_for_manual_verification_without_reusing_authority(self):
+        self.issue["labels"] = [{"name": "plan:posted"}]
+        self.assertIn("manual verification", self.reconcile()["text"])
+        before = self.now.isoformat()
+        plan = {"id": 11, "body": FollowupTests.valid_body, "user": {"id": followup.ACTION_BOT_ID},
+                "created_at": before, "updated_at": before, "issue_url": "https://api.github.com/" + self.path}
+        marker = "<!-- factory-input:v2:" + ":".join(followup.revision(self.issue)) + " -->"
+        receipt = plan | {"id": 12, "body": marker}
+        self.comments = [plan, receipt]
+        self.assertIsNone(self.reconcile())
+        for damaged in ([plan], [receipt], [plan | {"body": FollowupTests.bad_body}, receipt],
+                        [plan | {"updated_at": "later"}, receipt], [plan, receipt | {"user": {"id": 9}}]):
+            self.comments = damaged
+            self.assertIn("manual verification", self.reconcile()["text"])
+        self.issue["labels"] = []
+        self.comments = [plan]
+        self.assertIn("manual verification", self.reconcile()["text"])
+        self.issue["labels"] = [{"name": "factory:plan-failed"}]
+        with patch.dict(os.environ, {"FACTORY_PLANNER_ENABLED": "true", "GITHUB_REF": "refs/heads/main",
+                                     "GITHUB_RUN_ATTEMPT": "1", "FACTORY_TICK": "true",
+                                     "FACTORY_ALLOWED_AUTHORS": '["allowed"]'}), \
+             patch.object(watchdog, "api", self.api), patch.object(watchdog, "write_json", self.write):
+            entry = watchdog.planner_failures(followup.REPO, [self.issue], watchdog.Skipped(), self.now)
+            self.assertIn("manual verification", entry["planner:7"]["text"])
+        self.assertFalse(self.dispatches)
+
+    def test_live_halt_race_and_an_unknown_dispatch_outcome_cannot_resend_a_reservation(self):
+        def halt_after_reserving(*args):
+            result = self.write(*args)
+            self.issue["labels"] = [{"name": "factory:halt"}]
+            return result
+        self.reconcile(write=halt_after_reserving)
+        self.assertFalse(self.dispatches)
+        self.issue["labels"] = []
+        self.now += timedelta(minutes=30)
+        def lost_reply(path, *args):
+            result = self.write(path, *args)
+            if path.endswith("/dispatches"):
+                raise TimeoutError
+            return result
+        with self.assertRaises(TimeoutError):
+            self.reconcile(write=lost_reply)
+        self.now += timedelta(minutes=30)
+        self.assertIsNotNone(self.reconcile())
+        self.assertEqual(len(self.dispatches), 1)
+
+    def test_admission_checks_reservation_identity_revision_and_current_labels(self):
+        self.reconcile()
+        inputs = self.dispatches[0]["inputs"]
+        event = {"inputs": inputs, "sender": {"id": followup.ACTION_BOT_ID}}
+        published = self.comments[0] | {"id": 11, "body": FollowupTests.valid_body}
+        def gh(*args):
+            if args == ("api", self.path):
+                return json.dumps(self.issue)
+            if args == ("api", f"repos/{followup.REPO}/issues/comments/10"):
+                return json.dumps(self.comments[0])
+            if args == ("api", f"repos/{followup.REPO}/issues/comments/11"):
+                return json.dumps(published)
+            if args == ("api", "--paginate", "--slurp", self.path + "/comments?per_page=100"):
+                return json.dumps([self.comments])
+            self.fail(args)
+        with patch.dict(os.environ, {"FACTORY_ALLOWED_AUTHORS": '["allowed"]', "ISSUE_NUMBER": "7", "COMMENT_ID": "11",
+                                     "GITHUB_EVENT_NAME": "workflow_dispatch"}), \
+             patch.object(followup, "gh", gh), patch.object(followup, "event_payload", return_value=event), \
+             patch.object(followup, "output") as output:
+            followup.check_retry()
+            output.assert_called_once_with(reason="")
+            self.assertEqual(followup.recover(PlanReason.BAD_JSON, 7, None, event, followup.revision(self.issue)), 1)
+            original = self.comments[0].copy()
+            for changes in ({"user": {"id": 9}}, {"issue_url": "other"}, {"updated_at": "later"},
+                            {"body": original["body"].replace(inputs["title_hash"], "a" * 64)}):
+                self.comments[0] = original | changes
+                with self.assertRaises(ValueError):
+                    followup.check_retry()
+            self.comments[0] = original
+            self.comments.append(published)
+            self.assertEqual(followup.main(), 0)
+            output.assert_called_with(decision_needed="false", title_hash=inputs["title_hash"], input_hash=inputs["input_hash"])
+            followup.check_publication()
+            published["updated_at"] = "later"
+            with self.assertRaisesRegex(ValueError, "unverified_comment"):
+                followup.check_publication()
+            self.issue["labels"] = [{"name": "factory:halt"}]
+            with self.assertRaises(ValueError):
+                followup.check_publication()
 
 
 class InboxTests(unittest.TestCase):

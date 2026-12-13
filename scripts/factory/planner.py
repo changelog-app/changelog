@@ -1,5 +1,6 @@
 """Pure admission and plan validation; this module does not run a workflow."""
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -12,6 +13,8 @@ _LENSES = ("architecture", "design", "security", "test")
 _SENSITIVE_OPTIONS = ("Data or privacy", "Money or billing", "Authentication or authorization")
 PLAN_FAILED_LABEL = "factory:plan-failed"
 PLAN_FAILED_MARKER = "<!-- factory-plan-failed:v1:"
+REPO = "kivarsha/changelog"
+ACTION_BOT_ID = 41898282
 
 
 class PlanReason(StrEnum):
@@ -39,6 +42,27 @@ class InvalidPlan(ValueError):
     def __init__(self, reason: PlanReason):
         self.reason = PlanReason(reason)
         super().__init__(self.reason.value)
+
+
+def verify_comment(comment, issue_number):
+    if (
+        not isinstance(comment, dict)
+        or not isinstance(comment.get("user"), dict)
+        or comment["user"].get("id") != ACTION_BOT_ID
+        or not isinstance(comment.get("created_at"), str)
+        or comment.get("created_at") != comment.get("updated_at")
+        or comment.get("issue_url") != f"https://api.github.com/repos/{REPO}/issues/{issue_number}"
+    ):
+        raise InvalidPlan(PlanReason.UNVERIFIED_COMMENT)
+
+
+def revision(issue):
+    return tuple(hashlib.sha256(issue[key].encode("utf-8")).hexdigest() for key in ("title", "body"))
+
+
+def retry_context(issue_number, actor):
+    return {"item_type": "issue", "event_type": "issues", "item_number": str(issue_number),
+            "repo": REPO, "actor": actor, "trigger_label": "factory-plan-retry"}
 
 
 def form_requires_decision(body: str) -> bool:
@@ -171,3 +195,10 @@ def parse_comment(body: str) -> Plan:
     if len(blocks) != 1:
         raise InvalidPlan(PlanReason.BAD_COMMENT)
     return parse_plan(blocks[0])
+
+
+def check_plan(plan, sensitive):
+    if sensitive and not plan.decision_needed:
+        raise InvalidPlan(PlanReason.SENSITIVE_NO_DECISION)
+    if plan.decision_needed and plan.recommendation not in tuple("ABC"[:len(plan.options)]):
+        raise InvalidPlan(PlanReason.RECOMMENDATION_LETTER)

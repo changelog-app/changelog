@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Verify a published planner comment before any assignment."""
 
-import hashlib
 import json
 import os
 import re
@@ -9,12 +8,10 @@ import subprocess
 import sys
 
 from scripts.factory.planner import (
-    PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted, form_requires_decision, parse_comment,
+    ACTION_BOT_ID, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, REPO, InvalidPlan, PlanReason, admitted,
+    check_plan, form_requires_decision, parse_comment, retry_context, revision, verify_comment,
 )
-
-
-REPO = "kivarsha/changelog"
-ACTION_BOT_ID = 41898282
+from scripts.factory.planner_recovery import RECEIPT, eligible, history
 
 
 def decision_brief(plan, comment_id):
@@ -34,18 +31,6 @@ def decision_brief(plan, comment_id):
         "React to answer. Comment if you need more.\n\n"
         f"<!-- factory-decision:v2:{comment_id} -->\n"
     )
-
-
-def verify_comment(comment, issue_number):
-    if (
-        not isinstance(comment, dict)
-        or not isinstance(comment.get("user"), dict)
-        or comment["user"].get("id") != ACTION_BOT_ID
-        or not isinstance(comment.get("created_at"), str)
-        or comment.get("created_at") != comment.get("updated_at")
-        or comment.get("issue_url") != f"https://api.github.com/repos/{REPO}/issues/{issue_number}"
-    ):
-        raise InvalidPlan(PlanReason.UNVERIFIED_COMMENT)
 
 
 def published_plan(comment, issue_number):
@@ -71,15 +56,6 @@ def event_payload():
         return json.load(event)
 
 
-def revision(issue):
-    return tuple(hashlib.sha256(issue[key].encode("utf-8")).hexdigest() for key in ("title", "body"))
-
-
-def retry_context(issue_number, actor):
-    return {"item_type": "issue", "event_type": "issues", "item_number": str(issue_number),
-            "repo": REPO, "actor": actor, "trigger_label": "factory-plan-retry"}
-
-
 def retry_input(event, issue_number):
     inputs = event["inputs"]
     context = json.loads(inputs["aw_context"])
@@ -98,6 +74,40 @@ def verify_revision(issue, expected):
         raise InvalidPlan(PlanReason.ISSUE_CHANGED)
 
 
+def check_recovery(issue_number, inputs, actor, issue, *, preflight=False, routed=False):
+    receipt_id = inputs["recovery_id"]
+    allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
+    if (not re.fullmatch(r"[1-9][0-9]*", receipt_id) or inputs["reason"] != "missing_plan"
+            or not isinstance(allowed, list) or not eligible(issue, frozenset(allowed), routed=routed)
+            or actor != issue["user"]["login"]):
+        raise ValueError("Invalid planner recovery admission.")
+    verify_revision(issue, (inputs["title_hash"], inputs["input_hash"]))
+    receipt = json.loads(gh("api", f"repos/{REPO}/issues/comments/{receipt_id}"))
+    verify_comment(receipt, issue_number)
+    match = RECEIPT.fullmatch(receipt["body"])
+    if (not match or match.groups()[1:] != revision(issue) or receipt["id"] != int(receipt_id)):
+        raise ValueError("Invalid planner recovery reservation.")
+    if preflight:
+        pages = json.loads(gh("api", "--paginate", "--slurp",
+                              f"repos/{REPO}/issues/{issue_number}/comments?per_page=100"))
+        receipts = history([comment for page in pages for comment in page], issue_number)
+        if not receipts or receipts[-1]["id"] != receipt["id"]:
+            raise ValueError("Superseded planner recovery.")
+
+
+def check_publication(routed=False, *, cleanup=False):
+    number = int(os.environ["ISSUE_NUMBER"])
+    inputs, actor = retry_input(event_payload(), number)
+    issue = live_issue(number)
+    check_recovery(number, inputs, actor, issue, routed=routed)
+    if not cleanup:
+        comment_id = os.environ["COMMENT_ID"]
+        if not re.fullmatch(r"[1-9][0-9]*", comment_id):
+            raise InvalidPlan(PlanReason.UNVERIFIED_COMMENT)
+        plan = published_plan(json.loads(gh("api", f"repos/{REPO}/issues/comments/{comment_id}")), number)
+        check_plan(plan, form_requires_decision(issue["body"]))
+
+
 def check_retry():
     issue_number = int(os.environ["ISSUE_NUMBER"])
     inputs, actor = retry_input(event_payload(), issue_number)
@@ -107,14 +117,23 @@ def check_retry():
             or not admitted(actor, issue["user"]["login"], frozenset(allowed))):
         raise ValueError("Invalid retry admission.")
     verify_revision(issue, (inputs["title_hash"], inputs["input_hash"]))
-    output(reason=PlanReason(inputs["reason"]).value)
+    if inputs.get("recovery_id"):
+        check_recovery(issue_number, inputs, actor, issue, preflight=True)
+        output(reason="")
+    else:
+        output(reason=PlanReason(inputs["reason"]).value)
 
 
 def recover(reason, issue_number, comment_path, event, expected):
+    recovery = event.get("inputs", {}).get("recovery_id")
     # Delete only the unchanged Actions comment returned by this run's safe output.
     if comment_path:
+        if recovery:
+            check_publication(cleanup=True)
         verify_comment(json.loads(gh("api", comment_path)), issue_number)
         gh("api", "--method", "DELETE", comment_path)
+    if recovery:
+        return 1  # Watchdog owns the missing-plan budget and exhaustion report.
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
         gh("issue", "comment", str(issue_number), "--repo", REPO,
            "--body", f"{PLAN_FAILED_MARKER}{reason.value} -->")
@@ -139,8 +158,10 @@ def main():
         raise ValueError("Invalid issue or comment.")
     event = event_payload()
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
-        inputs, _ = retry_input(event, issue_number)
+        inputs, actor = retry_input(event, issue_number)
         expected = inputs["title_hash"], inputs["input_hash"]
+        if inputs.get("recovery_id"):
+            check_recovery(issue_number, inputs, actor, live_issue(issue_number))
     else:
         expected = revision(event["issue"])
     comment_path = f"repos/{REPO}/issues/comments/{comment_id}" if comment_id else None
@@ -154,10 +175,7 @@ def main():
         if not comment_path:
             raise InvalidPlan(PlanReason.BAD_COMMENT)
         plan = parse_comment(comment.get("body"))
-        if sensitive and not plan.decision_needed:
-            raise InvalidPlan(PlanReason.SENSITIVE_NO_DECISION)
-        if plan.decision_needed and plan.recommendation not in tuple("ABC"[:len(plan.options)]):
-            raise InvalidPlan(PlanReason.RECOMMENDATION_LETTER)
+        check_plan(plan, sensitive)
     except InvalidPlan as error:
         record_failure(error.reason)
         return recover(error.reason, issue_number, comment_path, event, expected)
@@ -176,6 +194,9 @@ def cli():
     try:
         if sys.argv[1:] == ["--check-retry"]:
             check_retry()
+            return 0
+        if sys.argv[1:] in (["--check-publication"], ["--check-publication", "--decision-queued"]):
+            check_publication("--decision-queued" in sys.argv)
             return 0
         return main()
     except InvalidPlan as error:
