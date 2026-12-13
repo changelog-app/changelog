@@ -261,16 +261,22 @@ class RetroTests(unittest.TestCase):
         end = start + 7 * retro.DAY
         repo = "sample/repo"
         head = "a" * 40
-        repository = {"full_name": repo}
-        pull = {"number": 23, "state": "open", "user": {"id": 198982749},
-                "head": {"sha": head, "repo": repository}, "base": {"ref": "main", "repo": repository}}
-        run = {"event": "pull_request", "path": ".github/workflows/ci.yml", "conclusion": "failure",
-               "head_repository": repository, "head_sha": head}
+        repository = {"full_name": repo, "id": 5}
+        pull = {"number": 23, "state": "open", "user": {"id": 198982749}, "labels": [],
+                "head": {"sha": head, "ref": "fix/example", "repo": repository},
+                "base": {"ref": "main", "repo": repository}}
+        run = {"id": 100, "event": "pull_request", "path": ".github/workflows/ci.yml",
+               "conclusion": "failure", "status": "completed", "head_repository": repository,
+               "head_sha": head, "head_branch": "fix/example", "pull_requests": [pull]}
         comments, labels = [], []
 
         def request(method, path, payload=None):
             if method == "GET":
-                return [pull] if path.startswith("commits/") else comments.copy()
+                if path.startswith("actions/runs?"):
+                    return {"workflow_runs": [run | {"run_attempt": 2}]}
+                if path == "actions/runs/100/attempts/1":
+                    return run | {"run_attempt": 1}
+                return pull if path == "pulls/23" else comments.copy()
             if path.endswith("/labels"):
                 labels.extend(payload["labels"])
             else:
@@ -278,8 +284,8 @@ class RetroTests(unittest.TestCase):
                                            "updated_at": start.isoformat(),
                                            "issue_url": f"https://api.github.com/repos/{repo}/issues/23"})
 
-        for attempt in (1, 2, 2):
-            guardrail_report.record_red(request, {"workflow_run": run | {"run_attempt": attempt}}, repo, ())
+        for _ in range(2):
+            guardrail_report.reconcile_red(request, pull, repo, ())
         self.assertEqual(labels, ["needs:decision"])
         self.assertEqual(len(comments), 3)
         item = comments[-1]

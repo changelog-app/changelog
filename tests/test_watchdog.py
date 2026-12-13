@@ -29,6 +29,17 @@ def pull(**overrides):
 
 
 class WatchdogTests(unittest.TestCase):
+    def test_only_protected_tick_reconciles_red_rounds_without_an_event_payload(self):
+        for tick, ref, expected in (("true", "refs/heads/main", True), ("false", "refs/heads/main", False),
+                                    ("true", "refs/heads/feature", False)):
+            with self.subTest(tick=tick, ref=ref), patch.dict(os.environ, {"FACTORY_TICK": tick, "GITHUB_REF": ref}), \
+                 patch.object(watchdog, "api", return_value=[pull()]), \
+                 patch.object(watchdog, "queue_removal", return_value=None), \
+                 patch.object(watchdog, "check_state", return_value=("green", None)), \
+                 patch.object("scripts.factory.guardrail_report.reconcile_red") as reconcile:
+                watchdog.process_pulls(REPO, {"kivarsha"}, NOW)
+                self.assertEqual(reconcile.called, expected)
+
     def test_schedule_health_warns_when_no_run_seen_in_24_hours(self):
         for event, total in (("schedule", 0), ("workflow_run", 1), ("workflow_run", 0)):
             with self.subTest(event=event, total=total), \

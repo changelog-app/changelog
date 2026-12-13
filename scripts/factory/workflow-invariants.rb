@@ -79,7 +79,7 @@ module FactoryWorkflowInvariants
   # Review mint, probe, mutation steps and token consumers together.
   MERGER_DIGEST = "1c7f9dcbeba03939c5a2eedfd2b39891f76678e34f531b189af6bacb9dfd06e8"
   # This job's outputs authorize the merge call. Inspect its inputs, checkout and commands together.
-  WATCHDOG_ENTRY_DIGEST = "1b6012f702f20d92799354399ffb1924e253e41ee2337b671259d9a2320378b7"
+  WATCHDOG_ENTRY_DIGEST = "f9bc83481ada06048db5943471a25182f06b2e253a24e6d22beec72e381146cf"
   # Recovery trusts outputs and code from the other main-only jobs; pin them too.
   SMOKE_DIGEST = "12addf1c11e1ff77f12db67a53a35bcc5f818255e251ec5274a379084e0fdbab"
   CHECKS = ".github/workflows/factory-trusted-checks.yml"

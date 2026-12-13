@@ -357,9 +357,15 @@ def repair_limit_reached(repo, pull, allowed, checks, skipped=None, *, failed_qu
 
 
 def process_pulls(repo, allowed, now, skipped=None):
+    from .guardrail_report import reconcile_red
+
     found = {}
     skipped = skipped or Skipped()
     pulls = api(f"repos/{repo}/pulls?state=open&base=main&per_page=100", paginate=True)
+    def request(method, path, body=None):
+        route = f"repos/{repo}/{path}"
+        return api(route) if method == "GET" else write_json(route, method, body)
+
     def inspect(pull):
         from .smoke_identity import recovery_pull
 
@@ -368,6 +374,8 @@ def process_pulls(repo, allowed, now, skipped=None):
             return
         if not trusted and not (recovery_pull(pull) and trusted_pull(pull, repo, {pull["user"]["login"]})):
             return
+        if os.environ.get("FACTORY_TICK") == "true" and os.environ.get("GITHUB_REF") == "refs/heads/main":
+            reconcile_red(request, pull, repo, allowed)
         number = pull["number"]
         sha = pull["head"]["sha"]
         failed_queue = False

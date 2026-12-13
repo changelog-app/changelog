@@ -363,8 +363,10 @@ rigor need a Decisions inbox brief. Current templates preserve every check.
 No model, assignment credential, PR checkout or run artifact. `factory:halt`
 on controls pauses collection and filing.
 
-Digest links verified PR stalls after two red CI rounds. No routine owner
-mention. Compare agent docs and README status with merged work and open
+Digest links verified PR stalls after two red CI rounds. Tick checks CI history
+so a missed completion event does not erase a round. A run from an old head
+alone cannot stop the current head. No routine owner mention in the digest.
+Compare agent docs and README status with merged work and open
 issues. Batch README status changes in one PR; use `humanizer`. This step
 remains manual: retro has no approved PR publishing credential.
 Hidden numeric data on the digest records the queue collector's rechecks

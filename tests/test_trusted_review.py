@@ -134,8 +134,8 @@ class ReportingTests(unittest.TestCase):
     def test_red_ci_rounds_across_workflows_request_one_decision(self):
         head = "b" * 40
         repo = "example/repo"
-        run = {"event": "pull_request", "path": ".github/workflows/ci.yml", "conclusion": "failure",
-               "head_repository": {"full_name": repo}, "head_sha": head, "run_attempt": 1}
+        run = {"id": 100, "event": "pull_request", "path": ".github/workflows/ci.yml", "conclusion": "failure",
+               "status": "completed", "head_repository": {"full_name": repo}, "head_sha": head, "run_attempt": 1}
         app = {"id": 368122559, "login": "changelog-factory[bot]", "type": "Bot"}
         recovery_labels = [{"name": "factory:revert"}, {"name": "factory:unblocker"}]
         comments, labels = [], []
@@ -146,10 +146,10 @@ class ReportingTests(unittest.TestCase):
                     comments.append({"user": {"id": reports.BOT}, "created_at": "t", "updated_at": "t", **body})
                 else:
                     labels.append(body)
-            elif path.endswith("/pulls?page=1&per_page=100"):
-                return [{"number": 8, "state": "open", "user": author, "labels": pr_labels,
-                         "head": {"sha": head, "ref": ref, "repo": {"full_name": repo}},
-                         "base": {"ref": "main", "repo": {"full_name": repo}}}]
+            elif path.startswith("actions/runs?"):
+                return {"workflow_runs": history}
+            elif path == "pulls/8":
+                return pull | {"head": pull["head"] | {"sha": live_head}}
             else:
                 return comments
 
@@ -161,8 +161,43 @@ class ReportingTests(unittest.TestCase):
             with self.subTest(author=author, ref=ref, labels=pr_labels):
                 comments.clear()
                 labels.clear()
-                for path, attempt in [("ci.yml", 1), ("ci-ios.yml", 1), ("ci.yml", 2), ("ci-ios.yml", 2)]:
-                    event = {"workflow_run": {**run, "path": ".github/workflows/" + path, "run_attempt": attempt}}
-                    reports.record_red(request, event, repo, [])
+                pull = {"number": 8, "state": "open", "user": author, "labels": pr_labels,
+                        "head": {"sha": head, "ref": ref, "repo": {"full_name": repo}},
+                        "base": {"ref": "main", "repo": {"full_name": repo, "id": 3}}}
+                ci = run | {"head_branch": ref, "pull_requests": [pull]}
+                prior = ci | {"head_sha": "a" * 40}
+                history = [ci, ci | {"path": ".github/workflows/ci-ios.yml"},
+                           prior | {"pull_requests": [pull | {"number": 9}]}]
+                live_head = "a" * 40  # Head moved while gathering evidence.
+                reports.reconcile_red(request, pull, repo, [])
+                self.assertEqual(comments, [])
+                live_head = head
+                reports.reconcile_red(request, pull, repo, [])
+                self.assertEqual(len(comments), 1 if eligible else 0)
+                self.assertEqual(labels, [])
+                history[:] = [prior]  # No red current head: no new authority.
+                reports.reconcile_red(request, pull, repo, [])
+                self.assertEqual(labels, [])
+                history.append(ci)
+                for _ in range(2):
+                    reports.reconcile_red(request, pull, repo, [])
                 self.assertEqual(labels, [{"labels": ["needs:decision"]}] if eligible else [])
                 self.assertEqual(len(comments), 3 if eligible else 0)
+
+    def test_missing_run_link_requires_unique_live_head_and_never_resolves_old_branches(self):
+        head, old, repo = "a" * 40, "b" * 40, "example/repo"
+        repository = {"full_name": repo, "id": 5}
+        pr = {"number": 8, "state": "open", "created_at": "2026-03-01T04:00:00Z",
+              "head": {"sha": head, "ref": "fix/example", "repo": repository},
+              "base": {"ref": "main", "repo": repository}}
+        run = {"id": 17, "head_sha": head, "event": "pull_request", "status": "completed",
+               "conclusion": "failure", "path": ".github/workflows/ci.yml", "head_branch": "fix/example",
+               "created_at": pr["created_at"], "head_repository": repository, "pull_requests": [], "run_attempt": 1}
+        history = [run, run | {"head_sha": old}, run | {"created_at": "2026-02-01T04:00:00Z", "run_attempt": 2}]
+        for matches, expected in (([pr], {(head, "1")}), ([pr, pr | {"number": 9}], set())):
+            def request(method, path):
+                if path == f"commits/{head}/pulls?per_page=100":
+                    return matches
+                self.assertTrue(path.startswith("actions/runs?"))
+                return {"workflow_runs": history}
+            self.assertEqual(reports.red_history(request, pr, repo), expected)
