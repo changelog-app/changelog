@@ -140,6 +140,31 @@ class SessionRecoveryTests(unittest.TestCase):
                 self.assertEqual(len(f.writes), old)
                 self.assertIn("both dated retries have been used", f.rows[-2]["body"])
 
+    def test_stale_assignment_parks_and_releases_with_existing_budget(self):
+        f = Fixture()
+        f.issue["assignees"].append({"login": "kivarsha", "id": 123})
+        f.now += timedelta(hours=24)
+        self.assertEqual(session.classify(f.rows[0], f.rows, f.now, stale=True), "waiting")
+        f.now += timedelta(seconds=1)
+        self.assertIsNone(f.reconcile())
+        self.assertEqual(f.writes, ["notice", "park", "notice", "release"])
+        self.assertIn(session.REASONS["stale"], f.rows[-2]["body"])
+        self.assertEqual(f.issue["assignees"], [{"login": "kivarsha", "id": 123}])
+        f.now += timedelta(days=1)
+        self.assertTrue(f.reconcile())
+        f.issue["assignees"].append(AGENT)
+        f.event("assigned", assignee=AGENT, actor=OWNER)
+        f.now += timedelta(minutes=30)
+        self.assertIsNone(f.reconcile())
+        self.assertEqual(f.writes[-4:], ["notice", "park", "notice", "release"])
+
+    def test_old_assignment_with_recent_session_is_not_stale(self):
+        f = Fixture()
+        f.now += timedelta(hours=25)
+        f.event("copilot_work_started", performed_via_github_app={"id": 1143301})
+        self.assertIsNone(f.reconcile())
+        self.assertEqual(f.writes, [])
+
     def test_live_halt_outage_changed_head_and_new_links_prevent_writes(self):
         for change in ("halt", "outage", "head", "link", "push", "session"):
             with self.subTest(change=change):

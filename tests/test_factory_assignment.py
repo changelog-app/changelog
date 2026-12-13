@@ -40,7 +40,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                        queue=None, pulls=None, files=None, linked=None, passes=1,
                        expected_order=None, limit=3, major=False, other_comments=None, incomplete_files=False,
                        expected_instructions=None, tick=False, invalid_inventory=False,
-                       session_state=None):
+                       session_state=None, expected_log=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             def at_issue(items, number):
@@ -142,6 +142,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 "TMPDIR": str(root),
                 "FACTORY_TICK": "true" if tick else "",
                 "GITHUB_OUTPUT": str(root / "outputs"),
+                "GITHUB_STEP_SUMMARY": str(root / "summary"),
                 "ASSIGN_LIMIT": str(limit), "ALLOWED_AUTHORS": '["kivarsha"]',
                 "RECOVERY_PERMITS": json.dumps((session_state or {}).get("permits", {})),
                 "IMPLEMENTER_MODEL": "" if missing_model else "gpt-6.2-sol",
@@ -165,6 +166,9 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 self.assertEqual(int(outputs["gh_operations"]), attempts.stat().st_size - before)
                 if sweep_failure or sweep_read_failure:
                     self.assertEqual(outputs.get("skipped"), "7")
+            if expected_log:
+                self.assertIn(expected_log, result.stdout.splitlines())
+                self.assertIn(expected_log, (root / "summary").read_text().splitlines())
             if sweep_failure:
                 expected_order = [7, 8] if limit > 2 else [7]
             if sweep_read_failure:
@@ -205,7 +209,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         return issue, comments
 
     def queue_item(self, number, *labels, **fields):
-        return {"number": number, "created_at": f"2026-01-{number:02d}T00:00:00Z",
+        return {"number": number, "state": "open", "created_at": f"2026-01-{number:02d}T00:00:00Z",
                 "labels": [{"name": label} for label in (labels or ("plan:posted",))]} | fields
 
     def copilot_pull(self, **fields):
@@ -288,7 +292,8 @@ class AssignmentWorkflowTests(unittest.TestCase):
         queue = [self.queue_item(8), self.queue_item(7)]
         active = self.copilot_pull()
         files = {10: ["scripts/factory/workflow-invariants.rb"]}
-        self.run_assignment(issue, comments, queue=queue, pulls=[active], files=files, expected_order=[])
+        self.run_assignment(issue, comments, queue=queue, pulls=[active], files=files, expected_order=[],
+                            expected_log="Skipped #7: file overlap with PR #10.")
         self.run_assignment(issue, comments, queue=queue, pulls=[active], files=files,
                             other_comments=other_comments, expected_order=[8])
         self.run_assignment(issue, comments, queue=queue, pulls=[active | {"labels": [{"name": "factory:parked"}]}],
@@ -327,10 +332,27 @@ class AssignmentWorkflowTests(unittest.TestCase):
         linked["closedByPullRequestsReferences"]["nodes"][0]["createdAt"] = "2026-01-05T00:00:00Z"
         self.run_assignment(issue, comments, queue=queue, linked=linked, limit=2, expected_order=[])
 
-    def test_parking_an_issue_does_not_cancel_a_pending_assignment(self):
+    def test_stopped_assignments_do_not_consume_slots(self):
         issue, comments = self.fixture()
-        waiting = self.queue_item(6, "factory:parked", assignees=[{"id": 198982749}])
-        self.run_assignment(issue, comments, queue=[waiting, self.queue_item(7)], limit=2, expected_order=[])
+        stopped = [self.queue_item(n, label, assignees=[{"id": 198982749}])
+                   for n, label in enumerate(("factory:parked", "factory:halt", "factory:rejected"), 1)]
+        stopped.append(self.queue_item(4, state="closed", assignees=[{"id": 198982749}]))
+        self.run_assignment(issue, comments, queue=[*stopped, self.queue_item(7)], limit=2, expected_order=[7])
+
+    def test_cap_logs_all_live_slot_holders(self):
+        issue, comments = self.fixture()
+        waiting = self.queue_item(6, assignees=[{"id": 198982749}])
+        self.run_assignment(issue, comments, queue=[waiting, self.queue_item(7)], pulls=[self.copilot_pull()],
+                            limit=1, expected_order=[],
+                            expected_log="Assignment cap reached (1). Slot holders: PR #10; issue #6.")
+
+    def test_dependabot_pr_does_not_block_issue_planning_overlap(self):
+        issue, comments = self.fixture()
+        comments[0]["body"] += "\nReview `workflow-invariants.rb`."
+        dependabot = self.copilot_pull(user={"id": 49699333, "login": "dependabot[bot]"},
+                                     assignees=[{"id": 198982749}])
+        self.run_assignment(issue, comments, pulls=[dependabot],
+                            files={10: ["scripts/factory/workflow-invariants.rb"]}, expected_order=[7])
 
     def test_dependabot_major_uses_shared_gate_and_policy_model(self):
         issue, comments = self.fixture()

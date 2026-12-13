@@ -444,8 +444,64 @@ def planner_failures(repo, issues, skipped, now):
     return found
 
 
+def assignment_slot_holders(repo, issues):
+    stops = {"factory:halt", "factory:parked", "factory:rejected"}
+    logins = {"copilot-swe-agent", "copilot-swe-agent[bot]"}
+    def copilot_authored(pull):
+        head = pull["head"]
+        return (pull["user"]["id"] == COPILOT_ID or
+                (head["repo"] or {}).get("full_name") == repo and head["ref"].startswith("copilot/"))
+
+    pulls = api(f"repos/{repo}/pulls?state=open&per_page=100", paginate=True)
+    managed = {pr["number"]: pr for pr in pulls if copilot_authored(pr) or
+               any(a["id"] == COPILOT_ID for a in pr["assignees"])}
+    holders = [f"PR #{n}" for n, pr in sorted(managed.items()) if not stops.intersection(
+        label["name"] for label in pr["labels"])]
+    closing = re.compile(r"^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9][0-9]*)[. \t]*$",
+                         re.IGNORECASE | re.MULTILINE)
+    owner, name = repo.split("/")
+    query = """query($owner:String!,$name:String!,$number:Int!){
+      repository(owner:$owner,name:$name){issue(number:$number){
+        timelineItems(last:100,itemTypes:[ASSIGNED_EVENT]){
+          nodes{... on AssignedEvent{createdAt assignee{... on Bot{login} ... on User{login}}}}
+        }
+        closedByPullRequestsReferences(first:100,includeClosedPrs:true){
+          nodes{number state createdAt author{login} headRefName repository{nameWithOwner}}
+        }
+      }}
+    }"""
+    for issue in sorted(issues, key=lambda row: row["number"]):
+        if ("pull_request" in issue or issue["state"] != "open"
+                or stops.intersection(label["name"] for label in issue["labels"])
+                or not any(a["id"] == COPILOT_ID or a["login"] == "copilot-swe-agent[bot]"
+                           for a in issue["assignees"])):
+            continue
+        number = issue["number"]
+        if type(number) is not int or number < 1:
+            raise ValueError("invalid issue number")
+        result = json.loads(run("api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner,
+                                "-f", "name=" + name, "-F", f"number={number}"))
+        if result.get("errors"):
+            raise ValueError("invalid assignment links")
+        linked = result["data"]["repository"]["issue"]
+        assigned = max((row["createdAt"] for row in linked["timelineItems"]["nodes"]
+                        if (row.get("assignee") or {}).get("login") in logins), default=None)
+        if assigned and (
+            any(pr["created_at"] >= assigned and str(number) in closing.findall(pr["body"] or "")
+                for pr in managed.values() if copilot_authored(pr))
+            or any(pr["repository"]["nameWithOwner"] == repo and pr["createdAt"] >= assigned and
+                   (pr["number"] in managed if pr["state"] == "OPEN" else
+                    (pr["author"] or {}).get("login") in logins or pr["headRefName"].startswith("copilot/"))
+                   for pr in linked["closedByPullRequestsReferences"]["nodes"])
+        ):
+            continue
+        holders.append(f"issue #{number}")
+    return holders
+
+
 def process_report(repo, found, now, skipped=None):
-    issues = api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True)
+    issues_path = f"repos/{repo}/issues?state=open&per_page=100"
+    issues = api(issues_path, paginate=True)
     skipped = skipped or Skipped()
     reports = [issue for issue in issues if "pull_request" not in issue and
                issue["user"]["id"] == BOT_ID and REPORT_MARKER in (issue.get("body") or "")]
@@ -490,6 +546,7 @@ def process_report(repo, found, now, skipped=None):
     parking_day = day[1] if day else ""
     parked = [issue for issue in issues if "pull_request" not in issue and
               any(label["name"] == "factory:parked" for label in issue.get("labels", []))]
+    unparked = False
     if parked and os.environ.get("FACTORY_TICK") == "true" and parking_day != now.date().isoformat():
         from scripts.factory.parking import resume
 
@@ -497,12 +554,25 @@ def process_report(repo, found, now, skipped=None):
         errors = Skipped()
         # Tick already runs decisions. Only inspect parked issues here.
         def inspect(issue):
-            resume(repo, issue, allowed)
+            nonlocal unparked
+            if resume(repo, issue, allowed) == "unparked":
+                unparked = True
         errors.scan(parked, inspect, "parking")
         skipped.items.update(errors.items)
         if not errors.items:
             parking_day = now.date().isoformat()
-    if not report and not found and not parking_day:
+    slots = None
+    if os.environ.get("FACTORY_ASSIGN_ENABLED") == "true":
+        try:
+            live_issues = api(issues_path, paginate=True) if unparked else issues
+            holders = assignment_slot_holders(repo, live_issues)
+            if holders or report or found or parking_day:
+                slots = "Assignment slot holders: " + ("; ".join(holders) or "none") + "."
+        except ITEM_ERRORS as error:
+            print(f"::warning::Assignment slots not verified: {error_description(error)}")
+            skipped.items.add("slots")
+            slots = "Assignment slot holders: could not verify."
+    if not report and not found and not parking_day and slots is None:
         return clear
     previous = report_state(report["body"]) if report else {}
     state = {}
@@ -518,6 +588,8 @@ def process_report(repo, found, now, skipped=None):
         if not key.startswith("branch:") or age(now, entry["since"]) >= timedelta(minutes=30)
     }
     lines = [found[key]["text"] for key in sorted(visible)] or ["No stalled work."]
+    if slots is not None:
+        lines += ["", slots]
     inboxes = [issue["number"] for issue in issues if "pull_request" not in issue and
                issue["user"]["id"] == BOT_ID and issue.get("title") == "Decisions" and
                issue.get("body") == "<!-- factory-decisions-inbox:v1 -->"]

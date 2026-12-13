@@ -73,11 +73,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Build unsigned iPhone app
-        run: |
-          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-            -sdk iphoneos -configuration Debug -destination 'generic/platform=iOS' -arch arm64 \
-            -derivedDataPath "$RUNNER_TEMP/derived" \
-            CODE_SIGNING_ALLOWED=NO build
+        run: bash scripts/build-unsigned-device.sh build
       - name: Package device IPA
         run: |
           mkdir -p "$RUNNER_TEMP/device-ipa/Payload"
