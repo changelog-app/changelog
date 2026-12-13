@@ -195,10 +195,20 @@ linked open issue in this repository. Unverified diffs stay open.
 
 Changelog Factory (`changelog-factory`, `changelog-factory[bot]`) uses
 short-lived installation tokens from `factory-write` for readiness,
-native auto-merge and watchdog branch updates. Only the App writes PRs.
+native auto-merge, watchdog branch updates and post-merge revert PRs. Only the App writes PRs.
 If minting fails, the merger skips PR writes. The updater retries once.
 App merge triggered `push` workflows and App branch update triggered
 `pull_request` CI: [#63 evidence](https://github.com/kivarsha/changelog/issues/63).
+
+On a `main` push, smoke inspects the full first-parent diff. A merged PR
+touching `.github/workflows/factory-*`, `scripts/factory/` or `.github/factory/`
+dispatches each factory workflow with `dry_run: true`. Smoke tracks returned
+run IDs and checks the tested SHA. A timeout, missing receipt or run for a
+different SHA files an incident; none establishes a failure of that merge.
+GitHub rejecting a dispatch with `404` or `422` counts as a failure only
+while `main` still names the merge. Recovery records the bug before minting
+the App token. A verified failure can propose at most one revert per original
+PR; normal merge checks still apply.
 
 `CI` and `CI iOS` completion wake the merge queue through the tick.
 Standalone merger dispatch wakes the watchdog with `merge_only=true` to

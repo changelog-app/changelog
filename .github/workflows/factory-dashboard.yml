@@ -7,17 +7,22 @@ on:
   issues:
     types: [opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned, transferred, deleted]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Exercise live reads without publishing changes
+        type: boolean
+        default: false
   schedule:
     - cron: '12,42 * * * *'
 
 permissions: {}
 concurrency:
-  group: factory-dashboard-${{ github.ref }}
+  group: factory-dashboard-${{ github.ref }}${{ (inputs.dry_run || github.event.workflow_run.display_title == 'Factory smoke probe') && format('-probe-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event.workflow_run.display_title != 'Factory smoke probe'
     environment: factory
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -29,8 +34,14 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.dry_run }}
         with:
           ref: main
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.dry_run
+        with:
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build public snapshot
         env:
@@ -72,12 +83,13 @@ jobs:
               sys.exit("privacy check failed")
           ' < site/data.json
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: ${{ !inputs.dry_run }}
         with:
           path: site/
 
   deploy:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run && github.event.workflow_run.display_title != 'Factory smoke probe'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -208,6 +208,13 @@ class RepoSettingsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         patch = next(call for call in calls if "PATCH" in call["args"])
         self.assertIn("repos/kivarsha/changelog/issues/comments/123", patch["args"])
+        stale = owned | {"body": body.split("\n")[0] + "\nold"}
+        for pages, success in (([[]], True), ([[other], [stale]], True), ([[stale], [stale]], False)):
+            result, calls = self.run_apply("--dry-run", script=UPDATE, GITHUB_REF="refs/heads/main",
+                                           GITHUB_REPOSITORY="kivarsha/changelog", MOCK_COMMENTS=json.dumps(pages))
+            self.assertEqual(result.returncode == 0, success)
+            self.assertEqual([call["args"] for call in calls], [
+                ["api", "--paginate", "--slurp", "repos/kivarsha/changelog/issues/7/comments?per_page=100"]])
 
     def test_auto_merge_refuses_private_repo(self):
         result, calls = self.run_apply("auto-merge", "private")

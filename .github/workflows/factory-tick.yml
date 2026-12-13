@@ -1,6 +1,11 @@
 name: Factory tick
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Probe the sweep without changing repository state
+        type: boolean
+        default: false
   workflow_run: # zizmor: ignore[dangerous-triggers] - signal only; never consume triggering code or artifacts.
     workflows: [CI, CI iOS, Factory Planner, Factory slot signal]
     types: [completed]
@@ -17,17 +22,18 @@ on:
 permissions: {}
 concurrency:
   # A signal without authority must never evict a pending full sweep.
-  group: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'factory-tick' || 'factory-tick-signal' }}
+  group: ${{ (inputs.dry_run || github.event.workflow_run.display_title == 'Factory smoke probe') && format('factory-tick-smoke-{0}', github.run_id) || github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'factory-tick' || 'factory-tick-signal' }}
   cancel-in-progress: false
 
 jobs:
   # The slot signal's workflow_run restarts from main for every PR close,
   # including unmerged fork PRs. Never call privileged workflows on a PR ref.
   watchdog:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe'
     uses: ./.github/workflows/factory-watchdog.yml # zizmor: ignore[self-repository] - protected caller revision
     with:
       tick: true
+      dry_run: ${{ inputs.dry_run == true }}
     # Named pass-through permits lookup in the callee's main-only environments.
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
@@ -42,10 +48,11 @@ jobs:
 
   assign:
     needs: watchdog
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe' }}
     uses: ./.github/workflows/factory-assign.yml # zizmor: ignore[self-repository] - protected caller revision
     with:
       tick: true
+      dry_run: ${{ inputs.dry_run == true }}
       recovery_clear: ${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}
     secrets:
       GH_AW_AGENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
@@ -57,30 +64,33 @@ jobs:
       pull-requests: read
 
   decisions:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe'
     uses: ./.github/workflows/factory-decisions.yml # zizmor: ignore[self-repository] - protected caller revision
     with:
       tick: true
+      dry_run: ${{ inputs.dry_run == true }}
     permissions:
       actions: write
       contents: read
       issues: write
 
   dependabot:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe'
     uses: ./.github/workflows/factory-dependabot.yml # zizmor: ignore[self-repository] - protected caller revision
     with:
       tick: true
+      dry_run: ${{ inputs.dry_run == true }}
     permissions:
       contents: read
       issues: write
       pull-requests: write
 
   retro:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe'
     uses: ./.github/workflows/factory-retro.yml # zizmor: ignore[self-repository] - protected caller revision
     with:
       tick: true
+      dry_run: ${{ inputs.dry_run == true }}
     permissions:
       actions: read
       checks: read
@@ -90,9 +100,9 @@ jobs:
 
   inventory:
     needs: [watchdog, assign, decisions, dependabot, retro]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe' }}
     concurrency:
-      group: factory-watchdog
+      group: ${{ inputs.dry_run && format('factory-watchdog-smoke-{0}', github.run_id) || 'factory-watchdog' }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -104,19 +114,26 @@ jobs:
       pending: ${{ steps.state.outputs.pending }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: ${{ !inputs.dry_run }}
         with:
           ref: main
           persist-credentials: false
       - name: Record queue liveness
         id: state
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
           TICK_SWEEPS: ${{ toJSON(needs) }}
         run: python3 -m scripts.factory.tick
+      - name: Read queue inventory
+        if: inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=1" --silent
       - name: Report daily capability checks
-        if: ${{ !cancelled() && github.event.schedule == '23 4 * * *' }}
+        if: ${{ !cancelled() && !inputs.dry_run && github.event.schedule == '23 4 * * *' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PAT_STATUS: ${{ needs.assign.outputs.pat_status }}
@@ -130,7 +147,7 @@ jobs:
   restart:
     needs: inventory
     # A failed/incomplete inventory cannot prove the factory is idle.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.inventory.outputs.pending != 'false' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.workflow_run.display_title != 'Factory smoke probe' && !inputs.dry_run && needs.inventory.outputs.pending != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:

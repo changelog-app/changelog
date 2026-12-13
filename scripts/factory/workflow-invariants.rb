@@ -7,13 +7,15 @@ require "open3"
 require "yaml"
 
 module FactoryWorkflowInvariants
-  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|capability_probes|ci_concurrency|command_acks|control_failures|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|major_session|merge_candidate|metrics|planner|privacy|repo_settings|retro|runner_recovery|session_recovery|sweep_transport|tick|tick_workflow|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
+  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|capability_probes|ci_concurrency|command_acks|control_failures|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|major_session|merge_candidate|metrics|planner|privacy|repo_settings|retro|runner_recovery|session_recovery|smoke[^/]*|sweep_transport|tick|tick_workflow|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
   REQUIRED_JOBS = { ".github/workflows/ci.yml" => %w[ci-core], ".github/workflows/ci-ios.yml" => %w[ci-ios] }.freeze
   WRITE_JOBS = {
     ".github/workflows/factory-auto-merge.yml" => "enable",
     ".github/workflows/factory-watchdog.yml" => "update_behind"
   }.freeze
   MAIN = "github.ref == 'refs/heads/main'"
+  SMOKE = ".github/workflows/factory-smoke.yml"
+  FACTORY_WORKFLOW = %r{\A\.github/workflows/factory-[^/]*\.ya?ml\z}
   TICK = ".github/workflows/factory-tick.yml"
   TICK_WORKERS = {
     "watchdog" => { "actions" => "write", "checks" => "read", "contents" => "read",
@@ -33,21 +35,22 @@ module FactoryWorkflowInvariants
     "assign" => %w[GH_AW_AGENT_TOKEN], "auto-merge" => %w[FACTORY_APP_PRIVATE_KEY]
   }.freeze
   SECRET_ENVIRONMENTS = { "FACTORY_APP_PRIVATE_KEY" => "factory-write", "GH_AW_AGENT_TOKEN" => "factory-assign" }.freeze
-  TICK_GUARD = "#{MAIN} && github.event_name != 'pull_request'"
+  TICK_MAIN = "#{MAIN} && github.event_name != 'pull_request'"
+  TICK_GUARD = "#{TICK_MAIN} && github.event.workflow_run.display_title != 'Factory smoke probe'"
   SLOT_SIGNAL = ".github/workflows/factory-slot-signal.yml"
   WAKEUP_NAMES = {
     ".github/workflows/ci.yml" => "CI", ".github/workflows/ci-ios.yml" => "CI iOS",
     ".github/workflows/factory-planner.lock.yml" => "Factory Planner", SLOT_SIGNAL => "Factory slot signal"
   }.freeze
   TICK_EVENTS = {
-    "workflow_dispatch" => nil,
     "workflow_run" => { "workflows" => WAKEUP_NAMES.values, "types" => ["completed"] },
     "issues" => { "types" => %w[opened labeled closed assigned unassigned] },
     "issue_comment" => { "types" => %w[created edited deleted] },
     "pull_request" => { "types" => ["closed"] },
     "schedule" => [{ "cron" => "7,37 * * * *" }, { "cron" => "23 4 * * *" }]
   }.freeze
-  LANE = { "group" => "factory-watchdog", "cancel-in-progress" => false }.freeze
+  LANE = { "group" => "${{ inputs.dry_run && format('factory-watchdog-smoke-{0}', github.run_id) || 'factory-watchdog' }}",
+    "cancel-in-progress" => false }.freeze
   WORKER_JOBS = {
     "watchdog" => %w[watchdog prepare elect arm record update_behind release_unused nudge],
     "decisions" => %w[remind], "assign" => %w[models assign],
@@ -56,27 +59,33 @@ module FactoryWorkflowInvariants
   # Review both sides of each disjunction: tick input cannot bypass main,
   # native events cannot gain authority through a missing/false input.
   WORKER_ENTRY_GUARDS = {
-    "decisions" => "eff87a7eb7414d0dcf973f6c64c7aaf6bfe92840944150a53b626100a2e3cff3",
-    "assign" => "58cb9ab0dea148285c91d32e82925de4a17dee920f1cee383e3f49bd647e7a52",
-    "dependabot" => "6a0147028f10018b66ae7bf416c9407b9d1f211cea147e7fb35d119fadd81c44",
-    "retro" => "f5acd1164771aa68cd987d286f3a284103fa4e77f27e9e266fbfb66d478fde88"
+    "decisions" => "22952c4fb8003f90bd55a4677a2e3be23264792052564980fbde9adfc3330129",
+    "assign" => "b0f7b715c191fb031893a9fbf1871d2be56cc6d44a21d34b0ac45485d0f5c4fb",
+    "dependabot" => "b5a694ba9a7b10376f63cecea45c5bee2b117cfcc9159ad876ae61cf65aba220",
+    "retro" => "fdde3a3b9467c74b6a4504174a1f8cb867c97d179aae26c323b59361a6d6e9e9"
   }.freeze
   REQUIRED_WORKFLOWS = (WAKEUP_NAMES.keys + [TICK] + WORKER_JOBS.keys.map { |name| ".github/workflows/factory-#{name}.yml" }).freeze
   # These are the only inline steps in the tick workflow. Review checkout,
   # untrusted input handling and self-dispatch along with their authority.
   TICK_STEP_DIGESTS = {
-    "inventory" => "7a81b4d4bcbc8b23f6a3e4b5aa6095dc87ff39af1af488d52accad9d8fc6693e",
+    "inventory" => "b7cd9872869b392a0caa9c7f730a46013c96c18981bce43b082fe87b7bcb4323",
     "restart" => "f74a4b2b2163e09ab5f20e3cb081cc993873dc4119249acad8434b5064a90b6a"
   }.freeze
   MERGE_TICK = "#{MAIN} && (inputs.tick == true || (!inputs.probe_pr && github.event_name == 'workflow_dispatch'))"
   DASHBOARD = ".github/workflows/factory-dashboard.yml"
   # Review both jobs together: Pages publishes the build's artifact. Workflow-level
   # defaults, triggers, or an extra job could otherwise bypass the privacy step.
-  DASHBOARD_DIGEST = "da51c1c4741a666838e90d8977a1b9283972331b9b6797994465b9ecd2629315"
+  DASHBOARD_DIGEST = "9a301343c832d1720aecbe6abd325025dc101dd1ac43737187a17ce77e89fab0"
+  # A manual probe may mint the writer token only in the reviewed read path.
+  MERGE_PROBE_DIGEST = "6286b0c7b2bd140be54b96598c79c97c1585911acde4f57c05484226893e54c5"
+  # Recovery trusts outputs and code from the other main-only jobs; pin them too.
+  SMOKE_DIGEST = "9681f52425381afca80d4445e4d989ef6f91d1a4f7af7b59bdc37f58258b6b62"
+  CHECKS = ".github/workflows/factory-trusted-checks.yml"
+  CHECKS_DIGEST = "d1ae4fcd2711cd92c0b33ea56631e8b89f70d2ebcc88604421f6f4a9950e1f67"
   # Review the entire inline job, including its inputs and entry conditions.
   ASSIGNMENT_JOBS = {
-    [".github/workflows/factory-assign.yml", "assign"] => "6155ac4246e79bbcd9e585c25c596fcac843e7d180dbdd98448307b219f985b6",
-    [".github/workflows/factory-canary.yml", "hashes"] => "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
+    [".github/workflows/factory-assign.yml", "assign"] => "0704c7882a045b1a5719294075db6eb6cd4fa7df166569da5d9690d63576f667",
+    [".github/workflows/factory-canary.yml", "hashes"] => "fb8f7807cf06b2f204c4d038ebc6d89554d566c4b1acbac5f44df61f3cd26be5",
     [".github/workflows/factory-watchdog.yml", "nudge"] => "9b9e66be29304c027e93d1ad0a124b020aa55c254e221a28c42bd23f9e66cb76"
   }.freeze
   TOKEN_ACTION = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
@@ -99,7 +108,7 @@ module FactoryWorkflowInvariants
     "with" => {
       "client-id" => "${{ vars.FACTORY_CHECKS_APP_CLIENT_ID }}",
       "private-key" => "${{ secrets.FACTORY_CHECKS_APP_PRIVATE_KEY }}",
-      "permission-checks" => "write"
+      "permission-checks" => "${{ inputs.dry_run && 'read' || 'write' }}"
     }
   }.freeze
   LEVELS = { "none" => 0, "read" => 1, "write" => 2 }.freeze
@@ -165,16 +174,42 @@ module FactoryWorkflowInvariants
     Digest::SHA256.hexdigest(JSON.generate(sorted(value), ascii_only: true))
   end
 
+  def self.smoke_inventory_errors(paths, smoke_text)
+    return ["#{SMOKE}: required workflow missing"] unless smoke_text
+
+    env = parse(smoke_text)["env"]
+    inventory = env["SMOKE_WORKFLOWS"] if env.is_a?(Hash)
+    expected = paths.grep(FACTORY_WORKFLOW).map { |path| File.basename(path) }
+    return [] if inventory.is_a?(String) && inventory.lines(chomp: true).sort == expected.sort &&
+      expected.all? { |name| name.match?(/\Afactory-[A-Za-z0-9._-]+\.ya?ml\z/) }
+
+    ["#{SMOKE}: smoke inventory must name every runnable factory workflow exactly once"]
+  end
+
+  def self.dry_run_input?(events)
+    return false unless events.is_a?(Hash) && (dispatch = events["workflow_dispatch"]).is_a?(Hash)
+    return false unless dispatch["inputs"].is_a?(Hash) && (input = dispatch["inputs"]["dry_run"]).is_a?(Hash)
+
+    input["type"] == "boolean" && input.fetch("required", false) == false &&
+      [false, true].include?(input.fetch("default", false)) && (input.keys - %w[type required description default]).empty?
+  end
+
+  def self.dry_run_only_dispatch?(events)
+    dry_run_input?(events) && events["workflow_dispatch"].keys == ["inputs"] &&
+      events.dig("workflow_dispatch", "inputs").keys == ["dry_run"]
+  end
+
   def self.named_secrets(worker)
     names = WORKER_SECRETS.fetch(worker, [])
     names.empty? ? {} : { "secrets" => names.to_h { |key| [key, "${{ secrets.#{key} }}"] } }
   end
 
   def self.tick_call?(path, name, job)
-    fields = { "if" => TICK_GUARD, "with" => { "tick" => true } }
+    inputs = { "tick" => true, "dry_run" => "${{ inputs.dry_run == true }}" }
+    fields = { "if" => TICK_GUARD, "with" => inputs }
     if name == "assign"
       fields = { "needs" => "watchdog", "if" => "${{ !cancelled() && #{TICK_GUARD} }}",
-        "with" => { "tick" => true, "recovery_clear" => "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}" } }
+        "with" => inputs.merge("recovery_clear" => "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}") }
     end
     path == TICK && TICK_WORKERS.key?(name) && job == {
       "uses" => "./.github/workflows/factory-#{name}.yml", "permissions" => TICK_WORKERS[name]
@@ -189,7 +224,7 @@ module FactoryWorkflowInvariants
         "permissions" => { "contents" => "read", "issues" => "write", "pull-requests" => "read" },
         "outputs" => { "pending" => "${{ steps.state.outputs.pending }}" }, "timeout-minutes" => 10 }
     when "restart"
-      { "needs" => "inventory", "if" => "${{ !cancelled() && #{TICK_GUARD} && needs.inventory.outputs.pending != 'false' }}",
+      { "needs" => "inventory", "if" => "${{ !cancelled() && #{TICK_GUARD} && !inputs.dry_run && needs.inventory.outputs.pending != 'false' }}",
         "permissions" => { "actions" => "write" }, "timeout-minutes" => 8 }
     else return false
     end
@@ -199,7 +234,7 @@ module FactoryWorkflowInvariants
   def self.worker_call?(worker, events)
     return false unless events.is_a?(Hash) && events["workflow_call"].is_a?(Hash)
     if %w[assign decisions].include?(worker)
-      return false unless events.keys.sort == %w[workflow_call workflow_dispatch] && events["workflow_dispatch"].nil?
+      return false unless events.keys.sort == %w[workflow_call workflow_dispatch] && dry_run_only_dispatch?(events)
     end
 
     call = events["workflow_call"]
@@ -220,6 +255,7 @@ module FactoryWorkflowInvariants
       { "tick" => { "type" => "boolean", "required" => true } }
     end
     expected["recovery_clear"] = { "type" => "boolean", "default" => false } if %w[assign auto-merge].include?(worker)
+    expected["dry_run"] = { "type" => "boolean", "default" => false }
     inputs.transform_values { |v| v.is_a?(Hash) && v.except("description") } == expected
   end
 
@@ -255,6 +291,7 @@ module FactoryWorkflowInvariants
       { "needs" => "elect", "if" => "needs.elect.outputs.valid == 'true' && github.run_attempt == 1", "with" => inputs.merge("phase" => name) }
     else return false
     end
+    fields["with"]["dry_run"] = "${{ inputs.dry_run == true }}"
     job == fields.merge(named_secrets("auto-merge")).merge("uses" => "./.github/workflows/factory-auto-merge.yml",
       "permissions" => { "actions" => "write", "issues" => "write", "contents" => "read" })
   end
@@ -270,8 +307,11 @@ module FactoryWorkflowInvariants
       errors << "#{path}: branch update requires recorded handoff" unless Array(job["needs"]).sort == %w[elect record]
       errors << "#{path}: merge ticks must be serialized" unless workflow["concurrency"] == LANE
     else
-      trusted = events.is_a?(Hash) && triggers.sort == %w[workflow_call workflow_dispatch] && events["workflow_dispatch"].nil?
-      guard = "#{MAIN} && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm')"
+      trusted = events.is_a?(Hash) && triggers.sort == %w[workflow_call workflow_dispatch] && dry_run_only_dispatch?(events)
+      guard = "#{MAIN} && !inputs.dry_run && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm')"
+      if digest(workflow) == MERGE_PROBE_DIGEST
+        guard = "#{MAIN} && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm' || inputs.dry_run)"
+      end
     end
     errors << "#{path}: untrusted factory-write trigger" unless trusted
     errors << "#{path}: untrusted factory-write condition" unless [guard, "${{ #{guard} }}"].include?(job["if"])
@@ -334,18 +374,6 @@ module FactoryWorkflowInvariants
       (events.is_a?(Hash) && events.keys == ["workflow_run"])
   end
 
-  def self.check_triggers?(path, events)
-    path == ".github/workflows/factory-trusted-checks.yml" && events == {
-      "workflow_run" => { "workflows" => ["CI"], "types" => ["completed"] },
-      "schedule" => [{ "cron" => "29 4 * * *" }]
-    }
-  end
-
-  def self.check_publisher?(path, name, environment, events, job)
-    check_triggers?(path, events) && name == "publish" && environment == "factory-checks" &&
-      digest(job) == "92db7b50b9674a25ae2a7f5692466ac515b4a0b41171e537fb1bc5269a66362f"
-  end
-
   def self.preserves_preflight?(workflow, original)
     core = workflow.dig("jobs", "ci-core")
     base_core = original.dig("jobs", "ci-core")
@@ -366,6 +394,9 @@ module FactoryWorkflowInvariants
     check_keys(events, %w[pull_request pull_request_target workflow_run workflow_call workflow_dispatch schedule issue_comment issues push]) if events.is_a?(Hash)
     raise ArgumentError, "ambiguous workflow events" if workflow.key?("on") && workflow.key?(true)
     errors = []
+    if FACTORY_WORKFLOW.match?(path) && !dry_run_input?(events)
+      errors << "#{path}: workflow_dispatch must declare an optional boolean dry_run input"
+    end
     if WAKEUP_NAMES.key?(path) && workflow["name"] != WAKEUP_NAMES[path]
       errors << "#{path}: a tick completion source was renamed"
     end
@@ -377,6 +408,10 @@ module FactoryWorkflowInvariants
     if path == DASHBOARD && Digest::SHA256.hexdigest(JSON.generate(sorted(workflow), ascii_only: true)) != DASHBOARD_DIGEST
       errors << "#{path}: unreviewed dashboard build or deployment"
     end
+    reviewed_smoke = path == SMOKE && Digest::SHA256.hexdigest(text) == SMOKE_DIGEST
+    errors << "#{path}: unreviewed smoke recovery workflow" if path == SMOKE && !reviewed_smoke
+    reviewed_checks = path == CHECKS && Digest::SHA256.hexdigest(text) == CHECKS_DIGEST
+    errors << "#{path}: unreviewed check issuer workflow" if path == CHECKS && !reviewed_checks
     errors << "#{path}: pull_request_target is forbidden" if target_event?(workflow)
     root_permissions = permissions(workflow["permissions"])
     errors << "#{path}: top-level permissions must be empty" unless root_permissions.empty?
@@ -385,8 +420,10 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "jobs must be a nonempty mapping" unless jobs.is_a?(Hash) && !jobs.empty?
 
     if path == TICK
-      errors << "#{path}: preserve protected wakeups" unless events == TICK_EVENTS
-      group = "${{ #{TICK_GUARD} && 'factory-tick' || 'factory-tick-signal' }}"
+      tick_events = dry_run_only_dispatch?(events) && events.except("workflow_dispatch") == TICK_EVENTS
+      errors << "#{path}: preserve protected wakeups" unless tick_events
+      group = "${{ (inputs.dry_run || github.event.workflow_run.display_title == 'Factory smoke probe') && " \
+        "format('factory-tick-smoke-{0}', github.run_id) || #{TICK_MAIN} && 'factory-tick' || 'factory-tick-signal' }}"
       errors << "#{path}: serialize protected sweeps separately from signals" unless
         workflow["concurrency"] == { "group" => group, "cancel-in-progress" => false }
       errors << "#{path}: unexpected tick workflow defaults" unless
@@ -436,7 +473,7 @@ module FactoryWorkflowInvariants
         end
       end
       if path == ".github/workflows/factory-watchdog.yml" && name == "elect"
-        errors << "#{path}: election requires a fresh tick" unless job["if"] == "github.run_attempt == 1" && job["needs"] == "prepare"
+        errors << "#{path}: election requires a fresh tick" unless job["if"] == "${{ !inputs.dry_run && github.run_attempt == 1 }}" && job["needs"] == "prepare"
       end
       if path == ".github/workflows/factory-watchdog.yml" && name == "record"
         errors << "#{path}: record only after successful arming on first attempt" unless
@@ -465,7 +502,7 @@ module FactoryWorkflowInvariants
       errors << "#{path}: CI jobs must not have write permissions" if REQUIRED_JOBS.key?(path) && effective.value?(2)
       tick_call = tick_call?(path, name, job)
       phase_call = merge_phase_call?(path, name, job)
-      reviewed_tick = path == TICK && events == TICK_EVENTS && (tick_call || tick_control?(name, job))
+      reviewed_tick = path == TICK && tick_events && (tick_call || tick_control?(name, job))
       errors << "#{path}: unreviewed tick job #{name}" if path == TICK && !reviewed_tick
       # Only exact, reviewed local calls can forward environment secret names.
       # All other jobs retain every secret check below, including their steps.
@@ -512,9 +549,13 @@ module FactoryWorkflowInvariants
         errors << "#{path}: expected verified factory-write environment" unless
           environment == "factory-write" && trusted_environments.include?(environment)
         errors.concat(write_job_errors(path, name, workflow, job, steps))
+      elsif reviewed_smoke && name == "recover"
+        errors << "#{path}: expected verified factory-write environment" unless
+          environment == "factory-write" && trusted_environments.include?(environment)
+        errors << "#{path}: only the recovery App may write branches or PRs" if effective.except("issues").value?(2)
       else
         monitored = inspected
-        if check_publisher?(path, name, environment, events, job) && steps.count(CHECK_TOKEN_STEP) == 1
+        if reviewed_checks && name == "publish" && environment == "factory-checks" && steps.count(CHECK_TOKEN_STEP) == 1
           monitored = job.merge("steps" => steps - [CHECK_TOKEN_STEP])
         elsif %w[factory-write factory-checks].include?(environment.to_s.downcase)
           errors << "#{path}: #{environment} job is not allowlisted"
@@ -547,7 +588,7 @@ module FactoryWorkflowInvariants
           options = step["with"].is_a?(Hash) ? step["with"] : {}
           check_keys(options, %w[ref repository])
           trusted_ref = ["main", "${{ github.workflow_sha }}"].include?(options["ref"]) ||
-            ((workflow_run_only?(events) || check_triggers?(path, events)) && options["ref"] == "${{ github.sha }}")
+            ((workflow_run_only?(events) || reviewed_checks) && options["ref"] == "${{ github.sha }}")
           errors << "#{path}: workflow_run checkout must use protected policy" unless trusted_ref
           errors << "#{path}: workflow_run checkout must use the current repository" if options.key?("repository")
           errors << "#{path}: protected worker checkout must not persist credentials" if worker && options["persist-credentials"] != false
@@ -596,6 +637,7 @@ module FactoryWorkflowInvariants
       workflows[path] = change["new"]
     end
     return 1 unless (REQUIRED_WORKFLOWS - workflows.keys).empty?
+    return 1 unless smoke_inventory_errors(workflows.keys, workflows[SMOKE]).empty?
 
     workflows.all? { |path, text| validate(path, text, original[path], data.fetch("environments")).empty? } ? 0 : 1
   end
@@ -610,6 +652,7 @@ module FactoryWorkflowInvariants
     base_workflows = git("ls-tree", "-r", "--name-only", "-z", base, "--", ".github/workflows").split("\0").grep(/\.ya?ml\z/)
     workflows = git("ls-tree", "-r", "--name-only", "-z", head, "--", ".github/workflows").split("\0").grep(/\.ya?ml\z/)
     errors = []
+    errors.concat(smoke_inventory_errors(workflows, workflows.include?(SMOKE) ? git("show", "#{head}:#{SMOKE}") : nil))
     (base_workflows - workflows).each { |path| errors << "#{path}: existing workflow removed" }
     REQUIRED_WORKFLOWS.each { |path| errors << "#{path}: required workflow missing" unless workflows.include?(path) }
     workflows.each do |path|

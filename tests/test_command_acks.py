@@ -77,6 +77,21 @@ class CommandAcknowledgmentTests(unittest.TestCase):
         self.assertEqual(len(self.job["steps"]), 1)
         self.assertNotIn("uses", self.job["steps"][0])
 
+    def test_smoke_without_ids_reads_no_command_and_posts_nothing(self):
+        from tests.test_assignment_isolation import load_workflow
+
+        workflow = load_workflow(WORKFLOW)
+        smoke = workflow["jobs"]["smoke"]
+        self.assertEqual(smoke["permissions"], {"issues": "read"})
+        self.assertIn("!inputs.dry_run", self.job["if"])
+        script = 'gh() { printf "%s\\n" "$*"; };\n' + smoke["steps"][0]["run"]
+        calls = subprocess.check_output(["bash", "-eu", "-c", script],
+                                        env={"GITHUB_REPOSITORY": "example/factory"}, text=True)
+        self.assertEqual(calls.splitlines(), [
+            "api repos/example/factory/issues/comments?per_page=1 --silent",
+            "api repos/example/factory/issues?state=open&per_page=1 --silent",
+        ])
+
     def test_accepts_valid_decision_and_reject(self):
         status, log = self.run_ack()
         self.assertEqual(status, 0)

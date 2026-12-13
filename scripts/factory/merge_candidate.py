@@ -116,7 +116,7 @@ def save(repo, path, record, *, verify_main=False):
 
 
 def identity(pull, repo, allowed, head):
-    return wd.update_candidate(pull, repo, allowed) and pull["head"]["sha"] == head
+    return wd.update_candidate(pull, repo, allowed, require_armed=False) and pull["head"]["sha"] == head
 
 
 def run_id():
@@ -178,7 +178,7 @@ def elect(repo, allowed, nominees, name, event, now, *, tick=False, skipped=None
         nonlocal stale, incumbent_stale
         n, head = str(row["number"]), row["head"]
         pull = wd.api(f"repos/{repo}/pulls/{n}")
-        if not wd.update_candidate(pull, repo, allowed):
+        if not wd.update_candidate(pull, repo, allowed, require_armed=False):
             return
         if opened.get(n) != head or pull["head"]["sha"] != head:
             if n == previous:

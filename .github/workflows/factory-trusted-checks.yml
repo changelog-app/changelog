@@ -1,5 +1,11 @@
 name: Trusted factory checks
 on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check evaluation and issuer prerequisites without publishing
+        type: boolean
+        default: false
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [CI]
     types: [completed]
@@ -8,10 +14,36 @@ on:
 
 permissions: {}
 concurrency:
-  group: trusted-checks-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+  group: trusted-checks-${{ github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) || github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
+  smoke_evaluate:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.dry_run
+    environment: factory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check PR read access and privacy configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_PRIVACY_DENYLIST: ${{ secrets.FACTORY_PRIVACY_DENYLIST }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?per_page=1" --silent
+          python3 -B - <<'PY'
+          import os
+          from scripts.factory.privacy import passes
+          if not passes("", os.environ["FACTORY_PRIVACY_DENYLIST"]):
+              raise SystemExit("Privacy configuration check failed")
+          PY
+
   evaluate:
     if: >-
       github.ref == 'refs/heads/main' && github.event.workflow_run.event == 'pull_request' &&
@@ -41,7 +73,8 @@ jobs:
     needs: evaluate
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || (needs.evaluate.result == 'success' && needs.evaluate.outputs.report != ''))
+      ((github.event_name == 'workflow_dispatch' && inputs.dry_run) || github.event_name == 'schedule' ||
+      (needs.evaluate.result == 'success' && needs.evaluate.outputs.report != ''))
     environment: factory-checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -60,7 +93,19 @@ jobs:
         with:
           client-id: ${{ vars.FACTORY_CHECKS_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_CHECKS_APP_PRIVATE_KEY }}
-          permission-checks: write
+          permission-checks: ${{ inputs.dry_run && 'read' || 'write' }}
+      - name: Verify the checks issuer without publishing or inference
+        if: inputs.dry_run
+        env:
+          GH_TOKEN: ${{ steps.issuer.outputs.token }}
+          APP_SLUG: ${{ steps.issuer.outputs.app-slug }}
+          EXPECTED_APP_ID: ${{ vars.FACTORY_CHECKS_APP_ID }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          test "$APP_SLUG" = changelog-checks
+          test "$EXPECTED_APP_ID" = 6187041
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=1" --silent
+          test "$(python3 -I scripts/factory/capability_probes.py copilot)" = status=healthy
       - name: Publish for the verified live head
         if: github.event_name == 'workflow_run'
         env:

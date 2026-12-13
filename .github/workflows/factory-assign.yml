@@ -5,6 +5,9 @@ name: Assign planned ideas
       GH_AW_AGENT_TOKEN:
         required: true
     inputs:
+      dry_run:
+        type: boolean
+        default: false
       tick:
         type: boolean
         required: true
@@ -25,19 +28,24 @@ name: Assign planned ideas
         description: Issue or PR numbers whose assignment checks failed
         value: ${{ format('{0} {1}', jobs.models.outputs.skipped, jobs.assign.outputs.skipped) }}
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Probe assignment access without assigning work
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
   models:
     if: >-
-      vars.FACTORY_ASSIGN_ENABLED == 'true' &&
+      (vars.FACTORY_ASSIGN_ENABLED == 'true' || inputs.dry_run) &&
       github.ref == 'refs/heads/main' &&
       (inputs.tick == true || (toJSON(inputs.tick) != 'false' && github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
-      group: factory-assign
+      group: ${{ inputs.dry_run && format('factory-assign-smoke-{0}', github.run_id) || 'factory-assign' }}
       cancel-in-progress: false
     permissions:
       actions: read
@@ -55,8 +63,14 @@ jobs:
       gh_operations: ${{ steps.recovery.outputs.gh_operations }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.dry_run }}
         with:
           ref: main
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.dry_run
+        with:
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Resolve model policy
         id: models
@@ -69,7 +83,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       - name: Recover stuck Copilot reservations
         id: recovery
-        if: inputs.tick && inputs.recovery_clear && github.run_attempt == 1
+        if: ${{ !inputs.dry_run && inputs.tick && inputs.recovery_clear && github.run_attempt == 1 }}
         continue-on-error: true
         timeout-minutes: 10
         env:
@@ -82,7 +96,7 @@ jobs:
     needs: models
     if: github.ref == 'refs/heads/main'
     concurrency:
-      group: factory-assign
+      group: ${{ inputs.dry_run && format('factory-assign-smoke-{0}', github.run_id) || 'factory-assign' }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     environment: factory-assign
@@ -95,6 +109,7 @@ jobs:
     steps:
       - name: Verify live issue state and assign Copilot
         id: sweep
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -817,7 +832,7 @@ jobs:
           [[ "${FACTORY_TICK:-}" == true ]] || (( ${#skipped[@]} == 0 ))
       - name: Check owner PAT expiry and assignment access
         id: pat
-        if: ${{ !cancelled() && inputs.tick && github.event.schedule == '23 4 * * *' }}
+        if: ${{ !cancelled() && !inputs.dry_run && inputs.tick && github.event.schedule == '23 4 * * *' }}
         env:
           GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
         shell: python3 -I {0}
@@ -883,3 +898,10 @@ jobs:
               status = "failed"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as output:
               print("status=" + status, file=output)
+      - name: Verify assignment reader
+        if: inputs.dry_run
+        env:
+          GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+        run: |
+          test "$(gh api user --jq '.id')" = "$GITHUB_REPOSITORY_OWNER_ID"
+          gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=plan%3Aposted&per_page=1" --silent

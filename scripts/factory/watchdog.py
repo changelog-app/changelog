@@ -236,10 +236,14 @@ def process_branches(repo, skipped=None):
     return found
 
 
-def update_candidate(pull, repo, allowed):
+def update_candidate(pull, repo, allowed, *, require_armed=True):
+    from .smoke_identity import recovery_pull
+
+    if recovery_pull(pull):
+        allowed = {*allowed, pull["user"]["login"]}
     labels = {label["name"] for label in pull["labels"]}
     if (not trusted_pull(pull, repo, allowed) or pull["draft"] is not False or
-            not safe_branch(pull["head"]["ref"]) or
+            (require_armed and pull.get("auto_merge") is None) or not safe_branch(pull["head"]["ref"]) or
             labels & {"factory:halt", "factory:parked", "needs:decision", "factory:rejected",
                       "factory:major-pending", "factory:blocked", "blocked"}):
         return False
@@ -260,7 +264,7 @@ def behind_revision(repo, allowed, candidate, head, base):
         raise ValueError("invalid merge candidate revision")
     path = f"repos/{repo}/pulls/{candidate}"
     live = api(path)
-    if (not update_candidate(live, repo, allowed) or live["head"]["sha"] != head or
+    if (not update_candidate(live, repo, allowed, require_armed=False) or live["head"]["sha"] != head or
             live["mergeable"] is not True or live["mergeable_state"] != "behind"):
         return False
     return api(f"repos/{repo}/git/ref/heads/main")["object"]["sha"] == base
