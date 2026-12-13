@@ -89,6 +89,27 @@ class IssuerTests(unittest.TestCase):
                                                     {"sha": BASE, "truncated": True}]), self.assertRaises(ValueError):
             checks.tree(HEAD)
 
+    def test_stale_pr_base_uses_real_policy_without_rebinding_report(self):
+        app = "App/Example.swift"
+        workflow = ".github/workflows/sample.yml"
+        environments = {"factory", "factory-assign", "factory-write", "factory-checks"}
+        cases = ((app, "example", app, None),
+                 (app, "reservedword", app, "factory/privacy"),
+                 (app, "example", "App/Other.swift", "factory/plan-scope"),
+                 (workflow, "not a workflow", workflow, "factory/invariants"))
+        for path, text, approved, failure in cases:
+            diff = [{"status": "A", "path": path, "old": None, "new": text}]
+            with self.subTest(failure=failure), patch.object(checks, "candidate", return_value=PR.copy()), \
+                    patch.object(checks, "changes_between", return_value=diff) as read_diff, \
+                    patch.object(checks, "verified_environments", return_value=environments), \
+                    patch.object(checks, "approved_plan", return_value={"paths": [approved]}), \
+                    patch.dict(os.environ, FACTORY_PRIVACY_DENYLIST="reservedword"):
+                report = checks.evaluate_run(RUN)
+                read_diff.assert_called_once_with(BASE, HEAD)
+                self.assertEqual((report["base"], report["head"]), (BASE, HEAD))
+                for check in checks.CHECKS[:-1]:
+                    self.assertEqual(report["results"][check], check != failure, check)
+
     def test_publisher_requires_exact_live_identity_and_boolean_results(self):
         report = {"number": 17, "base": BASE, "head": HEAD, "metadata": checks.metadata(PR),
                   "results": dict.fromkeys(checks.CHECKS, True)}

@@ -220,17 +220,17 @@ def evaluate_run(run):
     number, base, head = identity(pr)
     results = dict.fromkeys(CHECKS, False)
     try:
-        if base != subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip():
-            raise ValueError("Base advanced")
         if any(label["name"] == "factory:halt" for label in pr["labels"]):
             raise ValueError("Halted")
         changes = changes_between(base, head)
-        pr["trusted_environments"] = verified_environments()
+        # Overlay the PR diff on protected main; the validator checks workflow preimages.
+        trusted_base = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        policy_pr = pr | {"base": pr["base"] | {"sha": trusted_base}, "trusted_environments": verified_environments()}
         try:
             plan = approved_plan(pr)
         except Exception:
             plan = None
-        results.update(evaluate(pr, changes, plan, os.environ["FACTORY_PRIVACY_DENYLIST"]))
+        results.update(evaluate(policy_pr, changes, plan, os.environ["FACTORY_PRIVACY_DENYLIST"]))
         results["factory/review"] = not classify([(c["status"], c["path"]) for c in changes])["control_plane"]
     except Exception:
         # Responses, filenames, matches and model errors must never reach the run log.
