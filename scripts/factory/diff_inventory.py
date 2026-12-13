@@ -46,6 +46,8 @@ _CONTROL = (
     "tests/test_privacy.py",
     "tests/test_repo_settings.py",
     "tests/test_retro.py",
+    "tests/test_runner_recovery.py",
+    "tests/test_session_recovery.py",
     "tests/test_sweep_transport.py",
     "tests/test_tick.py",
     "tests/test_tick_workflow.py",

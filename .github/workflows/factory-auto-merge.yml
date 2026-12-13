@@ -157,8 +157,15 @@ jobs:
               any(.[][]; (.user.id == 41898282 or
                   ($actor != "" and (.performed_via_github_app.id | tostring) == $actor)) and .body == $notice)' \
               <<<"$comments" >/dev/null; then
+              if [ "$client" = issue_gh ]; then live_park_target "$path" || return 0; fi
               "$client" api --method POST "$path/comments" -f "body=$notice" --silent
             fi
+          }
+
+          live_park_target() {
+            same_blocked_revision "$count" && issue_gh api "$1" | jq -e '
+              .state == "open" and (has("pull_request") | not) and
+              all(.labels[]; .name != "factory:halt")' >/dev/null
           }
 
           park_blocked_issue() {
@@ -174,11 +181,15 @@ jobs:
               [[ "$issue" =~ ^[1-9][0-9]*$ ]]
               path="repos/$GH_REPO/issues/$issue"
               live="$(issue_gh api "$path")"
-              if jq -e '.state == "open" and (has("pull_request") | not)' <<<"$live" >/dev/null; then
+              if jq -e '.state == "open" and (has("pull_request") | not) and
+                all(.labels[]; .name != "factory:halt")' <<<"$live" >/dev/null; then
                 if ! jq -e 'any(.labels[]; .name == "factory:parked")' <<<"$live" >/dev/null; then
-                  issue_gh api "repos/$GH_REPO/labels/factory%3Aparked" --silent ||
+                  if ! issue_gh api "repos/$GH_REPO/labels/factory%3Aparked" --silent; then
+                    live_park_target "$path" || return 0
                     issue_gh label create factory:parked --repo "$GH_REPO" ||
-                    issue_gh api "repos/$GH_REPO/labels/factory%3Aparked" --silent
+                      issue_gh api "repos/$GH_REPO/labels/factory%3Aparked" --silent
+                  fi
+                  live_park_target "$path" || return 0
                   issue_gh api --method POST "$path/labels" -f 'labels[]=factory:parked' --silent
                 fi
                 comment_once "$path" "Copilot reported blocked work in #$number. The issue stays open for manual review." "" issue_gh

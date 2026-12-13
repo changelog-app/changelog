@@ -7,7 +7,7 @@ require "open3"
 require "yaml"
 
 module FactoryWorkflowInvariants
-  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|capability_probes|ci_concurrency|command_acks|control_failures|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|merge_candidate|metrics|planner|privacy|repo_settings|retro|sweep_transport|tick|tick_workflow|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
+  CONTROL_PLANE = %r{\A(?:CODEOWNERS\z|\.gitleaks[^/]*\z|\.swiftlint[^/]*\z|(?:[^/]+/)*factory\.(?:json|ya?ml)\z|config/factory/|scripts/|\.github/|tests/(?:workflow_invariants_test\.rb|test_(?:agent_checks|assignment_isolation|auto_merge_workflow|canary_probe|capability_probes|ci_concurrency|command_acks|control_failures|decision_reactions|decisions|factory_assignment|diff_inventory|grant|guardrail_report|merge_candidate|metrics|planner|privacy|repo_settings|retro|runner_recovery|session_recovery|sweep_transport|tick|tick_workflow|trusted_[^/]+|watchdog|watchdog_nudge)\.py)\z)}i.freeze
   REQUIRED_JOBS = { ".github/workflows/ci.yml" => %w[ci-core], ".github/workflows/ci-ios.yml" => %w[ci-ios] }.freeze
   WRITE_JOBS = {
     ".github/workflows/factory-auto-merge.yml" => "enable",
@@ -19,7 +19,8 @@ module FactoryWorkflowInvariants
     "watchdog" => { "actions" => "write", "checks" => "read", "contents" => "read",
       "issues" => "write", "pull-requests" => "read", "statuses" => "read" },
     "decisions" => { "actions" => "write", "contents" => "read", "issues" => "write" },
-    "assign" => { "contents" => "read" },
+    "assign" => { "actions" => "read", "checks" => "read", "contents" => "read",
+      "issues" => "write", "pull-requests" => "read" },
     "dependabot" => { "contents" => "read", "issues" => "write", "pull-requests" => "write" },
     "retro" => { "actions" => "read", "checks" => "read", "contents" => "read",
       "issues" => "write", "pull-requests" => "read" }
@@ -74,7 +75,7 @@ module FactoryWorkflowInvariants
   DASHBOARD_DIGEST = "da51c1c4741a666838e90d8977a1b9283972331b9b6797994465b9ecd2629315"
   # Review the entire inline job, including its inputs and entry conditions.
   ASSIGNMENT_JOBS = {
-    [".github/workflows/factory-assign.yml", "assign"] => "22e3d84bcf0582b16c17199c6849a2975ad2934213c11e13878a110c8ab36f31",
+    [".github/workflows/factory-assign.yml", "assign"] => "a397a51ddb2f9947167ab4672841a4e824ab8ab8083b765faa1c88102afe2464",
     [".github/workflows/factory-canary.yml", "hashes"] => "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
     [".github/workflows/factory-watchdog.yml", "nudge"] => "b1014a25c740944831d3683d370c9ec3a2ce342298c9cab8e91ac97b8300e82d"
   }.freeze

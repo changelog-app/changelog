@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+printf . >> "$FIXTURE_ROOT/cli-operations"
+read_fixture() {
+  cat "$FIXTURE_ROOT/$1.json"
+  if [ -f "$FIXTURE_ROOT/next_$1.json" ]; then mv "$FIXTURE_ROOT/next_$1.json" "$FIXTURE_ROOT/$1.json"; fi
+}
+case "$*" in
+  *--input*) number=${4%/assignees}; number=${number##*/}; cat > "$FIXTURE_ROOT/payload.json"; echo "$number" >> "$FIXTURE_ROOT/assigned"; if [ "$number" = 7 ]; then response=$ASSIGNMENT_RESPONSE; else response='{"assignees":[{"id":198982749}]}'; fi; jq --argjson n "$number" --argjson response "$response" 'map(map(if .number == $n then .assignees = $response.assignees else . end))' "$FIXTURE_ROOT/queue.json" > "$FIXTURE_ROOT/next.json"; mv "$FIXTURE_ROOT/next.json" "$FIXTURE_ROOT/queue.json"; echo "$response" ;;
+  *graphql*qualifiedName*) read_fixture fence ;;
+  *graphql*closedByPullRequestsReferences*) read_fixture linked ;;
+  *graphql*) cat "$FIXTURE_ROOT/edits.json" ;;
+  *issues/77/comments?*) cat "$FIXTURE_ROOT/cards.json" ;;
+  *issues/77) cat "$FIXTURE_ROOT/inbox.json" ;;
+  *reactions\?*) read_fixture reactions ;;
+  *issues/comments/*) cat "$FIXTURE_ROOT/live_${2##*/}.json" ;;
+  *comments\?*) number=${4%/comments*}; read_fixture "comments-${number##*/}" ;;
+  *'issues?state=all'*) read_fixture queue ;;
+  *'issues?state=open'*) read_fixture queue ;;
+  *'/timeline?'*) read_fixture timeline ;;
+  *'/activity?'*) read_fixture activity ;;
+  *'pulls?state=all'*) read_fixture watermark ;;
+  *'pulls?state=open'*) read_fixture pulls ;;
+  *'/files?'*) number=${4%/files*}; if [ "$RETRACT_DURING_OVERLAP" = 1 ]; then echo '[[]]' > "$FIXTURE_ROOT/reactions.json"; fi; read_fixture "files-${number##*/}" ;;
+  *'/pulls/'*) read_fixture "pull-${2##*/}" ;;
+  *issues/7*) if [ "$READ_FAILURE" = 1 ]; then exit 1; fi; read_fixture issue ;;
+  *issues/8*|*issues/9*) read_fixture issue ;;
+  *) exit 1 ;;
+esac

@@ -8,16 +8,22 @@ name: Assign planned ideas
       tick:
         type: boolean
         required: true
+      recovery_clear:
+        type: boolean
+        default: false
     outputs:
       pat_status:
         description: Fixed outcome of the daily owner credential check
         value: ${{ jobs.assign.outputs.pat_status }}
+      api_calls:
+        description: Explicit API attempts in session recovery, including retries and pages
+        value: ${{ jobs.models.outputs.api_calls }}
       gh_operations:
         description: GitHub CLI invocations, including failed attempts; pagination counts once
-        value: ${{ jobs.assign.outputs.gh_operations }}
+        value: ${{ format('{0} {1}', jobs.models.outputs.gh_operations, jobs.assign.outputs.gh_operations) }}
       skipped:
         description: Issue or PR numbers whose assignment checks failed
-        value: ${{ jobs.assign.outputs.skipped }}
+        value: ${{ format('{0} {1}', jobs.models.outputs.skipped, jobs.assign.outputs.skipped) }}
   workflow_dispatch:
 
 permissions: {}
@@ -29,13 +35,24 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (inputs.tick == true || (toJSON(inputs.tick) != 'false' && github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
+    concurrency:
+      group: factory-assign
+      cancel-in-progress: false
     permissions:
+      actions: read
+      checks: read
       contents: read
+      issues: write
+      pull-requests: read
     outputs:
       implementer: ${{ steps.models.outputs.implementer }}
       sensitive: ${{ steps.models.outputs.sensitive }}
       dependabot: ${{ steps.models.outputs.dependabot }}
+      permits: ${{ steps.recovery.outputs.permits }}
+      skipped: ${{ steps.recovery.outputs.skipped }}
+      api_calls: ${{ steps.recovery.outputs.api_calls }}
+      gh_operations: ${{ steps.recovery.outputs.gh_operations }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -50,6 +67,16 @@ jobs:
             echo "sensitive=$(ruby scripts/factory/models.rb .github/factory/models.yml implementer_sensitive api)"
             echo "dependabot=$(ruby scripts/factory/models.rb .github/factory/models.yml dependabot api)"
           } >> "$GITHUB_OUTPUT"
+      - name: Recover stuck Copilot reservations
+        id: recovery
+        if: inputs.tick && inputs.recovery_clear && github.run_attempt == 1
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
+        run: python3 -m scripts.factory.session_recovery
 
   assign:
     needs: models
@@ -77,6 +104,7 @@ jobs:
           IMPLEMENTER_MODEL: ${{ needs.models.outputs.implementer }}
           SENSITIVE_MODEL: ${{ needs.models.outputs.sensitive }}
           DEPENDABOT_MODEL: ${{ needs.models.outputs.dependabot }}
+          RECOVERY_PERMITS: ${{ needs.models.outputs.permits }}
         run: |
           set -euo pipefail
           # Keep the assignment token outside every checkout and repository module.
@@ -367,6 +395,47 @@ jobs:
                       return None
               return kind, event_id, letter, identifier(receipts[-1]) if links else None
 
+          def recovery_permitted(number, issue, entries, edits):
+              # Bot removals survive deleted comments. Never turn a withdrawn
+              # or stale recovery permit into a normal first-time assignment.
+              source = edits["data"]["repository"]["issue"]
+              marked = any(bot(c) and "<!-- factory-session:v1:" in c["body"] for c in entries)
+              previous = source["timelineItems"]["totalCount"]
+              if type(previous) is not int or previous < 0:
+                  raise ValueError("Invalid unassignment history.")
+              if not previous and not marked:
+                  return True
+              timeline = pages(f"{issues}/{number}/timeline?per_page=100")
+              if not marked and not any(r["event"] == "unassigned" and r["actor"]["id"] == bot_id
+                                        and r["assignee"]["id"] == 198982749 for r in timeline):
+                  return True
+              expected = json.loads(os.environ.get("RECOVERY_PERMITS") or "{}").get(str(number))
+              if not expected or not re.fullmatch(r"[a-f0-9]{64}", expected):
+                  return False
+              owner, name = repo.split("/")
+              query = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
+              ref(qualifiedName:"refs/heads/main"){target{oid}}
+              issue(number:$number){closedByPullRequestsReferences(first:1,includeClosedPrs:true){totalCount}}}}"""
+              data = api("graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name,
+                         "-F", f"number={number}")
+              source = data["data"]["repository"]
+              if data.get("errors") or source["issue"]["closedByPullRequestsReferences"]["totalCount"] != 0:
+                  return False
+              watermarks = []
+              for path in ("activity?per_page=1", "pulls?state=all&sort=updated&direction=desc&per_page=1"):
+                  rows = api(f"repos/{repo}/{path}")
+                  watermarks.append([(identifier(r), r.get("updated_at"), (r.get("head") or {}).get("sha"))
+                                     for r in rows])
+              live = api(f"{issues}/{number}")
+              if any(live[k] != issue[k] for k in ("user", "title", "body", "state", "labels", "assignees", "updated_at")):
+                  return False
+              facts = [source["ref"]["target"]["oid"], issue["state"], issue["user"]["login"], issue["updated_at"],
+                       sorted(l["name"] for l in issue["labels"]),
+                       sorted(a["id"] for a in issue["assignees"]), watermarks,
+                       [(r["event"], r.get("id"), r.get("created_at"), r.get("updated_at"),
+                         r.get("commit_id"), r.get("sha")) for r in timeline]]
+              return digest(json.dumps(facts, separators=(",", ":"))) == expected
+
           def eligible(number, issue, source_pages, edits):
               labels = {label["name"] for label in issue["labels"]}
               if ("pull_request" in issue or issue["state"] != "open" or issue["user"]["login"] not in allowed
@@ -425,7 +494,11 @@ jobs:
               for path in sys.argv[2:]:
                   with open(path, encoding="utf-8") as file:
                       data.append(json.load(file))
-              print(json.dumps(eligible(int(sys.argv[1]), *data)))
+              number = int(sys.argv[1])
+              selection = eligible(number, *data)
+              if selection and not recovery_permitted(number, data[0], flatten(data[1]), data[2]):
+                  selection = None
+              print(json.dumps(selection))
           except (AttributeError, KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
               sys.exit(1)
           PY
@@ -576,7 +649,7 @@ jobs:
             fi
             # GraphQL variables are bound with -f/-F, not by the shell.
             # shellcheck disable=SC2016
-            if ! gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){lastEditedAt}}}' \
+            if ! gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){lastEditedAt timelineItems(last:1,itemTypes:[UNASSIGNED_EVENT]){totalCount}}}}' \
               -f owner="${GH_REPO%%/*}" -f name="${GH_REPO#*/}" -F number="$number" > "$edits_file"; then
               echo "::error::Could not read edit state for issue #$number."
               exit 1

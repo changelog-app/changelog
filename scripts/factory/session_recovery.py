@@ -1,0 +1,397 @@
+"""Release stuck reservations; only the isolated assignment controller may assign."""
+
+from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
+import hashlib
+import io
+import json
+import os
+import re
+import time
+from urllib.parse import quote
+
+from scripts.factory.parking import PARKED, session_notice
+from scripts.factory.planner import parse_comment, revision
+from scripts.factory.sweep_transport import request_headers, transport
+from scripts.factory.watchdog import BOT_ID, COPILOT_ID, ITEM_ERRORS, api, api_pages, run, write_json
+
+
+MARKER = "<!-- factory-session:v1:"
+REASONS = {
+    "waiting": "Copilot did not start within 30 minutes.",
+    "running": "Copilot ran for more than 60 minutes without finishing.",
+    "finished": "Copilot finished without a pull request or push.",
+}
+STOPS = {"factory:halt", "factory:rejected", "needs:decision", "factory:blocked", "blocked"}
+LINKS = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
+ref(qualifiedName:"refs/heads/main"){target{oid}}
+issue(number:$number){closedByPullRequestsReferences(first:1,includeClosedPrs:true){totalCount}}}}"""
+RECENT_PULL = "pulls?state=all&sort=updated&direction=desc&per_page=1"
+
+
+class Unverifiable(ValueError):
+    """Fixed diagnostic only; never expose remote text."""
+
+
+def stamp(value):
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", value):
+        raise ValueError("invalid server timestamp")
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def positive(value):
+    if type(value) is not int or value <= 0:
+        raise ValueError("invalid identifier")
+    return value
+
+
+def order(event):
+    return stamp(event["created_at"]), positive(event["id"])
+
+
+def ordered(rows):
+    # Pagination can repeat a row when the live timeline moves between pages.
+    by_id = {}
+    for row in rows:
+        if by_id.setdefault(positive(row["id"]), row) != row:
+            raise ValueError("conflicting timeline entries")
+    return sorted(by_id.values(), key=order)
+
+
+def intent(mode, event, reason):
+    return f"{REASONS[reason]}\n{MARKER}{mode}:{event}:{reason} -->"
+
+
+def history(timeline, issue_url):
+    records = {}
+    for row in timeline:
+        if (row["event"] != "commented" or row["user"]["id"] != BOT_ID or
+                MARKER not in row["body"]):
+            continue
+        match = re.search(re.escape(MARKER) + r"(retry|park):([1-9]\d*):(waiting|running|finished) -->$", row["body"])
+        if (not match or row["issue_url"] != issue_url or row["created_at"] != row["updated_at"] or
+                row["body"] != intent(match[1], int(match[2]), match[3])):
+            raise ValueError("invalid recovery record")
+        key = (match[1], int(match[2]))
+        if key in records:
+            raise ValueError("duplicate recovery record")
+        records[key] = (match[3], row)
+    return records
+
+
+def current_plan(issue, timeline):
+    entries = [r for r in timeline if r["event"] == "commented" and r["user"]["id"] == BOT_ID]
+    plans = [r for r in entries if "Factory plan (v1)" in r["body"]]
+    title, body = revision(issue)
+    receipts = [r for r in entries if r["body"] == f"<!-- factory-input:v2:{title}:{body} -->"]
+    if (len(plans) != 1 or len(receipts) != 1 or any(r["issue_url"] != issue["url"] or
+            r["created_at"] != r["updated_at"] for r in [plans[0], receipts[0]])):
+        raise Unverifiable("no immutable plan bound to the current issue")
+    parse_comment(plans[0]["body"])
+    return not any(r["event"] == "commented" and r["user"]["login"].casefold() == "kivarsha"
+                   and r["body"].strip() == "/reject" and stamp(r["created_at"]) >= stamp(plans[0]["created_at"])
+                   for r in timeline)
+
+
+def classify(assignment, timeline, now):
+    states = ordered(row for row in timeline if row["event"] in {"copilot_work_started", "copilot_work_finished"})
+    after = []
+    for row in states:
+        if order(row) <= order(assignment):
+            continue
+        if (row.get("performed_via_github_app") or {}).get("id") != 1143301 or order(row)[0] > now:
+            raise Unverifiable("unverified Copilot session event")
+        after.append(row)
+    if not after:
+        return "waiting" if now - order(assignment)[0] >= timedelta(minutes=30) else None
+    sequence = [r["event"] for r in after]
+    if sequence not in (["copilot_work_started"], ["copilot_work_started", "copilot_work_finished"]):
+        raise Unverifiable("ambiguous Copilot session timeline")
+    latest = after[-1]
+    if latest["event"] == "copilot_work_finished":
+        return "finished"
+    return "running" if now - order(latest)[0] > timedelta(minutes=60) else None
+
+
+def fence(repo, number, issue, timeline):
+    """Same digest read independently by the isolated job immediately before assignment."""
+    owner, name = repo.split("/")
+    response = json.loads(run("api", "graphql", "-f", "query=" + LINKS, "-f", "owner=" + owner,
+                              "-f", "name=" + name, "-F", f"number={number}"))
+    if response.get("errors"):
+        raise ValueError("incomplete linked pull request evidence")
+    source = response["data"]["repository"]
+    sha = source["ref"]["target"]["oid"]
+    count = source["issue"]["closedByPullRequestsReferences"]["totalCount"]
+    if not re.fullmatch(r"[a-f0-9]{40}", sha) or type(count) is not int or count < 0:
+        raise ValueError("invalid repository evidence")
+    if count:
+        return None
+    watermarks = []
+    for path in ("activity?per_page=1", RECENT_PULL):
+        rows = api(f"repos/{repo}/{path}")
+        if not isinstance(rows, list) or len(rows) > 1:
+            raise ValueError("invalid repository watermark")
+        # Pull responses include viewer-specific fields. Bind only server facts.
+        watermarks.append([(positive(row["id"]), row.get("updated_at"), (row.get("head") or {}).get("sha"))
+                           for row in rows])
+    facts = [sha, issue["state"], issue["user"]["login"], issue["updated_at"], sorted(l["name"] for l in issue["labels"]),
+             sorted(a["id"] for a in issue["assignees"]), watermarks,
+             [(r["event"], r.get("id"), r.get("created_at"), r.get("updated_at"),
+               r.get("commit_id"), r.get("sha")) for r in timeline]]
+    return hashlib.sha256(json.dumps(facts, separators=(",", ":")).encode()).hexdigest()
+
+
+def unrelated_branch(repo, ref, number, pushed):
+    if not ref.startswith("refs/heads/"):
+        return False
+    owner, name = repo.split("/")
+    branch = ref.removeprefix("refs/heads/")
+    prs = api(f"repos/{repo}/pulls?state=all&head={quote(owner + ':' + branch, safe='')}&per_page=100", paginate=True)
+    if len(prs) != 1:
+        return False
+    pr = prs[0]
+    if pr["head"]["repo"]["full_name"] != repo or pr["head"]["ref"] != branch:
+        return False
+    sha = pr["head"]["sha"]
+    if not re.fullmatch(r"[a-f0-9]{40}", sha) or not re.fullmatch(r"[a-f0-9]{40}", pushed):
+        return False
+    if pushed != sha:
+        comparison = api(f"repos/{repo}/compare/{pushed}...{sha}?per_page=1")
+        if comparison["status"] != "ahead" or comparison["merge_base_commit"]["sha"] != pushed:
+            return False
+    query = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
+    pullRequest(number:$number){headRefOid closingIssuesReferences(first:100){
+    totalCount nodes{number repository{nameWithOwner}}}}}}"""
+    data = json.loads(run("api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name,
+                          "-F", f"number={positive(pr['number'])}"))
+    source = data["data"]["repository"]["pullRequest"]
+    links = source["closingIssuesReferences"]
+    return (not data.get("errors") and source["headRefOid"] == sha
+            and links["totalCount"] == len(links["nodes"]) > 0
+            and all(n["repository"]["nameWithOwner"] == repo and positive(n["number"]) != number
+                    for n in links["nodes"]))
+
+
+def no_output(repo, number, timeline, since, now):
+    if now - since > timedelta(days=364):
+        raise Unverifiable("assignment exceeds activity retention")
+    for row in timeline:
+        if row["event"] == "cross-referenced" and "pull_request" in row["source"]["issue"]:
+            return False
+        if row["event"] in {"committed", "referenced", "head_ref_force_pushed", "connected"}:
+            return False
+    links = re.compile(rf"(?i)\b(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))\s+"
+                       rf"(?:{re.escape(repo)})?#{number}\b")
+    pulls = api(f"repos/{repo}/pulls?state=open&per_page=100", paginate=True)
+    if any(links.search(pr["body"] or "") for pr in pulls):
+        return False
+    # Session timeline need not contain a push. An unattributed Copilot branch
+    # update might belong to this issue, even before a PR exists.
+    unrelated = set()
+    for page in api_pages(f"repos/{repo}/activity?direction=desc&time_period=year&per_page=100"):
+        if not isinstance(page, list):
+            raise ValueError("incomplete push history")
+        for row in page:
+            if stamp(row["timestamp"]) < since:
+                return True
+            if (row["activity_type"] in {"push", "force_push", "branch_creation"}
+                    and (row["actor"]["id"] == COPILOT_ID or row["ref"].startswith("refs/heads/copilot/"))
+                    and (row["ref"], row["after"]) not in unrelated):
+                if not unrelated_branch(repo, row["ref"], number, row["after"]):
+                    raise Unverifiable("cannot attribute a Copilot push")
+                unrelated.add((row["ref"], row["after"]))
+    return True
+
+
+def notices_for(timeline, event):
+    marker = f"<!-- factory-parked:v1:{event['id']} -->"
+    return [r for r in timeline if r["event"] == "commented" and marker in r["body"] and
+            r["user"]["id"] in {BOT_ID, COPILOT_ID}]
+
+
+def valid_notice(notices, body, label, url):
+    return (len(notices) == 1 and notices[0]["body"] == body and notices[0]["user"]["id"] == BOT_ID
+            and notices[0]["issue_url"] == url and notices[0]["updated_at"] == notices[0]["created_at"]
+            and stamp(notices[0]["created_at"]) >= order(label)[0])
+
+
+def prior_cycles(changes, records, timeline, parks, current_id, url):
+    retries = cycles = 0
+    for assigned, removed in zip(changes, changes[1:]):
+        if (assigned["event"] != "assigned" or removed["event"] != "unassigned" or
+                removed["actor"]["id"] != BOT_ID or assigned["id"] == current_id):
+            continue
+        mode = "park" if retries else "retry"
+        record = records.get((mode, assigned["id"]))
+        if not record or not (order(assigned)[0] <= order(record[1])[0] <= order(removed)[0]):
+            raise Unverifiable("unverified prior release")
+        if mode == "retry":
+            retries = 1
+            continue
+        labels = [r for r in parks if r["event"] == "labeled" and r["actor"]["id"] == BOT_ID and
+                  order(record[1])[0] <= order(r)[0] <= order(removed)[0]]
+        if len(labels) != 1:
+            raise Unverifiable("ambiguous prior session park")
+        label = labels[0]
+        cycles += 1
+        due = (order(label)[0] + timedelta(days=1)).date().isoformat()
+        if not valid_notice(notices_for(timeline, label), session_notice(REASONS[record[0]], label["id"], cycles, due),
+                            label, url):
+            raise Unverifiable("unverified prior session park")
+    return retries, cycles
+
+
+def inspect(repo, number, allowed, now):
+    path = f"repos/{repo}/issues/{number}"
+    issue = api(path)
+    labels = {row["name"] for row in issue["labels"]}
+    if (issue["url"] != f"https://api.github.com/{path}" or issue["number"] != number
+            or issue["state"] != "open" or "pull_request" in issue
+            or issue["user"]["login"].casefold() not in allowed or "plan:posted" not in labels
+            or labels & STOPS or any(a["id"] != COPILOT_ID and a["login"] != "kivarsha"
+                                     for a in issue["assignees"])):
+        return None
+    timeline = api(path + "/timeline?per_page=100", paginate=True)
+    records = history(timeline, issue["url"])
+    changes = ordered(row for row in timeline if row["event"] in {"assigned", "unassigned"}
+                      and row["assignee"]["id"] == COPILOT_ID)
+    assigned = any(a["id"] == COPILOT_ID for a in issue["assignees"])
+    if not changes or (changes[-1]["event"] == "assigned") != assigned:
+        return None
+    assignments = [e for e in changes if e["event"] == "assigned"]
+    if not assignments:
+        return None
+    assignment = assignments[-1]
+    event = assignment["id"]
+    reason = classify(assignment, timeline, now)
+    if not reason:
+        return None
+    if not current_plan(issue, timeline):
+        return None
+    parks = ordered(row for row in timeline if row["event"] in {"labeled", "unlabeled"} and row["label"]["name"] == PARKED)
+    retries, used_cycles = prior_cycles(changes, records, timeline, parks, event, issue["url"])
+    mode = "park" if retries else "retry"
+    record = records.get((mode, event))
+    if record and (order(record[1])[0] < order(assignment)[0] or record[0] != reason):
+        return None
+    parked = PARKED in labels
+    if parked != bool(parks and parks[-1]["event"] == "labeled"):
+        return None
+    if mode == "park" and record:
+        labels_after_intent = [r for r in parks if r["event"] == "labeled"
+                               and order(r)[0] >= order(record[1])[0]]
+        if labels_after_intent and (not parked and assigned or len(labels_after_intent) != 1):
+            return None
+    if parked:
+        if not record or mode != "park" or parks[-1]["actor"]["id"] != BOT_ID or order(parks[-1])[0] < order(record[1])[0]:
+            return None
+        cycle = used_cycles + 1
+        retry = (order(parks[-1])[0] + timedelta(days=1)).date()
+        notice = session_notice(REASONS[reason], parks[-1]["id"], cycle, retry.isoformat())
+        notices = notices_for(timeline, parks[-1])
+        if not notices and assigned:
+            action = ("notice", notice)
+        elif not valid_notice(notices, notice, parks[-1], issue["url"]):
+            return None
+        elif assigned:
+            action = ("release", None)
+        elif cycle <= 2 and changes[-1]["actor"]["id"] == BOT_ID and now.date() >= retry:
+            action = ("unpark", None)
+        else:
+            return None
+    elif not assigned:
+        if not record or changes[-1]["actor"]["id"] != BOT_ID:
+            return None
+        action = ("permit", None)
+    elif not record:
+        action = ("notice", intent(mode, event, reason))
+    elif mode == "retry":
+        action = ("release", None)
+    else:
+        action = ("park", None)
+    token = fence(repo, number, issue, timeline)
+    if not token or not no_output(repo, number, timeline, order(assignment)[0], now):
+        return None
+    return (*action, token)
+
+
+def reconcile(repo, number, allowed, clock, clear):
+    path = f"repos/{repo}/issues/{number}"
+    previous = None
+    for _ in range(6):
+        state = inspect(repo, number, allowed, clock())
+        # An eventually consistent read cannot authorize replay in this pass.
+        if not state or state == previous:
+            return None
+        action, body, token = state
+        if not clear(repo, allowed, clock()):
+            return None
+        timeline = api(path + "/timeline?per_page=100", paginate=True)
+        issue = api(path)
+        if fence(repo, number, issue, timeline) != token or api(path) != issue:
+            return None
+        if action == "permit":
+            return token
+        if action == "notice":
+            write_json(path + "/comments", "POST", {"body": body})
+        elif action == "release":
+            write_json(path + "/assignees", "DELETE", {"assignees": ["copilot-swe-agent[bot]"]})
+        elif action == "unpark":
+            run("api", "--method", "DELETE", path + "/labels/factory%3Aparked")
+        elif action == "park":
+            write_json(path + "/labels", "POST", {"labels": [PARKED]})
+        previous = state
+    return None
+
+
+def server_clock(repo):
+    status, headers = request_headers(io.BytesIO(run("api", "--include", f"repos/{repo}").encode()))
+    if status != 200 or not headers.get("Date"):
+        raise ValueError("server clock unavailable")
+    now = parsedate_to_datetime(headers["Date"])
+    if now.tzinfo is None:
+        raise ValueError("missing server timezone")
+    start = time.monotonic()
+    return lambda: now + timedelta(seconds=time.monotonic() - start)
+
+
+def main():
+    from scripts.factory.runner_recovery import recovery_clear
+    repo = os.environ["GH_REPO"]
+    authors = json.loads(os.environ["ALLOWED_AUTHORS"])
+    if not isinstance(authors, list) or not authors or not all(isinstance(s, str) and s for s in authors):
+        raise ValueError("invalid author allowlist")
+    allowed = {s.casefold() for s in authors}
+    permits = {}
+    skipped = []
+    try:
+        clock = server_clock(repo)
+        issues = api(f"repos/{repo}/issues?state=open&labels=plan%3Aposted&per_page=100", paginate=True)
+        for item in issues:
+            if "pull_request" in item or item["user"]["login"].casefold() not in allowed:
+                continue
+            n = positive(item["number"])
+            try:
+                token = reconcile(repo, n, allowed, clock, recovery_clear)
+                if token:
+                    permits[n] = token
+            except Unverifiable as error:
+                print(f"::warning::Session recovery skipped #{n}: {error}.")
+                skipped.append(str(n))
+            except ITEM_ERRORS:
+                print(f"::warning::Could not verify session recovery for issue #{n}.")
+                skipped.append(str(n))
+    except ITEM_ERRORS:
+        permits.clear()
+        skipped.append("inventory")
+        raise
+    finally:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as output:
+            print("permits=" + json.dumps(permits, separators=(",", ":")), file=output)
+            print("skipped=" + " ".join(skipped[:100]), file=output)
+        transport.output()
+
+
+if __name__ == "__main__":
+    main()

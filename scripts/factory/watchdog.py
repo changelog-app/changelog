@@ -397,11 +397,26 @@ def report_state(body):
     return state
 
 
-def planner_failures(repo, issues, skipped):
+def planner_failures(repo, issues, skipped, now):
+    from scripts.factory.planner_recovery import manual, reconcile
+
+    recover = (os.environ.get("FACTORY_PLANNER_ENABLED") == "true"
+               and os.environ.get("GITHUB_REF") == "refs/heads/main"
+               and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
+               and (os.environ.get("FACTORY_TICK") == "true"
+                    or os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"))
+    allowed = frozenset(json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])) if recover else frozenset()
     found = {}
     def inspect(issue):
         labels = {label["name"] for label in issue.get("labels", [])}
-        if "pull_request" in issue or PLAN_FAILED_LABEL not in labels or "plan:posted" in labels:
+        if "pull_request" in issue:
+            return
+        if recover and {PLAN_FAILED_LABEL, "plan:posted"} <= labels:
+            found[f"planner:{issue['number']}"] = manual(issue["number"])
+            return
+        if PLAN_FAILED_LABEL not in labels or "plan:posted" in labels:
+            if recover and (entry := reconcile(repo, issue, now, allowed, api, write_json)):
+                found[f"planner:{issue['number']}"] = entry
             return
         number = issue["number"]
         comments = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)
@@ -418,6 +433,9 @@ def planner_failures(repo, issues, skipped):
             found[f"planner:{number}"] = {"fingerprint": str(comment["id"]),
                                            "text": f"- #{number}: planner retry failed (`{reason.value}`)"}
             break
+        else:
+            if recover:
+                found[f"planner:{number}"] = manual(number)
     skipped.scan(issues, inspect, "planner")
     return found
 
@@ -425,12 +443,32 @@ def planner_failures(repo, issues, skipped):
 def process_report(repo, found, now, skipped=None):
     issues = api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True)
     skipped = skipped or Skipped()
-    found = found | planner_failures(repo, issues, skipped)
     reports = [issue for issue in issues if "pull_request" not in issue and
                issue["user"]["id"] == BOT_ID and REPORT_MARKER in (issue.get("body") or "")]
     if len(reports) > 1:
         raise ValueError("multiple watchdog reports")
     report = reports[0] if reports else None
+    recovering = (os.environ.get("FACTORY_RUNNER_RECOVERY") == "true" and
+                  os.environ.get("GITHUB_REF") == "refs/heads/main" and
+                  os.environ.get("GITHUB_RUN_ATTEMPT") == "1")
+    if report and any(label["name"] == "factory:halt" for label in report["labels"]):
+        return False
+    found = found | planner_failures(repo, issues, skipped, now)
+    clear = False
+    if recovering:
+        from scripts.factory.runner_recovery import KEY, reconcile
+
+        try:
+            health, paused = reconcile(repo, set(json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])), now, skipped)
+            found.update(health)
+            clear = not paused
+        except ITEM_ERRORS as error:
+            print(f"::warning::Runner outage check incomplete: {error_description(error)}")
+            skipped.items.add("runner")
+            skipped.preserve.add(KEY)
+    else:
+        # A workflow rerun cannot reset the persisted outage.
+        skipped.preserve.add("runner:health")
     prior = report["body"] if report else ""
     # Full queue sweeps do not require rereading the same hour of Actions job history on every wakeup.
     scan = re.search(r"(?m)^" + re.escape(TOKEN_SCAN) + r"([0-9T:+.-]+) ([0-9]+) -->$", prior)
@@ -461,7 +499,7 @@ def process_report(repo, found, now, skipped=None):
         if not errors.items:
             parking_day = now.date().isoformat()
     if not report and not found and not parking_day:
-        return
+        return clear
     previous = report_state(report["body"]) if report else {}
     state = {}
     unverified = set(previous).intersection(skipped.preserve).difference(found)
@@ -490,6 +528,16 @@ def process_report(repo, found, now, skipped=None):
     if scan_marker:
         markers.append(scan_marker)
     body = "\n".join(markers) + "\n\n" + "\n".join(lines)
+
+    def report_current():
+        if not recovering:
+            return True
+        live = api(f"repos/{repo}/issues/{number}")
+        return (live["state"] == "open" and live["user"]["id"] == BOT_ID
+                and live["body"] == report["body"]
+                and {label["name"] for label in live["labels"]} == {label["name"] for label in report["labels"]}
+                and not any(label["name"] == "factory:halt" for label in live["labels"]))
+
     if not report:
         labels = api(f"repos/{repo}/labels?per_page=100", paginate=True)
         if not any(label["name"] == "factory:stalled" for label in labels):
@@ -498,14 +546,21 @@ def process_report(repo, found, now, skipped=None):
         output = write_json(f"repos/{repo}/issues", "POST",
                             {"title": "Factory stalled work", "body": body, "labels": ["factory:stalled"]})
         number = json.loads(output)["number"]
+        report = {"body": body, "labels": [{"name": "factory:stalled"}]}
         metric("report_created", number)
     else:
         number = report["number"]
         if "factory:stalled" not in {label["name"] for label in report["labels"]}:
+            if not report_current():
+                return False
             write(f"repos/{repo}/issues/{number}/labels", "-f", "labels[]=factory:stalled")
+            report = report | {"labels": [*report["labels"], {"name": "factory:stalled"}]}
             metric("report_labeled", number)
         if report["body"] != body:
+            if not report_current():
+                return False
             write_json(f"repos/{repo}/issues/{number}", "PATCH", {"body": body})
+            report = report | {"body": body}
             metric("report_updated", number)
     ping_items = [found[key]["text"] for key in sorted(visible - unverified)
                   if not key.startswith(("repair:", "planner:")) and not found[key].get("inbox_alert")
@@ -513,10 +568,11 @@ def process_report(repo, found, now, skipped=None):
     if ping_items:
         since = quote((now - timedelta(days=1)).isoformat(), safe="")
         comments = api(f"repos/{repo}/issues/comments?since={since}&per_page=100", paginate=True)
-        if not owner_ping_recent(comments, now):
+        if not owner_ping_recent(comments, now) and report_current():
             write(f"repos/{repo}/issues/{number}/comments", "-f",
                   "body=@kivarsha Please check this stalled work:\n" + "\n".join(ping_items) + f"\n\n{OWNER_MARKER}")
             metric("owner_notified", number)
+    return clear
 
 
 def label_since(repo, number, name):
@@ -646,7 +702,10 @@ def main(*, update_only=False):
             failures.append(name)
     if not any(name in failures for name in ("branches", "pull requests", "token fallbacks")):
         try:
-            process_report(repo, found, now, skipped)
+            clear = process_report(repo, found, now, skipped)
+            if clear and not failures and os.environ.get("GITHUB_OUTPUT"):
+                with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                    print("recovery_clear=true", file=output)
         except (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(f"Watchdog report failed: {error_description(error)}", file=sys.stderr)
             failures.append("report")

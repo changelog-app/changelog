@@ -90,6 +90,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
           FACTORY_ASSIGN_ENABLED: ${{ vars.FACTORY_ASSIGN_ENABLED }}
+          FACTORY_PLANNER_ENABLED: ${{ vars.FACTORY_PLANNER_ENABLED }}
+          FACTORY_RUNNER_RECOVERY: ${{ github.run_attempt == 1 }}
           FACTORY_PROBE_PR: ${{ inputs.probe_pr }}
           FACTORY_CHECK_PARKED: ${{ github.event.schedule == '17 4 * * *' }}
           FACTORY_TICK: ${{ inputs.tick }}

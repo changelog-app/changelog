@@ -216,12 +216,14 @@ class TickTests(unittest.TestCase):
         api.rows["issues", "open"] += [None, issue(17, ["plan:posted"]), issue(18, ["plan:posted"])]
         api.rows["issues/18/events", None] = [labeled("plan:posted")]
         sweeps = {"decisions": {"result": "failure", "outputs": {"skipped": "32 private@value"}},
+                  "watchdog": {"result": "success", "outputs": {"skipped": "runner"}},
                   "retro": {"result": "success", "outputs": {"skipped": "retro"}}}
         self.assertTrue(tick.reconcile(api, ["owner"], sweeps))
         body = api.writes[0][2]
         self.assertIn("inventory: #17", body)
         self.assertIn("inventory: unidentified item", body)
         self.assertIn("decisions: #32", body)
+        self.assertIn("watchdog: runner", body)
         self.assertIn("retro: retro", body)
         self.assertNotIn("private@value", body)
         self.assertIn("120 min", body)

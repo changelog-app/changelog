@@ -370,6 +370,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         pull = self.eligible_pull(draft=True, title="Blocked: storage", user={"id": 198982749, "type": "Bot"})
         external = LINK | {"repository": {"owner": {"login": "another-repo"}, "name": "changelog"}}
         for options in ({"links": [external]}, {"links": [LINK, LINK | {"number": 10}]},
+                        {"links": [LINK], "issue": {"state": "open", "labels": [{"name": "factory:halt"}]}},
                         {"links": [LINK], "issue": {"state": "closed", "labels": []}}):
             with self.subTest(options=options):
                 self.assertEqual(self.execute(pull, event_name="schedule", **options), (0, [CLOSE]))

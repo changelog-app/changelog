@@ -5,7 +5,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from scripts.factory import session_recovery
 from tests.test_planner import example
 from tests.test_assignment_isolation import load_workflow
 
@@ -37,7 +39,8 @@ class AssignmentWorkflowTests(unittest.TestCase):
                        live_card=None, inboxes=None, retract_during_overlap=False,
                        queue=None, pulls=None, files=None, linked=None, passes=1,
                        expected_order=None, limit=3, major=False, other_comments=None, incomplete_files=False,
-                       expected_instructions=None, tick=False, invalid_inventory=False):
+                       expected_instructions=None, tick=False, invalid_inventory=False,
+                       session_state=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             def at_issue(items, number):
@@ -58,7 +61,13 @@ class AssignmentWorkflowTests(unittest.TestCase):
                         at_issue(changes, 7) if name == "comments-7" else changes]))
             if next_issue is not None:
                 (root / "next_issue.json").write_text(json.dumps(next_issue))
-            (root / "edits.json").write_text(json.dumps({"data": {"repository": {"issue": {"lastEditedAt": edited_at}}}}))
+            edits = {"lastEditedAt": edited_at, "timelineItems": {"totalCount": int(session_state is not None)}}
+            (root / "edits.json").write_text(json.dumps({"data": {"repository": {"issue": edits}}}))
+            if session_state is not None:
+                for key in ("timeline", "fence", "activity", "watermark"):
+                    (root / f"{key}.json").write_text(json.dumps(session_state[key]))
+                if "next_watermark" in session_state:
+                    (root / "next_watermark.json").write_text(json.dumps(session_state["next_watermark"]))
             if queue is None:
                 queue = [{"number": 7, "labels": [{"name": "plan:posted"}]}]
                 if sweep_failure or sweep_read_failure:
@@ -102,6 +111,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 "'map(map(if .number == $n then .assignees = $response.assignees else . end))' "
                 "\"$FIXTURE_ROOT/queue.json\" > \"$FIXTURE_ROOT/next.json\"; "
                 "mv \"$FIXTURE_ROOT/next.json\" \"$FIXTURE_ROOT/queue.json\"; echo \"$response\" ;;\n"
+                "  *graphql*qualifiedName*) read_fixture fence ;;\n"
                 "  *graphql*closedByPullRequestsReferences*) read_fixture linked ;;\n"
                 "  *graphql*) cat \"$FIXTURE_ROOT/edits.json\" ;;\n"
                 "  *issues/77/comments?*) cat \"$FIXTURE_ROOT/cards.json\" ;;\n"
@@ -111,6 +121,9 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 "  *comments\\?*) number=${4%/comments*}; read_fixture \"comments-${number##*/}\" ;;\n"
                 "  *'issues?state=all'*) read_fixture queue ;;\n"
                 "  *'issues?state=open'*) read_fixture queue ;;\n"
+                "  *'/timeline?'*) read_fixture timeline ;;\n"
+                "  *'/activity?'*) read_fixture activity ;;\n"
+                "  *'pulls?state=all'*) read_fixture watermark ;;\n"
                 "  *'pulls?state=open'*) read_fixture pulls ;;\n"
                 "  *'/files?'*) number=${4%/files*}; "
                 "if [ \"$RETRACT_DURING_OVERLAP\" = 1 ]; then echo '[[]]' > \"$FIXTURE_ROOT/reactions.json\"; fi; "
@@ -129,6 +142,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 "FACTORY_TICK": "true" if tick else "",
                 "GITHUB_OUTPUT": str(root / "outputs"),
                 "ASSIGN_LIMIT": str(limit), "ALLOWED_AUTHORS": '["kivarsha"]',
+                "RECOVERY_PERMITS": json.dumps((session_state or {}).get("permits", {})),
                 "IMPLEMENTER_MODEL": "" if missing_model else "gpt-6.2-sol",
                 "SENSITIVE_MODEL": "gpt-6.2-astra",
                 "DEPENDABOT_MODEL": "" if major and missing_model else "major-policy-model",
@@ -232,6 +246,21 @@ class AssignmentWorkflowTests(unittest.TestCase):
     def test_repeat_tick_skips_live_assignment_even_with_free_slots(self):
         issue, comments = self.fixture()
         self.run_assignment(issue, comments, tick=True, passes=2, expected_order=[7])
+
+    def test_released_issue_needs_live_permit_even_without_receipt(self):
+        issue, comments = self.fixture()
+        issue["updated_at"] = "2026-01-03T00:00:00Z"
+        release = {"event": "unassigned", "id": 73, "created_at": issue["updated_at"],
+                   "actor": {"id": 41898282}, "assignee": {"id": 198982749}}
+        source = {"ref": {"target": {"oid": "a" * 40}}, "issue": {"closedByPullRequestsReferences": {"totalCount": 0}}}
+        state = {"timeline": [[release]], "fence": {"data": {"repository": source}}, "activity": [], "watermark": []}
+        self.run_assignment(issue, comments, session_state=state, expected_order=[])
+        with patch.object(session_recovery, "api", return_value=[]), \
+             patch.object(session_recovery, "run", return_value=json.dumps(state["fence"])):
+            token = session_recovery.fence("kivarsha/changelog", 7, issue, [release])
+        state["permits"] = {"7": token}
+        self.run_assignment(issue, comments, session_state=state, expected_order=[7])
+        self.run_assignment(issue, comments, session_state=state | {"next_watermark": [{"id": 90}]}, expected_order=[])
 
     def test_overlap_clears_after_park_and_oldest_keeps_its_age(self):
         issue, comments = self.fixture()
