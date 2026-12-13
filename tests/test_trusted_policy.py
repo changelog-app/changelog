@@ -2,6 +2,7 @@ import contextlib
 import io
 import subprocess
 import unittest
+from unittest.mock import patch
 
 from scripts.factory import trusted_policy as policy
 
@@ -84,6 +85,20 @@ class TrustedPolicyTests(unittest.TestCase):
         change.update(old=prefix + "reservedword\nold\n", new=prefix + "reservedword\nnew\n")
         self.assertIn("reservedword", policy.review_patch([change]))
         self.assertEqual(self.check([change])[policy.PRIVACY], "policy_privacy")
+
+    def test_unsupported_hunks_are_not_privacy_configuration_errors(self):
+        path = "App/Example.swift"
+        for old, new in (("same", "same"), ("old\n" * 7100, "new\n" * 7100)):
+            change = {"path": path, "status": "M", "old": old, "new": new}
+            self.assertEqual(self.check([change])[policy.PRIVACY], "change_unsupported")
+
+    def test_validator_execution_errors_are_not_policy_rejections(self):
+        for outcome in (FileNotFoundError(), subprocess.TimeoutExpired("ruby", 30),
+                        subprocess.CompletedProcess("ruby", -9)):
+            with self.subTest(outcome=outcome), patch.object(policy.subprocess, "run", side_effect=[outcome]):
+                result = self.check([add("App/Example.swift", "reservedword")])
+                self.assertEqual(result[policy.INVARIANTS], "evaluation_incomplete")
+                self.assertEqual(result[policy.PRIVACY], "policy_privacy")
 
     def test_privacy_includes_metadata_and_paths(self):
         changes = [add("App/Example.swift", "sample")]

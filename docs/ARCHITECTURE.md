@@ -255,6 +255,9 @@ all four successes for the live PR, base and head. During the
 [#161 rollout](decisions/0010-control-plane.md), Factory status reports failures
 without blocking admission. Once blocking resumes, a failed recheck withdraws
 an existing queue entry or disarms pending auto-merge.
+Check summaries contain fixed reason codes, never paths, excerpts or API errors.
+If the publisher cannot verify the PR revision, it issues no check. Factory
+status reports `check_unverified` instead of attributing a reason to the wrong head.
 Under the [#159 decision](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
 `factory/review` does not require independent model review. Guardrail changes, including assignment-secret
 allowlist changes, appear in Factory status and the weekly digest.

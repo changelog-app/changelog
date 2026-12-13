@@ -22,7 +22,8 @@ or consume run artifacts. Under the [owner decision in #143](https://github.com/
 the merger admits each eligible head independently. GitHub serializes merges.
 
 The [choice A receipt in #161](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839)
-amends [#151](https://github.com/changelog-app/changelog/issues/151). Before marking a PR ready or requesting queue admission, check
+amends [#151](https://github.com/changelog-app/changelog/issues/151).
+Before marking a PR ready or requesting queue admission, check
 `factory/invariants`, `factory/privacy`, `factory/plan-scope` and `factory/review`.
 To count a pass, each must report completed `success` on the live head, from `FACTORY_CHECKS_APP_ID`
 (not the merge App), with `external_id` equal to `factory:v1:<PR>:<base SHA>:<head SHA>`.
@@ -32,14 +33,17 @@ real PRs passing all four checks permanently restore blocking. Reruns cannot cou
 as extra PRs. In blocking mode, missing or failed verification prevents admission.
 On reconciliation, withdraw any queue entry or pending auto-merge request that no longer qualifies.
 Holds and required CI checks apply in both modes.
+The serialized merger keeps the streak on #161, in a bot comment identified by
+a bot label event. It reads back each change. An unverifiable record blocks
+admission; the public Factory status table cannot reset or authorize the mode.
 If `main` advances, old successes no longer qualify. Rerunning PR CI triggers
 evaluation against the new base without changing the PR branch.
 
 Ruleset `29270149` still requires only `ci-core` and `ci-ios`. The trusted
 publisher runs after PR CI, not on `merge_group`. A PR-head result proves
 nothing about the queue's synthetic SHA. Do not require these contexts in the
-ruleset without evidence that all four report on that SHA. No permission
-changes or owner setup are needed.
+ruleset without evidence that all four report on that SHA. Environment checks
+use the evaluator's read-only workflow token. No App permission changes or owner setup are needed.
 
 Direct merger dispatch
 wakes the watchdog with `merge_only=true`, without routine reporting or

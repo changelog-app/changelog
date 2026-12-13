@@ -77,7 +77,7 @@ module FactoryWorkflowInvariants
   # Review wake, build and deploy together: dispatch is main-only; Pages publishes only the guarded artifact.
   DASHBOARD_DIGEST = "0efad3146893ce1503ce782ac66c342240eddc796f4b90d4602d56d15983d7be"
   # Review mint, probe, mutation steps and token consumers together.
-  MERGER_DIGEST = "c1444d4acfbb78eb91230928358402c93bbc78922d100e8c463433e486b9f34c"
+  MERGER_DIGEST = "1ab3683dbe35890a9bfdb358545e78efb1b1d47087348153d699da422031de46"
   # This job's outputs authorize the merge call. Inspect its inputs, checkout and commands together.
   WATCHDOG_ENTRY_DIGEST = "f9bc83481ada06048db5943471a25182f06b2e253a24e6d22beec72e381146cf"
   # Recovery trusts outputs and code from the other main-only jobs; pin them too.
@@ -88,7 +88,7 @@ module FactoryWorkflowInvariants
   ASSIGNMENT_JOBS = {
     [".github/workflows/factory-assign.yml", "assign"] => "0bbfcc3d862d5ccfb8ff5f5e933e541a60b2f54b53315d32e0ca8e6544129434",
     [".github/workflows/factory-canary.yml", "hashes"] => "fb8f7807cf06b2f204c4d038ebc6d89554d566c4b1acbac5f44df61f3cd26be5",
-    [".github/workflows/factory-watchdog.yml", "nudge"] => "900daa624a334d0623601fd8db9e93e0887b150130ad2bde983eb41ffe780d2d"
+    [".github/workflows/factory-watchdog.yml", "nudge"] => "5ab88f6667171a5f1325956195d3a1bd76b02886c0ef2b9b40e853b00757c33b"
   }.freeze
   TOKEN_ACTION = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
   UNTRUSTED_SOURCE = %r{

@@ -251,7 +251,7 @@ jobs:
                          run["status"] == "completed" and run["conclusion"] in {"failure", "timed_out", "action_required"}
                          for run in items(f"commits/{sha}/check-runs?filter=latest&per_page=100", "check_runs"))
 
-          def trusted_repair(number, sha, base, name, state):
+          def trusted_repair(number, sha, base, name, code):
               runs = list(items(f"commits/{sha}/check-runs?filter=latest&per_page=100", "check_runs"))
               def latest(context, issuer):
                   return max((r for r in runs if r["name"] == context and r["app"]["id"] == issuer),
@@ -260,11 +260,11 @@ jobs:
               if run and run["status"] != "completed":
                   return False
               if run and run["head_sha"] == sha and run["external_id"] == f"factory:v1:{number}:{base}:{sha}":
-                  return state == "failed" and run["conclusion"] in {
+                  return run["conclusion"] in {
                       "failure", "timed_out", "action_required", "cancelled", "neutral", "skipped", "stale", "startup_failure"}
               # CI completion wakes the trusted publisher. Give evaluation and publish time to finish.
               core = latest("ci-core", 15368)
-              return (state == "unverified" and core and core["head_sha"] == sha and core["status"] == "completed" and
+              return (code == "check_unverified" and core and core["head_sha"] == sha and core["status"] == "completed" and
                       datetime.now(timezone.utc) - datetime.fromisoformat(core["completed_at"]) >= timedelta(minutes=20))
 
           def queue_state(number, sha, trusted):
@@ -316,9 +316,10 @@ jobs:
               resource = f"repos/{repo}/pulls/{number}"
               failed_queue = f"{number}:queue_failed:{sha}" in observations
               base = pr["base"].get("sha")
-              trusted = next(((name, state) for name in trusted_names for state in ("failed", "unverified")
+              trusted = next(((name, match[1]) for name in trusted_names for token in merge_observations
                               if re.fullmatch(r"[0-9a-f]{40}", base or "") and
-                              f"{number}:trusted_{state}_{name.split('/')[1]}:{sha}:{base}" in merge_observations), None)
+                              (match := re.fullmatch(f"{number}:trusted_blocked_{name.split('/')[1]}:"
+                                                     rf"([a-z_]{{1,32}}):{sha}:{base}", token))), None)
               expected_labels = {label["name"] for label in pr["labels"]}
               heads = sent_heads(number)
               if len(heads) <= 2:

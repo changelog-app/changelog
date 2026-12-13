@@ -67,6 +67,10 @@ class IssuerTests(unittest.TestCase):
                 self.assertEqual(checks.approved_plan(PR), {"paths": ["App/View.swift"]})
             self.assertEqual([call.args for call in api.call_args_list[1:]],
                              [("GET", "issues/7"), ("GET", "issues/7/comments?per_page=100")])
+            for count, page in ((1, []), (100, [{}] * 100)):
+                api.side_effect = [payload, {"comments": count}, page]
+                with self.subTest(count=count), self.assertRaisesRegex(checks.EvaluationError, "^plan_unverified$"):
+                    checks.approved_plan(PR)
 
     def test_diff_reads_objects_not_patches_or_paths(self):
         data = b"synthetic text"

@@ -17,8 +17,11 @@ on:
         default: false
     outputs:
       reasons:
-        description: Numbered merge reconciliation skip reason codes
+        description: Numbered merge reconciliation holds and trusted-check observations
         value: ${{ jobs.enable.outputs.reasons }}
+      trusted_mode:
+        description: Verified trusted-check mode (warn, block or unverified)
+        value: ${{ jobs.enable.outputs.trusted_mode }}
       mint_status:
         description: Fixed outcome of the existing writer App mint
         value: ${{ jobs.enable.outputs.mint_status }}
@@ -56,6 +59,7 @@ jobs:
       mint_status: ${{ steps.app-token.outcome == 'success' && steps.app-token.outputs.token != '' && 'healthy' || 'failed' }}
       skipped: ${{ steps.reconcile.outputs.skipped }}
       reasons: ${{ steps.reconcile.outputs.reasons }}
+      trusted_mode: ${{ steps.reconcile.outputs.trusted_mode }}
       gh_operations: ${{ steps.reconcile.outputs.gh_operations }}
     concurrency:
       group: ${{ inputs.dry_run && format('factory-auto-merge-smoke-{0}', github.run_id) || 'factory-auto-merge' }}
@@ -137,6 +141,147 @@ jobs:
                   raise ValueError("Invalid pages")
               return [row for page in groups for row in page]
 
+          errors = (ValueError, KeyError, TypeError, RuntimeError, AttributeError, IndexError, OSError)
+          common = {"tree_incomplete", "change_count", "change_unsupported", "blob_invalid",
+                    "rate_limited", "evaluation_incomplete", "policy_halted"}
+          allowlist = {
+              "factory/invariants": common | {"env_unverified", "policy_invariants"},
+              "factory/privacy": common | {"policy_privacy", "policy_privacy_unavailable"},
+              "factory/plan-scope": common | {"plan_missing", "plan_unverified", "policy_scope"},
+              "factory/review": common,
+          }
+          ISSUE = 161
+          RECEIPT = 7681966839
+          CHOICE = "<!-- factory-answer:v1:7681900192:7681957931:reaction:503529326:A -->"
+          PREFIX = "factory:trusted-state-"
+          HEADER = "<!-- factory-trusted-rollout:v1 -->\n"
+          BOT = 41898282
+
+          def initial():
+              return {"credited": [], "failed": {}, "streak": 0}
+
+          def encode(state):
+              return HEADER + json.dumps(state, separators=(",", ":"), sort_keys=True)
+
+          def decode(body):
+              if not isinstance(body, str) or not body.startswith(HEADER) or len(body) > 64000:
+                  raise ValueError("Invalid rollout state")
+              state = json.loads(body[len(HEADER):])
+              if state == "block" and body == encode("block"):
+                  return state
+              if not isinstance(state, dict) or set(state) != {"credited", "failed", "streak"}:
+                  raise ValueError("Invalid rollout state")
+              credited, failed, streak = state["credited"], state["failed"], state["streak"]
+              if (type(credited) is not list or any(type(n) is not int or n <= 0 for n in credited)
+                      or credited != sorted(set(credited)) or type(streak) is not int or not 0 <= streak <= min(2, len(credited))
+                      or type(failed) is not dict or not all(re.fullmatch(r"[1-9][0-9]*", n) and
+                          type(sha) is str and re.fullmatch(r"[0-9a-f]{80}", sha) for n, sha in failed.items())
+                      or body != encode(state)):
+                  raise ValueError("Invalid rollout state")
+              return state
+
+          def observe(state, n, base, head, passed):
+              if state == "block":
+                  return state
+              credited, failed, streak = set(state["credited"]), state["failed"].copy(), state["streak"]
+              key = str(n)
+              if passed:
+                  failed.pop(key, None)
+                  if n not in credited:
+                      credited.add(n)
+                      streak += 1
+                      if streak == 3:
+                          return "block"
+              elif failed.get(key) != base + head:
+                  failed[key] = base + head
+                  streak = 0
+              return {"credited": sorted(credited), "failed": failed, "streak": streak}
+
+          class Store:
+              def __init__(self):
+                  self.path = f"issues/{ISSUE}"
+                  self.anchor = self.find_anchor()
+                  if self.anchor is None:
+                      # No prior label event: allow bootstrap only with the unedited decision receipt.
+                      receipt = api(f"issues/comments/{RECEIPT}", issue=True)
+                      if (receipt["id"] != RECEIPT or receipt["issue_url"].split("/repos/")[-1] != f"{repo}/{self.path}"
+                              or receipt["user"]["id"] != BOT or receipt["created_at"] != receipt["updated_at"]
+                              or receipt["body"].splitlines()[-1:] != [CHOICE]):
+                          raise ValueError("Cannot verify rollout decision")
+                  self.state = self.read() if self.anchor else initial()
+
+              def find_anchor(self):
+                  anchors = []
+                  for event in api(f"{self.path}/events?per_page=100", pages=True, issue=True):
+                      if event["event"] not in {"labeled", "unlabeled"}:
+                          continue
+                      label = event["label"]["name"]
+                      if label.lower().startswith(PREFIX):
+                          node = label[len(PREFIX):]
+                          if (event["event"] != "labeled" or event["actor"]["id"] != BOT
+                                  or not re.fullmatch(r"IC_[a-zA-Z0-9_-]{1,25}", node)):
+                              raise ValueError("Invalid rollout anchor")
+                          anchors.append(node)
+                  if len(anchors) > 1:
+                      raise ValueError("Ambiguous rollout anchor")
+                  return next(iter(anchors), None)
+
+              def read(self):
+                  actor = "__typename ... on Bot { databaseId }"
+                  query = ("query($id:ID!){node(id:$id){... on IssueComment{body lastEditedAt "
+                           "repository{nameWithOwner} issue{number} author{" + actor + "} editor{" + actor + "}}}}")
+                  result = json.loads(gh("api", "graphql", "-f", "query=" + query, "-f", "id=" + self.anchor, issue=True))
+                  comment = result["data"]["node"]
+                  bot = {"__typename": "Bot", "databaseId": BOT}
+                  if (result.get("errors") or comment["repository"]["nameWithOwner"] != repo
+                          or comment["issue"]["number"] != ISSUE or comment["author"] != bot
+                          or (comment["lastEditedAt"] or comment["editor"]) and comment["editor"] != bot):
+                      raise ValueError("Unverified rollout record")
+                  return decode(comment["body"])
+
+              def write(self, route, method, *fields):
+                  return json.loads(gh("api", "--method", method, f"repos/{repo}/{route}",
+                                       "-H", "X-Github-Next-Global-ID: 1", *fields, issue=True))
+
+              def initialize(self):
+                  row = self.write(f"{self.path}/comments", "POST", "-f", "body=" + encode(initial()))
+                  node = row["node_id"]
+                  if row["user"]["id"] != BOT or not re.fullmatch(r"IC_[a-zA-Z0-9_-]{1,25}", node):
+                      raise ValueError("Cannot anchor rollout record")
+                  label = PREFIX + node
+                  self.write("labels", "POST", "-f", "name=" + label, "-f", "color=ededed")
+                  self.write(f"{self.path}/labels", "POST", "-f", "labels[]=" + label)
+                  if self.find_anchor() != node:
+                      raise ValueError("Rollout anchor write not verified")
+                  self.anchor = node
+
+              def record(self, n, base, head, passed, real):
+                  if self.anchor is None:
+                      self.initialize()
+                  if self.read() != self.state:
+                      raise ValueError("Rollout state changed")
+                  updated = observe(self.state, n, base, head, passed) if real else self.state
+                  if updated != self.state:
+                      body = encode(updated)
+                      decode(body)
+                      query = "mutation($id:ID!,$body:String!){updateIssueComment(input:{id:$id,body:$body}){clientMutationId}}"
+                      gh("api", "graphql", "-f", "query=" + query, "-f", "id=" + self.anchor, "-f", "body=" + body, issue=True)
+                      if self.read() != updated:
+                          raise ValueError("Rollout state write not verified")
+                      self.state = updated
+                  return self.mode
+
+              @property
+              def mode(self):
+                  return "block" if self.state == "block" else "warn"
+
+          store, mode = None, "unverified"
+          try:
+              store = Store()
+              mode = store.mode
+          except errors:
+              pass  # Keep reconciling so unknown state withdraws existing admissions.
+
           def queue_rules():
               rules = api("rules/branches/main", pages=True)
               checks = [c for r in rules if r["type"] == "required_status_checks"
@@ -163,24 +308,33 @@ jobs:
 
           def trusted_result(n, base, head):
               issuer, writer = os.environ["FACTORY_CHECKS_APP_ID"], os.environ["FACTORY_APP_ID"]
-              unknown = f"trusted_unverified:{head}:{base}"
+              unknown = {name: "check_unverified" for name in sorted(trusted)}
               if issuer != "6187041" or not re.fullmatch("[1-9][0-9]*", writer) or issuer == writer:
                   return unknown
               latest = {}
-              for run in check_runs(head):
-                  name = run["name"]
-                  if name in trusted and (run.get("app") or {}).get("id") == int(issuer):
-                      if name not in latest or run["id"] > latest[name]["id"]:
-                          latest[name] = run
+              try:
+                  for run in check_runs(head):
+                      name = run["name"]
+                      if name in trusted and (run.get("app") or {}).get("id") == int(issuer):
+                          if type(run["id"]) is not int or run["id"] < 1:
+                              return unknown
+                          if name not in latest or run["id"] > latest[name]["id"]:
+                              latest[name] = run
+              except errors:
+                  return unknown
               identity = f"factory:v1:{n}:{base}:{head}"
+              failures = {}
               for name in sorted(trusted):
                   run = latest.get(name)
-                  suffix = name.removeprefix("factory/")
-                  if (not run or run["head_sha"] != head or run.get("external_id") != identity
-                          or run["status"] != "completed"):
-                      return f"trusted_unverified_{suffix}:{head}:{base}"
-                  if run["conclusion"] != "success":
-                      return f"trusted_failed_{suffix}:{head}:{base}"
+                  if (not run or run.get("head_sha") != head or run.get("external_id") != identity
+                          or run.get("status") != "completed"):
+                      failures[name] = "check_unverified"
+                  elif run.get("conclusion") != "success":
+                      output = run.get("output")
+                      code = output.get("summary") if type(output) is dict else None
+                      failures[name] = (code if type(code) is str and code in allowlist[name]
+                                        else "check_unverified")
+              return failures
 
           def green(head, rules, checks):
               if {r["context"] for r in rules} - {c["name"] for c in checks} or any(c["state"] != "SUCCESS" for c in checks):
@@ -376,6 +530,43 @@ jobs:
               elif (live() or {}).get("draft") is True:
                   gh("pr", "close", str(n), "--repo", repo, "--comment", "Closing this draft because Copilot marked the work blocked.")
 
+          def inspect_trusted(n, p):
+              global mode, store
+              head, base = p["head"]["sha"], p["base"]["sha"]
+              failures = trusted_result(n, base, head)
+              live = api(f"pulls/{n}")
+              if (not same(live, head) or live["number"] != n or live["base"]["sha"] != base
+                      or not authorized(live)):
+                  return None
+              # Daily canary PRs need not carry the source issue's label. Their complete diff is one fixed file.
+              real = False
+              if store and mode == "warn":
+                  count = live["changed_files"]
+                  if type(count) is not int or count < 0:
+                      raise ValueError("Invalid change count")
+                  real = (count > 0 and live["user"]["id"] != 368122559 and not blocked(live)
+                          and not labels(live) & {"factory:canary", "factory:smoke"})
+                  if real and count == 1:
+                      files = api(f"pulls/{n}/files?per_page=100", pages=True)
+                      if len(files) != 1 or type(files[0]["filename"]) is not str:
+                          raise ValueError("Incomplete diff")
+                      real = files[0]["filename"] != "docs/factory-canary.md"
+                      current = api(f"pulls/{n}")
+                      if (not same(current, head) or current["base"]["sha"] != base or
+                              labels(current) != labels(live) or not authorized(current) or blocked(current) != blocked(live)):
+                          return None
+              if store:
+                  try:
+                      mode = store.record(n, base, head, not failures, real)
+                  except errors:
+                      store, mode = None, "unverified"
+              if not store:
+                  failures = {"evidence": "state_unverified"}
+              outcome = "warned" if mode == "warn" else "blocked"
+              observations[n] = [f"trusted_{outcome}_{name.removeprefix('factory/')}:{code}:{head}:{base}"
+                                 for name, code in failures.items()]
+              return live
+
           def reconcile(n):
               q = queue(n)
 
@@ -393,23 +584,30 @@ jobs:
                       raise ValueError("Native queue not enabled")
 
               p = verify(api, f"pulls/{n}")
-              if p["state"] != "open" or p["base"]["ref"] != "main":
+              if p["number"] != n or p["state"] != "open" or p["base"]["ref"] != "main":
                   return
               head, base = p["head"]["sha"], p["base"]["sha"]
               if not all(re.fullmatch("[a-f0-9]{40}", sha) for sha in (head, base)):
                   withdrawn(n, q)
                   raise ValueError("Invalid PR revision")
+              if same(p, head) and q["headRefOid"] == head and authorized(p):
+                  candidates[n] = p
+
               def eligible(p):
                   return same(p, head) and p["base"]["sha"] == base and not labels(p) & holds and authorized(p) and not blocked(p)
 
               def admission(p):
-                  reason = verify(trusted_result, n, base, head)
+                  live = verify(inspect_trusted, n, p)
+                  if not live or not eligible(live) or live["draft"] != p["draft"] or managed(live) != managed(p):
+                      withdrawn(n, verify(queue, n))
+                      return "stale_revision"
+                  if observations[n] and mode != "warn":
+                      withdrawn(n, verify(queue, n))
+                      return observations[n][0]
                   live = verify(api, f"pulls/{n}")
                   if not eligible(live) or live["draft"] != p["draft"] or managed(live) != managed(p):
-                      reason = "stale_revision"
-                  if reason:
                       withdrawn(n, verify(queue, n))
-                  return reason
+                      return "stale_revision"
 
               def pending(q):
                   # Preserve the verified migration boundary for legacy Actions requests.
@@ -522,21 +720,34 @@ jobs:
                   if submission_failed:
                       raise RuntimeError("Admission not confirmed")
                   return "checks_waiting"
+              return admission(p)
 
-          skipped, reasons = [], []
+          skipped, reasons, observations, candidates = set(), {}, {}, {}
+          def run(n):
+              observations.pop(n, None)
+              candidates.pop(n, None)
+              try:
+                  reason = reconcile(n)
+                  # Independent holds still win. Report trusted diagnostics even when no admission was attempted.
+                  if n in candidates and n not in observations and reason != "stale_revision":
+                      inspect_trusted(n, candidates[n])
+              except errors:
+                  skipped.add(n)
+                  reason = "merge_error"
+              reasons[n] = reason
           for row in api("pulls?state=open&base=main&per_page=100", pages=True):
               n = row["number"]
               if type(n) is not int or n <= 0:
                   raise ValueError("Invalid PR number")
-              try:
-                  reason = reconcile(n)
-              except (RuntimeError, ValueError, KeyError, TypeError):
-                  skipped.append(str(n))
-                  reason = "merge_error"
-              if reason:
-                  reasons.append(f"{n}:{reason}")
+              run(n)
+          # A later PR may latch blocking, or expose a bad ledger. Revisit earlier admissions under that mode.
+          for n, prior in list(observations.items()):
+              if mode == "unverified" or mode == "block" and any(code.startswith("trusted_warned_") for code in prior):
+                  run(n)
+          diagnostics = [f"{n}:{code}" for n, reason in reasons.items()
+                         for code in dict.fromkeys([*observations.get(n, []), reason]) if code]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              print("skipped=" + " ".join(skipped), "reasons=" + " ".join(reasons),
+              print("skipped=" + " ".join(map(str, sorted(skipped))), "reasons=" + " ".join(diagnostics), f"trusted_mode={mode}",
                     f"gh_operations={operations}", sep="\n", file=output)
           if skipped:
-              raise SystemExit("Could not reconcile PRs: " + ", ".join(skipped))
+              raise SystemExit("Could not reconcile PRs: " + ", ".join(map(str, sorted(skipped))))

@@ -187,7 +187,7 @@ class WatchdogNudgeTests(unittest.TestCase):
         clean = PR | {"mergeable_state": "clean"}
         actor = {"login": "changelog-factory[bot]", "databaseId": 368122559}
         removal = {"__typename": "RemovedFromMergeQueueEvent", "reason": "MANUAL", "actor": actor, "beforeCommit": None}
-        failed = f"7:trusted_failed_review:{SHA}:{BASE}"
+        failed = f"7:trusted_blocked_review:tree_incomplete:{SHA}:{BASE}"
         opts = {"pr": clean, "event": removal, "runs": [red], "merge": f"8:merge_error {failed}"}
         text = body(SHA, trusted="factory/review")
         self.assertEqual(self.execute(**opts, comments=[comment("c" * 40)]), ["body=" + text])
@@ -197,7 +197,8 @@ class WatchdogNudgeTests(unittest.TestCase):
             {"runs": [red | {"app": {"id": 999}}]}, {"runs": [red | {"external_id": ""}]},
             {"runs": [red | {"head_sha": BASE}]}, {"runs": [red | {"status": "in_progress"}]},
             {"queued": True}, {"armed": True},
-            {"merge": f"7:trusted_failed_review:{SHA}:{'c' * 40}"}, {"merge": failed.replace("review", "unsafe")},
+            {"merge": failed.replace(BASE, "c" * 40)}, {"merge": failed.replace("review", "unsafe")},
+            {"merge": failed.replace("blocked", "warned")},
             {"merge": "", "observations": failed}, {"merge": f"7:merge_error {failed.replace('7:', '8:', 1)}"},
             {"timeline": [START]},
             {"final": clean | {"base": {"ref": "main", "sha": "c" * 40}}},
@@ -213,7 +214,7 @@ class WatchdogNudgeTests(unittest.TestCase):
         core = CI | {"id": 3, "conclusion": "success", "completed_at": "2026-01-01T10:00:00Z"}
         stale = CI | {"id": 4, "name": "factory/privacy", "app": {"id": 6187041},
                       "external_id": f"factory:v1:7:{'c' * 40}:{SHA}"}
-        opts = {"pr": PR | {"mergeable_state": "clean"}, "merge": f"7:trusted_unverified_privacy:{SHA}:{BASE}"}
+        opts = {"pr": PR | {"mergeable_state": "clean"}, "merge": f"7:trusted_blocked_privacy:check_unverified:{SHA}:{BASE}"}
         for evidence in ([core], [stale, core], [stale | {"app": {"id": 1}}, core]):
             self.assertEqual(self.execute(**opts, runs=evidence), ["body=" + body(SHA, trusted="factory/privacy")])
         for evidence in ([], [core | {"status": "in_progress"}], [core | {"completed_at": "2099-01-01T00:00:00Z"}],

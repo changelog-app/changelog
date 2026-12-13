@@ -234,7 +234,7 @@ def approved_plan(pr):
     resource = api("GET", f"issues/{issue}")
     comments = api("GET", f"issues/{issue}/comments?per_page=100")
     if len(comments) >= 100 or resource["comments"] != len(comments):
-        return None
+        raise EvaluationError("plan_unverified")
     return approved_paths(resource, comments, pr["number"], datetime.now(timezone.utc))
 
 

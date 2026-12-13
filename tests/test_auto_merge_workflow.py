@@ -8,6 +8,7 @@ from unittest.mock import patch
 from urllib.parse import unquote
 
 from tests.factory_fixtures import REPO
+from scripts.factory.trusted_reasons import CHECK_REASONS
 
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/factory-auto-merge.yml"
@@ -22,6 +23,10 @@ CHECKS_APP = 6187041
 CONTEXTS = ("factory/invariants", "factory/privacy", "factory/plan-scope", "factory/review")
 OWNER = "synthetic-owner"
 LINK = {"number": 9, "repository": {"owner": {"login": REPO.split("/")[0]}, "name": REPO.split("/")[1]}}
+STATE_PREFIX = "factory:trusted-state-"
+STATE_HEADER = "<!-- factory-trusted-rollout:v1 -->\n"
+CHOICE = "<!-- factory-answer:v1:7681900192:7681957931:reaction:503529326:A -->"
+BOT = 41898282
 
 
 class AutoMergeWorkflowTests(unittest.TestCase):
@@ -39,6 +44,14 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.trusted = {}
         self.checks_app_id = str(CHECKS_APP)
         self.writer_app_id = "123"
+        self.node = "IC_synthetic"
+        self.anchor_events = [{"event": "labeled", "actor": {"id": BOT},
+                               "label": {"name": STATE_PREFIX + self.node}}]
+        self.state_comment = {
+            "body": STATE_HEADER + '"block"', "lastEditedAt": None, "editor": None,
+            "author": {"__typename": "Bot", "databaseId": BOT},
+            "repository": {"nameWithOwner": REPO}, "issue": {"number": 161},
+        }
         self.add(7)
         self.rules = [{"type": "merge_queue"}, {"type": "required_status_checks", "parameters": {
             "required_status_checks": [{"context": n, "integration_id": 1} for n in ("ci-core", "ci-ios")]}}]
@@ -71,7 +84,8 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.last[n] = []
         self.trusted[head] = [
             {"id": 100 + i, "name": name, "app": {"id": CHECKS_APP}, "status": "completed", "conclusion": "success",
-             "head_sha": head, "external_id": f"factory:v1:{n}:{self.pulls[n]['base']['sha']}:{head}"}
+             "head_sha": head, "external_id": f"factory:v1:{n}:{self.pulls[n]['base']['sha']}:{head}",
+             "output": {"summary": "evaluation_incomplete"}}
             for i, name in enumerate(CONTEXTS)
         ]
         return self.pulls[n]
@@ -80,13 +94,21 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         tool, *args = cmd
         self.assertEqual(tool, "gh")
         route = next((a.removeprefix(f"repos/{REPO}/") for a in args if a.startswith(f"repos/{REPO}/")), "")
-        issue_only = route.startswith(("issues/9", "labels/")) or args[0] == "label"
+        state_read = args[:2] == ["api", "graphql"] and any("... on IssueComment" in arg for arg in args)
+        state_write = args[:2] == ["api", "graphql"] and any("updateIssueComment" in arg for arg in args)
+        issue_only = state_read or state_write or route.startswith(("issues/9", "issues/161", "issues/comments/", "labels")) or args[0] == "label"
         self.assertEqual(env["GH_TOKEN"], "issue-test" if issue_only else self.token)
         self.hook(args)
         if self.fail_call(args):
             return subprocess.CompletedProcess(cmd, 1, "", "")
         result = None
-        if args[:2] == ["api", "graphql"]:
+        if state_write:
+            self.assertEqual(args[-3], "id=" + self.node)
+            self.state_comment["body"] = args[-1].removeprefix("body=")
+        elif state_read:
+            self.assertEqual(args[-1], "id=" + self.node)
+            result = {"data": {"node": self.state_comment}}
+        elif args[:2] == ["api", "graphql"]:
             query = next(a for a in args if a.startswith("query="))
             if "query=mutation" in query:
                 self.assertIn("dequeuePullRequest(input:{id:$id})", query)
@@ -100,7 +122,20 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 result = {"data": {"repository": {"pullRequest": self.queue[n] | {"timelineItems": {"nodes": self.last[n]}}}}}
         elif args[0] == "api":
             pages = "--slurp" in args
-            if "--method" in args:
+            if route.startswith("issues/161/events?"):
+                result = self.anchor_events
+            elif route == "issues/comments/7681966839":
+                result = {"id": 7681966839, "issue_url": f"https://api.github.com/repos/{REPO}/issues/161",
+                          "user": {"id": BOT}, "created_at": START, "updated_at": START, "body": CHOICE}
+            elif route == "issues/161/comments":
+                self.state_comment["body"] = args[-1].removeprefix("body=")
+                result = {"user": {"id": BOT}, "node_id": self.node}
+            elif route == "issues/161/labels":
+                self.anchor_events.append({"event": "labeled", "actor": {"id": BOT},
+                                           "label": {"name": args[-1].removeprefix("labels[]=")}})
+            elif route == "labels":
+                self.assertEqual(args[-3], "name=" + STATE_PREFIX + self.node)
+            elif "--method" in args:
                 self.writes.append((int(route.split("/")[1]), route.split("/")[2]))
             elif route.startswith("pulls?"):
                 result = list(self.pulls.values())
@@ -169,11 +204,12 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                    "FACTORY_CHECKS_APP_ID": self.checks_app_id, "ALLOWED_AUTHORS": json.dumps([OWNER]),
                    "MIGRATION_VERIFIED": str(self.verified).lower(), "RECOVERY_CLEAR": str(self.recovery).lower()}
             with patch.dict(os.environ, env), patch.object(subprocess, "run", self.fixture):
+                self.scope = {}
                 if error:
                     with self.assertRaises(SystemExit):
-                        exec(self.script, {})
+                        exec(self.script, self.scope)
                 else:
-                    exec(self.script, {})
+                    exec(self.script, self.scope)
             self.outputs = dict(line.split("=", 1) for line in output.read_text().splitlines()) if output.exists() else {}
         return self.writes
 
@@ -183,6 +219,112 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertEqual(self.sweep(), [(7, "arm"), (8, "arm")])
         self.assertEqual(self.sweep(), [])
         self.assertGreater(int(self.outputs["gh_operations"]), 3)
+
+    def test_rollout_persists_distinct_passes_resets_and_latches(self):
+        self.anchor_events.clear()
+        self.add(7, changed_files=2)
+        self.add(8, changed_files=2)
+        self.assertEqual(self.sweep(), [(7, "arm"), (8, "arm")])
+        self.assertEqual(self.outputs["trusted_mode"], "warn")
+        self.assertEqual(self.sweep(), [])
+        self.assertEqual(json.loads(self.state_comment["body"].removeprefix(STATE_HEADER))["streak"], 2)
+
+        self.add(9, changed_files=2)
+        self.trusted[self.pulls[9]["head"]["sha"]].pop()
+        self.assertEqual(self.sweep(), [(9, "arm")])
+        self.assertIn("9:trusted_warned_review:check_unverified:", self.outputs["reasons"])
+        self.add(7, head=OLDER, changed_files=2)
+        self.assertEqual(self.sweep(), [(7, "arm")])
+        self.assertEqual(json.loads(self.state_comment["body"].removeprefix(STATE_HEADER))["streak"], 0)
+        for n in (10, 11):
+            self.add(n, changed_files=2)
+            self.assertEqual(self.sweep(), [(n, "arm")])
+            self.assertEqual(self.outputs["trusted_mode"], "warn")
+        self.add(12, changed_files=2)
+        self.assertEqual(self.sweep(), [(12, "arm"), (9, "dequeue")])
+        self.assertEqual(self.outputs["trusted_mode"], "block")
+        self.assertIn("9:trusted_blocked_review:check_unverified:", self.outputs["reasons"])
+        self.trusted[OLDER].pop()
+        self.assertEqual(self.sweep(), [(7, "dequeue")])
+        self.assertEqual(self.outputs["trusted_mode"], "block")
+        self.assertEqual(self.state_comment["body"], STATE_HEADER + '"block"')
+
+    def test_warn_reports_current_failures_without_relaxing_native_holds(self):
+        self.anchor_events.clear()
+        self.draft(changed_files=2)
+        self.add(8, queued=True, labels=[{"name": "factory:halt"}], changed_files=2)
+        self.trusted[HEAD][1].update(conclusion="failure", output={"summary": "private text"})
+        self.trusted[HEAD][2].update(conclusion="failure", output={"summary": "plan_missing"})
+        other = self.pulls[8]["head"]["sha"]
+        self.trusted[other][-1].update(conclusion="failure", output={"summary": "policy_halted"})
+        self.assertEqual(self.sweep(), [(7, "ready"), (7, "arm"), (8, "dequeue")])
+        self.assertEqual(set(self.outputs["reasons"].split()), {
+            f"7:trusted_warned_privacy:check_unverified:{HEAD}:{BASE}",
+            f"7:trusted_warned_plan-scope:plan_missing:{HEAD}:{BASE}",
+            f"8:trusted_warned_review:policy_halted:{other}:{BASE}",
+        })
+        self.assertEqual(self.sweep(), [])
+        self.assertEqual(self.scope["allowlist"], CHECK_REASONS)
+
+    def test_wrong_issuer_and_stale_bindings_never_count_in_warn_mode(self):
+        self.anchor_events.clear()
+        for n in (7, 8, 9):
+            self.add(n, changed_files=2)
+        self.trusted[HEAD][0]["app"] = {"id": 123}
+        self.trusted[self.pulls[8]["head"]["sha"]][0]["head_sha"] = OLDER
+        self.trusted[self.pulls[9]["head"]["sha"]][0]["external_id"] = f"factory:v1:9:{OLDER}:{HEAD}"
+        self.assertEqual(self.sweep(), [(7, "arm"), (8, "arm"), (9, "arm")])
+        self.assertEqual(self.outputs["trusted_mode"], "warn")
+        self.assertEqual(json.loads(self.state_comment["body"].removeprefix(STATE_HEADER))["credited"], [])
+
+    def test_rollout_excludes_daily_canary_empty_pr_and_smoke_recovery(self):
+        self.anchor_events.clear()
+        self.add(7, changed_files=1)
+        self.files = [{"filename": "docs/factory-canary.md", "status": "modified"}]
+        self.add(8, changed_files=0)
+        p = self.add(9, changed_files=1, user={"id": 368122559, "type": "Bot", "login": APP},
+                     labels=[{"name": t} for t in ("factory:revert", "factory:unblocker")])
+        p["head"]["ref"] = "fix/smoke-revert-123"
+        self.assertEqual(self.sweep(), [(7, "arm"), (8, "arm"), (9, "arm")])
+        self.assertEqual(json.loads(self.state_comment["body"].removeprefix(STATE_HEADER))["credited"], [])
+
+    def test_duplicate_anchor_or_missing_edited_or_corrupt_state_blocks_even_green(self):
+        for defect in ("duplicate", "unlabeled", "missing", "edited", "corrupt", "wrong_issue", "wrong_repo"):
+            with self.subTest(defect=defect):
+                self.setUp()
+                self.add(7, queued=True, armed=True)
+                if defect == "duplicate":
+                    self.anchor_events *= 2
+                elif defect == "unlabeled":
+                    self.anchor_events.append(self.anchor_events[0] | {"event": "unlabeled"})
+                elif defect == "missing":
+                    self.state_comment = None
+                elif defect == "edited":
+                    self.state_comment.update(editor={"__typename": "User"}, lastEditedAt=FINISH)
+                elif defect == "corrupt":
+                    self.state_comment["body"] = STATE_HEADER + '{"credited":[7],"failed":{},"streak":2}'
+                elif defect == "wrong_issue":
+                    self.state_comment["issue"]["number"] += 1
+                elif defect == "wrong_repo":
+                    self.state_comment["repository"]["nameWithOwner"] = "outside/repo"
+                self.assertEqual(self.sweep(), [(7, "dequeue"), (7, "disarm")])
+                self.assertEqual(self.outputs["trusted_mode"], "unverified")
+                self.assertEqual(self.outputs["reasons"], f"7:trusted_blocked_evidence:state_unverified:{HEAD}:{BASE}")
+
+    def test_unverified_state_write_never_readies_or_admits(self):
+        self.anchor_events.clear()
+        self.draft(changed_files=2)
+        self.fail_call = lambda args: any("updateIssueComment" in arg for arg in args)
+        self.assertEqual(self.sweep(), [])
+        self.assertEqual(self.outputs["trusted_mode"], "unverified")
+        self.assertEqual(self.outputs["reasons"], f"7:trusted_blocked_evidence:state_unverified:{HEAD}:{BASE}")
+
+    def test_receipt_unreadable_is_not_fresh_warn_state(self):
+        self.anchor_events.clear()
+        self.add(7, queued=True)
+        self.fail_call = lambda args: any("issues/comments/7681966839" in arg for arg in args)
+        self.assertEqual(self.sweep(), [(7, "dequeue")])
+        self.assertEqual(self.outputs["trusted_mode"], "unverified")
 
     def test_each_hold_withdraws_both_states_without_disturbing_peer(self):
         self.add(8, queued=True)
@@ -260,7 +402,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 self.add(7, queued=True, armed=True)
                 self.trusted[HEAD] = [r for r in self.trusted[HEAD] if r["name"] != context]
                 self.assertEqual(self.sweep(), [(7, "dequeue"), (7, "disarm")])
-                self.assertEqual(self.outputs["reasons"], f"7:trusted_unverified_{context.split('/')[1]}:{HEAD}:{BASE}")
+                self.assertEqual(self.outputs["reasons"], f"7:trusted_blocked_{context.split('/')[1]}:check_unverified:{HEAD}:{BASE}")
                 self.assertEqual(self.sweep(), [])
 
     def test_only_newest_id_from_trusted_issuer_counts(self):
@@ -271,7 +413,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         runs.insert(0, red)
         runs.append(green | {"id": red["id"] + 5, "app": {"id": int(self.writer_app_id)}})
         self.assertEqual(self.sweep(), [(7, "dequeue")])
-        self.assertEqual(self.outputs["reasons"], f"7:trusted_failed_review:{HEAD}:{BASE}")
+        self.assertEqual(self.outputs["reasons"], f"7:trusted_blocked_review:evaluation_incomplete:{HEAD}:{BASE}")
         runs.insert(1, green | {"id": red["id"] + 1})
         self.assertEqual(self.sweep(), [(7, "arm")])
 
@@ -285,7 +427,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 run = self.trusted[HEAD][-1]
                 self.trusted[HEAD].append(run | {"id": run["id"] + 1} | change)
                 self.assertEqual(self.sweep(), [])
-                self.assertEqual(self.outputs["reasons"], f"7:trusted_unverified_review:{HEAD}:{BASE}")
+                self.assertEqual(self.outputs["reasons"], f"7:trusted_blocked_review:check_unverified:{HEAD}:{BASE}")
 
     def test_trusted_issuer_must_be_numeric_checks_app(self):
         for issuer in (int(self.writer_app_id), str(CHECKS_APP)):
@@ -293,13 +435,14 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 self.add(7, armed=True)
                 self.trusted[HEAD][-1]["app"] = {"id": issuer}
                 self.assertEqual(self.sweep(), [(7, "disarm")])
-                self.assertEqual(self.outputs["reasons"], f"7:trusted_unverified_review:{HEAD}:{BASE}")
+                self.assertEqual(self.outputs["reasons"], f"7:trusted_blocked_review:check_unverified:{HEAD}:{BASE}")
 
     def test_writer_cannot_serve_as_trusted_issuer(self):
         self.writer_app_id = self.checks_app_id
         self.add(7, queued=True, armed=True)
         self.assertEqual(self.sweep(), [(7, "dequeue"), (7, "disarm")])
-        self.assertEqual(self.outputs["reasons"], f"7:trusted_unverified:{HEAD}:{BASE}")
+        self.assertEqual(set(self.outputs["reasons"].split()), {
+            f"7:trusted_blocked_{name.split('/')[1]}:check_unverified:{HEAD}:{BASE}" for name in CONTEXTS})
 
     def test_changed_trusted_result_blocks_ready_and_enqueue(self):
         for before_ready in (True, False):
@@ -314,7 +457,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                     seen_pr |= reread
                 self.hook = change
                 self.assertEqual(self.sweep(), [] if before_ready else [(7, "ready")])
-                self.assertEqual(self.outputs["reasons"], f"7:trusted_failed_review:{HEAD}:{BASE}")
+                self.assertEqual(self.outputs["reasons"], f"7:trusted_blocked_review:evaluation_incomplete:{HEAD}:{BASE}")
 
     def test_base_change_after_ready_invalidates_green_proof_before_enqueue(self):
         p = self.draft()
@@ -362,7 +505,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.queue[7]["autoMergeRequest"]["enabledBy"]["login"] = "github-actions[bot]"
         self.trusted[HEAD][-1]["conclusion"] = "failure"
         self.assertEqual(self.sweep(), [(7, "disarm")])
-        self.assertEqual(self.outputs["reasons"], f"7:trusted_failed_review:{HEAD}:{BASE}")
+        self.assertEqual(self.outputs["reasons"], f"7:trusted_blocked_review:evaluation_incomplete:{HEAD}:{BASE}")
 
     def draft(self, **changes):
         return self.add(7, draft=True, assignees=[{"id": 198982749}], **changes)
