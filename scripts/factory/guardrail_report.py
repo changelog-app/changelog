@@ -166,14 +166,14 @@ def stalled_notice(body):
                         r"\. Please review the failed checks\.", body)
 
 
-def stalled_changes(comments, start, end):
+def stalled_changes(repo, comments, start, end):
     # Read unedited, typed notices. Never quote arbitrary comment bodies in the digest.
     stalled = set()
     for c in comments:
         if not _owned(c) or not start <= _time(c["created_at"]) < end:
             continue
         match = stalled_notice(c["body"])
-        if match and c["issue_url"].endswith("/issues/" + match[1]):
+        if match and c["issue_url"] == f"https://api.github.com/repos/{repo}/issues/{match[1]}":
             stalled.add(int(match[1]))
     return stalled
 

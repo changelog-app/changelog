@@ -244,6 +244,7 @@ jobs:
         run: python3 -m scripts.factory.repair stop
         env:
           GH_TOKEN: ${{ github.token }}
+          CHECK_REPAIR_HEALTH: ${{ vars.FACTORY_ASSIGN_ENABLED == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI')) }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
 

@@ -143,9 +143,10 @@ class WorkflowInvariantsTest < Minitest::Test
 
   def test_required_contexts_cannot_be_spoofed_skipped_or_given_write_access
     job = { "steps" => [{ "run" => "echo synthetic" }] }
-    w = { "on" => { "pull_request" => nil, "merge_group" => { "types" => ["checks_requested"] } },
+    w = { "on" => { "pull_request" => nil, "merge_group" => { "types" => ["checks_requested"] }, "push" => { "branches" => ["main"] } },
           "permissions" => {}, "jobs" => { "ci-core" => job, "ci-ios" => { "steps" => [{ "run" => "echo ios" }] } } }
     assert_empty policy(w, I::CI)
+    refute_empty policy(w.merge("on" => w["on"].merge("push" => nil)), I::CI)
     refute_empty policy(w, ".github/workflows/example.yml")
     refute_empty policy(workflow(job.merge("name" => "${{ inputs.context }}"), "other", "push"), ".github/workflows/example.yml")
     refute_empty policy(w.merge("jobs" => { "ci-core" => job }), I::CI)

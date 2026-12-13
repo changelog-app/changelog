@@ -164,8 +164,9 @@ Planner reviews architecture/simplicity, design/accessibility,
 security/privacy and tests. Verifier logs fixed reason codes, never rejected
 text. Invalid model output gets one retry on the same issue revision after
 the bot removes its unverified comment. Retry prompt gets only the code.
-Changed or malformed issue input blocks retry. Investigate a missing plan
-before requesting a new run; a label alone does not establish approval.
+Changed or malformed issue input blocks retry. With `FACTORY_PLANNER_ENABLED`
+set, timer and manual runs can reserve up to two retries for a missing plan.
+A label alone does not establish approval.
 If invalid model output set `factory:plan-failed`, clear it before explicitly
 replanning. The inference token stays outside the gh-aw
 agent container. Owner decides consequential options, not routine PRs.
@@ -200,8 +201,12 @@ while `main` still names the merge. Recovery records the bug before minting
 the App token. A verified failure can propose at most one revert per original
 PR; normal merge checks still apply.
 
-`CI` completion wakes the controller.
-GitHub's native queue requests `ci-core` and `ci-ios` on the merge-group SHA.
+`CI` runs `ci-core` and `ci-ios` for pull requests, merge groups and pushes
+to `main`. Completion wakes the controller. GitHub's native queue checks
+the merge-group SHA, not the previously tested PR head.
+Feature-branch pushes do not start a second CI run. A manual dispatch on
+a non-`main` ref runs both checks. Dispatch or schedule on `main` runs
+artifact packaging without repeating those checks.
 The Swift CodeQL shadow and PR-bound trusted checks do not run on that SHA.
 The controller requests `gh pr merge --auto` for each eligible ready head.
 GitHub orders entries and tests them against `main`. PR branches need no update.
@@ -213,8 +218,12 @@ bounded repair request. See [ADR 0013](decisions/0013-factory-watchdog.md).
 Repair uses fixed, head-bound owner comments: at most one per head and two
 per PR, across all repair reasons. Missing or stale trusted checks get a
 20-minute grace period after `ci-core` completes. A pending check does not
-trigger a nudge. A repeated CI event grants no extra attempt. If runner
-health or session state cannot be verified, leave the PR for inspection.
+trigger a nudge. A repeated CI event grants no extra attempt. Two red CI
+rounds stop work for a decision. A nudge requires a verified successful
+`main` simulator run and fewer than three possibly failing PRs since then.
+An unknown runner or session state blocks the nudge. The controller does
+not rerun failed runners, restart stuck sessions or resume work by date.
+Investigate those cases manually.
 
 [Run 49103299526](https://github.com/changelog-app/changelog/actions/runs/49103299526)
 published both unsigned artifacts from `main` before the workflows were combined.

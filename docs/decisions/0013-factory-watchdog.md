@@ -62,6 +62,8 @@ Skip halted issues. Only the owner clears a halt.
 ### Recovery constraints
 
 These are limits on automated recovery, not a promise that a retry will run.
+The controller reserves missing-plan retries. Runner reruns, stuck-session
+restarts and date-based unparking require manual recovery.
 For a stuck Copilot assignment, check the session timeline, linked PRs and
 pushes. Allow one reassignment through the normal assignment queue after
 30 minutes without a start, over 60 minutes running, or completion without

@@ -1,6 +1,7 @@
 name: CI
 on:
   push:
+    branches: [main]
   pull_request:
   merge_group:
     types: [checks_requested]
@@ -37,7 +38,7 @@ jobs:
 
   ci-preflight:
     name: ci-preflight
-    if: ${{ !cancelled() && contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) }}
+    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -102,7 +103,7 @@ jobs:
 
   ci-core:
     name: ci-core
-    if: ${{ !cancelled() && contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) }}
+    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}
     needs: ci-preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -170,9 +171,7 @@ jobs:
 
   ci-ios:
     name: ci-ios
-    if: >-
-      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}
     runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 30
     permissions:

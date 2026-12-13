@@ -99,7 +99,7 @@ def main(mode):
             if SHA.fullmatch(head):
                 checked.append([n, head])
     inspect(api(root + "/pulls?state=open&base=main&per_page=100", paginate=True), stop)
-    if checked and runner_clear(root):
+    if checked and os.environ.get("CHECK_REPAIR_HEALTH") == "true" and runner_clear(root):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print("checked=" + json.dumps(checked, separators=(",", ":")), file=output)
 

@@ -40,7 +40,7 @@ def digest(repo, number, now, read, *, dry_run=False):
         return
     expiry = date.fromisoformat(os.environ["ASSIGNMENT_EXPIRY"])
     query = urlencode({"since": start.isoformat(), "per_page": 100})
-    stalled = guardrail_report.stalled_changes(api(f"repos/{repo}/issues/comments?{query}", paginate=True), start, end)
+    stalled = guardrail_report.stalled_changes(repo, api(f"repos/{repo}/issues/comments?{query}", paginate=True), start, end)
     changes = guardrail_report.merged_changes(read, start, end)
     lines = [marker, f"Week of {start.date()}. Reply to pending decisions in #79."]
     if stalled:

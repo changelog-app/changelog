@@ -17,9 +17,7 @@ module FactoryWorkflowInvariants
   CHECK_SCOPE = "${{ (inputs.dry_run || github.event_name == 'schedule') && 'read' || 'write' }}"
   CI_GUARDS = [
     "!cancelled()", "always()",
-    %q{!cancelled() && contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name)},
-    "!cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || " \
-      "(github.event_name == 'push' && #{MAIN}))"
+    "!cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'))"
   ].freeze
 
   # Names only. A matching environment does not grant another job access.
@@ -111,7 +109,7 @@ module FactoryWorkflowInvariants
     if path == CI
       raise ArgumentError, "required checks missing or filtered" unless (REQUIRED - jobs.keys).empty? &&
         events.key?("pull_request") && [nil, {}].include?(events["pull_request"]) &&
-        events["merge_group"] == { "types" => ["checks_requested"] }
+        events["merge_group"] == { "types" => ["checks_requested"] } && events["push"] == { "branches" => ["main"] }
     end
     planner = path == PLANNER
     dispatch_inputs = events.dig("workflow_dispatch", "inputs")

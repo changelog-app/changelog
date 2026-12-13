@@ -18,14 +18,13 @@ class CIConcurrencyTests(unittest.TestCase):
             result = subprocess.run(["bash", "-ec", run], env=os.environ | {"UPDATES": json.dumps(updates)})
             self.assertEqual(result.returncode == 0, valid)
 
-    def test_required_jobs_can_stop_on_cancellation(self):
-        ci = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
-        for job in ("ci-preflight", "ci-core"):
-            self.assertEqual(ci[job]["if"], "${{ !cancelled() && contains(fromJSON("
-                             """'["pull_request","merge_group","push"]'), github.event_name) }}""")
-        self.assertEqual(ci["ci-ios"]["if"], "!cancelled() && (github.event_name == 'pull_request' || "
-                         "github.event_name == 'merge_group' || (github.event_name == 'push' && "
-                         "github.ref == 'refs/heads/main'))")
+    def test_feature_heads_never_receive_an_artifact_only_or_duplicate_push_check(self):
+        workflow = load_workflow(WORKFLOWS / "ci.yml")
+        self.assertEqual(workflow["true"]["push"], {"branches": ["main"]})
+        ci = workflow["jobs"]
+        for job in ("ci-preflight", "ci-core", "ci-ios"):
+            self.assertEqual(ci[job]["if"], "${{ !cancelled() && (github.ref != 'refs/heads/main' || "
+                             "(github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}")
         self.assertEqual(ci["ci-core"]["needs"], "ci-preflight")
         require = next(step for step in ci["ci-core"]["steps"] if step.get("name") == "Require preflight")
         self.assertEqual(require["run"], 'test "$PREFLIGHT_RESULT" = success')
