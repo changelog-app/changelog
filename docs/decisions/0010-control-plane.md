@@ -28,6 +28,8 @@ Each must report completed `success` on the live head, from `FACTORY_CHECKS_APP_
 (not the merge App), with `external_id` equal to `factory:v1:<PR>:<base SHA>:<head SHA>`.
 A hold or failed verification blocks admission. On reconciliation, the controller
 withdraws any queue entry or pending auto-merge request that no longer qualifies.
+If `main` advances, old successes no longer qualify. Rerunning PR CI triggers
+evaluation against the new base without changing the PR branch.
 
 Ruleset `29270149` still requires only `ci-core` and `ci-ios`. The trusted
 publisher runs after PR CI, not on `merge_group`. A PR-head result proves

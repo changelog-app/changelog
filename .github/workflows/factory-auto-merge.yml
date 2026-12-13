@@ -111,7 +111,8 @@ jobs:
           if not os.environ["GH_TOKEN"] or not isinstance(allowed, list) or not all(type(a) is str for a in allowed):
               raise SystemExit("Invalid merge credentials or author configuration")
           issue_token = os.environ.pop("ISSUE_TOKEN")
-          holds = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected"}
+          holds = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected",
+                   "blocked", "factory:blocked"}
           trusted = {"factory/invariants", "factory/privacy", "factory/plan-scope", "factory/review"}
           operations = 0
 

@@ -260,7 +260,8 @@ def publish(run, report):
         if not latest or identity(latest) != identity(pr) or metadata(latest) != metadata(pr):
             raise ValueError("PR advanced during review")
         halted = any(label["name"] == "factory:halt" for label in latest["labels"])
-    for name in CHECKS:
+    # A partial rerun must not replace the previous failure before publishing its new failure.
+    for name in sorted(CHECKS, key=results.__getitem__):
         api("POST", "check-runs", {
             "name": name, "head_sha": report["head"], "status": "completed",
             "external_id": f"factory:v1:{pr['number']}:{report['base']}:{report['head']}",

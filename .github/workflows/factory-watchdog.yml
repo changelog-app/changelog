@@ -154,7 +154,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           WATCHDOG_REASONS: ${{ needs.watchdog.outputs.reasons }}
-          MERGE_REASONS: ${{ needs.merge.result == 'success' && needs.merge.outputs.reasons || '' }}
+          MERGE_REASONS: ${{ needs.merge.outputs.reasons }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           GH_REPO: ${{ github.repository }}
           ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}

@@ -186,7 +186,8 @@ class AutoMergeWorkflowTests(unittest.TestCase):
 
     def test_each_hold_withdraws_both_states_without_disturbing_peer(self):
         self.add(8, queued=True)
-        for label in ("factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected"):
+        for label in ("factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected",
+                      "blocked", "factory:blocked"):
             for queued, armed, expected in ((True, False, ["dequeue"]), (False, True, ["disarm"]),
                                            (True, True, ["dequeue", "disarm"]), (False, False, [])):
                 with self.subTest(label=label, queued=queued, armed=armed):

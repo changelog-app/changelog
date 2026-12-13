@@ -48,8 +48,7 @@ class WatchdogNudgeTests(unittest.TestCase):
     def test_ci_completion_enables_only_main_nudges(self):
         self.assertNotIn("workflow_run", self.workflow["true"])
         self.assertEqual(self.job["needs"], ["watchdog", "merge"])
-        self.assertEqual(self.job["steps"][0]["env"]["MERGE_REASONS"],
-                         "${{ needs.merge.result == 'success' && needs.merge.outputs.reasons || '' }}")
+        self.assertEqual(self.job["steps"][0]["env"]["MERGE_REASONS"], "${{ needs.merge.outputs.reasons }}")
         self.assertEqual(self.job["if"], "!cancelled() && needs.watchdog.result == 'success' && "
                          "needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 && "
                          "vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' "
@@ -189,7 +188,7 @@ class WatchdogNudgeTests(unittest.TestCase):
         actor = {"login": "changelog-factory[bot]", "databaseId": 368122559}
         removal = {"__typename": "RemovedFromMergeQueueEvent", "reason": "MANUAL", "actor": actor, "beforeCommit": None}
         failed = f"7:trusted_failed_review:{SHA}:{BASE}"
-        opts = {"pr": clean, "event": removal, "runs": [red], "merge": failed}
+        opts = {"pr": clean, "event": removal, "runs": [red], "merge": f"8:merge_error {failed}"}
         text = body(SHA, trusted="factory/review")
         self.assertEqual(self.execute(**opts, comments=[comment("c" * 40)]), ["body=" + text])
         self.assertEqual(self.retries, "7:repair:0")
@@ -199,7 +198,8 @@ class WatchdogNudgeTests(unittest.TestCase):
             {"runs": [red | {"head_sha": BASE}]}, {"runs": [red | {"status": "in_progress"}]},
             {"queued": True}, {"armed": True},
             {"merge": f"7:trusted_failed_review:{SHA}:{'c' * 40}"}, {"merge": failed.replace("review", "unsafe")},
-            {"merge": "", "observations": failed}, {"timeline": [START]},
+            {"merge": "", "observations": failed}, {"merge": f"7:merge_error {failed.replace('7:', '8:', 1)}"},
+            {"timeline": [START]},
             {"final": clean | {"base": {"ref": "main", "sha": "c" * 40}}},
             {"final": clean | {"labels": [{"name": "factory:halt"}]}},
             {"event": removal | {"actor": actor | {"databaseId": 9}}},

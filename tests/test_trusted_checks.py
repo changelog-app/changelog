@@ -123,6 +123,7 @@ class IssuerTests(unittest.TestCase):
             run = RUN | {"conclusion": "success"}
             checks.publish(run, checks.evaluate_run(run))
             published = {c.args[2]["name"]: c.args[2]["conclusion"] for c in api.call_args_list}
+            self.assertEqual(list(published.values()), ["failure", "failure", "success", "success"])
             self.assertEqual(published["factory/privacy"], "failure")
             self.assertEqual(published["factory/review"], "failure")
             review.assert_not_called()
