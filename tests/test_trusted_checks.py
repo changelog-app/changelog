@@ -89,6 +89,29 @@ class IssuerTests(unittest.TestCase):
                                                     {"sha": BASE, "truncated": True}]), self.assertRaises(ValueError):
             checks.tree(HEAD)
 
+    def test_stale_pr_base_uses_real_policy_without_rebinding_report(self):
+        app = "App/Example.swift"
+        workflow = ".github/workflows/sample.yml"
+        factory = "scripts/factory/sample.py"
+        environments = {"factory", "factory-assign", "factory-write", "factory-checks"}
+        cases = ((app, "example", app, None),
+                 (factory, "pass", factory, None),
+                 (factory, "reservedword", factory, "factory/privacy"),
+                 (app, "example", "App/Other.swift", "factory/plan-scope"),
+                 (workflow, "not a workflow", workflow, "factory/invariants"))
+        for path, text, approved, failure in cases:
+            diff = [{"status": "A", "path": path, "old": None, "new": text}]
+            with self.subTest(failure=failure), patch.object(checks, "candidate", return_value=PR.copy()), \
+                    patch.object(checks, "changes_between", return_value=diff) as read_diff, \
+                    patch.object(checks, "verified_environments", return_value=environments), \
+                    patch.object(checks, "approved_plan", return_value={"paths": [approved]}), \
+                    patch.dict(os.environ, FACTORY_PRIVACY_DENYLIST="reservedword"):
+                report = checks.evaluate_run(RUN)
+                read_diff.assert_called_once_with(BASE, HEAD)
+                self.assertEqual((report["base"], report["head"]), (BASE, HEAD))
+                for check in checks.CHECKS:
+                    self.assertEqual(report["results"][check], check != failure, check)
+
     def test_publisher_requires_exact_live_identity_and_boolean_results(self):
         report = {"number": 17, "base": BASE, "head": HEAD, "metadata": checks.metadata(PR),
                   "results": dict.fromkeys(checks.CHECKS, True)}
@@ -107,6 +130,10 @@ class IssuerTests(unittest.TestCase):
                 self.assertEqual(call.args[2]["head_sha"], HEAD)
                 self.assertEqual(call.args[2]["external_id"], f"factory:v1:17:{BASE}:{HEAD}")
                 self.assertEqual(call.kwargs, {"credential": "APP_TOKEN"})
+            api.reset_mock()
+            with patch.object(checks, "candidate", return_value=PR | {"labels": [{"name": "factory:halt"}]}):
+                checks.publish(RUN, report)
+            self.assertEqual([c.args[2]["conclusion"] for c in api.call_args_list], ["failure"] * 4)
 
     def test_head_ci_success_cannot_override_policy_or_send_failed_privacy_input_to_review(self):
         diff = [{"status": "M", "path": "scripts/factory/privacy.py", "old": "policy", "new": "pass"}]
@@ -123,9 +150,9 @@ class IssuerTests(unittest.TestCase):
             run = RUN | {"conclusion": "success"}
             checks.publish(run, checks.evaluate_run(run))
             published = {c.args[2]["name"]: c.args[2]["conclusion"] for c in api.call_args_list}
-            self.assertEqual(list(published.values()), ["failure", "failure", "success", "success"])
+            self.assertEqual(list(published.values()), ["failure", "success", "success", "success"])
             self.assertEqual(published["factory/privacy"], "failure")
-            self.assertEqual(published["factory/review"], "failure")
+            self.assertEqual(published["factory/review"], "success")
             review.assert_not_called()
 
     def test_approval_is_specific_to_owner_issue_plan_and_pr(self):

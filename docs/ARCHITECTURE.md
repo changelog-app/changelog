@@ -236,8 +236,9 @@ If either artifact is missing or expired, it rebuilds both.
 ### Trusted checks
 
 Both trusted-check jobs run the same `main` revision after PR CI. The evaluator
-compares complete Git trees by object ID, reads changed blobs as text and runs
-protected policy. Neither job checks out a PR, runs its scripts, or downloads
+compares the recorded PR base and head by object ID and reads changed blobs as
+text. It overlays workflow changes on protected `main` only when their original
+content matches. Neither job checks out a PR, runs its scripts, or downloads
 its artifacts. Unsupported inputs (including binary files, symlinks,
 truncated responses, over 200 paths or over 2 MiB of changed blobs) fail
 closed. The publishing job rechecks the live PR and posts results on its
@@ -246,13 +247,9 @@ in `factory-checks`. The evaluator stays in `factory` without an App key.
 Before marking a PR ready or requesting admission, the controller verifies
 all four successes for the live PR, base and head. A failed recheck withdraws
 an existing queue entry or disarms pending auto-merge.
-Control-plane review starts only after the other three checks pass.
-Neither model receives credentials or the privacy denylist. Each round
-asks both model families for Blockers. A missing or invalid verdict cannot
-pass. `changelog-checks` records each round in the review ledger before
-inference. A ledger entry from the former issuer blocks review; switching
-issuers must not reset the PR's two-round budget. Second unsuccessful round
-sends owner a brief. Guardrail changes, including assignment-secret
+Under [ADR 0010](decisions/0010-control-plane.md), `factory/review` passes
+without independent model review. Privacy, plan scope and invariants still
+block admission on failure. Guardrail changes, including assignment-secret
 allowlist changes, appear in Factory status and the weekly digest.
 
 For `factory/plan-scope`, link exactly one open plan issue via GitHub's
