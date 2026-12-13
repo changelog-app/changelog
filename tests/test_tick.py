@@ -225,6 +225,27 @@ class TickTests(unittest.TestCase):
             items[6] = item
             self.assertNotIn("merge-group", snapshot(codes, initial)["rows"][0]["reason"])
 
+    def test_trusted_gate_status_names_only_a_verified_context_on_the_same_revision(self):
+        api = Fixture()
+        sha, base = "a" * 40, "b" * 40
+        pr = pull(6, base={"ref": "main", "sha": base})
+        api.rows["pulls", "open"] = [pr]
+        def row(code, controller="watchdog"):
+            tick.reconcile(api, ["owner"], {controller: {"result": "success", "outputs": {"reasons": code}}})
+            return tick.status.parse(api.status["body"], REPO)["rows"][0]
+        code = f"6:trusted_failed_review:{sha}:{base}"
+        self.assertIn("Trusted check failed: factory/review", row(code)["reason"])
+        self.assertEqual(row(f"6:trusted_unverified_privacy:{sha}:{base}")["action"],
+                         "Factory: recheck the current PR head and base")
+        self.assertIn("Trusted check evidence could not be verified",
+                      row(f"6:trusted_unverified:{sha}:{base}")["reason"])
+        for token in (code.replace(base, sha), code.replace(sha, base), code + ":extra",
+                      code.replace("review", "untrusted-title"), "6:trusted_failed_review"):
+            self.assertNotIn("factory/review", row(token)["reason"])
+        self.assertNotIn("factory/review", row(code, "assign")["reason"])
+        pr["base"]["sha"] = "c" * 40
+        self.assertNotIn("factory/review", row(code)["reason"])
+
     def test_idle_ignores_forged_markers_duplicate_signals_do_not_write(self):
         api = Fixture()
         api.rows["issues", "open"].extend([issue(2, body=tick.REPORT_MARKER),

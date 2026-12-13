@@ -89,6 +89,12 @@ SKIPS = {
     "halted": "Dependency triage halted",
     "needs_decision": "Owner approval required",
 }
+TRUSTED_FAILED = {f"trusted_failed_{name}": f"Trusted check failed: factory/{name}"
+                  for name in ("invariants", "privacy", "plan-scope", "review")}
+TRUSTED_UNVERIFIED = {"trusted_unverified": "Trusted check evidence could not be verified",
+                      **{f"trusted_unverified_{name}": f"Missing, stale or unverified trusted check: factory/{name}"
+                         for name in ("invariants", "privacy", "plan-scope", "review")}}
+SKIPS.update(TRUSTED_FAILED | TRUSTED_UNVERIFIED)
 
 # Prefer the first actionable wait. Keep other observed skips in the reason cell.
 WAITS = [
@@ -100,6 +106,8 @@ WAITS = [
     ({"queue_repair_limit"}, "Manual review", "Maintainer: inspect failed merge-group checks"),
     ({"queue_repair_sent"}, "Repair", "Copilot: repair failed merge-group checks"),
     ({"queue_failed"}, "New head", "Author: resolve failed merge-group checks"),
+    (set(TRUSTED_FAILED), "Trusted checks", "Author: resolve the failed trusted checks"),
+    (set(TRUSTED_UNVERIFIED), "Trusted checks", "Factory: recheck the current PR head and base"),
     ({"checks_failed", "repair_sent"}, "Repair", "Author: resolve failed checks"),
     ({"checks_waiting"}, "Required checks", "Factory: recheck the pull request head"),
     ({"session_waiting"}, "Copilot session", "Copilot: finish the session"),
@@ -144,7 +152,7 @@ def stamp(value):
     return value
 
 
-def notes(sweeps, items):
+def notes(sweeps, items, bases):
     reasons, retries = {}, {}
     for controller, result in sweeps.items():
         outputs = result.get("outputs", {})
@@ -153,7 +161,14 @@ def notes(sweeps, items):
             n, _, code = token.partition(":")
             if re.fullmatch(r"[1-9][0-9]{0,14}", n) and controller in SKIPS:
                 base, _, sha = code.partition(":")
-                if base in QUEUE_CODES:
+                if base in TRUSTED_FAILED or base in TRUSTED_UNVERIFIED:
+                    sha, _, target = sha.partition(":")
+                    if (controller != "watchdog" or items.get(int(n), ())[:2] != ("PR", sha)
+                            or not re.fullmatch(r"[a-f0-9]{40}", sha) or not re.fullmatch(r"[a-f0-9]{40}", target)
+                            or target != bases.get(int(n))):
+                        continue
+                    code = base
+                elif base in QUEUE_CODES:
                     item = items.get(int(n))
                     if base in QUEUE_CHECKS:
                         sha, _, group = sha.partition(":")
@@ -176,8 +191,8 @@ def notes(sweeps, items):
 
 
 def render(repo, items, prior, now, success, remaining, used, cap, sweeps, run_id="", assign_enabled=True,
-           *, daily=None):
-    reasons, retries = notes(sweeps, items)
+           *, daily=None, bases=None):
+    reasons, retries = notes(sweeps, items, bases or {})
     last = stamp(now) if success else prior.get("last_success")
     old = {r["number"]: r for r in prior.get("rows", [])}
     lines = [MARKER, "", f"Last successful sweep: {last or EMPTY} · API budget remaining: "

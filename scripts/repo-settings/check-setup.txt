@@ -1,4 +1,4 @@
-The [owner setup record](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659531524) confirms `changelog-checks` (App ID `6187041`) is installed on `changelog`. No new App is needed. The four checks stay advisory until the coordinator verifies a post-merge run and pins them in `factory-main`.
+The [owner setup record](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659531524) confirms `changelog-checks` (App ID `6187041`) is installed on `changelog`. The controller requires all four checks for the current PR, base and head. [Decision #151](https://github.com/changelog-app/changelog/issues/151) needs no new owner setup. Keep these notes for publisher setup and recovery.
 
 1. Open the repository's [environments](https://github.com/kivarsha/changelog/settings/environments). For `factory-checks`, `factory`, `factory-assign` and `factory-write`, verify **Deployment branches and tags** uses **Selected branches and tags**. The only rule must be the branch `main`, with no wildcards or tags. Stop if any restriction is missing.
 2. For initial setup only, use the [prefilled checks App form](https://github.com/settings/apps/new?name=changelog-checks&url=https%3A%2F%2Fgithub.com%2Fkivarsha%2Fchangelog&webhook_active=false&public=false&checks=write). Grant only **Checks: Read and write** and the mandatory **Metadata: Read-only**. Install on `changelog` only, with no ruleset bypass. In `factory-checks`, store `FACTORY_CHECKS_APP_ID` and `FACTORY_CHECKS_APP_CLIENT_ID` as environment variables and `FACTORY_CHECKS_APP_PRIVATE_KEY` as an environment secret. Keep the merge App key in `factory-write`. Do not give the evaluator either key.
@@ -6,8 +6,6 @@ The [owner setup record](https://github.com/kivarsha/changelog/issues/89#issueco
 4. Set `COPILOT_GITHUB_TOKEN` in `factory-checks` for control-plane review and in `factory` for the planner. Remove the old copy from `factory-write`. Restrict the token to this repository with **Copilot Requests: Read-only**. Never use a repository secret.
 5. After merge, the coordinator checks a small synthetic control-plane PR. Verify `factory/invariants`, `factory/privacy`, `factory/plan-scope` and `factory/review` on its current head all came from `changelog-checks` (`6187041`). Link a published check run in [#89](https://github.com/kivarsha/changelog/issues/89). A regular PR does not test model access: only a control-plane review calls both model families.
 
-Only after that verification, the coordinator follows the [ruleset cutover steps](https://github.com/kivarsha/changelog/blob/main/docs/OWNER-SETUP.md#later-hardening) and pins all four required contexts to integration ID `6187041`. Never select the merge App or **Any source**.
-
-After cutover, reduce the `changelog-factory` installation's **Checks** permission to **Read-only**. The merger still reads check results; only `changelog-checks` needs to write them.
+Leave `factory-main` and App permissions unchanged. The publisher does not issue checks on `merge_group` SHAs.
 
 Enter secrets only in GitHub's protected environment settings, never in chat, issues, logs or repository secrets.

@@ -12,7 +12,7 @@ WORKFLOWS = ROOT / ".github/workflows"
 ASSIGNMENT_JOBS = {
     ("factory-assign.yml", "assign"): "0bbfcc3d862d5ccfb8ff5f5e933e541a60b2f54b53315d32e0ca8e6544129434",
     ("factory-canary.yml", "hashes"): "fb8f7807cf06b2f204c4d038ebc6d89554d566c4b1acbac5f44df61f3cd26be5",
-    ("factory-watchdog.yml", "nudge"): "1911b809248ef8625cf60c80aee4193bbf165fcdb20dfbb3f480e2afa25a2345",
+    ("factory-watchdog.yml", "nudge"): "900daa624a334d0623601fd8db9e93e0887b150130ad2bde983eb41ffe780d2d",
 }
 CALL_SECRETS = {
     "factory-assign.yml": ("GH_AW_AGENT_TOKEN",),

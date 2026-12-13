@@ -327,7 +327,8 @@ def repair_limit_reached(repo, pull, allowed, checks, skipped=None, *, failed_qu
         return False
     number = pull["number"]
     template = re.compile(
-        rf"@copilot Repair the (?:merge conflict or failed required checks|failed merge-group checks"
+        rf"@copilot Repair the (?:merge conflict or failed required checks|"
+        rf"trusted factory check \(factory/(?:invariants|privacy|plan-scope|review)\)|failed merge-group checks"
         rf"(?: \((?:ci-core|ci-ios|ci-core, ci-ios)\))?) "
         rf"on PR #{number} at ([0-9a-f]{{40}})\."
         r"\n\n<!-- factory-watchdog:nudge:v1:\1 -->"
