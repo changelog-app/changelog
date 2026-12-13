@@ -357,20 +357,21 @@ per merge, p95 green-to-merge minutes and sample counts for the whole week.
 ### Assignment queue
 
 One main-only assignment job handles planned issues and Dependabot majors.
-It counts live Copilot PRs and reserves capacity from assignment until the
-linked PR exists. Closed, parked and halted PRs do not occupy slots. The
-reservation stays if the source issue closes or parks before the PR exists;
-ordinary parks do not release it. Stuck-session recovery checks the live
-assignment, links and push history before releasing a reservation. The
-assignment job rechecks eligibility before granting the slot again.
+Count live Copilot PRs and pending assignments once. Closed, parked, halted,
+and rejected issues and PRs do not occupy slots. The watchdog lists holders.
+Cap skips log the holders in the job and its summary. Stuck-session recovery
+checks the assignment, session, links, and pushes before freeing a slot.
+After more than 24 hours idle, park the issue with a reason and unassign Copilot.
+Keep existing retry limits. Recheck eligibility before reassigning.
 Dependabot triage records
 the approved major-update head so a stale label cannot authorize a new head.
 Copilot's completion reply must postdate the head commit. Its final nonblank,
 unquoted line must be exactly `Factory major review complete.`
 The queue uses creation time and holds the final slot for `factory:unblocker`
 or an issue named by a `Blocked by #N` line in an occupied PR. It compares
-backticked plan paths with live PR diffs (including renamed paths). A skip
-does not reset queue age. A no-secret workflow relays close and park events
+backticked plan paths with live PR diffs (including renamed paths). Dependabot
+PRs do not block planned issues on overlap. Log the overlapping PR on a skip.
+A skip does not reset queue age. A no-secret workflow relays close and park events
 to the same queue sweep. If GitHub suppresses the event, such as for a PR
 with a merge conflict, the next tick can pick up the free slot.
 

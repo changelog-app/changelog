@@ -83,6 +83,7 @@ def resume(repo, issue, allowed):
             PARKED in live_labels and "factory:halt" not in live_labels):
         run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
         metric("issue_unparked", number)
+        return "unparked"
 
 
 def sweep(repo, allowed):

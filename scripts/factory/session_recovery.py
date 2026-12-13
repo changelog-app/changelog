@@ -22,6 +22,7 @@ REASONS = {
     "waiting": "Copilot did not start within 30 minutes.",
     "running": "Copilot ran for more than 60 minutes without finishing.",
     "finished": "Copilot finished without a pull request or push.",
+    "stale": "No Copilot session, pull request or push activity for more than 24 hours.",
 }
 STOPS = {"factory:halt", "factory:rejected", "needs:decision", "factory:blocked", "blocked"}
 LINKS = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
@@ -69,7 +70,7 @@ def history(timeline, issue_url):
         if (row["event"] != "commented" or row["user"]["id"] != BOT_ID or
                 MARKER not in row["body"]):
             continue
-        match = re.search(re.escape(MARKER) + r"(retry|park):([1-9]\d*):(waiting|running|finished) -->$", row["body"])
+        match = re.search(re.escape(MARKER) + r"(retry|park):([1-9]\d*):(waiting|running|finished|stale) -->$", row["body"])
         if (not match or row["issue_url"] != issue_url or row["created_at"] != row["updated_at"] or
                 row["body"] != intent(match[1], int(match[2]), match[3])):
             raise ValueError("invalid recovery record")
@@ -94,7 +95,7 @@ def current_plan(issue, timeline):
                    for r in timeline)
 
 
-def classify(assignment, timeline, now, observation=None):
+def classify(assignment, timeline, now, observation=None, *, stale=False):
     states = ordered(row for row in timeline if row["event"] in {"copilot_work_started", "copilot_work_finished"})
     after = []
     for row in states:
@@ -105,11 +106,15 @@ def classify(assignment, timeline, now, observation=None):
         after.append(row)
     since = observation or order(assignment)[0]
     if not after:
+        if stale and now - since > timedelta(hours=24):
+            return "stale"
         return "waiting" if now - since >= timedelta(minutes=30) else None
     sequence = [r["event"] for r in after]
     if sequence not in (["copilot_work_started"], ["copilot_work_started", "copilot_work_finished"]):
         raise Unverifiable("ambiguous Copilot session timeline")
     latest = after[-1]
+    if stale and now - max(since, order(latest)[0]) > timedelta(hours=24):
+        return "stale"
     if latest["event"] == "copilot_work_finished":
         if observation and order(latest)[0] <= since:
             return "waiting" if now - since >= timedelta(minutes=30) else None
@@ -282,12 +287,13 @@ def prior_cycles(changes, records, timeline, parks, current_id, url):
         if (assigned["event"] != "assigned" or removed["event"] != "unassigned" or
                 removed["actor"]["id"] != BOT_ID or assigned["id"] == current_id):
             continue
-        mode = "park" if retries else "retry"
+        stale_park = records.get(("park", assigned["id"]), (None,))[0] == "stale"
+        mode = "park" if retries or stale_park else "retry"
         record = records.get((mode, assigned["id"]))
         if not record or not (order(assigned)[0] <= order(record[1])[0] <= order(removed)[0]):
             raise Unverifiable("unverified prior release")
+        retries = 1
         if mode == "retry":
-            retries = 1
             continue
         labels = [r for r in parks if r["event"] == "labeled" and r["actor"]["id"] == BOT_ID and
                   order(record[1])[0] <= order(r)[0] <= order(removed)[0]]
@@ -331,14 +337,19 @@ def inspect(repo, number, allowed, now):
         return None
     replacement = ((pull["head"]["sha"], pull["approved_at"])
                    if major and stamp(pull["approved_at"]) > order(assignment)[0] else None)
-    reason = classify(assignment, timeline, now, stamp(replacement[1]) if replacement else None)
+    reason = classify(assignment, timeline, now, stamp(replacement[1]) if replacement else None, stale=not major)
     if not reason or (not major and not current_plan(issue, timeline)):
         return None
     parks = ordered(row for row in timeline if row["event"] in {"labeled", "unlabeled"} and row["label"]["name"] == PARKED)
     retries, used_cycles = prior_cycles(changes, records, timeline, parks, event, issue["url"])
-    mode = "park" if retries else "retry"
+    recorded_modes = [mode for mode in ("retry", "park") if (mode, event) in records]
+    if len(recorded_modes) > 1:
+        return None
+    mode = recorded_modes[0] if recorded_modes else ("park" if retries or reason == "stale" else "retry")
     record = records.get((mode, event))
-    if record and order(record[1])[0] < order(assignment)[0]:
+    if record and (order(record[1])[0] < order(assignment)[0]
+                   or mode != ("park" if retries or record[0] == "stale" else "retry")
+                   or (record[0] == "stale" and reason != "stale")):
         return None
     parked = PARKED in labels
     if parked != bool(parks and parks[-1]["event"] == "labeled"):
