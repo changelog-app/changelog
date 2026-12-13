@@ -66,8 +66,9 @@ Any deviation takes the normal planning and approval path. A label or copied
 marker alone grants nothing.
 
 The [tick](https://github.com/kivarsha/changelog/issues/82) checks live queues.
-The [stall alert](https://github.com/kivarsha/changelog/issues/83) is pending.
-A missed canary must share the stall alert's single Decisions card per incident.
+The [stall alert](https://github.com/kivarsha/changelog/issues/102) posts one
+Decisions card for the oldest eligible issue or PR after four hours without
+progress. A missed canary must use the same incident path.
 The retro and dashboard still need tick observations for creation-to-merge
 lead time and the age of the oldest eligible item. An issue's last edit or
 a PR's green-to-merge time cannot establish either measurement.
@@ -134,6 +135,20 @@ their own token permissions and environments. A bad item does not stop the
 other sweeps. The inventory job records failures, last observed progress
 and oldest eligible age by queue in one bot-owned watchdog issue comment.
 It uses GitHub timestamps and holds the watchdog lock when writing.
+For stall alerts, inventory compares progress on individual items. A review
+on one PR cannot reset another PR's clock. For a new PR head, use GitHub's
+last PR update as a conservative bound; later comments on that head do not
+count as progress. Planned, unassigned issues and Copilot assignments without
+a linked PR use their queue-entry or latest eligibility transition.
+Incomplete inventory cannot establish the oldest eligible item.
+
+Daily watchdog maintenance also checks protected `main` factory runs since
+the previous successful daily poll. Two consecutive runs with the same job,
+failed step and runner exit code file one `bug` labeled `factory:unblocker`.
+Timeouts and other recognized terminal errors use the job conclusion instead.
+A successful run breaks the streak. The bug links both run attempts.
+Unknown diagnostics never become public signatures. Replaying a signature
+does not recreate a closed bug.
 
 The tick counts explicit API attempts, including pagination and retries.
 It lists opaque `gh` operations separately: one command can make several

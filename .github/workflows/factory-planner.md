@@ -97,6 +97,20 @@ jobs:
     needs: [deduplicate]
     permissions:
       issues: read
+    steps:
+      - name: Confirm under-budget planner admission
+        if: always() && steps.daily-ai-credits-workflow-guardrail.outputs.daily_ai_credits_guardrail_status == 'under_budget'
+        run: ':'
+      - name: Confirm blocked planner admission
+        if: >-
+          always() && (steps.daily-ai-credits-workflow-guardrail.outputs.daily_ai_credits_guardrail_status == 'exceeded' ||
+          steps.daily-ai-credits-workflow-guardrail.outputs.daily_ai_credits_guardrail_status == 'quota_blocked')
+        run: ':'
+      - name: Confirm unavailable planner credit guardrail
+        if: >-
+          always() && (steps.daily-ai-credits-workflow-guardrail.outputs.daily_ai_credits_guardrail_status == 'disabled' ||
+          steps.daily-ai-credits-workflow-guardrail.outcome == 'failure')
+        run: ':'
   route:
     needs: [safe_outputs]
     runs-on: ubuntu-latest

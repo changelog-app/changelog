@@ -23,6 +23,8 @@ PARKING_DAY = "<!-- factory-watchdog:parking-day:v1 "
 TOKEN_SCAN = "<!-- factory-watchdog:token-scan:v1 "
 PROBE_MARKER = "<!-- factory-watchdog:probe:v1 -->"
 REQUIRED_CHECKS = {"ci-core", "ci-ios"}
+STALL_STOPS = {"factory:halt", "factory:parked", "factory:rejected", "needs:decision",
+               "factory:major-pending", "factory:blocked", "blocked"}
 WORKFLOW_RUNS = "actions/workflows/factory-watchdog.yml/runs"
 TICK_RUNS = "actions/workflows/factory-tick.yml/runs"
 ITEM_ERRORS = (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError)
@@ -154,6 +156,15 @@ def trusted_pull(pull, repo, allowed):
         pull["head"]["repo"] is not None and pull["head"]["repo"]["full_name"] == repo and
         (author["login"] in allowed or author["id"] in {COPILOT_ID, DEPENDABOT_ID, BOT_ID})
     )
+
+
+def stall_pull_eligible(pull, repo, allowed):
+    return (trusted_pull(pull, repo, allowed)
+            and (pull["user"]["login"] in allowed or pull["user"]["id"] in {COPILOT_ID, DEPENDABOT_ID}
+                 or pull["head"]["ref"].startswith("copilot/")
+                 or any(user["id"] == COPILOT_ID for user in pull.get("assignees", [])))
+            and not STALL_STOPS.intersection(label["name"] for label in pull["labels"])
+            and not pull.get("title", "").startswith("Blocked:"))
 
 
 def check_state(number):
@@ -363,7 +374,8 @@ def process_pulls(repo, allowed, now, skipped=None):
             (pull["head"]["sha"] + pull["updated_at"]).encode()
         ).hexdigest()
         reason = "draft" if pull["draft"] else "red checks"
-        found[f"pr:{number}"] = {"fingerprint": fingerprint, "text": f"- #{number}: {reason}"}
+        found[f"pr:{number}"] = {"fingerprint": fingerprint, "text": f"- #{number}: {reason}",
+                                 "inbox_alert": stall_pull_eligible(pull, repo, allowed)}
 
     (skipped or Skipped()).scan(pulls, inspect, "pulls")
     return found
@@ -495,13 +507,15 @@ def process_report(repo, found, now, skipped=None):
         if report["body"] != body:
             write_json(f"repos/{repo}/issues/{number}", "PATCH", {"body": body})
             metric("report_updated", number)
-    if any(age(now, state[key]["since"]) >= timedelta(hours=2, minutes=30 if key.startswith("branch:") else 0)
-           for key in visible - unverified if not key.startswith(("repair:", "planner:"))):
+    ping_items = [found[key]["text"] for key in sorted(visible - unverified)
+                  if not key.startswith(("repair:", "planner:")) and not found[key].get("inbox_alert")
+                  and age(now, state[key]["since"]) >= timedelta(hours=2, minutes=30 if key.startswith("branch:") else 0)]
+    if ping_items:
         since = quote((now - timedelta(days=1)).isoformat(), safe="")
         comments = api(f"repos/{repo}/issues/comments?since={since}&per_page=100", paginate=True)
         if not owner_ping_recent(comments, now):
             write(f"repos/{repo}/issues/{number}/comments", "-f",
-                  f"body=@kivarsha Please check the stalled work listed above. {OWNER_MARKER}")
+                  "body=@kivarsha Please check this stalled work:\n" + "\n".join(ping_items) + f"\n\n{OWNER_MARKER}")
             metric("owner_notified", number)
 
 

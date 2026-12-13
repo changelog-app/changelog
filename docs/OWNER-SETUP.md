@@ -75,6 +75,13 @@ stage, with work that needs you at the top. Tap an item to see when it reached
 each recorded milestone, or follow its GitHub link. Shipped shows the latest
 five merges. Expand that list to see the rest from the last seven days.
 
+Check the pinned **Decisions** issue for credential warnings and stalled
+work. After four hours without progress, the factory posts one card for the
+oldest eligible item. The card tells you when progress stopped and what the
+factory checked. If both the tick chain and GitHub Actions stop, no card can
+arrive. Check the dashboard's snapshot time and the latest **Factory tick**
+run before treating a quiet inbox as a healthy queue.
+
 To publish it for the first time, choose **Settings > Pages > Build and
 deployment > Source > GitHub Actions**. Under **Settings > Environments**,
 restrict `github-pages` to the `main` branch (no tags). Keep

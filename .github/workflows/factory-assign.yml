@@ -9,6 +9,9 @@ name: Assign planned ideas
         type: boolean
         required: true
     outputs:
+      pat_status:
+        description: Fixed outcome of the daily owner credential check
+        value: ${{ jobs.assign.outputs.pat_status }}
       gh_operations:
         description: GitHub CLI invocations, including failed attempts; pagination counts once
         value: ${{ jobs.assign.outputs.gh_operations }}
@@ -59,6 +62,7 @@ jobs:
     timeout-minutes: 10
     permissions: {}
     outputs:
+      pat_status: ${{ steps.pat.outputs.status }}
       skipped: ${{ steps.sweep.outputs.skipped }}
       gh_operations: ${{ steps.sweep.outputs.gh_operations }}
     steps:
@@ -667,3 +671,71 @@ jobs:
             fi
           done <<<"$numbers"
           [[ "${FACTORY_TICK:-}" == true ]] || (( ${#skipped[@]} == 0 ))
+      - name: Check owner PAT expiry and assignment access
+        id: pat
+        if: ${{ !cancelled() && inputs.tick && github.event.schedule == '23 4 * * *' }}
+        env:
+          GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+        shell: python3 -I {0}
+        run: |
+          import http.client
+          import json
+          import os
+          from datetime import datetime, timedelta, timezone
+
+          def request(method, path, body=None):
+              conn = http.client.HTTPSConnection("api.github.com", timeout=15)
+              try:
+                  conn.request(method, path, body, {
+                      "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                      "User-Agent": "factory-capability", "Content-Type": "application/json",
+                      "GraphQL-Features": "issues_copilot_assignment_api_support",
+                  })
+                  response = conn.getresponse()
+                  if response.status != 200:
+                      raise ValueError()
+                  return json.loads(response.read(65537)), response.getheader("GitHub-Authentication-Token-Expiration")
+              finally:
+                  conn.close()
+
+          def probe(now):
+              user, expiry = request("GET", "/user")
+              if str(user["id"]) != os.environ["GITHUB_REPOSITORY_OWNER_ID"]:
+                  return "failed"
+              owner, repo = os.environ["GITHUB_REPOSITORY"].split("/")
+              query = """query($owner:String!, $repo:String!) {
+                repository(owner:$owner, name:$repo) {
+                  viewerPermission issue(number:79) { viewerCanUpdate }
+                  suggestedActors(capabilities:[CAN_BE_ASSIGNED], first:100) {
+                    nodes { __typename login } pageInfo { hasNextPage }
+                  }
+                }
+              }"""
+              data, _ = request("POST", "/graphql", json.dumps({
+                  "query": query, "variables": {"owner": owner, "repo": repo}}))
+              if data.get("errors"):
+                  return "failed"
+              access = data["data"]["repository"]
+              if access["viewerPermission"] not in ("WRITE", "MAINTAIN", "ADMIN") or access["issue"]["viewerCanUpdate"] is not True:
+                  return "failed"
+              actors = access["suggestedActors"]
+              if not any(a["__typename"] == "Bot" and a["login"] == "copilot-swe-agent" for a in actors["nodes"]):
+                  return "unknown" if actors["pageInfo"]["hasNextPage"] else "failed"
+              if not expiry:
+                  return "unknown"
+              try:
+                  expires = datetime.fromisoformat(expiry.replace(" UTC", "+00:00"))
+                  if expires.tzinfo is None:
+                      return "unknown"
+              except ValueError:
+                  return "unknown"
+              if expires <= now:
+                  return "failed"
+              return "expiring" if expires <= now + timedelta(days=14) else "healthy"
+
+          try:
+              status = probe(datetime.now(timezone.utc))
+          except (OSError, http.client.HTTPException, KeyError, TypeError, ValueError, AttributeError):
+              status = "failed"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as output:
+              print("status=" + status, file=output)

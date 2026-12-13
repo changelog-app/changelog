@@ -71,3 +71,15 @@ jobs:
           WEEKLY_RETRO: ${{ inputs.tick == true || github.event_name == 'workflow_run' || inputs.retro == true }}
           CI_COMPLETED_AT: ${{ github.event.workflow_run.updated_at }}
         run: python3 -m scripts.factory.retro
+      - name: Check last observed planner credit guardrail
+        id: credits
+        if: ${{ !cancelled() && !inputs.tick && github.event.schedule == '37 3 * * *' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/factory/capability_probes.py credits >> "$GITHUB_OUTPUT"
+      - name: Report planner credit guardrail
+        if: ${{ !cancelled() && !inputs.tick && github.event.schedule == '37 3 * * *' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CREDIT_STATUS: ${{ steps.credits.outputs.status || 'unknown' }}
+        run: python3 -m scripts.factory.health_cards probe gh-aw-credits "$CREDIT_STATUS"

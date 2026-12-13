@@ -112,6 +112,61 @@ class TickTests(unittest.TestCase):
         self.assertEqual(len(api.writes), 1)
         self.assertIn(f"| {tick.PR} | {DONE} | — |", api.writes[0][2])
 
+    def test_four_hour_stall_selects_oldest_item_not_oldest_queue_or_last_edit(self):
+        api = Fixture()
+        api.now = tick.parse_time("2026-01-03T03:59:59Z")
+        api.rows["issues", "open"] += [issue(8, ["plan:posted"]), issue(9, ["plan:posted"]),
+                                       issue(4, ["needs:decision"]), issue(2, ["plan:posted", "blocked"])]
+        for n in (8, 9):
+            api.rows[f"issues/{n}/events", None] = [labeled("plan:posted", PLAN_TIME if n == 9 else DONE)]
+        api.rows["issues/4/events", None] = [labeled("needs:decision", START)]
+        api.rows["issues/2/events", None] = [labeled("plan:posted", START)]
+        api.rows["pulls", "open"] = [pull(1, updated_at=START)]
+        api.rows["issues/1/timeline", None] = [{"event": "ready_for_review", "created_at": DONE}]
+        with patch.object(tick, "publish_stall") as publish:
+            tick.reconcile(api, ["owner"], {})
+            publish.assert_not_called()
+            api.now = tick.parse_time("2026-01-03T04:00:00Z")
+            tick.reconcile(api, ["owner"], {})
+            publish.assert_called_once_with(api, 9, tick.parse_time(PLAN_TIME), tick.PLAN)
+            api.rows["issues", "open"].append(issue(17, ["plan:posted"]))  # Unknown entry time.
+            tick.reconcile(api, ["owner"], {})
+            publish.assert_called_once()
+
+    def test_new_head_resets_incident_clock_without_counting_comments_as_progress(self):
+        api = Fixture()
+        pr = pull(7, updated_at=START)
+        api.rows["pulls", "open"] = [pr]
+        with patch.object(tick, "publish_stall") as publish:
+            tick.reconcile(api, ["owner"], {})
+            publish.assert_called_once_with(api, 7, tick.parse_time(START), tick.PR)
+            publish.reset_mock()
+            pr["updated_at"] = NOW
+            tick.reconcile(api, ["owner"], {})
+            publish.assert_called_once_with(api, 7, tick.parse_time(START), tick.PR)
+            publish.reset_mock()
+            pr["head"]["sha"] = "b" * 40
+            tick.reconcile(api, ["owner"], {})
+            publish.assert_not_called()
+            api.now = tick.parse_time("2026-01-03T06:00:00Z")
+            tick.reconcile(api, ["owner"], {})
+            publish.assert_called_once_with(api, 7, tick.parse_time(NOW), tick.PR)
+
+    def test_assignment_alert_ends_when_link_found_and_excludes_untrusted_work(self):
+        api = Fixture()
+        api.rows["issues", "open"].extend((issue(3, assignees=[AGENT]),
+                                           issue(4, ["plan:posted"], user=HUMAN | {"login": "outside"})))
+        api.rows["issues/3/events", None] = [{"event": "assigned", "assignee": AGENT, "created_at": START}]
+        api.rows["issues/4/events", None] = [labeled("plan:posted", START)]
+        api.rows["pulls", "open"] = [pull(1, updated_at=START, user=HUMAN | {"login": "outside"})]
+        with patch.object(tick, "publish_stall") as publish:
+            tick.reconcile(api, ["owner"], {})
+            publish.assert_called_once_with(api, 3, tick.parse_time(START), tick.ASSIGNED)
+            api.links.append({"number": 7, "createdAt": DONE, "state": "MERGED", "repository": {"nameWithOwner": REPO},
+                              "author": {"login": "copilot-swe-agent"}, "headRefName": "branch"})
+            tick.reconcile(api, ["owner"], {})
+            publish.assert_called_once()
+
     def test_queue_ages_restart_on_real_eligibility_changes(self):
         api = Fixture()
         api.rows["issues", "open"].append(issue(1, ["plan:posted"]))
