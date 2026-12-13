@@ -37,7 +37,8 @@ flowchart LR
     Build -. planned .-> Release[TestFlight]
 ```
 
-The controller requires all four PR-bound trusted checks before queue admission.
+The controller warns on PR-bound trusted failures until three consecutive real
+PRs pass all four checks. It then requires all four before queue admission.
 The native merge queue requires `ci-core` and `ci-ios`.
 
 ### Autonomy acceptance gate
@@ -250,15 +251,12 @@ closed. The publishing job rechecks the live PR and posts results on its
 head with a Checks-write token from `changelog-checks` (App ID `6187041`)
 in `factory-checks`. The evaluator stays in `factory` without an App key.
 Before marking a PR ready or requesting admission, the controller verifies
-all four successes for the live PR, base and head. A failed recheck withdraws
+all four successes for the live PR, base and head. During the
+[#161 rollout](decisions/0010-control-plane.md), Factory status reports failures
+without blocking admission. Once blocking resumes, a failed recheck withdraws
 an existing queue entry or disarms pending auto-merge.
-Control-plane review starts only after the other three checks pass.
-Neither model receives credentials or the privacy denylist. Each round
-asks both model families for Blockers. A missing or invalid verdict cannot
-pass. `changelog-checks` records each round in the review ledger before
-inference. A ledger entry from the former issuer blocks review; switching
-issuers must not reset the PR's two-round budget. Second unsuccessful round
-sends owner a brief. Guardrail changes, including assignment-secret
+Under the [#159 decision](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
+`factory/review` does not require independent model review. Guardrail changes, including assignment-secret
 allowlist changes, appear in Factory status and the weekly digest.
 
 For `factory/plan-scope`, link exactly one open plan issue via GitHub's

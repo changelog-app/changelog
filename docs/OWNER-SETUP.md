@@ -180,10 +180,11 @@ Factory status reports it, and a second sweep neither requeues nor nudges that h
 3. Keep `FACTORY_PRIVACY_DENYLIST` in `factory` environment secrets. Never
    show, print, commit or send its value.
 
-The controller requires all four checks from `changelog-checks` for the
-current PR, base and head. A manual merge does not verify this binding.
-The [owner's admission decision](https://github.com/changelog-app/changelog/issues/151)
-needs no setup: leave the ruleset and App permissions unchanged. If
+During the [trusted-check rollout](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839),
+look in Factory status for warnings. After three consecutive PRs pass all four
+checks from `changelog-checks` for the current PR, base and head, failures
+block admission again. A manual merge does not verify this binding.
+Leave the ruleset and App permissions unchanged. If
 reconciliation or cancellation fails, inspect open PRs for pending auto-merge
 requests before resuming.
 
