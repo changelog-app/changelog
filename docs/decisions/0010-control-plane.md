@@ -7,10 +7,10 @@ Factory enforcement changes need independent safeguards.
 
 ## Decision
 Control-plane changes auto-merge under the same required checks as other PRs.
-Iteration 2 adds an approved narrow-scope plan, trusted
-privacy and workflow-invariant checks, and an App-issued cross-family review
-that blocks on Blocker findings. After two unsuccessful review rounds, the
-factory escalates a decision. Report merged guardrail changes in Factory status
+Under the [2026-12-13 choice C receipt](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
+`factory/review` passes without independent review of control-plane changes.
+The owner accepts this risk. An approved narrow-scope plan, trusted privacy
+checks and workflow invariants remain required. Report merged guardrail changes in Factory status
 and in the weekly digest ([#144 decision receipt](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095)).
 The `factory:halt` kill switch remains.
 Rulesets, repository settings and environment secrets remain outside agents'
@@ -81,7 +81,7 @@ API data remain untrusted, privileged jobs must not execute either.
   [#89 decision receipt: A](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044)
   separates the check issuer from the merger. Only `publish` mints a
   `changelog-checks` token in `factory-checks`, limited to Checks write.
-  This App issues the checks and review-round ledger; `evaluate` uses no App key.
+  This App issues the checks; `evaluate` uses no App key.
   The independent issuer's integration ID is `6187041`.
 - [#63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
   verified an App-armed merge triggered `push` workflows on `main`.
