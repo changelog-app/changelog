@@ -32,6 +32,9 @@ jobs:
           echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Generate project
         run: xcodegen generate
+      - name: Check unsigned device build arguments
+        if: github.event_name == 'pull_request'
+        run: bash scripts/build-unsigned-device.sh -showBuildSettings
       - name: Build and test simulator
         shell: bash
         run: |
