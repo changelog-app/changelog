@@ -20,7 +20,7 @@ normal PR gates. Baseline only: 118 runs, 216 jobs, PRs #1–#8, issues
   tracks the idea-to-merge loop.
 - [#36](https://github.com/kivarsha/changelog/issues/36) shipped a
   deterministic retro, not gh-aw. `.github/workflows/factory-retro.yml`
-  records daily metrics and publishes a Monday digest. `scripts/factory/retro.py`
+  collects the previous week's metrics when the digest is due. `scripts/factory/retro.py`
   proposes speed-only fixes with `factory:improve`, at most 3 in 7 days and
   3 open. Owner submits ideas. Live scheduled publication unverified here.
 

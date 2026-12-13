@@ -81,8 +81,9 @@ or send a card until GitHub starts another run.
 
 `factory-dashboard.yml` rebuilds the [Pages dashboard](https://github.com/kivarsha/changelog/deployments)
 from public issue, PR and Actions metadata on factory events, manual dispatch and a
-backup schedule. It runs from `main`; upstream run artifacts and PR code never
-enter the build. The snapshot job screens `data.json` before upload. Only the
+backup schedule. Below 20% REST budget, the previous snapshot stays up.
+The PR wake relay does not depend on publication. The build runs from `main`;
+upstream run artifacts and PR code never enter it. The snapshot job screens `data.json` before upload. Only the
 deploy job can publish to Pages. GitHub reports the deployed URL for the
 current repository (`https://<repo-owner>.github.io/<repo-name>/` by default).
 
@@ -303,8 +304,8 @@ Phone-push delivery still needs owner confirmation. Weekly digest links
 issues and PRs marked `needs:decision`, including parked briefs awaiting answers.
 
 Only `kivarsha` answers: 👍 accepts the recommended letter, 🚀 selects A,
-🎉 selects B, ❤️ selects C, 👎 holds, and 😕 asks a question. 👀 acknowledges
-receipt only. Commands: `/decide A` or `/approve` on source; `/decide #34 A`
+🎉 selects B, ❤️ selects C, 👎 holds, and 😕 asks a question. 👀 grants no approval.
+Commands: `/decide A` or `/approve` on source; `/decide #34 A`
 or `/approve #34` in inbox. `kivarsha/changelog#34` also works.
 While a decision is open, the tick waits five minutes between sweeps.
 Runner queues and sweep duration can extend the poll interval.
@@ -336,8 +337,8 @@ in that case. Recovery still needs end-to-end test.
 
 ### Weekly retro
 
-Seven daily Actions metrics. One numeric ledger comment per ISO week on
-controls issue. Group runs by UTC creation day. Count startup failures on
+Weekly publication collects seven days of Actions metrics. One numeric ledger
+comment per ISO week on the controls issue. Group runs by UTC creation day. Count startup failures on
 `main`, red push CI on `main`, distinct PR heads with failed required
 jobs, and human dispatches of factory workflows. Split observed PR and
 planner job durations by Linux/macOS (minutes, not billing). macOS queue
@@ -347,11 +348,10 @@ The weekly digest totals dispatches for the final three UTC days of that
 week. Use the dashboard's rolling window to evaluate the gate at its
 snapshot time.
 
-The first tick at or after Monday 03:37 UTC can publish the previous week's
-retro. Same-repository push CI can also publish it. The daily metrics job
-shares their concurrency group.
-Retro checks the bot-authored digest marker for the previous ISO week-year
-before doing weekly work. Collect missing ledger days after missed cron.
+The first tick with reporting budget at or after Monday 03:37 UTC can publish
+the previous week's retro. Manual dispatch uses the same weekly marker.
+If `FACTORY_CONTROLS_ISSUE` is unset, use the verified Factory status issue.
+Check the bot-authored digest marker before collecting missing ledger days.
 
 Repeated failures or queue delays can produce `factory:improve` issues with
 a baseline, target and measurement window. At most three in seven days and

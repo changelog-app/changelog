@@ -119,8 +119,8 @@ or command on the current brief. Check the source link for the full plan.
 
 ## Weekly factory digest
 
-Set the repository Actions variable `FACTORY_CONTROLS_ISSUE` to the number
-of an open controls issue and subscribe to it. On Mondays the digest links
+Subscribe to **Factory status** for the weekly digest. To keep the digest
+on a separate open issue, set `FACTORY_CONTROLS_ISSUE` to its number. The digest links
 open decisions, merged guardrail changes and any proposed fixes. Follow a
 proposal's idea-form link to send it to the planner. Close the proposal
 after submitting or declining it.
