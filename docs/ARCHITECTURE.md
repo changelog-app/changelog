@@ -65,9 +65,10 @@ marker and an exact plan to replace one synthetic line in `docs/factory-canary.m
 Any deviation takes the normal planning and approval path. A label or copied
 marker alone grants nothing.
 
-The [tick](https://github.com/kivarsha/changelog/issues/82) and
-[stall alert](https://github.com/kivarsha/changelog/issues/83) are pending.
-A missed canary must share the stall alert's single Decisions card per incident.
+The [tick](https://github.com/kivarsha/changelog/issues/82) checks live queues.
+The [stall alert](https://github.com/kivarsha/changelog/issues/102) posts one
+Decisions card for the oldest eligible issue or PR after four hours without
+progress. A missed canary must use the same incident path.
 The retro and dashboard still need tick observations for creation-to-merge
 lead time and the age of the oldest eligible item. An issue's last edit or
 a PR's green-to-merge time cannot establish either measurement.
@@ -103,9 +104,13 @@ Stage rules, first match wins:
 5. Open PR: **Building** if draft, **Merging** if auto-merge is armed and
    both required checks pass, otherwise **CI**. Missing checks show as unknown.
 
-The page fetches the same-origin snapshot every 60 seconds. A CSS breakpoint
-switches stage columns to a compact list. Cards link to GitHub; the dashboard
-cannot approve, assign or merge work.
+The page fetches the same-origin snapshot every 60 seconds. Stage lists put
+Needs owner first. Shipped shows the five latest merges by default.
+Expand a row for dated GitHub milestones and related issue or PR links.
+The snapshot records opening, selected recent timeline events, the latest
+required checks on the PR head, active auto-merge and merge. It does not
+reconstruct missing transitions or publish raw timeline labels.
+The dashboard cannot approve, assign or merge work.
 
 ## Invariants
 
@@ -117,11 +122,61 @@ cannot approve, assign or merge work.
 
 ## How the factory works
 
+### Restart and reconciliation
+
+`factory-tick.yml` runs from `main` on dispatch, CI or planner completion,
+issue and comment changes, and backup cron at minutes 7 and 37. A PR close
+wakes the tick through the slot signal's completion. The PR event itself
+never starts privileged jobs. Events carry no assignment or merge authority.
+
+Each wake runs watchdog (including candidate election and auto-merge),
+assignment, decisions, Dependabot triage, and the retro due check. Jobs keep
+their own token permissions and environments. A bad item does not stop the
+other sweeps. The inventory job records failures, last observed progress
+and oldest eligible age by queue in one bot-owned watchdog issue comment.
+It uses GitHub timestamps and holds the watchdog lock when writing.
+For stall alerts, inventory compares progress on individual items. A review
+on one PR cannot reset another PR's clock. For a new PR head, use GitHub's
+last PR update as a conservative bound; later comments on that head do not
+count as progress. Planned, unassigned issues and Copilot assignments without
+a linked PR use their queue-entry or latest eligibility transition.
+Incomplete inventory cannot establish the oldest eligible item.
+
+Daily watchdog maintenance also checks protected `main` factory runs since
+the previous successful daily poll. Two consecutive runs with the same job,
+failed step and runner exit code file one `bug` labeled `factory:unblocker`.
+Timeouts and other recognized terminal errors use the job conclusion instead.
+A successful run breaks the streak. The bug links both run attempts.
+Unknown diagnostics never become public signatures. Replaying a signature
+does not recreate a closed bug.
+
+The watchdog reserves `ci-ios` reruns on the PR for missing simulators,
+lost runners, or timeouts without test failures. An outage pauses repair
+nudges and parking until a later run passes. Missing outage evidence also
+withholds clearance. See [ADR 0013](decisions/0013-factory-watchdog.md) for limits.
+
+The tick counts explicit API attempts, including pagination and retries.
+It lists opaque `gh` operations separately: one command can make several
+requests. Read retries respect rate-limit headers. A write with an unknown
+outcome needs a fresh state check before another attempt.
+
+One full sweep runs at a time. A new full sweep can replace a pending one,
+never a running one. If work remains or inventory is incomplete, the final
+job waits 300 seconds and dispatches a fresh tick on `main`. An empty queue
+needs no sleeping runner. Events and backup cron can restart it.
+
 ### Plan and assign
 
 Planner reviews architecture/simplicity, design/accessibility,
-security/privacy and tests. Synthetic routine idea got a plan. Synthetic
-decision idea got a plan and brief. Inference token stays outside gh-aw
+security/privacy and tests. Verifier logs fixed reason codes, never rejected
+text. Invalid model output gets one retry on the same issue revision after
+the bot removes its unverified comment. Retry prompt gets only the code.
+Changed or malformed issue input blocks retry. For a missing plan, the
+watchdog dispatches the planner on `main` with the issue number, revision
+and retry reservation. It does not replay a label. The watchdog lists spent
+retries and incomplete plan evidence by issue number without an owner ping.
+If invalid model output set `factory:plan-failed`, clear it before explicitly
+replanning. The inference token stays outside the gh-aw
 agent container. Owner decides consequential options, not routine PRs.
 One-way doors need cross-family council when verified tooling supports it.
 Assignment live since [#29](https://github.com/kivarsha/changelog/pull/29).
@@ -145,9 +200,9 @@ If minting fails, the merger skips PR writes. The updater retries once.
 App merge triggered `push` workflows and App branch update triggered
 `pull_request` CI: [#63 evidence](https://github.com/kivarsha/changelog/issues/63).
 
-`CI` and `CI iOS` completion for a PR or the current `main` push wakes the
-merge queue. Schedule and dispatch also run it. Standalone merger ticks
-dispatch with `merge_only=true` to skip routine reporting and repair nudges.
+`CI` and `CI iOS` completion wake the merge queue through the tick.
+Standalone merger dispatch wakes the watchdog with `merge_only=true` to
+skip routine reporting and repair nudges.
 The watchdog lock covers nomination through branch update. Keep one candidate
 while checks progress, even if a Dependabot PR becomes eligible. The election
 only proposes the next candidate. Disarm other PRs before arming it, then
@@ -174,13 +229,16 @@ protected policy. Neither job checks out a PR, runs its scripts, or downloads
 its artifacts. Unsupported inputs (including binary files, symlinks,
 truncated responses, over 200 paths or over 2 MiB of changed blobs) fail
 closed. The publishing job rechecks the live PR and posts results on its
-head with a Checks-write token from the merge App in `factory-write`.
-The evaluator stays in `factory` without an App key. Checks remain advisory
-until a separate issuer publishes them ([#89](https://github.com/kivarsha/changelog/issues/89)).
+head with a Checks-write token from `changelog-checks` (App ID `6187041`)
+in `factory-checks`. The evaluator stays in `factory` without an App key.
+Checks remain advisory until the coordinator verifies post-merge publication
+and pins all four required contexts to `6187041` in `factory-main`.
 Control-plane review starts only after the other three checks pass.
 Neither model receives credentials or the privacy denylist. Each round
 asks both model families for Blockers. A missing or invalid verdict cannot
-pass. App records each round before inference. Second unsuccessful round
+pass. `changelog-checks` records each round in the review ledger before
+inference. A ledger entry from the former issuer blocks review; switching
+issuers must not reset the PR's two-round budget. Second unsuccessful round
 sends owner a brief. Guardrail changes, including assignment-secret
 allowlist changes, get a post-merge PR summary and weekly digest entry.
 
@@ -200,8 +258,8 @@ wildcards may match only a filename suffix after a literal prefix. A plain
 Rerun the PR’s CI after approval. Each evaluation checks the seven-day
 approval window and binds the result to the current base and head.
 
-Owner must install the checks App and verify the source-pinned, strict
-ruleset with a synthetic PR. With pins active, draft-ready and merge gates
+After pinning, verify the strict ruleset with a synthetic PR. With pins
+active, draft-ready and merge gates
 check issuer, PR number, base and head in each result. A green result from
 another PR with the same commit is insufficient. Only a `CLEAN` PR gets a
 head-matched native merge request; pending requests are withdrawn. A behind
@@ -234,7 +292,8 @@ Only `kivarsha` answers: 👍 accepts the recommended letter, 🚀 selects A,
 🎉 selects B, ❤️ selects C, 👎 holds, and 😕 asks a question. 👀 acknowledges
 receipt only. Commands: `/decide A` or `/approve` on source; `/decide #34 A`
 or `/approve #34` in inbox. `kivarsha/changelog#34` also works.
-Controller polls every five minutes; GitHub may delay it.
+While a decision is open, the tick waits five minutes between sweeps.
+Runner queues and sweep duration can extend the poll interval.
 Latest inbox decision wins. Tied answers need clarification.
 For legacy source briefs, remove conflicting command replies before retrying.
 A sole `/reject` answers the question for status and parking but never authorizes assignment.
@@ -274,8 +333,9 @@ The weekly digest totals dispatches for the final three UTC days of that
 week. Use the dashboard's rolling window to evaluate the gate at its
 snapshot time.
 
-First same-repo push `CI` completion on `main` at or after Monday 03:37 UTC
-can run retro. Monday cron backs it up. Both share one concurrency group.
+The first tick at or after Monday 03:37 UTC can publish the previous week's
+retro. Same-repository push CI can also publish it. The daily metrics job
+shares their concurrency group.
 Retro checks the bot-authored digest marker for the previous ISO week-year
 before doing weekly work. Collect missing ledger days after missed cron.
 
@@ -300,15 +360,19 @@ One main-only assignment job handles planned issues and Dependabot majors.
 It counts live Copilot PRs and reserves capacity from assignment until the
 linked PR exists. Closed, parked and halted PRs do not occupy slots. The
 reservation stays if the source issue closes or parks before the PR exists;
-stop the task before removing its Copilot assignee. Dependabot triage records
+ordinary parks do not release it. Stuck-session recovery checks the live
+assignment, links and push history before releasing a reservation. The
+assignment job rechecks eligibility before granting the slot again.
+Dependabot triage records
 the approved major-update head so a stale label cannot authorize a new head.
+Copilot's completion reply must postdate the head commit. Its final nonblank,
+unquoted line must be exactly `Factory major review complete.`
 The queue uses creation time and holds the final slot for `factory:unblocker`
 or an issue named by a `Blocked by #N` line in an occupied PR. It compares
 backticked plan paths with live PR diffs (including renamed paths). A skip
 does not reset queue age. A no-secret workflow relays close and park events
 to the same queue sweep. If GitHub suppresses the event, such as for a PR
-with a merge conflict, dispatch the assigner or let scheduled reconciliation
-pick up the free slot.
+with a merge conflict, the next tick can pick up the free slot.
 
 Actions has planned $50 monthly cap; AI and other usage need separate limits.
 Escalate unresolved decisions, failed security gates, suspected exposure,

@@ -5,7 +5,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from scripts.factory import session_recovery
 from tests.test_planner import example
 from tests.test_assignment_isolation import load_workflow
 
@@ -37,7 +39,8 @@ class AssignmentWorkflowTests(unittest.TestCase):
                        live_card=None, inboxes=None, retract_during_overlap=False,
                        queue=None, pulls=None, files=None, linked=None, passes=1,
                        expected_order=None, limit=3, major=False, other_comments=None, incomplete_files=False,
-                       expected_instructions=None):
+                       expected_instructions=None, tick=False, invalid_inventory=False,
+                       session_state=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             def at_issue(items, number):
@@ -58,7 +61,14 @@ class AssignmentWorkflowTests(unittest.TestCase):
                         at_issue(changes, 7) if name == "comments-7" else changes]))
             if next_issue is not None:
                 (root / "next_issue.json").write_text(json.dumps(next_issue))
-            (root / "edits.json").write_text(json.dumps({"data": {"repository": {"issue": {"lastEditedAt": edited_at}}}}))
+            edits = {"lastEditedAt": edited_at, "timelineItems": {"totalCount": int(session_state is not None)}}
+            (root / "timeline.json").write_text("[[]]")
+            (root / "edits.json").write_text(json.dumps({"data": {"repository": {"issue": edits}}}))
+            if session_state is not None:
+                for key in ("timeline", "fence", "activity", "watermark"):
+                    (root / f"{key}.json").write_text(json.dumps(session_state[key]))
+                if "next_watermark" in session_state:
+                    (root / "next_watermark.json").write_text(json.dumps(session_state["next_watermark"]))
             if queue is None:
                 queue = [{"number": 7, "labels": [{"name": "plan:posted"}]}]
                 if sweep_failure or sweep_read_failure:
@@ -78,7 +88,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 (root / f"pull-{pull['number']}.json").write_text(json.dumps(pull))
             items = pulls or []
             (root / "pulls.json").write_text(json.dumps(
-                [items[i:i + 100] for i in range(0, len(items), 100)] or [[]]))
+                {"incomplete": True} if invalid_inventory else ([items[i:i + 100] for i in range(0, len(items), 100)] or [[]])))
             for number, paths in (files or {}).items():
                 entries = [{"filename": path} for path in paths]
                 (root / f"files-{number}.json").write_text(json.dumps(
@@ -87,6 +97,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
             mock = root / "gh"
             mock.write_text(
                 "#!/bin/sh\nset -eu\n"
+                "printf . >> \"$FIXTURE_ROOT/cli-operations\"\n"
                 "read_fixture() {\n"
                 "  cat \"$FIXTURE_ROOT/$1.json\"\n"
                 "  if [ -f \"$FIXTURE_ROOT/next_$1.json\" ]; then "
@@ -101,6 +112,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 "'map(map(if .number == $n then .assignees = $response.assignees else . end))' "
                 "\"$FIXTURE_ROOT/queue.json\" > \"$FIXTURE_ROOT/next.json\"; "
                 "mv \"$FIXTURE_ROOT/next.json\" \"$FIXTURE_ROOT/queue.json\"; echo \"$response\" ;;\n"
+                "  *graphql*qualifiedName*) read_fixture fence ;;\n"
                 "  *graphql*closedByPullRequestsReferences*) read_fixture linked ;;\n"
                 "  *graphql*) cat \"$FIXTURE_ROOT/edits.json\" ;;\n"
                 "  *issues/77/comments?*) cat \"$FIXTURE_ROOT/cards.json\" ;;\n"
@@ -110,6 +122,9 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 "  *comments\\?*) number=${4%/comments*}; read_fixture \"comments-${number##*/}\" ;;\n"
                 "  *'issues?state=all'*) read_fixture queue ;;\n"
                 "  *'issues?state=open'*) read_fixture queue ;;\n"
+                "  *'/timeline?'*) read_fixture timeline ;;\n"
+                "  *'/activity?'*) read_fixture activity ;;\n"
+                "  *'pulls?state=all'*) read_fixture watermark ;;\n"
                 "  *'pulls?state=open'*) read_fixture pulls ;;\n"
                 "  *'/files?'*) number=${4%/files*}; "
                 "if [ \"$RETRACT_DURING_OVERLAP\" = 1 ]; then echo '[[]]' > \"$FIXTURE_ROOT/reactions.json\"; fi; "
@@ -125,7 +140,10 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 "PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
                 "GH_REPO": "kivarsha/changelog",
                 "TMPDIR": str(root),
+                "FACTORY_TICK": "true" if tick else "",
+                "GITHUB_OUTPUT": str(root / "outputs"),
                 "ASSIGN_LIMIT": str(limit), "ALLOWED_AUTHORS": '["kivarsha"]',
+                "RECOVERY_PERMITS": json.dumps((session_state or {}).get("permits", {})),
                 "IMPLEMENTER_MODEL": "" if missing_model else "gpt-6.2-sol",
                 "SENSITIVE_MODEL": "gpt-6.2-astra",
                 "DEPENDABOT_MODEL": "" if major and missing_model else "major-policy-model",
@@ -135,13 +153,20 @@ class AssignmentWorkflowTests(unittest.TestCase):
                     {"id": 198982749, "login": "copilot-swe-agent[bot]"}]}),
             }
             for _ in range(passes):
+                attempts = root / "cli-operations"
+                before = attempts.stat().st_size if attempts.exists() else 0
                 result = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
-                if missing_assignment or sweep_failure or sweep_read_failure or missing_model or invalid_reactions or incomplete_files:
+                errors = missing_assignment or sweep_failure or sweep_read_failure or missing_model or invalid_reactions or incomplete_files
+                if invalid_inventory or (errors and not tick):
                     self.assertNotEqual(result.returncode, 0)
                 else:
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                outputs = dict(line.split("=", 1) for line in (root / "outputs").read_text().splitlines())
+                self.assertEqual(int(outputs["gh_operations"]), attempts.stat().st_size - before)
+                if sweep_failure or sweep_read_failure:
+                    self.assertEqual(outputs.get("skipped"), "7")
             if sweep_failure:
-                expected_order = [7]
+                expected_order = [7, 8] if limit > 2 else [7]
             if sweep_read_failure:
                 expected_order = [8]
             if expected_order is not None:
@@ -195,7 +220,10 @@ class AssignmentWorkflowTests(unittest.TestCase):
         relay = load_workflow(WORKFLOW.with_name("factory-slot-signal.yml"))
         self.assertEqual(relay["permissions"], {})
         self.assertEqual(relay["on"]["pull_request"]["types"], ["closed", "labeled"])
-        self.assertIn(relay["name"], workflow["on"]["workflow_run"]["workflows"])
+        self.assertEqual(set(workflow["on"]), {"workflow_dispatch", "workflow_call"})
+        tick = load_workflow(WORKFLOW.with_name("factory-tick.yml"))
+        self.assertIn(relay["name"], tick["true"]["workflow_run"]["workflows"])
+        self.assertEqual(tick["jobs"]["assign"]["uses"], "./.github/workflows/factory-assign.yml")
         issue, comments = self.fixture()
         queue = [self.queue_item(9), self.queue_item(8), self.queue_item(7)]
         # Model two triggers taking the Actions lock in turn, before any PR appears.
@@ -209,6 +237,33 @@ class AssignmentWorkflowTests(unittest.TestCase):
         labeled = issue | {"labels": issue["labels"] + [{"name": "factory:unblocker"}]}
         self.run_assignment(labeled, comments, queue=queue, pulls=[waiting], limit=2, expected_order=[7])
         self.run_assignment(labeled, [], queue=queue, pulls=[waiting], limit=2, expected_order=[])
+
+    def test_tick_continues_after_ambiguous_post_but_reserves_its_slot(self):
+        issue, comments = self.fixture()
+        self.run_assignment(issue, comments, tick=True, sweep_failure=True)
+        self.run_assignment(issue, comments, tick=True, sweep_failure=True, limit=2)
+        self.run_assignment(issue, comments, tick=True, invalid_inventory=True, expected_order=[])
+
+    def test_repeat_tick_skips_live_assignment_even_with_free_slots(self):
+        issue, comments = self.fixture()
+        self.run_assignment(issue, comments, tick=True, passes=2, expected_order=[7])
+
+    def test_released_issue_needs_live_permit_even_without_receipt(self):
+        issue, comments = self.fixture()
+        issue["updated_at"] = "2026-01-03T00:00:00Z"
+        release = {"event": "unassigned", "id": 73, "created_at": issue["updated_at"],
+                   "actor": {"id": 41898282}, "assignee": {"id": 198982749}}
+        assigned = release | {"event": "assigned", "id": 72, "created_at": "2026-01-02T00:00:00Z"}
+        refs = {"nodes": [{"number": 12, "state": "MERGED", "closedAt": "2026-01-01T00:00:00Z"}], "totalCount": 1}
+        source = {"ref": {"target": {"oid": "a" * 40}}, "issue": {"closedByPullRequestsReferences": refs}}
+        state = {"timeline": [[assigned, release]], "fence": {"data": {"repository": source}}, "activity": [], "watermark": []}
+        self.run_assignment(issue, comments, session_state=state, expected_order=[])
+        with patch.object(session_recovery, "api", return_value=[]), \
+             patch.object(session_recovery, "run", return_value=json.dumps(state["fence"])):
+            token = session_recovery.fence("kivarsha/changelog", 7, issue, [assigned, release])
+        state["permits"] = {"7": token}
+        self.run_assignment(issue, comments, session_state=state, expected_order=[7])
+        self.run_assignment(issue, comments, session_state=state | {"next_watermark": [{"id": 90}]}, expected_order=[])
 
     def test_overlap_clears_after_park_and_oldest_keeps_its_age(self):
         issue, comments = self.fixture()
@@ -267,17 +322,34 @@ class AssignmentWorkflowTests(unittest.TestCase):
         sha = "a" * 40
         major = self.queue_item(8, "factory:major-pending", state="open", draft=False,
                                 user={"id": 49699333, "login": "dependabot[bot]"},
-                                head={"sha": sha, "repo": {"full_name": "kivarsha/changelog"}},
-                                base={"ref": "main"}, assignees=[])
+                                head={"sha": sha, "ref": "dependabot/pkg", "repo": {"full_name": "kivarsha/changelog"}},
+                                base={"ref": "main", "sha": "b" * 40, "repo": {"full_name": "kivarsha/changelog"}},
+                                updated_at="2026-01-09T01:00:00Z", assignees=[])
         receipt = [{"body": f"<!-- factory-dependabot-major:v1:{sha} -->", "user": {"id": 41898282},
                     "created_at": "2026-01-09T00:00:00Z", "updated_at": "2026-01-09T00:00:00Z"}]
         kwargs = {"queue": queue, "pulls": [major], "files": {8: ["README.md"]}, "major": True}
         self.run_assignment(issue, receipt, **kwargs, expected_order=[8], expected_model="major-policy-model")
+        for when, text, complete in (("2026-01-08", "Factory major review complete.", False),
+                                     ("2026-01-10", "> Factory major review complete.", False),
+                                     ("2026-01-10", "Factory major review complete.\n> Details", True)):
+            reply = {"user": {"id": 198982749}, "created_at": when + "T00:00:00Z",
+                     "updated_at": when + "T00:00:00Z", "body": text}
+            self.run_assignment(issue, [*receipt, reply], **kwargs, expected_order=[] if complete else [8],
+                                expected_model="major-policy-model")
         self.run_assignment(issue, receipt, **kwargs, missing_model=True, expected_order=[])
         self.run_assignment(issue, comments, **kwargs, expected_order=[])
         self.run_assignment(issue, receipt, **(kwargs | {"pulls": [major | {"draft": True}]}), expected_order=[])
         self.run_assignment(issue, receipt, **(kwargs | {"pulls": [major, self.copilot_pull()]}),
                             limit=2, expected_order=[])
+        release = {"event": "unassigned", "id": 13, "actor": {"id": 41898282}, "assignee": {"id": 198982749}}
+        state = {"timeline": [[release]], "fence": {}, "activity": [], "watermark": []}
+        self.run_assignment(issue, receipt, **kwargs, session_state=state, expected_order=[])
+        token = session_recovery.major_session.fence(lambda _: [], "kivarsha/changelog", major, [release])
+        state["permits"] = {"8": token}
+        self.run_assignment(issue, receipt, **kwargs, session_state=state, expected_order=[8],
+                            expected_model="major-policy-model")
+        stale = major | {"base": major["base"] | {"sha": "c" * 40}}
+        self.run_assignment(issue, receipt, **(kwargs | {"pulls": [stale]}), session_state=state, expected_order=[])
 
     def test_routine_plan_and_changed_issue(self):
         issue, comments = self.fixture()

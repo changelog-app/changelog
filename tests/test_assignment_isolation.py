@@ -10,9 +10,19 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 ASSIGNMENT_JOBS = {
-    ("factory-assign.yml", "assign"): "3e5b2795a29e8f2f33c9785fd271e09764449a0cd411d75ddaee3827763b7de2",
+    ("factory-assign.yml", "assign"): "3b983dde13f3704b7ae238669e2967f1fc7b3fdb0a48ad3497e028d425e9ae5c",
     ("factory-canary.yml", "hashes"): "9edec7411754eefc25a28586061b2ae929c90853f4c893929c33ef4044a7c384",
-    ("factory-watchdog.yml", "nudge"): "04503dcc68bc9cd074e03e683ea026b576b3b4a74e3fae00d2d5f5c0dd610e13",
+    ("factory-watchdog.yml", "nudge"): "9b9e66be29304c027e93d1ad0a124b020aa55c254e221a28c42bd23f9e66cb76",
+}
+CALL_SECRETS = {
+    "factory-assign.yml": ("GH_AW_AGENT_TOKEN",),
+    "factory-watchdog.yml": ("FACTORY_APP_PRIVATE_KEY", "GH_AW_AGENT_TOKEN"),
+    "factory-auto-merge.yml": ("FACTORY_APP_PRIVATE_KEY",),
+}
+CALL_TARGETS = {
+    **{("factory-tick.yml", name): f"factory-{name}.yml"
+       for name in ("assign", "watchdog", "decisions", "dependabot", "retro")},
+    **{("factory-watchdog.yml", phase): "factory-auto-merge.yml" for phase in ("prepare", "arm")},
 }
 
 
@@ -47,14 +57,46 @@ def load_workflow(path):
 
 
 class AssignmentIsolationTests(unittest.TestCase):
+    def assert_reviewed_call(self, key, job):
+        target = CALL_TARGETS[key]
+        self.assertEqual(job.get("uses"), "./.github/workflows/" + target)
+        bindings = {name: "${{ secrets." + name + " }}" for name in CALL_SECRETS.get(target, ())}
+        self.assertEqual(job.get("secrets", {}), bindings)
+        rest = {k: v for k, v in job.items() if k != "secrets"}
+        self.assertNotRegex(json.dumps(rest), re.compile(r"\bsecrets\b|GH_AW_AGENT_TOKEN|FACTORY_APP_PRIVATE_KEY", re.I))
+        if key == ("factory-tick.yml", "assign"):
+            self.assertEqual(rest["if"], "${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}")
+            self.assertEqual(rest["needs"], "watchdog")
+            self.assertEqual(rest["with"], {"tick": True, "recovery_clear":
+                             "${{ needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 }}"})
+        elif key[0] == "factory-tick.yml":
+            self.assertEqual(rest["if"], "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'")
+            self.assertEqual(rest["with"], {"tick": True})
+        elif key[1] == "prepare":
+            self.assertEqual(rest["needs"], "watchdog")
+            self.assertEqual(rest["if"], "${{ !cancelled() && needs.watchdog.outputs.tick == 'true' && github.run_attempt == 1 }}")
+            self.assertEqual(rest["with"], {"phase": "prepare", "recovery_clear":
+                             "${{ needs.watchdog.outputs.recovery_clear == 'true' }}"})
+        else:
+            self.assertEqual(rest["needs"], "elect")
+            self.assertEqual(rest["if"], "needs.elect.outputs.valid == 'true' && github.run_attempt == 1")
+            self.assertEqual(rest["with"], {
+                "phase": "arm", **{k: "${{ needs.elect.outputs." + k + " }}" for k in ("candidate", "head", "base")},
+            })
+
     def test_assignment_secret_is_referenced_only_by_isolated_jobs(self):
         found = set()
+        calls = set()
         paths = sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
         for path in paths:
             workflow = load_workflow(path)
+            metadata = {k: v for k, v in workflow.items() if k != "jobs"}
+            triggers = metadata.get("on", metadata.get("true"))
+            if isinstance(triggers, dict):
+                declared = (triggers.get("workflow_call") or {}).pop("secrets", {})
+                self.assertEqual(declared, {name: {"required": True} for name in CALL_SECRETS.get(path.name, ())})
             self.assertNotRegex(
-                json.dumps({k: v for k, v in workflow.items() if k != "jobs"}),
-                re.compile("GH_AW_AGENT_TOKEN", re.IGNORECASE),
+                json.dumps(metadata), re.compile("GH_AW_AGENT_TOKEN|FACTORY_APP_PRIVATE_KEY", re.IGNORECASE),
             )
             for name, job in workflow["jobs"].items():
                 environment = job.get("environment")
@@ -62,13 +104,14 @@ class AssignmentIsolationTests(unittest.TestCase):
                     environment = environment.get("name")
                 self.assertTrue(environment is None or isinstance(environment, str), (path, name))
                 self.assertFalse(isinstance(environment, str) and "${{" in environment, (path, name))
-                if path.name == "factory-watchdog.yml" and name in {"prepare", "arm"}:
-                    self.assertEqual(job.get("uses"), "./.github/workflows/factory-auto-merge.yml")
-                    self.assertNotIn("secrets", job)
-                else:
-                    self.assertNotIn("uses", job, (path, name))
-                self.assertFalse(str(job.get("secrets", "")).lower() == "inherit", (path, name))
                 key = (path.name, name)
+                if key in CALL_TARGETS:
+                    self.assert_reviewed_call(key, job)
+                    self.assertIsNone(environment)
+                    calls.add(key)
+                    continue
+                self.assertNotIn("uses", job, key)
+                self.assertNotIn("secrets", job, key)
                 if isinstance(environment, str) and environment.casefold() == "factory-assign":
                     self.assertIn(key, ASSIGNMENT_JOBS)
                 if not re.search("GH_AW_AGENT_TOKEN", json.dumps(job), re.IGNORECASE):
@@ -79,7 +122,11 @@ class AssignmentIsolationTests(unittest.TestCase):
                 self.assertEqual(environment, "factory-assign")
                 self.assertEqual(job.get("permissions"), {"checks": "read", "pull-requests": "read"} if name == "nudge" else {})
                 self.assertEqual(job.get("runs-on"), "ubuntu-24.04")
-                self.assertEqual(len(job.get("steps", [])), 1)
+                self.assertEqual(len(job.get("steps", [])), 2 if name == "assign" else 1)
+                if name == "assign":
+                    probe = job["steps"][1]
+                    self.assertEqual(probe["shell"], "python3 -I {0}")
+                    self.assertEqual(probe["env"], {"GH_TOKEN": "${{ secrets.GH_AW_AGENT_TOKEN }}"})
                 step = job["steps"][0]
                 self.assertNotIn("uses", step)
                 self.assertIsInstance(step.get("run"), str)
@@ -90,6 +137,20 @@ class AssignmentIsolationTests(unittest.TestCase):
                 self.assertEqual(step["env"][binding], "${{ secrets.GH_AW_AGENT_TOKEN }}")
                 self.assertTrue(reviewed_job(job, key), (path, name))
         self.assertEqual(found, set(ASSIGNMENT_JOBS))
+        self.assertEqual(calls, set(CALL_TARGETS))
+
+    def test_forwarding_rejects_other_gates_targets_and_secret_access(self):
+        key = ("factory-tick.yml", "assign")
+        original = load_workflow(WORKFLOWS / key[0])["jobs"][key[1]]
+        for changed in (
+            {"uses": "./.github/workflows/factory-decisions.yml"},
+            {"if": "true"}, {"secrets": "inherit"}, {"secrets": {}},
+            {"secrets": {"GH_AW_AGENT_TOKEN": "${{ secrets.FACTORY_APP_PRIVATE_KEY }}"}},
+            {"secrets": original["secrets"] | {"OTHER": "${{ secrets.OTHER }}"}},
+            {"with": {"tick": "${{ secrets.GH_AW_AGENT_TOKEN != '' }}"}},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(AssertionError):
+                self.assert_reviewed_call(key, original | changed)
 
     def test_secret_access_is_static_across_workflows(self):
         for path in [*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")]:

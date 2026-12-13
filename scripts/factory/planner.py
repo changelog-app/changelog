@@ -1,31 +1,81 @@
 """Pure admission and plan validation; this module does not run a workflow."""
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 
 
 _LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z")
 _MAX_PLAN_BYTES = 16384
 _LENSES = ("architecture", "design", "security", "test")
 _SENSITIVE_OPTIONS = ("Data or privacy", "Money or billing", "Authentication or authorization")
+PLAN_FAILED_LABEL = "factory:plan-failed"
+PLAN_FAILED_MARKER = "<!-- factory-plan-failed:v1:"
+REPO = "kivarsha/changelog"
+ACTION_BOT_ID = 41898282
+
+
+class PlanReason(StrEnum):
+    BAD_FORM = "bad_form"
+    BAD_JSON = "bad_json"
+    BAD_KEYS = "bad_keys"
+    BAD_FIELD = "bad_field"
+    BAD_DECISION = "bad_decision"
+    BAD_COMMENT = "bad_comment"
+    UNVERIFIED_COMMENT = "unverified_comment"
+    FIELD_TOO_LONG = "field_too_long"
+    PLAN_TOO_LARGE = "plan_too_large"
+    HIGH_RISK_NO_DECISION = "high_risk_no_decision"
+    DECISION_AT_SIGN = "decision_at_sign"
+    DECISION_MULTILINE = "decision_multiline"
+    DECISION_TOO_LONG = "decision_too_long"
+    OPTION_LABEL = "option_label"
+    ISSUE_CHANGED = "issue_changed"
+    SENSITIVE_NO_DECISION = "sensitive_no_decision"
+    RECOMMENDATION_LETTER = "recommendation_letter"
+    VERIFICATION_ERROR = "verification_error"
 
 
 class InvalidPlan(ValueError):
-    pass
+    def __init__(self, reason: PlanReason):
+        self.reason = PlanReason(reason)
+        super().__init__(self.reason.value)
+
+
+def verify_comment(comment, issue_number):
+    if (
+        not isinstance(comment, dict)
+        or not isinstance(comment.get("user"), dict)
+        or comment["user"].get("id") != ACTION_BOT_ID
+        or not isinstance(comment.get("created_at"), str)
+        or comment.get("created_at") != comment.get("updated_at")
+        or comment.get("issue_url") != f"https://api.github.com/repos/{REPO}/issues/{issue_number}"
+    ):
+        raise InvalidPlan(PlanReason.UNVERIFIED_COMMENT)
+
+
+def revision(issue):
+    return tuple(hashlib.sha256(issue[key].encode("utf-8")).hexdigest() for key in ("title", "body"))
+
+
+def retry_context(issue_number, actor):
+    return {"item_type": "issue", "event_type": "issues", "item_number": str(issue_number),
+            "repo": REPO, "actor": actor, "trigger_label": "factory-plan-retry"}
 
 
 def form_requires_decision(body: str) -> bool:
     if not isinstance(body, str):
-        raise InvalidPlan("invalid idea form")
+        raise InvalidPlan(PlanReason.BAD_FORM)
     for heading in ("Problem", "Desired outcome", "Acceptance criteria", "Sensitive areas"):
         if len(re.findall(rf"(?m)^### {re.escape(heading)}\s*$", body)) != 1:
-            raise InvalidPlan("invalid idea form")
+            raise InvalidPlan(PlanReason.BAD_FORM)
     checked = False
     for label in _SENSITIVE_OPTIONS:
         matches = re.findall(rf"(?m)^- \[([ xX])\] {re.escape(label)}\s*$", body)
         if len(matches) != 1:
-            raise InvalidPlan("invalid idea form")
+            raise InvalidPlan(PlanReason.BAD_FORM)
         checked |= matches[0].lower() == "x"
     return checked
 
@@ -72,68 +122,83 @@ def _object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
-            raise InvalidPlan("invalid plan")
+            raise InvalidPlan(PlanReason.BAD_KEYS)
         result[key] = value
     return result
 
 
 def _text(value: object, *, allow_empty: bool = False) -> str:
-    if not isinstance(value, str) or len(value) > 4000:
-        raise InvalidPlan("invalid plan")
+    if not isinstance(value, str):
+        raise InvalidPlan(PlanReason.BAD_FIELD)
+    if len(value) > 4000:
+        raise InvalidPlan(PlanReason.FIELD_TOO_LONG)
     value = value.strip()
     if not value and not allow_empty:
-        raise InvalidPlan("invalid plan")
+        raise InvalidPlan(PlanReason.BAD_FIELD)
     return value
 
 
 def parse_plan(raw: str) -> Plan:
     """Validate untrusted model output without treating it as authorization."""
-    if not isinstance(raw, str) or len(raw.encode("utf-8", errors="surrogatepass")) > _MAX_PLAN_BYTES:
-        raise InvalidPlan("invalid plan")
+    if not isinstance(raw, str):
+        raise InvalidPlan(PlanReason.BAD_JSON)
+    if len(raw.encode("utf-8", errors="surrogatepass")) > _MAX_PLAN_BYTES:
+        raise InvalidPlan(PlanReason.PLAN_TOO_LARGE)
     try:
         data = json.loads(raw, object_pairs_hook=_object)
+    except InvalidPlan:
+        raise
     except (ValueError, RecursionError):
-        raise InvalidPlan("invalid plan") from None
+        raise InvalidPlan(PlanReason.BAD_JSON) from None
     keys = {*_LENSES, "risk", "decision_needed", "question", "options", "recommendation"}
     if not isinstance(data, dict) or set(data) != keys:
-        raise InvalidPlan("invalid plan")
+        raise InvalidPlan(PlanReason.BAD_KEYS)
     lenses = {name: _text(data[name]) for name in _LENSES}
     risk = data["risk"]
     needed = data["decision_needed"]
     options = data["options"]
     if risk not in ("low", "medium", "high") or type(needed) is not bool:
-        raise InvalidPlan("invalid plan")
+        raise InvalidPlan(PlanReason.BAD_FIELD)
     if risk == "high" and not needed:
-        raise InvalidPlan("invalid plan")
+        raise InvalidPlan(PlanReason.HIGH_RISK_NO_DECISION)
     if not isinstance(options, list) or len(options) > 3:
-        raise InvalidPlan("invalid plan")
+        raise InvalidPlan(PlanReason.BAD_FIELD)
     options = tuple(_text(option) for option in options)
     recommendation = _text(data["recommendation"], allow_empty=True)
     question = _text(data["question"], allow_empty=True)
     if needed:
         if not question.endswith("?") or question.count("?") != 1 or not options or not recommendation:
-            raise InvalidPlan("invalid plan")
-        if any("@" in value or "\n" in value or "\r" in value for value in (question, *options, recommendation)):
-            raise InvalidPlan("invalid plan")
+            raise InvalidPlan(PlanReason.BAD_DECISION)
+        if any("@" in value for value in (question, *options, recommendation)):
+            raise InvalidPlan(PlanReason.DECISION_AT_SIGN)
+        if any("\n" in value or "\r" in value for value in (question, *options, recommendation)):
+            raise InvalidPlan(PlanReason.DECISION_MULTILINE)
         for letter, option in zip("ABC", options):
             prefix = re.match(r"^([ABC])[.:)]\s+", option)
             if prefix and prefix[1] != letter:
-                raise InvalidPlan("option label does not match its position")
+                raise InvalidPlan(PlanReason.OPTION_LABEL)
         if len(" ".join((question, *options, recommendation)).split()) + 2 * len(options) + 18 > 60:
-            raise InvalidPlan("invalid plan")
+            raise InvalidPlan(PlanReason.DECISION_TOO_LONG)
     elif question or options or recommendation:
-        raise InvalidPlan("invalid plan")
+        raise InvalidPlan(PlanReason.BAD_DECISION)
     return Plan(**lenses, risk=risk, decision_needed=needed, question=question, options=options, recommendation=recommendation)
 
 
 def parse_comment(body: str) -> Plan:
     """Extract the one machine-readable plan from a published comment."""
     if not isinstance(body, str) or body.count("Factory plan (v1)") != 1:
-        raise InvalidPlan("invalid plan")
+        raise InvalidPlan(PlanReason.BAD_COMMENT)
     for label in ("Architecture/simplicity", "Design/accessibility", "Security/privacy", "Test"):
         if len(re.findall(rf"(?m)^- \[ \] {re.escape(label)}:", body)) != 1:
-            raise InvalidPlan("invalid plan")
+            raise InvalidPlan(PlanReason.BAD_COMMENT)
     blocks = re.findall(r"```json\s*\n(.*?)\n```", body, re.DOTALL)
     if len(blocks) != 1:
-        raise InvalidPlan("invalid plan")
+        raise InvalidPlan(PlanReason.BAD_COMMENT)
     return parse_plan(blocks[0])
+
+
+def check_plan(plan, sensitive):
+    if sensitive and not plan.decision_needed:
+        raise InvalidPlan(PlanReason.SENSITIVE_NO_DECISION)
+    if plan.decision_needed and plan.recommendation not in tuple("ABC"[:len(plan.options)]):
+        raise InvalidPlan(PlanReason.RECOMMENDATION_LETTER)

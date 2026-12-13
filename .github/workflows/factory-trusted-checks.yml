@@ -3,6 +3,8 @@ on:
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [CI]
     types: [completed]
+  schedule:
+    - cron: '29 4 * * *'
 
 permissions: {}
 concurrency:
@@ -37,8 +39,10 @@ jobs:
 
   publish:
     needs: evaluate
-    if: github.ref == 'refs/heads/main' && needs.evaluate.outputs.report != ''
-    environment: factory-write
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || (needs.evaluate.result == 'success' && needs.evaluate.outputs.report != ''))
+    environment: factory-checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -47,22 +51,40 @@ jobs:
       issues: write
       pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - id: issuer
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.FACTORY_CHECKS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_CHECKS_APP_PRIVATE_KEY }}
           permission-checks: write
       - name: Publish for the verified live head
+        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
           APP_TOKEN: ${{ steps.issuer.outputs.token }}
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          FACTORY_CHECKS_APP_ID: ${{ vars.FACTORY_CHECKS_APP_ID }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || '["kivarsha"]' }}
           REPORT: ${{ needs.evaluate.outputs.report }}
         run: python3 -I -c 'import runpy, sys; sys.path.append("scripts"); runpy.run_module("factory.trusted_checks", run_name="__main__")' publish
+      - name: Check Copilot authentication without inference
+        id: copilot
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -I scripts/factory/capability_probes.py copilot >> "$GITHUB_OUTPUT"
+      - name: Report daily check credentials
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKS_STATUS: ${{ steps.issuer.outcome == 'success' && steps.issuer.outputs.token != '' && 'healthy' || 'failed' }}
+          COPILOT_STATUS: ${{ steps.copilot.outputs.status || 'unknown' }}
+        run: |
+          rc=0
+          python3 -m scripts.factory.health_cards probe checks-app "$CHECKS_STATUS" || rc=1
+          python3 -m scripts.factory.health_cards probe copilot-token "$COPILOT_STATUS" || rc=1
+          exit "$rc"

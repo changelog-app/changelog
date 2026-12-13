@@ -27,6 +27,12 @@ zero repository-level secrets, place any future secrets only in environments
 restricted to `main`, and keep default `GITHUB_TOKEN` read-only. Verify
 effective settings rather than treating this record as live evidence.
 
+The tick passes credential names only to the reusable workflows that need
+them. The assignment job and repair nudge resolve `GH_AW_AGENT_TOKEN` in
+`factory-assign`; App-token minting resolves `FACTORY_APP_PRIVATE_KEY` in
+`factory-write`. The watchdog passes only the App key to the merger.
+Do not copy either secret to repository scope or use `secrets: inherit`.
+
 On 2026-12-11, hosted synthetic canary passed on `main` (run 48771453490);
 same workflow on temporary non-main ref was rejected by `factory`
 environment before any job step (run 48771474976). Bounded probe found no
@@ -58,11 +64,12 @@ no conditional head write. A head can move after the final read; the
 comment names the checked SHA and does not authorize a merge.
 
 Owner reports `factory-main` requires PR, strict `ci-core` and `ci-ios`
-checks from GitHub Actions, and no bypass. The owner [accepted a shared issuer](https://github.com/kivarsha/changelog/issues/88#issuecomment-7658520878)
-for advisory checks: the merge App can attest to checks on a PR it merges.
-Downscoping its publisher token to Checks write does not create an independent issuer.
-Leave all four checks unpinned until a separate checks-only App publishes verified
-results; then pin all four to its ID ([#89](https://github.com/kivarsha/changelog/issues/89)). In this gap
+checks from GitHub Actions, and no bypass. Under the [#89 decision](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044),
+`changelog-checks` issues the four factory checks and owns the review-round ledger.
+Its installation grants only Checks write and mandatory Metadata read on `changelog`.
+The controller rejects the merge App as the source of required factory checks.
+All four checks remain advisory until the coordinator verifies a post-merge run
+and pins all four to integration ID `6187041`. In this gap
 control-plane changes can auto-merge with CI alone. Owner accepts risk that
 agent could weaken in-repo guards for future PRs.
 GitHub's default public-repository policy blocks `pull_request_target` runs
@@ -173,12 +180,15 @@ Requirements for hardened merge and release. Bootstrap uses strict CI.
   public-repository startup failure.
 - The factory write App is installed only on `changelog`, with no ruleset
   bypass. Its private key belongs only in the main-only `factory-write`
-  environment. Only `enable`, `update_behind` and the trusted-check
-  `publish` job give it to the pinned token action. None executes PR-head
+  environment. Only `enable` and `update_behind` give that key to the pinned
+  token action. Only `publish` uses the checks App key, held in main-only
+  `factory-checks`. None of these jobs executes PR-head
   code. A stolen key could mint tokens up to the installation's full
   permissions; narrower job tokens do not reduce that risk. Keep it
-  out of the planner, assignment and `evaluate` jobs. If minting fails,
-  only the merger may fall back to `github.token`. The watchdog retries the
+  out of the planner, assignment and `evaluate` jobs. The watchdog passes
+  only the key name to the reusable merger; `enable` resolves its value
+  from `factory-write`. If minting fails, the merger stops before any PR
+  writes. It never arms with `github.token`. The watchdog retries the
   branch-update mint once, then skips the update. Report either condition.
   Check `push` and `pull_request` triggers at their resulting SHAs.
   Live trigger verification: [#63](https://github.com/kivarsha/changelog/issues/63).

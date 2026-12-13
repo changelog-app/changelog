@@ -1,10 +1,17 @@
 name: Enable native auto-merge
 on:
   workflow_call:
+    secrets:
+      # The enable job resolves this name from the protected factory-write environment.
+      FACTORY_APP_PRIVATE_KEY:
+        required: true
     inputs:
       phase:
         required: true
         type: string
+      recovery_clear:
+        type: boolean
+        default: false
       candidate:
         type: string
       head:
@@ -12,11 +19,18 @@ on:
       base:
         type: string
     outputs:
+      mint_status:
+        description: Fixed outcome of the existing writer App mint
+        value: ${{ jobs.enable.outputs.mint_status }}
       nominees:
         description: Eligible PR numbers mapped to exact head SHAs from prepare
         value: ${{ jobs.enable.outputs.nominees }}
-  schedule:
-    - cron: "*/15 * * * *"
+      skipped:
+        description: PR numbers skipped during reconciliation
+        value: ${{ jobs.enable.outputs.skipped }}
+      gh_operations:
+        description: gh CLI invocations (pagination can issue additional requests)
+        value: ${{ jobs.enable.outputs.gh_operations }}
   workflow_dispatch:
 
 permissions: {}
@@ -37,7 +51,10 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.phase == 'prepare' || inputs.phase == 'arm')
     environment: factory-write
     outputs:
+      mint_status: ${{ steps.app-token.outcome == 'success' && steps.app-token.outputs.token != '' && 'healthy' || 'failed' }}
       nominees: ${{ steps.reconcile.outputs.nominees }}
+      skipped: ${{ steps.reconcile.outputs.skipped }}
+      gh_operations: ${{ steps.reconcile.outputs.gh_operations }}
     concurrency:
       group: factory-auto-merge
       cancel-in-progress: false
@@ -65,6 +82,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ISSUE_TOKEN: ${{ github.token }}
           PHASE: ${{ inputs.phase }}
+          RECOVERY_CLEAR: ${{ inputs.recovery_clear }}
           CANDIDATE: ${{ inputs.candidate }}
           HEAD: ${{ inputs.head }}
           BASE: ${{ inputs.base }}
@@ -75,6 +93,11 @@ jobs:
         run: |
           set -euo pipefail
           : "${GH_TOKEN:?Factory App token required}"
+          # Subshells share this append-only counter. Never log arguments, headers or credentials.
+          counter=".factory-merge-operations.$BASHPID"
+          (set -C; : > "$counter")
+          trap 'printf "gh_operations=%s\n" "$(wc -l < "$counter")" >> "$GITHUB_OUTPUT"; rm -f -- "$counter"' EXIT
+          gh() { printf '.\n' >> "$counter"; command gh "$@"; }
           nominees='{}'
           # A newer pending run can replace an older one, so every wakeup sweeps all open PRs.
           numbers="$(gh api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq '.[].number')"
@@ -83,12 +106,13 @@ jobs:
             if gh pr merge "$number" --repo "$GH_REPO" "$@"; then
               return 0
             fi
-            current="$(gh api "repos/$GH_REPO/pulls/$number")"
+            current="$(gh api "repos/$GH_REPO/pulls/$number")" || return 78
             if [ "$(jq -r '.state' <<<"$current")" = closed ]; then
               echo "PR #$number closed during reconciliation."
               return 0
             fi
             echo "::error::Failed to reconcile open PR #$number."
+            if [ "$1" = --disable-auto ]; then return 78; fi
             return 1
           }
 
@@ -133,8 +157,15 @@ jobs:
               any(.[][]; (.user.id == 41898282 or
                   ($actor != "" and (.performed_via_github_app.id | tostring) == $actor)) and .body == $notice)' \
               <<<"$comments" >/dev/null; then
+              if [ "$client" = issue_gh ]; then live_park_target "$path" || return 0; fi
               "$client" api --method POST "$path/comments" -f "body=$notice" --silent
             fi
+          }
+
+          live_park_target() {
+            same_blocked_revision "$count" && issue_gh api "$1" | jq -e '
+              .state == "open" and (has("pull_request") | not) and
+              all(.labels[]; .name != "factory:halt")' >/dev/null
           }
 
           park_blocked_issue() {
@@ -150,11 +181,15 @@ jobs:
               [[ "$issue" =~ ^[1-9][0-9]*$ ]]
               path="repos/$GH_REPO/issues/$issue"
               live="$(issue_gh api "$path")"
-              if jq -e '.state == "open" and (has("pull_request") | not)' <<<"$live" >/dev/null; then
+              if jq -e '.state == "open" and (has("pull_request") | not) and
+                all(.labels[]; .name != "factory:halt")' <<<"$live" >/dev/null; then
                 if ! jq -e 'any(.labels[]; .name == "factory:parked")' <<<"$live" >/dev/null; then
-                  issue_gh api "repos/$GH_REPO/labels/factory%3Aparked" --silent ||
+                  if ! issue_gh api "repos/$GH_REPO/labels/factory%3Aparked" --silent; then
+                    live_park_target "$path" || return 0
                     issue_gh label create factory:parked --repo "$GH_REPO" ||
-                    issue_gh api "repos/$GH_REPO/labels/factory%3Aparked" --silent
+                      issue_gh api "repos/$GH_REPO/labels/factory%3Aparked" --silent
+                  fi
+                  live_park_target "$path" || return 0
                   issue_gh api --method POST "$path/labels" -f 'labels[]=factory:parked' --silent
                 fi
                 comment_once "$path" "Copilot reported blocked work in #$number. The issue stays open for manual review." "" issue_gh
@@ -188,6 +223,7 @@ jobs:
                   if all(.[]; (.filename | pin) and ((.previous_filename // .filename) | pin))
                   then "placeholder" else "real" end')"; then
               echo "::warning::Keeping blocked PR #$number open: could not verify its complete diff."
+              incomplete=1
               return
             fi
             same_blocked_revision "$count" || return 0
@@ -207,9 +243,10 @@ jobs:
           }
 
           completed_session() {
-            local finished
-            finished="$(gh api --paginate --slurp "repos/$GH_REPO/issues/$number/timeline?per_page=100" |
-              jq -er '
+            local finished timeline comments
+            timeline="$(gh api --paginate --slurp "repos/$GH_REPO/issues/$number/timeline?per_page=100")" ||
+              { incomplete=1; return 1; }
+            finished="$(jq -er '
                 add as $events |
                 [$events[] | select((.event // "") | startswith("copilot_work_"))] |
                 sort_by(.created_at) as $work | length as $n |
@@ -223,11 +260,12 @@ jobs:
                   (.event == "convert_to_draft" and (.created_at // "unknown") >= $finish) or
                   ((.event == "reviewed" or .event == "commented") and
                    (.updated_at // .submitted_at // .created_at // "unknown") >= $finish and
-                   ((.body // "") | test("@copilot\\b"; "i")))) | not) | $finish')" || return 1
-            gh api --paginate --slurp "repos/$GH_REPO/pulls/$number/comments?per_page=100" |
-              jq -e --arg finish "$finished" 'any(.[][];
+                   ((.body // "") | test("@copilot\\b"; "i")))) | not) | $finish' <<<"$timeline")" || return 1
+            comments="$(gh api --paginate --slurp "repos/$GH_REPO/pulls/$number/comments?per_page=100")" ||
+              { incomplete=1; return 1; }
+            jq -e --arg finish "$finished" 'any(.[][];
                 (.updated_at // .created_at // "unknown") >= $finish and
-                ((.body // "") | test("@copilot\\b"; "i"))) | not' >/dev/null
+                ((.body // "") | test("@copilot\\b"; "i"))) | not' <<<"$comments" >/dev/null
           }
 
           trusted='["factory/invariants","factory/privacy","factory/plan-scope","factory/review"]'
@@ -262,10 +300,19 @@ jobs:
           }
 
           required_checks_green() {
-            local checks
-            checks="$(gh pr checks "$number" --repo "$GH_REPO" --required --json name,state)" || return 1
-            gh api --paginate --slurp "repos/$GH_REPO/commits/$checked_sha/check-runs?filter=latest&per_page=100" |
-              jq -e --slurpfile rules <(printf '%s' "$rules") --slurpfile checks <(printf '%s' "$checks") --arg issuer "$issuer" \
+            local checks runs status=0
+            checks="$(gh pr checks "$number" --repo "$GH_REPO" --required --json name,state 2>&1)" || status=$?
+            if [ "$status" != 0 ]; then
+              if [[ "$status" != 1 && "$status" != 8 ]] ||
+                { ! jq -e 'type == "array"' <<<"$checks" >/dev/null 2>&1 &&
+                  [[ "$checks" != "no required checks reported on "* && "$checks" != "no checks reported on "* ]]; }; then
+                incomplete=1
+              fi
+              return 1
+            fi
+            runs="$(gh api --paginate --slurp "repos/$GH_REPO/commits/$checked_sha/check-runs?filter=latest&per_page=100")" ||
+              { incomplete=1; return 1; }
+            jq -e --slurpfile rules <(printf '%s' "$rules") --slurpfile checks <(printf '%s' "$checks") --arg issuer "$issuer" \
                 --argjson trusted "$trusted" --arg binding "factory:v1:$number:$checked_base:$checked_sha" --arg head "$checked_sha" '
                 $rules[0] as $rules | $checks[0] as $checks |
                 [.[] | .check_runs[]] as $runs |
@@ -282,7 +329,7 @@ jobs:
                      length == 1 and .[0].head_sha == $head and .[0].external_id == $binding
                    else true end) and
                   (length > 0 or $rule.integration_id == null or $rule.integration_id == -1) and
-                  all(.[]; .status == "completed" and .conclusion == "success"))' >/dev/null
+                  all(.[]; .status == "completed" and .conclusion == "success"))' <<<"$runs" >/dev/null
           }
 
           # A completion wakes the lane. Its conclusion may belong to a superseded run on the same head.
@@ -294,7 +341,7 @@ jobs:
             fi
             if [[ "$status" != 0 && "$status" != 1 && "$status" != 8 ]] ||
               ! jq -e 'type == "array" and all(.[]; .state | type == "string")' <<<"$rows" >/dev/null; then
-              failed=1
+              incomplete=1
               return 1
             fi
             jq -e 'all(.[]; .state | IN("SUCCESS", "EXPECTED", "PENDING", "QUEUED", "IN_PROGRESS",
@@ -316,7 +363,7 @@ jobs:
               if [ "${1:-}" = initial ] || [ "$issuer" = bootstrap ] ||
                  ! jq -e '.state == "open" and .auto_merge != null' <<<"$pull" >/dev/null; then return 0; fi
             else
-              failed=1
+              incomplete=1
             fi
             merge_or_closed --disable-auto || failed=1
             return 1
@@ -328,9 +375,11 @@ jobs:
           }
 
           clean_revision() {
-            gh pr view "$number" --repo "$GH_REPO" --json mergeStateStatus,baseRefOid,headRefOid |
-              jq -e --arg base "$checked_base" --arg head "$checked_sha" '
-                .mergeStateStatus == "CLEAN" and .baseRefOid == $base and .headRefOid == $head' >/dev/null
+            local revision
+            revision="$(gh pr view "$number" --repo "$GH_REPO" --json mergeStateStatus,baseRefOid,headRefOid)" ||
+              { incomplete=1; return 1; }
+            jq -e --arg base "$checked_base" --arg head "$checked_sha" '
+              .mergeStateStatus == "CLEAN" and .baseRefOid == $base and .headRefOid == $head' <<<"$revision" >/dev/null
           }
 
           on_elected_base() {
@@ -353,6 +402,11 @@ jobs:
           }
 
           failed=0
+          skipped=()
+          skip() {
+            echo "::warning::Skipped merge reconciliation for PR #$number." >&2
+            if (( ${#skipped[@]} < 100 )); then skipped+=("$number"); else failed=1; fi
+          }
           if [ "$PHASE" = arm ]; then
             if [[ -n "$CANDIDATE$HEAD$BASE" ]] &&
               ! [[ "$CANDIDATE" =~ ^[1-9][0-9]*$ && "$HEAD" =~ ^[0-9a-f]{40}$ && "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
@@ -366,122 +420,148 @@ jobs:
               if [ "$number" = "$CANDIDATE" ]; then selected="$number"; continue; fi
               current=""
               issuer=unknown
-              refresh_pull initial || continue
+              refresh_pull initial || { failed=1; skip; continue; }
               if jq -e '.state == "open" and .auto_merge != null' <<<"$pull" >/dev/null; then
-                merge_or_closed --disable-auto || { failed=1; continue; }
-                refresh_pull || { failed=1; continue; }
+                merge_or_closed --disable-auto || { failed=1; skip; continue; }
+                refresh_pull || { failed=1; skip; continue; }
               fi
             done <<<"$numbers"
             numbers="$selected"
           elif [ "$PHASE" != prepare ]; then
             exit 1
           fi
-          while IFS= read -r number; do
-            [ -n "$number" ] || continue
-            [[ "$number" =~ ^[1-9][0-9]*$ ]]
+          reconcile() {
+            local incomplete=0
+            if [ "$PHASE" = prepare ]; then local failed=0; fi
+            reconcile_one
+            if [ "$failed" != 0 ]; then return 78; fi
+            if [ "$incomplete" != 0 ]; then return 79; fi
+          }
+
+          reconcile_one() {
             current=""
             legacy=false
             refresh_rules
-            refresh_pull initial || continue
+            refresh_pull initial || return 0
             if [ "$(jq -r '.state == "open" and .base.ref == "main"' <<<"$pull")" != true ]; then
-              continue
+              return 0
             fi
             if [ "$PHASE" = arm ] && { [ "$failed" != 0 ] || ! jq -e --arg head "$HEAD" --arg base "$BASE" \
               '.head.sha == $head and .base.sha == $base' <<<"$pull" >/dev/null; }; then
               if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              continue
+              return 0
             fi
             if [ "$issuer" = unknown ]; then
               if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              continue
+              return 0
             fi
             if [ "$PHASE" = arm ] && [ "$issuer" != bootstrap ] && jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then
               if jq -e '.auto_merge.enabled_by.login == "github-actions[bot]"' <<<"$pull" >/dev/null; then legacy=true; fi
-              if [ "$legacy" = false ] && keep_pinned_request; then continue; fi
+              if [ "$legacy" = false ] && keep_pinned_request; then return 0; fi
               merge_or_closed --disable-auto
-              if [ -n "$current" ]; then continue; fi
-              if [ "$legacy" = true ] && ! migration_allowed; then continue; fi
+              if [ -n "$current" ]; then return 0; fi
+              if [ "$legacy" = true ] && ! migration_allowed; then return 0; fi
               refresh_rules
-              if [ "$issuer" = unknown ] || [ "$failed" != 0 ]; then continue; fi
-              refresh_pull || continue
-              if ! jq -e '.state == "open" and .base.ref == "main"' <<<"$pull" >/dev/null; then continue; fi
+              if [ "$issuer" = unknown ] || [ "$failed" != 0 ]; then return 0; fi
+              refresh_pull || return 0
+              if ! jq -e '.state == "open" and .base.ref == "main"' <<<"$pull" >/dev/null; then return 0; fi
             fi
             checked_sha="$(jq -r '.head.sha' <<<"$pull")"
             checked_base="$(jq -r '.base.sha' <<<"$pull")"
             [[ "$checked_sha" =~ ^[0-9a-f]{40}$ ]]
             if eligible blocked <<<"$pull"; then
               if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              if [ -z "$current" ]; then reconcile_blocked; fi
-              continue
+              if [ -z "$current" ] && [ "$RECOVERY_CLEAR" = true ]; then reconcile_blocked; fi
+              return 0
             fi
             if eligible ready <<<"$pull" && same_revision && completed_session && required_checks_green && completed_session; then
-              refresh_pull || continue
-              if ! same_revision || ! eligible ready <<<"$pull"; then continue; fi
+              refresh_pull || return 0
+              if ! same_revision || ! eligible ready <<<"$pull"; then return 0; fi
               gh pr ready "$number" --repo "$GH_REPO"
               refresh_rules
-              refresh_pull || continue
-              if [ "$issuer" = unknown ]; then continue; fi
-              if ! eligible managed <<<"$pull"; then continue; fi
+              refresh_pull || return 0
+              if [ "$issuer" = unknown ]; then return 0; fi
+              if ! eligible managed <<<"$pull"; then return 0; fi
             fi
             if ! armable || ! live_checks_allow_queue; then
               if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              continue
+              return 0
             fi
             if [ "$PHASE" = prepare ]; then
-              refresh_pull initial || continue
+              refresh_pull initial || return 0
               if ! same_revision || ! armable; then
                 if jq -e '.state == "open" and .auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-                continue
+                return 0
               fi
               if [ "$issuer" != bootstrap ] && jq -e '.auto_merge != null' <<<"$pull" >/dev/null &&
                 { jq -e '.mergeable_state == "behind"' <<<"$pull" >/dev/null || ! required_checks_green || ! clean_revision; }; then
                 if jq -e '.auto_merge.enabled_by.login == "github-actions[bot]"' <<<"$pull" >/dev/null; then legacy=true; fi
                 merge_or_closed --disable-auto
-                if [ "$legacy" = true ] && ! migration_allowed; then continue; fi
-                refresh_pull || continue
-                if ! same_revision || ! armable; then continue; fi
+                if [ "$legacy" = true ] && ! migration_allowed; then return 0; fi
+                refresh_pull || return 0
+                if ! same_revision || ! armable; then return 0; fi
               fi
               # With pinned checks, a behind PR cannot arm or receive an armed-only branch update.
-              if [ "$issuer" != bootstrap ] && jq -e '.mergeable_state == "behind"' <<<"$pull" >/dev/null; then continue; fi
-              nominees="$(jq -c --arg n "$number" --arg sha "$checked_sha" '.[$n] = $sha' <<<"$nominees")"
-              continue
+              if [ "$issuer" != bootstrap ] && jq -e '.mergeable_state == "behind"' <<<"$pull" >/dev/null; then return 0; fi
+              printf '%s' "$checked_sha" >&3
+              return 0
             fi
             if [ "$checked_sha" != "$HEAD" ] || [ "$checked_base" != "$BASE" ] || ! same_revision ||
               ! on_elected_base; then
               if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              continue
+              return 0
             fi
             if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then
               if ! migration_allowed ||
                  ! jq -e '.auto_merge.enabled_by.login == "github-actions[bot]"' <<<"$pull" >/dev/null; then
-                continue
+                return 0
               fi
               merge_or_closed --disable-auto
-              if [ -n "$current" ]; then continue; fi
+              if [ -n "$current" ]; then return 0; fi
               refresh_rules
-              refresh_pull || continue
-              if [ "$issuer" = unknown ] || ! armable || jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then continue; fi
+              refresh_pull || return 0
+              if [ "$issuer" = unknown ] || ! armable || jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then return 0; fi
             fi
             if [ "$issuer" != bootstrap ]; then
-              if ! same_revision || ! required_checks_green; then continue; fi
-              refresh_pull || continue
-              if ! same_revision || ! armable; then continue; fi
-              if ! clean_revision; then continue; fi
+              if ! same_revision || ! required_checks_green; then return 0; fi
+              refresh_pull || return 0
+              if ! same_revision || ! armable; then return 0; fi
+              if ! clean_revision; then return 0; fi
             fi
-            refresh_pull || continue
+            refresh_pull || return 0
             if ! same_revision || ! armable || ! live_checks_allow_queue || ! on_elected_base; then
               if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then merge_or_closed --disable-auto; fi
-              continue
+              return 0
             fi
-            if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then continue; fi
+            if jq -e '.auto_merge != null' <<<"$pull" >/dev/null; then return 0; fi
             if ! merge_or_closed --auto --merge --match-head-commit "$HEAD"; then
               if [ "$issuer" != bootstrap ]; then merge_or_closed --disable-auto; fi
               exit 1
             fi
             if [ "$issuer" != bootstrap ] && [ -z "$current" ]; then
-              refresh_pull || continue
+              refresh_pull || return 0
+            fi
+          }
+
+          while IFS= read -r number; do
+            [ -n "$number" ] || continue
+            [[ "$number" =~ ^[1-9][0-9]*$ ]]
+            # Keep errexit inside each PR. Calling reconcile in an `if` would disable it.
+            set +e
+            nominee="$(set -e; reconcile 3>&1 >&2)"
+            status=$?
+            set -e
+            if (( status != 0 )); then
+              skip
+              if [[ "$PHASE" = arm || "$status" = 78 ]]; then failed=1; fi
+              continue
+            fi
+            if [ -n "$nominee" ]; then
+              [[ "$nominee" =~ ^[0-9a-f]{40}$ ]]
+              nominees="$(jq -c --arg n "$number" --arg sha "$nominee" '.[$n] = $sha' <<<"$nominees")"
             fi
           done <<<"$numbers"
+          if (( ${#skipped[@]} )); then printf 'skipped=%s\n' "${skipped[*]}" >> "$GITHUB_OUTPUT"; fi
           if [ "$PHASE" = prepare ] && [ "$failed" = 0 ]; then
             printf 'nominees=%s\n' "$nominees" >> "$GITHUB_OUTPUT"
           fi

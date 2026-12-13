@@ -15,7 +15,7 @@ LINUX_ONLY = {WORKFLOWS + name for name in (
     "ci.yml", "copilot-setup-steps.yml", "factory-assign.yml", "factory-auto-merge.yml",
     "factory-canary.yml", "factory-command-acks.yml", "factory-decisions.yml",
     "factory-dependabot.yml", "factory-planner.lock.yml", "factory-retro.yml",
-    "factory-watchdog.yml", "release.yml",
+    "factory-watchdog.yml", "factory-tick.yml", "release.yml",
 )}
 MACOS_ONLY = {WORKFLOWS + name for name in ("ci-ios.yml", "codeql-swift-shadow.yml")}
 PLANNER = WORKFLOWS + "factory-planner.lock.yml"
@@ -148,7 +148,16 @@ def _red_main(main):
     return failures if coverage and all(paths == REQUIRED.keys() for paths in coverage.values()) else None
 
 
-def collect(repo, day):
+class IncompleteSweep(RuntimeError):
+    def __init__(self, items):
+        super().__init__("Incomplete retro evidence; retry live items")
+        self.items = items
+
+
+ITEM_ERRORS = (OSError, RuntimeError, TypeError, ValueError, KeyError, AttributeError)
+
+
+def collect(repo, day, *, require_pages=False):
     """Count runs created on day; PR attribution uses head SHAs observed on that day's PR runs."""
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or any(
         part in {".", ".."} for part in repo.split("/")
@@ -159,6 +168,8 @@ def collect(repo, day):
     try:
         runs = _runs(repo, start, start + timedelta(days=1, seconds=-1))
     except (OSError, RuntimeError, TypeError, ValueError, KeyError):
+        if require_pages:
+            raise
         return dict.fromkeys(KEYS)
     result["human_dispatches"] = human_dispatches(runs)
     pr_shas = {r["head_sha"] for r in runs if r["event"] == "pull_request" and r["head_sha"]}
@@ -182,6 +193,8 @@ def collect(repo, day):
         try:
             jobs = _rows(endpoint, JOB_FIELDS, _page(endpoint, JOB_FIELDS, 1))
         except (RuntimeError, ValueError, KeyError):
+            if require_pages:
+                raise
             if actions:
                 gaps.update(_action_keys(path))
             if path not in LINUX_ONLY:

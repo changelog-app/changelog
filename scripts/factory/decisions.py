@@ -12,7 +12,8 @@ from urllib.parse import quote
 from scripts.factory.planner import parse_comment
 from scripts.factory import decision_inbox, parking
 from scripts.factory.planner_followup import decision_brief
-from scripts.factory.watchdog import metric, run
+from scripts.factory.watchdog import api as sweep_api, metric, run
+from scripts.factory.sweep_transport import transport
 from scripts.factory.decision_reactions import candidates
 
 
@@ -76,19 +77,11 @@ def state(comments):
 
 
 def api(path, paginate=False):
-    command = ["gh", "api"]
-    if paginate:
-        command.extend(["--paginate", "--slurp"])
-    result = subprocess.run(command + [path], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
-        data = json.loads(result.stdout)
-    except ValueError as exc:
-        raise RuntimeError("invalid API response") from exc
-    if paginate:
-        if not isinstance(data, list) or not all(isinstance(page, list) for page in data):
-            raise RuntimeError("invalid API response")
-        return [item for page in data for item in page]
-    return data
+        return sweep_api(path, paginate=paginate)
+    except ValueError:
+        # A bad transport response is not evidence to reopen a decision.
+        raise RuntimeError("invalid API response") from None
 
 
 def comments(repo, issue):
@@ -245,7 +238,7 @@ def acknowledge_reaction(number, entries, plan_id, choice, assign_enabled, assig
         else:
             status = "Waiting for the assignment switch; it starts automatically."
         message = f"Got it: {selection} ({emoji}). {status}"
-    subprocess.run(
+    transport.command(
         ["gh", "issue", "comment", str(number), "--body", f"{message}\n\n{marker}"],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
@@ -259,7 +252,7 @@ def remind(number, entries, plan_id, brief, answer):
             and datetime.now(timezone.utc) >= timestamp(brief["created_at"]) + timedelta(hours=48)):
         message = ("Conflicting replies need resolving; remove superseded replies." if conflicted else
                    "A decision is waiting. If replies conflict, remove superseded replies.")
-        subprocess.run(["gh", "issue", "comment", str(number), "--body",
+        transport.command(["gh", "issue", "comment", str(number), "--body",
                         f"@kivarsha {message}\n\n{reminder}"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         metric("decision_reminded", number)
@@ -382,12 +375,12 @@ def update_labels(repo, number, labels, answered):
         repo_labels = api(f"repos/{repo}/labels?per_page=100", paginate=True)
         if not any(label["name"] == wanted for label in repo_labels):
             color = "146b3a" if answered else "c26b00"
-            subprocess.run(["gh", "label", "create", wanted, "--repo", repo, "--color", color],
+            transport.command(["gh", "label", "create", wanted, "--repo", repo, "--color", color],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        subprocess.run(["gh", "api", "--method", "POST", path, "-f", f"labels[]={wanted}"],
+        transport.command(["gh", "api", "--method", "POST", path, "-f", f"labels[]={wanted}"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     if unwanted in labels:
-        subprocess.run(["gh", "api", "--method", "DELETE", f"{path}/{quote(unwanted, safe='')}"],
+        transport.command(["gh", "api", "--method", "DELETE", f"{path}/{quote(unwanted, safe='')}"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
@@ -441,7 +434,7 @@ def unpark_answered(repo, number, plan_id, brief_id, initial_entries, *, inbox_n
             or not required <= live_labels(repo, number)):
         return False
     path = f"repos/{repo}/issues/{number}/labels/factory%3Aparked"
-    subprocess.run(["gh", "api", "--method", "DELETE", path],
+    transport.command(["gh", "api", "--method", "DELETE", path],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     return assignable
 
@@ -459,16 +452,27 @@ def main():
     inbox, inbox_entries, waiting = None, [], []
     looked_up_inbox = False
     existing, existing_entries = None, []
-    failed = False
+    skipped = set()
+    tick = os.environ.get("FACTORY_TICK") == "true"
+
+    def skip(number):
+        if number not in skipped and len(skipped) < 100:
+            skipped.add(number)
+            if output := os.environ.get("GITHUB_OUTPUT"):
+                with open(output, "a", encoding="utf-8") as file:
+                    print("skipped=" + " ".join(map(str, sorted(skipped))), file=file)
+
     dispatch_candidates = []
     for issue in issues:
-        labels = {item["name"] for item in issue.get("labels", [])}
-        if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
-                or labels & {"factory:halt", "factory:rejected"}
-                or not labels.intersection({"needs:decision", "decision:made", "plan:posted", "factory:parked"})):
-            continue
         number = issue["number"]
+        if type(number) != int or number <= 0:
+            raise ValueError("invalid inventory number")
         try:
+            labels = {item["name"] for item in issue["labels"]}
+            if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
+                    or labels & {"factory:halt", "factory:rejected"}
+                    or not labels.intersection({"needs:decision", "decision:made", "plan:posted", "factory:parked"})):
+                continue
             labels = live_labels(repo, number)
             if not labels:
                 continue
@@ -521,8 +525,9 @@ def main():
                 if not reconcile and not (bound or orphan):
                     continue
                 if inbox is None:
-                    inbox = decision_inbox.ensure_inbox(repo)
-                    inbox_entries = comments(repo, inbox["number"])
+                    candidate = decision_inbox.ensure_inbox(repo)
+                    inbox_entries = comments(repo, candidate["number"])
+                    inbox = candidate
                 if orphan:
                     found = decision_inbox.find_card(repo, number, plan_id, inbox_entries)
                     if not found or found["id"] != orphan["id"]:
@@ -549,29 +554,32 @@ def main():
                                            inbox_number=None if legacy else inbox["number"])
             else:
                 unparked = "factory:parked" not in labels
-            if reconcile and assignable and enabled and unparked and not assigned and "plan:posted" in labels:
+            if not tick and reconcile and assignable and enabled and unparked and not assigned and "plan:posted" in labels:
                 dispatch_candidates.append(number)
         except json.JSONDecodeError:
             print(f"Decision follow-up read failed for issue #{number}.", file=sys.stderr)
-            failed = True
+            skip(number)
         except ValueError:
             try:
                 restore_waiting(repo, number)
             except (KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
                 pass
             print(f"Invalid decision evidence for issue #{number}.", file=sys.stderr)
-            failed = True
-        except (KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+            skip(number)
+        except (AttributeError, KeyError, OSError, TypeError, RuntimeError, subprocess.SubprocessError):
             print(f"Decision follow-up failed for issue #{number}.", file=sys.stderr)
-            failed = True
+            skip(number)
     if inbox:
         decision_inbox.notify(repo, inbox, waiting, inbox_entries)
     for number in dispatch_candidates:
-        labels = live_labels(repo, number)
-        if {"plan:posted", "decision:made"} <= labels and not labels & {"factory:parked", "needs:decision"}:
-            run("workflow", "run", "factory-assign.yml", "--repo", repo, "--ref", "main")
-            break
-    if failed:
+        try:
+            labels = live_labels(repo, number)
+            if {"plan:posted", "decision:made"} <= labels and not labels & {"factory:parked", "needs:decision"}:
+                run("workflow", "run", "factory-assign.yml", "--repo", repo, "--ref", "main")
+                break
+        except (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
+            skip(number)
+    if skipped and not tick:
         raise ValueError("one or more decision follow-ups failed")
 
 
@@ -581,3 +589,5 @@ if __name__ == "__main__":
     except (KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError):
         print("Decision processing failed; inspect the run status.", file=sys.stderr)
         sys.exit(1)
+    finally:
+        transport.output()

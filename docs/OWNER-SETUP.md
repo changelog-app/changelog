@@ -8,7 +8,8 @@ credentials or denylist contents in repository content, logs or chat.
 1. After reviewing this revision, the coordinator runs
    `bash scripts/repo-settings/apply.sh prepare` with owner credentials, then
    `bash scripts/repo-settings/verify.sh`. In **Settings > Environments**,
-   verify that `factory`, `factory-assign` and `factory-write` allow only the `main` branch. Investigate
+   verify that `factory`, `factory-assign`, `factory-write` and `factory-checks`
+   allow only the `main` branch, with no tag rules. Investigate
    any verification failures. No repository-level secrets are permitted.
 2. Verify **Settings > Copilot > Copilot in the cloud** has the firewall on,
    with no extra hosts except those needed for builds. Verify agents have no
@@ -70,8 +71,16 @@ and [inference](https://github.github.com/gh-aw/reference/auth/#copilot_github_t
 ## Open the factory dashboard
 
 The [factory dashboard](https://kivarsha.github.io/changelog/) shows work by
-stage. On a phone it uses a compact list. Tap an item to open it on GitHub.
-The timestamp tells you how recent the data is.
+stage, with work that needs you at the top. Tap an item to see when it reached
+each recorded milestone, or follow its GitHub link. Shipped shows the latest
+five merges. Expand that list to see the rest from the last seven days.
+
+Check the pinned **Decisions** issue for credential warnings and stalled
+work. After four hours without progress, the factory posts one card for the
+oldest eligible item. The card tells you when progress stopped and what the
+factory checked. If both the tick chain and GitHub Actions stop, no card can
+arrive. Check the dashboard's snapshot time and the latest **Factory tick**
+run before treating a quiet inbox as a healthy queue.
 
 To publish it for the first time, choose **Settings > Pages > Build and
 deployment > Source > GitHub Actions**. Under **Settings > Environments**,
@@ -124,11 +133,14 @@ secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Do not grant the App
 ruleset bypass or use a personal access token for these writes.
 The merger and watchdog updater both request Contents, Pull requests and
 Workflows write. Only the merger also requests Checks and Commit statuses
-read. Neither token can publish the factory checks. The advisory publisher
-uses the same App with a separate token limited to Checks write. Confirm
-the installation grants **Checks: Read and write**. For control-plane review,
-set `COPILOT_GITHUB_TOKEN` (Copilot Requests: read-only) in `factory-write`
-as well as `factory` for the planner. Keep both environments main-only.
+read. Neither token can publish the factory checks.
+
+The separate `changelog-checks` App (`6187041`) needs only **Checks: Read
+and write** and GitHub's required **Metadata: Read-only** on `changelog`.
+Keep `FACTORY_CHECKS_APP_ID`, `FACTORY_CHECKS_APP_CLIENT_ID` and the secret
+`FACTORY_CHECKS_APP_PRIVATE_KEY` in `factory-checks`. Control-plane review
+needs `COPILOT_GITHUB_TOKEN` (Copilot Requests: read-only) in `factory-checks`;
+the planner still needs it in `factory`. Remove any old copy from `factory-write`.
 
 To rotate the key, generate a new private key in the App settings. Replace
 `FACTORY_APP_PRIVATE_KEY` under **Settings > Environments > factory-write**.
@@ -155,26 +167,30 @@ verify either trigger.
 1. Keep interaction limits at collaborators only and renew before expiration.
    Verify secret scanning, push protection, Dependabot alerts, CodeQL and
    private vulnerability reporting.
-2. Keep the four `factory/*` checks advisory while the merge App publishes them.
+2. Keep the four trusted checks advisory until the coordinator verifies and pins them.
    Follow the [publisher setup](../scripts/repo-settings/check-setup.txt).
    The main-only setup workflow maintains one marked comment on issue #7.
    It checks every six hours in case an automated merge did not trigger a push run.
    `bash scripts/repo-settings/verify.sh environments` checks the effective
-   branch and tag settings for all three environments without reading secrets.
+   branch and tag settings for all four factory environments without reading secrets.
 3. Keep `FACTORY_PRIVACY_DENYLIST` in `factory` environment secrets. Never
    show, print, commit or send its value.
-4. Only after [#89](https://github.com/kivarsha/changelog/issues/89) switches the
-   publisher to a separate checks-only App and verifies its results:
-   pause the merge workflow, let any running reconciliations finish, and
+4. After the publisher change merges, the coordinator verifies all four checks
+   on the current head of a fresh synthetic control-plane PR. A PR with review
+   ledger entries from the former issuer fails closed rather than getting two more rounds.
+   Each check on the fresh PR must come from
+   `changelog-checks` (App ID `6187041`). Link a run in [#89](https://github.com/kivarsha/changelog/issues/89).
+   Then pause the merge workflow, let any running reconciliations finish, and
    cancel native auto-merge requests on open PRs before changing the rules.
-   Instead of editing the ruleset in the browser, the owner can review
-   `scripts/repo-settings/apply.sh` and run its `rules` phase with the
-   independently verified numeric `FACTORY_APP_ID` of the separate issuer, not
-   the merger's ID from `factory-write`. It keeps unrelated
-   required contexts and their issuers. Run
-   `bash scripts/repo-settings/verify.sh rules` with the same App ID after
+   Pin all four required checks in `factory-main` to `6187041`. Never select **Any source**.
+   Instead of editing the ruleset in the browser, the coordinator can review and run
+   `FACTORY_CHECKS_APP_ID=6187041 bash scripts/repo-settings/apply.sh rules`.
+   It keeps unrelated required contexts and their issuers. Run
+   `FACTORY_CHECKS_APP_ID=6187041 bash scripts/repo-settings/verify.sh rules` after
    either setup path. Confirm GitHub blocks stale or wrong-source results
    before re-enabling the workflow. The settings scripts do not prove this behavior.
+   After cutover, reduce **Checks** to **Read-only** for the `changelog-factory`
+   installation on `changelog`. The merger still needs to read check results.
 5. Once `main` requires any of `factory/invariants`, `factory/privacy`,
    `factory/plan-scope` or `factory/review`, the workflow expects all four
    from the same dedicated App. Test with two synthetic PRs that share a

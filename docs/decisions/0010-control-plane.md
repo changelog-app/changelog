@@ -20,8 +20,10 @@ decision is needed, and scheduled reconciliation. These workflows run from
 or consume run artifacts. The watchdog serializes merge selection across PR
 authors, including Dependabot. It calls the merger to nominate eligible PR
 heads and again to arm only the elected candidate. Direct merger dispatch
-and schedule dispatch the watchdog with `merge_only=true`, without running
-routine reporting or repair nudges.
+wakes the watchdog with `merge_only=true`, without routine reporting or
+repair nudges. Regular reconciliation runs through the factory tick under
+the [#78 decision receipt](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060)
+and [#82 scope](https://github.com/kivarsha/changelog/issues/82#issuecomment-7658926695).
 See [ADR 0013](0013-factory-watchdog.md) for triggers and handoff.
 CI rejects any workflow that declares `pull_request_target`; GitHub's
 default public-repo policy blocks that event at startup.
@@ -51,13 +53,13 @@ API data remain untrusted, privileged jobs must not execute either.
 
 - [#47](https://github.com/kivarsha/changelog/pull/47) merged trusted check
   workflows and merge checks for the exact PR, base and head.
-  [Owner decision, 2026-12-12](https://github.com/kivarsha/changelog/issues/88#issuecomment-7658520878):
-  use `changelog-factory` to publish advisory checks. Only `publish`
-  mints a Checks-write token in `factory-write`; `evaluate` uses no App key.
-  The token cannot merge, but the same App can both attest and merge.
-  Leave all four contexts unpinned. The controller rejects the writer as a pinned issuer.
-  In [#89](https://github.com/kivarsha/changelog/issues/89), switch publication
-  to a separate checks-only App, verify its runs, then pin all four to that App.
+  [#89 decision receipt: A](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044)
+  separates the check issuer from the merger. Only `publish` mints a
+  `changelog-checks` token in `factory-checks`, limited to Checks write.
+  This App issues the checks and review-round ledger; `evaluate` uses no App key.
+  The controller rejects the writer as a pinned issuer. The four checks
+  remain advisory until the coordinator verifies a post-merge published run
+  and pins all four required contexts to integration ID `6187041`.
 - [#63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
   verified an App-armed merge triggered `push` workflows on `main`.
   Owner set `FACTORY_APP_MERGE_VERIFIED=true`. Legacy arming migration enabled.

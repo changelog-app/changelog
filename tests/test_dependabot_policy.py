@@ -27,7 +27,7 @@ class DependabotPolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             classify("Dependabot grouped an update but supplied no version transition.")
 
-    def test_scheduled_triage_marks_grouped_major_from_pr_8_unless_decision_pending(self):
+    def test_dispatch_and_tick_reconcile_live_dependabot_prs(self):
         triage = json.loads(subprocess.check_output(
             ["ruby", "-ryaml", "-rjson", "-e", 'puts JSON.generate(YAML.safe_load_file(ARGV[0]).dig("jobs", "triage"))',
              str(ROOT / ".github/workflows/factory-dependabot.yml")],
@@ -45,16 +45,24 @@ class DependabotPolicyTests(unittest.TestCase):
             mock.write_text(
                 "#!/bin/sh\n"
                 "case \"$*\" in\n"
-                "  'api --paginate '*'/pulls?'*) echo 8 ;;\n"
+                "  'api --paginate '*'/pulls?'*) printf '%s\\n' \"${NUMBERS:-8}\" ;;\n"
+                "  'api repos/kivarsha/changelog/pulls/7') exit 1 ;;\n"
                 "  'api repos/kivarsha/changelog/pulls/8') cat \"$RUNNER_TEMP/pull.json\" ;;\n"
-                "  'api --paginate --slurp '*'/issues/8/comments?'*) echo '[[]]' ;;\n"
+                f"  'api repos/kivarsha/changelog/commits/{sha}') cat \"$RUNNER_TEMP/head.json\" ;;\n"
+                "  'api repos/kivarsha/changelog/issues/comments/2') cat \"$RUNNER_TEMP/comment.json\" ;;\n"
+                "  'api --paginate --slurp '*'/issues/8/comments?'*) cat \"$RUNNER_TEMP/comments.json\" ;;\n"
+                "  'api --paginate --slurp '*'/issues/8/events?'*) cat \"$RUNNER_TEMP/events.json\" ;;\n"
                 "  'label create '*|'issue edit '*|'issue comment '*) echo \"$*\" >> \"$RUNNER_TEMP/writes\" ;;\n"
                 "  *) exit 1 ;;\n"
                 "esac\n"
             )
             mock.chmod(0o755)
             env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
-                                "GH_REPO": "kivarsha/changelog", "EVENT_NAME": "schedule"}
+                                "GH_REPO": "kivarsha/changelog", "EVENT_NAME": "workflow_dispatch",
+                                "GITHUB_OUTPUT": str(root / "output")}
+            (root / "comments.json").write_text("[[]]")
+            head_date = "2027-01-01T12:00:00Z"
+            (root / "head.json").write_text(json.dumps({"commit": {"committer": {"date": head_date}}}))
             writes = root / "writes"
             for labels in ([{"name": "needs:decision"}], []):
                 with self.subTest(labels=labels):
@@ -66,6 +74,80 @@ class DependabotPolicyTests(unittest.TestCase):
                         "issue edit 8 --repo kivarsha/changelog --add-label factory:major-pending",
                         f"issue comment 8 --repo kivarsha/changelog --body <!-- factory-dependabot-major:v1:{sha} -->",
                     ])
+
+            env.update(EVENT_NAME="tick", NUMBERS="7\n8")
+            writes.write_text("")
+            (root / "output").write_text("")
+            self.assertNotEqual(subprocess.run(["bash", "-c", script], cwd=ROOT, env=env).returncode, 0)
+            self.assertIn("issue edit 8 ", writes.read_text())
+            self.assertEqual((root / "output").read_text(), "skipped=7\ngh_operations=7\n")
+
+            env.update(NUMBERS="8")
+            for tier, body, marker, author, reply, label in [
+                ("major", pull["body"], "major", 198982749, "Factory major review complete.", "factory:major-pending"),
+                ("firebase", "Updates `firebase-ios-sdk` from 10.1 to 11.0", "decision", 49215128,
+                 "/approve", "needs:decision"),
+            ]:
+                with self.subTest(tier=tier):
+                    comments = [[{"body": f"<!-- factory-dependabot-{marker}:v1:{sha} -->", "user": {"id": 41898282},
+                                  "id": 1, "created_at": "2027-01-01T00:00:00Z", "updated_at": "2027-01-01T00:00:00Z"},
+                                 {"body": reply, "user": {"id": author}, "id": 2,
+                                  "created_at": "2027-01-02T00:00:00Z", "updated_at": "2027-01-02T00:00:00Z"}]]
+                    (root / "comments.json").write_text(json.dumps(comments))
+                    event = {"id": 3, "actor": {"id": 41898282}, "label": {"name": label},
+                             "event": "labeled", "created_at": "2027-01-01"}
+                    (root / "events.json").write_text(json.dumps([[event]]))
+                    for current in (label, "factory:dependabot-ready"):
+                        writes.write_text("")
+                        (root / "pull.json").write_text(json.dumps(pull | {"body": body, "labels": [{"name": current}]}))
+                        subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True)
+                        if current == label:
+                            self.assertIn(f"--remove-label {label}", writes.read_text())
+                            self.assertIn("--add-label factory:dependabot-ready", writes.read_text())
+                        else:
+                            self.assertEqual(writes.read_text(), "")
+                    # A later hold cannot be cleared by replaying the old approval.
+                    (root / "events.json").write_text(json.dumps([[event | {"created_at": "2027-01-03"}]]))
+                    (root / "pull.json").write_text(json.dumps(pull | {"body": body, "labels": [{"name": label}]}))
+                    subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True)
+                    self.assertEqual(writes.read_text(), "")
+
+            label = "factory:major-pending"
+            phrase = "Factory major review complete."
+            receipt_date = "2027-01-01T00:00:00Z"
+            fresh = "2027-01-02T00:00:00Z"
+            receipt = {"id": 1, "user": {"id": 41898282}, "body": f"<!-- factory-dependabot-major:v1:{sha} -->",
+                       "created_at": receipt_date, "updated_at": receipt_date}
+            event = {"id": 3, "actor": {"id": 41898282}, "label": {"name": label},
+                     "event": "labeled", "created_at": receipt_date}
+            (root / "events.json").write_text(json.dumps([[event]]))
+            (root / "pull.json").write_text(json.dumps(pull | {"labels": [{"name": label}]}))
+            for name, body, author, timestamp, accepted in [
+                ("plain", phrase, 198982749, fresh, True),
+                ("quoted reply", f"> @copilot review this\n\n{phrase}", 198982749, fresh, True),
+                ("trailing quote", f"{phrase}\r\n  > quoted text\r\n \r\n", 198982749, fresh, True),
+                ("quote only", f"> {phrase}", 198982749, fresh, False),
+                ("trailing text", f"{phrase}\nExtra text", 198982749, fresh, False),
+                ("wrong author", phrase, 49215128, fresh, False),
+                ("stale", phrase, 198982749, "2027-01-01T06:00:00Z", False),
+                ("same time as head", phrase, 198982749, head_date, False),
+            ]:
+                reply = {"id": 2, "body": body, "user": {"id": author},
+                         "created_at": timestamp, "updated_at": timestamp}
+                (root / "comment.json").write_text(json.dumps(reply))
+                (root / "comments.json").write_text(json.dumps([[receipt, reply]]))
+                for trigger in ("issue_comment", "tick"):
+                    with self.subTest(case=name, trigger=trigger):
+                        writes.write_text("")
+                        subprocess.run(
+                            ["bash", "-c", script], cwd=ROOT, check=True,
+                            env=env | {"EVENT_NAME": trigger, "PR_NUMBER": "8", "COMMENT_ID": "2"},
+                        )
+                        self.assertEqual(writes.read_text().splitlines(), [
+                            "issue edit 8 --repo kivarsha/changelog --remove-label factory:major-pending",
+                            "label create factory:dependabot-ready --color 146b3a --force",
+                            "issue edit 8 --repo kivarsha/changelog --add-label factory:dependabot-ready",
+                        ] if accepted else [])
 
     def test_config_excludes_generated_locks_and_limits_grouped_updates(self):
         result = subprocess.run(
@@ -92,7 +174,7 @@ class DependabotPolicyTests(unittest.TestCase):
         source = (ROOT / ".github/workflows/factory-dependabot.yml").read_text()
         self.assertNotIn("pull_request_target:", source)
         self.assertIn("workflow_run:", source)
-        self.assertIn("schedule:", source)
+        self.assertIn("workflow_dispatch:", source)
         self.assertIn("commits/$RUN_SHA/pulls", source)
         self.assertIn('ref: main', source)
         self.assertNotIn("GH_AW_AGENT_TOKEN", source)

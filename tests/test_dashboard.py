@@ -25,19 +25,23 @@ def page(nodes, after=None):
 def item(number, title, labels=(), **extra):
     return {
         "id": f"item{number}", "number": number, "title": title, "updatedAt": TODAY,
+        "createdAt": "2026-12-01T10:00:00Z", "activity": page([]),
         "author": OWNER, "editor": None, "lastEditedAt": None, "renames": page([]),
         "assignees": {"totalCount": 0}, "labels": page([{"name": name} for name in labels]),
     } | extra
 
 
 def run(name, conclusion="SUCCESS", *, event="pull_request", sequence=1):
-    return {"name": name, "status": "COMPLETED" if conclusion else "QUEUED", "startedAt": TODAY,
+    return {"name": name, "status": "COMPLETED" if conclusion else "QUEUED",
+            "startedAt": TODAY if conclusion else None,
+            "completedAt": TODAY if conclusion else None,
             "conclusion": conclusion, "checkSuite": {"workflowRun": {"event": event, "runNumber": sequence}}}
 
 
 def pr(number, title, runs=(), **extra):
     rollup = {"id": f"rollup{number}", "contexts": page(runs)}
     return item(number, title, mergedAt=None, headRepository={"nameWithOwner": REPO},
+                closingIssuesReferences=page([]),
                 commits={"nodes": [{"commit": {"statusCheckRollup": rollup}}]},
                 isDraft=False, autoMergeRequest=None) | extra
 
@@ -83,12 +87,45 @@ class DashboardTests(unittest.TestCase):
                          dict(zip(range(101, 109), ["idea", "planning", "owner", "building", "ci",
                                                     "merging", "shipped", "ci"])))
         for card in cards.values():
-            self.assertEqual(set(card), {"kind", "number", "stage", "checks", "updatedAt", "title"})
+            self.assertEqual(set(card), {"kind", "number", "stage", "checks", "updatedAt", "title",
+                                         "milestones", "closes"})
             self.assertEqual(set(card["checks"]), set(board.CHECKS))
         self.assertEqual(cards[102]["checks"]["ci-ios"], "not-applicable")
         self.assertEqual(cards[105]["checks"]["ci-ios"], "pending")
         self.assertEqual(cards[108]["checks"], {"ci-core": "failing", "ci-ios": "unknown"})
         self.assertNotIn(OWNER["login"], json.dumps(result))
+
+    def test_timeline_publishes_only_recognized_events_in_time_order(self):
+        labels = ["plan:posted", "needs:decision", "decision:made", "arbitrary-label", "plan:posted"]
+        issue = item(1, "Example idea", activity=page([
+            {"__typename": "LabeledEvent", "label": {"name": label},
+             "createdAt": f"2026-12-01T{hour:02}:00:00Z", "actor": OUTSIDER}
+            for hour, label in reversed(list(enumerate(labels, 11)))
+        ]))
+        card, = collect(([issue], [], []))["cards"]
+        self.assertEqual(card["milestones"], [
+            {"kind": kind, "at": f"2026-12-01T{hour:02}:00:00Z"}
+            for kind, hour in [("opened", 10), ("plan", 11), ("decision-needed", 12),
+                               ("decision-made", 13), ("plan", 15)]
+        ])
+        self.assertNotIn("arbitrary-label", json.dumps(card))
+        self.assertNotIn(OUTSIDER["login"], json.dumps(card))
+
+    def test_pr_timeline_uses_selected_check_attempt_and_local_issue_references(self):
+        passing = run("ci-core") | {"completedAt": "2026-12-10T11:00:00Z"}
+        pending = run("ci-ios", None, sequence=2) | {"startedAt": None}
+        pull = pr(7, "Example feature", [passing, run("ci-ios"), pending], mergedAt=TODAY,
+                  closingIssuesReferences=page([
+                      {"number": 2, "repository": {"nameWithOwner": REPO}},
+                      {"number": 3, "repository": {"nameWithOwner": "example/elsewhere"}},
+                  ]))
+        card, = collect(([], [], [pull]))["cards"]
+        self.assertEqual(card["closes"], [2])
+        self.assertEqual(card["checks"]["ci-ios"], "pending")
+        self.assertEqual(card["milestones"][1:], [
+            {"kind": "ci-core", "at": passing["completedAt"]},
+            {"kind": "merged", "at": TODAY},
+        ])
 
     def test_incomplete_dispatch_evidence_preserves_board(self):
         result = collect(dispatches=None)
@@ -150,7 +187,8 @@ class DashboardTests(unittest.TestCase):
         ]) as api:
             self.assertEqual(list(repo.listing("pullRequests", "states: OPEN", board.PR)), [pull])
             self.assertEqual(list(repo.children(pull, "PullRequest", "labels", board.LABELS)), [{"name": "needs:decision"}])
-            self.assertEqual(board.pr_checks(repo, pull), {"ci-core": "unknown", "ci-ios": "cancelled"})
+            self.assertEqual(board.pr_checks(repo, pull),
+                             ({"ci-core": "unknown", "ci-ios": "cancelled"}, {"ci-ios": TODAY}))
             self.assertEqual([call.args[1]["cursor"] for call in api.call_args_list], [None, "pull2", "label2", "check2"])
 
 

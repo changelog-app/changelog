@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 from tests.test_assignment_isolation import load_workflow
 
@@ -40,18 +40,19 @@ class WatchdogNudgeTests(unittest.TestCase):
         cls.script = cls.job["steps"][0]["run"]
 
     def test_ci_completion_enables_only_main_nudges(self):
-        self.assertEqual(self.workflow["true"]["workflow_run"], {"workflows": ["CI", "CI iOS"], "types": ["completed"]})
-        self.assertEqual(self.job["if"], "vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' "
-                         "&& !inputs.probe_pr && !inputs.merge_only && ((github.event_name == 'schedule' && github.event.schedule == "
-                         "'*/30 * * * *') || github.event_name == 'workflow_dispatch' || "
-                         "(github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI'))")
+        self.assertNotIn("workflow_run", self.workflow["true"])
+        self.assertEqual(self.job["needs"], "watchdog")
+        self.assertEqual(self.job["if"], "needs.watchdog.outputs.recovery_clear == 'true' && github.run_attempt == 1 && "
+                         "vars.FACTORY_ASSIGN_ENABLED == 'true' && github.ref == 'refs/heads/main' "
+                         "&& !inputs.probe_pr && !inputs.merge_only && (inputs.tick == true || github.event_name == 'workflow_dispatch') && "
+                         "!(github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI iOS')")
 
     def execute(self, *, pr=PR, live=None, final=None, timeline=(), comments=(), principal=OWNER,
-                runs=(), broken_route=None):
+                runs=(), broken_route=None, first_bad=False):
         writes = []
         live_pulls = iter([live or pr, final or live or pr])
         responses = {
-            f"{ROOT}/pulls?state=open&base=main&per_page=100": [[pr]],
+            f"{ROOT}/pulls?state=open&base=main&per_page=100": [[*([{"number": 8}] if first_bad else []), pr]],
             f"{ROOT}/commits/{SHA}/check-runs?filter=latest&per_page=100": [
                 {"check_runs": runs[:100]}, {"check_runs": runs[100:]}],
             f"{ROOT}/issues/7/timeline?per_page=100": [[], timeline],
@@ -79,9 +80,13 @@ class WatchdogNudgeTests(unittest.TestCase):
             return subprocess.CompletedProcess(args, int(path == broken_route), json.dumps(value), "")
 
         with patch.dict(os.environ, {"GH_REPO": REPO, "ALLOWED_AUTHORS": '["owner"]', "OWNER_ID": "10",
-                                     "GH_TOKEN": "read", "COMMENT_TOKEN": "comment"}), \
-             patch("subprocess.run", side_effect=gh):
+                                     "GH_TOKEN": "read", "COMMENT_TOKEN": "comment", "GITHUB_OUTPUT": "output"}), \
+             patch("subprocess.run", side_effect=gh), patch("builtins.open", mock_open()) as output:
             exec(self.script, {})
+            values = dict(line.split("=", 1) for line in
+                          "".join(call.args[0] for call in output().write.call_args_list).splitlines())
+            self.assertGreater(int(values["gh_operations"]), 0)
+            self.skipped = values.get("skipped", "")
         return writes
 
     def test_posts_only_fixed_request_for_same_head_conflict_or_required_failure(self):
@@ -102,7 +107,7 @@ class WatchdogNudgeTests(unittest.TestCase):
     def test_revalidates_eligibility_head_and_conflict_before_post(self):
         changes = [{"labels": [{"name": label}]} for label in (
             "factory:halt", "factory:parked", "factory:blocked", "needs:decision", "factory:rejected",
-            "factory:major-pending", "blocked")]
+            "factory:major-pending", "blocked", "new-label")]
         changes += [{"base": {"ref": "other"}}, {"head": PR["head"] | {"repo": {"full_name": "fork/changelog"}}},
                     {"head": PR["head"] | {"sha": "b" * 40}}, {"title": "Blocked: decision"},
                     {"user": OWNER}, {"user": OWNER | {"login": "outsider"}, "assignees": [COPILOT]},
@@ -118,8 +123,10 @@ class WatchdogNudgeTests(unittest.TestCase):
                          [START, FINISH | {"performed_via_github_app": {"id": 12}}]):
             with self.subTest(timeline=timeline):
                 self.assertEqual(self.execute(timeline=timeline), [])
-        with self.assertRaises(SystemExit):
-            self.execute(broken_route=f"{ROOT}/issues/7/timeline?per_page=100")
+        self.assertEqual(self.execute(broken_route=f"{ROOT}/issues/7/timeline?per_page=100"), [])
+        self.assertEqual(self.skipped, "7")
+        self.assertEqual(self.execute(first_bad=True), ["body=" + body(SHA)])
+        self.assertEqual(self.skipped, "8")
 
     def test_only_exact_owner_requests_consume_per_head_and_per_pr_budget(self):
         old = comment("b" * 40)

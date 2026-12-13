@@ -73,6 +73,7 @@ Use plan comment ID, not issue number, for that decision.
 Daily watchdog verifies condition. Valid owner answer can clear matching
 park immediately. Missing or ambiguous evidence leaves issue parked.
 Unparking grants no assignment authority.
+Only the stuck-session controller may set a dated retry. See [ADR 0013](docs/decisions/0013-factory-watchdog.md).
 
 ## Routing
 
