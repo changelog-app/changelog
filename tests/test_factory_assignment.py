@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.factory import session_recovery
+from tests.factory_fixtures import REPO
 from tests.test_planner import example
 from tests.test_assignment_isolation import load_workflow
 
@@ -44,7 +45,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             def at_issue(items, number):
-                return [{"issue_url": f"https://api.github.com/repos/kivarsha/changelog/issues/{number}"} | c
+                return [{"issue_url": f"https://api.github.com/repos/{REPO}/issues/{number}"} | c
                         for c in items]
             (root / "issue.json").write_text(json.dumps(issue))
             (root / "reactions.json").write_text(json.dumps([reactions or []]))
@@ -138,7 +139,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
             mock.chmod(0o755)
             env = os.environ | {
                 "PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
-                "GH_REPO": "kivarsha/changelog",
+                "GH_REPO": REPO,
                 "TMPDIR": str(root),
                 "FACTORY_TICK": "true" if tick else "",
                 "GITHUB_OUTPUT": str(root / "outputs"),
@@ -280,7 +281,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         self.run_assignment(issue, comments, session_state=state, expected_order=[])
         with patch.object(session_recovery, "api", return_value=[]), \
              patch.object(session_recovery, "run", return_value=json.dumps(state["fence"])):
-            token = session_recovery.fence("kivarsha/changelog", 7, issue, [assigned, release])
+            token = session_recovery.fence(REPO, 7, issue, [assigned, release])
         state["permits"] = {"7": token}
         self.run_assignment(issue, comments, session_state=state, expected_order=[7])
         self.run_assignment(issue, comments, session_state=state | {"next_watermark": [{"id": 90}]}, expected_order=[])
@@ -327,7 +328,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         self.run_assignment(issue, comments, queue=queue, pulls=[active], linked=linked, expected_order=[7])
         linked["closedByPullRequestsReferences"] = {"nodes": [
             {"number": 10, "state": "CLOSED", "createdAt": "2026-01-10T00:00:00Z",
-             "author": {"login": "copilot-swe-agent"}, "repository": {"nameWithOwner": "kivarsha/changelog"}}]}
+             "author": {"login": "copilot-swe-agent"}, "repository": {"nameWithOwner": REPO}}]}
         self.run_assignment(issue, comments, queue=queue, linked=linked, limit=2, expected_order=[7])
         linked["closedByPullRequestsReferences"]["nodes"][0]["createdAt"] = "2026-01-05T00:00:00Z"
         self.run_assignment(issue, comments, queue=queue, linked=linked, limit=2, expected_order=[])
@@ -360,8 +361,8 @@ class AssignmentWorkflowTests(unittest.TestCase):
         sha = "a" * 40
         major = self.queue_item(8, "factory:major-pending", state="open", draft=False,
                                 user={"id": 49699333, "login": "dependabot[bot]"},
-                                head={"sha": sha, "ref": "dependabot/pkg", "repo": {"full_name": "kivarsha/changelog"}},
-                                base={"ref": "main", "sha": "b" * 40, "repo": {"full_name": "kivarsha/changelog"}},
+                                head={"sha": sha, "ref": "dependabot/pkg", "repo": {"full_name": REPO}},
+                                base={"ref": "main", "sha": "b" * 40, "repo": {"full_name": REPO}},
                                 updated_at="2026-01-09T01:00:00Z", assignees=[])
         receipt = [{"body": f"<!-- factory-dependabot-major:v1:{sha} -->", "user": {"id": 41898282},
                     "created_at": "2026-01-09T00:00:00Z", "updated_at": "2026-01-09T00:00:00Z"}]
@@ -382,7 +383,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         release = {"event": "unassigned", "id": 13, "actor": {"id": 41898282}, "assignee": {"id": 198982749}}
         state = {"timeline": [[release]], "fence": {}, "activity": [], "watermark": []}
         self.run_assignment(issue, receipt, **kwargs, session_state=state, expected_order=[])
-        token = session_recovery.major_session.fence(lambda _: [], "kivarsha/changelog", major, [release])
+        token = session_recovery.major_session.fence(lambda _: [], REPO, major, [release])
         state["permits"] = {"8": token}
         self.run_assignment(issue, receipt, **kwargs, session_state=state, expected_order=[8],
                             expected_model="major-policy-model")
@@ -488,7 +489,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         inbox = {"number": 77, "title": "Decisions", "body": "<!-- factory-decisions-inbox:v1 -->",
                  "user": bot, "state": "open"}
         link = entries.pop() | {"id": 61, "body": (
-            "Decision: https://github.com/kivarsha/changelog/issues/77#issuecomment-60\n\n"
+            f"Decision: https://github.com/{REPO}/issues/77#issuecomment-60\n\n"
             "<!-- factory-inbox:v1:42:77:60 -->")}
         card = link | {"id": 60, "updated_at": "2026-01-03T00:02:00Z",
                        "body": f"✅ Decided: {letter} (2026-01-03)\n\n<!-- factory-decision:v2:42 -->"}
@@ -506,7 +507,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         self.assertTrue(self.run_assignment(
             issue, entries, cards=[card], reactions=[event | {"content": "hooray"}],
             expected_instructions="Recorded your choice: B — Two\n"
-                                  "Decision receipt: https://github.com/kivarsha/changelog/issues/7#issuecomment-101",
+                                  f"Decision receipt: https://github.com/{REPO}/issues/7#issuecomment-101",
             **args,
         ))
 
@@ -549,7 +550,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         self.assertTrue(self.run_assignment(
             issue, [corrected] + entries, cards=[updated],
             expected_instructions="Recorded your choice: B — Two\n"
-                                  "Decision receipt: https://github.com/kivarsha/changelog/issues/7#issuecomment-103",
+                                  f"Decision receipt: https://github.com/{REPO}/issues/7#issuecomment-103",
             **args,
         ))
         self.assertFalse(self.run_assignment(issue, entries + [corrected], cards=[card],
@@ -574,7 +575,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         args["reactions"] = [event | {"content": "rocket"}]
         canonical = ("Which option?\n\n🚀 A. One\n🎉 B. Two\n👎 Hold\n😕 Question\n\n👍 Recommendation: A\n\n"
                      "React to answer. Comment if you need more.\n\n"
-                     "Source: https://github.com/kivarsha/changelog/issues/7#issuecomment-42\n\n"
+                     f"Source: https://github.com/{REPO}/issues/7#issuecomment-42\n\n"
                      "<!-- factory-decision:v2:42 -->")
         for updated in (card["created_at"], card["updated_at"]):
             self.assertFalse(self.run_assignment(issue, entries,
@@ -587,17 +588,17 @@ class AssignmentWorkflowTests(unittest.TestCase):
 
     def test_targeted_inbox_commands_compete_with_source_and_reactions(self):
         issue, entries, card, event, args = self.bound_fixture("inbox", "B")
-        command = event | {"body": "/decide kivarsha/changelog#7 B"}
+        command = event | {"body": f"/decide {REPO}#7 B"}
         self.assertTrue(self.run_assignment(issue, entries, cards=[card, command], **args))
-        for body in ("/decide B", "/decide B #7", "/decide kivarsha/changelog#8 B", "/decide other/repo#7 B",
-                     "/decide kivarsha/changelog#7 C"):
+        for body in ("/decide B", "/decide B #7", f"/decide {REPO}#8 B", f"/decide {REPO}-other#7 B",
+                     f"/decide {REPO}#7 C"):
             self.assertFalse(self.run_assignment(issue, entries, cards=[card, command | {"body": body}], **args), body)
         tied = event | {"id": 200, "body": "/decide B"}
         self.assertFalse(self.run_assignment(issue, entries + [tied], cards=[card, command], **args))
         earlier = "2026-01-02T03:00:00Z"
         for site in ("inbox", "source"):
             veto = event | {"id": 99, "created_at": earlier, "updated_at": earlier,
-                            "body": "/reject" + (" kivarsha/changelog#7" if site == "inbox" else "")}
+                            "body": "/reject" + (f" {REPO}#7" if site == "inbox" else "")}
             self.assertFalse(self.run_assignment(issue, entries + ([veto] if site == "source" else []),
                                                  cards=[card, command] + ([veto] if site == "inbox" else []), **args))
         self.assertFalse(self.run_assignment(issue | {"labels": issue["labels"] + [{"name": "factory:parked"}]},
@@ -608,12 +609,13 @@ class AssignmentWorkflowTests(unittest.TestCase):
 
     def test_scoped_commands_only_authorize_the_exact_inbox_target(self):
         issue, entries, card, event, args = self.bound_fixture("inbox")
+        owner, name = REPO.split("/")
         for verb, choice in (("/decide", " A"), ("/approve", "")):
-            for target in ("#7", "kivarsha/changelog#7", "#70", "#07", "other/changelog#7",
-                           "kivarsha/other#7", "kivarsha/changelog#70"):
+            for target in ("#7", f"{REPO}#7", "#70", "#07", f"{owner}-other/{name}#7",
+                           f"{owner}/{name}-other#7", f"{REPO}#70"):
                 with self.subTest(verb=verb, target=target):
                     command = event | {"body": f"{verb} {target}{choice}"}
-                    matches = target in ("#7", "kivarsha/changelog#7")
+                    matches = target in ("#7", f"{REPO}#7")
                     self.assertEqual(self.run_assignment(issue, entries, cards=[card, command], **args), matches)
                     if matches:
                         receipt = entries[-1] | {"body": entries[-1]["body"].replace(":inbox:", ":source:")}
@@ -623,7 +625,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         issue, entries, card, event, args = self.bound_fixture("inbox")
         approved = event | {"body": "/approve #7"}
         later = "2026-01-03T00:03:00Z"
-        for target, assign in (("#7", False), ("kivarsha/changelog#7", False), ("#70", True)):
+        for target, assign in (("#7", False), (f"{REPO}#7", False), ("#70", True)):
             with self.subTest(target=target):
                 hold = event | {"id": 102, "created_at": later, "updated_at": later, "body": f"/hold {target}\nreason"}
                 self.assertEqual(self.run_assignment(issue, entries, cards=[card, approved, hold], **args), assign)
@@ -666,7 +668,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         approved = entries[:2] + [legacy, event | {"body": "/approve"}]
         args["reactions"] = [event | {"id": 111, "created_at": "2026-01-04T00:00:00Z", "content": "-1"}]
         self.assertTrue(self.run_assignment(issue, approved, **args))
-        orphan = card | {"body": "Source: https://github.com/kivarsha/changelog/issues/7#issuecomment-42\n\n"
+        orphan = card | {"body": f"Source: https://github.com/{REPO}/issues/7#issuecomment-42\n\n"
                          "<!-- factory-decision:v2:42 -->", "updated_at": card["created_at"]}
         self.assertFalse(self.run_assignment(issue, approved, cards=[orphan], **args))
         self.assertFalse(self.run_assignment(issue, approved, cards=[card], **args))
@@ -683,7 +685,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
         legacy = entries[-1] | {"body": LEGACY_COMMANDS.replace("Recommendation: One", "Recommendation: Discuss both")}
         self.assertTrue(self.run_assignment(issue, [prose, entries[1], legacy, reply], expected_model="gpt-6.2-astra"))
         issue, entries, card, event, args = self.bound_fixture("inbox", "B")
-        command = event | {"body": "/approve kivarsha/changelog#7"}
+        command = event | {"body": f"/approve {REPO}#7"}
         for text, expected in (("Choose B", True), ("B: Two", True), ("Two", True),
                                ("Consider B", False), ("Choose C", False)):
             plan = entries[0] | {"body": entries[0]["body"].replace('"recommendation": "One"',

@@ -127,7 +127,7 @@ jobs:
           client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: changelog
+          repositories: ${{ github.event.repository.name || '!' }}
           permission-contents: write
           permission-pull-requests: write
           permission-workflows: write

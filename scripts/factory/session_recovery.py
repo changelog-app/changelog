@@ -11,6 +11,7 @@ import time
 from urllib.parse import quote
 
 from scripts.factory import major_session
+from scripts.factory.owner_identity import is_owner
 from scripts.factory.parking import PARKED, session_notice
 from scripts.factory.planner import parse_comment, revision
 from scripts.factory.sweep_transport import request_headers, transport
@@ -90,7 +91,7 @@ def current_plan(issue, timeline):
             r["created_at"] != r["updated_at"] for r in [plans[0], receipts[0]])):
         raise Unverifiable("no immutable plan bound to the current issue")
     parse_comment(plans[0]["body"])
-    return not any(r["event"] == "commented" and r["user"]["login"].casefold() == "kivarsha"
+    return not any(r["event"] == "commented" and is_owner(r["user"])
                    and r["body"].strip() == "/reject" and stamp(r["created_at"]) >= stamp(plans[0]["created_at"])
                    for r in timeline)
 
@@ -317,7 +318,7 @@ def inspect(repo, number, allowed, now):
             or issue["state"] != "open"
             or (major and (major_session.PENDING not in labels or not major_session.trusted(issue["user"])))
             or (not major and (issue["user"]["login"].casefold() not in allowed or "plan:posted" not in labels))
-            or labels & STOPS or any(a["id"] != COPILOT_ID and a["login"] != "kivarsha"
+            or labels & STOPS or any(a["id"] != COPILOT_ID and not is_owner(a)
                                      for a in issue["assignees"])):
         return None
     timeline = api(path + "/timeline?per_page=100", paginate=True)

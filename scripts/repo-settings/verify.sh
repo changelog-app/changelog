@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-api=repos/kivarsha/changelog
+repo="${GITHUB_REPOSITORY:-}"
+if [[ -z "$repo" ]]; then
+  repo="$(cd -- "$(dirname -- "$0")" && gh repo view --json nameWithOwner --jq .nameWithOwner)"
+fi
+if [[ ! "$repo" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ || "$repo" == */. || "$repo" == */.. ]]; then
+  echo "Expected GITHUB_REPOSITORY in owner/name form." >&2
+  exit 1
+fi
+api="repos/$repo"
 verify_issuer() {
   : "${FACTORY_CHECKS_APP_ID:?Set the independently verified checks-only App ID}"
   local merge_id checks_id

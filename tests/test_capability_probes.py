@@ -75,6 +75,12 @@ class HealthCardTests(unittest.TestCase):
         sample("unknown")
         self.assertEqual(len(api.cards), 2)
 
+    def test_health_card_mentions_configured_owner(self):
+        api = Inbox()
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="Factory-Lead"):
+            health_cards.publish_probe(api, "owner-pat", "failed")
+        self.assertTrue(api.cards[0]["body"].startswith("@factory-lead "))
+
     def test_untrusted_marker_does_not_silence_alert_and_invalid_input_cannot_publish(self):
         api = Inbox()
         health_cards.publish_probe(api, "factory-app", "failed")
@@ -102,9 +108,11 @@ class CapabilityTests(unittest.TestCase):
         access = {"viewerPermission": "ADMIN", "issue": {"viewerCanUpdate": writable},
                   "suggestedActors": {"nodes": [{"__typename": "Bot", "login": "copilot-swe-agent"}] if actors else [],
                                       "pageInfo": {"hasNextPage": more}}}
-        request = Mock(side_effect=[({"id": owner}, expiry), ({"data": {"repository": access}}, None)])
+        principal = {"type": "User", "login": "factory-lead", "id": 42}
+        request = Mock(side_effect=[(principal | {"id": owner}, expiry), (principal, None),
+                                    ({"data": {"repository": access}}, None)])
         with patch.dict(self.inline, request=request), patch.dict(os.environ, GITHUB_REPOSITORY="sample/repo",
-                                                                  GITHUB_REPOSITORY_OWNER_ID="42"):
+                                                                  FACTORY_OWNER_LOGIN="Factory-Lead"):
             result = self.inline["probe"](NOW)
         if owner == 42:
             method, path, body = request.call_args.args

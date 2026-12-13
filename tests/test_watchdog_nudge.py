@@ -11,7 +11,7 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/factory-watc
 REPO = "owner/changelog"
 ROOT = f"repos/{REPO}"
 SHA = "a" * 40
-OWNER = {"type": "User", "id": 10, "login": "owner"}
+OWNER = {"type": "User", "id": 10, "login": "factory-lead"}
 COPILOT = {"type": "Bot", "id": 198982749, "login": "copilot-swe-agent[bot]"}
 PR = {"number": 7, "head": {"repo": {"full_name": REPO}, "sha": SHA},
       "base": {"ref": "main"}, "user": COPILOT, "assignees": [], "state": "open",
@@ -66,8 +66,12 @@ class WatchdogNudgeTests(unittest.TestCase):
             cmd, api, path, *flags = args
             self.assertEqual((cmd, api), ("gh", "api"))
             self.assertNotIn("COMMENT_TOKEN", kwargs["env"])
-            self.assertEqual(kwargs["env"]["GH_TOKEN"], "comment" if flags[:2] == ["--method", "POST"] else "read")
-            if path == f"{ROOT}/issues/7/comments":
+            uses_pat = path == "user" or flags[:2] == ["--method", "POST"]
+            self.assertEqual(kwargs["env"]["GH_TOKEN"], "comment" if uses_pat else "read")
+            if path in ("user", "users/factory-lead"):
+                self.assertEqual(flags, [])
+                value = principal if path == "user" else OWNER
+            elif path == f"{ROOT}/issues/7/comments":
                 self.assertEqual(flags[:-1], ["--method", "POST", "-f"])
                 writes.append(flags[-1])
                 value = {"user": principal}
@@ -79,7 +83,8 @@ class WatchdogNudgeTests(unittest.TestCase):
                 value = responses[path]
             return subprocess.CompletedProcess(args, int(path == broken_route), json.dumps(value), "")
 
-        with patch.dict(os.environ, {"GH_REPO": REPO, "ALLOWED_AUTHORS": '["owner"]', "OWNER_ID": "10",
+        with patch.dict(os.environ, {"GH_REPO": REPO, "ALLOWED_AUTHORS": '["factory-lead"]',
+                                     "FACTORY_OWNER_LOGIN": "Factory-Lead",
                                      "GH_TOKEN": "read", "COMMENT_TOKEN": "comment", "GITHUB_OUTPUT": "output"}), \
              patch("subprocess.run", side_effect=gh), patch("builtins.open", mock_open()) as output:
             exec(self.script, {})

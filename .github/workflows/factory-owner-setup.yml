@@ -19,8 +19,9 @@ concurrency:
   group: factory-owner-setup-issue-7${{ inputs.dry_run && format('-probe-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 jobs:
+  # Issue 7 belongs to this repository ID, which survives a transfer but is not shared by forks.
   probe:
-    if: github.repository == 'kivarsha/changelog' && github.ref == 'refs/heads/main' && inputs.dry_run
+    if: github.repository_id == '1492411414' && github.ref == 'refs/heads/main' && inputs.dry_run
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -36,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash "$GITHUB_WORKSPACE/scripts/repo-settings/update_owner_issue.sh" --dry-run
   update:
-    if: github.repository == 'kivarsha/changelog' && github.ref == 'refs/heads/main' && !inputs.dry_run
+    if: github.repository_id == '1492411414' && github.ref == 'refs/heads/main' && !inputs.dry_run
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

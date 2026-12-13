@@ -26,6 +26,7 @@ _CONTROL = (
     ".swiftlint*",
     "codeowners",
     "scripts/*",
+    "tests/factory_fixtures.py",
     "tests/test_agent_checks.py",
     "tests/test_assignment_isolation.py",
     "tests/test_diff_inventory.py",

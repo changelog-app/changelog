@@ -17,6 +17,7 @@ from scripts.factory.planner import (
     InvalidPlan, PlanReason, admitted, form_requires_decision, parse_comment, parse_plan, recommendation_letter,
 )
 from scripts.factory.planner_followup import decision_brief, published_plan
+from tests.factory_fixtures import REPO
 
 
 def example():
@@ -76,6 +77,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertFalse(admitted("kivarsha", "kivarsha", frozenset({"kivarsha", ""})))
 
 
+@patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})
 class PlanTests(unittest.TestCase):
     def test_decision_routing_does_not_assign_the_owner(self):
         workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
@@ -173,14 +175,14 @@ class PlanTests(unittest.TestCase):
                             '*) cat "$FIXTURE_ROOT/issue.json" ;; esac\n')
             mock.chmod(0o755)
             env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
-                                "GH_REPO": "kivarsha/changelog", "ISSUE_NUMBER": "7"}
+                                "GH_REPO": REPO, "ISSUE_NUMBER": "7"}
             comments = root / "comments.json"
             issue = root / "issue.json"
             issue.write_text('{"labels":[]}')
             comments.write_text("[[]]")
             self.assertEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
                                             env=env, capture_output=True).returncode, 0)
-            for body in ("<!-- factory-decision:v2:42 -->", inbox.source_body("kivarsha/changelog", 7, 42, 43)):
+            for body in ("<!-- factory-decision:v2:42 -->", inbox.source_body(REPO, 7, 42, 43)):
                 comments.write_text(json.dumps([[{"user": {"id": 41898282}, "body": body}]]))
                 self.assertNotEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
                                                    env=env, capture_output=True).returncode, 0)
@@ -204,18 +206,20 @@ class PlanTests(unittest.TestCase):
 
         comment = {
             "body": body, "user": {"id": 41898282}, "created_at": "time", "updated_at": "time",
-            "issue_url": "https://api.github.com/repos/kivarsha/changelog/issues/1",
+            "issue_url": f"https://api.github.com/repos/{REPO}/issues/1",
         }
         self.assertFalse(published_plan(comment, 1).decision_needed)
         for invalid in (
             comment | {"user": {"id": 1}},
             comment | {"updated_at": "later"},
-            comment | {"issue_url": "https://api.github.com/repos/kivarsha/changelog/issues/2"},
+            comment | {"issue_url": f"https://api.github.com/repos/{REPO}/issues/2"},
+            comment | {"issue_url": f"https://api.github.com/repos/{REPO}-other/issues/1"},
         ):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(InvalidPlan, "^unverified_comment$"):
                 published_plan(invalid, 1)
 
 
+@patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})
 class FollowupTests(unittest.TestCase):
     issue = {
         "state": "open", "title": "Synthetic idea", "user": {"login": "allowed"},
@@ -229,16 +233,16 @@ class FollowupTests(unittest.TestCase):
 
     def invoke(self, event, body, *, issue=None, replacement=None, preflight=False, comment_id="42"):
         comment = {"body": body, "user": {"id": followup.ACTION_BOT_ID}, "created_at": "time",
-                   "updated_at": "time", "issue_url": f"https://api.github.com/repos/{followup.REPO}/issues/7"}
+                   "updated_at": "time", "issue_url": f"https://api.github.com/repos/{REPO}/issues/7"}
         writes = []
         reads = 0
 
         def gh(*args, payload=None):
             nonlocal reads
-            if args == ("api", f"repos/{followup.REPO}/issues/comments/42"):
+            if args == ("api", f"repos/{REPO}/issues/comments/42"):
                 reads += 1
                 return json.dumps(comment if reads == 1 or replacement is None else comment | replacement)
-            if args == ("api", f"repos/{followup.REPO}/issues/7"):
+            if args == ("api", f"repos/{REPO}/issues/7"):
                 return json.dumps(self.issue if issue is None else issue)
             writes.append((args, payload))
 
@@ -310,7 +314,7 @@ class FollowupTests(unittest.TestCase):
 
     def test_cleanup_rechecks_comment_identity_before_writing(self):
         for replacement in ({"user": {"id": 1}}, {"created_at": "earlier"},
-                            {"issue_url": f"https://api.github.com/repos/{followup.REPO}/issues/8"}):
+                            {"issue_url": f"https://api.github.com/repos/{REPO}/issues/8"}):
             with self.subTest(replacement=replacement):
                 result, output, summary, writes = self.invoke(self.original_event, self.bad_body, replacement=replacement)
                 self.assertEqual((result, output, writes), (1, "", []))
@@ -332,6 +336,7 @@ class FollowupTests(unittest.TestCase):
                 self.assertEqual(len(writes), 2 if retryable else 1)
 
 
+@patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -340,7 +345,7 @@ class RecoveryTests(unittest.TestCase):
         self.comments = []
         self.dispatches = []
         self.active = None
-        self.path = f"repos/{followup.REPO}/issues/7"
+        self.path = f"repos/{REPO}/issues/7"
 
     def api(self, path, *, paginate=False):
         if path == self.path:
@@ -360,11 +365,11 @@ class RecoveryTests(unittest.TestCase):
                        "issue_url": "https://api.github.com/" + self.path}
             self.comments.append(receipt)
             return json.dumps(receipt | {"reactions": {"total_count": 0}})
-        self.assertEqual(path, f"repos/{followup.REPO}/{recovery.WORKFLOW}/dispatches")
+        self.assertEqual(path, f"repos/{REPO}/{recovery.WORKFLOW}/dispatches")
         self.dispatches.append(data)
 
     def reconcile(self, *, write=None):
-        return recovery.reconcile(followup.REPO, self.issue, self.now, frozenset({"allowed"}),
+        return recovery.reconcile(REPO, self.issue, self.now, frozenset({"allowed"}),
                                   self.api, write or self.write)
 
     def test_dead_workflow_retries_twice_across_revisions_then_reports_without_a_ping(self):
@@ -387,7 +392,7 @@ class RecoveryTests(unittest.TestCase):
                                      "GITHUB_RUN_ATTEMPT": "1", "FACTORY_TICK": "true",
                                      "FACTORY_ALLOWED_AUTHORS": '["allowed"]'}), \
              patch.object(watchdog, "api", self.api), patch.object(watchdog, "write_json", self.write):
-            entry = watchdog.planner_failures(followup.REPO, [self.issue], watchdog.Skipped(), self.now)
+            entry = watchdog.planner_failures(REPO, [self.issue], watchdog.Skipped(), self.now)
         self.assertEqual(entry["planner:7"]["text"], "- #7: two planner retries used; no verified plan.")
         self.assertEqual(len(self.dispatches), 2)
 
@@ -440,7 +445,7 @@ class RecoveryTests(unittest.TestCase):
                                      "GITHUB_RUN_ATTEMPT": "1", "FACTORY_TICK": "true",
                                      "FACTORY_ALLOWED_AUTHORS": '["allowed"]'}), \
              patch.object(watchdog, "api", self.api), patch.object(watchdog, "write_json", self.write):
-            entry = watchdog.planner_failures(followup.REPO, [self.issue], watchdog.Skipped(), self.now)
+            entry = watchdog.planner_failures(REPO, [self.issue], watchdog.Skipped(), self.now)
             self.assertIn("manual verification", entry["planner:7"]["text"])
         self.assertFalse(self.dispatches)
 
@@ -472,9 +477,9 @@ class RecoveryTests(unittest.TestCase):
         def gh(*args):
             if args == ("api", self.path):
                 return json.dumps(self.issue)
-            if args == ("api", f"repos/{followup.REPO}/issues/comments/10"):
+            if args == ("api", f"repos/{REPO}/issues/comments/10"):
                 return json.dumps(self.comments[0])
-            if args == ("api", f"repos/{followup.REPO}/issues/comments/11"):
+            if args == ("api", f"repos/{REPO}/issues/comments/11"):
                 return json.dumps(published)
             if args == ("api", "--paginate", "--slurp", self.path + "/comments?per_page=100"):
                 return json.dumps([self.comments])

@@ -5,7 +5,7 @@ import json
 import re
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, PLAN_FAILED_MARKER, REPO, InvalidPlan, admitted, check_plan, form_requires_decision,
+    ACTION_BOT_ID, PLAN_FAILED_MARKER, InvalidPlan, admitted, check_plan, form_requires_decision, repository,
     parse_comment, retry_context, revision, verify_comment,
 )
 
@@ -106,7 +106,7 @@ def idle(repo, api):
 
 
 def reconcile(repo, issue, now, allowed, api, write_json):
-    if repo != REPO or not eligible(issue, allowed, inspecting=True):
+    if repo != repository() or not eligible(issue, allowed, inspecting=True):
         return
     number = issue["number"]
     if type(number) is not int or number < 1:

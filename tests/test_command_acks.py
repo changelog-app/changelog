@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.factory_fixtures import REPO
 from tests.test_planner import example
 
 
@@ -24,11 +25,12 @@ class CommandAcknowledgmentTests(unittest.TestCase):
         cls.script = cls.job["steps"][0]["run"]
 
     def run_ack(self, body="/decide A", *, edited=False, enabled=False, existing=False, outsider=False,
-                conflicting=False, inbox=False, linked=False, label="needs:decision", extra_comments=0):
+                conflicting=False, inbox=False, linked=False, label="needs:decision", extra_comments=0,
+                owner="kivarsha", author="kivarsha"):
         plan = example() | {"decision_needed": True, "options": ["One", "Two"]}
         timestamp = "2026-01-03T00:00:00Z"
-        comment = {"id": 90, "user": {"login": "other" if outsider else "kivarsha"},
-                   "issue_url": "https://api.github.com/repos/kivarsha/changelog/issues/5",
+        comment = {"id": 90, "user": {"login": "other" if outsider else author},
+                   "issue_url": f"https://api.github.com/repos/{REPO}/issues/5",
                    "body": body, "created_at": timestamp,
                    "updated_at": "2026-01-04T00:00:00Z" if edited else timestamp}
         comments = [
@@ -67,8 +69,8 @@ class CommandAcknowledgmentTests(unittest.TestCase):
             )
             mock.chmod(0o755)
             env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "FIXTURE": str(root),
-                                "GH_REPO": "kivarsha/changelog", "ISSUE_NUMBER": "5", "COMMENT_ID": "90",
-                                "ASSIGN_ENABLED": "true" if enabled else ""}
+                                "GH_REPO": REPO, "ISSUE_NUMBER": "5", "COMMENT_ID": "90",
+                                "ASSIGN_ENABLED": "true" if enabled else "", "FACTORY_OWNER_LOGIN": owner}
             result = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
             return result.returncode, (root / "log").read_text()
 
@@ -112,6 +114,14 @@ class CommandAcknowledgmentTests(unittest.TestCase):
         self.assertNotEqual(status, 0)
         self.assertNotIn("--method POST", log)
 
+    def test_configured_human_owner_replaces_default_authority(self):
+        status, log = self.run_ack(owner="Factory-Lead", author="factory-lead")
+        self.assertEqual(status, 0)
+        self.assertIn("content=+1", log)
+        status, log = self.run_ack(owner="Factory-Lead")
+        self.assertNotEqual(status, 0)
+        self.assertNotIn("--method POST", log)
+
     def test_existing_ack_does_not_duplicate_reply(self):
         status, log = self.run_ack(existing=True)
         self.assertEqual(status, 0)
@@ -120,7 +130,7 @@ class CommandAcknowledgmentTests(unittest.TestCase):
         self.assertNotIn("body=", log)
 
     def test_inbox_reconciler_owns_inbox_and_linked_source_replies(self):
-        for kwargs in ({"body": "/approve kivarsha/changelog#5", "inbox": True}, {"linked": True}):
+        for kwargs in ({"body": f"/approve {REPO}#5", "inbox": True}, {"linked": True}):
             status, log = self.run_ack(**kwargs)
             self.assertEqual(status, 0)
             self.assertIn("content=eyes", log)

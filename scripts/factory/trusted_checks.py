@@ -9,9 +9,9 @@ import re
 import subprocess
 import sys
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from .owner_identity import is_owner, owner_id
 
 
-REPO = "kivarsha/changelog"
 CHECKS = ("factory/invariants", "factory/plan-scope", "factory/privacy", "factory/review")
 LIMIT = 2 * 1024 * 1024
 
@@ -27,7 +27,7 @@ def api(method, path, body=None, *, credential="GH_TOKEN"):
     if credential:
         headers["Authorization"] = "Bearer " + os.environ[credential]
     request = Request(
-        f"https://api.github.com/repos/{REPO}/{path}", method=method,
+        f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/{path}", method=method,
         data=json.dumps(body).encode() if body is not None else None,
         headers=headers,
     )
@@ -107,8 +107,9 @@ def candidate(run):
     from .smoke_identity import recovery_pull
 
     head = sha(run["head_sha"])
+    repo = os.environ["GITHUB_REPOSITORY"]
     if (run["event"] != "pull_request" or run["path"] != ".github/workflows/ci.yml"
-            or run["head_repository"]["full_name"] != REPO):
+            or run["head_repository"]["full_name"] != repo):
         return None
     # Check runs belong to a commit, not a PR. Never issue one for an ambiguous head.
     pulls = api("GET", f"commits/{head}/pulls?per_page=100")
@@ -123,8 +124,8 @@ def candidate(run):
         raise ValueError("Invalid PR")
     pr = api("GET", f"pulls/{number}")
     if (pr["number"] != number or pr["state"] != "open" or pr["base"]["ref"] != "main"
-            or pr["head"]["sha"] != head or pr["head"]["repo"]["full_name"] != REPO
-            or pr["base"]["repo"]["full_name"] != REPO):
+            or pr["head"]["sha"] != head or pr["head"]["repo"]["full_name"] != repo
+            or pr["base"]["repo"]["full_name"] != repo):
         return None
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if not isinstance(allowed, list) or not all(isinstance(s, str) and s for s in allowed):
@@ -154,7 +155,12 @@ def approved_paths(issue, comments, number, now):
             or labels & {"factory:halt", "factory:rejected", "factory:parked", "needs:decision"}):
         return None
     plans = [c for c in comments if c["user"]["id"] == 41898282 and c["body"].startswith("Factory plan (v1)")]
-    owner = [c for c in comments if c["user"]["id"] == 49215128 and c["user"]["login"] == "kivarsha"]
+    matching = [c for c in comments if is_owner(c["user"])]
+    if not matching:
+        return None
+    expected_id = owner_id(lambda login: json.loads(subprocess.check_output(
+        ["gh", "api", f"users/{login}"], timeout=30)))
+    owner = [c for c in matching if c["user"]["id"] == expected_id]
     approvals = [c for c in owner if c["body"].startswith(f"/approve-scope #{number} ")]
     if len(plans) != 1 or len(approvals) != 1 or any(c["body"].strip() == "/reject" for c in owner):
         return None
@@ -178,18 +184,21 @@ def approved_paths(issue, comments, number, now):
 
 def approved_plan(pr):
     # Use GitHub's linkage, never a partial match in PR prose or a head file.
-    query = """query($number:Int!) {
-      repository(owner:"kivarsha",name:"changelog") {
+    repo = os.environ["GITHUB_REPOSITORY"]
+    owner, name = repo.split("/")
+    query = """query($owner:String!,$name:String!,$number:Int!) {
+      repository(owner:$owner,name:$name) {
         pullRequest(number:$number) {
           closingIssuesReferences(first:2) {totalCount nodes {number repository {nameWithOwner}}}
         }
       }
     }"""
-    data = subprocess.run(["gh", "api", "graphql", "-f", "query=" + query, "-F", f"number={pr['number']}"],
+    data = subprocess.run(["gh", "api", "graphql", "-f", "query=" + query, "-f", f"owner={owner}",
+                           "-f", f"name={name}", "-F", f"number={pr['number']}"],
                           check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           env={"PATH": os.environ["PATH"], "GH_TOKEN": os.environ["GH_TOKEN"]})
     refs = json.loads(data.stdout)["data"]["repository"]["pullRequest"]["closingIssuesReferences"]
-    if refs["totalCount"] != 1 or refs["nodes"][0]["repository"]["nameWithOwner"] != REPO:
+    if refs["totalCount"] != 1 or refs["nodes"][0]["repository"]["nameWithOwner"] != repo:
         return None
     issue = refs["nodes"][0]["number"]
     if type(issue) is not int or issue < 1:
@@ -259,8 +268,8 @@ def publish(run, report):
 
 if __name__ == "__main__":
     try:
-        if os.environ["GITHUB_REF"] != "refs/heads/main" or os.environ["GITHUB_REPOSITORY"] != REPO:
-            raise ValueError("Unexpected repository or branch")
+        if os.environ["GITHUB_REF"] != "refs/heads/main":
+            raise ValueError("Unexpected branch")
         with open(os.environ["GITHUB_EVENT_PATH"]) as event:
             run = json.load(event)["workflow_run"]
         if sys.argv[1:] == ["evaluate"]:

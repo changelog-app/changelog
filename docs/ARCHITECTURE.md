@@ -78,15 +78,17 @@ or send a card until GitHub starts another run.
 
 ### Public dashboard
 
-`factory-dashboard.yml` rebuilds the [Pages dashboard](https://kivarsha.github.io/changelog/)
+`factory-dashboard.yml` rebuilds the [Pages dashboard](https://github.com/kivarsha/changelog/deployments)
 from public issue, PR and Actions metadata on factory events, manual dispatch and a
 backup schedule. It runs from `main`; upstream run artifacts and PR code never
 enter the build. The snapshot job screens `data.json` before upload. Only the
-deploy job can publish to Pages.
+deploy job can publish to Pages. GitHub reports the deployed URL for the
+current repository (`https://<repo-owner>.github.io/<repo-name>/` by default).
 
 Each card represents one issue or one same-repository PR targeting `main`.
 The generator checks the author and title edits before including the title.
-The snapshot contains no identities, issue bodies, comments or logs.
+The snapshot contains the public repository slug but no author identities,
+issue bodies, comments or logs.
 It counts human dispatches over the preceding 72 hours using factory
 `workflow_dispatch` runs. User credentials count even if a script used
 them. The count excludes the Actions bot; an unattributed dispatch or
@@ -210,7 +212,9 @@ while `main` still names the merge. Recovery records the bug before minting
 the App token. A verified failure can propose at most one revert per original
 PR; normal merge checks still apply.
 
-`CI` and `CI iOS` completion wake the merge queue through the tick.
+`CI` and `CI iOS` completion wake the factory merger through the tick.
+GitHub's native queue requests `ci-core` and `ci-ios` on the merge-group SHA.
+The Swift CodeQL shadow and PR-bound trusted checks do not run on that SHA.
 Standalone merger dispatch wakes the watchdog with `merge_only=true` to
 skip routine reporting and repair nudges.
 The watchdog lock covers nomination through branch update. Keep one candidate

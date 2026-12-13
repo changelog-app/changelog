@@ -6,6 +6,7 @@ require_relative "../scripts/factory/models"
 
 class WorkflowInvariantsTest < Minitest::Test
   SHA = "a" * 40
+  REPOSITORIES = %w[kivarsha/changelog changelog-app/changelog].freeze
   BASE = <<~YAML
     name: CI
     on: [push]
@@ -22,26 +23,35 @@ class WorkflowInvariantsTest < Minitest::Test
         steps:
           - run: echo ok
   YAML
+  CI_BASE = BASE.sub("on: [push]", <<~YAML.chomp)
+    on: {push: null, pull_request: null, merge_group: {types: [checks_requested]}}
+    concurrency: #{JSON.generate(FactoryWorkflowInvariants::CI_CONCURRENCY)}
+  YAML
 
   def check(text, trusted = [])
-    FactoryWorkflowInvariants.validate(".github/workflows/ci.yml", text, BASE, trusted)
+    FactoryWorkflowInvariants.validate(".github/workflows/example.yml", text, nil, trusted)
+  end
+
+  def check_ci(text, path = ".github/workflows/ci.yml")
+    FactoryWorkflowInvariants.validate(path, text, nil, [])
   end
 
   def test_accepts_existing_minimal_workflow
-    assert_empty check(BASE)
+    assert_empty check_ci(CI_BASE)
   end
 
   def test_rejects_missing_required_job
-    refute_empty check(BASE.sub("ci-core:", "other:"))
-    refute_empty FactoryWorkflowInvariants.validate(".github/workflows/ci-ios.yml", BASE.sub("ci-ios:", "other:"), BASE, [])
+    refute_empty check_ci(CI_BASE.sub("ci-core:", "other:"))
+    ios = CI_BASE.sub("name: CI", "name: CI iOS").sub("ci-ios:", "other:")
+    refute_empty check_ci(ios, ".github/workflows/ci-ios.yml")
   end
 
   def test_required_job_with_dependencies_must_run_after_failed_or_skipped_jobs
-    with_needs = BASE.sub("ci-core:", "ci-core:\n    needs: ci-ios")
-    refute_empty check(with_needs)
-    assert_empty check(with_needs.sub("needs: ci-ios", "needs: ci-ios\n    if: always()"))
-    assert_empty check(with_needs.sub("needs: ci-ios", "needs: ci-ios\n    if: ${{ !cancelled() }}"))
-    refute_empty check(with_needs.sub("needs: ci-ios", "needs: ci-ios\n    if: ${{ success() }}"))
+    with_needs = CI_BASE.sub("ci-core:", "ci-core:\n    needs: ci-ios")
+    refute_empty check_ci(with_needs)
+    assert_empty check_ci(with_needs.sub("needs: ci-ios", "needs: ci-ios\n    if: always()"))
+    assert_empty check_ci(with_needs.sub("needs: ci-ios", "needs: ci-ios\n    if: ${{ !cancelled() }}"))
+    refute_empty check_ci(with_needs.sub("needs: ci-ios", "needs: ci-ios\n    if: ${{ success() }}"))
   end
 
   def test_core_cannot_suppress_base_preflight_or_its_result
@@ -72,7 +82,31 @@ class WorkflowInvariantsTest < Minitest::Test
   end
 
   def test_rejects_write_escalation
-    refute_empty check(BASE.sub("contents: read", "contents: write"))
+    refute_empty check_ci(CI_BASE.sub("contents: read", "contents: write"))
+  end
+
+  def test_required_ci_cannot_skip_queue_checks_or_share_cancellation_group
+    { "ci.yml" => "ci-core", "ci-ios.yml" => "ci-ios" }.each do |filename, job|
+      path = ".github/workflows/#{filename}"
+      original = File.read(File.join(__dir__, "..", path))
+      assert_empty check_ci(original, path)
+      changes = [
+        ->(events, _, _) { events.delete("merge_group") },
+        ->(events, _, _) { events["merge_group"]["types"] = ["other"] },
+        ->(events, _, _) { events["merge_group"]["paths"] = ["App/**"] },
+        ->(events, _, _) { events["merge_group"]["branches"] = ["main"] },
+        ->(_, concurrency, _) { concurrency["group"] = "${{ github.workflow }}-${{ github.ref }}" },
+        ->(_, concurrency, _) { concurrency["cancel-in-progress"] = true },
+        ->(_, _, required) { required["if"] = "github.event_name != 'merge_group'" },
+        ->(_, _, required) { required["concurrency"] = "shared" },
+        ->(_, _, required) { required["strategy"] = { "matrix" => { "example" => ["a", "b"] } } }
+      ]
+      changes.each_with_index do |change, i|
+        workflow = FactoryWorkflowInvariants.parse(original)
+        change.call(workflow.fetch("on", workflow[true]), workflow.fetch("concurrency"), workflow["jobs"].fetch(job))
+        refute_empty check_ci(YAML.dump(workflow), path), "#{filename} mutation #{i}"
+      end
+    end
   end
 
   def test_rejects_ambiguous_permissions_and_step_keys
@@ -108,6 +142,9 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check(changed)
     assert_empty check(changed, ["factory"])
     refute_empty check(changed.sub("[schedule]", "[push]"), ["factory"])
+    ["merge_group", "[merge_group]", "{merge_group: {types: [checks_requested]}}"].each do |event|
+      refute_empty check(changed.sub("[schedule]", event), ["factory"])
+    end
   end
 
   def test_requires_trusted_environment_on_pull_request_target
@@ -250,12 +287,28 @@ class WorkflowInvariantsTest < Minitest::Test
       "!cancelled() && github.run_attempt == 1 && needs.elect.outputs.update" => "!cancelled() && needs.elect.outputs.update",
       "needs.update_behind.outputs.unused == 'true'" => "needs.update_behind.result == 'failure'",
       "needs.record.result == 'success'" => "always()",
-      "uses: ./.github/workflows/factory-auto-merge.yml" => "uses: ./.github/workflows/other.yml",
-      "./.github/workflows/factory-auto-merge.yml" => "kivarsha/changelog/.github/workflows/factory-auto-merge.yml@#{SHA}"
+      "uses: ./.github/workflows/factory-auto-merge.yml" => "uses: ./.github/workflows/other.yml"
     }.each do |old, replacement|
       changed = text.sub(old) { replacement }
       refute_equal text, changed
       refute_empty write_check(changed, "factory-watchdog"), old
+    end
+  end
+
+  def test_remote_worker_cannot_bypass_reviewed_local_edges
+    REPOSITORIES.each do |repository|
+      %w[watchdog auto-merge assign decisions dependabot retro].each do |worker|
+        text = <<~YAML
+          on: [workflow_dispatch]
+          permissions: {}
+          jobs:
+            worker:
+              uses: #{repository}/.github/workflows/factory-#{worker}.yml@#{SHA}
+        YAML
+        path = ".github/workflows/example.yml"
+        assert_equal ["#{path}: sweep calls must use reviewed edges at the caller revision"],
+          FactoryWorkflowInvariants.validate(path, text, nil, [])
+      end
     end
   end
 
@@ -339,7 +392,7 @@ class WorkflowInvariantsTest < Minitest::Test
                 client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
                 private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
                 owner: ${{ github.repository_owner }}
-                repositories: changelog
+                repositories: ${{ github.event.repository.name || '!' }}
                 permission-contents: write
                 permission-pull-requests: write
                 permission-workflows: write
@@ -461,7 +514,7 @@ class WorkflowInvariantsTest < Minitest::Test
       "with:" => "continue-on-error: true\n        with:",
       "private-key:" => "other-key:",
       "secrets.FACTORY_APP_PRIVATE_KEY" => "secrets['FACTORY_APP_PRIVATE_KEY']",
-      "repositories: changelog" => "repositories: other",
+      "repositories: ${{ github.event.repository.name || '!' }}" => "repositories: ${{ github.event.repository.name }}",
       "permission-workflows: write" => "permission-workflows: read",
       "permission-contents: write" => "permission-contents: write\n          permission-issues: write",
       "steps:" => "env:\n      OTHER: ${{ secrets.OTHER }}\n    steps:",
@@ -587,6 +640,7 @@ class WorkflowInvariantsTest < Minitest::Test
     assert FactoryWorkflowInvariants.control_plane?([".github/rulesets/main.json"])
     assert FactoryWorkflowInvariants.control_plane?(["config/factory/settings.yml"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/workflow_invariants_test.rb"])
+    assert FactoryWorkflowInvariants.control_plane?(["tests/factory_fixtures.py"])
     assert FactoryWorkflowInvariants.control_plane?([".gitleaks.toml"])
     assert FactoryWorkflowInvariants.control_plane?(["scripts/install-ci-tools.sh"])
     assert FactoryWorkflowInvariants.control_plane?(["tests/test_ci_concurrency.py"])

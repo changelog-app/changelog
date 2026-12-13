@@ -9,6 +9,7 @@ from unittest.mock import mock_open, patch
 
 from scripts.factory import decisions
 from scripts.factory.decisions import state, valid_reply
+from tests.factory_fixtures import REPO
 from tests.test_planner import example
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
@@ -45,7 +46,7 @@ class DecisionTests(unittest.TestCase):
             "```json\n" + json.dumps(data) + "\n```"
         )
         self.comments = [
-            {"id": 42, "user": {"id": 41898282}, "body": plan, "issue_url": "https://api.github.com/repos/kivarsha/changelog/issues/2",
+            {"id": 42, "user": {"id": 41898282}, "body": plan, "issue_url": f"https://api.github.com/repos/{REPO}/issues/2",
              "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"},
             {"id": 44, "user": {"id": 41898282}, "issue_url": self.comments_url(2), "body":
              ("Which option? @kivarsha\n\nA. One\nB. Two\n\nRecommendation: One\n\n"
@@ -109,7 +110,7 @@ class DecisionTests(unittest.TestCase):
              patch.object(decisions.decision_inbox, "find_inbox", return_value=None), \
              patch.object(decisions, "comments", side_effect=[[], self.comments]), \
              patch.object(decisions.subprocess, "run") as post, \
-             patch.dict(os.environ, {"GH_REPO": "kivarsha/changelog", "FACTORY_ALLOWED_AUTHORS": '["kivarsha"]'}), \
+             patch.dict(os.environ, {"GH_REPO": REPO, "FACTORY_ALLOWED_AUTHORS": '["kivarsha"]'}), \
              patch.object(sys, "argv", ["decisions.py", "remind"]):
             with self.assertRaises(ValueError):
                 decisions.main()
@@ -124,7 +125,7 @@ class DecisionTests(unittest.TestCase):
              patch.object(decisions, "comments", return_value=self.comments + [reply, reply | {"body": "/decide B"}]), \
              patch.object(decisions.subprocess, "run") as post, \
              patch.object(decisions, "metric") as metric, \
-             patch.dict(os.environ, {"GH_REPO": "kivarsha/changelog", "FACTORY_ALLOWED_AUTHORS": '["kivarsha"]'}), \
+             patch.dict(os.environ, {"GH_REPO": REPO, "FACTORY_ALLOWED_AUTHORS": '["kivarsha"]'}), \
              patch.object(sys, "argv", ["decisions.py", "remind"]):
             decisions.main()
             self.assertIn("Conflicting replies", post.call_args.args[0][-1])
@@ -148,7 +149,7 @@ class DecisionTests(unittest.TestCase):
             update.assert_called_once_with(self.repo, 2, {"plan:posted", "needs:decision"}, True)
             dispatch.assert_not_called()
 
-    repo = "kivarsha/changelog"
+    repo = REPO
 
     def comments_url(self, number):
         return f"https://api.github.com/repos/{self.repo}/issues/{number}"
@@ -203,11 +204,11 @@ class DecisionTests(unittest.TestCase):
         plan, card = self.inbox_fixture()
         source = self.comment(71, 3, "/decide B")
         self.comments.append(source)
-        for cmd in ("/approve", "/approve another/repo#5", "/approve kivarsha/changelog#7", "/approve #7", "/decide A #5"):
+        for cmd in ("/approve", f"/approve {REPO}-other#5", f"/approve {REPO}#7", "/approve #7", "/decide A #5"):
             result, calls = self.poll(plan, card, [], [self.comment(72, 4, cmd)])
             self.assertTrue(result)
             self.assertIn(":source:71:B -->", calls[0][-1])
-        good = self.comment(72, 4, "/decide kivarsha/changelog#5 A")
+        good = self.comment(72, 4, f"/decide {REPO}#5 A")
         self.assertIn(":inbox:72:A -->", self.poll(plan, card, [], [good])[1][0][-1])
         short = good | {"body": "/decide #5 A"}
         self.assertIn(":inbox:72:A -->", self.poll(plan, card, [], [short])[1][0][-1])
@@ -232,9 +233,9 @@ class DecisionTests(unittest.TestCase):
     def test_scoped_malformed_command_blocks_older_approval(self):
         plan, card = self.inbox_fixture()
         self.comments.append(self.comment(80, 3, "/approve"))
-        for invalid in ("/decide kivarsha/changelog#5 D", "/hold kivarsha/changelog#5", "/hold #5\nreason",
-                        "/approve kivarsha/changelog#5\tinvalid",
-                        "/question kivarsha/changelog#5"):
+        for invalid in (f"/decide {REPO}#5 D", f"/hold {REPO}#5", "/hold #5\nreason",
+                        f"/approve {REPO}#5\tinvalid",
+                        f"/question {REPO}#5"):
             self.assertFalse(self.poll(plan, card, [], [self.comment(81, 5, invalid)])[0])
 
     def test_inbox_unpark_rechecks_live_choice_after_receipt(self):
@@ -434,12 +435,13 @@ class DecisionTests(unittest.TestCase):
              patch.object(decisions.decision_inbox, "_post", side_effect=[card, binding]) as publish, \
              patch.object(decisions.decision_inbox, "notify") as notify, \
              patch.dict(os.environ, {"GH_REPO": self.repo, "FACTORY_ALLOWED_AUTHORS": '["kivarsha"]',
+                                     "FACTORY_OWNER_LOGIN": "factory-lead",
                                      "FACTORY_ASSIGN_ENABLED": "true"}), patch.object(sys, "argv", ["decisions", "reconcile"]):
             decisions.main()
             self.assertEqual(publish.call_count, 2)
             self.assertEqual(notify.call_args.args[2], [(issue, card)])
             self.comments.append(binding)
-            inbox_entries.extend([card, self.comment(75, 4, "/approve kivarsha/changelog#2")])
+            inbox_entries.extend([card, self.comment(75, 4, f"/approve {REPO}#2") | {"user": {"login": "factory-lead"}}])
             decisions.main()
             self.assertEqual(publish.call_count, 2)
             self.assertEqual(notify.call_args.args[2], [])
@@ -479,7 +481,7 @@ class DecisionTests(unittest.TestCase):
         reply = {"id": 74, "user": {"login": "kivarsha"}, "body": "/decide A",
                  "created_at": "2026-01-03T00:00:00Z", "updated_at": "2026-01-03T00:00:00Z"}
         reminder = {"user": {"id": 41898282}, "body": "<!-- factory-decision-reminder:v2:42 -->"}
-        repo = "kivarsha/changelog"
+        repo = REPO
         path = f"repos/{repo}/issues/2/labels"
         mark = ["gh", "api", "--method", "POST", path, "-f", "labels[]=decision:made"]
         reopen = ["gh", "api", "--method", "POST", path, "-f", "labels[]=needs:decision"]
@@ -525,7 +527,7 @@ class DecisionTests(unittest.TestCase):
                 self.assertEqual([call.args[0] for call in edit.call_args_list], expected)
 
     def test_new_repository_creates_decision_label_before_removing_needs_decision(self):
-        repo = "kivarsha/changelog"
+        repo = REPO
         with patch.object(decisions, "api", return_value=[{"name": "needs:decision"}]) as catalog, \
              patch.object(decisions.subprocess, "run") as edit:
             decisions.update_labels(repo, 2, {"needs:decision"}, True)
@@ -537,7 +539,7 @@ class DecisionTests(unittest.TestCase):
     def test_invalid_decision_reopens_but_failed_comment_read_does_not(self):
         labels = [{"name": "decision:made"}, {"name": "factory:parked"}]
         issue = {"number": 2, "user": {"login": "kivarsha"}, "state": "open", "labels": labels}
-        repo = "kivarsha/changelog"
+        repo = REPO
         edited = self.comments[1] | {"updated_at": "2026-01-03T00:00:00Z"}
         cases = [
             ("missing", []),
@@ -563,7 +565,7 @@ class DecisionTests(unittest.TestCase):
                 self.assertEqual(commands, expected)
 
     def test_stale_listing_cannot_change_closed_or_halted_issue(self):
-        repo = "kivarsha/changelog"
+        repo = REPO
         issue = {"number": 2, "user": {"login": "kivarsha"}, "state": "open", "labels": [{"name": "decision:made"}]}
         for live in (issue | {"state": "closed"}, issue | {"labels": issue["labels"] + [{"name": "factory:halt"}]}):
             with self.subTest(live=live), patch.object(decisions, "api", side_effect=[[issue], live]), \
@@ -596,9 +598,9 @@ class DecisionTests(unittest.TestCase):
                  patch.object(decisions.subprocess, "run") as edit:
                 if case == "replaced plan":
                     with self.assertRaises(decisions.InvalidDecision):
-                        decisions.unpark_answered("kivarsha/changelog", 2, 42, 44, self.comments)
+                        decisions.unpark_answered(REPO, 2, 42, 44, self.comments)
                 else:
-                    decisions.unpark_answered("kivarsha/changelog", 2, 42, 44, self.comments)
+                    decisions.unpark_answered(REPO, 2, 42, 44, self.comments)
                 self.assertEqual(matches.called, checked)
                 self.assertEqual(update.called, case == "withdrawn")
                 edit.assert_not_called()

@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from .diff_inventory import classify
+from .owner_identity import LOGIN_PATTERN, owner_login
 from .smoke_identity import recovery_pull
 
 
@@ -96,8 +97,8 @@ def record_red(request, event, repo, allowed):
     comments = [c["body"] for c in pages(request, path) if _owned(c)]
     seen = {m.groups()[1:] for c in comments if (m := ROUND.fullmatch(c)) and m[1] == str(n)}
     key = (head, str(attempt))
-    stalled = f"{STALL}\n@kivarsha #{n} stopped after two red CI rounds. Please review the failed checks."
-    if stalled in comments:
+    stalled = f"{STALL}\n@{owner_login()} #{n} stopped after two red CI rounds. Please review the failed checks."
+    if any((match := stalled_notice(c)) and match[1] == str(n) for c in comments):
         return
     if len(seen) < 2 and key not in seen:
         request("POST", path, {"body": f"<!-- factory-ci-round:v1:{n}:{head}:{attempt} -->"})
@@ -107,13 +108,18 @@ def record_red(request, event, repo, allowed):
         request("POST", path, {"body": stalled})
 
 
+def stalled_notice(body):
+    return re.fullmatch(re.escape(STALL) + rf"\n@{LOGIN_PATTERN} #([1-9]\d*) stopped after two red CI rounds"
+                        r"\. Please review the failed checks\.", body)
+
+
 def stalled_changes(comments, start, end):
     # Read unedited, typed notices. Never quote arbitrary comment bodies in the digest.
     stalled = set()
     for c in comments:
         if not _owned(c) or not start <= _time(c["created_at"]) < end:
             continue
-        match = re.fullmatch(re.escape(STALL) + r"\n@kivarsha #([1-9]\d*) stopped after two red CI rounds\. Please review the failed checks.", c["body"])
+        match = stalled_notice(c["body"])
         if match and c["issue_url"].endswith("/issues/" + match[1]):
             stalled.add(int(match[1]))
     return stalled
@@ -142,8 +148,12 @@ def report(request, now, *, dry_run=False):
         summary = categories(paths)
         if not summary:
             continue
-        body = f"<!-- factory-guardrail:merged:v1:{n} -->\n@kivarsha #{n} changed {summary} on main."
-        if not any(_owned(c) and c["body"] == body for c in pages(request, f"issues/{n}/comments")) and not dry_run:
+        marker = f"<!-- factory-guardrail:merged:v1:{n} -->\n"
+        suffix = f" #{n} changed {summary} on main."
+        body = f"{marker}@{owner_login()}{suffix}"
+        old_notice = re.escape(marker) + rf"@{LOGIN_PATTERN}" + re.escape(suffix)
+        if not any(_owned(c) and re.fullmatch(old_notice, c["body"])
+                   for c in pages(request, f"issues/{n}/comments")) and not dry_run:
             request("POST", f"issues/{n}/comments", {"body": body})
         if _time(pr["merged_at"]) < end:
             digest.append((n, summary))

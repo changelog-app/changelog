@@ -10,6 +10,7 @@ import sys
 from urllib.parse import quote, urlsplit
 
 from scripts.factory.planner import PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, PlanReason
+from scripts.factory.owner_identity import is_owner, owner_login
 from scripts.factory.sweep_transport import transport
 
 
@@ -343,7 +344,7 @@ def repair_limit_reached(repo, pull, allowed, checks):
         r"\n\n<!-- factory-watchdog:nudge:v1:\1 -->"
     )
     comments = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)
-    heads = {match[1] for comment in comments if comment["user"]["login"] == repo.split("/")[0]
+    heads = {match[1] for comment in comments if is_owner(comment["user"])
              and (match := template.fullmatch(comment.get("body") or ""))}
     if len(heads) < 2:
         return False
@@ -646,7 +647,7 @@ def process_report(repo, found, now, skipped=None):
         comments = api(f"repos/{repo}/issues/comments?since={since}&per_page=100", paginate=True)
         if not owner_ping_recent(comments, now) and report_current():
             write(f"repos/{repo}/issues/{number}/comments", "-f",
-                  "body=@kivarsha Please check this stalled work:\n" + "\n".join(ping_items) + f"\n\n{OWNER_MARKER}")
+                  f"body=@{owner_login()} Please check this stalled work:\n" + "\n".join(ping_items) + f"\n\n{OWNER_MARKER}")
             metric("owner_notified", number)
     return clear
 
@@ -685,13 +686,13 @@ def process_issues(repo, now, assign_enabled, skipped=None):
 
 
 def probe_copilot(repo, value):
-    if os.environ.get("GITHUB_ACTOR") != "kivarsha" or not re.fullmatch(r"[1-9][0-9]*", value):
+    if not is_owner({"login": os.environ.get("GITHUB_ACTOR")}) or not re.fullmatch(r"[1-9][0-9]*", value):
         raise ValueError("invalid probe dispatch")
     number = int(value)
     pull = api(f"repos/{repo}/pulls/{number}")
     labels = {label["name"] for label in pull["labels"]}
     if not (pull["state"] == "open" and pull["draft"] and
-            pull["user"]["login"] == "kivarsha" and pull["base"]["ref"] == "main" and
+            is_owner(pull["user"]) and pull["base"]["ref"] == "main" and
             pull["head"]["repo"] is not None and pull["head"]["repo"]["full_name"] == repo and
             "factory:halt" in labels and PROBE_MARKER in (pull.get("body") or "")):
         raise ValueError("invalid probe pull request")

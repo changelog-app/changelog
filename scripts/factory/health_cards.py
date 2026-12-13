@@ -4,6 +4,7 @@ import os
 import sys
 
 from .decision_inbox import _verified_inbox
+from .owner_identity import owner_login
 from .tick import API, iso, number, parse_time
 from .watchdog import BOT_ID
 
@@ -30,7 +31,7 @@ def comments(api, marker):
 
 
 def card(item, since, tried, marker):
-    return f"@kivarsha {item}\n\nStalled since: {since}\n\nTried: {tried}\n\n{marker}"
+    return f"@{owner_login()} {item}\n\nStalled since: {since}\n\nTried: {tried}\n\n{marker}"
 
 
 def publish_stall(api, n, stamp, tried):

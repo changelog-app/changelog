@@ -1,15 +1,17 @@
 import base64
 from datetime import datetime, timezone
 import hashlib
+import json
 import os
 import unittest
 from unittest.mock import patch
 
 from scripts.factory import trusted_checks as checks
+from tests.factory_fixtures import REPO as REPO_SLUG
 
 
 HEAD, BASE = "1" * 40, "2" * 40
-REPO = {"full_name": checks.REPO}
+REPO = {"full_name": REPO_SLUG}
 PR = {"number": 17, "title": "Synthetic", "body": None, "head": {"sha": HEAD, "repo": REPO, "ref": "example"},
       "base": {"sha": BASE, "repo": REPO, "ref": "main"},
       "state": "open", "labels": [], "user": {"id": 1, "type": "User", "login": "fixture"}}
@@ -32,13 +34,39 @@ class IssuerTests(unittest.TestCase):
                 self.assertEqual("factory-checks" in checks.verified_environments(), issuer_rule == "branch")
 
     def test_missing_event_pr_resolves_unique_live_head_only(self):
-        with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]'):
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO_SLUG, FACTORY_ALLOWED_AUTHORS='["fixture"]'):
             for listing, live, expected in (([PR], PR, PR), ([PR, PR], PR, None),
                                             ([PR], PR | {"head": PR["head"] | {"sha": BASE}}, None),
                                             ([PR], PR | {"user": PR["user"] | {"login": "outsider"}}, None)):
                 with patch.object(checks, "api", side_effect=[listing, live]) as api:
                     self.assertEqual(checks.candidate(RUN), expected)
                     self.assertIn(f"commits/{HEAD}/pulls", api.call_args_list[0].args[1])
+
+    def test_queue_event_does_not_issue_pr_checks(self):
+        run = RUN | {"event": "merge_group"}
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO_SLUG), patch.object(checks, "api") as api:
+            self.assertIsNone(checks.candidate(run))
+            api.assert_not_called()
+
+    def test_linkage_query_uses_repository_context_and_rejects_other_repo(self):
+        owner, name = REPO_SLUG.split("/")
+        refs = {"totalCount": 1, "nodes": [{"number": 7, "repository": {"nameWithOwner": "other/repo"}}]}
+        payload = {"data": {"repository": {"pullRequest": {"closingIssuesReferences": refs}}}}
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO_SLUG, GH_TOKEN="synthetic"), \
+                patch.object(checks.subprocess, "run") as graphql, patch.object(checks, "api") as api:
+            graphql.return_value.stdout = json.dumps(payload)
+            self.assertIsNone(checks.approved_plan(PR))
+            api.assert_not_called()
+            refs["nodes"][0]["repository"]["nameWithOwner"] = REPO_SLUG
+            graphql.return_value.stdout = json.dumps(payload)
+            api.side_effect = [{"comments": 0}, []]
+            with patch.object(checks, "approved_paths", return_value={"paths": ["App/View.swift"]}):
+                self.assertEqual(checks.approved_plan(PR), {"paths": ["App/View.swift"]})
+            query, *variables = graphql.call_args.args[0][4:]
+            self.assertIn("repository(owner:$owner,name:$name)", query)
+            self.assertEqual(variables, ["-f", f"owner={owner}", "-f", f"name={name}", "-F", "number=17"])
+            self.assertEqual([call.args for call in api.call_args_list],
+                             [("GET", "issues/7"), ("GET", "issues/7/comments?per_page=100")])
 
     def test_diff_reads_objects_not_patches_or_paths(self):
         data = b"synthetic text"
@@ -118,3 +146,13 @@ class IssuerTests(unittest.TestCase):
             self.assertIsNone(checks.approved_paths(issue, evidence + [approval], 18, now))
             self.assertIsNone(checks.approved_paths(issue, evidence + [approval, approval], 17, now))
             self.assertIsNone(checks.approved_paths(issue, evidence + [approval], 17, now.replace(day=9)))
+            with patch.dict(os.environ, FACTORY_OWNER_LOGIN="Factory-Lead"), \
+                    patch.object(checks.subprocess, "check_output",
+                                 return_value=b'{"id":42,"type":"User","login":"factory-lead"}') as lookup:
+                configured = approval | {"user": {"login": "factory-lead", "id": 42}}
+                self.assertEqual(checks.approved_paths(issue, evidence + [configured], 17, now),
+                                 {"paths": ["App/View.swift"]})
+                lookup.assert_called_once_with(["gh", "api", "users/factory-lead"], timeout=30)
+                self.assertIsNone(checks.approved_paths(issue, evidence + [approval], 17, now))
+                wrong = configured | {"user": configured["user"] | {"id": 49215128}}
+                self.assertIsNone(checks.approved_paths(issue, evidence + [wrong], 17, now))

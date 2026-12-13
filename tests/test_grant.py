@@ -4,6 +4,8 @@ import json
 import pathlib
 import unittest
 
+from tests.factory_fixtures import REPO
+
 
 PATH = pathlib.Path(__file__).resolve().parents[1] / "scripts/factory/grant.py"
 SPEC = importlib.util.spec_from_file_location("factory_grant", PATH)
@@ -16,16 +18,17 @@ class GrantTests(unittest.TestCase):
         created = "2026-01-01T00:00:00Z"
         payload = {"id": "plan-123", "issue": 123, "paths": ["App/Feed*.swift"]}
         self.args = {
+            "repo": REPO,
             "issue_ids": [123],
             "changes": [("M", "App/FeedView.swift")],
             "plan": {
                 "user": {"login": "planner[bot]"}, "created_at": created, "updated_at": created,
-                "issue_url": "https://api.github.com/repos/kivarsha/changelog/issues/123",
+                "issue_url": f"https://api.github.com/repos/{REPO}/issues/123",
                 "body": "<!-- factory-grant:v1\n" + json.dumps(payload) + "\n-->",
             },
             "approval": {
                 "user": {"login": "owner"}, "created_at": created, "updated_at": created,
-                "issue_url": "https://api.github.com/repos/kivarsha/changelog/issues/123",
+                "issue_url": f"https://api.github.com/repos/{REPO}/issues/123",
                 "body": "/approve plan-123",
             },
             "owner": "owner",
@@ -76,7 +79,7 @@ class GrantTests(unittest.TestCase):
         self.args["plan"]["updated_at"] = "2026-01-02T00:00:00Z"
         self.assertFalse(grant.evaluate(**self.args))
         self.args["plan"]["updated_at"] = self.args["plan"]["created_at"]
-        self.args["approval"]["issue_url"] = "https://api.github.com/repos/kivarsha/changelog/issues/456"
+        self.args["approval"]["issue_url"] = f"https://api.github.com/repos/{REPO}/issues/456"
         self.assertFalse(grant.evaluate(**self.args))
 
     def test_duplicate_grant_fields_are_rejected(self):

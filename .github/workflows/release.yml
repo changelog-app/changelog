@@ -19,8 +19,8 @@ jobs:
   release-stub:
     if: >-
       github.event_name != 'issue_comment' ||
-      (github.actor == 'kivarsha' &&
-       github.event.comment.user.login == 'kivarsha' &&
+      (github.actor == (vars.FACTORY_OWNER_LOGIN || 'kivarsha') &&
+       github.event.comment.user.login == (vars.FACTORY_OWNER_LOGIN || 'kivarsha') &&
        github.event.comment.body == '/rollback' &&
        format('{0}', github.event.issue.number) == vars.FACTORY_CONTROLS_ISSUE)
     runs-on: ubuntu-24.04
