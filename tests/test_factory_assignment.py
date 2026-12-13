@@ -37,9 +37,8 @@ class AssignmentWorkflowTests(unittest.TestCase):
                        sweep_failure=False, sweep_read_failure=False, expected_model="gpt-6.2-sol",
                        missing_model=False, reactions=None, invalid_reactions=False,
                        inbox=None, cards=(), next_reactions=None, next_comments=None, next_issue=None,
-                       live_card=None, inboxes=None, retract_during_overlap=False,
-                       queue=None, pulls=None, files=None, linked=None, passes=1,
-                       expected_order=None, limit=3, major=False, other_comments=None, incomplete_files=False,
+                       live_card=None, inboxes=None, queue=None, pulls=None, linked=None, passes=1,
+                       expected_order=None, limit=3, major=False, other_comments=None,
                        expected_instructions=None, tick=False, invalid_inventory=False,
                        session_state=None, expected_log=None, expected_reasons=None, expected_slots=None):
         with tempfile.TemporaryDirectory() as directory:
@@ -90,10 +89,6 @@ class AssignmentWorkflowTests(unittest.TestCase):
             items = pulls or []
             (root / "pulls.json").write_text(json.dumps(
                 {"incomplete": True} if invalid_inventory else ([items[i:i + 100] for i in range(0, len(items), 100)] or [[]])))
-            for number, paths in (files or {}).items():
-                entries = [{"filename": path} for path in paths]
-                (root / f"files-{number}.json").write_text(json.dumps(
-                    [entries[i:i + 100] for i in range(0, len(entries), 100)] or [[]]))
             (root / "linked.json").write_text(json.dumps({"data": {"repository": {"issue": linked}}}))
             mock = root / "gh"
             mock.write_text(
@@ -127,9 +122,6 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 "  *'/activity?'*) read_fixture activity ;;\n"
                 "  *'pulls?state=all'*) read_fixture watermark ;;\n"
                 "  *'pulls?state=open'*) read_fixture pulls ;;\n"
-                "  *'/files?'*) number=${4%/files*}; "
-                "if [ \"$RETRACT_DURING_OVERLAP\" = 1 ]; then echo '[[]]' > \"$FIXTURE_ROOT/reactions.json\"; fi; "
-                "read_fixture \"files-${number##*/}\" ;;\n"
                 "  *'/pulls/'*) read_fixture \"pull-${2##*/}\" ;;\n"
                 "  *issues/7*) if [ \"$READ_FAILURE\" = 1 ]; then exit 1; fi; read_fixture issue ;;\n"
                 "  *issues/8*|*issues/9*) read_fixture issue ;;\n"
@@ -150,7 +142,6 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 "SENSITIVE_MODEL": "gpt-6.2-astra",
                 "DEPENDABOT_MODEL": "" if major and missing_model else "major-policy-model",
                 "READ_FAILURE": "1" if sweep_read_failure else "0",
-                "RETRACT_DURING_OVERLAP": "1" if retract_during_overlap else "0",
                 "ASSIGNMENT_RESPONSE": json.dumps({"assignees": [] if missing_assignment or sweep_failure else [
                     {"id": 198982749, "login": "copilot-swe-agent[bot]"}]}),
             }
@@ -158,7 +149,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                 attempts = root / "cli-operations"
                 before = attempts.stat().st_size if attempts.exists() else 0
                 result = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
-                errors = missing_assignment or sweep_failure or sweep_read_failure or missing_model or invalid_reactions or incomplete_files
+                errors = missing_assignment or sweep_failure or sweep_read_failure or missing_model or invalid_reactions
                 if invalid_inventory or (errors and not tick):
                     self.assertNotEqual(result.returncode, 0)
                 else:
@@ -242,12 +233,8 @@ class AssignmentWorkflowTests(unittest.TestCase):
             "cancel-in-progress": False,
         })
         self.assertEqual(job["steps"][0]["env"]["ASSIGN_LIMIT"], "${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}")
-        relay = load_workflow(WORKFLOW.with_name("factory-slot-signal.yml"))
-        self.assertEqual(relay["permissions"], {})
-        self.assertEqual(relay["on"]["pull_request"]["types"], ["closed", "labeled"])
         self.assertEqual(set(workflow["on"]), {"workflow_dispatch", "workflow_call"})
         tick = load_workflow(WORKFLOW.with_name("factory-tick.yml"))
-        self.assertIn(relay["name"], tick["true"]["workflow_run"]["workflows"])
         self.assertEqual(tick["jobs"]["assign"]["uses"], "./.github/workflows/factory-assign.yml")
         issue, comments = self.fixture()
         queue = [self.queue_item(9), self.queue_item(8), self.queue_item(7)]
@@ -310,38 +297,19 @@ class AssignmentWorkflowTests(unittest.TestCase):
         self.run_assignment(issue, comments, session_state=state, expected_order=[7])
         self.run_assignment(issue, comments, session_state=state | {"next_watermark": [{"id": 90}]}, expected_order=[])
 
-    def test_overlap_clears_after_park_and_oldest_keeps_its_age(self):
+    def test_plan_paths_do_not_block_oldest_eligible_issue(self):
         issue, comments = self.fixture()
-        _, other_comments = self.fixture()
         comments[0]["body"] += "\nReview `workflow-invariants.rb`."
         queue = [self.queue_item(8), self.queue_item(7)]
-        active = self.copilot_pull()
-        files = {10: ["scripts/factory/workflow-invariants.rb"]}
-        self.run_assignment(issue, comments, queue=queue, pulls=[active], files=files, expected_order=[],
-                            expected_log="Skipped #7: file overlap with PR #10.",
-                            expected_reasons=["7:assign_overlap", "8:assign_overlap"])
-        self.run_assignment(issue, comments, queue=queue, pulls=[active], files=files,
-                            other_comments=other_comments, expected_order=[8])
-        self.run_assignment(issue, comments, queue=queue, pulls=[active | {"labels": [{"name": "factory:parked"}]}],
-                            files=files, limit=1, expected_order=[7])
-        self.run_assignment(issue, comments, queue=queue, pulls=[active], files={10: ["README.md"]},
-                            limit=2, expected_order=[7])
-        self.run_assignment(issue, other_comments, next_comments=comments, queue=[self.queue_item(7)],
-                            pulls=[active], files=files, expected_order=[])
+        self.run_assignment(issue, comments, queue=queue, pulls=[self.copilot_pull()],
+                            limit=2, expected_order=[7], expected_reasons=["8:assign_cap"])
 
     def test_large_paginated_inventory_and_comment_history(self):
         issue, comments = self.fixture()
         comments[0]["body"] += "\nReview `target.swift`."
         comments += [{"user": {"id": 1}, "body": "synthetic " + "x" * 1000}] * 498
         pulls = [self.copilot_pull(number=n, body="x" * 2000) for n in range(10, 111)]
-        paths = [f"synthetic/{n:04d}-" + "x" * 80 + ".swift" for n in range(2998)]
-        paths.append("src/target.swift")
-        files = {pull["number"]: ["unrelated.swift"] for pull in pulls}
-        files[110] = paths
-        self.run_assignment(issue, comments, pulls=pulls, files=files, limit=103, expected_order=[])
-        files[110] = paths + ["one-more.swift"]
-        self.run_assignment(issue, comments, pulls=pulls, files=files, limit=103,
-                            expected_order=[], incomplete_files=True)
+        self.run_assignment(issue, comments, pulls=pulls, limit=102, expected_order=[7], expected_slots=102)
 
     def test_counts_one_slot_per_assignment_and_releases_closed_pr(self):
         issue, comments = self.fixture()
@@ -374,14 +342,6 @@ class AssignmentWorkflowTests(unittest.TestCase):
                             limit=1, expected_order=[],
                             expected_log="Assignment cap reached (1). Slot holders: PR #10; issue #6.")
 
-    def test_dependabot_pr_does_not_block_issue_planning_overlap(self):
-        issue, comments = self.fixture()
-        comments[0]["body"] += "\nReview `workflow-invariants.rb`."
-        dependabot = self.copilot_pull(user={"id": 49699333, "login": "dependabot[bot]"},
-                                     assignees=[{"id": 198982749}])
-        self.run_assignment(issue, comments, pulls=[dependabot],
-                            files={10: ["scripts/factory/workflow-invariants.rb"]}, expected_order=[7])
-
     def test_dependabot_major_uses_shared_gate_and_policy_model(self):
         issue, comments = self.fixture()
         queue = [self.queue_item(8, "factory:major-pending", pull_request={})]
@@ -393,7 +353,7 @@ class AssignmentWorkflowTests(unittest.TestCase):
                                 updated_at="2026-01-09T01:00:00Z", assignees=[])
         receipt = [{"body": f"<!-- factory-dependabot-major:v1:{sha} -->", "user": {"id": 41898282},
                     "created_at": "2026-01-09T00:00:00Z", "updated_at": "2026-01-09T00:00:00Z"}]
-        kwargs = {"queue": queue, "pulls": [major], "files": {8: ["README.md"]}, "major": True}
+        kwargs = {"queue": queue, "pulls": [major], "major": True}
         self.run_assignment(issue, receipt, **kwargs, expected_order=[8], expected_model="major-policy-model")
         for when, text, complete in (("2026-01-08", "Factory major review complete.", False),
                                      ("2026-01-10", "> Factory major review complete.", False),
@@ -670,12 +630,11 @@ class AssignmentWorkflowTests(unittest.TestCase):
 
     def test_queue_skips_retracted_inbox_decision_and_assigns_next_plan(self):
         issue, entries, card, event, args = self.bound_fixture()
-        entries[0]["body"] += "\nReview `Factory.swift`."
         queue = [self.queue_item(8), self.queue_item(7)]
         args.update(queue=queue, cards=[card], reactions=[event | {"content": "rocket"}], limit=2,
-                    other_comments=self.fixture()[1], pulls=[self.copilot_pull()], files={10: ["README.md"]})
+                    other_comments=self.fixture()[1], pulls=[self.copilot_pull()])
         self.run_assignment(issue, entries, expected_order=[7], **args)
-        self.run_assignment(issue, entries, expected_order=[8], retract_during_overlap=True,
+        self.run_assignment(issue, entries, expected_order=[8], next_reactions=[],
                             **(args | {"expected_model": "gpt-6.2-sol"}), expected_reasons=["7:assign_decision"])
 
     def test_only_unanswered_command_brief_can_migrate_to_inbox(self):

@@ -127,11 +127,12 @@ The dashboard cannot approve, assign or merge work.
 ### Restart and reconciliation
 
 `factory-tick.yml` runs from `main` on dispatch, CI or planner completion,
-issue and comment changes, and backup cron at minutes 7 and 37. A PR close
-wakes the tick through the slot signal's completion. The PR event itself
-never starts privileged jobs. Events carry no assignment or merge authority.
+issue and comment changes, and backup cron at minutes 7 and 37. PR closes and
+labels trigger a tick with no privileged jobs. The dashboard observes that
+run's completion and dispatches a fresh tick on `main`. It reads no PR code or artifacts.
+Events carry no assignment or merge authority.
 
-Each wake runs watchdog (including candidate election and auto-merge),
+Each full sweep runs watchdog (including native queue admission),
 assignment, decisions, Dependabot triage, and the retro due check. Jobs keep
 their own token permissions and environments. A bad item does not stop the
 other sweeps. The inventory job records failures, last observed progress
@@ -195,7 +196,7 @@ Assignment uses isolated `factory-assign` credentials. See queue rules below.
 
 ### Merge and build
 
-Strict ruleset requires `ci-core` and `ci-ios`. Completed Copilot session
+The queue requires `ci-core` and `ci-ios`. Completed Copilot session
 required for draft readiness. `Blocked:` stops managed PRs from advancing.
 Unless halted, merger checks the full diff before closing a blocked Copilot
 draft. Empty or toolchain-pin-only drafts close. Real changes stay open as a
@@ -204,10 +205,8 @@ linked open issue in this repository. Unverified diffs stay open.
 
 Changelog Factory (`changelog-factory`, `changelog-factory[bot]`) uses
 short-lived installation tokens from `factory-write` for readiness,
-native auto-merge, watchdog branch updates and post-merge revert PRs. Only the App writes PRs.
-If minting fails, the merger skips PR writes. The updater retries once.
-App merge triggered `push` workflows and App branch update triggered
-`pull_request` CI: [#63 evidence](https://github.com/kivarsha/changelog/issues/63).
+native queue admission, dequeue and post-merge revert PRs. If minting
+fails, the merger skips PR writes.
 
 On a `main` push, smoke inspects the full first-parent diff. A merged PR
 touching `.github/workflows/factory-*`, `scripts/factory/` or `.github/factory/`
@@ -224,15 +223,12 @@ GitHub's native queue requests `ci-core` and `ci-ios` on the merge-group SHA.
 The Swift CodeQL shadow and PR-bound trusted checks do not run on that SHA.
 Standalone merger dispatch wakes the watchdog with `merge_only=true` to
 skip routine reporting and repair nudges.
-The watchdog lock covers nomination through branch update. Keep one candidate
-while checks progress, even if a Dependabot PR becomes eligible. The election
-only proposes the next candidate. Disarm other PRs before arming it, then
-record the handoff and any update reservation in a bot-owned watchdog report
-comment. Recheck candidate, base and head before
-submitting an update. Never repeat a submission for that combination,
-even if the response was lost. A confirmed red result,
-60 minutes without progress, or a candidate leaving the queue lets the next
-eligible PR proceed without another `main` push. See [ADR 0013](decisions/0013-factory-watchdog.md).
+The controller requests `gh pr merge --auto` for each eligible ready head.
+GitHub orders entries and tests them against `main`. PR branches need no update.
+A hold cancels auto-merge or removes the entry: `factory:halt`, `factory:parked`,
+`needs:decision`, `factory:major-pending`. If a queue check fails, Factory status
+reports the removal. The failed head stays out; eligible Copilot work gets one
+bounded repair request. See [ADR 0013](decisions/0013-factory-watchdog.md).
 
 Unsigned simulator build verified. Device IPA packaging merged for local
 re-signing and sideloading. Successful device build unverified:
@@ -279,13 +275,10 @@ wildcards may match only a filename suffix after a literal prefix. A plain
 Rerun the PR’s CI after approval. Each evaluation checks the seven-day
 approval window and binds the result to the current base and head.
 
-After pinning, verify the strict ruleset with a synthetic PR. With pins
-active, draft-ready and merge gates
-check issuer, PR number, base and head in each result. A green result from
-another PR with the same commit is insufficient. Only a `CLEAN` PR gets a
-head-matched native merge request; pending requests are withdrawn. A behind
-PR cannot be armed in pinned mode. Only the recorded candidate may receive
-one guarded branch update for its head and `main` SHA before arming.
+The four trusted results bind issuer, PR number, base and head.
+A green result from another PR with the same commit is insufficient.
+Do not require PR-only contexts on merge groups without a verified issuer
+for those groups.
 GitHub’s manual merge UI checks the commit, not this PR binding. A passing result is a
 snapshot: expiry or a later issue edit does not revoke it. Keep ADR 0010’s
 residual risk until enforcement is verified. Signing and TestFlight follow
@@ -392,12 +385,9 @@ unquoted line must be exactly `Factory major review complete.`
 The queue uses creation time. `FACTORY_MAX_IN_FLIGHT` sets normal capacity
 (default 3). One labeled `factory:unblocker` may occupy an extra slot.
 When normal work finishes, its slot is free even if the unblocker is still active.
-A `Blocked by #N` line alone does not grant the extra slot. The queue compares
-backticked plan paths with live PR diffs (including renamed paths). Dependabot
-PRs do not block planned issues on overlap. Log the overlapping PR on a skip.
-A skip does not reset queue age. A no-secret workflow relays close and park events
-to the same queue sweep. If GitHub suppresses the event, such as for a PR
-with a merge conflict, the next tick can pick up the free slot.
+A `Blocked by #N` line alone does not grant the extra slot. Shared file paths
+do not block assignment. A skip does not reset queue age. The next sweep
+picks up slots freed by closed or parked work.
 
 Actions has planned $50 monthly cap; AI and other usage need separate limits.
 Escalate unresolved decisions, failed security gates, suspected exposure,

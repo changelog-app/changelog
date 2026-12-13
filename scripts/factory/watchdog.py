@@ -21,7 +21,6 @@ OWNER_MARKER = "<!-- factory-watchdog:owner:v1 -->"
 REPORT_MARKER = "<!-- factory-watchdog:report:v1 -->"
 STATE_MARKER = "<!-- factory-watchdog:state:v1 "
 PARKING_DAY = "<!-- factory-watchdog:parking-day:v1 "
-TOKEN_SCAN = "<!-- factory-watchdog:token-scan:v1 "
 PROBE_MARKER = "<!-- factory-watchdog:probe:v1 -->"
 REQUIRED_CHECKS = {"ci-core", "ci-ios"}
 STALL_STOPS = {"factory:halt", "factory:parked", "factory:rejected", "needs:decision",
@@ -56,7 +55,7 @@ class Skipped:
                 label = str(number) if type(number) is int and number > 0 else kind
                 self.items.add(label)
                 if label != kind:
-                    self.reason(number, "merge_error" if kind == "elect" else "watchdog_error")
+                    self.reason(number, "watchdog_error")
                     self.preserve.update(f"{prefix}:{label}" for prefix in ("planner", "pr", "repair"))
                 elif kind == "branches" and isinstance(row, dict) and isinstance(row.get("name"), str):
                     self.preserve.add("branch:" + row["name"])
@@ -253,56 +252,6 @@ def process_branches(repo, skipped=None):
     return found
 
 
-def update_candidate(pull, repo, allowed, *, require_armed=True):
-    from .smoke_identity import recovery_pull
-
-    if recovery_pull(pull):
-        allowed = {*allowed, pull["user"]["login"]}
-    labels = {label["name"] for label in pull["labels"]}
-    if (not trusted_pull(pull, repo, allowed) or pull["draft"] is not False or
-            (require_armed and pull.get("auto_merge") is None) or not safe_branch(pull["head"]["ref"]) or
-            labels & {"factory:halt", "factory:parked", "needs:decision", "factory:rejected",
-                      "factory:major-pending", "factory:blocked", "blocked"}):
-        return False
-    author = pull["user"]
-    copilot = author["id"] == COPILOT_ID and author.get("type") == "Bot"
-    if (pull.get("title", "").startswith("Blocked:") and
-            (copilot or (author.get("type") == "User" and author["login"] in allowed and
-                         any(assignee["id"] == COPILOT_ID for assignee in pull.get("assignees", []))))):
-        return False
-    if author["id"] == DEPENDABOT_ID:
-        return "factory:dependabot-ready" in labels
-    return author["login"] in allowed or copilot
-
-
-def behind_revision(repo, allowed, candidate, head, base):
-    if not (re.fullmatch(r"[1-9][0-9]*", candidate) and
-            all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (head, base))):
-        raise ValueError("invalid merge candidate revision")
-    path = f"repos/{repo}/pulls/{candidate}"
-    live = api(path)
-    if (not update_candidate(live, repo, allowed, require_armed=False) or live["head"]["sha"] != head or
-            live["mergeable"] is not True or live["mergeable_state"] != "behind"):
-        return False
-    return api(f"repos/{repo}/git/ref/heads/main")["object"]["sha"] == base
-
-
-def update_behind(repo, allowed, candidate, head, base):
-    verified = False
-    try:
-        verified = behind_revision(repo, allowed, candidate, head, base)
-    finally:
-        # If verification fails or raises, no request has left this process.
-        if not verified and os.environ.get("GITHUB_OUTPUT"):
-            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                output.write("unused=true\n")
-    if not verified:
-        return
-    number = int(candidate)
-    metric("branch_update_attempted", number)
-    run("api", "--method", "PUT", f"repos/{repo}/pulls/{number}/update-branch", "-f", f"expected_head_sha={head}")
-
-
 def action_pages(path, key):
     page = 1
     while True:
@@ -313,41 +262,63 @@ def action_pages(path, key):
         page += 1
 
 
-def token_fallbacks(repo, now):
-    base = f"repos/{repo}/actions"
-    since = quote(">=" + (now - timedelta(hours=1)).isoformat(), safe="")
-    events = {"workflow_dispatch", "schedule", "workflow_run", "issues", "issue_comment", "pull_request"}
-    for workflow in (TICK_RUNS, WORKFLOW_RUNS):
-        runs = f"repos/{repo}/{workflow}?branch=main&status=completed&created={since}"
-        found = recent_mint_failure(repo, base, runs, events)
-        if found:
-            return found
-    return {}
+def queue_removal(repo, number, sha):
+    if type(number) is not int or number < 1 or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("invalid queue revision")
+    owner, name = repo.split("/")
+    query = """query($owner:String!,$name:String!,$number:Int!){
+      repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid mergeQueueEntry{id}
+        timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
+          nodes{__typename ... on RemovedFromMergeQueueEvent{
+            beforeCommit{oid parents(first:3){nodes{oid}}} reason}}
+        }
+      }}
+    }"""
+    response = json.loads(run("api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner,
+                              "-f", "name=" + name, "-F", f"number={number}"))
+    if response.get("errors"):
+        raise ValueError("incomplete merge queue history")
+    pr = response["data"]["repository"]["pullRequest"]
+    if pr["headRefOid"] != sha:
+        raise ValueError("queue revision changed")
+    events = pr["timelineItems"]["nodes"]
+    if not isinstance(events, list) or len(events) > 1:
+        raise ValueError("invalid queue history")
+    if pr["mergeQueueEntry"] is not None or not events or events[0]["__typename"] == "AddedToMergeQueueEvent":
+        return None
+    event = events[0]
+    if event["__typename"] != "RemovedFromMergeQueueEvent":
+        raise ValueError("unverified queue removal")
+    if not isinstance(event["reason"], str) or event["reason"].lower() != "failed_checks":
+        return None
+    # beforeCommit is the synthetic merge group, not the pull request head.
+    parents = event["beforeCommit"]["parents"]["nodes"]
+    if not isinstance(parents, list) or len(parents) != 2 or not all(
+        re.fullmatch(r"[0-9a-f]{40}", p["oid"]) for p in parents
+    ):
+        raise ValueError("unverified merge group parents")
+    return event["beforeCommit"]["oid"] if sha == parents[1]["oid"] else None
 
 
-def mint_warning(repo, run_id):
-    if type(run_id) is not int or run_id < 1:
-        raise ValueError("invalid run ID")
-    return {"token:update_behind": {
-        "fingerprint": "mint-exhausted", "run_id": run_id,
-        "text": f"- Factory skipped the branch update after two unsuccessful App token mints "
-                f"in [run {run_id}](https://github.com/{repo}/actions/runs/{run_id}).",
-    }}
+def group_failures(repo, group):
+    if not isinstance(group, str) or not re.fullmatch(r"[a-f0-9]{40}", group):
+        return
+    for name in sorted(REQUIRED_CHECKS):
+        try:
+            page = api(f"repos/{repo}/commits/{group}/check-runs?check_name={name}"
+                       "&app_id=15368&filter=latest&per_page=2")
+            if page["total_count"] != 1 or len(page["check_runs"]) != 1:
+                continue
+            check = page["check_runs"][0]
+            if (check["name"] == name and check["app"]["id"] == 15368 and check["head_sha"] == group
+                    and check["status"] == "completed" and
+                    check["conclusion"] in {"failure", "timed_out", "action_required"}):
+                yield name
+        except ITEM_ERRORS:
+            continue  # Supplemental detail never overrides GitHub's verified dequeue.
 
 
-def recent_mint_failure(repo, base, runs, events):
-    for item in action_pages(runs, "workflow_runs"):
-        if item["event"] not in events or (item["head_repository"] or {}).get("full_name") != repo:
-            continue
-        jobs = action_pages(f"{base}/runs/{item['id']}/jobs?filter=all", "jobs")
-        if any(step["name"] == "Report skipped branch update" and step["conclusion"] == "success"
-               for job in jobs if job["name"] in ("update_behind", "watchdog / update_behind")
-               for step in job.get("steps", [])):
-            return mint_warning(repo, item["id"])
-    return {}
-
-
-def repair_limit_reached(repo, pull, allowed, checks, skipped=None):
+def repair_limit_reached(repo, pull, allowed, checks, skipped=None, *, failed_queue=False):
     author = pull["user"]
     copilot = (author.get("type") == "Bot" and author["id"] == COPILOT_ID or
                author.get("type") == "User" and author["login"] in allowed and
@@ -356,7 +327,9 @@ def repair_limit_reached(repo, pull, allowed, checks, skipped=None):
         return False
     number = pull["number"]
     template = re.compile(
-        rf"@copilot Repair the merge conflict or failed required checks on PR #{number} at ([0-9a-f]{{40}})\."
+        rf"@copilot Repair the (?:merge conflict or failed required checks|failed merge-group checks"
+        rf"(?: \((?:ci-core|ci-ios|ci-core, ci-ios)\))?) "
+        rf"on PR #{number} at ([0-9a-f]{{40}})\."
         r"\n\n<!-- factory-watchdog:nudge:v1:\1 -->"
     )
     comments = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)
@@ -364,13 +337,19 @@ def repair_limit_reached(repo, pull, allowed, checks, skipped=None):
              and (match := template.fullmatch(comment.get("body") or ""))}
     if skipped is not None:
         skipped.retry_count(number, "repair", len(heads))
+        if failed_queue:
+            sha = pull["head"]["sha"]
+            if sha in heads:
+                skipped.reason(number, f"queue_repair_sent:{sha}")
+            elif len(heads) >= 2:
+                skipped.reason(number, f"queue_repair_limit:{sha}")
     if len(heads) < 2:
         return False
     live = api(f"repos/{repo}/pulls/{number}")
     if (not trusted_pull(live, repo, allowed) or live["head"]["sha"] != pull["head"]["sha"] or
             any(label["name"] == "factory:halt" for label in live["labels"])):
         return False
-    if live["mergeable_state"] == "dirty":
+    if failed_queue or live["mergeable_state"] == "dirty":
         return True
     if pull["draft"]:
         checks, _ = check_state(number)
@@ -382,12 +361,31 @@ def process_pulls(repo, allowed, now, skipped=None):
     skipped = skipped or Skipped()
     pulls = api(f"repos/{repo}/pulls?state=open&base=main&per_page=100", paginate=True)
     def inspect(pull):
-        if (not trusted_pull(pull, repo, allowed) or
-                any(label["name"] == "factory:halt" for label in pull["labels"])):
+        from .smoke_identity import recovery_pull
+
+        trusted = trusted_pull(pull, repo, allowed)
+        if any(label["name"] == "factory:halt" for label in pull["labels"]):
+            return
+        if not trusted and not (recovery_pull(pull) and trusted_pull(pull, repo, {pull["user"]["login"]})):
             return
         number = pull["number"]
+        sha = pull["head"]["sha"]
+        failed_queue = False
+        try:
+            group = queue_removal(repo, number, sha)
+            failed_queue = group is not None
+            if failed_queue:
+                skipped.reason(number, f"queue_failed:{sha}")
+                for name in group_failures(repo, group):
+                    skipped.reason(number, f"queue_{name}:{sha}:{group}")
+        except ITEM_ERRORS as error:
+            skipped.items.add(str(number))
+            skipped.reason(number, "queue_unverified")
+            print(f"::warning::Queue history unavailable for #{number}: {error_description(error)}")
+        if not trusted:
+            return
         checks, red_since = ("unknown", None) if pull["draft"] else check_state(number)
-        if repair_limit_reached(repo, pull, allowed, checks, skipped):
+        if repair_limit_reached(repo, pull, allowed, checks, skipped, failed_queue=failed_queue):
             skipped.reason(number, "repair_limit")
             sha = pull["head"]["sha"]
             found[f"repair:{number}"] = {"fingerprint": sha,
@@ -551,18 +549,8 @@ def process_report(repo, found, now, skipped=None):
         # A workflow rerun cannot reset the persisted outage.
         skipped.preserve.add("runner:health")
     prior = report["body"] if report else ""
-    # Full queue sweeps do not require rereading the same hour of Actions job history on every wakeup.
-    scan = re.search(r"(?m)^" + re.escape(TOKEN_SCAN) + r"([0-9T:+.-]+) ([0-9]+) -->$", prior)
-    scan_marker = scan[0] if scan else ""
     if os.environ.get("FACTORY_TICK") == "true":
-        if not scan or not timedelta(0) <= age(now, scan[1]) < timedelta(minutes=25):
-            check_schedule_health(repo, os.environ["GITHUB_EVENT_NAME"], now, workflow=TICK_RUNS)
-            warning = token_fallbacks(repo, now)
-            found.update(warning)
-            run_id = warning.get("token:update_behind", {}).get("run_id", 0)
-            scan_marker = f"{TOKEN_SCAN}{now.isoformat()} {run_id} -->"
-        elif int(scan[2]):
-            found.update(mint_warning(repo, int(scan[2])))
+        check_schedule_health(repo, os.environ["GITHUB_EVENT_NAME"], now, workflow=TICK_RUNS)
     day = re.search(r"(?m)^" + re.escape(PARKING_DAY) + r"(\d{4}-\d{2}-\d{2}) -->$", prior)
     parking_day = day[1] if day else ""
     parked = [issue for issue in issues if "pull_request" not in issue and
@@ -623,8 +611,6 @@ def process_report(repo, found, now, skipped=None):
     markers = [REPORT_MARKER, STATE_MARKER + json.dumps(state, sort_keys=True) + " -->"]
     if parking_day:
         markers.append(PARKING_DAY + parking_day + " -->")
-    if scan_marker:
-        markers.append(scan_marker)
     body = "\n".join(markers) + "\n\n" + "\n".join(lines)
 
     def report_current():
@@ -743,7 +729,7 @@ def reconciled_recently(repo, now):
         if age(now, candidate["updated_at"]) >= cooldown:
             continue
         jobs = api(f"repos/{repo}/actions/runs/{candidate['id']}/attempts/{candidate['run_attempt']}/jobs")
-        # Reconciliation can succeed even if the separate branch updater fails.
+        # A failure in another job does not invalidate completed reconciliation.
         if any(step["name"] == "Reconcile stalled work" and step["conclusion"] == "success"
                and age(now, step["completed_at"]) < cooldown
                for job in jobs["jobs"] if job["name"] == "watchdog" for step in (job["steps"] or [])):
@@ -761,7 +747,7 @@ def check_history():
         output.write(f"run={str(bool(should_run)).lower()}\n")
 
 
-def main(*, update_only=False):
+def main():
     repo = os.environ["GH_REPO"]
     probe = os.environ.get("FACTORY_PROBE_PR", "")
     if probe:
@@ -770,10 +756,6 @@ def main(*, update_only=False):
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if not isinstance(allowed, list) or not allowed or not all(isinstance(user, str) for user in allowed):
         raise ValueError("invalid author allowlist")
-    if update_only:
-        update_behind(repo, set(allowed), os.environ["CANDIDATE"], os.environ["CANDIDATE_HEAD"],
-                      os.environ["CANDIDATE_BASE"])
-        return
     if os.environ.get("FACTORY_CHECK_PARKED") == "true":
         from scripts.factory.parking import sweep
 
@@ -786,11 +768,10 @@ def main(*, update_only=False):
     for name, operation, args in (
         ("branches", process_branches, (repo, skipped)),
         ("pull requests", process_pulls, (repo, set(allowed), now, skipped)),
-        ("token fallbacks", token_fallbacks, (repo, now)),
         ("issues", process_issues, (repo, now, os.environ.get("FACTORY_ASSIGN_ENABLED") == "true", skipped)),
     ):
-        if os.environ.get("FACTORY_TICK") == "true" and name in ("issues", "token fallbacks"):
-            continue  # Tick runs both controllers; process_report bounds token-history scans.
+        if os.environ.get("FACTORY_TICK") == "true" and name == "issues":
+            continue  # Tick runs the assignment and decision controllers.
         try:
             result = operation(*args)
             if name != "issues":
@@ -798,7 +779,7 @@ def main(*, update_only=False):
         except (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(f"Watchdog {name} failed: {error_description(error)}", file=sys.stderr)
             failures.append(name)
-    if not any(name in failures for name in ("branches", "pull requests", "token fallbacks")):
+    if not any(name in failures for name in ("branches", "pull requests")):
         try:
             clear = process_report(repo, found, now, skipped)
             if clear and not failures and os.environ.get("GITHUB_OUTPUT"):
@@ -817,8 +798,8 @@ if __name__ == "__main__":
         args = sys.argv[1:]
         if args == ["--check-history"]:
             check_history()
-        elif args in ([], ["--update-behind"]):
-            main(update_only=bool(args))
+        elif not args:
+            main()
         else:
             raise ValueError("invalid watchdog arguments")
     except (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

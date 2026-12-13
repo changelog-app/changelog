@@ -108,14 +108,14 @@ class ControlFailuresTests(unittest.TestCase):
                             created_at="2026-12-08T04:00:00Z")
         api.prior = [prior]
         for n, day in ((2, 1), (3, 8)):
-            api.add_run(n, workflow="tick", job="decisions / remind", outcome="timed_out",
+            api.add_run(n, workflow="tick", job="watchdog / merge / enable", outcome="timed_out",
                         created_at=f"2026-12-{day:02d}T03:00:00Z",
                         updated_at=f"2026-12-{day:02d}T05:00:00Z")
         for n in range(4, 104):
             api.add_run(n, workflow="tick", outcome="success")
         cf.reconcile(api)
         self.assertEqual(len(api.created), 1)
-        self.assertIn("decisions / remind failed twice (timed_out)", api.created[0]["title"])
+        self.assertIn("watchdog / merge / enable failed twice (timed_out)", api.created[0]["title"])
 
     def test_duplicate_run_ids_do_not_count_as_two_runs(self):
         api = API()

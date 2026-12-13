@@ -127,6 +127,30 @@ class TickTests(unittest.TestCase):
             tick.reconcile(api, ["owner"], {})
         self.assertEqual(len(api.status_writes), 1)
 
+    def test_queue_failure_and_repair_are_durable_only_for_the_verified_pr_head(self):
+        sha, other = "a" * 40, "b" * 40
+        items = {6: ("PR", sha, "review")}
+        def snapshot(reasons, prior=None):
+            body = tick.status.render(REPO, items, prior or {}, NOW, True, 4000, 1, 3,
+                                      {"watchdog": {"result": "success", "outputs": {"reasons": reasons}}}, "73")
+            return tick.status.parse(body, REPO)
+        codes = f"6:queue_failed:{sha} 6:queue_repair_sent:{sha} 6:queue_ci-core:{sha}:{other}"
+        initial = snapshot(codes)
+        row = initial["rows"][0]
+        self.assertIn("GitHub removed this head after merge-group checks failed", row["reason"])
+        self.assertIn("Repair requested for this head", row["reason"])
+        self.assertIn("Failed merge-group check: ci-core", row["reason"])
+        self.assertEqual((row["waiting"], row["action"]), ("Repair", "Copilot: repair failed merge-group checks"))
+        self.assertEqual(snapshot(codes, initial), initial)
+        deferred = snapshot("6:queue_unverified", initial)["rows"][0]
+        self.assertIn("Queue history not verified", deferred["reason"])
+        self.assertIn("GitHub removed this head after merge-group checks failed", deferred["reason"])
+        self.assertIn("No repair request confirmed", snapshot(f"6:queue_failed:{sha}")["rows"][0]["reason"])
+        self.assertEqual(snapshot("", initial)["rows"][0]["reason"], "Open pull request")
+        for item in (("PR", other, "review"), ("Issue", None, "idea")):
+            items[6] = item
+            self.assertNotIn("merge-group", snapshot(codes, initial)["rows"][0]["reason"])
+
     def test_idle_ignores_forged_markers_duplicate_signals_do_not_write(self):
         api = Fixture()
         api.rows["issues", "open"].extend([issue(2, body=tick.REPORT_MARKER),

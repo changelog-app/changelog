@@ -17,12 +17,28 @@ on:
 
 permissions: {}
 concurrency:
-  group: factory-dashboard-${{ github.ref }}${{ (inputs.dry_run || github.event.workflow_run.display_title == 'Factory smoke probe') && format('-probe-{0}', github.run_id) || '' }}
+  group: factory-dashboard-${{ github.ref }}${{ github.event.workflow_run.name == 'Factory tick' && github.event.workflow_run.event == 'pull_request' && format('-wake-{0}', github.run_id) || (inputs.dry_run || github.event.workflow_run.display_title == 'Factory smoke probe') && format('-probe-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
+  wake:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_run' &&
+      github.event.workflow_run.name == 'Factory tick' &&
+      github.event.workflow_run.path == '.github/workflows/factory-tick.yml' &&
+      github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run factory-tick.yml --repo "$GITHUB_REPOSITORY" --ref main
   build:
-    if: github.ref == 'refs/heads/main' && github.event.workflow_run.display_title != 'Factory smoke probe'
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.workflow_run.display_title != 'Factory smoke probe' &&
+      (github.event.workflow_run.name != 'Factory tick' || github.event.workflow_run.event != 'pull_request')
     environment: factory
     runs-on: ubuntu-24.04
     timeout-minutes: 10

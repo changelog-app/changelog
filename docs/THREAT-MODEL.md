@@ -55,7 +55,7 @@ tests do not independently establish isolation.
 
 The `factory-assign` owner PAT also authenticates the watchdog's `nudge`
 job. Its owner identity can wake Copilot and its permissions exceed comment
-creation. Keep the PAT out of the reporting and branch-update jobs. The
+creation. Keep the PAT out of the reporting and merge jobs. The
 allowlisted inline job executes no PR code and posts only fixed text with a
 validated PR number and SHA. It checks live eligibility and session history.
 The two-request limit relies on retaining the owner's marked comments;
@@ -63,8 +63,10 @@ editing or deleting them can erase that history. GitHub's comment API has
 no conditional head write. A head can move after the final read; the
 comment names the checked SHA and does not authorize a merge.
 
-Owner reports `factory-main` requires PR, strict `ci-core` and `ci-ios`
-checks from GitHub Actions, and no bypass. Under the [#89 decision](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044),
+The [owner's queue decision](https://github.com/changelog-app/changelog/issues/143)
+keeps `ci-core` and `ci-ios` required with no bypass. GitHub tests merge
+groups against `main` without requiring each PR branch to stay current.
+Under the [#89 decision](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044),
 `changelog-checks` issues the four factory checks and owns the review-round ledger.
 Its installation grants only Checks write and mandatory Metadata read on `changelog`.
 The controller rejects the merge App as the source of required factory checks.
@@ -79,8 +81,11 @@ execute from `main` and never check out PR code or consume run artifacts.
 Auto-merge sweeps all open PRs targeting `main` on every trigger and verifies
 each live head through the API. A non-success completion disables auto-merge
 only for its matching live head; ineligible PRs can also be disarmed.
-Schedule catches missed events and label changes; it is not an immediate
-emergency stop.
+For managed PRs, the merger checks that `gh pr merge --auto` produced a
+queue entry and withdraws a request left pending. If the runner stops
+between those calls, a writer's push can retain the pending request.
+After an interrupted admission, inspect pending auto-merge requests before
+pushing another head. Hold labels trigger reconciliation, not an atomic stop.
 Iteration 2 plan-scope and privacy checks must use `workflow_run`,
 `issue_comment` or `schedule`, never `pull_request_target`. Run artifacts and
 API responses are untrusted data.
@@ -121,7 +126,7 @@ automation credential has larger blast radius and must be revocable.
 
 ## Approval, merge and release invariants
 
-Requirements for hardened merge and release. Bootstrap uses strict CI.
+Requirements for hardened merge and release.
 
 - Each protected change binds exactly one issue to an immutable plan revision
   and a specific owner approval. Bind the grant to the repository, PR, base
@@ -159,12 +164,9 @@ Requirements for hardened merge and release. Bootstrap uses strict CI.
   validated base cannot change between validation and merge. Validate the
   actual merge candidate and policy revision, make halt remove queued work,
   and reconcile ambiguous merge outcomes before retrying. If unavailable,
-  keep automated merge disabled. GitHub's [documented merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
-  is available for public repositories owned by organizations, not this personal
-  repository. GitHub's strict required-check policy requires branch up to
-  date at merge, but does not validate other mutable predicates here.
-- Public ruleset uses GitHub's strict required checks for base
-  freshness. This does not bind owner label to head SHA: issue-label
+  keep automated merge disabled.
+- The organization's native queue checks merge groups against the current base.
+  This does not bind owner label to head SHA: issue-label
   event records actor and time, not labeled head, and commit dates
   can be chosen by author. Trusted record of labeled head needed.
   Nor does passing commit check expire when approval, issue, label or PR
@@ -180,7 +182,7 @@ Requirements for hardened merge and release. Bootstrap uses strict CI.
   public-repository startup failure.
 - The factory write App is installed only on `changelog`, with no ruleset
   bypass. Its private key belongs only in the main-only `factory-write`
-  environment. Only the merger, branch updater and post-merge smoke recovery job give that key to the pinned
+  environment. Only the merger and post-merge smoke recovery job give that key to the pinned
   token action. Only `publish` uses the checks App key, held in main-only
   `factory-checks`. None of these jobs executes PR-head
   code. A stolen key could mint tokens up to the installation's full
@@ -188,8 +190,7 @@ Requirements for hardened merge and release. Bootstrap uses strict CI.
   out of the planner, assignment and `evaluate` jobs. The watchdog passes
   only the key name to the reusable merger; `enable` resolves its value
   from `factory-write`. If minting fails, the merger stops before any PR
-  writes. It never arms with `github.token`. The watchdog retries the
-  branch-update mint once, then skips the update. Report either condition.
+  writes. It never arms with `github.token`. Report a failed mint.
   Check `push` and `pull_request` triggers at their resulting SHAs.
   Live trigger verification: [#63](https://github.com/kivarsha/changelog/issues/63).
   Privileged auto-merge and Dependabot handling run from `main`

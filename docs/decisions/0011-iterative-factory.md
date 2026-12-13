@@ -14,10 +14,10 @@ strict CI checks. Scope and privacy checks were deferred until the loop
 worked; this iteration was not the final security boundary.
 
 Next, complete the outstanding privacy and hardening checks and introduce the
-public ruleset. Use GitHub's strict checks and native auto-merge. The owner
-subsequently chose automatic control-plane merges with the compensating
-controls recorded in [ADR 0010](0010-control-plane.md). See that ADR for
-rollout and live enforcement status.
+public ruleset. The [owner decision in #143](https://github.com/changelog-app/changelog/issues/143)
+replaces strict up-to-date checks with non-strict required checks and a native
+merge queue. [ADR 0010](0010-control-plane.md) sets the compensating controls
+for automatic control-plane merges.
 
 Signing and TestFlight follow public hardening; shared backend work follows
 that.

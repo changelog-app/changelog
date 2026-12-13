@@ -17,22 +17,22 @@ reach and require owner credentials.
 Privileged automation uses `workflow_run` after CI, `issue_comment` where a
 decision is needed, and scheduled reconciliation. These workflows run from
 `main`, read live PR state through GitHub's API, and do not check out PR code
-or consume run artifacts. The watchdog serializes merge selection across PR
-authors, including Dependabot. It calls the merger to nominate eligible PR
-heads and again to arm only the elected candidate. Direct merger dispatch
+or consume run artifacts. Under the [owner decision in #143](https://github.com/changelog-app/changelog/issues/143),
+the merger admits each eligible head independently. GitHub serializes merges.
+Direct merger dispatch
 wakes the watchdog with `merge_only=true`, without routine reporting or
 repair nudges. Regular reconciliation runs through the factory tick under
 the [#78 decision receipt](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060)
 and [#82 scope](https://github.com/kivarsha/changelog/issues/82#issuecomment-7658926695).
-See [ADR 0013](0013-factory-watchdog.md) for triggers and handoff.
+See [ADR 0013](0013-factory-watchdog.md) for triggers and queue failures.
 CI rejects any workflow that declares `pull_request_target`; GitHub's
 default public-repo policy blocks that event at startup.
 
 The merger's `enable` job uses a short-lived installation token from
 `factory-write` for readiness and native auto-merge. The App has no bypass.
 Its merges can trigger `push` workflows on `main`. After the first verified
-App merge, migrate eligible requests armed by `github-actions[bot]` one at
-a time. Under [#78](https://github.com/kivarsha/changelog/issues/78#issuecomment-7651446188)
+App merge, withdraw legacy requests armed by `github-actions[bot]`. Recheck
+each head before requesting admission with the App. Under [#78](https://github.com/kivarsha/changelog/issues/78#issuecomment-7651446188)
 and its [decision receipt](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060),
 the merger skips PR writes when minting fails. A workflow-token fallback
 could arm a PR outside the App-controlled handoff.

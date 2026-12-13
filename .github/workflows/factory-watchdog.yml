@@ -16,7 +16,7 @@ on:
     outputs:
       reasons:
         description: Numbered watchdog and merge queue skip reason codes
-        value: ${{ format('{0} {1} {2} {3} {4} {5} {6} {7}', jobs.watchdog.outputs.reasons, jobs.prepare.outputs.reasons, jobs.elect.outputs.reasons, jobs.arm.outputs.reasons, jobs.nudge.outputs.reasons, jobs.record.outputs.reasons, jobs.update_behind.outputs.reasons, jobs.release_unused.outputs.reasons) }}
+        value: ${{ format('{0} {1} {2}', jobs.watchdog.outputs.reasons, jobs.merge.outputs.reasons, jobs.nudge.outputs.reasons) }}
       retries:
         description: Verified per-item planner, repair, and runner retries remaining
         value: ${{ format('{0} {1}', jobs.watchdog.outputs.retries, jobs.nudge.outputs.retries) }}
@@ -24,17 +24,17 @@ on:
         description: Full reconciliation verified no active runner outage
         value: ${{ jobs.watchdog.outputs.recovery_clear }}
       writer_status:
-        description: Writer App mint outcome from the prepare phase
-        value: ${{ jobs.prepare.outputs.mint_status }}
+        description: Writer App mint outcome from queue reconciliation
+        value: ${{ jobs.merge.outputs.mint_status }}
       skipped:
         description: Item numbers skipped by watchdog and merge reconciliation
-        value: ${{ format('{0} {1} {2} {3} {4} {5} {6} {7}', jobs.watchdog.outputs.skipped, jobs.prepare.outputs.skipped, jobs.elect.outputs.skipped, jobs.arm.outputs.skipped, jobs.nudge.outputs.skipped, jobs.record.outputs.skipped, jobs.update_behind.outputs.skipped, jobs.release_unused.outputs.skipped) }}
+        value: ${{ format('{0} {1} {2}', jobs.watchdog.outputs.skipped, jobs.merge.outputs.skipped, jobs.nudge.outputs.skipped) }}
       api_calls:
         description: REST request counts from instrumented Python steps
-        value: ${{ format('{0} {1} {2} {3} {4}', jobs.watchdog.outputs.api_calls, jobs.elect.outputs.api_calls, jobs.record.outputs.api_calls, jobs.update_behind.outputs.api_calls, jobs.release_unused.outputs.api_calls) }}
+        value: ${{ jobs.watchdog.outputs.api_calls }}
       gh_operations:
         description: gh operation counts from instrumented steps (not HTTP request counts)
-        value: ${{ format('{0} {1} {2} {3} {4} {5} {6} {7}', jobs.watchdog.outputs.gh_operations, jobs.prepare.outputs.gh_operations, jobs.elect.outputs.gh_operations, jobs.arm.outputs.gh_operations, jobs.record.outputs.gh_operations, jobs.update_behind.outputs.gh_operations, jobs.release_unused.outputs.gh_operations, jobs.nudge.outputs.gh_operations) }}
+        value: ${{ format('{0} {1} {2}', jobs.watchdog.outputs.gh_operations, jobs.merge.outputs.gh_operations, jobs.nudge.outputs.gh_operations) }}
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
@@ -127,194 +127,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: python3 -m scripts.factory.control_failures
 
-  prepare:
+  merge:
     needs: watchdog
     if: ${{ !cancelled() && needs.watchdog.outputs.tick == 'true' && github.run_attempt == 1 }}
     permissions:
       actions: write
-      contents: read
       issues: write
     uses: ./.github/workflows/factory-auto-merge.yml # zizmor: ignore[self-repository] - protected caller revision; actionlint requires ./ syntax.
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
     with:
-      phase: prepare
+      reconcile: true
       dry_run: ${{ inputs.dry_run == true }}
       recovery_clear: ${{ needs.watchdog.outputs.recovery_clear == 'true' }}
-
-  elect:
-    needs: prepare
-    if: ${{ !inputs.dry_run && github.run_attempt == 1 }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: read
-      checks: read
-      statuses: read
-      pull-requests: read
-    outputs:
-      valid: ${{ steps.queue.outputs.valid }}
-      candidate: ${{ steps.queue.outputs.candidate }}
-      head: ${{ steps.queue.outputs.head }}
-      base: ${{ steps.queue.outputs.base }}
-      update: ${{ steps.queue.outputs.update }}
-      record: ${{ steps.queue.outputs.record }}
-      skipped: ${{ steps.queue.outputs.skipped }}
-      reasons: ${{ steps.queue.outputs.reasons }}
-      api_calls: ${{ steps.queue.outputs.api_calls }}
-      gh_operations: ${{ steps.queue.outputs.gh_operations }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Elect merge candidate
-        id: queue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
-          NOMINEES: ${{ needs.prepare.outputs.nominees }}
-          PREPARE_SKIPPED: ${{ needs.prepare.outputs.skipped }}
-          FACTORY_TICK: ${{ inputs.tick }}
-        run: python3 -m scripts.factory.merge_candidate
-
-  arm:
-    needs: elect
-    if: needs.elect.outputs.valid == 'true' && github.run_attempt == 1
-    permissions:
-      actions: write
-      contents: read
-      issues: write
-    uses: ./.github/workflows/factory-auto-merge.yml # zizmor: ignore[self-repository] - protected caller revision; actionlint requires ./ syntax.
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-    with:
-      phase: arm
-      dry_run: ${{ inputs.dry_run == true }}
-      candidate: ${{ needs.elect.outputs.candidate }}
-      head: ${{ needs.elect.outputs.head }}
-      base: ${{ needs.elect.outputs.base }}
-
-  record:
-    needs: [elect, arm]
-    if: needs.elect.outputs.record != '' && github.run_attempt == 1
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      recorded: ${{ steps.journal.outputs.recorded }}
-      skipped: ${{ steps.journal.outcome == 'failure' && needs.elect.outputs.candidate || '' }}
-      reasons: ${{ needs.elect.outputs.candidate && steps.journal.outcome == 'failure' && format('{0}:merge_error', needs.elect.outputs.candidate) || needs.elect.outputs.candidate && steps.journal.outputs.recorded != 'true' && format('{0}:stale_revision', needs.elect.outputs.candidate) || '' }}
-      api_calls: ${{ steps.journal.outputs.api_calls }}
-      gh_operations: ${{ steps.journal.outputs.gh_operations }}
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Record verified handoff
-        id: journal
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          QUEUE_RECORD: ${{ needs.elect.outputs.record }}
-        run: python3 -m scripts.factory.merge_candidate --record
-
-  update_behind:
-    needs: [elect, record]
-    if: >-
-      github.ref == 'refs/heads/main' && (inputs.tick == true || (!inputs.probe_pr && github.event_name == 'workflow_dispatch')) &&
-      needs.elect.outputs.update == 'true' && github.run_attempt == 1 && needs.record.outputs.recorded == 'true'
-    environment: factory-write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      unused: ${{ steps.update.outcome == 'skipped' || steps.update.outputs.unused == 'true' }}
-      skipped: ${{ steps.update.outcome != 'success' && needs.elect.outputs.candidate || '' }}
-      reasons: ${{ steps.update.outcome == 'skipped' && format('{0}:writer_unavailable', needs.elect.outputs.candidate) || steps.update.outcome == 'failure' && format('{0}:merge_error', needs.elect.outputs.candidate) || steps.update.outputs.unused == 'true' && format('{0}:stale_revision', needs.elect.outputs.candidate) || '' }}
-      api_calls: ${{ steps.update.outputs.api_calls }}
-      gh_operations: ${{ steps.update.outputs.gh_operations }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Mint factory write token
-        id: app-token
-        continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name || '!' }}
-          permission-contents: write
-          permission-pull-requests: write
-          permission-workflows: write
-      - name: Retry factory write token mint
-        id: app-token-retry
-        if: steps.app-token.outputs.token == ''
-        continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name || '!' }}
-          permission-contents: write
-          permission-pull-requests: write
-          permission-workflows: write
-      - name: Report skipped branch update
-        if: steps.app-token.outputs.token == '' && steps.app-token-retry.outputs.token == ''
-        run: echo "::warning::Skipped branch update. Neither factory App token mint returned a token."
-      - name: Update one behind branch
-        id: update
-        if: steps.app-token.outputs.token != '' || steps.app-token-retry.outputs.token != ''
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || steps.app-token-retry.outputs.token }}
-          GH_REPO: ${{ github.repository }}
-          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
-          CANDIDATE: ${{ needs.elect.outputs.candidate }}
-          CANDIDATE_HEAD: ${{ needs.elect.outputs.head }}
-          CANDIDATE_BASE: ${{ needs.elect.outputs.base }}
-        run: python3 -m scripts.factory.watchdog --update-behind
-
-  release_unused:
-    needs: [elect, record, update_behind]
-    if: >-
-      !cancelled() && github.run_attempt == 1 && needs.elect.outputs.update == 'true' &&
-      needs.record.result == 'success' && needs.update_behind.outputs.unused == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      skipped: ${{ steps.release.outcome == 'failure' && needs.elect.outputs.candidate || '' }}
-      reasons: ${{ steps.release.outcome == 'failure' && format('{0}:merge_error', needs.elect.outputs.candidate) || '' }}
-      api_calls: ${{ steps.release.outputs.api_calls }}
-      gh_operations: ${{ steps.release.outputs.gh_operations }}
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Release unsubmitted update
-        id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          CANDIDATE: ${{ needs.elect.outputs.candidate }}
-          CANDIDATE_HEAD: ${{ needs.elect.outputs.head }}
-          CANDIDATE_BASE: ${{ needs.elect.outputs.base }}
-        run: python3 -m scripts.factory.merge_candidate --release
 
   nudge:
     needs: watchdog
@@ -340,6 +165,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+          WATCHDOG_REASONS: ${{ needs.watchdog.outputs.reasons }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           GH_REPO: ${{ github.repository }}
           ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
@@ -399,8 +225,11 @@ jobs:
                   event["event"] == ("copilot_work_finished" if i % 2 else "copilot_work_started")
                   for i, event in enumerate(work))
 
-          def body(number, sha):
-              return (f"@copilot Repair the merge conflict or failed required checks on PR #{number} at {sha}.\n\n"
+          def body(number, sha, queue=False, checks=""):
+              problem = "failed merge-group checks" if queue else "merge conflict or failed required checks"
+              if checks:
+                  problem += f" ({checks})"
+              return (f"@copilot Repair the {problem} on PR #{number} at {sha}.\n\n"
                       f"<!-- factory-watchdog:nudge:v1:{sha} -->")
 
           def sent_heads(number):
@@ -411,7 +240,9 @@ jobs:
                       continue
                   text = comment["body"] or ""
                   marker = re.search(r"<!-- factory-watchdog:nudge:v1:([0-9a-f]{40}) -->\Z", text)
-                  if marker and text == body(number, marker[1]):
+                  if marker and (text == body(number, marker[1]) or any(
+                          text == body(number, marker[1], True, checks)
+                          for checks in ("", "ci-core", "ci-ios", "ci-core, ci-ios"))):
                       heads.add(marker[1])
               return heads
 
@@ -426,6 +257,41 @@ jobs:
                          run["status"] == "completed" and run["conclusion"] in {"failure", "timed_out", "action_required"}
                          for run in items(f"commits/{sha}/check-runs?filter=latest&per_page=100", "check_runs"))
 
+          def queue_state(number, sha):
+              query = """query($owner:String!,$name:String!,$number:Int!){
+                repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid mergeQueueEntry{id}
+                  timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
+                    nodes{__typename ... on RemovedFromMergeQueueEvent{
+                      beforeCommit{oid parents(first:3){nodes{oid}}} reason}}
+                  }
+                }}
+              }"""
+              owner, name = repo.split("/")
+              value = api("graphql", "-f", "query=" + query, "-f", "owner=" + owner,
+                          "-f", "name=" + name, "-F", f"number={number}")
+              if value.get("errors"):
+                  raise ValueError("Incomplete queue history.")
+              pr = value["data"]["repository"]["pullRequest"]
+              if pr["headRefOid"] != sha or pr["mergeQueueEntry"] is not None:
+                  return "skip"
+              nodes = pr["timelineItems"]["nodes"]
+              if not isinstance(nodes, list) or len(nodes) > 1:
+                  raise ValueError("Invalid queue history.")
+              if not nodes or nodes[0]["__typename"] == "AddedToMergeQueueEvent":
+                  return "clear"
+              event = nodes[0]
+              if event["__typename"] != "RemovedFromMergeQueueEvent" or not event["beforeCommit"]:
+                  return "skip"
+              parents = event["beforeCommit"]["parents"]["nodes"]
+              if not isinstance(parents, list) or len(parents) != 2 or not all(
+                      re.fullmatch(r"[0-9a-f]{40}", p["oid"]) for p in parents):
+                  return "skip"
+              if sha != parents[1]["oid"]:
+                  return "clear"
+              group = event["beforeCommit"]["oid"]
+              return group if (isinstance(event["reason"], str) and event["reason"].lower() == "failed_checks"
+                               and re.fullmatch(r"[a-f0-9]{40}", group)) else "skip"
+
           def repair(pr):
               if not eligible(pr):
                   return
@@ -433,12 +299,16 @@ jobs:
               if type(number) is not int or number < 1 or not re.fullmatch(r"[0-9a-f]{40}", sha):
                   return
               resource = f"repos/{repo}/pulls/{number}"
+              failed_queue = f"{number}:queue_failed:{sha}" in observations
               expected_labels = {label["name"] for label in pr["labels"]}
               heads = sent_heads(number)
               if len(heads) <= 2:
                   retries[number] = 2 - len(heads)
               if sha in heads or len(heads) >= 2:
-                  reason(number, "repair_limit" if len(heads) >= 2 else "repair_sent")
+                  code = "repair_limit" if len(heads) >= 2 else "repair_sent"
+                  if failed_queue and sha in heads:
+                      code = "repair_sent"
+                  reason(number, f"queue_{code}:{sha}" if failed_queue else code)
                   return
               live = api(resource)
               if (not eligible(live) or live["number"] != number or live["head"]["sha"] != sha or
@@ -449,7 +319,10 @@ jobs:
               if not idle(number):
                   reason(number, "session_waiting")
                   return
-              if not dirty and not required_failure(sha):
+              if not failed_queue and not dirty and not required_failure(sha):
+                  return
+              queue = queue_state(number, sha)
+              if queue == "skip" or (failed_queue and queue == "clear"):
                   return
               live = api(resource)
               if (not eligible(live) or live["number"] != number or live["head"]["sha"] != sha or
@@ -458,16 +331,22 @@ jobs:
                   reason(number, "stale_revision")
                   return
               retries.pop(number, None)
+              details = ", ".join(name for name in ("ci-core", "ci-ios")
+                                  if f"{number}:queue_{name}:{sha}:{queue}" in observations)
+              message = body(number, sha, queue != "clear", details)
               posted = api(f"repos/{repo}/issues/{number}/comments", "--method", "POST",
-                           "-f", f"body={body(number, sha)}", token=comment_token)
+                           "-f", f"body={message}", token=comment_token)
               if posted["user"]["id"] != owner_id:
                   raise SystemExit("Repair comment not posted by factory owner.")
-              if posted.get("body") == body(number, sha):
+              if posted.get("body") == message:
                   retries[number] = 1 - len(heads)
+                  if queue != "clear":
+                      reason(number, f"queue_repair_sent:{sha}")
 
           skipped = set()
           reasons = set()
           retries = {}
+          observations = set(os.environ["WATCHDOG_REASONS"].split())
           def reason(number, code):
               if type(number) is int and number > 0:
                   reasons.add(f"{number}:{code}")
