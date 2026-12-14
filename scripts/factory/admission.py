@@ -214,12 +214,19 @@ def review_gate(n, head, p):
     if status == "must_fix":
         return "review_fix"
     if status == "none":
-        review.request(repo, n, head, issue_write)
+        try:
+            review.request(repo, n, head, issue_write)
+        except errors:
+            print(f"::warning::Build critic request failed on #{n}; admitting without review (fail open).")
+            return None
         return "review_waiting"
     if datetime.now(timezone.utc) - since < review.WAIT:
         return "review_waiting"
     if review.SKIPPED not in labels(p):
-        issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": review.SKIPPED})
+        try:
+            issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": review.SKIPPED})
+        except errors:
+            print(f"::warning::Could not label #{n} {review.SKIPPED}.")
     return None
 
 def blocked(p):

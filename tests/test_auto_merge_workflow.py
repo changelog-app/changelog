@@ -103,6 +103,12 @@ class AdmissionTests(unittest.TestCase):
             self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
             comments[-2:] = [{"user": bot, "body": verdict + "clean -->", "created_at": stamp(5), "updated_at": stamp(5)}]
             self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
+            comments.clear()
+            def broken(*args, issue=False):
+                raise RuntimeError("Resource not accessible by integration")
+            with patch.object(a, "gh", broken), patch("builtins.print") as printed:
+                self.assertIsNone(REVIEW_GATE(7, self.head, self.p))  # request write fails -> fail open, never stuck
+            printed.assert_called_once()
 
     def test_public_status_never_forwards_diagnostics_or_mismatched_revisions(self):
         bound = f"checks_failed:{self.head}:{self.base}"
