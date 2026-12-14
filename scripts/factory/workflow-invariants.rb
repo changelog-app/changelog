@@ -19,6 +19,7 @@ module FactoryWorkflowInvariants
   ].freeze
 
   IOS_RUNNER = "${{ vars.IOS_RUNNER || 'xcode-27' }}"
+  RELEASE_RUNNERS = [IOS_RUNNER, "macos-26"].freeze
   # Names only. A matching environment does not grant another job access.
   SECRET_JOBS = {
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
@@ -142,7 +143,7 @@ module FactoryWorkflowInvariants
       privileged = env || !writes.empty?
       # Owner decision 2026-12-14: one main-push TestFlight job may hold App Store Connect secrets on the iOS runner.
       release = path == CI && id == "testflight" && env == "testflight" && writes.empty? && main_only?(job) &&
-        condition(job).include?("github.event_name == 'push'") && job["runs-on"] == IOS_RUNNER
+        condition(job).include?("github.event_name == 'push'") && RELEASE_RUNNERS.include?(job["runs-on"])
       if privileged
         raise ArgumentError, "untrusted execution environment" unless
           (release || job["runs-on"].to_s.match?(/\Aubuntu-(?:slim|latest|[0-9]{2}\.04)\z/)) &&

@@ -329,7 +329,9 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.ci-ios.result == 'success'
     environment: testflight
     concurrency: {group: testflight-upload, cancel-in-progress: false}
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    # Literal label: four main pushes (2026-12-14) got "not acquired by Runner of type hosted" via the vars expression
+    # while ci-ios and build acquired macos-26. Hosted GitHub image with Xcode 26.
+    runs-on: macos-26
     timeout-minutes: 45
     permissions:
       contents: read

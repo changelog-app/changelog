@@ -233,5 +233,6 @@ proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 `ci-ios`, `main` push only, env `testflight`) archives unsigned, signs at
 export with cloud-managed Apple Distribution via App Store Connect API key
 (no registered devices needed) and uploads an internal-only
-TestFlight build, build number = run number. Missing secrets → notice,
+TestFlight build, build number = run number. Runner pinned `macos-26`
+(not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
 green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
