@@ -67,9 +67,21 @@ comments. **Decisions** holds your questions and stall alerts: after four
 hours without progress, the factory posts one card for the oldest eligible
 item, saying when progress stopped and what it checked.
 
-Scheduled runs are unreliable right now. If no event or scheduled run
-reaches the controller, no card can arrive, so look at the latest **Factory
-controller** run before you read a quiet inbox as a healthy queue.
+GitHub's scheduled runs aren't firing right now, so a Copilot Automation
+called **Factory heartbeat (user)** wakes the factory once a day at 14:00 UTC.
+It belongs to your account rather than the repository and runs on your
+Copilot seat. It does one thing: it updates its own comment on Factory status
+with the current time, and that edit starts a full controller sweep. You can
+view, pause or delete it from your Copilot Automations. It acts as you, so
+pause it if its comment ever shows anything other than the heartbeat line.
+
+The repository limits comments to collaborators until 2027-06-11. Renew that
+limit before it expires, because the heartbeat reads comments on Factory
+status.
+
+If the heartbeat stops and no other event reaches the controller, no card can
+arrive. Look at the latest **Factory controller** run before you read a quiet
+inbox as a healthy queue.
 
 The Pages dashboard is gone. You can turn off **Settings > Pages** and
 delete the `github-pages` environment.

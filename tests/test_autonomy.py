@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -106,8 +108,40 @@ class DrillTests(unittest.TestCase):
         log = a.drill_log(REPO)
         self.assertEqual(a.verdict(NOW, {}, log, 0)[2], f"drill:{a.week(NOW)}")
         self.comments.pop()
-        self.assertEqual(a.verdict(NOW + timedelta(minutes=31, seconds=1), {}, a.drill_log(REPO), 0)[0], "FAIL")
-        self.assertEqual(a.verdict(NOW + timedelta(minutes=31), {}, a.drill_log(REPO), 0)[0], "PENDING")
+        self.assertEqual(a.verdict(NOW + timedelta(hours=25, minutes=1, seconds=1), {}, a.drill_log(REPO), 0)[0], "FAIL")
+        self.assertEqual(a.verdict(NOW + timedelta(hours=25, minutes=1), {}, a.drill_log(REPO), 0)[0], "PENDING")
+
+    def test_owner_heartbeat_on_status_is_the_backup_wake(self):
+        owner = {"login": "Lead", "type": "User"}
+        beat = {"action": "edited", "issue": {"number": a.STATUS},
+                "comment": {"user": owner, "body": a.HEARTBEAT + "\nHeartbeat 2026-12-16T14:00:00Z"}}
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"):
+            self.assertTrue(a.heartbeat("issue_comment", beat))
+            self.assertTrue(a.heartbeat("issue_comment", beat | {"action": "created"}))
+            for event, payload in (("issues", beat), ("issue_comment", beat | {"action": "deleted"}),
+                                   ("issue_comment", beat | {"issue": {"number": a.INBOX}}),
+                                   ("issue_comment", beat | {"issue": {"number": a.STATUS, "pull_request": {}}}),
+                                   ("issue_comment", beat | {"comment": beat["comment"] | {"user": {"login": "other", "type": "User"}}}),
+                                   ("issue_comment", beat | {"comment": beat["comment"] | {"user": owner | {"type": "Bot"}}}),
+                                   ("issue_comment", beat | {"comment": beat["comment"] | {"body": "Heartbeat " + a.HEARTBEAT}})):
+                with self.subTest(event=event, payload=payload):
+                    self.assertFalse(a.heartbeat(event, payload))
+            self.when = NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.assertTrue(a.wake(REPO, "issue_comment", "1", NOW, beat))
+            self.assertFalse(self.wake("issue_comment", 1))
+            self.when = (NOW + timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.assertTrue(a.wake(REPO, "issue_comment", "1", NOW + timedelta(hours=24), beat))
+            self.assertEqual(a.drill_log(REPO)[a.week(NOW)]["recovered"][2], "heartbeat")
+            for event, payload, sweep in (("issue_comment", beat, "true"), ("issue_comment", {}, "false"),
+                                          ("workflow_dispatch", {}, "true")):
+                with self.subTest(sweep=event), tempfile.TemporaryDirectory() as directory, \
+                        patch.object(a, "wake", return_value=True):
+                    event_path, output = Path(directory, "event.json"), Path(directory, "out")
+                    event_path.write_text(json.dumps(payload))
+                    with patch.dict(os.environ, GH_REPO=REPO, EVENT=event, RUN_ID="1", GITHUB_EVENT_PATH=str(event_path),
+                                    GITHUB_OUTPUT=str(output)):
+                        a.main(["wake"])
+                    self.assertEqual(output.read_text(), f"proceed=true\nsweep={sweep}\n")
 
 
 class GateTests(unittest.TestCase):
@@ -140,7 +174,7 @@ class GateTests(unittest.TestCase):
         today = {DAY: (30, NOW - timedelta(minutes=90), None, None)}
         self.assertNotEqual(a.verdict(NOW, today, self.log(), 0)[0], "FAIL")
         self.assertEqual(a.verdict(NOW + timedelta(minutes=31), today, self.log(), 0)[2], "canary:30")
-        self.assertEqual(a.verdict(NOW, self.runs([timedelta(minutes=5)] * 3), self.log(1801), 0)[0], "FAIL")
+        self.assertEqual(a.verdict(NOW, self.runs([timedelta(minutes=5)] * 3), self.log(25 * 3600 + 1), 0)[0], "FAIL")
 
 
 class InterventionTests(unittest.TestCase):
@@ -155,12 +189,14 @@ class InterventionTests(unittest.TestCase):
                 {"event": "labeled", "actor": bot, "created_at": recent},
                 {"event": "closed", "actor": owner, "created_at": recent}],
             79: [{"event": "commented", "actor": owner, "user": owner, "body": "A", "created_at": recent}],
+            147: [{"event": "commented", "actor": owner, "user": owner, "created_at": recent,
+                   "body": a.HEARTBEAT + "\nHeartbeat 2026-12-16T09:00:00Z"}],
         }
 
         def api(path, **_):
             if "/timeline" in path:
                 return timelines[int(path.split("/issues/")[1].split("/")[0])]
-            return [{"number": 5}, {"number": 79}] if "/issues?" in path else [{"user": owner, "created_at": recent}]
+            return [{"number": 5}, {"number": 79}, {"number": 147}] if "/issues?" in path else [{"user": owner, "created_at": recent}]
 
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"), patch.object(a, "api", api), \
                 patch.object(a, "recent_human_dispatches", return_value=1):
@@ -172,11 +208,11 @@ class InterventionTests(unittest.TestCase):
 
 
 class DailyTests(unittest.TestCase):
-    def test_any_wake_opens_canary_but_reports_once_a_day_unless_scheduled(self):
+    def test_any_wake_opens_canary_but_reports_once_a_day_unless_sweep(self):
         posted = [note(f"x\n\n<!-- factory-autonomy:v1:{DAY} -->")]
-        for event, comments, reports in (("issue_comment", [], 1), ("issue_comment", posted, 0), ("schedule", posted, 1)):
-            with self.subTest(event=event, posted=bool(comments)), \
-                    patch.dict(os.environ, GH_REPO=REPO, EVENT=event), \
+        for sweep, comments, reports in (("false", [], 1), ("false", posted, 0), ("true", posted, 1)):
+            with self.subTest(sweep=sweep, posted=bool(comments)), \
+                    patch.dict(os.environ, GH_REPO=REPO, EVENT="issue_comment", SWEEP=sweep), \
                     patch.object(a, "datetime", wraps=a.datetime) as clock, \
                     patch.object(a, "open_canary") as opened, patch.object(a, "bot_comments", return_value=comments), \
                     patch.object(a, "interventions", return_value=0), patch.object(a, "report", return_value="PENDING") as report:

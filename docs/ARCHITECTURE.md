@@ -64,13 +64,18 @@ canary and Pages dashboard.
 
 ### Wakes and authority
 
-Controller wakes on GitHub events, manual dispatch and one backup cron
-about every 30 minutes. Pushes to `main` run only the privacy scan. No
-self-dispatch.
-Scheduled runs currently unreliable: a missed event waits for the next wake.
+Controller wakes on GitHub events, manual dispatch and backup wakes. Owner
+decision 2026-12-13 (option A): backup = owner's daily Copilot Automation
+heartbeat (14:00 UTC) editing one owner comment on #147
+(`<!-- factory-heartbeat:v1 -->`). Actions cron lines stay as free fallback;
+scheduled runs currently unreliable. `wake` job defines sweep once
+(`autonomy.backup`): cron, heartbeat (owner author, #147, marker, created or
+edited) or manual dispatch. Sweep adds Dependabot triage, repair health and
+repair, decisions, status report and daily gate report. Pushes to `main` run
+only the privacy scan. No self-dispatch.
 [Owner chose GitHub-only recovery](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651497829):
-if events and cron both stop, no in-repository job can detect the wedge or
-send a card.
+heartbeat is a GitHub-hosted Copilot Automation. If events, heartbeat and
+cron all stop, no in-repository job can detect the wedge or send a card.
 
 Event = wake, never authority. Privileged jobs run trusted `main` code,
 never PR code or upstream artifacts, and recheck live state before writing.
@@ -176,17 +181,19 @@ laptop recovery until all three hold:
    assignment, Copilot PR, successful `ci-core` and `ci-ios` on merged
    head, native merge. Skipped day, tap, bypass or relaxed check breaks the
    streak.
-2. One weekly drill recovers within 30 minutes via GitHub event or backup
-   cron. Record interrupted run and first resuming run; GitHub timestamps
-   measure elapsed time. Manual restart fails the drill.
+2. One weekly drill recovers within 25 hours via GitHub event or backup
+   wake (heartbeat or cron; owner decision 2026-12-13, daily heartbeat).
+   Drill arms on the week's first backup wake. Record interrupted run and
+   first resuming run; GitHub timestamps measure elapsed time. Manual
+   restart fails the drill.
 3. Preceding 72 hours: zero human or laptop dispatches. Missing history =
    unknown, not zero.
 
 Only then report **verified autonomous**. Ordinary merged PR ≠ daily canary.
 [#153](https://github.com/changelog-app/changelog/issues/153) automates
 canary, drill and verdict (evidence on #147, verdict changes on #84, FAIL →
-#79 card); interventions = owner labels, assignments, comments outside #79,
-human dispatches; read gap → unknown.
+#79 card); interventions = owner labels, assignments, comments outside #79
+(heartbeat comment on #147 excluded), human dispatches; read gap → unknown.
 
 [Owner's decision](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651784643)
 preauthorizes only a trusted controller `factory:canary` idea with canary

@@ -16,7 +16,9 @@ and Pages dashboard (pinned #147 Factory status replaces it). Supersedes
 [#151](https://github.com/changelog-app/changelog/issues/151), [#89](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044)
 and [#108](https://github.com/kivarsha/changelog/issues/108#issuecomment-7662003915).
 Admission = required `ci-core` + `ci-ios`, finished Copilot session, no
-hold. Replacement: controller scans each push to `main` for denylist terms
+hold. Owner heartbeat comment on #147 (owner decision 2026-12-13, option A)
+= wake only: sweep jobs recheck live state; grants no admission, assignment
+or merge authority. Replacement: controller scans each push to `main` for denylist terms
 and non-noreply commit addresses; hit → halted revert PR (`factory:halt` +
 `factory:privacy`) + one #79 card. Workflow invariants still run in CI.
 Report merged guardrail changes in Factory status and weekly digest
@@ -36,6 +38,7 @@ public-repo policy blocks it at startup.
 [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753)
 replaces tick and watchdog dispatch chain with one controller: events
 routed to separate jobs, one off-minute backup cron, no self-dispatch.
+Backup wake now owner heartbeat (owner decision 2026-12-13, option A).
 Triggers and queue failures: [ADR 0013](0013-factory-watchdog.md).
 
 Merger `enable` job uses a short-lived `factory-write` installation token

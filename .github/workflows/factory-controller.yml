@@ -85,6 +85,8 @@ jobs:
     permissions: {contents: read, issues: write}
     outputs:
       proceed: ${{ steps.drill.outputs.proceed }}
+      # Sweep = backup wake (cron or owner heartbeat comment on #147) or manual dispatch. Defined once in autonomy.py.
+      sweep: ${{ steps.drill.outputs.sweep }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}
@@ -94,6 +96,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           RUN_ID: ${{ github.run_id }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: python3 -m scripts.factory.autonomy wake
 
   assignment-plan:
@@ -330,7 +333,7 @@ jobs:
     if: >-
       needs.wake.outputs.proceed == 'true' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (needs.wake.outputs.sweep == 'true' ||
        (github.event_name == 'issue_comment' && github.event.issue.pull_request) ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci.yml' &&
         github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository))
@@ -368,7 +371,7 @@ jobs:
         run: python3 -m scripts.factory.repair stop
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECK_REPAIR_HEALTH: ${{ vars.FACTORY_ASSIGN_ENABLED == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI')) }}
+          CHECK_REPAIR_HEALTH: ${{ vars.FACTORY_ASSIGN_ENABLED == 'true' && (needs.wake.outputs.sweep == 'true' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI')) }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
 
@@ -392,11 +395,11 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
 
   repair:
-    needs: stop
+    needs: [wake, stop]
     if: >-
-      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name != 'pull_request' &&
       vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.stop.outputs.checked != '' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (needs.wake.outputs.sweep == 'true' ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI'))
     environment: factory-assign
     concurrency: {group: factory-repair, cancel-in-progress: false}
@@ -669,7 +672,7 @@ jobs:
     if: >-
       needs.wake.outputs.proceed == 'true' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (needs.wake.outputs.sweep == 'true' ||
        github.event_name == 'issue_comment' || github.event_name == 'issues' ||
        github.event.workflow_run.name == 'Factory Planner')
     runs-on: ubuntu-24.04
@@ -690,7 +693,7 @@ jobs:
     if: >-
       needs.wake.outputs.proceed == 'true' &&
       github.ref == 'refs/heads/main' && needs.wake.result == 'success' && !cancelled() &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (needs.wake.outputs.sweep == 'true' ||
        github.event_name == 'workflow_run' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -736,5 +739,6 @@ jobs:
           CANARY_TOKEN: ${{ steps.token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          SWEEP: ${{ needs.wake.outputs.sweep }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: python3 -m scripts.factory.autonomy daily
