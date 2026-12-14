@@ -27,7 +27,10 @@ criterion and evidence requirement (tests, screenshots); missing or
 code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Verdict
 comment lists must-fix and nits; route verifies or deletes it. Must-fix →
 one owner-PAT `@copilot` round linking the verdict → next green head admits.
-Clean → admit. Nits never block.
+Clean → admit. Nits never block. Review run is Actions-token dispatched, so
+its completion emits no `workflow_run`: `route` ends with one controller
+dispatch per review (event-driven, not polling; ADR 0010/0013 no
+self-dispatch stands, #213 stall 2026-12-14).
 
 ## Consequences
 Fail open: missing critic line or no verdict 30 min after request → proceed,

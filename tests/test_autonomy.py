@@ -122,6 +122,26 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(a.verdict(NOW + timedelta(hours=25, minutes=1, seconds=1), {}, a.drill_log(REPO), 0)[0], "FAIL")
         self.assertEqual(a.verdict(NOW + timedelta(hours=25, minutes=1), {}, a.drill_log(REPO), 0)[0], "PENDING")
 
+    def test_bot_dispatched_wake_recovers_automatically_and_sweeps(self):
+        # #213: review and planner-retry runs wake the controller with the Actions token.
+        bot = {"sender": {"id": a.BOT_ID}}
+        self.wake("schedule", 0)
+        self.wake("issue_comment", 1)
+        self.when = (NOW + timedelta(minutes=9)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.assertTrue(a.wake(REPO, "workflow_dispatch", "3", NOW + timedelta(minutes=9), bot))
+        log = a.drill_log(REPO)
+        self.assertEqual(log[a.week(NOW)]["recovered"][2], "bot_dispatch")
+        self.assertIsNone(a.verdict(NOW, {}, log, 0)[2])
+        for payload in (bot, {"sender": {"id": 1}}):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as directory, \
+                    patch.object(a, "wake", return_value=True):
+                event_path, output = Path(directory, "event.json"), Path(directory, "out")
+                event_path.write_text(json.dumps(payload))
+                with patch.dict(os.environ, GH_REPO=REPO, EVENT="workflow_dispatch", RUN_ID="1",
+                                GITHUB_EVENT_PATH=str(event_path), GITHUB_OUTPUT=str(output)):
+                    a.main(["wake"])
+                self.assertEqual(output.read_text(), "proceed=true\nsweep=true\n")
+
     def test_owner_heartbeat_on_status_is_the_backup_wake(self):
         owner = {"login": "Lead", "type": "User"}
         beat = {"action": "edited", "issue": {"number": a.STATUS},

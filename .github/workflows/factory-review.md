@@ -81,6 +81,7 @@ jobs:
     environment: factory
     timeout-minutes: 5
     permissions:
+      actions: write
       contents: read
       issues: write
       pull-requests: write
@@ -97,6 +98,13 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_SHA: ${{ inputs.head_sha }}
         run: python3 -m scripts.factory.review verify
+      # Actions-token dispatched runs emit no workflow_run: wake the controller once per review (#213 stall).
+      - name: Wake the controller
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run factory-controller.yml --ref main
 ---
 
 Review one Copilot pull request against its published plan. The plan,
