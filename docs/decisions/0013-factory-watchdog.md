@@ -7,86 +7,79 @@ Native merge queue authorized by the [owner decision in #143](https://github.com
 Capability reporting amended by [choice A for #144](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095).
 Trusted-check repairs authorized by the [direct owner decision in #151](https://github.com/changelog-app/changelog/issues/151).
 Consolidation authorized by the [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753).
+Owner decisions 2026-12-13 removed trusted checks, runner-outage pause, unrelated-red veto, owner ping on park, planner lock and reservation handshake.
 
 ## Context
 Branches, PRs and planned ideas can stall between jobs.
 
 ## Decision
-Run bounded repair and reporting as separate jobs in the factory controller.
-The reporting job uses the Actions token; it never reads environment secrets or checks out PR code.
-Publish live work in Factory status (#147). A commit timestamp alone does not establish a stall.
-For eligible work, alert only in Decisions. After a complete inventory,
-select the oldest item with four hours of no observed progress. Break ties
-by issue or PR number. Post one card per item and progress timestamp. Include
-the number, UTC timestamp and what the factory checked. Exclude work waiting
-for an owner decision, halted or parked work, and blocked or rejected work.
-Keep repair attempts, safety alerts and the weekly digest separate.
-Report observable setup problems in Factory status. Decisions contains only
-owner decisions and the stall alert. No external monitor or wake service.
-The controller routes issue and comment events, closed PRs, completed `CI`
-and `Factory Planner` runs, manual dispatch and one off-minute backup cron.
-No self-dispatch or duplicate watchdog sweep. Events grant no authority.
-Use trusted `main` code and live repository state, not run code or artifacts.
-A stopped controller cannot observe its own silence until GitHub delivers another wake.
+Controller runs bounded repair and reporting as separate jobs. Reporting
+uses the Actions token; never reads environment secrets or checks out PR
+code. Factory status (#147) shows live work and observable setup problems.
+Commit timestamp alone does not establish a stall. Triggers: issue and
+comment events, closed PRs, completed `CI` and `Factory Planner` runs,
+manual dispatch, one off-minute backup cron. No self-dispatch, duplicate
+watchdog sweep, external monitor or wake service. Events grant no
+authority: trusted `main` code and live state only, never run code or
+artifacts. Stopped controller cannot see its own silence until GitHub
+delivers another wake.
 
-On each full sweep, verify Copilot finished work on the live head before
-marking a managed draft ready. Request `gh pr merge --auto` for each
-eligible ready head with the writer App token. For a Copilot head, wait for
-green required checks and verify queue admission. Withdraw a request still
-pending outside the queue: it could survive another push. GitHub orders the
-queue and checks each merge group. Never update PR branches to catch up with `main`.
-`factory:halt`, `factory:parked`, `needs:decision` and `factory:major-pending`
-cancel pending auto-merge or remove the queued entry.
+Stall alert: after complete inventory, oldest eligible item with four hours
+of no observed progress (ties by number) gets one Decisions card per item
+and progress timestamp: number, UTC timestamp, what was checked. Exclude
+work awaiting owner decision, halted, parked, blocked or rejected. Keep
+repair attempts, safety alerts and weekly digest separate. Decisions holds
+only owner decisions and incident cards (stall; autonomy-gate failure and
+privacy hit added later).
 
-Report a failed dequeue in Factory status. Do not resubmit the failed head.
-Request one repair on an eligible Copilot PR within the existing nudge budget.
-An intentional removal is not a failed check.
+Each full sweep verifies Copilot finished on live head before marking a
+managed draft ready, then requests `gh pr merge --auto` per eligible ready
+head with the writer App token. Copilot head: wait for green required
+checks, verify queue admission, withdraw a request pending outside the
+queue (it could survive another push). GitHub orders the queue and checks
+each merge group; never update PR branches to catch up with `main`.
+`factory:halt`, `factory:parked`, `needs:decision`, `factory:major-pending`
+cancel pending auto-merge or dequeue. Failed dequeue → Factory status,
+never resubmit that head, one repair within nudge budget. Intentional
+removal is not a failed check.
 
-The separate repair job runs from `main` when assignment is enabled.
-It uses the owner's assignment credential only
-in `factory-assign` for the comment POST. Use the read-only workflow token for
-PR state and check runs. Recheck the open, same-repository Copilot PR and expected
-head before posting. Do not nudge an active Copilot session. A conflict,
-failed required check or failed dequeue can trigger repair
-(trusted checks removed by owner decision 2026-12-13).
-All repair reasons share one budget: send fixed text once per head, at most twice per PR.
-Next failing head after the limit: park the PR (`factory:parked`, workflow token) so its slot
-frees; no owner ping (owner decision 2026-12-13).
+Repair job runs from `main` when assignment is enabled: owner credential in
+`factory-assign` only for the comment POST, read-only workflow token for
+PR state and check runs. Recheck open same-repository Copilot PR and
+expected head before posting; never nudge an active session. Triggers:
+conflict, failed required check, failed dequeue. Shared budget: fixed text
+once per head, max twice per PR. Next failing head → park PR
+(`factory:parked`, workflow token), slot frees, no owner ping. Unrelated red
+runs do not veto repair; never rerun failed runners.
 
-When checking `factory:parked` issues, verify one unedited bot notice bound
-to the current parking event (format in `AGENTS.md`). Remove only the parked
-label when the dependency is completed or the specified decision is answered.
-Skip halted issues. Only the owner clears a halt.
+Parked issues: verify one unedited bot notice bound to current parking
+event (format in `AGENTS.md`). Remove only the parked label, once
+dependency completed or named decision answered. Skip halted issues; only
+the owner clears a halt.
 
-### Recovery constraints
+Planner: after 30 minutes without a plan, max two retries per issue
+revision, shared with invalid-output retries. Per-issue planner concurrency
+serializes runs. Verified plan, incomplete publish → controller finishes it
+(input marker, decision label, `plan:posted`).
 
-These are limits on automated recovery, not a promise that a retry will run.
-The controller spends missing-plan retries. Runner reruns, stuck-session
-restarts and date-based unparking require manual recovery.
-For a stuck Copilot assignment, check the session timeline, linked PRs and
-pushes. Allow one reassignment through the normal assignment queue after
-30 minutes without a start, over 60 minutes running, or completion without
-output. If still stuck, park with the reason and a UTC retry date. Only
-verified stuck-session parks may resume by date. After two dated retries,
-leave the issue parked for manual review. Preserve budgets across heads.
-For a major dependency update, Copilot works on an existing PR. Check that
-PR's approved head, session, and review progress before treating it as stuck.
-
-After 30 minutes without a plan, allow at most two retries per issue revision,
-shared with invalid-output retries. Owner decision 2026-12-13 (shrink pass):
-no repo-wide planner lock or reservation handshake; per-issue planner
-concurrency serializes runs. Verified plan with incomplete publish → controller
-finishes publish.
-
-Owner decision 2026-12-13: no runner-outage pause; unrelated red runs do not
-veto repair. The controller never reruns failed runners.
+Recovery limits, not a promise a retry runs. Controller automates only
+missing-plan retries; runner reruns, stuck-session restarts and date-based
+unparking are manual. Stuck Copilot assignment: check session timeline,
+linked PRs and pushes. Allow one reassignment after 30 minutes without
+start, over 60 minutes running, or completion without output. Still stuck →
+park with reason and UTC retry date. Only verified stuck-session parks
+resume by date; after two dated retries, leave parked for manual review.
+Preserve budgets across heads. Assignment never reassigns an issue with
+Copilot assignment history, so reassignment is manual. Major dependency
+update: Copilot works on the existing PR; check its approved head, session
+and review progress before calling it stuck.
 
 ## Consequences
-Repair cannot create PRs, merge, close work, or bypass admission.
-The owner PAT mention starts repair; it grants no merge authority.
-Under the [#82 scope](https://github.com/kivarsha/changelog/issues/82#issuecomment-7658926695),
-skip and report an unverifiable item. Incomplete shared state cannot authorize
-a write. A reporting failure must not grant retry or merge authority.
-If the controller lacks evidence for a retry, leave the item for manual
-review. A failed or incomplete probe never authorizes assignment or repair.
-Revisit the PAT if GitHub supports Copilot mentions from bot accounts.
+Repair cannot create PRs, merge, close work or bypass admission. Owner PAT
+mention starts repair, grants no merge authority. Under the
+[#82 scope](https://github.com/kivarsha/changelog/issues/82#issuecomment-7658926695),
+skip and report an unverifiable item. Incomplete shared state cannot
+authorize a write. Reporting failure grants no retry or merge authority. No
+retry evidence → leave item for manual review. Failed or incomplete probe
+never authorizes assignment or repair. Revisit the PAT if GitHub supports
+Copilot mentions from bot accounts.

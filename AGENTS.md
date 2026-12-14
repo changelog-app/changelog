@@ -4,10 +4,10 @@
 
 - `App/`: SwiftUI entry point.
 - `Packages/Core/`: dependency-free domain package.
-- `docs/PRODUCT.md`: product scope and UX principles.
-- `docs/ARCHITECTURE.md`: boundaries and factory overview.
+- `docs/PRODUCT.md`: product scope, UX principles.
+- `docs/ARCHITECTURE.md`: boundaries, factory overview.
 - `docs/decisions/`: architectural decision records (ADRs).
-- `docs/THREAT-MODEL.md`: security requirements and release gate.
+- `docs/THREAT-MODEL.md`: security requirements, release gate.
 
 ## Commands
 
@@ -22,43 +22,41 @@ unavailable; runner change requires explicit retry.
 
 ## Branches
 
-Use `<type>/<slug>` with short kebab-case slugs: `feat/` app features,
+Use `<type>/<slug>`, short kebab-case slug: `feat/` app features,
 `fix/` bugs, `design/` UI/UX, `infra/` CI and factory, `docs/`, `chore/`.
 GitHub manages `copilot/*` and `dependabot/*` prefixes.
 
 ## Definition of done
 
-Everything here public; never include personal details.
-Synthetic data only. Keep Core independent of UI and backend frameworks.
-Test affected behavior. Run applicable checks. Update product, architecture,
-and decision docs when affected. Never claim unrun checks passed. Never
-publish personal information, secrets or private fixtures.
+Everything here public. Synthetic data only. Never publish personal
+information, secrets or private fixtures. Keep Core independent of UI and
+backend frameworks. Test affected behavior. Run applicable checks; never
+claim unrun checks passed. Update product, architecture and decision docs
+when affected. Docs touched → caveman full + update stale statements.
+Code defines current behavior: flag discrepancies, fix docs.
 
-Docs touched → caveman full + update stale statements.
-Owner-facing prose uses `humanizer`.
-
-Accepted ADRs bind. `decision:made` plus a factory bot `Recorded your choice: X`
-receipt authorizes the changes choice X covers. Amend conflicting ADRs in the
-same PR. Cite the decision receipt in each amended ADR. Conflict outside the
-recorded choice or no receipt? Stop that work. File issue labeled `needs:decision`.
-Code defines current behavior. Flag discrepancies. Fix docs.
+Accepted ADRs bind. `decision:made` plus factory bot `Recorded your choice: X`
+receipt authorizes the changes choice X covers. Amend conflicting ADRs in
+same PR; cite the receipt in each. Conflict outside recorded choice, or no
+receipt? Stop that work. File issue labeled `needs:decision`.
 Record consequential decisions in existing minimal ADR format.
 
 ## Factory controls
 
-Only the owner may set or clear `factory:halt`, with one exception: the trusted
-guard may set it on a verified privacy hit. Ping @kivarsha privately on that
-path. Report only `privacy check failed`; never quote the match. Leave existing
+Only the owner sets or clears `factory:halt`. One exception: trusted guard
+may set it on a verified privacy hit. Ping @kivarsha privately on that path.
+Report only `privacy check failed`; never quote the match. Leave existing
 halts for owner review.
 
-Ship useful partial work in a scoped PR. List blockers and follow-ups.
-Use `Blocked:` only when no useful change is possible. Keep draft, state
-blocker in body, link one issue in this repository. Do not commit placeholders.
-Controller parks linked issue for manual review. Closes only placeholder
-drafts. Keeps real changes open as a draft. No automatic resume condition.
+Ship useful partial work in a scoped PR; list blockers and follow-ups.
+`Blocked:` PR title only when no useful change is possible: keep draft,
+state blocker in body, link one issue in this repository, commit no
+placeholders. Controller then parks linked issue for manual review (no
+automatic resume), closes only placeholder drafts, keeps real changes open
+as draft.
 
-Defer open issue: factory bot adds `factory:parked`. Create label if missing.
-Auto-resume: post one unedited bot comment after labeling:
+Defer open issue: factory bot adds `factory:parked` (create label if
+missing), then posts one unedited bot comment:
 
 ```text
 Parked: The implementation depends on the storage decision.
@@ -67,13 +65,15 @@ Resume when: issue #123 is completed.
 ```
 
 Replace `456` with this issue's `factory:parked` **label event** ID.
-Give real reason and one condition. Same-repo dependency: `issue #N is completed`.
-Decision on this issue: `the owner answers plan comment N`.
-Use plan comment ID, not issue number, for that decision.
-The controller verifies the resume condition. A valid owner answer can clear a matching
-park immediately. Missing or ambiguous evidence leaves issue parked.
-Unparking grants no assignment authority.
-For stuck sessions and retry limits, follow [ADR 0013](docs/decisions/0013-factory-watchdog.md).
+Give real reason and one condition:
+- Same-repo dependency: `issue #N is completed`.
+- Decision on this issue: `the owner answers plan comment N` (plan comment
+  ID, not issue number).
+
+Controller verifies condition. Valid owner answer can clear matching park
+immediately. Missing or ambiguous evidence leaves issue parked. Unparking
+grants no assignment authority. Stuck sessions, retry limits:
+[ADR 0013](docs/decisions/0013-factory-watchdog.md).
 
 ## Routing
 
@@ -99,4 +99,3 @@ only when changing setup or usage instructions it contains.
 | Red PR check | `diagnose-ci-gate` |
 | Commit message | `caveman-commit` |
 | Owner-facing prose | `humanizer` |
-
