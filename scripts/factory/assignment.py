@@ -249,7 +249,7 @@ def select(repo, allowed, limit):
                     continue
             if "role" in grant:
                 grant["model"] = subprocess.check_output(["ruby", "scripts/factory/models.rb",
-                    ".github/factory/models.yml", grant["role"], "api"], text=True).strip()
+                    ".github/factory/models.yml", grant["role"]], text=True).strip()
             return grant | {"number": n, "checks": read.checks, "role": grant.get("role", "major")}
 
 

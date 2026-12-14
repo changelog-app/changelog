@@ -28,7 +28,7 @@ class CIConcurrencyTests(unittest.TestCase):
         self.assertNotIn("ci-preflight", ci)
         names = [step.get("name") for step in ci["ci-core"]["steps"]]
         self.assertLess(names.index("Scan secrets and workflows"), names.index("Build and test Core"))
-        self.assertLess(names.index("Verify the planner lock"), names.index("Build and test Core"))
+        self.assertLess(names.index("Verify the gh-aw locks"), names.index("Build and test Core"))
 
     def test_branch_name_warning_is_advisory_and_scoped_to_prs(self):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-core"]["steps"]

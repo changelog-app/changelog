@@ -58,6 +58,26 @@ GitHub documents the token requirements for
 [assignment](https://github.github.com/gh-aw/reference/copilot-cloud-agent/#authentication)
 and [inference](https://github.github.com/gh-aw/reference/auth/#copilot_github_token).
 
+## Which models do the work
+
+Each step has one pinned model in `.github/factory/models.yml`. A second
+model from a different family reviews the first one's work.
+
+| Step | Model |
+| --- | --- |
+| Planning | Claude Opus 5.5, high reasoning |
+| Plan review | GPT-6.2 Astra |
+| Building | GPT-6.2 Sol (Astra for sensitive ideas) |
+| Build review | Claude Sonnet 5.5 |
+| Safety scan of agent output | GPT-6.2 Astra |
+
+The plan comment ends its header with a `Critic (plan-critic):` line saying
+what the review changed. On a Copilot pull request, the build review posts
+one "Factory review" comment. If it finds something that must change,
+Copilot gets one round to fix it; small suggestions never hold the merge. If
+a review fails or takes longer than 30 minutes, the work goes ahead and gets
+the `factory:critic-skipped` label, which Factory status shows.
+
 ## Check factory status
 
 [Factory status](https://github.com/changelog-app/changelog/issues/147)

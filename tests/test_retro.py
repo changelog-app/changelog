@@ -65,6 +65,7 @@ class ReportTests(unittest.TestCase):
                 retro.report(REPO, now)
             return post.call_count, cards.call_args.args[1]
         self.assertEqual(run("skipped"), (0, [(retro.timestamp(stamp), 2, "issue"), (retro.timestamp(stamp), 4, "pull request")]))
+        self.assertEqual(retro.notes(item(9, "factory:critic-skipped"), False, set()), ["Critic skipped (review failed open)"])
         self.assertEqual(retro.notes(pulls[0], True, {"4:queue_unverified"}),
                          ["Removed from the merge queue; waiting for a new push"])
         self.assertEqual(run("success", f"4:checks_failed:{head}:{base} 5:merge_error")[0], 1)

@@ -1,0 +1,34 @@
+# Adversarial review
+
+Status: Accepted (owner decision 2026-12-14, Project chat)
+
+## Context
+One model plans, one implements; nothing challenges either before merge.
+Old trusted `factory/review` check deadlocked the queue (removed 2026-12-13).
+
+## Decision
+Cross-family critic at plan and build stage. Models pinned per role in
+`.github/factory/models.yml`; `models.rb` fails CI if a workflow drifts.
+
+| Role | Model |
+| --- | --- |
+| planner | claude-opus-5.5 (high reasoning) |
+| plan_critic | gpt-6.2-astra |
+| implementer | gpt-6.2-sol (sensitive: gpt-6.2-astra) |
+| build_critic | claude-sonnet-5.5 |
+| threat_detection, rest | gpt-6.2-astra |
+
+Plan: planner run drafts, calls inline `plan-critic` sub-agent once, folds
+must-fix into the one published plan; comment line `Critic (plan-critic): …`.
+Build: first time a managed PR is green with Copilot finished, admission
+posts a request marker and dispatches `factory-review` (+1 workflow, no new
+secrets). Verdict comment lists must-fix and nits; route verifies or deletes
+it. Must-fix → one owner-PAT `@copilot` round linking the verdict → next
+green head admits. Clean → admit. Nits never block.
+
+## Consequences
+Fail open: missing critic line or no verdict 30 min after request → proceed,
+label `factory:critic-skipped`, shown on #147. Bounded: one plan round, one
+review and one fix round per PR. Critics are quality gates, not security
+gates; required CI and admission controls stay authoritative. Plan critic
+use is self-reported by the planner (line, not proof).

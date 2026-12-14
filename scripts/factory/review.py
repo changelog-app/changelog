@@ -1,0 +1,122 @@
+"""Build critic (owner decision 2026-12-14): one cross-family review per Copilot PR, fail open, one fix round."""
+
+from datetime import timedelta
+import json
+import os
+import re
+import secrets
+import sys
+
+from .owner_identity import is_owner, owner_login
+from .watchdog import BOT_ID, api, run, timestamp
+
+WORKFLOW = "actions/workflows/factory-review.lock.yml"
+WAIT = timedelta(minutes=30)
+SKIPPED = "factory:critic-skipped"
+REQUEST = "<!-- factory-review-requested:v1:{} -->"
+FIX = "<!-- factory-review-fix:v1:"
+# gh-aw appends a footer after the agent text, so the verdict marker is line-anchored, not last.
+VERDICT = re.compile(r"(?m)^<!-- factory-review:v1:([a-f0-9]{40}):(clean|must-fix) -->$")
+SHA = re.compile(r"[a-f0-9]{40}")
+MAX_DIFF = 40_000
+
+
+def bot(c):
+    return (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
+
+
+def verdict(c):
+    """Bot comment opening `Factory review (v1)` with exactly one verdict marker, else None."""
+    found = VERDICT.findall(c["body"]) if bot(c) and c["body"].startswith("Factory review (v1) ") else []
+    return found[0] if len(found) == 1 else None
+
+
+def state(comments):
+    """(none|pending|clean|must_fix|fixed, requested time). One review per PR; a fix round ends it."""
+    if any(is_owner(c.get("user") or {}) and FIX in c["body"] for c in comments):
+        return "fixed", None
+    verdicts = [v[1] for c in comments if (v := verdict(c))]
+    if verdicts:
+        return ("must_fix" if verdicts[-1] == "must-fix" else "clean"), None
+    asked = [timestamp(c["created_at"]) for c in comments
+             if bot(c) and re.fullmatch(r"<!-- factory-review-requested:v1:[a-f0-9]{40} -->", c["body"])]
+    return ("pending", min(asked)) if asked else ("none", None)
+
+
+def request(repo, n, head, write):
+    """Marker first: a lost dispatch still starts the fail-open clock."""
+    write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": REQUEST.format(head)})
+    write(f"repos/{repo}/{WORKFLOW}/dispatches", "POST", {"ref": "main", "inputs": {
+        "pr_number": str(n), "head_sha": head, "aw_context": json.dumps({
+            "item_type": "pull_request", "event_type": "pull_request", "item_number": str(n), "repo": repo,
+            "actor": owner_login(), "trigger_label": "factory-review"})}})
+
+
+def pull(repo, n, head):
+    pr = api(f"repos/{repo}/pulls/{n}")
+    if (pr["number"] != n or pr["state"] != "open" or pr["head"]["sha"] != head or pr["base"]["ref"] != "main"
+            or (pr["head"]["repo"] or {}).get("full_name") != repo):
+        raise ValueError("PR changed or not eligible")
+    return pr
+
+
+def collect():
+    repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
+    if n <= 0 or not SHA.fullmatch(head):
+        raise ValueError("Invalid review input")
+    pr = pull(repo, n, head)
+    links = re.findall(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$", pr["body"] or "")
+    plan = "No linked plan found."
+    if len(links) == 1:
+        rows = api(f"repos/{repo}/issues/{links[0]}/comments?per_page=100", paginate=True)
+        plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)\n")]
+        if len(plans) == 1:
+            plan = plans[0][:20_000]
+    diff = run("api", f"repos/{repo}/pulls/{n}", "-H", "Accept: application/vnd.github.diff")
+    if len(diff.encode()) > MAX_DIFF:
+        diff = diff.encode()[:MAX_DIFF].decode(errors="ignore") + "\n[diff truncated]"
+    text = f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\nPull request diff:\n\n```diff\n{diff}\n```"
+    fence = "EOF_" + secrets.token_hex(16)
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        out.write(f"context<<{fence}\n{text}\n{fence}\n")
+
+
+def valid(body, head):
+    """Agent text up to the marker: `Factory review (v1) <head>`, Must-fix, Nits; marker agrees with must-fix."""
+    found = VERDICT.findall(body)
+    if len(found) != 1 or found[0][0] != head:
+        return False
+    text = body[:VERDICT.search(body).start()]
+    sections = re.fullmatch(rf"Factory review \(v1\) {head}\n+Must-fix:\n((?:- [^\n@]+\n)+)\n*Nits:\n((?:- [^\n@]+\n)+)\n*", text)
+    if not sections:
+        return False
+    must = [line for line in sections[1].splitlines() if line.strip().lower() != "- none"]
+    return bool(must) == (found[0][1] == "must-fix")
+
+
+def verify():
+    repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
+    comment_id = os.environ.get("COMMENT_ID", "")
+    if not re.fullmatch(r"[1-9]\d*", comment_id):
+        print("Build critic posted no verdict; admission fails open after the wait.", file=sys.stderr)
+        return 1
+    path = f"repos/{repo}/issues/comments/{comment_id}"
+    comment = api(path)
+    if (not bot(comment) or comment.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{n}"
+            or not SHA.fullmatch(head)):
+        raise ValueError("Unverified review comment")
+    if valid(comment["body"], head):
+        return 0
+    run("api", "--method", "DELETE", path)
+    print("Build critic verdict malformed; deleted. Admission fails open after the wait.", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    command = sys.argv[1:]
+    if command == ["collect"]:
+        collect()
+    elif command == ["verify"]:
+        sys.exit(verify())
+    else:
+        sys.exit("usage: review collect|verify")

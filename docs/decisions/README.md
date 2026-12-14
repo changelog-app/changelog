@@ -14,3 +14,4 @@
 - [0012](0012-vendored-skills.md): Vendored agent skills
 - [0013](0013-factory-watchdog.md): Factory reconciliation and bounded repair
 - [0014](0014-decision-inbox.md): Decision inbox
+- [0015](0015-adversarial-review.md): Adversarial review

@@ -7,6 +7,7 @@
 - `docs/PRODUCT.md`: product scope, UX principles.
 - `docs/ARCHITECTURE.md`: boundaries, factory overview.
 - `docs/decisions/`: architectural decision records (ADRs).
+- `.github/factory/models.yml`: pinned model per factory role; CI checks workflows match.
 - `docs/THREAT-MODEL.md`: security requirements, release gate.
 
 ## Commands

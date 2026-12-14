@@ -4,6 +4,8 @@ from unittest.mock import patch
 
 from scripts.factory import admission as a
 
+REVIEW_GATE = a.review_gate
+
 
 class AdmissionTests(unittest.TestCase):
     head, base, repo = "a" * 40, "b" * 40, "example/factory"
@@ -19,7 +21,7 @@ class AdmissionTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, FACTORY_APP_ID="123"))
         for key, value in dict(queue=lambda _: self.q, api=self.api, check_runs=lambda _: [],
                                gh=self.gh, required=lambda _: [{"state": "SUCCESS", "name": "ci-core"}],
-                               queue_rules=lambda: [{"context": "ci-core"}]).items():
+                               queue_rules=lambda: [{"context": "ci-core"}], review_gate=lambda *_: None).items():
             self.enterContext(patch.object(a, key, value))
 
     def api(self, path, **_):
@@ -67,6 +69,40 @@ class AdmissionTests(unittest.TestCase):
                 self.writes.clear()
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, writes)
+
+    def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):
+        bot = {"id": 41898282}
+        comments, writes = [], []
+        def stamp(minutes):
+            return f"2026-01-01T10:{minutes:02d}:00Z"
+        def api(path, **_):
+            self.assertEqual(path, "issues/7/comments?per_page=100")
+            return comments
+        def write(*args, issue=False):
+            self.assertTrue(issue)
+            writes.append(args)
+            if args[3].endswith("/comments"):
+                comments.append({"user": bot, "body": args[5].removeprefix("body="), "created_at": stamp(0), "updated_at": stamp(0)})
+            return "{}"
+        now = a.datetime(2026, 1, 1, 10, 29, tzinfo=a.timezone.utc)
+        clock = type("Clock", (), {"now": staticmethod(lambda tz=None: now)})
+        with patch.object(a, "api", api), patch.object(a, "gh", write), patch.object(a, "datetime", clock), \
+                patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"):
+            self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_waiting")
+            self.assertEqual([w[3].rsplit("/", 1)[1] for w in writes], ["comments", "dispatches"])
+            self.assertIn(f"inputs[head_sha]={self.head}", writes[1])
+            self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_waiting")
+            self.assertEqual(len(writes), 2)
+            now = now.replace(minute=30)
+            self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
+            self.assertIn("labels[]=factory:critic-skipped", writes[-1])
+            verdict = f"Factory review (v1) {self.head}\n\nMust-fix:\n- x\n\nNits:\n- none\n\n<!-- factory-review:v1:{self.head}:"
+            comments.append({"user": bot, "body": verdict + "must-fix -->\n\n> footer", "created_at": stamp(5), "updated_at": stamp(5)})
+            self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_fix")
+            comments.append({"user": {"login": "lead"}, "body": "x <!-- factory-review-fix:v1:" + self.head + " -->"})
+            self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
+            comments[-2:] = [{"user": bot, "body": verdict + "clean -->", "created_at": stamp(5), "updated_at": stamp(5)}]
+            self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
 
     def test_public_status_never_forwards_diagnostics_or_mismatched_revisions(self):
         bound = f"checks_failed:{self.head}:{self.base}"
