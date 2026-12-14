@@ -26,6 +26,7 @@ on:
         type: string
         required: false
   roles: [admin, maintain, write]
+  bots: ['changelog-factory[bot]']
   status-comment: false
 if: >-
   vars.FACTORY_PLANNER_ENABLED == 'true' &&
@@ -33,6 +34,8 @@ if: >-
   ((github.event_name == 'issues' &&
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.actor) &&
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.event.issue.user.login)) ||
+   (github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.id == 368122559 &&
+    github.event.issue.user.id == 368122559 && contains(github.event.issue.labels.*.name, 'factory:canary')) ||
    (github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.issue_number != '' &&
     inputs.reason != '' && inputs.title_hash != '' && inputs.input_hash != '' &&
     github.event.sender.id == 41898282 && github.run_attempt == 1))
@@ -110,10 +113,17 @@ jobs:
                (.body | contains("<!-- factory-decision:v")) or
                (.body | contains("<!-- factory-inbox:v1:"))))] | length == 0' >/dev/null
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event.issue.user.id == 368122559
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Verify the exact controller canary idea
+        if: github.event_name == 'issues' && github.event.issue.user.id == 368122559
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER" | python3 -I -c 'import json, sys; sys.path.insert(0, "scripts/factory"); from canary import canary_day; sys.exit(canary_day(json.load(sys.stdin)) is None)'
       - name: Read planner inputs and check Copilot authentication without inference
         if: inputs.dry_run
         env:

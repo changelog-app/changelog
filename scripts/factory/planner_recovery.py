@@ -5,7 +5,7 @@ import json
 import re
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, PLAN_FAILED_MARKER, InvalidPlan, admitted, check_plan, form_requires_decision, repository,
+    ACTION_BOT_ID, PLAN_FAILED_MARKER, InvalidPlan, admitted_issue, check_plan, form_requires_decision, repository,
     parse_comment, retry_context, revision, verify_comment,
 )
 
@@ -29,8 +29,7 @@ def eligible(issue, allowed, *, routed=False, inspecting=False):
     stops = STOPS - ({"plan:posted"} if inspecting else set()) - ({"needs:decision"} if routed else set())
     if labels & stops or issue["assignees"]:
         return False
-    actor = issue["user"]["login"]
-    if not admitted(actor, actor, allowed):
+    if not admitted_issue(issue["user"]["login"], issue, allowed):
         return False
     if not isinstance(issue["title"], str) or not isinstance(issue["body"], (str, type(None))):
         raise ValueError("invalid planner issue revision")

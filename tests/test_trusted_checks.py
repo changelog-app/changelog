@@ -201,6 +201,27 @@ class IssuerTests(unittest.TestCase):
             self.assertEqual(published["factory/review"], "success")
             self.assertEqual(api.call_args_list[0].args[2]["output"]["summary"], "policy_privacy")
 
+    def test_canary_idea_preauthorizes_only_its_file_and_owner_reject_still_wins(self):
+        from scripts.factory import canary
+
+        day, date = "2026-01-02", "2026-01-02T01:00:00Z"
+        issue = {"state": "open", "url": "synthetic", "title": canary.title(day), "body": canary.body(day),
+                 "created_at": "2026-01-02T00:07:00Z", "user": {"id": canary.APP_ID, "login": canary.APP_LOGIN, "type": "Bot"},
+                 "labels": [{"name": "plan:posted"}, {"name": canary.LABEL}]}
+        common = {"created_at": date, "updated_at": date, "issue_url": issue["url"]}
+        plan = common | {"id": 12, "user": {"id": 41898282}, "body": "Factory plan (v1)"}
+        digests = ":".join(hashlib.sha256(issue[k].encode()).hexdigest() for k in ("title", "body"))
+        evidence = [plan, plan | {"id": 14, "body": f"<!-- factory-input:v2:{digests} -->"}]
+        now = datetime(2026, 1, 2, 2, tzinfo=timezone.utc)
+        with patch("scripts.factory.planner.parse_comment", return_value=True):
+            self.assertEqual(checks.approved_paths(issue, evidence, 17, now), {"paths": [canary.PATH]})
+            for spoof in ({"labels": [{"name": "plan:posted"}]}, {"user": {"id": 1, "login": "x", "type": "User"}},
+                          {"body": issue["body"] + " "}):
+                self.assertIsNone(checks.approved_paths(issue | spoof, evidence, 17, now))
+            self.assertIsNone(checks.approved_paths(issue, evidence[:1], 17, now))
+            reject = common | {"id": 15, "user": {"id": 49215128, "login": "kivarsha"}, "body": "/reject"}
+            self.assertIsNone(checks.approved_paths(issue, evidence + [reject], 17, now))
+
     def test_approval_is_specific_to_owner_issue_plan_and_pr(self):
         date = "2026-01-01T12:00:00Z"
         issue = {"state": "open", "labels": [{"name": "plan:posted"}], "url": "synthetic", "title": "", "body": ""}

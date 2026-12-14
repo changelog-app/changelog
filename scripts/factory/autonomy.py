@@ -1,0 +1,211 @@
+"""Daily canary, weekly missed-wake drill, owner interventions and the #84 autonomy gate (#153)."""
+
+from datetime import datetime, timedelta, timezone
+import json
+import os
+import re
+import subprocess
+import sys
+
+from .canary import LABEL, body, canary_day, title
+from .health_cards import card
+from .metrics import recent_human_dispatches
+from .owner_identity import is_owner
+from .watchdog import BOT_ID, api, run, timestamp, write_json
+
+STATUS, GATE, INBOX = 147, 84, 79
+LEAD, RECOVERY, WINDOW = timedelta(hours=2), timedelta(minutes=30), timedelta(hours=72)
+DRILL = re.compile(r"<!-- factory-drill:v1:(\d{4}-W\d\d):(armed|skipped|recovered)(?::(\d+):([a-z_]+))? -->\Z")
+ACTIONS = {"labeled", "unlabeled", "assigned", "unassigned"}
+ERRORS = (OSError, KeyError, TypeError, ValueError, RuntimeError, IndexError, subprocess.SubprocessError)
+
+
+def stamp(when):
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def week(now):
+    return "%d-W%02d" % now.isocalendar()[:2]
+
+
+def bot_comments(repo, n):
+    return [c for c in api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True)
+            if c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"]]
+
+
+def post(repo, n, text):
+    write_json(f"repos/{repo}/issues/{n}/comments", "POST", {"body": text})
+
+
+def open_canary(repo, now):
+    """Open today's canary idea with the App token so the planner wakes. Replays reuse it."""
+    day, root = now.date().isoformat(), f"repos/{repo}"
+    if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+        return None
+    rows = api(f"{root}/issues?labels=factory%3Acanary&state=all&since={day}T00:00:00Z&per_page=100", paginate=True)
+    if any(canary_day(i) == day for i in rows):
+        return None
+    env = os.environ | {"GH_TOKEN": os.environ["CANARY_TOKEN"]}
+    result = subprocess.run(["gh", "api", "--method", "POST", f"{root}/issues", "--input", "-"], env=env, timeout=60,
+                            input=json.dumps({"title": title(day), "body": body(day), "labels": [LABEL]}),
+                            capture_output=True, text=True)
+    issue = json.loads(result.stdout) if result.returncode == 0 else {}
+    if canary_day(issue) != day:
+        raise RuntimeError("Canary idea not verified")
+    return issue["number"]
+
+
+def drill_log(repo):
+    log = {}
+    for c in bot_comments(repo, STATUS):
+        if match := DRILL.search(c["body"]):
+            log.setdefault(match[1], {}).setdefault(match[2], (timestamp(c["created_at"]), match[3], match[4], c["html_url"]))
+    return log
+
+
+def wake(repo, event, run_id, now):
+    """Skip one event-triggered run per ISO week; the backup schedule must recover the sweep."""
+    key = week(now)
+    log = drill_log(repo).get(key, {})
+
+    def note(stage, text, extra=""):
+        post(repo, STATUS, f"{text}\n\n<!-- factory-drill:v1:{key}:{stage}{extra} -->")
+
+    if "armed" not in log:
+        if event == "schedule":
+            note("armed", f"Missed-wake drill armed for {key}. The next event-triggered controller run skips its sweep.")
+        return True
+    if "skipped" not in log:
+        if event in ("schedule", "workflow_dispatch"):
+            return True
+        note("skipped", "Missed-wake drill: this run skipped its sweep. Waiting for automatic recovery.", f":{run_id}:{event}")
+        return False
+    if "recovered" not in log:
+        gap = int((now - log["skipped"][0]).total_seconds())
+        note("recovered", f"Missed-wake drill: `{event}` resumed the sweep after {gap // 60} min.", f":{gap}:{event}")
+    return True
+
+
+def interventions(repo, now):
+    """Owner labels, assignments, comments and human dispatches in 72h. None when history is incomplete."""
+    since = now - WINDOW
+    try:
+        count = recent_human_dispatches(repo, now)
+        if count is None:
+            return None
+        root = f"repos/{repo}"
+        for issue in api(f"{root}/issues?state=all&since={stamp(since)}&per_page=100", paginate=True):
+            for row in api(f"{root}/issues/{issue['number']}/timeline?per_page=100", paginate=True):
+                actor = row.get("actor") or row.get("user") or {}
+                if not row.get("created_at") or timestamp(row["created_at"]) < since or not is_owner(actor):
+                    continue
+                # Decisions answers are the owner's intended input, not an intervention.
+                count += row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX
+                                                     and not row["body"].lstrip().startswith("/decide"))
+        count += sum(is_owner(c["user"]) and timestamp(c["created_at"]) >= since
+                     for c in api(f"{root}/pulls/comments?since={stamp(since)}&per_page=100", paginate=True))
+        return count
+    except ERRORS:
+        return None
+
+
+def merged(repo, n):
+    owner, name = repo.split("/")
+    query = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){"
+             "closedByPullRequestsReferences(first:5,includeClosedPrs:true){nodes{number mergedAt}}}}}")
+    data = json.loads(run("api", "graphql", "-f", "query=" + query, "-f", "o=" + owner, "-f", "r=" + name, "-F", f"n={n}"))
+    if data.get("errors"):
+        raise ValueError("Incomplete canary history")
+    nodes = [p for p in data["data"]["repository"]["issue"]["closedByPullRequestsReferences"]["nodes"] if p["mergedAt"]]
+    return min(((timestamp(p["mergedAt"]), p["number"]) for p in nodes), default=(None, None))
+
+
+def canaries(repo, now):
+    """{day: (issue number, created, merged or None, PR number)} for verified canaries this week."""
+    rows = api(f"repos/{repo}/issues?labels=factory%3Acanary&state=all&since={stamp(now - timedelta(days=8))}"
+               "&per_page=100", paginate=True)
+    out = {}
+    for issue in sorted(rows, key=lambda i: i["number"]):
+        if (day := canary_day(issue)) and day not in out:
+            out[day] = (issue["number"], timestamp(issue["created_at"]), *merged(repo, issue["number"]))
+    return out
+
+
+def verdict(now, runs, log, count):
+    """Return (PASS|FAIL|PENDING, rows, failure key). Incomplete evidence never passes."""
+    def lead(day):
+        _, created, done, _ = runs[day]
+        return done - created if done else (None if now - created <= LEAD else now - created)
+
+    rows, failure, ok = [], None, True
+    resolved = sorted((d for d in runs if lead(d) is not None), reverse=True)
+    for day in sorted(runs, reverse=True)[:4]:
+        n, _, done, pr = runs[day]
+        span = lead(day)
+        result = ("open" if span is None else f"merged in {int(span.total_seconds()) // 60} min" if done and span <= LEAD
+                  else "missed 2 h")
+        rows.append((f"Canary {day}", result, f"#{n}" + (f" → #{pr}" if pr else "")))
+    if resolved and lead(resolved[0]) > LEAD:
+        failure = f"canary:{runs[resolved[0]][0]}"
+    streak = resolved[:3]
+    days = [datetime.fromisoformat(d).date() for d in streak]
+    ok &= (len(streak) == 3 and all(lead(d) <= LEAD for d in streak)
+           and all((a - b).days == 1 for a, b in zip(days, days[1:])))
+    weeks = [w for w in sorted(log, reverse=True) if "skipped" in log[w]]
+    if not weeks:
+        rows.append(("Missed-wake drill", "not run", "—"))
+        ok = False
+    else:
+        entry = log[weeks[0]]
+        if "recovered" in entry:
+            gap, event = int(entry["recovered"][1]), entry["recovered"][2]
+            passed = gap <= RECOVERY.total_seconds() and event != "workflow_dispatch"
+            rows.append((f"Missed-wake drill {weeks[0]}", f"recovered by {event} in {gap // 60} min",
+                         entry["recovered"][3]))
+        else:
+            passed = None if now - entry["skipped"][0] <= RECOVERY else False
+            rows.append((f"Missed-wake drill {weeks[0]}", "waiting" if passed is None else "not recovered",
+                         entry["skipped"][3]))
+        ok &= bool(passed)
+        if passed is False:
+            failure = failure or f"drill:{weeks[0]}"
+    rows.append(("Owner interventions (72 h)", "unknown" if count is None else str(count), "—"))
+    ok &= count == 0
+    return ("FAIL" if failure else "PASS" if ok else "PENDING"), rows, failure
+
+
+def report(repo, now, count=None):
+    day = now.date().isoformat()
+    result, rows, failure = verdict(now, canaries(repo, now), drill_log(repo), count)
+    lines = [f"Autonomy gate {day}: **{result}**", "", "| Check | Result | Evidence |", "| --- | --- | --- |",
+             *(f"| {a} | {b} | {c} |" for a, b, c in rows)]
+    text = "\n".join(lines)
+    if not any(f"<!-- factory-autonomy:v1:{day} -->" in c["body"] for c in bot_comments(repo, STATUS)):
+        post(repo, STATUS, f"{text}\n\n<!-- factory-autonomy:v1:{day} -->")
+    posted = [m[1] for c in bot_comments(repo, GATE) if (m := re.search(r"<!-- factory-gate:v1:[0-9-]+:([A-Z]+) -->\Z", c["body"]))]
+    if not posted or posted[-1] != result:
+        post(repo, GATE, f"{text}\n\n<!-- factory-gate:v1:{day}:{result} -->")
+    if failure:
+        card(repo, f"autonomy:{failure}", f"Autonomy gate failed: {failure.replace(':', ' ')}.",
+             "Checked canary lead times and the weekly drill.", [f"Evidence: #{GATE}"])
+    return result
+
+
+def main(argv):
+    repo, now = os.environ["GH_REPO"], datetime.now(timezone.utc)
+    if argv == ["wake"]:
+        try:
+            proceed = os.environ.get("DRY_RUN") == "true" or wake(repo, os.environ["EVENT"], os.environ["RUN_ID"], now)
+        except ERRORS:
+            proceed = True  # Never let the drill stop the controller.
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print(f"proceed={str(proceed).lower()}", file=output)
+        return
+    if argv != ["daily"]:
+        raise SystemExit("usage: autonomy wake|daily")
+    open_canary(repo, now)
+    print(f"Autonomy gate: {report(repo, now, interventions(repo, now))}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

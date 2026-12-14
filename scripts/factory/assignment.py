@@ -14,7 +14,7 @@ import subprocess
 
 from scripts.factory import decision_inbox as inbox, decisions as d
 from scripts.factory.owner_identity import is_owner
-from scripts.factory.planner import admitted, form_requires_decision, revision
+from scripts.factory.planner import admitted_issue, form_requires_decision, revision
 
 
 COPILOT = 198982749
@@ -128,9 +128,8 @@ def approved(read, issue, entries, plan, published):
 
 def eligible(read, issue, allowed):
     number = issue["number"]
-    author = issue["user"]["login"]
     if ("pull_request" in issue or issue["state"] != "open" or "plan:posted" not in labels(issue)
-            or labels(issue) & STOP or not admitted(author, author, allowed)
+            or labels(issue) & STOP or not admitted_issue(issue["user"]["login"], issue, allowed)
             or any(not is_owner(a) for a in issue["assignees"])):
         return
     entries = read.comments(number)

@@ -98,6 +98,16 @@ def admitted(actor: str, author: str, allowed_logins: frozenset[str]) -> bool:
     return actor.casefold() in allowed and author.casefold() in allowed
 
 
+def admitted_issue(actor: str, issue: dict, allowed_logins: frozenset[str]) -> bool:
+    """Allowlisted actor and author, or the controller App on its exact canary idea."""
+    from .canary import APP_LOGIN, canary_day
+
+    author = (issue.get("user") or {}).get("login")
+    if actor == author == APP_LOGIN:
+        return canary_day(issue) is not None
+    return admitted(actor, author, allowed_logins)
+
+
 @dataclass(frozen=True)
 class Plan:
     architecture: str

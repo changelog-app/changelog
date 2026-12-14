@@ -75,6 +75,17 @@ Keep human and laptop recovery available until all three conditions hold:
 Only then report **verified autonomous**. A green isolation probe or an
 ordinary merged PR does not count as a daily canary.
 
+Implementation ([#153](https://github.com/changelog-app/changelog/issues/153)):
+controller `autonomy` job (schedule) opens `Factory canary <UTC day>` once per
+day with the writer App token, so planner wakes. Planner, assignment and
+`factory/plan-scope` admit it only if `canary.canary_day()` verifies App author,
+label, exact title/body and marker day; plan-scope then allows `docs/factory-canary.md` only.
+`wake` arms drill on week's first scheduled run, skips next event-triggered run,
+logs `armed`/`skipped`/`recovered` markers on #147. Interventions: owner labels,
+assignments, comments (not #79 answers or `/decide`) plus human dispatches; any
+read gap → unknown. Daily evidence → #147; verdict → #84 on change; FAIL → one
+Decisions card per key via stall path (`health_cards.card`).
+
 The [owner's decision](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651784643)
 preauthorizes only a trusted controller's `factory:canary` idea with the canary
 marker and an exact plan to replace one synthetic line in `docs/factory-canary.md`.

@@ -24,7 +24,8 @@ module FactoryWorkflowInvariants
   SECRET_JOBS = {
     "factory-controller.yml" => {
       "assign" => %w[factory-assign GH_AW_AGENT_TOKEN], "repair" => %w[factory-assign GH_AW_AGENT_TOKEN],
-      "enable" => %w[factory-write FACTORY_APP_PRIVATE_KEY], "dashboard" => %w[factory FACTORY_PRIVACY_DENYLIST]
+      "enable" => %w[factory-write FACTORY_APP_PRIVATE_KEY], "autonomy" => %w[factory-write FACTORY_APP_PRIVATE_KEY],
+      "dashboard" => %w[factory FACTORY_PRIVACY_DENYLIST]
     },
     "factory-canary.yml" => { "hashes" => %w[factory-assign GH_AW_AGENT_TOKEN] },
     "factory-smoke.yml" => { "recover" => %w[factory-write FACTORY_APP_PRIVATE_KEY] },
@@ -204,6 +205,8 @@ module FactoryWorkflowInvariants
             (secrets(step.merge("with" => options.except("private-key"))) & keys).empty?
           issuer = scope == "factory-checks"
           ceiling = issuer ? %w[checks] : %w[contents pull-requests workflows checks statuses]
+          # Canary ideas must come from the App so the planner wakes (#153).
+          ceiling += %w[issues] if path == CONTROLLER && id == "autonomy"
           raise ArgumentError, "App token scope" unless
             options["client-id"] == "${{ vars.#{issuer ? 'FACTORY_CHECKS_APP_CLIENT_ID' : 'FACTORY_APP_CLIENT_ID'} }}" &&
             (options.keys - %w[client-id private-key owner repositories] - ceiling.map { |k| "permission-#{k}" }).empty? &&

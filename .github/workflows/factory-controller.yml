@@ -38,14 +38,25 @@ jobs:
           (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'merge_group' ||
            (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))))
     runs-on: ubuntu-24.04
-    timeout-minutes: 1
-    permissions: {}
+    timeout-minutes: 3
+    permissions: {contents: read, issues: write}
+    outputs:
+      proceed: ${{ steps.drill.outputs.proceed }}
     steps:
-      - run: echo "Reconcile live repository state."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - id: drill
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: python3 -m scripts.factory.autonomy wake
 
   assignment-plan:
     needs: wake
-    if: github.ref == 'refs/heads/main' && !inputs.dry_run && vars.FACTORY_ASSIGN_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.merged)
+    if: needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && !inputs.dry_run && vars.FACTORY_ASSIGN_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -251,6 +262,7 @@ jobs:
   enable:
     needs: wake
     if: >-
+      needs.wake.outputs.proceed == 'true' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       (github.event_name != 'pull_request' || github.event.pull_request.merged) &&
       (github.event_name != 'issues' || github.event.action == 'labeled' || github.event.action == 'unlabeled')
@@ -296,6 +308,7 @@ jobs:
   dependabot:
     needs: wake
     if: >-
+      needs.wake.outputs.proceed == 'true' &&
       github.ref == 'refs/heads/main' && !inputs.dry_run &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'issue_comment' && github.event.issue.pull_request) ||
@@ -315,6 +328,7 @@ jobs:
   stop:
     needs: wake
     if: >-
+      needs.wake.outputs.proceed == 'true' &&
       github.ref == 'refs/heads/main' && !inputs.dry_run && github.run_attempt == 1 &&
       (github.event_name != 'pull_request' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
@@ -641,6 +655,7 @@ jobs:
   decisions:
     needs: wake
     if: >-
+      needs.wake.outputs.proceed == 'true' &&
       github.ref == 'refs/heads/main' && !inputs.dry_run &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'issue_comment' || github.event_name == 'issues' ||
@@ -677,6 +692,7 @@ jobs:
   report:
     needs: [wake, enable]
     if: >-
+      needs.wake.outputs.proceed == 'true' &&
       github.ref == 'refs/heads/main' && needs.wake.result == 'success' && !cancelled() && !inputs.dry_run &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'workflow_run' || github.event.pull_request.merged)
@@ -696,6 +712,35 @@ jobs:
           ADMISSION_REASONS: ${{ needs.enable.outputs.reasons }}
           ADMISSION_RESULT: ${{ needs.enable.result }}
         run: python3 -m scripts.factory.retro
+
+  autonomy:
+    needs: wake
+    if: >-
+      needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && !inputs.dry_run &&
+      vars.FACTORY_PLANNER_ENABLED == 'true' && vars.FACTORY_ASSIGN_ENABLED == 'true' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    environment: factory-write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: {group: factory-autonomy, cancel-in-progress: false}
+    permissions: {actions: read, contents: read, issues: write, pull-requests: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name || '!' }}
+          permission-issues: write
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CANARY_TOKEN: ${{ steps.token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+        run: python3 -m scripts.factory.autonomy daily
 
   report-probe:
     if: github.ref == 'refs/heads/main' && inputs.dry_run
