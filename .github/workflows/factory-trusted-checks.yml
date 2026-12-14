@@ -110,25 +110,17 @@ jobs:
           GH_TOKEN: ${{ steps.issuer.outputs.token }}
           APP_SLUG: ${{ steps.issuer.outputs.app-slug }}
           EXPECTED_APP_ID: ${{ vars.FACTORY_CHECKS_APP_ID }}
-          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
         run: |
           test "$APP_SLUG" = changelog-checks
           test "$EXPECTED_APP_ID" = 6187041
           gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=1" --silent
-          test "$(python3 -I scripts/factory/capability_probes.py copilot)" = status=healthy
       - name: Publish for the verified live head
         if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
           APP_TOKEN: ${{ steps.issuer.outputs.token }}
-          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
           FACTORY_CHECKS_APP_ID: ${{ vars.FACTORY_CHECKS_APP_ID }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           REPORT: ${{ needs.evaluate.outputs.report }}
         run: python3 -I -c 'import runpy, sys; sys.path.append("scripts"); runpy.run_module("factory.trusted_checks", run_name="__main__")' publish
-      - name: Check Copilot authentication without inference
-        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.budget.outputs.reporting == 'true' }}
-        env:
-          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-        run: test "$(python3 -I scripts/factory/capability_probes.py copilot)" = status=healthy

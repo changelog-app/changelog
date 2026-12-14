@@ -10,9 +10,9 @@ def copilot():
     token = os.environ["COPILOT_GITHUB_TOKEN"]
     if not token:
         return "failed"
-    connection = http.client.HTTPSConnection("api.business.githubcopilot.com", timeout=15)
+    connection = http.client.HTTPSConnection("api.githubcopilot.com", timeout=15)
     try:
-        connection.request("GET", "/models", headers={"Authorization": "token " + token,
+        connection.request("GET", "/models", headers={"Authorization": "Bearer " + token,
                                                      "User-Agent": "factory-capability", "Accept": "application/json"})
         response = connection.getresponse()
         if response.status != 200:

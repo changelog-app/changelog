@@ -109,6 +109,18 @@ class AdmissionTests(unittest.TestCase):
         with patch.dict(os.environ, FACTORY_APP_ID="6187041"):
             self.assertTrue(a.reconcile(7).startswith("trusted_blocked_invariants:check_unverified:"))
 
+    def test_managed_head_without_push_record_waits_without_error(self):
+        self.p.update(draft=True, assignees=[{"id": 198982749}])
+        work = [{"event": e, "created_at": t, "performed_via_github_app": {"id": 1143301}}
+                for e, t in (("copilot_work_started", "2026-01-01T10:00:00Z"), ("copilot_work_finished", "2026-01-01T10:05:00Z"))]
+        api = self.api
+        def reads(path, **kw):
+            return [] if path.startswith("activity?") else work if path.startswith("issues/7/timeline") else \
+                [] if path.startswith("pulls/7/comments") else api(path, **kw)
+        with patch.object(a, "api", reads):
+            self.assertEqual(a.reconcile(7), f"session_waiting:{self.head}:{self.base}")
+        self.assertEqual(self.writes, [])
+
     def test_rechecks_draft_and_base_between_ready_and_enqueue(self):
         self.p.update(draft=True, assignees=[{"id": 198982749}])
         def mutate(*args):

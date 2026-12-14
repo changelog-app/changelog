@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import sys
@@ -154,6 +156,22 @@ class DecisionTests(unittest.TestCase):
                 self.assertEqual(revoke.called, not reactions)
                 if reactions:
                     check.assert_called_once_with(REPO, 2, self.source, 42, event_id=91)
+
+    def test_one_invalid_record_warns_without_failing_the_controller(self):
+        issue = {"number": 2, "user": {"login": "fixture"}, "labels": [{"name": "needs:decision"}, {"name": "plan:posted"}]}
+        for op in ("reconcile", "probe"):
+            with self.subTest(op=op), patch.object(sys, "argv", ["decisions", op]), \
+                    patch.object(d, "api", return_value=[issue]), \
+                    patch.object(d.decision_inbox, "find_inbox", return_value={"number": 79, "labels": []}), \
+                    patch.object(d, "live_labels", return_value={"needs:decision", "plan:posted"}), \
+                    patch.object(d, "comments", side_effect=[[], ValueError("synthetic")]), \
+                    patch.object(d, "restore_waiting"), patch.object(d.decision_inbox, "notify"), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                if op == "probe":
+                    self.assertRaises(ValueError, d.main)
+                else:
+                    d.main()
+                self.assertIn("::warning::Decision follow-up skipped for issue #2.", out.getvalue())
 
     def test_legacy_orphan_recovers_without_second_card_or_owner_ping(self):
         brief = event(43, 2, d.decision_inbox.legacy_command_body(self.plan, 42), bot=True)
