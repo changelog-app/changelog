@@ -105,8 +105,11 @@ round via repair; no verdict in 30 min → admit + `factory:critic-skipped`.
 Models per role: `.github/factory/models.yml`.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
-as emoji cards; controller records one final `Recorded your choice: X`
+as cards. Owner replies on #79 (letter, `ok`/👍 recommendation; `#<source>
+<letter>` when several wait); reply wakes controller. Card emoji still count
+on next wake. Controller records one final `Recorded your choice: X`
 receipt on the source issue and flips `needs:decision` → `decision:made`.
+`assignment-plan` runs after `decisions`: receipt and assignment share a run.
 #79 also gets stall, autonomy and privacy cards. Labels show status, never
 authorization ([receipt checks](THREAT-MODEL.md#credentials-and-admission));
 kickoff names choice + receipt link. High risk and checked sensitive areas

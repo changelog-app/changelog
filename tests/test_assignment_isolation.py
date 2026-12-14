@@ -30,6 +30,14 @@ class AssignmentIsolationTests(unittest.TestCase):
         self.assertIn("steps.verify.outputs.current == 'true'", writes[0]["if"])
         self.assertEqual(writes[0]["env"]["GH_TOKEN"], "${{ secrets.GH_AW_AGENT_TOKEN }}")
 
+    def test_receipt_and_assignment_share_a_run(self):
+        # Run 49260040716: receipt posted 09:59:50Z, assignment-plan read labels at 09:59:47Z; nothing woke again.
+        jobs = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]
+        plan = jobs["assignment-plan"]
+        self.assertEqual(plan["needs"], ["wake", "decisions"])
+        self.assertTrue(plan["if"].startswith("!cancelled() && needs.wake.result == 'success'"))
+        self.assertIn("github.event_name == 'issue_comment'", jobs["decisions"]["if"])
+
     def test_environment_jobs_skip_pull_request_events(self):
         # Closed-PR runs deploy from refs/pull/N/merge, which main-only environments reject.
         jobs = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]

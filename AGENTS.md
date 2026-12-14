@@ -40,6 +40,7 @@ Accepted ADRs bind. `decision:made` plus factory bot `Recorded your choice: X`
 receipt authorizes the changes choice X covers. Amend conflicting ADRs in
 same PR; cite the receipt in each. Conflict outside recorded choice, or no
 receipt? Stop that work. File issue labeled `needs:decision`.
+Only owner answers #79 cards (reply or emoji); never answer for them.
 Record consequential decisions in existing minimal ADR format.
 
 ## Factory controls

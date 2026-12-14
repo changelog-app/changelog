@@ -30,3 +30,9 @@ emoji only. One #79 card per plan comment; card @mention replaces notice
 batching. Controller records one final receipt on source. Source and inbox
 commands, acks, hold/question emoji, reminders, source links and inbox
 discovery removed. Command-era answers without receipt get a fresh card.
+
+Owner decision 2026-12-14, Project chat: answer decision cards by comment
+(option C); no self-dispatch. Owner reply on #79 wakes controller: letter,
+`ok`/`yes`/👍 recommendation, `no`/👎 hold, `?` question; `#<source> <letter>`
+when several cards wait; ambiguous → one bot note, no receipt. Card emoji
+still count on next wake. Same receipt format.
