@@ -56,6 +56,18 @@ class AdmissionTests(unittest.TestCase):
         a.reconcile(7)
         self.assertEqual(self.writes, ["enqueue", "dequeue", "disarm"])
 
+    def test_conflict_dequeue_without_merge_group_readmits_only_after_a_newer_push(self):
+        self.q["timelineItems"]["nodes"] = [{"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",
+                                             "actor": {"login": "github-merge-queue"}, "beforeCommit": None,
+                                             "createdAt": "2026-01-01T10:00:00Z"}]
+        for pushed, expected, writes in ((None, "queue_unverified", []),
+                                         ("2026-01-01T09:59:00+00:00", "queue_unverified", []),
+                                         ("2026-01-01T10:05:00+00:00", None, ["enqueue"])):
+            with self.subTest(pushed=pushed), patch.object(a, "pushed", return_value=pushed and a.datetime.fromisoformat(pushed)):
+                self.writes.clear()
+                self.assertEqual(a.reconcile(7), expected)
+                self.assertEqual(self.writes, writes)
+
     def test_public_status_never_forwards_diagnostics_or_mismatched_revisions(self):
         bound = f"checks_failed:{self.head}:{self.base}"
         self.assertEqual(a.public_reason(self.p, bound), bound)
