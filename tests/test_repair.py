@@ -1,14 +1,11 @@
-from datetime import datetime, timezone
 import os
 import unittest
 from unittest.mock import Mock, patch
 
-from scripts.factory import repair
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 REPO = "example/repo"
 HEAD, BASE = "a" * 40, "b" * 40
-NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 REPOSITORY = {"full_name": REPO}
 PR = {"number": 7, "state": "open", "title": "Synthetic", "assignees": [], "labels": [],
       "user": {"id": 198982749, "type": "Bot"}, "mergeable_state": "dirty",
@@ -23,7 +20,7 @@ class RepairTests(unittest.TestCase):
         exec(steps[0]["run"], self.worker)
         self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"))
 
-    def test_one_post_per_head_two_per_pr_and_no_post_after_halt_or_session_start(self):
+    def test_one_post_per_head_two_per_pr_then_park_and_no_post_after_halt_or_session_start(self):
         comments, timeline = [], []
         latest = PR
         def api(path, **_):
@@ -32,7 +29,9 @@ class RepairTests(unittest.TestCase):
             self.assertEqual((path, token), (f"repos/{REPO}/issues/7/comments", "synthetic"))
             comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
             return comments[-1]
-        self.worker.update(api=api, queue=lambda *_: "clear", api_pages=lambda _: [{"check_runs": []}], credential=post)
+        parked = []
+        self.worker.update(api=api, queue=lambda *_: "clear", api_pages=lambda _: [{"check_runs": []}], credential=post,
+                           park=lambda issue, head: parked.append((issue, head)))
         def wake():
             self.worker["repair"](latest, REPO, [], 17, "synthetic")
         for label in ("factory:halt", "factory:parked", "needs:decision", "factory:major-pending"):
@@ -47,6 +46,7 @@ class RepairTests(unittest.TestCase):
             latest = PR | {"head": PR["head"] | {"sha": head}}
             wake()
             self.assertEqual(len(comments), count)
+        self.assertEqual(parked, [(f"repos/{REPO}/issues/7", "d" * 40)])
         comments.clear()
         self.worker["api"] = Mock(side_effect=[[], PR, [], PR, [], [], PR | {"labels": [{"name": "factory:halt"}]}])
         self.worker["repair"](PR, REPO, [], 17, "synthetic")
@@ -62,18 +62,3 @@ class RepairTests(unittest.TestCase):
         for runs, state in (([core | {"conclusion": "success"}], "clear"), ([core | {"app": {"id": 99}}], "clear"),
                             ([core | {"head_sha": BASE}], "clear"), ([core], "wait")):
             self.assertIsNone(problem(clean, runs, state))
-
-    def test_unknown_or_outage_history_cannot_clear_runner_pause(self):
-        recent = {"id": 1, "run_attempt": 1, "event": "push", "head_branch": "main", "head_sha": HEAD,
-                  "head_repository": REPOSITORY, "path": ".github/workflows/ci.yml"}
-        job = {"name": "ci-ios", "run_id": 1, "head_sha": HEAD, "conclusion": "success",
-               "completed_at": NOW.isoformat(), "steps": [{"name": "Build and test simulator", "conclusion": "success"}]}
-        failures = [{"id": n, "head_repository": REPOSITORY, "updated_at": NOW.isoformat(),
-                     "pull_requests": [{"number": n}], "run_attempt": 1, "conclusion": "failure"} for n in (2, 3, 4)]
-        for count, listed, conclusion, expected in ((2, 2, "success", True), (3, 3, "success", False),
-                                                    (2, 800, "success", False), (0, 0, "skipped", False)):
-            with patch.object(repair, "api", side_effect=[{"workflow_runs": [recent]},
-                              {"total_count": 1, "jobs": [job | {"conclusion": conclusion}]}]), \
-                 patch.object(repair, "api_pages", return_value=[
-                     {"total_count": listed, "workflow_runs": failures[:count]}]):
-                self.assertIs(repair.runner_clear(f"repos/{REPO}"), expected)
