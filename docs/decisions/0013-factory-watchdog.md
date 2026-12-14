@@ -61,7 +61,7 @@ Skip halted issues. Only the owner clears a halt.
 ### Recovery constraints
 
 These are limits on automated recovery, not a promise that a retry will run.
-The controller reserves missing-plan retries. Runner reruns, stuck-session
+The controller spends missing-plan retries. Runner reruns, stuck-session
 restarts and date-based unparking require manual recovery.
 For a stuck Copilot assignment, check the session timeline, linked PRs and
 pushes. Allow one reassignment through the normal assignment queue after
@@ -72,8 +72,11 @@ leave the issue parked for manual review. Preserve budgets across heads.
 For a major dependency update, Copilot works on an existing PR. Check that
 PR's approved head, session, and review progress before treating it as stuck.
 
-After 30 minutes without a plan, allow at most two reserved retries on the
-eligible issue. Wait for active planner runs.
+After 30 minutes without a plan, allow at most two retries per issue revision,
+shared with invalid-output retries. Owner decision 2026-12-13 (shrink pass):
+no repo-wide planner lock or reservation handshake; per-issue planner
+concurrency serializes runs. Verified plan with incomplete publish → controller
+finishes publish.
 
 Owner decision 2026-12-13: no runner-outage pause; unrelated red runs do not
 veto repair. The controller never reruns failed runners.

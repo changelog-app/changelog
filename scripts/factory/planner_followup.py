@@ -1,29 +1,22 @@
 #!/usr/bin/env python3
-"""Verify a published planner comment before any assignment."""
+"""Verify a published planner comment before any assignment; spend the shared retry budget on failure."""
 
 import json
 import os
 import re
-import subprocess
 import sys
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted_issue,
-    check_plan, form_requires_decision, parse_comment, repository, retry_context, revision, verify_comment,
+    ACTION_BOT_ID, InvalidPlan, PlanReason, admitted_issue, check_plan, form_requires_decision, parse_comment,
+    repository, retry_context, revision, verify_comment,
 )
-from scripts.factory.planner_recovery import RECEIPT, eligible, history
+from scripts.factory.planner_recovery import retry
+from scripts.factory.watchdog import api, run, write_json
 
 
 def published_plan(comment, issue_number):
     verify_comment(comment, issue_number)
     return parse_comment(comment.get("body"))
-
-
-def gh(*args, payload=None):
-    return subprocess.run(
-        ["gh", *args], input=json.dumps(payload) if payload is not None else None,
-        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    ).stdout
 
 
 def output(**fields):
@@ -47,7 +40,7 @@ def retry_input(event, issue_number):
 
 
 def live_issue(issue_number):
-    return json.loads(gh("api", f"repos/{repository()}/issues/{issue_number}"))
+    return api(f"repos/{repository()}/issues/{issue_number}")
 
 
 def verify_revision(issue, expected):
@@ -55,41 +48,8 @@ def verify_revision(issue, expected):
         raise InvalidPlan(PlanReason.ISSUE_CHANGED)
 
 
-def check_recovery(issue_number, inputs, actor, issue, *, preflight=False, routed=False):
-    receipt_id = inputs["recovery_id"]
-    allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
-    if (not re.fullmatch(r"[1-9][0-9]*", receipt_id) or inputs["reason"] != "missing_plan"
-            or not isinstance(allowed, list) or not eligible(issue, frozenset(allowed), routed=routed)
-            or actor != issue["user"]["login"]):
-        raise ValueError("Invalid planner recovery admission.")
-    verify_revision(issue, (inputs["title_hash"], inputs["input_hash"]))
-    receipt = json.loads(gh("api", f"repos/{repository()}/issues/comments/{receipt_id}"))
-    verify_comment(receipt, issue_number)
-    match = RECEIPT.fullmatch(receipt["body"])
-    if (not match or match.groups()[1:] != revision(issue) or receipt["id"] != int(receipt_id)):
-        raise ValueError("Invalid planner recovery reservation.")
-    if preflight:
-        pages = json.loads(gh("api", "--paginate", "--slurp",
-                              f"repos/{repository()}/issues/{issue_number}/comments?per_page=100"))
-        receipts = history([comment for page in pages for comment in page], issue_number)
-        if not receipts or receipts[-1]["id"] != receipt["id"]:
-            raise ValueError("Superseded planner recovery.")
-
-
-def check_publication(routed=False, *, cleanup=False):
-    number = int(os.environ["ISSUE_NUMBER"])
-    inputs, actor = retry_input(event_payload(), number)
-    issue = live_issue(number)
-    check_recovery(number, inputs, actor, issue, routed=routed)
-    if not cleanup:
-        comment_id = os.environ["COMMENT_ID"]
-        if not re.fullmatch(r"[1-9][0-9]*", comment_id):
-            raise InvalidPlan(PlanReason.UNVERIFIED_COMMENT)
-        plan = published_plan(json.loads(gh("api", f"repos/{repository()}/issues/comments/{comment_id}")), number)
-        check_plan(plan, form_requires_decision(issue["body"]))
-
-
 def check_retry():
+    """Admit a controller dispatch only for the same allowlisted issue revision."""
     issue_number = int(os.environ["ISSUE_NUMBER"])
     inputs, actor = retry_input(event_payload(), issue_number)
     issue = live_issue(issue_number)
@@ -98,38 +58,7 @@ def check_retry():
             or not admitted_issue(actor, issue, frozenset(allowed))):
         raise ValueError("Invalid retry admission.")
     verify_revision(issue, (inputs["title_hash"], inputs["input_hash"]))
-    if inputs.get("recovery_id"):
-        check_recovery(issue_number, inputs, actor, issue, preflight=True)
-        output(reason="")
-    else:
-        output(reason=PlanReason(inputs["reason"]).value)
-
-
-def recover(reason, issue_number, comment_path, event, expected):
-    recovery = event.get("inputs", {}).get("recovery_id")
-    # Delete only the unchanged Actions comment returned by this run's safe output.
-    if comment_path:
-        if recovery:
-            check_publication(cleanup=True)
-        verify_comment(json.loads(gh("api", comment_path)), issue_number)
-        gh("api", "--method", "DELETE", comment_path)
-    if recovery:
-        return 1  # Watchdog owns the missing-plan budget and exhaustion report.
-    if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
-        gh("issue", "comment", str(issue_number), "--repo", repository(),
-           "--body", f"{PLAN_FAILED_MARKER}{reason.value} -->")
-        gh("label", "create", PLAN_FAILED_LABEL, "--repo", repository(), "--color", "b60205", "--force")
-        gh("issue", "edit", str(issue_number), "--repo", repository(), "--add-label", PLAN_FAILED_LABEL)
-        return 1
-    if reason in (PlanReason.ISSUE_CHANGED, PlanReason.BAD_FORM) or os.environ["GITHUB_RUN_ATTEMPT"] != "1":
-        return 1
-    gh("api", "--method", "POST", f"repos/{repository()}/actions/workflows/factory-planner.lock.yml/dispatches", "--input", "-",
-       payload={"ref": "main", "inputs": {
-           "issue_number": str(issue_number), "reason": reason.value,
-           "title_hash": expected[0], "input_hash": expected[1],
-           "aw_context": json.dumps(retry_context(issue_number, event["sender"]["login"])),
-       }})
-    return 0
+    output(reason="" if inputs["reason"] == "missing_plan" else PlanReason(inputs["reason"]).value)
 
 
 def main():
@@ -139,15 +68,13 @@ def main():
         raise ValueError("Invalid issue or comment.")
     event = event_payload()
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
-        inputs, actor = retry_input(event, issue_number)
+        inputs, _ = retry_input(event, issue_number)
         expected = inputs["title_hash"], inputs["input_hash"]
-        if inputs.get("recovery_id"):
-            check_recovery(issue_number, inputs, actor, live_issue(issue_number))
     else:
         expected = revision(event["issue"])
     comment_path = f"repos/{repository()}/issues/comments/{comment_id}" if comment_id else None
     if comment_path:
-        comment = json.loads(gh("api", comment_path))
+        comment = api(comment_path)
         verify_comment(comment, issue_number)
     try:
         issue = live_issue(issue_number)
@@ -159,7 +86,14 @@ def main():
         check_plan(plan, sensitive)
     except InvalidPlan as error:
         record_failure(error.reason)
-        return recover(error.reason, issue_number, comment_path, event, expected)
+        if comment_path:
+            # Delete only the unchanged Actions comment returned by this run's safe output.
+            verify_comment(api(comment_path), issue_number)
+            run("api", "--method", "DELETE", comment_path)
+        if error.reason not in (PlanReason.ISSUE_CHANGED, PlanReason.BAD_FORM) and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
+            comments = api(f"repos/{repository()}/issues/{issue_number}/comments?per_page=100", paginate=True)
+            retry(repository(), issue, comments, error.reason.value, write_json)
+        return 1
     output(decision_needed=str(plan.decision_needed).lower(), title_hash=expected[0], input_hash=expected[1])
     return 0
 
@@ -176,13 +110,10 @@ def cli():
         if sys.argv[1:] == ["--check-retry"]:
             check_retry()
             return 0
-        if sys.argv[1:] in (["--check-publication"], ["--check-publication", "--decision-queued"]):
-            check_publication("--decision-queued" in sys.argv)
-            return 0
         return main()
     except InvalidPlan as error:
         record_failure(error.reason)
-    except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
+    except (KeyError, OSError, TypeError, ValueError, RuntimeError):
         record_failure(PlanReason.VERIFICATION_ERROR)
     return 1
 

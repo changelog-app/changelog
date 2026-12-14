@@ -38,11 +38,9 @@ def main(mode):
         raise ValueError("Invalid factory author allowlist")
     if mode == "plan":
         from . import planner_recovery
-        def replan(issue):
-            entry = planner_recovery.reconcile(repo, issue, datetime.now(timezone.utc), allowed, api, write_json)
-            if entry:
-                print(f"::warning::Planner requires review on #{positive(issue['number'])}.")
-        inspect(api(root + "/issues?state=open&per_page=100", paginate=True), replan)
+        now = datetime.now(timezone.utc)
+        inspect(api(root + "/issues?state=open&per_page=100", paginate=True),
+                lambda issue: planner_recovery.reconcile(repo, issue, now, frozenset(allowed), api, write_json))
         return
     if mode != "stop":
         raise ValueError("Invalid controller mode")
