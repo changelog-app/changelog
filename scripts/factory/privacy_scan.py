@@ -10,6 +10,7 @@ from .health_cards import card
 from .privacy import denylisted
 
 SHA = re.compile(r"[0-9a-f]{40}")
+NOREPLY = re.compile(r"[^@\s]+@users\.noreply\.github\.com|noreply@github\.com")
 LABELS = ["factory:halt", "factory:privacy"]
 
 
@@ -25,6 +26,12 @@ def pushed_text(before, after):
     added = [line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")]
     paths = git("diff", "--name-only", "--no-renames", before, after, "--").splitlines()
     return "\n".join([*paths, git("log", "--format=%B", f"{before}..{after}"), *added])
+
+
+def identities_public(before, after):
+    """Every pushed commit must carry GitHub noreply author and committer addresses."""
+    emails = git("log", "--format=%ae%n%ce", f"{before}..{after}").split()
+    return all(NOREPLY.fullmatch(email.lower()) for email in emails)
 
 
 def app(method, path, payload=None):
@@ -61,7 +68,8 @@ def revert(repo, before, after):
 def main(argv):
     before, after = os.environ["BEFORE"], os.environ["AFTER"]
     if argv == ["scan"]:
-        hit = denylisted(pushed_text(before, after), os.environ["FACTORY_PRIVACY_DENYLIST"])
+        hit = (denylisted(pushed_text(before, after), os.environ["FACTORY_PRIVACY_DENYLIST"])
+               or not identities_public(before, after))
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print(f"hit={str(hit).lower()}", file=output)
         print("privacy check failed" if hit else "privacy check passed")

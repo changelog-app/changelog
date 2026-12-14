@@ -198,7 +198,9 @@ If either artifact is missing or expired, it rebuilds both.
 Owner decision 2026-12-13 removed PR-time trusted checks, smoke and the Swift
 CodeQL shadow. Controller `privacy` job (env `factory`) scans every push to
 `main`: added lines, touched paths, commit messages of `before..after`, against
-`FACTORY_PRIVACY_DENYLIST` terms only. Output = boolean; match text never logged.
+`FACTORY_PRIVACY_DENYLIST` terms, plus author/committer of each pushed commit
+must be `*@users.noreply.github.com` or `noreply@github.com`. Output = boolean;
+match text and addresses never logged.
 Hit → `privacy-revert` (env `factory-write`, App token) opens
 `fix/privacy-revert-<sha>` whose tree equals pre-push tree, labels it
 `factory:halt` + `factory:privacy`, posts one #79 card "privacy check failed".
