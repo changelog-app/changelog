@@ -15,8 +15,9 @@ WAIT = timedelta(minutes=30)
 SKIPPED = "factory:critic-skipped"
 REQUEST = "<!-- factory-review-requested:v1:{} -->"
 FIX = "<!-- factory-review-fix:v1:"
-# gh-aw appends a footer after the agent text, so the verdict marker is line-anchored, not last.
-VERDICT = re.compile(r"(?m)^<!-- factory-review:v1:([a-f0-9]{40}):(clean|must-fix) -->$")
+# gh-aw strips HTML comments from agent output and appends a footer: the verdict is a visible, line-anchored line.
+VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
+HEADER = re.compile(r"Factory review \(v1\) ([a-f0-9]{40})\n")
 SHA = re.compile(r"[a-f0-9]{40}")
 MAX_DIFF = 40_000
 
@@ -26,9 +27,10 @@ def bot(c):
 
 
 def verdict(c):
-    """Bot comment opening `Factory review (v1)` with exactly one verdict marker, else None."""
-    found = VERDICT.findall(c["body"]) if bot(c) and c["body"].startswith("Factory review (v1) ") else []
-    return found[0] if len(found) == 1 else None
+    """(head, clean|must-fix) for a bot comment opening `Factory review (v1) <head>` with one Verdict line."""
+    head = HEADER.match(c["body"]) if bot(c) else None
+    found = VERDICT.findall(c["body"]) if head else []
+    return (head[1], found[0]) if len(found) == 1 else None
 
 
 def state(comments):
@@ -82,16 +84,14 @@ def collect():
 
 
 def valid(body, head):
-    """Agent text up to the marker: `Factory review (v1) <head>`, Must-fix, Nits; marker agrees with must-fix."""
+    """`Factory review (v1) <head>`, `Verdict:`, Must-fix and Nits; verdict agrees with must-fix bullets."""
     found = VERDICT.findall(body)
-    if len(found) != 1 or found[0][0] != head:
+    sections = re.match(rf"Factory review \(v1\) {head}\n+Verdict: (clean|must-fix)\n+Must-fix:\n((?:- [^\n@]+\n)+)"
+                        r"\n*Nits:\n((?:- [^\n@]+(?:\n|$))+)", body)
+    if len(found) != 1 or not sections:
         return False
-    text = body[:VERDICT.search(body).start()]
-    sections = re.fullmatch(rf"Factory review \(v1\) {head}\n+Must-fix:\n((?:- [^\n@]+\n)+)\n*Nits:\n((?:- [^\n@]+\n)+)\n*", text)
-    if not sections:
-        return False
-    must = [line for line in sections[1].splitlines() if line.strip().lower() != "- none"]
-    return bool(must) == (found[0][1] == "must-fix")
+    must = [line for line in sections[2].splitlines() if line.strip().lower() != "- none"]
+    return bool(must) == (sections[1] == "must-fix")
 
 
 def verify():

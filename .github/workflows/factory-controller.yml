@@ -613,9 +613,8 @@ jobs:
               if any(c["user"]["id"] == owner and "<!-- factory-review-fix:v1:" in c["body"] for c in comments):
                   return None
               verdicts = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
-                          and c["body"].startswith("Factory review (v1) ")
-                          and len(re.findall(r"(?m)^<!-- factory-review:v1:[a-f0-9]{40}:(?:clean|must-fix) -->$", c["body"])) == 1
-                          and re.search(r"(?m)^<!-- factory-review:v1:[a-f0-9]{40}:must-fix -->$", c["body"])]
+                          and re.match(r"Factory review \(v1\) [a-f0-9]{40}\n", c["body"])
+                          and re.findall(r"(?m)^Verdict: (clean|must-fix)$", c["body"]) == ["must-fix"]]
               if not verdicts:
                   return None
               url = verdicts[-1]["html_url"]
