@@ -21,8 +21,10 @@ by issue or PR number. Post one card per item and progress timestamp. Include
 the number, UTC timestamp and what the factory checked. Exclude work waiting
 for an owner decision, halted or parked work, and blocked or rejected work.
 Keep repair attempts, safety alerts and the weekly digest separate.
-Report observable setup problems in Factory status. Decisions contains only
-owner decisions and the stall alert. No external monitor or wake service.
+Report observable setup problems in Factory status. Decisions contains
+owner decisions and health alerts. Under the [#84 choice A receipt](https://github.com/changelog-app/changelog/issues/84#issuecomment-7651784643),
+the controller also reports a failed autonomy gate through this alert path.
+Post once until the gate passes again. No external monitor or wake service.
 The controller routes issue and comment events, closed PRs, completed `CI`
 and `Factory Planner` runs, manual dispatch and one off-minute backup cron.
 No self-dispatch or duplicate watchdog sweep. Events grant no authority.

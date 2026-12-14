@@ -56,8 +56,9 @@ Eight workflow sources remain:
 
 ### Autonomy acceptance gate
 
-Status: unverified. Use the [#84 evidence window](https://github.com/changelog-app/changelog/issues/84)
-for the controller deployed on `main`.
+The scheduled controller records PASS or FAIL on
+[#84](https://github.com/changelog-app/changelog/issues/84) and Factory status (#147).
+One Decisions card opens per failure episode. Missing evidence cannot produce PASS.
 Keep human and laptop recovery available until all three conditions hold:
 
 1. Three consecutive UTC days each have a daily canary merged within two
@@ -65,12 +66,12 @@ Keep human and laptop recovery available until all three conditions hold:
    Copilot PR, successful `ci-core` and `ci-ios` runs on the merged PR head,
    and native merge. A skipped day, a tap, a bypass or a relaxed check breaks
    the streak.
-2. One weekly drill recovers within 30 minutes. Record the interrupted
-   controller run. Link the first subsequent run that resumed reconciliation
-   through a GitHub event or backup cron. Use
-   GitHub timestamps for elapsed time. A manual restart fails the drill.
-3. The preceding 72 hours have zero human or laptop dispatches. Missing
-   history is unknown, not zero.
+2. The first scheduled sweep of the ISO week arms a drill on #84. The next
+   eligible event records its run and skips reconciliation once. A later event or
+   backup cron must finish a live PR sweep within 30 minutes. The controller
+   measures time between GitHub receipts. A manual restart fails the drill.
+3. The preceding 72 hours contain no owner or coordinator dispatches, label
+   changes, assignments or comments except verified Decisions answers.
 
 Only then report **verified autonomous**. A green isolation probe or an
 ordinary merged PR does not count as a daily canary.
