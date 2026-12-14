@@ -305,6 +305,8 @@ jobs:
       actions: write
       contents: read
       issues: write
+      # Actions-token comments and labels on PRs need pull-requests: write.
+      pull-requests: write
     outputs:
       reasons: ${{ steps.admit.outputs.reasons }}
     steps:
