@@ -1,0 +1,16 @@
+# Architecture decision records
+
+- [0001](0001-native-ios.md): Native iPhone app
+- [0002](0002-storage.md): Shared storage and local journal
+- [0003](0003-public-privacy.md): Public repository privacy gate
+- [0004](0004-factory.md): Factory review and release
+- [0005](0005-reuse.md): Reuse existing tools
+- [0006](0006-xcodegen.md): Generate the Xcode project
+- [0007](0007-costs.md): Budget and billing
+- [0008](0008-minimum-ios.md): Minimum iOS version
+- [0009](0009-public-agent-output.md): Public agent output and private inputs
+- [0010](0010-control-plane.md): Control-plane merge policy
+- [0011](0011-iterative-factory.md): Iterative factory delivery
+- [0012](0012-vendored-skills.md): Vendored agent skills
+- [0013](0013-factory-watchdog.md): Factory reconciliation and bounded repair
+- [0014](0014-decision-inbox.md): Decision inbox
