@@ -11,6 +11,20 @@ Spark free plan. Keep a thin on-device journal and App Group snapshot for
 widgets and shortcuts. Say "Saved" only after a locally verified write. Keep
 Android possible.
 
+## Quick-log journal
+Append one JSON event per line in Application Support. Exclude the journal
+directory from backups. Protect the file with
+`completeUntilFirstUserAuthentication` before writing care data. After a
+restart, the journal stays unreadable until the first unlock. Locking the
+phone again does not block access.
+[Owner chose A](https://github.com/changelog-app/changelog/issues/205#issuecomment-7694683007).
+
+Sync each append to disk and read it back before confirming a save. Replay
+complete lines on launch; discard an incomplete final line before the next
+append. Match nursing stops to starts by event ID. Store only the bottle
+unit preference in `UserDefaults`; keep event data in the journal. No App
+Group or backend for quick log.
+
 ## Consequences
 Design offline reconciliation and privacy before implementation. Phase 1A
 shipped no backend.

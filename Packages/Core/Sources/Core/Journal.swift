@@ -1,0 +1,130 @@
+import Foundation
+
+public enum JournalError: Error, Equatable {
+  case invalidLocation
+  case protectionUnavailable
+  case duplicateEvent
+  case invalidNursingTransition
+  case verificationFailed
+}
+
+/// Share one journal per file. Its parent directory must be dedicated to the journal.
+public actor Journal {
+  private let url: URL
+  private let readBack: @Sendable (URL, UInt64) throws -> Data
+
+  public init(url: URL) {
+    self.url = url
+    self.readBack = Self.readSuffix
+  }
+
+  init(url: URL, readBack: @escaping @Sendable (URL, UInt64) throws -> Data) {
+    self.url = url
+    self.readBack = readBack
+  }
+
+  public func load() throws -> [CareEvent] {
+    try prepareFile()
+    return try Self.replay(Data(contentsOf: url)).events
+  }
+
+  public func append(_ event: CareEvent) throws {
+    try prepareFile()
+    let bytes = try Data(contentsOf: url)
+    let (events, offset) = try Self.replay(bytes)
+    guard !events.contains(where: { $0.id == event.id }) else { throw JournalError.duplicateEvent }
+    switch event.kind {
+    case .nursingStart:
+      guard Summary(events: events).openNursing == nil else {
+        throw JournalError.invalidNursingTransition
+      }
+    case .nursingStop(let startID):
+      guard Summary(events: events).openNursing?.id == startID else {
+        throw JournalError.invalidNursingTransition
+      }
+    default: break
+    }
+
+    var line = try JSONEncoder().encode(event)
+    line.append(0x0A)
+    let writer = try FileHandle(forWritingTo: url)
+    defer { try? writer.close() }
+    if offset < bytes.count {
+      try writer.truncate(atOffset: UInt64(offset))
+    }
+    try writer.seek(toOffset: UInt64(offset))
+    try writer.write(contentsOf: line)
+    try writer.synchronize()
+
+    let stored = try readBack(url, UInt64(offset))
+    guard stored == line, (try? JSONDecoder().decode(CareEvent.self, from: stored)) == event else {
+      throw JournalError.verificationFailed
+    }
+  }
+
+  private static func readSuffix(url: URL, offset: UInt64) throws -> Data {
+    let reader = try FileHandle(forReadingFrom: url)
+    defer { try? reader.close() }
+    try reader.seek(toOffset: offset)
+    return try reader.readToEnd() ?? Data()
+  }
+
+  private static func replay(_ data: Data) throws -> (events: [CareEvent], offset: Int) {
+    let decoder = JSONDecoder()
+    var events: [CareEvent] = []
+    var start = data.startIndex
+    for end in data.indices where data[end] == 0x0A {
+      events.append(try decoder.decode(CareEvent.self, from: data[start..<end]))
+      start = end + 1
+    }
+    return (events, start)
+  }
+
+  private func prepareFile() throws {
+    guard url.isFileURL else { throw JournalError.invalidLocation }
+    let manager = FileManager.default
+    let directory = url.deletingLastPathComponent()
+    try manager.createDirectory(
+      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    guard
+      try manager.attributesOfItem(atPath: directory.path)[.type] as? FileAttributeType
+        == .typeDirectory
+    else { throw JournalError.invalidLocation }
+
+    #if canImport(Darwin)
+      var backupDirectory = directory
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try backupDirectory.setResourceValues(values)
+      backupDirectory.removeAllCachedResourceValues()
+      guard
+        try backupDirectory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+          == true
+      else { throw JournalError.protectionUnavailable }
+    #endif
+
+    if !manager.fileExists(atPath: url.path) {
+      #if os(iOS)
+        try Data().write(
+          to: url,
+          options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
+      #else
+        try Data().write(to: url, options: .withoutOverwriting)
+      #endif
+    }
+    let attributes = try manager.attributesOfItem(atPath: url.path)
+    guard attributes[.type] as? FileAttributeType == .typeRegular else {
+      throw JournalError.invalidLocation
+    }
+    #if os(iOS)
+      #if targetEnvironment(simulator)
+        // Simulators without a keybag may omit the protection attribute.
+        if attributes[.protectionKey] == nil { return }
+      #endif
+      guard
+        attributes[.protectionKey] as? FileProtectionType
+          == .completeUntilFirstUserAuthentication
+      else { throw JournalError.protectionUnavailable }
+    #endif
+  }
+}

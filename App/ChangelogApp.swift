@@ -1,10 +1,16 @@
+import Core
 import SwiftUI
 
 @main
 struct ChangelogApp: App {
+  @State private var store = QuickLogStore(
+    journal: Journal(
+      url: URL.applicationSupportDirectory.appending(path: "CareJournal/events.jsonl"))
+  )
+
   var body: some Scene {
     WindowGroup {
-      Text("Hello, Changelog")
+      QuickLogView(store: store)
         .safeAreaInset(edge: .bottom) {
           let version =
             Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
