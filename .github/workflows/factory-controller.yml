@@ -81,8 +81,7 @@ jobs:
   assign:
     needs: assignment-plan
     if: >-
-      github.ref == 'refs/heads/main' && !cancelled() &&
-      (github.event_name != 'pull_request' || github.event.pull_request.merged) &&
+      github.ref == 'refs/heads/main' && !cancelled() && github.event_name != 'pull_request' &&
       (inputs.dry_run || (vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.assignment-plan.result == 'success' && needs.assignment-plan.outputs.grant != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -263,8 +262,7 @@ jobs:
     needs: wake
     if: >-
       needs.wake.outputs.proceed == 'true' &&
-      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
-      (github.event_name != 'pull_request' || github.event.pull_request.merged) &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name != 'pull_request' &&
       (github.event_name != 'issues' || github.event.action == 'labeled' || github.event.action == 'unlabeled')
     environment: factory-write
     runs-on: ubuntu-24.04
@@ -761,7 +759,7 @@ jobs:
 
   dashboard:
     needs: report
-    if: github.ref == 'refs/heads/main' && !inputs.dry_run
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run && github.event_name != 'pull_request'
     environment: factory
     runs-on: ubuntu-24.04
     timeout-minutes: 10
