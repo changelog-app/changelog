@@ -31,7 +31,9 @@ failed; a [later `main` run](https://github.com/changelog-app/changelog/actions/
 published `Changelog-unsigned-device` and `Changelog-unsigned-simulator`.
 End-to-end red-CI repair unverified. Under the [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753),
 `ci.yml` owns both required jobs and unsigned artifacts; release stub
-removed. No workflow signs or publishes a TestFlight build.
+removed. Owner decision 2026-12-14 (Apple Developer Program): CI
+`testflight` job uploads internal TestFlight builds from `main` pushes,
+inactive until env `testflight` holds the App Store Connect key.
 
 Keep the [threat model](../THREAT-MODEL.md) release gate, including
 check-provenance, head-binding and grant-consumption risks.

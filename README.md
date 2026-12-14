@@ -27,7 +27,7 @@ Use the [Idea form](https://github.com/kivarsha/changelog/issues/new?template=id
 
 Check [Factory status](https://github.com/changelog-app/changelog/issues/147) for open work and the weekly digest. Answer a question in [Decisions](https://github.com/changelog-app/changelog/issues/79) by reacting to its comment. The source issue records your answer.
 
-To try the app, download the unsigned iPhone artifact from a **CI** run on `main`. Follow the [installation steps](docs/OWNER-SETUP.md#try-changelog-on-an-iphone) to sign it locally.
+To try the app, install it from TestFlight. The [setup steps](docs/OWNER-SETUP.md#install-changelog-with-testflight) cover the one-time App Store Connect work.
 
 - `factory:parked` means the work is deferred. It can resume if its recorded condition is met.
 - `factory:halt` stops automation where the label applies until the owner clears it.

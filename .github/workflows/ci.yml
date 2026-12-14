@@ -283,3 +283,48 @@ jobs:
           path: ${{ runner.temp }}/Changelog-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
+
+  testflight:
+    # Owner decision 2026-12-14: TestFlight install path. Inactive until the testflight environment has its secrets.
+    needs: ci-ios
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.ci-ios.result == 'success'
+    environment: testflight
+    concurrency: {group: testflight-upload, cancel-in-progress: false}
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Skip until App Store Connect secrets exist
+        id: ready
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$TEAM_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::TestFlight upload skipped: the testflight environment needs ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID."
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned XcodeGen
+        if: steps.ready.outputs.ready == 'true'
+        run: bash scripts/install-xcodegen.sh
+      - name: Archive, cloud-sign and upload to TestFlight
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: bash scripts/testflight-upload.sh
+      - name: Delete the API key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

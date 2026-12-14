@@ -20,6 +20,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
+        # No export-compliance prompt in TestFlight: the app uses only exempt encryption.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         SWIFT_VERSION: "6.0"
   CoreAppTests:
     type: bundle.unit-test

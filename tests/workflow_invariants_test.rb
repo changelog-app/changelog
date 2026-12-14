@@ -7,7 +7,7 @@ require_relative "../scripts/factory/models"
 class WorkflowInvariantsTest < Minitest::Test
   I = FactoryWorkflowInvariants
   SHA = "a" * 40
-  VERIFIED = %w[factory factory-write factory-assign].freeze
+  VERIFIED = %w[factory factory-write factory-assign testflight].freeze
   EVENTS = { "pull_request" => { "types" => ["closed"] }, "push" => { "branches" => ["main"] } }.freeze
 
   def workflow(job, id = "privacy", event = nil)
@@ -89,6 +89,20 @@ class WorkflowInvariantsTest < Minitest::Test
       refute_empty policy(workflow(j))
     end
     refute_empty policy(workflow(reader.merge("cache-mode" => "read")))
+  end
+
+  def test_testflight_secrets_only_in_the_main_push_release_job
+    ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
+      .transform_keys { |key| key == true ? "on" : key }
+    release = ci["jobs"]["testflight"]
+    check = ->(job, id = "testflight") { policy(ci.merge("jobs" => ci["jobs"].merge(id => job)), I::CI) }
+    assert_empty check.call(release)
+    refute_empty check.call(release.merge("if" => "needs.ci-ios.result == 'success'"))
+    refute_empty check.call(release.merge("if" => release["if"].sub("github.event_name == 'push'", "true")))
+    refute_empty check.call(release.merge("runs-on" => "self-hosted"))
+    refute_empty check.call(release.merge("container" => "example/image"))
+    refute_empty check.call(release.merge("permissions" => { "contents" => "write" }))
+    refute_empty check.call(release, "ci-ios")
   end
 
   def test_sparse_checkout_only_for_generated_gh_aw_runs
