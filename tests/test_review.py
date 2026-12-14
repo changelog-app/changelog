@@ -1,4 +1,8 @@
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from scripts.factory import review
 from scripts.factory.planner_followup import critic_ran
@@ -25,6 +29,23 @@ class ReviewTests(unittest.TestCase):
                     f"Factory review (v1) {HEAD}\n\nMust-fix:\n- none\n\nNits:\n- link\n\nclean"):
             with self.subTest(bad=bad[-60:]):
                 self.assertFalse(review.valid(bad, HEAD))
+
+    def test_collect_gives_critic_plan_description_and_diff(self):
+        # #206: screenshots claimed in the description failed plan criteria; critic must see the claim.
+        pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"},
+              "body": "Fixes #4\n\n![dark](shot.png)" + "x" * 9_000}
+        plan = {"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t", "body": "Factory plan (v1)\nShow dark mode."}
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
+                           GITHUB_OUTPUT=str(Path(directory, "out"))), \
+                patch.object(review, "api", side_effect=lambda path, **_: pr if path.endswith("/pulls/5") else [plan]), \
+                patch.object(review, "run", return_value="+ diff"):
+            review.collect()
+            text = Path(directory, "out").read_text()
+        self.assertIn("Published plan:\n\nFactory plan (v1)\nShow dark mode.", text)
+        self.assertIn("Pull request description:\n\nFixes #4\n\n![dark](shot.png)", text)
+        self.assertNotIn("x" * 8_000, text)
+        self.assertIn("```diff\n+ diff\n```", text)
 
     def test_plan_critic_line_present_once_and_not_unavailable(self):
         self.assertTrue(critic_ran("Factory plan (v1)\nCritic (plan-critic): no must-fix\n"))
