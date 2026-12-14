@@ -70,7 +70,8 @@ Owner decision 2026-12-13 removed PR-time trusted checks (`changelog-checks`,
 #89/#151/#161 gates), post-merge smoke and the Swift CodeQL shadow. Admission =
 required `ci-core` + `ci-ios`, finished Copilot session, no hold label.
 Residual: no PR-time privacy or scope gate. Mitigation: controller scans every
-push to `main` for denylist terms; hit → halted revert PR + one #79 card.
+push to `main` for denylist terms and non-noreply commit addresses; hit → halted
+revert PR + one #79 card. A revert cannot remove commit metadata already on `main`.
 Content stays public until revert merges.
 The ruleset alone does not enforce this admission policy. The owner
 accepts the risk that an agent could weaken in-repo guards for future PRs.

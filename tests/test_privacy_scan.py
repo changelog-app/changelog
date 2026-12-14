@@ -39,6 +39,38 @@ class PushedRangeTests(unittest.TestCase):
                 for bad in (("0" * 40, after), ("main", after)):
                     self.assertRaises(ValueError, scan.pushed_text, *bad)
 
+    def test_pushed_commits_need_noreply_author_and_committer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args, **env):
+                return subprocess.check_output(["git", "-C", directory, *args], text=True,
+                                               env=os.environ | env).strip()
+
+            def commit(author, committer):
+                Path(directory, "f.txt").write_text(author + committer)
+                git("add", "-A")
+                git("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "x",
+                    GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL=author, GIT_COMMITTER_NAME="c", GIT_COMMITTER_EMAIL=committer)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            base = commit("1+bot@users.noreply.github.com", "noreply@github.com")
+            good = commit("2+Dev@Users.NoReply.GitHub.com", "noreply@github.com")
+            with patch.object(scan, "git", lambda *args: git(*args)):
+                self.assertTrue(scan.identities_public(base, good))
+                for author, committer in (("dev@example.invalid", "noreply@github.com"),
+                                          ("3+dev@users.noreply.github.com", "ci@example.invalid")):
+                    with self.subTest(author=author, committer=committer):
+                        self.assertFalse(scan.identities_public(good, commit(author, committer)))
+
+    def test_identity_failure_alone_reports_a_hit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "out"
+            env = {"BEFORE": BEFORE, "AFTER": AFTER, "FACTORY_PRIVACY_DENYLIST": "secretterm", "GITHUB_OUTPUT": str(output)}
+            with patch.dict(os.environ, env), patch.object(scan, "pushed_text", return_value="routine"), \
+                    patch.object(scan, "identities_public", return_value=False), contextlib.redirect_stdout(io.StringIO()):
+                scan.main(["scan"])
+            self.assertEqual(output.read_text(), "hit=true\n")
+
     def test_only_denylist_terms_hit_not_routine_emails_or_ids(self):
         routine = "Co-authored-by: Bot <1+bot@users.noreply.example.com>\ncomment 7681966839"
         self.assertFalse(privacy.denylisted(routine, "privateword"))

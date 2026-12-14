@@ -162,8 +162,9 @@ Factory status reports it, and a second sweep neither requeues nor nudges that h
 3. Keep `FACTORY_PRIVACY_DENYLIST` in `factory` environment secrets. Never
    show, print, commit or send its value.
 
-Every push to `main` is checked against the denylist. If a private term turns
-up, the controller opens a revert PR labeled `factory:halt` and
+Every push to `main` is checked against the denylist, and every pushed commit
+must use a GitHub noreply address for its author and committer. If either check
+fails, the controller opens a revert PR labeled `factory:halt` and
 `factory:privacy` and posts "privacy check failed" in Decisions. It never shows
 what matched. Review the revert, merge it yourself, then clear the halt. The old
 `factory:trusted-state-…` label on [PR #154](https://github.com/changelog-app/changelog/pull/154)
