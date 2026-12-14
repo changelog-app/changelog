@@ -10,23 +10,7 @@ if [[ ! "$repo" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ || "$repo" == */. || "$repo" 
   exit 1
 fi
 api="repos/$repo"
-verify_issuer() {
-  : "${FACTORY_CHECKS_APP_ID:?Set the independently verified checks-only App ID}"
-  local merge_id checks_id
-  merge_id="$(gh api "$api/environments/factory-write/variables/FACTORY_APP_ID" --jq .value)"
-  checks_id="$(gh api "$api/environments/factory-checks/variables/FACTORY_CHECKS_APP_ID" --jq .value)"
-  if [[ ! "$merge_id" =~ ^[1-9][0-9]*$ || ! "$FACTORY_CHECKS_APP_ID" =~ ^[1-9][0-9]*$ ||
-        "$FACTORY_CHECKS_APP_ID" == "$merge_id" ]]; then
-    echo "Expected distinct positive App IDs for the checks issuer and merge App." >&2
-    return 1
-  fi
-  if [[ "$FACTORY_CHECKS_APP_ID" != "$checks_id" ]]; then
-    echo "The supplied checks issuer does not match FACTORY_CHECKS_APP_ID in factory-checks." >&2
-    return 1
-  fi
-}
 verify_rules() {
-  verify_issuer
   local ruleset actions_id
   actions_id="$(gh api apps/github-actions --jq .id)"
   ruleset="$(gh api --paginate "$api/rulesets" --jq '.[] | select(.name == "factory-main") | .id')"
@@ -40,7 +24,7 @@ verify_rules() {
 }
 verify_environments() {
   local environment
-  for environment in factory factory-assign factory-write factory-checks; do
+  for environment in factory factory-assign factory-write; do
     gh api "$api/environments/$environment" |
       jq -e --arg env "$environment" '.name == $env and
         .deployment_branch_policy == {custom_branch_policies: true, protected_branches: false}' >/dev/null
@@ -50,10 +34,6 @@ verify_environments() {
     echo "$environment: main branch only."
   done
 }
-if [[ "${1:-}" == issuer ]]; then
-  verify_issuer
-  exit
-fi
 if [[ "${1:-}" == rules ]]; then
   verify_rules
   exit
@@ -72,18 +52,14 @@ echo "Expected: all external fork contributors require workflow approval."
 gh api "$api/actions/permissions/fork-pr-contributor-approval"
 echo "Expected: zero repository-level secrets."
 gh api "$api/actions/secrets" --jq '{total_count}'
-echo "Expected: factory, factory-assign, factory-write and factory-checks restricted to main; confirm enforcement on the current plan."
+echo "Expected: factory, factory-assign and factory-write restricted to main; confirm enforcement on the current plan."
 verify_environments
 echo "Expected: Copilot workflow approval disabled; agent PR jobs have no secrets and firewall remains on."
 gh api "$api/copilot/cloud-agent/configuration" \
   --jq '{require_actions_workflow_approval, is_firewall_enabled}'
 echo "Expected: collaborators-only interactions, six-month limit expiring 2027-06-11 unless renewed."
 gh api "$api/interaction-limits"
-if [[ -n "${FACTORY_CHECKS_APP_ID:-}" ]]; then
-  verify_rules
-else
-  echo "Rules not verified; set FACTORY_CHECKS_APP_ID to the checks-only App ID and run verify.sh rules."
-fi
+verify_rules
 echo "Expected after public flip: private vulnerability reporting and Dependabot alerts enabled."
 gh api "$api/private-vulnerability-reporting"
 gh api --method GET "$api/vulnerability-alerts" --silent &&

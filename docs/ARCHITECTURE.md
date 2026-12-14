@@ -1,11 +1,7 @@
 Changelog: native iPhone app, dependency-free domain core.
 Planned backend: shared storage, local journal + snapshot.
-CodeQL default setup stays active. Swift shadow workflow: Xcode 26, manual
-app build, no uploads. Verify extraction of `App/` and `Packages/Core`
-before changing default setup. Read-only Linux PR gate uses base classifier.
-Skip macOS only when complete diff has no build inputs. Unknown paths or
-classifier failure still run shadow build. Main pushes and weekly schedule
-always run it. See [#32](https://github.com/kivarsha/changelog/issues/32).
+CodeQL default setup stays active. Swift shadow removed 2026-12-13 (owner):
+it never uploaded, so it protected nothing. See [#32](https://github.com/kivarsha/changelog/issues/32).
 
 ## App containers
 
@@ -37,22 +33,18 @@ flowchart LR
     Build -. planned .-> Release[TestFlight]
 ```
 
-The controller warns on PR-bound trusted failures until three consecutive real
-PRs pass all four checks. It then requires all four before queue admission.
-The native merge queue requires `ci-core` and `ci-ios`.
+Controller admits a PR when required `ci-core` + `ci-ios` pass, Copilot session
+finished and no hold label. Native merge queue requires `ci-core` and `ci-ios`.
+Every push to `main` runs a privacy scan (denylist terms only); hit → halted revert PR.
 
-Eight workflow sources remain:
+Four workflow sources remain:
 
 | Workflow | Responsibility |
 | --- | --- |
 | `ci.yml` | Core and iOS checks; unsigned simulator and device artifacts from `main`. |
-| `codeql-swift-shadow.yml` | Swift extraction check alongside CodeQL default setup. |
 | `copilot-setup-steps.yml` | Coding agent build environment. |
 | `factory-planner.md` | Generate a plan. The gh-aw lock is generated; `aw.json` is configuration. |
-| `factory-controller.yml` | Assignment, queue admission, decisions, Dependabot triage, repair, status, digest and Pages. |
-| `factory-trusted-checks.yml` | Evaluate protected policy and publish the four PR-bound results. |
-| `factory-canary.yml` | Probe credential isolation with a synthetic value. |
-| `factory-smoke.yml` | Probe a merged factory change; propose a checked revert on verified failure. |
+| `factory-controller.yml` | Assignment, queue admission, privacy scan, canary, decisions, Dependabot triage, repair, status, digest and Pages. |
 
 ### Autonomy acceptance gate
 
@@ -77,9 +69,9 @@ ordinary merged PR does not count as a daily canary.
 
 Implementation ([#153](https://github.com/changelog-app/changelog/issues/153)):
 controller `autonomy` job (schedule) opens `Factory canary <UTC day>` once per
-day with the writer App token, so planner wakes. Planner, assignment and
-`factory/plan-scope` admit it only if `canary.canary_day()` verifies App author,
-label, exact title/body and marker day; plan-scope then allows `docs/factory-canary.md` only.
+day with the writer App token, so planner wakes. Planner and assignment
+admit it only if `canary.canary_day()` verifies App author,
+label, exact title/body and marker day.
 `wake` arms drill on week's first scheduled run, skips next event-triggered run,
 logs `armed`/`skipped`/`recovered` markers on #147. Interventions: owner labels,
 assignments, comments (not #79 answers or `/decide`) plus human dispatches; any
@@ -159,8 +151,7 @@ for the next scheduled run. GitHub does not guarantee a precise polling interval
 An event wakes a job; it grants no authority. Privileged jobs use trusted
 `main` code, never PR code or upstream artifacts. Each job rechecks live state
 before writing. Assignment and bounded repair use the owner PAT in `factory-assign`.
-Only the separate ready/enqueue job uses the write App for queue admission.
-The controller never mints the trusted-check issuer token. Status, digest
+Only ready/enqueue, canary and privacy-revert jobs mint the write App token. Status, digest
 and Pages do not grant permission to assign, repair or merge.
 
 Dispatch the controller on `main` with `dry_run: true` to probe access without
@@ -199,19 +190,8 @@ linked open issue in this repository. Unverified diffs stay open.
 
 Changelog Factory (`changelog-factory`, `changelog-factory[bot]`) uses
 short-lived installation tokens from `factory-write` for readiness,
-native queue admission, dequeue and post-merge revert PRs. If minting
+native queue admission, dequeue, canary ideas and privacy revert PRs. If minting
 fails, the merger skips PR writes.
-
-On a `main` push, smoke inspects the full first-parent diff. A merged PR
-touching `.github/workflows/factory-*`, `scripts/factory/` or `.github/factory/`
-dispatches each factory workflow with `dry_run: true`. Smoke tracks returned
-run IDs and requires the expected probe jobs to pass on the tested SHA.
-A timeout, missing receipt or run for a
-different SHA files an incident; none establishes a failure of that merge.
-GitHub rejecting a dispatch with `404` or `422` counts as a failure only
-while `main` still names the merge. Recovery records the bug before minting
-the App token. A verified failure can propose at most one revert per original
-PR; normal merge checks still apply.
 
 `CI` runs `ci-core` and `ci-ios` for pull requests, merge groups and pushes
 to `main`. Completion wakes the controller. GitHub's native queue checks
@@ -219,7 +199,6 @@ the merge-group SHA, not the previously tested PR head.
 Feature-branch pushes do not start a second CI run. A manual dispatch on
 a non-`main` ref runs both checks. Dispatch or schedule on `main` runs
 artifact packaging without repeating those checks.
-The Swift CodeQL shadow and PR-bound trusted checks do not run on that SHA.
 The controller requests `gh pr merge --auto` for each eligible ready head.
 GitHub orders entries and tests them against `main`. PR branches need no update.
 A hold cancels auto-merge or removes the entry: `factory:halt`, `factory:parked`,
@@ -228,9 +207,8 @@ reports the removal. The failed head stays out; eligible Copilot work gets one
 bounded repair request. See [ADR 0013](decisions/0013-factory-watchdog.md).
 
 Repair uses fixed, head-bound owner comments: at most one per head and two
-per PR, across all repair reasons. Missing or stale trusted checks get a
-20-minute grace period after `ci-core` completes. A pending check does not
-trigger a nudge. A repeated CI event grants no extra attempt. Two red CI
+per PR, across all repair reasons: red `ci-core`/`ci-ios`, merge conflict or
+failed merge-group checks. A repeated CI event grants no extra attempt. Two red CI
 rounds stop work for a decision. A nudge requires a verified successful
 `main` simulator run and fewer than three possibly failing PRs since then.
 An unknown runner or session state blocks the nudge. The controller does
@@ -245,53 +223,18 @@ See [owner setup](OWNER-SETUP.md#try-changelog-on-an-iphone).
 `CI` packages artifacts on `main`. Every six hours it checks the latest SHA.
 If either artifact is missing or expired, it rebuilds both.
 
-### Trusted checks
+### Privacy scan
 
-Both trusted-check jobs run the same `main` revision after PR CI. The evaluator
-compares the recorded PR base and head by object ID and reads changed blobs as
-text. It overlays workflow changes on protected `main` only when their original
-content matches. Neither job checks out a PR, runs its scripts, or downloads
-its artifacts. Unsupported inputs (including binary files, symlinks,
-truncated responses, over 200 paths or over 2 MiB of changed blobs) fail
-closed. The publishing job rechecks the live PR and posts results on its
-head with a Checks-write token from `changelog-checks` (App ID `6187041`)
-in `factory-checks`. The evaluator stays in `factory` without an App key.
-Before marking a PR ready or requesting admission, the controller verifies
-all four successes for the live PR, base and head. During the
-[#161 rollout](decisions/0010-control-plane.md), Factory status reports failures
-without blocking admission. Once blocking resumes, a failed recheck withdraws
-an existing queue entry or disarms pending auto-merge.
-Check summaries contain fixed reason codes, never paths, excerpts or API errors.
-Factory status distinguishes checks awaiting publication (`check_pending`) from
-evidence it cannot bind to the live PR (`check_unverified`).
-Under the [#159 decision](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
-`factory/review` does not require independent model review. Guardrail changes, including assignment-secret
-allowlist changes, appear in Factory status and the weekly digest.
-
-For `factory/plan-scope`, link exactly one open plan issue via GitHub's
-closing-issue link. Owner posts one unedited comment on that issue:
-
-```text
-/approve-scope #17 123456
-["App/Example.swift", "Packages/Core/Tests/CoreTests/Example*"]
-```
-
-Replace `17` with the PR number and `123456` with the numeric ID of the
-unchanged Factory plan comment (from its permalink). Approve only the paths
-needed for that plan, including both ends of a rename. Up to 25 paths;
-wildcards may match only a filename suffix after a literal prefix. A plain
-`/approve` resolves an assignment decision but grants no file scope.
-Rerun the PR’s CI after approval. Each evaluation checks the seven-day
-approval window and binds the result to the current base and head.
-
-The four trusted results bind issuer, PR number, base and head.
-A green result from another PR with the same commit is insufficient.
-Do not require PR-only contexts on merge groups without a verified issuer
-for those groups.
-GitHub’s manual merge UI checks the commit, not this PR binding. A passing result is a
-snapshot: expiry or a later issue edit does not revoke it. Keep ADR 0010’s
-residual risk until enforcement is verified. Signing and TestFlight follow
-public hardening.
+Owner decision 2026-12-13 removed PR-time trusted checks, smoke and the Swift
+CodeQL shadow. Controller `privacy` job (env `factory`) scans every push to
+`main`: added lines, touched paths, commit messages of `before..after`, against
+`FACTORY_PRIVACY_DENYLIST` terms only. Output = boolean; match text never logged.
+Hit → `privacy-revert` (env `factory-write`, App token) opens
+`fix/privacy-revert-<sha>` whose tree equals pre-push tree, labels it
+`factory:halt` + `factory:privacy`, posts one #79 card "privacy check failed".
+Status row says `Privacy check failed`. Owner reviews and merges the revert.
+Residual: content is public until revert merges; no PR-time scope gate.
+Guardrail changes appear in Factory status and the weekly digest.
 
 ### Dependabot
 

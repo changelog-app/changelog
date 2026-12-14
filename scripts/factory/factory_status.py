@@ -4,7 +4,6 @@ import re
 from datetime import date, datetime
 
 from . import guardrail_report, status_signals
-from .trusted_reasons import CHECK_REASONS
 
 TITLE = "Factory status"
 MARKER = "<!-- factory-status:v1 -->"
@@ -19,18 +18,13 @@ COLUMNS = "| Item | Head | State | Last update (UTC) |"
 RULE = "| --- | --- | --- | --- |"
 STATES = {"Halted", "Parked", "Blocked", "Needs decision", "Rejected", "Assigned", "Planned",
           "Open", "Draft", "In review", "Merge requested", "Major update pending"}
-TRUSTED = {"trusted_unverified": "Cannot verify trusted checks",
-           "trusted_blocked_evidence:state_unverified": "Trusted admission blocked: state_unverified"}
+UNVERIFIED = "Cannot verify admission"
+PRIVACY = "Privacy check failed"
 CHECKS = {"checks_failed": "Required CI failed", "checks_waiting": "Waiting for required CI",
           "session_waiting": "Waiting for Copilot to finish"}
 DEQUEUED = "Merge-group checks failed on this head"
 STOPPED = "Stopped after two red CI rounds"
 EXHAUSTED = "Two repair requests used"
-for check, codes in CHECK_REASONS.items():
-    for code in codes | {"check_pending", "check_unverified"}:
-        for outcome in ("warned", "blocked"):
-            TRUSTED[f"trusted_{outcome}_{check.removeprefix('factory/')}:{code}"] = (
-                f"Trusted admission {outcome}: {check} ({code})")
 
 
 def trusted_source(item):
@@ -60,12 +54,13 @@ def row(item, pull, reasons, admission_verified=True):
         base = item["base"]["sha"]
         if not all(re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (head, base)):
             raise ValueError("Invalid revision")
-        notes = sorted({TRUSTED[code] for code in TRUSTED if f"{n}:{code}:{head}:{base}" in reasons})
-        notes.extend(CHECKS[code] for code in CHECKS if f"{n}:{code}:{head}:{base}" in reasons)
+        notes = [CHECKS[code] for code in CHECKS if f"{n}:{code}:{head}:{base}" in reasons]
         if f"{n}:queue_failed:{head}" in reasons:
             notes.append(DEQUEUED)
         if not admission_verified or f"{n}:merge_error" in reasons:
-            notes = sorted(set(notes + [TRUSTED["trusted_unverified"]]))
+            notes.append(UNVERIFIED)
+        if "factory:privacy" in labels:
+            notes.append(PRIVACY)
         state = state or ("Merge requested" if item["auto_merge"] else "Draft" if item["draft"] else "In review")
     else:
         head, notes = "—", []
@@ -102,7 +97,7 @@ def parse(body, repo):
             raise ValueError("Invalid status row")
         kind, n, head, state, stamp = match.groups()
         primary, *notes = state.split("; ")
-        if (primary not in STATES or not set(notes) <= set(TRUSTED.values()) | set(CHECKS.values()) | {DEQUEUED, STOPPED, EXHAUSTED}
+        if (primary not in STATES or not set(notes) <= set(CHECKS.values()) | {UNVERIFIED, PRIVACY, DEQUEUED, STOPPED, EXHAUSTED}
                 or (kind == "Issue") != (head == "—")):
             raise ValueError("Invalid state")
         datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")

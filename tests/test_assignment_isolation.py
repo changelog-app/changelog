@@ -39,5 +39,6 @@ class AssignmentIsolationTests(unittest.TestCase):
                 with self.subTest(job=name):
                     guard = job["if"]
                     excluded = re.search(r"github\.event_name != 'pull_request'(?!\s*\|\|)", guard)
-                    self.assertTrue(excluded or ("pull_request" not in guard and "github.event_name == 'schedule'" in guard))
+                    allowlisted = re.search(r"github\.event_name == '(?:schedule|push)'", guard)
+                    self.assertTrue(excluded or ("pull_request" not in guard and allowlisted))
         self.assertEqual(jobs["deploy"]["needs"], "dashboard")

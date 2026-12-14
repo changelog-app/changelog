@@ -1,13 +1,9 @@
 """Classify a complete local Git diff; this is not an approval or merge guard."""
 
 import fnmatch
-import json
 import re
-import subprocess
-import sys
 
 
-_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 _CONTROL = (
     ".github/*",
     ".github/factory*",
@@ -85,42 +81,6 @@ _SENSITIVE = (
     "*/project.yml",
 )
 _BOUNDARY = ("packages/core/sources/*", "packages/core/package.swift")
-_SWIFT_SHADOW_INPUTS = (
-    "app/*",
-    "packages/*",
-    ".github/codeql*",
-    ".github/workflows/codeql-swift-shadow.yml",
-    ".github/workflows/ci.yml",
-)
-_SWIFT_SHADOW_INPUT_NAMES = (
-    "*.swift",
-    "package.resolved",
-    "project.yml",
-    "project.yaml",
-    "*xcodegen*.yml",
-    "*xcodegen*.yaml",
-    "*.xcconfig",
-    ".swift-version",
-    ".xcode-version",
-    ".tool-versions",
-    "codeql*.yml",
-    "codeql*.yaml",
-)
-_SWIFT_SHADOW_UNRELATED = (
-    "docs/*.md",
-    "readme.md",
-    "agents.md",
-    "security.md",
-    "scripts/factory/*.py",
-    "scripts/factory/*.rb",
-    "tests/*.py",
-    "tests/*.rb",
-    ".github/workflows/*.yml",
-    ".github/workflows/*.yaml",
-    ".github/workflows/*.md",
-)
-
-
 def _matches(path, patterns):
     return any(fnmatch.fnmatchcase(path.lower(), pattern) for pattern in patterns)
 
@@ -157,52 +117,3 @@ def classify(changes):
         "sensitive": sensitive or control or boundary,
         "architecture_update_required": boundary and not documented,
     }
-
-
-def _git(*args):
-    return subprocess.run(
-        ["git", *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    ).stdout
-
-
-def swift_shadow_needed(changes):
-    """Skip only known non-inputs; build inputs take precedence."""
-    return any(
-        status == "T"
-        or _matches(path, _SWIFT_SHADOW_INPUTS)
-        or _matches(path.rsplit("/", 1)[-1], _SWIFT_SHADOW_INPUT_NAMES)
-        or not _matches(path, _SWIFT_SHADOW_UNRELATED)
-        for status, path in changes
-    )
-
-
-def read_changes(args):
-    if len(args) != 2 or not all(_SHA.fullmatch(sha) for sha in args):
-        raise ValueError("Expected complete base and head commit IDs.")
-    for sha in args:
-        _git("cat-file", "-e", sha + "^{commit}")
-    raw = _git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-status", "-z", *args, "--")
-    entries = raw.split(b"\0")
-    if entries.pop() != b"" or len(entries) % 2:
-        raise ValueError("Unable to read a complete diff.")
-    changes = []
-    for status, path in zip(entries[::2], entries[1::2]):
-        if status not in (b"A", b"M", b"D", b"T") or not path:
-            raise ValueError("Unexpected diff entry.")
-        changes.append((status.decode("ascii"), path.decode("utf-8", errors="surrogateescape")))
-    return changes
-
-
-def main(args):
-    if args[:1] == ["--swift-shadow"]:
-        print("run" if swift_shadow_needed(read_changes(args[1:])) else "skip")
-    else:
-        print(json.dumps(classify(read_changes(args))))
-
-
-if __name__ == "__main__":
-    try:
-        main(sys.argv[1:])
-    except (ValueError, subprocess.CalledProcessError):
-        print("Unable to classify the complete diff.", file=sys.stderr)
-        sys.exit(1)

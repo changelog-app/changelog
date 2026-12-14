@@ -47,13 +47,9 @@ It uses the owner's assignment credential only
 in `factory-assign` for the comment POST. Use the read-only workflow token for
 PR state and check runs. Recheck the open, same-repository Copilot PR and expected
 head before posting. Do not nudge an active Copilot session. A conflict,
-failed required check, failed dequeue or named trusted-check failure can trigger repair.
-During the [#161 rollout](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839),
-a trusted-check warning alone does not trigger a nudge.
-For missing or stale trusted results, wait at least 20 minutes after `ci-core`
-completes on the live head. A current pending trusted check waits without a nudge.
+failed required check or failed dequeue can trigger repair
+(trusted checks removed by owner decision 2026-12-13).
 All repair reasons share one budget: send fixed text once per head, at most twice per PR.
-Trusted-check repairs need no additional permission.
 Report unresolved PRs at the limit without pinging the owner.
 
 When checking `factory:parked` issues, verify one unedited bot notice bound

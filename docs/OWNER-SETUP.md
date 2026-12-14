@@ -5,13 +5,11 @@ credentials or denylist contents in repository content, logs or chat.
 
 ## Walking skeleton
 
-1. Use an account with permission to read the repository settings. Set
-   `FACTORY_CHECKS_APP_ID` to the independently verified checks App ID and run
+1. Use an account with permission to read the repository settings and run
    `bash scripts/repo-settings/verify.sh`. It reads `GITHUB_REPOSITORY` when set
    or resolves the checkout's repository through `gh`. It does not change settings.
-   In **Settings > Environments**, verify that `factory`, `factory-assign`,
-   `factory-write` and `factory-checks`
-   allow only the `main` branch, with no tag rules. Investigate
+   In **Settings > Environments**, verify that `factory`, `factory-assign`
+   and `factory-write` allow only the `main` branch, with no tag rules. Investigate
    any verification failures. No repository-level secrets are permitted.
 2. Verify **Settings > Copilot > Copilot in the cloud** has the firewall on,
    with no extra hosts except those needed for builds. Verify agents have no
@@ -138,16 +136,13 @@ is installed on `changelog` only.
 Keep `FACTORY_APP_ID` (`6178861`), `FACTORY_APP_CLIENT_ID` and the environment
 secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Do not grant the App
 ruleset bypass or use a personal access token for these writes.
-The merger and smoke recovery job request Contents, Pull requests and
-Workflows write. Only the merger also requests Checks and Commit statuses
-read. None of these tokens can publish the factory checks.
+The merger requests Contents, Pull requests and Workflows write, plus Checks
+and Commit statuses read. The daily canary and the privacy revert job also
+request Issues write.
 
-The separate `changelog-checks` App (`6187041`) needs only **Checks: Read
-and write** and GitHub's required **Metadata: Read-only** on `changelog`.
-Keep `FACTORY_CHECKS_APP_ID`, `FACTORY_CHECKS_APP_CLIENT_ID` and the secret
-`FACTORY_CHECKS_APP_PRIVATE_KEY` in `factory-checks`. Trusted checks no longer
-call Copilot, so you can delete `COPILOT_GITHUB_TOKEN` from `factory-checks` and
-`factory-write`. The planner still needs it in `factory`.
+Nothing uses the `factory-checks` environment or the `changelog-checks` App
+anymore, so you can delete both. The planner still needs `COPILOT_GITHUB_TOKEN`
+in `factory`; delete any other copy.
 
 To rotate the key, generate a new private key in the App settings. Replace
 `FACTORY_APP_PRIVATE_KEY` under **Settings > Environments > factory-write**.
@@ -172,18 +167,17 @@ Factory status reports it, and a second sweep neither requeues nor nudges that h
 1. Keep interaction limits at collaborators only and renew before expiration.
    Verify secret scanning, push protection, Dependabot alerts, CodeQL and
    private vulnerability reporting.
-2. For publisher recovery, see the [existing setup](../scripts/repo-settings/check-setup.txt).
-   `bash scripts/repo-settings/verify.sh environments` checks the effective
-   branch and tag settings for all four factory environments without reading secrets.
+2. `bash scripts/repo-settings/verify.sh environments` checks the effective
+   branch and tag settings for the three factory environments without reading secrets.
 3. Keep `FACTORY_PRIVACY_DENYLIST` in `factory` environment secrets. Never
    show, print, commit or send its value.
 
-During the [trusted-check rollout](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839),
-look in Factory status for warnings. After three consecutive PRs pass all four
-checks from `changelog-checks` for the current PR, base and head, failures
-block admission again. A manual merge does not verify this binding.
-Leave the rollout comment and its `factory:trusted-state-…` label on [PR #154](https://github.com/changelog-app/changelog/pull/154) in place.
-If the merger reports `state_unverified`, inspect that record before retrying.
+Every push to `main` is checked against the denylist. If a private term turns
+up, the controller opens a revert PR labeled `factory:halt` and
+`factory:privacy` and posts "privacy check failed" in Decisions. It never shows
+what matched. Review the revert, merge it yourself, then clear the halt. The old
+`factory:trusted-state-…` label on [PR #154](https://github.com/changelog-app/changelog/pull/154)
+is no longer read, so you can remove it.
 Leave the ruleset and App permissions unchanged. If
 reconciliation or cancellation fails, inspect open PRs for pending auto-merge
 requests before resuming.

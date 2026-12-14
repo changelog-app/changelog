@@ -1,6 +1,8 @@
 name: Factory controller
 run-name: ${{ inputs.dry_run && 'Factory smoke probe' || 'Factory controller' }}
 on:
+  push:
+    branches: [main]
   issues:
     types: [opened, edited, reopened, closed, labeled, unlabeled, assigned, unassigned]
   issue_comment: # zizmor: ignore[dangerous-triggers] - signal only; jobs verify live evidence on main.
@@ -21,13 +23,61 @@ on:
 
 permissions: {}
 concurrency:
-  group: ${{ inputs.dry_run && format('factory-probe-{0}', github.run_id) || format('factory-controller-{0}', github.ref) }}
+  # Each push gets its own privacy scan; a newer pending run must never cancel it.
+  group: ${{ inputs.dry_run && format('factory-probe-{0}', github.run_id) || github.event_name == 'push' && format('factory-privacy-{0}', github.sha) || format('factory-controller-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
+  privacy:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: factory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read}
+    outputs:
+      hit: ${{ steps.scan.outputs.hit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, fetch-depth: 0, persist-credentials: false}
+      - id: scan
+        env:
+          FACTORY_PRIVACY_DENYLIST: ${{ secrets.FACTORY_PRIVACY_DENYLIST }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: python3 -m scripts.factory.privacy_scan scan
+
+  privacy-revert:
+    needs: privacy
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.privacy.outputs.hit == 'true'
+    environment: factory-write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read, issues: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name || '!' }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN }}
+        run: python3 -m scripts.factory.privacy_scan revert
+
   wake:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'push' &&
       (github.event_name != 'pull_request' || github.event.pull_request.merged) &&
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -273,7 +323,6 @@ jobs:
       issues: write
     outputs:
       reasons: ${{ steps.admit.outputs.reasons }}
-      trusted_mode: ${{ steps.admit.outputs.trusted_mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: "${{ inputs.dry_run && github.workflow_sha || 'main' }}", persist-credentials: false}
@@ -299,7 +348,6 @@ jobs:
           ISSUE_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
-          FACTORY_CHECKS_APP_ID: ${{ vars.FACTORY_CHECKS_APP_ID || '6187041' }}
           ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: python3 -m scripts.factory.admission
 
@@ -371,10 +419,9 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
 
   repair:
-    needs: [stop, enable]
+    needs: stop
     if: >-
-      github.ref == 'refs/heads/main' && !inputs.dry_run && github.run_attempt == 1 && !cancelled() &&
-      needs.stop.result == 'success' &&
+      github.ref == 'refs/heads/main' && !inputs.dry_run && github.run_attempt == 1 &&
       vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.stop.outputs.checked != '' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI'))
@@ -391,11 +438,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           CHECKED: ${{ needs.stop.outputs.checked }}
-          TRUSTED_MODE: ${{ needs.enable.outputs.trusted_mode }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: |
-          from datetime import datetime, timedelta, timezone
           import json
           import os
           import re
@@ -430,10 +475,6 @@ jobs:
               return user["id"]
 
 
-          def timestamp(value):
-              return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
           def run(*args):
               result = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=30)
               if result.returncode:
@@ -459,7 +500,6 @@ jobs:
           SHA = re.compile(r"[a-f0-9]{40}")
           STOPS = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending",
                    "factory:rejected", "factory:blocked", "blocked"}
-          TRUSTED = tuple("factory/" + name for name in ("invariants", "privacy", "plan-scope", "review"))
           FAILED = {"failure", "timed_out", "action_required"}
           PROBLEM = "merge conflict or failed required checks"
           QUEUE = "failed merge-group checks"
@@ -492,7 +532,7 @@ jobs:
 
 
           def budget(comments, n, head, owner):
-              reasons = {PROBLEM, QUEUE} | {f"trusted factory check ({t})" for t in TRUSTED}
+              reasons = {PROBLEM, QUEUE}
               reasons.update(f"{QUEUE} ({names})" for names in ("ci-core", "ci-ios", "ci-core, ci-ios"))
               sent = set()
               for comment in comments:
@@ -544,18 +584,16 @@ jobs:
               return "failed" if event["reason"].lower() == "failed_checks" else "wait"
 
 
-          def problem(pr, runs, state, now):
+          def problem(pr, runs, state):
               if state == "wait":
                   return None
-              n, head, base = pr["number"], pr["head"]["sha"], pr["base"]["sha"]
+              head = pr["head"]["sha"]
               latest = {}
               for r in runs:
                   if r["head_sha"] == head:
                       key = (r["name"], r["app"]["id"])
                       if key not in latest or positive(r["id"]) > positive(latest[key]["id"]):
                           latest[key] = r
-              if any((r := latest.get((name, 6187041))) and r["status"] != "completed" for name in TRUSTED):
-                  return None
               if state == "failed":
                   return QUEUE
               if state == "clear" and (pr["mergeable_state"] == "dirty" or any(
@@ -563,16 +601,6 @@ jobs:
                   for name in ("ci-core", "ci-ios")
               )):
                   return PROBLEM
-              if os.environ.get("TRUSTED_MODE") != "block":
-                  return None  # Warn mode admits despite trusted failures; do not spend repair rounds on them.
-              core = latest.get(("ci-core", 15368))
-              grace = core and core["status"] == "completed" and now - timestamp(core["completed_at"]) >= timedelta(minutes=20)
-              for name in TRUSTED:
-                  r = latest.get((name, 6187041))
-                  current = r and r["external_id"] == f"factory:v1:{n}:{base}:{head}"
-                  if (current and r["conclusion"] in FAILED | {"cancelled", "neutral", "skipped", "stale", "startup_failure"}
-                          or not current and grace):
-                      return f"trusted factory check ({name})"
               return None
 
 
@@ -605,7 +633,7 @@ jobs:
                       return None
                   runs = [r for page in api_pages(f"{root}/commits/{head}/check-runs?filter=latest&per_page=100")
                           for r in page["check_runs"]]
-                  return problem(p, runs, queue(repo, n, head), datetime.now(timezone.utc))
+                  return problem(p, runs, queue(repo, n, head))
               reason = evidence()
               if not reason or not idle(api(issue + "/timeline?per_page=100", paginate=True)):
                   return

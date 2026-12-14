@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import os
 import unittest
 from unittest.mock import Mock, patch
@@ -21,7 +21,7 @@ class RepairTests(unittest.TestCase):
         steps = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["repair"]["steps"]
         self.worker = {"__name__": "fixture"}
         exec(steps[0]["run"], self.worker)
-        self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead", TRUSTED_MODE="block"))
+        self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"))
 
     def test_one_post_per_head_two_per_pr_and_no_post_after_halt_or_session_start(self):
         comments, timeline = [], []
@@ -52,22 +52,16 @@ class RepairTests(unittest.TestCase):
         self.worker["repair"](PR, REPO, [], 17, "synthetic")
         self.assertFalse(comments)
 
-    def test_only_issuer_bound_check_or_expired_missing_result_authorizes_nudge(self):
+    def test_only_red_required_ci_queue_failure_or_conflict_authorizes_nudge(self):
         problem = self.worker["problem"]
-        live = PR | {"mergeable_state": "clean"}
-        core = {"id": 1, "name": "ci-core", "head_sha": HEAD, "app": {"id": 15368}, "status": "completed",
-                "conclusion": "success", "completed_at": (NOW - timedelta(minutes=19)).isoformat()}
-        check = {"id": 2, "name": "factory/invariants", "head_sha": HEAD, "app": {"id": 6187041},
-                 "status": "completed", "conclusion": "failure", "external_id": f"factory:v1:7:{BASE}:{HEAD}"}
-        for change in ({"head_sha": BASE}, {"external_id": "stale"}, {"app": {"id": 99}}, {"status": "in_progress"}):
-            self.assertIsNone(problem(live, [core, check | change], "clear", NOW))
-        for runs, at in (([core, check], NOW), ([core], NOW + timedelta(minutes=1))):
-            self.assertEqual(problem(live, runs, "clear", at), "trusted factory check (factory/invariants)")
-        self.assertIsNone(problem(live, [core, check | {"status": "in_progress"}], "clear", NOW + timedelta(hours=1)))
-        self.assertIsNone(problem(live, [core, check], "wait", NOW))
-        for mode in ("warn", ""):
-            with patch.dict(os.environ, TRUSTED_MODE=mode):
-                self.assertIsNone(problem(live, [core, check], "clear", NOW))
+        clean = PR | {"mergeable_state": "clean"}
+        core = {"id": 1, "name": "ci-core", "head_sha": HEAD, "app": {"id": 15368}, "status": "completed", "conclusion": "failure"}
+        self.assertEqual(problem(clean, [core], "clear"), self.worker["PROBLEM"])
+        self.assertEqual(problem(PR, [], "clear"), self.worker["PROBLEM"])
+        self.assertEqual(problem(clean, [], "failed"), self.worker["QUEUE"])
+        for runs, state in (([core | {"conclusion": "success"}], "clear"), ([core | {"app": {"id": 99}}], "clear"),
+                            ([core | {"head_sha": BASE}], "clear"), ([core], "wait")):
+            self.assertIsNone(problem(clean, runs, state))
 
     def test_unknown_or_outage_history_cannot_clear_runner_pause(self):
         recent = {"id": 1, "run_attempt": 1, "event": "push", "head_branch": "main", "head_sha": HEAD,

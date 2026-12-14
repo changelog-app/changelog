@@ -1,8 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-require "json"
-require "open3"
 require "yaml"
 
 module FactoryWorkflowInvariants
@@ -14,7 +12,6 @@ module FactoryWorkflowInvariants
   MAIN = "github.ref == 'refs/heads/main'"
   PROBE_REF = "${{ inputs.dry_run && github.workflow_sha || 'main' }}"
   APP_TOKEN = "actions/create-github-app-token"
-  CHECK_SCOPE = "${{ (inputs.dry_run || github.event_name == 'schedule') && 'read' || 'write' }}"
   CI_GUARDS = [
     "!cancelled()", "always()",
     "!cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'))"
@@ -25,13 +22,8 @@ module FactoryWorkflowInvariants
     "factory-controller.yml" => {
       "assign" => %w[factory-assign GH_AW_AGENT_TOKEN], "repair" => %w[factory-assign GH_AW_AGENT_TOKEN],
       "enable" => %w[factory-write FACTORY_APP_PRIVATE_KEY], "autonomy" => %w[factory-write FACTORY_APP_PRIVATE_KEY],
+      "privacy" => %w[factory FACTORY_PRIVACY_DENYLIST], "privacy-revert" => %w[factory-write FACTORY_APP_PRIVATE_KEY],
       "dashboard" => %w[factory FACTORY_PRIVACY_DENYLIST]
-    },
-    "factory-canary.yml" => { "hashes" => %w[factory-assign GH_AW_AGENT_TOKEN] },
-    "factory-smoke.yml" => { "recover" => %w[factory-write FACTORY_APP_PRIVATE_KEY] },
-    "factory-trusted-checks.yml" => {
-      "smoke_evaluate" => %w[factory FACTORY_PRIVACY_DENYLIST], "evaluate" => %w[factory FACTORY_PRIVACY_DENYLIST],
-      "publish" => %w[factory-checks FACTORY_CHECKS_APP_PRIVATE_KEY]
     },
     "factory-planner.lock.yml" => {
       "pre_activation" => %w[factory GITHUB_TOKEN], "deduplicate" => %w[factory COPILOT_GITHUB_TOKEN],
@@ -158,7 +150,8 @@ module FactoryWorkflowInvariants
       end
       if privileged && (branch_event || path == CONTROLLER)
         raise ArgumentError, "untrusted branch privileges" unless path == CONTROLLER && main_only?(job) &&
-          events["pull_request"] == { "types" => ["closed"] } && !events.key?("merge_group") && !events.key?("push")
+          events["pull_request"] == { "types" => ["closed"] } && !events.key?("merge_group") &&
+          [nil, { "branches" => ["main"] }].include?(events["push"])
       end
       raise ArgumentError, "cache with credentials" if privileged && job.key?("cache-mode") &&
         !(planner && job["cache-mode"] == "read")
@@ -176,7 +169,7 @@ module FactoryWorkflowInvariants
         raise ArgumentError, "untrusted shell" if step.key?("shell") && !["bash", "sh", "python3 -I {0}"].include?(step["shell"])
         if uses
           trusted_actions = ["actions/checkout"]
-          trusted_actions << APP_TOKEN if %w[factory-checks factory-write].include?(scope)
+          trusted_actions << APP_TOKEN if scope == "factory-write"
           trusted_actions += %w[github/gh-aw/actions/setup actions/download-artifact actions/upload-artifact actions/setup-node actions/github-script] if planner
           trusted_actions << "actions/upload-pages-artifact" if path == CONTROLLER && id == "dashboard"
           trusted_actions << "actions/deploy-pages" if pages
@@ -203,17 +196,15 @@ module FactoryWorkflowInvariants
           raise ArgumentError, "App key exposed" unless uses == APP_TOKEN &&
             options["private-key"] == "${{ secrets.#{keys.fetch(0)} }}" &&
             (secrets(step.merge("with" => options.except("private-key"))) & keys).empty?
-          issuer = scope == "factory-checks"
-          ceiling = issuer ? %w[checks] : %w[contents pull-requests workflows checks statuses]
-          # Canary ideas must come from the App so the planner wakes (#153).
-          ceiling += %w[issues] if path == CONTROLLER && id == "autonomy"
+          ceiling = %w[contents pull-requests workflows checks statuses]
+          # Canary ideas and privacy reverts must come from the App so workflows wake (#153).
+          ceiling += %w[issues] if path == CONTROLLER && %w[autonomy privacy-revert].include?(id)
           raise ArgumentError, "App token scope" unless
-            options["client-id"] == "${{ vars.#{issuer ? 'FACTORY_CHECKS_APP_CLIENT_ID' : 'FACTORY_APP_CLIENT_ID'} }}" &&
+            options["client-id"] == "${{ vars.FACTORY_APP_CLIENT_ID }}" &&
             (options.keys - %w[client-id private-key owner repositories] - ceiling.map { |k| "permission-#{k}" }).empty? &&
             options.keys.any? { |k| k.start_with?("permission-") } &&
-            (issuer ? !options.key?("owner") && !options.key?("repositories") && ["read", CHECK_SCOPE].include?(options["permission-checks"]) :
-              options["owner"] == "${{ github.repository_owner }}" && options["repositories"] == "${{ github.event.repository.name || '!' }}" &&
-                %w[checks statuses].all? { |k| [nil, "read"].include?(options["permission-#{k}"]) })
+            options["owner"] == "${{ github.repository_owner }}" && options["repositories"] == "${{ github.event.repository.name || '!' }}" &&
+            %w[checks statuses].all? { |k| [nil, "read"].include?(options["permission-#{k}"]) }
         end
       end
     end
@@ -222,52 +213,9 @@ module FactoryWorkflowInvariants
     ["#{path}: #{e.class == ArgumentError ? e.message : 'invalid workflow'}"]
   end
 
-  def self.git(*args)
-    result, _, status = Open3.capture3("git", *args)
-    raise ArgumentError unless status.success?
-    result
-  end
-
-  def self.tree(sha)
-    git("ls-tree", "-r", "-z", sha, "--", ".github/workflows").split("\0").filter_map do |entry|
-      stat, path = entry.split("\t", 2)
-      next unless path.end_with?(".yml", ".yaml")
-      mode, type, oid = stat.split
-      raise ArgumentError unless %w[100644 100755].include?(mode) && type == "blob"
-      [path, git("cat-file", "blob", oid)]
-    end.to_h
-  end
-
   def self.errors(workflows, trusted)
     raise ArgumentError unless trusted.is_a?(Array) && workflows.key?(CI)
     workflows.flat_map { |path, text| validate(path, text, trusted) }
   end
-
-  # Overlay API blobs as data onto protected HEAD. Never run PR code.
-  def self.main(args)
-    if args == ["--overlay"]
-      data = JSON.parse($stdin.read)
-      base = git("rev-parse", "HEAD").strip
-      return 1 unless data.fetch("base") == base
-      workflows = tree(base)
-      data.fetch("workflows").each do |change|
-        path, old, text = change.values_at("path", "old", "new")
-        return 1 unless workflows[path] == old
-        text.nil? ? workflows.delete(path) : workflows[path] = text
-      end
-      return errors(workflows, data.fetch("environments")).empty? ? 0 : 1
-    end
-    base, head, *trusted = args
-    raise ArgumentError unless [base, head].all? { |sha| sha&.match?(/\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z/) }
-    result = errors(tree(head), trusted)
-    paths = git("diff", "--name-only", "--no-renames", "-z", base, head, "--").split("\0")
-    control = paths.any? { |p| p.match?(%r{(?:\A(?:\.github/|scripts/|tests/|config/factory/|\.gitleaks|\.swiftlint|CODEOWNERS\z)|(?:\A|/)factory\.(?:json|ya?ml)\z)}i) }
-    puts JSON.generate({ "control_plane" => control, "errors" => result })
-    result.empty? ? 0 : 1
-  rescue KeyError, ArgumentError, JSON::ParserError
-    warn "Unable to evaluate workflow invariants; refusing the change."
-    1
-  end
 end
 
-exit FactoryWorkflowInvariants.main(ARGV) if $PROGRAM_NAME == __FILE__

@@ -6,15 +6,13 @@ from urllib.parse import urlencode
 
 from .diff_inventory import classify
 from .owner_identity import LOGIN_PATTERN, owner_login
-from .smoke_identity import recovery_pull
 
 
 BOT = 41898282
 CI = ".github/workflows/ci.yml"
 ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->")
 STALL = "<!-- factory-ci-stall:v1 -->"
-ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-controller.yml",
-             ".github/workflows/factory-canary.yml"}
+ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-controller.yml"}
 CATEGORIES = {"assignment-secret isolation or its reviewed job allowlist", "workflow configuration",
               "guardrail tests", "repository settings controls", "factory policy code",
               "repository guardrail configuration"}
@@ -64,8 +62,7 @@ def eligible(pr, repo, allowed):
     return (pr["state"] == "open" and pr["base"]["ref"] == "main" and
             (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"] == repo and
             not any(label["name"] in {"factory:halt", "factory:parked"} for label in pr["labels"]) and
-            (pr["user"]["id"] in {198982749, 49699333} or
-             pr["user"]["login"] in allowed or recovery_pull(pr)))
+            (pr["user"]["id"] in {198982749, 49699333} or pr["user"]["login"] in allowed))
 
 
 def red_history(request, pr, repo):
