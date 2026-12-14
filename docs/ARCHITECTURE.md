@@ -223,8 +223,13 @@ their pins only via pinned gh-aw recompile. Read-only PR CI runs SHA-pinned
 `dependabot/fetch-metadata`. Its success on the current head is a hint, not
 authorization. The controller independently checks the signed Dependabot
 commit before triage. Patch and minor updates follow normal admission gates.
-Major updates wait for Copilot review. For Firebase SDK majors, the owner first approves the review.
-After Copilot finishes, the owner replies `/accept <head SHA>` to accept the upgrade or `/defer <head SHA>` to keep it on hold.
+Major updates wait for Copilot review. Owner decision 2026-12-13 (shrink
+pass): Firebase SDK major → one #79 card per head
+(`factory-dependabot-decision:v2:<sha>`). Owner 🚀 → controller posts major
+marker → Copilot review → ready. 🎉 or no answer → stays `needs:decision`.
+No PR commands; no post-review accept step. Docs recipe labels from PR
+context; here labels stay in main-only controller (credential isolation
+invariant forbids `pull_request` write tokens).
 Live assignment isolation coverage remains [open](https://github.com/kivarsha/changelog/issues/28).
 
 ### Decisions and parking
