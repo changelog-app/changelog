@@ -166,16 +166,16 @@ esac
                     "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
                 },
             )
-            return result, sorted(path.stem for path in (root / "quick-log-screenshots").glob("*.png"))
+            return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
-        names = ["quick-log-light-01", "quick-log-dark-01", "quick-log-dark-02", "quick-log-accessibility-01"]
-        result, exported = self.export([*reversed(names), "Screenshot"])
+        names = ["quick-log-light-1", "quick-log-dark-1", "quick-log-dark-2", "quick-log-ax-1"]
+        result, exported = self.export([*reversed(names), "Screenshot", "quick-log-dark-10"])
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(exported, sorted(names))
+        self.assertEqual(exported, sorted(f"{name}.png" for name in names))
 
     def test_rejects_missing_or_duplicate_pages(self):
-        for dark_pages in ([], ["quick-log-dark-02"], ["quick-log-dark-01"] * 2):
+        for dark_pages in ([], ["quick-log-dark-2"], ["quick-log-dark-1"] * 2):
             with self.subTest(dark_pages=dark_pages):
-                result, _ = self.export(["quick-log-light-01", "quick-log-accessibility-01", *dark_pages])
+                result, _ = self.export(["quick-log-light-1", "quick-log-ax-1", *dark_pages])
                 self.assertNotEqual(result.returncode, 0)

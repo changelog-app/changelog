@@ -213,13 +213,13 @@ jobs:
         shell: bash
         run: |
           attachments="$RUNNER_TEMP/quick-log-attachments"
-          screenshots="$RUNNER_TEMP/quick-log-screenshots"
+          screenshots="$RUNNER_TEMP/quick-log-shots"
           mkdir -p "$screenshots"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLog.xcresult" \
             --output-path "$attachments" >/dev/null
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLogDark.xcresult" \
             --output-path "$attachments-dark" >/dev/null
-          for mode in light dark accessibility; do
+          for mode in light dark ax; do
             source="$attachments"
             test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
             if [[ "$mode" == dark ]]; then
@@ -229,10 +229,10 @@ jobs:
             pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
               [.[] | select(.testIdentifier | endswith($test_id))
                | .attachments[]
-               | (.suggestedHumanReadableName | capture("^(?<name>quick-log-" + $mode + "-0[1-8])([^0-9]|$)").name) as $name
+               | (.suggestedHumanReadableName | capture("^(?<name>quick-log-" + $mode + "-[1-8])(?:_[^/]+\\.png|\\.png)?$").name) as $name
                | {name: $name, file: .exportedFileName}]
               | sort_by(.name)
-              | select(length > 0 and (map(.name[-2:] | tonumber) == [range(1; length + 1)]))
+              | select(length > 0 and (map(.name[-1:] | tonumber) == [range(1; length + 1)]))
               | .[] | [.name, .file] | @tsv
             ' "$source/manifest.json")"
             while IFS=$'\t' read -r name filename; do
@@ -245,7 +245,7 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           name: quick-log-screenshots
-          path: ${{ runner.temp }}/quick-log-screenshots/*.png
+          path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
           retention-days: 7
 

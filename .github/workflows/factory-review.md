@@ -52,9 +52,10 @@ jobs:
     needs: [pre_activation]
     if: needs.pre_activation.outputs.activated == 'true' && !cancelled()
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       context: ${{ steps.collect.outputs.context }}
+      screenshots_url: ${{ steps.collect.outputs.screenshots_url }}
     permissions:
       actions: read
       contents: read
@@ -75,7 +76,7 @@ jobs:
   activation:
     needs: [collect]
   route:
-    needs: [safe_outputs]
+    needs: [collect, safe_outputs]
     runs-on: ubuntu-latest
     environment: factory
     timeout-minutes: 5
@@ -92,6 +93,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMENT_ID: ${{ needs.safe_outputs.outputs.comment_id }}
+          SCREENSHOTS_URL: ${{ needs.collect.outputs.screenshots_url }}
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_SHA: ${{ inputs.head_sha }}
         run: python3 -m scripts.factory.review verify
@@ -125,8 +127,6 @@ Must-fix only for: an unmet plan or acceptance criterion; required evidence
 missing or invalid per the code; a bug; a privacy or security problem
 (personal data, secrets, public repository); changed behavior without a test;
 scope beyond the plan. Everything else is a nit.
-If Quick Log evidence has an artifact link, copy it below Nits for reviewers.
-Do not claim to have inspected the screenshots.
 Nits never block. Write `Verdict: must-fix` exactly when a must-fix bullet
 is not `none`; otherwise `Verdict: clean`. No HTML comments. Take no other
 action.
