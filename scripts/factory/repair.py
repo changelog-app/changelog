@@ -22,10 +22,10 @@ def inspect(rows, operation):
     for row in rows:
         try:
             operation(row)
-        except (KeyError, ValueError, TypeError, RuntimeError, OSError):
+        except (KeyError, ValueError, TypeError, RuntimeError, OSError) as error:
             number = row.get("number") if isinstance(row, dict) else None
             item = f"#{number}" if type(number) is int and number > 0 else "item"
-            print(f"::warning::Skipping unverifiable {item}.")
+            print(f"::warning::Skipping unverifiable {item} ({type(error).__name__}).")
 
 
 def main(mode):

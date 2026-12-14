@@ -1,4 +1,8 @@
+import contextlib
+import io
 import os
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -83,3 +87,46 @@ class RepairTests(unittest.TestCase):
         for runs, state in (([core | {"conclusion": "success"}], "clear"), ([core | {"app": {"id": 99}}], "clear"),
                             ([core | {"head_sha": BASE}], "clear"), ([core], "wait")):
             self.assertIsNone(problem(clean, runs, state))
+
+
+class StopTests(unittest.TestCase):
+    """#213 sat red 8 h: the red-round PR comment got 403, so `checked` stayed empty and repair never ran."""
+
+    def run_stop(self, post):
+        from scripts.factory import repair
+        pr = PR | {"labels": [], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
+                   "head": {"sha": HEAD, "ref": "copilot/x", "repo": REPOSITORY},
+                   "base": {"sha": BASE, "ref": "main", "repo": REPOSITORY | {"id": 1}}}
+        red = {"event": "pull_request", "path": ".github/workflows/ci.yml", "head_branch": "copilot/x", "id": 5,
+               "head_repository": REPOSITORY, "head_sha": HEAD, "run_attempt": 1, "status": "completed",
+               "conclusion": "failure", "pull_requests": [{"number": 7, "base": {"repo": {"id": 1}, "ref": "main"}}]}
+        def api(path, paginate=False):
+            if "/pulls?state=open" in path:
+                return [pr]
+            if "/actions/runs?" in path:
+                return {"workflow_runs": [red]}
+            if "/issues/7/comments?" in path:
+                return []
+            if path.endswith("/pulls/7"):
+                return pr
+            raise AssertionError(path)
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, GITHUB_REF="refs/heads/main", GITHUB_RUN_ATTEMPT="1", GITHUB_REPOSITORY=REPO,
+                           GITHUB_EVENT_NAME="issue_comment", FACTORY_ALLOWED_AUTHORS='["lead"]', FACTORY_OWNER_LOGIN="lead",
+                           CHECK_REPAIR_HEALTH="true", GITHUB_OUTPUT=str(Path(directory, "out"))), \
+                patch.object(repair, "api", api), patch.object(repair, "write_json", post), \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            repair.main("stop")
+            out = Path(directory, "out")
+            return (out.read_text() if out.exists() else ""), printed.getvalue().splitlines()
+
+    def test_red_copilot_pr_records_round_and_feeds_repair(self):
+        posts = []
+        out, _ = self.run_stop(lambda path, method, body: posts.append((path, body["body"])))
+        self.assertEqual(posts, [(f"repos/{REPO}/issues/7/comments", f"<!-- factory-ci-round:v1:7:{HEAD}:1 -->")])
+        self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
+        failed = Mock(side_effect=RuntimeError("HTTP 403"))
+        out, printed = self.run_stop(failed)
+        self.assertEqual((out, printed), ("", ["::warning::Skipping unverifiable #7 (RuntimeError)."]))
+        stop = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["stop"]
+        self.assertEqual(stop["permissions"]["pull-requests"], "write")
