@@ -1,27 +1,26 @@
-"""Handle synthetic-data-only decision reminders and owner replies."""
+"""Owner decisions: one emoji card per plan on #79, one receipt on the source issue.
 
-from datetime import datetime, timedelta, timezone
-from dataclasses import dataclass
+Owner reacts on the card. The controller records the latest settled owner choice
+once, collapses the card and flips labels. No commands, acks or inbox discovery.
+"""
+
+from datetime import datetime, timezone
 import json
 import os
 import re
-import subprocess
 import sys
-from urllib.parse import quote
 
-from scripts.factory.planner import parse_comment
-from scripts.factory import decision_inbox, parking
-from scripts.factory.planner_followup import decision_brief
-from scripts.factory.watchdog import api as sweep_api, command, metric, run
-from scripts.factory.decision_reactions import candidates
-from scripts.factory.owner_identity import is_owner, legacy_owner_logins, owner_login
+from scripts.factory import parking
+from scripts.factory.owner_identity import is_owner, owner_login
+from scripts.factory.planner import parse_comment, recommendation_letter
+from scripts.factory.watchdog import BOT_ID, api, metric, run, write_json
 
 
-_BOT = 41898282
-
-
-class InvalidDecision(ValueError):
-    pass
+INBOX = 79
+EMOJI = {"rocket": "A", "hooray": "B", "heart": "C", "+1": "recommendation"}
+HOLDS = {"factory:halt", "factory:rejected"}
+RECEIPT = re.compile(r"Recorded your choice: ([ABC]) \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)\.\n\n"
+                     r"<!-- factory-answer:v1:([1-9]\d*):([1-9]\d*):(?:reaction|source|inbox):[1-9]\d*:\1 -->")
 
 
 def timestamp(value):
@@ -33,495 +32,174 @@ def timestamp(value):
     return when
 
 
-def api(path, paginate=False):
-    try:
-        return sweep_api(path, paginate=paginate)
-    except ValueError:
-        # A bad transport response is not evidence to reopen a decision.
-        raise RuntimeError("invalid API response") from None
+def bot(comment):
+    return (comment.get("user") or {}).get("id") == BOT_ID
 
 
-def comments(repo, issue):
-    entries = api(f"repos/{repo}/issues/{issue}/comments?per_page=100", paginate=True)
-    if any(e.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{issue}" for e in entries):
-        raise ValueError("misbound issue comment")
-    return entries
+def owner(comment):
+    return is_owner(comment.get("user") or {})
 
 
 def immutable(comment):
     return isinstance(comment.get("created_at"), str) and comment["created_at"] == comment.get("updated_at")
 
 
-def bot(comment):
-    return comment.get("user", {}).get("id") == _BOT
-
-
-def owner(comment):
-    return is_owner(comment.get("user", {}))
-
-
-def reaction_brief_matches(body, plan, plan_id):
-    return any(body.rstrip("\n") == decision_brief(plan, plan_id, mention=login).rstrip("\n")
-               for login in legacy_owner_logins())
-
-
-def identifier(comment):
-    value = comment.get("id")
-    if type(value) != int or value <= 0:
+def positive(value):
+    if type(value) is not int or value <= 0:
         raise ValueError("invalid GitHub id")
     return value
 
 
+def comments(repo, number):
+    rows = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)
+    if any(c.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{number}" for c in rows):
+        raise ValueError("misbound issue comment")
+    return rows
+
+
 def verified_plan(repo, number, entries):
-    plans = [entry for entry in entries if bot(entry) and "Factory plan (v1)" in entry["body"]]
+    plans = [c for c in entries if bot(c) and "Factory plan (v1)" in c["body"]]
     if len(plans) != 1:
         raise ValueError("ambiguous plan")
     entry = plans[0]
     if (not immutable(entry) or entry["issue_url"] != f"https://api.github.com/repos/{repo}/issues/{number}"
             or entry["body"].splitlines()[0] != "Factory plan (v1)"):
         raise ValueError("invalid source plan")
-    identifier(entry)
+    positive(entry.get("id"))
     return parse_comment(entry["body"]), entry
 
 
-def legacy_brief(entries, plan, published):
-    plan_id = identifier(published)
-    marker = f"<!-- factory-decision:v2:{plan_id} -->"
-    briefs = [e for e in entries if bot(e) and marker in e["body"]]
-    if not briefs:
-        return None
-    brief = briefs[0]
-    if (len(briefs) != 1 or not immutable(brief) or identifier(brief) <= plan_id
-            or brief["issue_url"] != published["issue_url"] or timestamp(brief["created_at"]) < timestamp(published["created_at"])
-            or not (reaction_brief_matches(brief["body"], plan, plan_id)
-                    or decision_inbox.legacy_command_matches(brief["body"], plan, plan_id))):
-        raise ValueError("invalid legacy brief")
-    return brief
+def marker(plan_id):
+    return f"<!-- factory-decision:v2:{plan_id} -->"
 
 
-@dataclass(frozen=True)
-class Answer:
-    when: datetime
-    kind: str
-    event_id: int
-    choice: str
-    content: str
-
-    @property
-    def day(self):
-        return self.when.astimezone(timezone.utc).date()
-
-    def receipt(self, plan_id, card_id):
-        event_time = self.when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-        return (f"Recorded your choice: {self.choice} ({event_time}).\n\n"
-                f"<!-- factory-answer:v1:{plan_id}:{card_id}:{self.kind}:{self.event_id}:{self.choice} -->")
-
-    def collapsed(self, plan_id):
-        return (f"✅ Decided: {self.choice} ({self.day})\n\n"
-                f"<!-- factory-decision:v2:{plan_id} -->")
+def card_body(repo, number, plan, plan_id):
+    letter = recommendation_letter(plan)
+    if not plan.decision_needed or not letter:
+        raise ValueError("decision recommendation is unclear")
+    options = "\n".join(f"{emoji} {letter_}. " + re.sub(rf"^{letter_}[.:)]\s+", "", text)
+                        for emoji, letter_, text in zip(("🚀", "🎉", "❤️"), "ABC", plan.options))
+    return (f"@{owner_login()} {plan.question}\n\n{options}\n👍 Recommendation: {letter}\n\nReact to answer.\n\n"
+            f"Source: https://github.com/{repo}/issues/{number}#issuecomment-{plan_id}\n\n{marker(plan_id)}")
 
 
-def latest_answer(repo, number, entries, inbox_entries, reactions, plan, published, card, *, legacy=False):
-    when = timestamp(card["created_at"])
-    events = []
-    for kind, stream in (("source", entries), ("inbox", inbox_entries)):
-        for item in stream:
-            if not owner(item) or not immutable(item):
-                continue
-            body = item["body"].strip()
-            if kind == "inbox":
-                target = rf"(?:{re.escape(repo)})?#{number}"
-                scoped = re.fullmatch(rf"(/decide|/approve|/reject|/hold|/question) {target}(\s[\s\S]*)?", body)
-                if not scoped:
-                    continue
-                body = scoped[1] + (scoped[2] or "")
-            if body == "/reject" and timestamp(item["created_at"]) > (
-                timestamp(published["created_at"]) if kind == "source" else when
-            ):
-                events.append(Answer(timestamp(item["created_at"]), kind, identifier(item), "reject", body))
-                continue
-            if not re.match(r"^/(?:decide|approve|reject|hold|question)(?:\s|$)", body) or timestamp(item["created_at"]) <= when:
-                continue
-            match = re.fullmatch(r"/decide ([ABC])", body)
-            choice = match[1] if match else "invalid"
-            if body == "/approve":
-                choice = decision_inbox.recommendation_letter(plan) or ("recommendation" if legacy else "invalid")
-            elif body in ("/hold", "/question"):
-                choice = body[1:]
-            events.append(Answer(timestamp(item["created_at"]), kind, identifier(item), choice, body))
-    for created_at, reaction_id, choice, content in candidates(reactions, when, len(plan.options)):
-        if choice == "recommendation":
-            choice = decision_inbox.recommendation_letter(plan) or "invalid"
-        events.append(Answer(created_at, "reaction", reaction_id, choice, content))
-    if not events:
-        return None
-    if any(e.choice == "reject" for e in events):
-        if all(e.choice == "reject" for e in events):
-            return max(events, key=lambda e: e.when)
-        return Answer(max(e.when for e in events), "source" if legacy else "ambiguous", 0, "ambiguous", "")
-    latest = max(e.when for e in events)
-    winners = [e for e in events if e.when == latest]
-    if (len(winners) != 1 or (legacy and winners[0].kind == "source" and
-            len({e.content for e in events if e.kind == "source" and
-                 (e.choice == "recommendation" or e.choice in tuple("ABC"[:len(plan.options)]))}) > 1)):
-        kind = "source" if legacy and all(e.kind == "source" for e in winners) else "ambiguous"
-        return Answer(latest, kind, 0, "ambiguous", "")
-    winner = winners[0]
-    if winner.choice in ("A", "B", "C") and "ABC".index(winner.choice) >= len(plan.options):
-        return Answer(winner.when, winner.kind, winner.event_id, "invalid", winner.content)
-    return winner
+def collapsed(choice, when, plan_id):
+    return f"✅ Decided: {choice} ({when.astimezone(timezone.utc).date()})\n\n{marker(plan_id)}"
 
 
-def acknowledge_reaction(number, entries, plan_id, choice, assign_enabled, assigned=False):
-    if not choice:
-        return
-    result, reaction_id, content = choice
-    marker_id = "ambiguous" if result == "ambiguous" else str(reaction_id)
-    marker = f"<!-- factory-reaction-ack:v1:{plan_id}:{marker_id} -->"
-    if any(item.get("user", {}).get("id") == _BOT and marker in item.get("body", "") for item in entries):
-        return
-    if result == "ambiguous":
-        message = f"@{owner_login()} Two answers have the same timestamp. Please remove all but your choice."
-    elif result == "invalid":
-        message = f"@{owner_login()} That reaction has no matching option. Please choose an option shown above."
-    elif result == "hold":
-        message = ("Got it: hold (👎). Copilot is already assigned; please comment with changes."
-                   if assigned else "Got it: hold (👎). Assignment is paused.")
-    elif result == "question":
-        message = ("Got it: question (😕). Copilot is already assigned; please comment with your question."
-                   if assigned else "Got it: question (😕). I'll wait for your comment.")
-    else:
-        emoji = {"+1": "👍", "rocket": "🚀", "hooray": "🎉", "heart": "❤️"}[content]
-        selection = "recommendation" if result == "recommendation" else result
-        if assigned:
-            status = "Copilot is already assigned; please comment with changes."
-        elif assign_enabled:
-            status = "Assignment will check your answer."
-        else:
-            status = "Waiting for the assignment switch; it starts automatically."
-        message = f"Got it: {selection} ({emoji}). {status}"
-    command(
-        ["gh", "issue", "comment", str(number), "--body", f"{message}\n\n{marker}"],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-    )
-
-
-def remind(number, entries, plan_id, brief, answer):
-    reminder = f"<!-- factory-decision-reminder:v2:{plan_id} -->"
-    reminded = any(bot(e) and reminder in e["body"] for e in entries)
-    conflicted = answer and answer.choice == "ambiguous"
-    if ((not answer or answer.choice in {"ambiguous", "invalid"}) and not reminded
-            and datetime.now(timezone.utc) >= timestamp(brief["created_at"]) + timedelta(hours=48)):
-        message = ("Conflicting replies need resolving; remove superseded replies." if conflicted else
-                   "A decision is waiting. If replies conflict, remove superseded replies.")
-        command(["gh", "issue", "comment", str(number), "--body",
-                        f"@{owner_login()} {message}\n\n{reminder}"],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        metric("decision_reminded", number)
-
-
-@dataclass(frozen=True)
-class Receipt:
-    event_time: datetime
-    written: datetime
-    comment_id: int
-    body: str
-    collapsed: str
-
-
-def receipt_history(entries, plan_id, card_id):
-    prefix = f"<!-- factory-answer:v1:{plan_id}:{card_id}:"
-    pattern = (r"Recorded your choice: ([ABC]) \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)\.\n\n" + re.escape(prefix)
-               + r"(reaction|source|inbox):([1-9]\d*):\1 -->")
-    history = []
-    for entry in entries:
-        if bot(entry) and prefix in entry["body"]:
-            match = re.fullmatch(pattern, entry["body"])
-            if not match or not immutable(entry):
+def receipt(entries, plan_id):
+    """Newest controller receipt for this plan as (choice, when, comment id, card id), else None."""
+    found = []
+    for c in entries:
+        if bot(c) and f"<!-- factory-answer:v1:{plan_id}:" in c["body"]:
+            match = RECEIPT.fullmatch(c["body"])
+            if not match or not immutable(c) or int(match[3]) != plan_id:
                 raise ValueError("invalid answer receipt")
-            event_time, written = timestamp(match[2]), timestamp(entry["created_at"])
-            if event_time > written:
-                raise ValueError("answer receipt predates event")
-            history.append(Receipt(event_time, written, identifier(entry), entry["body"],
-                                   f"✅ Decided: {match[1]} ({event_time.date()})\n\n<!-- factory-decision:v2:{plan_id} -->"))
-    history.sort(key=lambda r: (r.written, r.comment_id))
-    if any(a.event_time >= b.event_time for a, b in zip(history, history[1:])):
-        raise ValueError("out-of-order answer receipts")
-    return history
+            found.append((positive(c.get("id")), match[1], timestamp(match[2]), int(match[4])))
+    if not found:
+        return None
+    comment_id, choice, when, card_id = max(found)
+    return choice, when, comment_id, card_id
 
 
-def update_card(repo, card, body):
-    run("api", "--method", "PATCH", f"repos/{repo}/issues/comments/{identifier(card)}", "-f", f"body={body}")
-
-
-_STATUS = {"hold": "You put this decision on hold.", "question": "What would you like to know?",
-           "invalid": "That choice isn't one of the options.",
-           "reject": "You rejected this plan. No assignment will start from this decision.",
-           "ambiguous": "Conflicting answers. Leave only your choice. If the card reopened, send it again."}
-
-
-def status_body(number, plan_id, card_id, choice, when):
-    marker = f"<!-- factory-inbox-status:v1:{plan_id}:{card_id}:{choice}:{when.isoformat()} -->"
-    return f"#{number}: {_STATUS[choice]}\n\n{marker}"
-
-
-def last_pause(number, plan_id, card_id, entries):
-    pattern = rf"\n\n<!-- factory-inbox-status:v1:{plan_id}:{card_id}:(\w+):([^ ]+) -->\Z"
-    pauses = []
-    for entry in entries:
-        if not bot(entry) or not immutable(entry):
+def vote(reactions, card, plan):
+    """Latest owner emoji on the card as (when, choice, reaction id). A tie between answers waits."""
+    since, letters = timestamp(card["created_at"]), "ABC"[:len(plan.options)]
+    votes = []
+    for r in reactions:
+        if not owner(r) or r.get("content") not in EMOJI:
             continue
-        match = re.search(pattern, entry["body"])
-        if match and match[1] in _STATUS:
-            when = timestamp(match[2])
-            if entry["body"] == status_body(number, plan_id, card_id, match[1], when):
-                pauses.append((when, match[1] != "ambiguous"))
-    return max(pauses, default=None)
+        choice = EMOJI[r["content"]]
+        choice = recommendation_letter(plan) if choice == "recommendation" else choice
+        when = timestamp(r.get("created_at"))
+        if choice and choice in letters and when >= since:
+            votes.append((when, choice, positive(r.get("id"))))
+    latest = max(votes, default=None)
+    if latest is None or len({choice for when, choice, _ in votes if when == latest[0]}) != 1:
+        return None
+    return latest
 
 
-def reconcile_card(repo, number, plan, published, entries, inbox_entries, card, inbox_number, *, verify_only=False):
-    plan_id, card_id = identifier(published), identifier(card)
-    canonical = decision_inbox.card_body(repo, number, plan, plan_id)
-    history = receipt_history(entries, plan_id, card_id)
-    folded = card["body"] != canonical
-    if folded and not any(record.collapsed == card["body"] for record in history):
-        raise ValueError("collapsed card has no trusted receipt")
-    reactions = api(f"repos/{repo}/issues/comments/{card_id}/reactions?per_page=100", paginate=True)
-    # Never certify reactions fetched across a card edit or a move to another issue.
-    live = api(f"repos/{repo}/issues/comments/{card_id}")
-    if any(live[key] != card[key] for key in ("id", "issue_url", "body", "created_at", "updated_at")) or not bot(live):
-        raise ValueError("card changed during reconciliation")
-    answer = latest_answer(repo, number, entries, inbox_entries, reactions, plan, published, card)
-    if answer and answer.choice in ("A", "B", "C"):
-        receipt = answer.receipt(plan_id, card_id)
-        last = history[-1] if history else None
-        recorded = last and receipt == last.body
-        stale = last and not recorded and answer.when <= last.event_time
-        paused = last_pause(number, plan_id, card_id, inbox_entries)
-        stale = stale or (paused and (answer.when < paused[0] or answer.when == paused[0] and paused[1]))
-        if (answer.kind == "reaction" and not immutable(card)
-                and not (folded and recorded and card["body"] == answer.collapsed(plan_id))):
-            stale = stale or answer.when <= timestamp(card["updated_at"])
-        if not stale:
-            if verify_only:
-                return bool(recorded and card["body"] == answer.collapsed(plan_id))
-            if not recorded:
-                run("issue", "comment", str(number), "--repo", repo, "--body", receipt)
-            if card["body"] != answer.collapsed(plan_id):
-                update_card(repo, card, answer.collapsed(plan_id))
-            return True
-    if verify_only:
-        return None if answer and answer.choice == "reject" else False
-    if answer and answer.choice in _STATUS:
-        message = status_body(number, plan_id, card_id, answer.choice, answer.when)
-        if not any(bot(item) and immutable(item) and item["body"] == message for item in inbox_entries):
-            run("issue", "comment", str(inbox_number), "--repo", repo, "--body", message)
-    if folded:
-        update_card(repo, card, canonical)
-    return None if answer and answer.choice == "reject" else False
+def set_labels(repo, number, labels, decided):
+    want, drop = ("decision:made", "needs:decision") if decided else ("needs:decision", "decision:made")
+    if want not in labels or drop in labels:
+        run("issue", "edit", str(number), "--repo", repo, "--add-label", want, "--remove-label", drop)
 
 
-def live_labels(repo, number):
-    issue = api(f"repos/{repo}/issues/{number}")
-    labels = {label["name"] for label in issue["labels"]}
-    if (issue["state"] != "open" or "pull_request" in issue or labels & {"factory:halt", "factory:rejected"}
-            or not labels.intersection({"needs:decision", "decision:made", "plan:posted", "factory:parked"})):
-        return set()
-    return labels
-
-
-def update_labels(repo, number, labels, answered):
-    path = f"repos/{repo}/issues/{number}/labels"
-    wanted, unwanted = ("decision:made", "needs:decision") if answered else ("needs:decision", "decision:made")
-    if wanted not in labels:
-        repo_labels = api(f"repos/{repo}/labels?per_page=100", paginate=True)
-        if not any(label["name"] == wanted for label in repo_labels):
-            color = "146b3a" if answered else "c26b00"
-            command(["gh", "label", "create", wanted, "--repo", repo, "--color", color],
-                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        command(["gh", "api", "--method", "POST", path, "-f", f"labels[]={wanted}"],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    if unwanted in labels:
-        command(["gh", "api", "--method", "DELETE", f"{path}/{quote(unwanted, safe='')}"],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-
-
-def restore_waiting(repo, number):
-    labels = live_labels(repo, number)
-    if "decision:made" in labels:
-        update_labels(repo, number, labels, False)
-
-
-def legacy_answer(repo, number, entries, plan, published, brief):
-    reactable = reaction_brief_matches(brief["body"], plan, identifier(published))
-    reactions = api(f"repos/{repo}/issues/comments/{identifier(brief)}/reactions?per_page=100",
-                    paginate=True) if reactable else []
-    return latest_answer(repo, number, entries, [], reactions, plan, published, brief, legacy=True)
-
-
-def unpark_answered(repo, number, plan_id, brief_id, initial_entries, *, inbox_number=None):
-    required = {"factory:parked", "decision:made"}
-    if not required <= live_labels(repo, number):
-        return False
-    event_id = parking.decision_event(repo, number, initial_entries, plan_id)
-    if event_id is None:
-        return False
-    inbox = decision_inbox.find_inbox(repo)
-    inbox_entries = comments(repo, inbox["number"]) if inbox else []
-    card = decision_inbox.find_card(repo, number, plan_id, inbox_entries)
+def reconcile(repo, issue, cards):
+    number, labels = issue["number"], {label["name"] for label in issue["labels"]}
     entries = comments(repo, number)
     plan, published = verified_plan(repo, number, entries)
-    if identifier(published) != plan_id or not plan.decision_needed:
-        raise InvalidDecision("decision plan changed")
-    brief = legacy_brief(entries, plan, published)
-    bound = any(bot(e) and "<!-- factory-inbox:v1:" in e["body"] for e in entries)
-    if inbox_number is None:
-        if bound or card or not brief or identifier(brief) != brief_id:
-            raise InvalidDecision("legacy decision target changed")
-        answer = legacy_answer(repo, number, entries, plan, published, brief)
-        answered = answer and answer.choice in ("A", "B", "C", "recommendation", "reject")
-        assignable = answered and answer.choice != "reject"
-    else:
-        if not (bound and inbox and inbox["number"] == inbox_number and card and identifier(card) == brief_id):
-            raise InvalidDecision("inbox decision target changed")
-        # With both records present, ensure_card only validates; it cannot publish.
-        decision_inbox.ensure_card(repo, inbox, {"number": number}, plan, plan_id, entries, inbox_entries)
-        result = reconcile_card(repo, number, plan, published, entries, inbox_entries, card, inbox_number,
-                                verify_only=True)
-        assignable, answered = result is True, result is not False
-    if not answered:
-        restore_waiting(repo, number)
-        return False
-    if (not parking.decision_matches(repo, number, entries, plan_id, event_id=event_id)
-            or not required <= live_labels(repo, number)):
-        return False
-    path = f"repos/{repo}/issues/{number}/labels/factory%3Aparked"
-    command(["gh", "api", "--method", "DELETE", path],
-                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    return assignable
+    if not plan.decision_needed:
+        return
+    plan_id = published["id"]
+    found = [c for c in cards if bot(c) and c["body"].endswith(marker(plan_id))]
+    if len(found) > 1:
+        raise ValueError("ambiguous card")
+    card = found[0] if found else None
+    if card and (positive(card.get("id")) < plan_id or timestamp(card["created_at"]) < timestamp(published["created_at"])):
+        raise ValueError("card predates plan")
+    recorded = receipt(entries, plan_id)
+    if not recorded:
+        if card is None:
+            write_json(f"repos/{repo}/issues/{INBOX}/comments", "POST", {"body": card_body(repo, number, plan, plan_id)})
+            metric("decision_card", number)
+            return set_labels(repo, number, labels, False)
+        if not immutable(card):
+            raise ValueError("edited card without receipt")
+        latest = vote(api(f"repos/{repo}/issues/comments/{card['id']}/reactions?per_page=100", paginate=True), card, plan)
+        if not latest:
+            return set_labels(repo, number, labels, False)
+        when, choice, reaction_id = latest
+        stamp = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": (
+            f"Recorded your choice: {choice} ({stamp}).\n\n"
+            f"<!-- factory-answer:v1:{plan_id}:{card['id']}:reaction:{reaction_id}:{choice} -->")})
+        metric("decision_recorded", number)
+        recorded = choice, when, None, card["id"]
+    choice, when, _, card_id = recorded
+    if card and card["id"] == card_id and card["body"] != collapsed(choice, when, plan_id):
+        write_json(f"repos/{repo}/issues/comments/{card_id}", "PATCH", {"body": collapsed(choice, when, plan_id)})
+    if "factory:parked" in labels and parking.decision_event(repo, number, entries, plan_id) is not None:
+        run("api", "--method", "DELETE", f"repos/{repo}/issues/{number}/labels/factory%3Aparked")
+        metric("issue_unparked", number)
+    set_labels(repo, number, labels, True)
 
 
 def main():
-    skipped = set()
-    repo = os.environ["GH_REPO"]
-    if sys.argv[1:] not in (["reconcile"], ["probe"]):
+    if sys.argv[1:] != ["reconcile"]:
         raise ValueError("invalid operation")
-    reconcile = sys.argv[1] == "reconcile"
+    repo = os.environ["GH_REPO"]
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) and item for item in allowed):
         raise ValueError("invalid allowlist")
     allowed = {login.casefold() for login in allowed}
-    issues = api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True)
-    inbox = decision_inbox.find_inbox(repo)
-    if inbox and any(label["name"] == "factory:halt" for label in inbox["labels"]):
+    inbox = api(f"repos/{repo}/issues/{INBOX}")
+    if not bot(inbox) or inbox["state"] != "open" or "pull_request" in inbox:
+        raise ValueError("unverified Decisions issue")
+    if any(label["name"] == "factory:halt" for label in inbox["labels"]):
         return
-    inbox_entries = comments(repo, inbox["number"]) if inbox else []
-    waiting = []
-    for issue in issues:
-        number = issue["number"]
-        if type(number) != int or number <= 0:
-            raise ValueError("invalid inventory number")
+    cards = comments(repo, INBOX)
+    skipped = []
+    for issue in api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True):
+        labels = {label["name"] for label in issue["labels"]}
+        if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
+                or "plan:posted" not in labels or labels & HOLDS
+                or not labels & {"needs:decision", "decision:made"}
+                or "factory:parked" in labels and "needs:decision" not in labels):
+            continue
         try:
-            labels = {item["name"] for item in issue["labels"]}
-            if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
-                    or labels & {"factory:halt", "factory:rejected"}
-                    or not labels.intersection({"needs:decision", "decision:made", "plan:posted", "factory:parked"})):
-                continue
-            if not reconcile and not {"plan:posted", "needs:decision"} <= labels:
-                continue
-            labels = live_labels(repo, number)
-            if not labels:
-                continue
-            entries = comments(repo, number)
-            parked_target = None
-            if not labels.intersection({"needs:decision", "decision:made", "plan:posted"}):
-                condition = parking.condition(repo, number, entries)
-                if not condition or condition[0] != "decision":
-                    continue
-                parked_target = condition[1]
-            plan, published = verified_plan(repo, number, entries)
-            if not plan.decision_needed:
-                if reconcile and "decision:made" in labels:
-                    restore_waiting(repo, number)
-                continue
-            plan_id = identifier(published)
-            if parked_target is not None and parked_target != plan_id:
-                continue
-            card = decision_inbox.find_card(repo, number, plan_id, inbox_entries)
-            if not reconcile:
-                if card:
-                    reconcile_card(repo, number, plan, published, entries, inbox_entries, card,
-                                   inbox["number"], verify_only=True)
-                continue
-            legacy = legacy_brief(entries, plan, published)
-            assigned = any(a.get("id") == 198982749 or a.get("login") == "copilot-swe-agent[bot]"
-                           for a in issue.get("assignees", []))
-            enabled = os.environ.get("FACTORY_ASSIGN_ENABLED") == "true"
-            bound = any(bot(e) and "<!-- factory-inbox:v1:" in e["body"] for e in entries)
-            if legacy:
-                reactable = reaction_brief_matches(legacy["body"], plan, plan_id)
-                if (bound or card) and reactable:
-                    raise ValueError("ambiguous reaction target")
-                prior_reply = any(owner(e) and (timestamp(e["created_at"]) >= timestamp(legacy["created_at"])
-                                                 or (e["body"].strip() == "/reject" and
-                                                     timestamp(e["created_at"]) > timestamp(published["created_at"])))
-                                  or bot(e) and "<!-- factory-command-ack:" in e["body"] for e in entries)
-                migrate = (reconcile and not reactable and not prior_reply and
-                           decision_inbox.recommendation_letter(plan) and "decision:made" not in labels
-                           and not assigned and "factory:parked" not in labels)
-                if bound or migrate or card:
-                    legacy = None
-            if not legacy:
-                if not bound and not card and "decision:made" in labels:
-                    raise InvalidDecision("missing decision brief")
-                if inbox is None:
-                    inbox = decision_inbox.ensure_inbox(repo)
-                    inbox_entries = comments(repo, inbox["number"])
-                card = decision_inbox.ensure_card(repo, inbox, issue, plan, plan_id, entries, inbox_entries)
-                result = reconcile_card(repo, number, plan, published, entries, inbox_entries, card, inbox["number"])
-                answered = result is not False
-                if result is False:
-                    waiting.append((issue, card))
-            else:
-                answer = legacy_answer(repo, number, entries, plan, published, legacy)
-                remind(number, entries, plan_id, legacy, answer)
-                answered = answer and answer.choice in ("A", "B", "C", "recommendation", "reject")
-                if reconcile and answer and answer.kind in ("reaction", "ambiguous"):
-                    acknowledge_reaction(number, entries, plan_id, (answer.choice, answer.event_id, answer.content),
-                                         enabled, assigned)
-            labels = live_labels(repo, number)
-            if not labels:
-                continue
-            update_labels(repo, number, labels, answered)
-            if answered and "factory:parked" in labels:
-                unpark_answered(repo, number, plan_id, identifier(legacy or card), entries,
-                                inbox_number=None if legacy else inbox["number"])
-        except json.JSONDecodeError:
-            print(f"Decision follow-up read failed for issue #{number}.", file=sys.stderr)
-            skipped.add(number)
-        except ValueError:
-            try:
-                if reconcile:
-                    restore_waiting(repo, number)
-            except (KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
-                pass
-            print(f"Invalid decision evidence for issue #{number}.", file=sys.stderr)
-            skipped.add(number)
-        except (AttributeError, KeyError, OSError, TypeError, RuntimeError, subprocess.SubprocessError):
-            print(f"Decision follow-up failed for issue #{number}.", file=sys.stderr)
-            skipped.add(number)
-    if reconcile and inbox:
-        decision_inbox.notify(repo, inbox, waiting, inbox_entries)
-    for number in sorted(skipped):
-        print(f"::warning::Decision follow-up skipped for issue #{number}.")
-    # One bad record must not stall the controller; probes still fail closed.
-    if skipped and not reconcile:
-        raise ValueError("one or more decision follow-ups failed")
+            reconcile(repo, issue, cards)
+        except (AttributeError, KeyError, OSError, TypeError, ValueError, RuntimeError):
+            skipped.append(issue["number"])
+    # One bad record must not stall the controller.
+    for number in skipped:
+        print(f"::warning::Decision skipped for issue #{number}.")
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError):
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError):
         print("Decision processing failed; inspect the run status.", file=sys.stderr)
         sys.exit(1)

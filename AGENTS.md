@@ -85,7 +85,7 @@ Style:
 - Owner-facing text (README, setup, briefs, @mentions, digest, owner-action
   issues, guardrail summaries, TestFlight notes, app UI copy): `humanizer`.
 - Never compress: code, commands, paths, numbers, errors, security/legal
-  wording. Never humanize factory markers, JSON, `/decide` commands.
+  wording. Never humanize factory markers, JSON or slash commands.
 
 README status: weekly retro batches updates. Outside that batch, edit README
 only when changing setup or usage instructions it contains.

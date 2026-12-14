@@ -89,22 +89,21 @@ the `github-pages` environment.
 
 ## Answer a decision
 
-Open the pinned **Decisions** issue and react on the comment for your idea.
-👍 accepts the recommendation, 🚀 picks A, 🎉 picks B, ❤️ picks C, 👎 puts
-the idea on hold, and 😕 pauses it for a question. 👀 never approves work.
+Open the pinned **Decisions** issue and react to the comment that mentions
+you. 👍 accepts the recommendation, 🚀 picks A, 🎉 picks B and ❤️ picks C.
+Other reactions don't count.
 
-The source issue links to your brief. Expect one inbox mention for a
-30-minute batch, or an earlier mention if a decision is urgent. The factory
-checks reactions at minutes 7 and 37 each hour. GitHub may delay a run. Your
-latest reaction counts. If two answers tie, remove the one you don’t want.
+The factory reads reactions whenever its controller runs, which is usually
+within half an hour. Your latest reaction counts. If you leave two different
+answers in the same second, nothing is recorded until you remove one.
 
-To answer by comment, use `/decide #34 A` or `/approve #34` in the inbox.
-Substitute your source issue number. The full `changelog-app/changelog#34` reference also works.
-On the source issue, use `/decide A`, `/decide B`, `/decide C` or `/approve`.
-After you decide, the brief shows your choice and the date. If Copilot has
-already started, putting the issue on hold won’t stop that session.
-If you remove an answer and the question reopens, leave a fresh reaction
-or command on the current brief. Check the source link for the full plan.
+Once your answer is recorded, the source issue gets a "Recorded your choice"
+comment and the Decisions comment shows your choice and the date. The answer
+is final. To stop the work later, add `factory:rejected` or `factory:halt`, or
+close the issue. A label won't stop a Copilot session that has already started.
+
+Ideas you answered with `/decide` comments before December 14 get a new
+Decisions comment once they're unparked. React to that one.
 
 ## Weekly factory digest
 

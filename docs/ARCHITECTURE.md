@@ -75,7 +75,7 @@ admit it only if `canary.canary_day()` verifies App author,
 label, exact title/body and marker day.
 `wake` arms drill on week's first scheduled run, skips next event-triggered run,
 logs `armed`/`skipped`/`recovered` markers on #147. Interventions: owner labels,
-assignments, comments (not #79 answers or `/decide`) plus human dispatches; any
+assignments, comments (not on #79) plus human dispatches; any
 read gap → unknown. Daily evidence → #147; verdict → #84 on change; FAIL → one
 Decisions card per key via stall path (`health_cards.card`).
 
@@ -224,40 +224,37 @@ Live assignment isolation coverage remains [open](https://github.com/kivarsha/ch
 
 ### Decisions and parking
 
-Only owner decisions and the stall alert use the pinned [Decisions inbox](https://github.com/kivarsha/changelog/issues/79)
-([ADR 0014](decisions/0014-decision-inbox.md)). Source links its inbox
-comment without a mention. Inbox batches notices for 30 minutes.
-Urgent or blocking decisions can notify owner immediately. Rolling report
-links inbox and waiting issues. Legacy source briefs keep answers.
-Phone-push delivery still needs owner confirmation. Weekly digest links
-issues and PRs marked `needs:decision`, including parked briefs awaiting answers.
+Owner decisions plus stall/autonomy alerts use pinned [Decisions](https://github.com/changelog-app/changelog/issues/79)
+([ADR 0014](decisions/0014-decision-inbox.md)). Owner decision 2026-12-13
+(shrink pass): emoji only.
 
-Only `kivarsha` answers: 👍 accepts the recommended letter, 🚀 selects A,
-🎉 selects B, ❤️ selects C, 👎 holds, and 😕 asks a question. 👀 grants no approval.
-Commands: `/decide A` or `/approve` on source; `/decide #34 A`
-or `/approve #34` in inbox. A qualified reference must name this repository.
-The controller polls reactions on its backup schedule. A source comment
-can wake it without waiting for a poll.
-Latest inbox decision wins. Tied answers need clarification.
-For legacy source briefs, remove conflicting command replies before retrying.
-A sole `/reject` answers the question for status and parking but never authorizes assignment.
+`decisions` job, any non-PR wake: per open allowlisted `plan:posted` issue
+with `needs:decision` or `decision:made` (parked → only `needs:decision`):
+- No card for plan comment → post one #79 card (@owner, 🚀 A, 🎉 B, ❤️ C,
+  👍 recommended letter, source plan link, `factory-decision:v2:<plan>` marker).
+- Latest owner emoji after card wins; tie between answers waits; other users,
+  other emoji, out-of-range letters ignored.
+- Answer → one `Recorded your choice: X` receipt on source
+  (`factory-answer:v1` marker), collapse card, `needs:decision` →
+  `decision:made`. Receipt final; newest receipt wins for older records.
+- Command-era `decision:made` without receipt → fresh card, back to
+  `needs:decision`.
+No commands, acks, reminders, source links, notice batching or inbox discovery.
+Stop decided work: `factory:rejected`, `factory:halt` or close issue.
+Bad record → one warning, other issues continue.
 
-`needs:decision` and `decision:made` show status, not authorization. The
-isolated assignment job rechecks the issue, edit state, source plan and live
-owner answer before assigning. Neither a label nor unparking grants approval.
-A verified decision receipt adds the chosen option and receipt link to kickoff.
-A hold, question, or ambiguous answer blocks assignment.
-High risk and checked sensitive areas still require a decision pending #38.
-GitHub has no atomic check-and-assign operation: a later hold cannot cancel
-an already-started session.
+`needs:decision` and `decision:made` show status, not authorization. Isolated
+assign job rechecks issue, edit state, source plan and exact controller receipt
+before assigning; kickoff names choice + receipt link. Neither label nor
+unparking grants approval. High risk and checked sensitive areas still require
+a decision pending #38. No atomic check-and-assign: later hold cannot cancel a
+started session.
 
-An answer clears `factory:parked` only for a decision-specific deferral.
-The bot's unedited parking notice must identify the active parking label
-event and say `Resume when: the owner answers plan comment <plan-id>.`
-The controller checks both source and inbox answers. A dependency park
-requires evidence that the specified dependency was completed.
-An isolation check, dependency, unknown condition or `factory:halt` remains
-in force after the owner answers.
+Receipt clears `factory:parked` only for bot decision park: unedited notice
+binds active parking label event and says
+`Resume when: the owner answers plan comment <plan-id>.` Owner park, dependency
+park, isolation check, unknown condition or `factory:halt` stays in force.
+Dependency park clears only when named issue completed.
 
 If plan verification fails, the workflow removes its own unverified plan
 comment. Allowlisted author can add the label to retry planning. Prior

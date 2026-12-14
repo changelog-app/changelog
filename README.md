@@ -25,7 +25,7 @@ Copilot implements the plan. The owner weighs in when a decision is needed. Elig
 
 Use the [Idea form](https://github.com/kivarsha/changelog/issues/new?template=idea.yml). You don't need to add labels.
 
-Check [Factory status](https://github.com/changelog-app/changelog/issues/147) for open work and the weekly digest. Answer a question in [Decisions](https://github.com/changelog-app/changelog/issues/79) with a reaction or `/decide #34 A`, using your issue number and choice. The source issue records your answer.
+Check [Factory status](https://github.com/changelog-app/changelog/issues/147) for open work and the weekly digest. Answer a question in [Decisions](https://github.com/changelog-app/changelog/issues/79) by reacting to its comment. The source issue records your answer.
 
 To try the app, download the unsigned iPhone artifact from a **CI** run on `main`. Follow the [installation steps](docs/OWNER-SETUP.md#try-changelog-on-an-iphone) to sign it locally.
 

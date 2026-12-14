@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 
-from .decision_inbox import _verified_inbox
 from .owner_identity import owner_login
 from .watchdog import BOT_ID, api, write_json
 
@@ -10,7 +9,7 @@ from .watchdog import BOT_ID, api, write_json
 def card(repo, key, headline, tried, details=()):
     """Post one Decisions card per incident key unless the inbox is halted."""
     root = f"repos/{repo}/issues"
-    inbox = _verified_inbox(api(f"{root}/79"))
+    inbox = api(f"{root}/79")
     if any(label["name"] == "factory:halt" for label in inbox["labels"]):
         return False
     marker = f"<!-- factory-health:v1:{key} -->"

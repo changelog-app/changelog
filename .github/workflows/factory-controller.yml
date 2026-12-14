@@ -175,14 +175,9 @@ jobs:
               if not positive(grant["plan"]) or not re.fullmatch("[a-z0-9.-]{1,64}", grant["model"]):
                   raise ValueError("invalid plan")
               if role == "implementer_sensitive":
-                  fields.update(("choice", "receipt", "card", "inbox"))
-                  if (not all(positive(grant[k]) for k in ("receipt", "card"))
-                          or grant["choice"] not in ("A", "B", "C", "recommendation")
-                          or grant["inbox"] is not None and not positive(grant["inbox"])):
+                  fields.update(("choice", "receipt", "card"))
+                  if not all(positive(grant[k]) for k in ("receipt", "card")) or grant["choice"] not in ("A", "B", "C"):
                       raise ValueError("invalid decision")
-                  required.update(("issues?state=all&per_page=100", f"issues/comments/{grant['card']}/reactions?per_page=100"))
-                  if grant["inbox"]:
-                      required.add(f"issues/{grant['inbox']}/comments?per_page=100")
           else:
               raise ValueError("unknown assignment role")
           if set(grant) != fields or not required <= checks.keys():
@@ -197,8 +192,8 @@ jobs:
                   org, name = repo.split("/")
                   args = ["graphql", "-f", "query=" + query, "-f", "org=" + org,
                           "-f", "repo=" + name, "-F", "n=" + path.split(":")[1]]
-              elif (path in (inventory, pulls, "issues?state=all&per_page=100") or re.fullmatch(
-                    r"(?:issues|pulls)/[1-9]\d*|issues/[1-9]\d*/(?:comments|timeline)\?per_page=100|issues/comments/[1-9]\d*/reactions\?per_page=100", path)):
+              elif path in (inventory, pulls) or re.fullmatch(
+                    r"(?:issues|pulls)/[1-9]\d*|issues/[1-9]\d*/(?:comments|timeline)\?per_page=100", path):
                   args = (["--paginate", "--slurp"] if "per_page=" in path else []) + [f"repos/{repo}/{path}"]
               else:
                   raise ValueError("invalid read path")
@@ -247,19 +242,11 @@ jobs:
                       if len(blocks) != 1 or json.loads(blocks[0])["decision_needed"] is not (role == "implementer_sensitive"):
                           raise ValueError("misbound plan role")
                       if role == "implementer_sensitive":
-                          plan, card, receipt, box = (grant[k] for k in ("plan", "card", "receipt", "inbox"))
-                          if receipt == plan:
-                              valid = any(c["id"] == card and f"<!-- factory-decision:v2:{plan} -->" in c["body"] for c in rows)
-                          else:
-                              valid = (positive(box) and any(f"<!-- factory-inbox:v1:{plan}:{box}:{card} -->" in c["body"] for c in rows)
-                                       and any(c["id"] == receipt and f"<!-- factory-answer:v1:{plan}:{card}:" in c["body"] for c in rows))
-                          if not valid:
+                          choice = grant["choice"]
+                          receipt = (rf"Recorded your choice: {choice} \(\d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\dZ\)\.\n\n"
+                                     rf"<!-- factory-answer:v1:{grant['plan']}:{grant['card']}:\w+:[1-9]\d*:{choice} -->")
+                          if not any(c["id"] == grant["receipt"] and re.fullmatch(receipt, c["body"]) for c in rows):
                               raise ValueError("misbound decision authority")
-              if path == "issues?state=all&per_page=100":
-                  boxes = [r for page in data for r in page if "pull_request" not in r and r["user"]["id"] == 41898282
-                           and (r["title"] == "Decisions" or r["body"] == "<!-- factory-decisions-inbox:v1 -->")]
-                  if [r["number"] for r in boxes] != ([grant["inbox"]] if grant["inbox"] else []):
-                      raise ValueError("misbound inbox")
           else:
               if not required <= checks.keys():
                   raise ValueError("incomplete capacity evidence")
@@ -291,7 +278,7 @@ jobs:
               agent = {"base_branch": "main", "model": g["model"]}
               if "receipt" in g:
                   r, c = g["receipt"], g["choice"]
-                  if type(r) != int or r < 1 or c not in ("A", "B", "C", "recommendation"):
+                  if type(r) != int or r < 1 or c not in ("A", "B", "C"):
                       raise ValueError("invalid decision")
                   agent["custom_instructions"] = f"Owner choice: {c}. See https://github.com/{repo}/issues/{n}#issuecomment-{r}."
               resource, body = "assignees", {"assignees": ["copilot-swe-agent[bot]"], "agent_assignment": agent}
@@ -696,7 +683,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
-          FACTORY_ASSIGN_ENABLED: ${{ vars.FACTORY_ASSIGN_ENABLED }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: python3 -m scripts.factory.decisions reconcile
 
