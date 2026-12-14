@@ -188,6 +188,7 @@ jobs:
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
             sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
             trap 'xcrun simctl delete "$sim_udid"' EXIT
+            xcrun simctl bootstatus "$sim_udid" -b
             export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
             result_args=(-parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult")
           fi
