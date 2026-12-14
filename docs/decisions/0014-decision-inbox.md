@@ -30,3 +30,5 @@ emoji only. One #79 card per plan comment; card @mention replaces notice
 batching. Controller records one final receipt on source. Source and inbox
 commands, acks, hold/question emoji, reminders, source links and inbox
 discovery removed. Command-era answers without receipt get a fresh card.
+Reactions emit no event: controller polls waiting cards every 5 min for
+48 h, then heartbeat only (#205 stall, 2026-12-14).

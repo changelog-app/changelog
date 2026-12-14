@@ -122,6 +122,28 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(a.verdict(NOW + timedelta(hours=25, minutes=1, seconds=1), {}, a.drill_log(REPO), 0)[0], "FAIL")
         self.assertEqual(a.verdict(NOW + timedelta(hours=25, minutes=1), {}, a.drill_log(REPO), 0)[0], "PENDING")
 
+    def test_decision_poll_is_a_light_automatic_wake_never_skipped(self):
+        poll = {"sender": {"id": a.BOT_ID}}
+        self.assertTrue(self.wake("schedule", 0))
+        self.when = NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.assertTrue(a.wake(REPO, "workflow_dispatch", "2", NOW + timedelta(minutes=1), poll))
+        self.assertFalse(self.wake("issue_comment", 2))
+        self.assertTrue(a.wake(REPO, "workflow_dispatch", "3", NOW + timedelta(minutes=7), poll))
+        recovered = a.drill_log(REPO)[a.week(NOW)]["recovered"]
+        self.assertEqual(recovered[2], "decision_poll")
+        log = {"2026-W51": {"skipped": (NOW, "1", "issues", "u"), "recovered": (NOW, recovered[1], recovered[2], "u")}}
+        _, rows, failure = a.verdict(NOW, {}, log, 0)
+        self.assertEqual((rows[0][1], failure), ("recovered by decision_poll in 5 min", None))
+        for payload, sweep in ((poll, "false"), ({"sender": {"id": 1}}, "true")):
+            with self.subTest(sweep=sweep), tempfile.TemporaryDirectory() as directory, \
+                    patch.object(a, "wake", return_value=True):
+                event_path, output = Path(directory, "event.json"), Path(directory, "out")
+                event_path.write_text(json.dumps(payload))
+                with patch.dict(os.environ, GH_REPO=REPO, EVENT="workflow_dispatch", RUN_ID="1",
+                                GITHUB_EVENT_PATH=str(event_path), GITHUB_OUTPUT=str(output)):
+                    a.main(["wake"])
+                self.assertEqual(output.read_text(), f"proceed=true\nsweep={sweep}\n")
+
     def test_owner_heartbeat_on_status_is_the_backup_wake(self):
         owner = {"login": "Lead", "type": "User"}
         beat = {"action": "edited", "issue": {"number": a.STATUS},

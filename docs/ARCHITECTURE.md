@@ -72,7 +72,13 @@ scheduled runs currently unreliable. `wake` job defines sweep once
 (`autonomy.backup`): cron, heartbeat (owner author, #147, marker, created or
 edited) or manual dispatch. Sweep adds Dependabot triage, repair health and
 repair, decisions, status report and daily gate report. Pushes to `main` run
-only the privacy scan. No self-dispatch.
+only the privacy scan. One self-dispatch (#205 stall, 2026-12-14): owner
+emoji emit no event. While unanswered #79 card <48 h old and no
+`factory:halt`, one `decision-poll` job (concurrency `factory-decision-poll`)
+reads card reactions every 5 min; new owner emoji or 55 min → Actions-token
+dispatch of controller. Poll run = light bot wake: no sweep, never
+drill-skipped, not a human dispatch. `assignment-plan` runs after
+`decisions`, so receipt and assignment share one run.
 [Owner chose GitHub-only recovery](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651497829):
 heartbeat is a GitHub-hosted Copilot Automation. If events, heartbeat and
 cron all stop, no in-repository job can detect the wedge or send a card.

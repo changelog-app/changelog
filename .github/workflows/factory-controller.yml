@@ -101,8 +101,12 @@ jobs:
         run: python3 -m scripts.factory.autonomy wake
 
   assignment-plan:
-    needs: wake
-    if: needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && vars.FACTORY_ASSIGN_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.merged)
+    # After decisions: a receipt posted by the Actions token wakes nothing, so assign in this run (#205).
+    needs: [wake, decisions]
+    if: >-
+      !cancelled() && needs.wake.result == 'success' && needs.wake.outputs.proceed == 'true' &&
+      github.ref == 'refs/heads/main' && vars.FACTORY_ASSIGN_ENABLED == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -702,12 +706,14 @@ jobs:
     if: >-
       needs.wake.outputs.proceed == 'true' &&
       github.ref == 'refs/heads/main' &&
-      (needs.wake.outputs.sweep == 'true' ||
+      (needs.wake.outputs.sweep == 'true' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'issue_comment' || github.event_name == 'issues' ||
        github.event.workflow_run.name == 'Factory Planner')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions: {contents: read, issues: write}
+    permissions: {actions: read, contents: read, issues: write}
+    outputs:
+      poll: ${{ steps.waiting.outputs.poll }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}
@@ -717,6 +723,32 @@ jobs:
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: python3 -m scripts.factory.decisions reconcile
+      - id: waiting
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: python3 -m scripts.factory.decisions waiting
+
+  decision-poll:
+    # Owner reactions emit no event. One chain re-wakes the controller while a #79 card waits (≤48 h).
+    needs: decisions
+    if: github.ref == 'refs/heads/main' && needs.decisions.outputs.poll == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    concurrency: {group: factory-decision-poll, cancel-in-progress: false}
+    permissions: {actions: write, contents: read, issues: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: python3 -m scripts.factory.decisions poll
 
   report:
     needs: [wake, enable]

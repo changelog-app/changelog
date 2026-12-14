@@ -111,5 +111,80 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual((self.writes, self.runs), ([], []))
 
 
+@patch.dict(os.environ, {"FACTORY_OWNER_LOGIN": OWNER["login"]})
+class PollTests(unittest.TestCase):
+    """Reactions emit no event (#205 sat 55 min): one chain re-wakes the controller while a card waits."""
+    NOW = d.timestamp("2026-01-02T00:00:00Z")
+
+    def setUp(self):
+        source = f"Q\n\nSource: https://github.com/{REPO}/issues/2#issuecomment-10\n\n{d.marker(10)}"
+        self.cards = [comment(30, 1, source, issue=79), comment(31, 1, source.replace("issues/2#", "issues/3#"), issue=79)]
+        self.halt, self.needed, self.reactions, self.writes = [], [{"number": 2}], [], []
+        self.runs, self.jobs = [{"id": 5, "status": "completed", "actor": {"id": d.BOT_ID}}], {}
+
+    def api(self, path, paginate=False):
+        if "factory%3Ahalt" in path:
+            return self.halt
+        if "needs%3Adecision" in path:
+            return self.needed
+        if path.endswith("/issues/79/comments?per_page=100"):
+            return self.cards
+        if path.endswith("/reactions?per_page=100"):
+            return self.reactions
+        if path.endswith("/actions/runs/7"):
+            return {"run_started_at": "2026-01-02T00:00:00Z"}
+        if "/runs?event=workflow_dispatch" in path:
+            return {"workflow_runs": self.runs}
+        if path.endswith("/jobs?per_page=100"):
+            return {"jobs": self.jobs.get(int(path.split("/")[-2]), [])}
+        raise AssertionError(path)
+
+    def poll(self, member=True):
+        with patch.object(d, "api", self.api), patch.object(d, "write_json", lambda *a: self.writes.append(a)):
+            return d.poll(REPO, 7, member, clock=lambda: self.NOW, sleep=lambda _: None)
+
+    def test_waiting_card_chains_until_owner_reacts_then_stops(self):
+        with patch.object(d, "api", self.api):
+            self.assertEqual(d.waiting(REPO, self.NOW), [30])
+        self.assertEqual(self.poll(), "dispatched")  # Last tick keeps the one chain alive.
+        self.reactions = [reaction(40, 1, "rocket")]  # Seen by this run's reconcile already.
+        self.assertEqual(self.poll(), "dispatched")
+        self.reactions.append(reaction(41, 2, "rocket"))
+        with patch.object(d, "TICKS", 99):
+            self.assertEqual(self.poll(), "dispatched")  # New emoji: wake now, not after 99 ticks.
+        self.assertEqual(self.writes, [(f"repos/{REPO}/{d.CONTROLLER}/dispatches", "POST", {"ref": "main"})] * 3)
+        self.cards[0] = self.cards[0] | {"updated_at": "2026-01-03T00:00:00Z"}  # Collapsed after the receipt.
+        self.assertEqual(self.poll(), "stopped")
+
+    def test_halt_answer_or_48_hours_stop_the_chain(self):
+        for change in ({"halt": [{"number": 1}]}, {"needed": []}):
+            with self.subTest(change=change):
+                self.setUp()
+                self.__dict__.update(change)
+                self.assertEqual((self.poll(), self.writes), ("stopped", []))
+        self.setUp()
+        self.NOW = d.timestamp("2026-01-03T00:00:00Z")
+        self.assertEqual((self.poll(), self.writes), ("stopped", []))
+
+    def test_one_chain_member_dispatches_event_runs_defer_to_it(self):
+        older, newer = {"id": 6, "status": "in_progress", "actor": {"id": d.BOT_ID}}, {"id": 8, "status": "queued", "actor": {"id": d.BOT_ID}}
+        human = {"id": 9, "status": "queued", "actor": {"id": 1}}
+        ended = {6: [{"name": "decision-poll", "status": "completed"}]}  # Found no card; a new one needs a chain.
+        for runs, jobs, member, chained in (([older, human], {}, True, False), ([older], {}, False, True),
+                                            ([older], ended, False, False), ([newer], {}, True, True),
+                                            ([human], {}, False, False)):
+            with self.subTest(runs=runs, jobs=jobs, member=member), patch.object(d, "api", self.api):
+                self.runs, self.jobs = runs, jobs
+                self.assertEqual(d.chained(REPO, 7, member), chained)
+        self.runs = [newer]
+        self.assertEqual((self.poll(), self.writes), ("duplicate", []))
+
+    def test_only_actions_token_dispatch_is_a_poll_run(self):
+        self.assertTrue(d.decision_poll("workflow_dispatch", {"sender": {"id": d.BOT_ID}}))
+        for event, payload in (("workflow_dispatch", {"sender": {"id": 1}}), ("workflow_dispatch", {}),
+                               ("issues", {"sender": {"id": d.BOT_ID}})):
+            self.assertFalse(d.decision_poll(event, payload))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,11 +4,12 @@ Owner reacts on the card. The controller records the latest settled owner choice
 once, collapses the card and flips labels. No commands, acks or inbox discovery.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
 import sys
+import time
 
 from scripts.factory import parking
 from scripts.factory.owner_identity import is_owner, owner_login
@@ -21,6 +22,9 @@ EMOJI = {"rocket": "A", "hooray": "B", "heart": "C", "+1": "recommendation"}
 HOLDS = {"factory:halt", "factory:rejected"}
 RECEIPT = re.compile(r"Recorded your choice: ([ABC]) \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)\.\n\n"
                      r"<!-- factory-answer:v1:([1-9]\d*):([1-9]\d*):(?:reaction|source|inbox):[1-9]\d*:\1 -->")
+# Reactions emit no event. One poll chain checks waiting cards every 5 min for 48 h, then heartbeat only.
+CONTROLLER = "actions/workflows/factory-controller.yml"
+POLL_FOR, TICK, TICKS = timedelta(hours=48), 300, 11
 
 
 def timestamp(value):
@@ -163,7 +167,73 @@ def reconcile(repo, issue, cards):
     set_labels(repo, number, labels, True)
 
 
+def decision_poll(event, payload):
+    """Controller run dispatched by the poll chain. Only the Actions token dispatches as github-actions[bot]."""
+    return event == "workflow_dispatch" and (payload.get("sender") or {}).get("id") == BOT_ID
+
+
+def waiting(repo, now):
+    """Unanswered (never edited) cards under 48 h old whose source issue still needs a decision. Halt: none."""
+    root = f"repos/{repo}"
+    if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+        return []
+    needed = {i["number"] for i in api(f"{root}/issues?labels=needs%3Adecision&state=open&per_page=100", paginate=True)
+              if "pull_request" not in i}
+    source = re.compile(rf"\nSource: https://github\.com/{re.escape(repo)}/issues/([1-9]\d*)#issuecomment-[1-9]\d*\n\n"
+                        r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
+    return [c["id"] for c in comments(repo, INBOX) if bot(c) and immutable(c)
+            and (m := source.search(c["body"])) and int(m[1]) in needed and now - timestamp(c["created_at"]) < POLL_FOR]
+
+
+def chained(repo, run_id, member):
+    """Live poll elsewhere: unfinished bot-dispatched run whose poll job has not completed.
+    Any other run counts for an event run; only a newer one for a chain member."""
+    for r in api(f"repos/{repo}/{CONTROLLER}/runs?event=workflow_dispatch&per_page=30")["workflow_runs"]:
+        if r["id"] == run_id or r["status"] == "completed" or r["actor"]["id"] != BOT_ID or member and r["id"] < run_id:
+            continue
+        jobs = api(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
+        if not any(j["name"] == "decision-poll" and j["status"] == "completed" for j in jobs):
+            return True
+    return False
+
+
+def poll(repo, run_id, member, clock=lambda: datetime.now(timezone.utc), sleep=time.sleep):
+    """Wake the controller on a new owner emoji, or after the last tick to keep the one chain alive."""
+    started = timestamp(api(f"repos/{repo}/actions/runs/{run_id}")["run_started_at"])
+    for tick in range(TICKS):
+        sleep(TICK)
+        cards = waiting(repo, clock())
+        if not cards:
+            return "stopped"
+        if tick == TICKS - 1 or any(
+                owner(r) and r.get("content") in EMOJI and timestamp(r.get("created_at")) >= started
+                for card in cards for r in api(f"repos/{repo}/issues/comments/{card}/reactions?per_page=100", paginate=True)):
+            break
+    if chained(repo, run_id, member):
+        return "duplicate"
+    write_json(f"repos/{repo}/{CONTROLLER}/dispatches", "POST", {"ref": "main"})
+    return "dispatched"
+
+
+def poll_main(command):
+    repo, run_id = os.environ["GH_REPO"], int(os.environ["RUN_ID"])
+    with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
+        member = decision_poll(os.environ["EVENT"], json.load(source))
+    if command == "poll":
+        print(f"Decision poll: {poll(repo, run_id, member)}.")
+        return
+    try:
+        start = bool(waiting(repo, datetime.now(timezone.utc))) and not chained(repo, run_id, member)
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+        print("::warning::Decision poll check failed; the next wake retries.")
+        start = False
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        print(f"poll={str(start).lower()}", file=output)
+
+
 def main():
+    if sys.argv[1:] in (["poll"], ["waiting"]):
+        return poll_main(sys.argv[1])
     if sys.argv[1:] != ["reconcile"]:
         raise ValueError("invalid operation")
     repo = os.environ["GH_REPO"]

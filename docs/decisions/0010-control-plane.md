@@ -38,6 +38,8 @@ public-repo policy blocks it at startup.
 [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753)
 replaces tick and watchdog dispatch chain with one controller: events
 routed to separate jobs, one off-minute backup cron, no self-dispatch.
+Exception (coordinator assignment 2026-12-14, #205 stall): bounded decision
+poll self-dispatch while a #79 card waits ([ADR 0014](0014-decision-inbox.md)).
 Backup wake now owner heartbeat (owner decision 2026-12-13, option A).
 Triggers and queue failures: [ADR 0013](0013-factory-watchdog.md).
 

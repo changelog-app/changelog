@@ -24,7 +24,9 @@ manual dispatch, backup wakes. Backup = user-owned Copilot Automation
 (`<!-- factory-heartbeat:v1 -->`); that `issue_comment` run sweeps like
 cron. Off-minute cron kept as free fallback (scheduled runs currently dead).
 Only wake service = that heartbeat; no self-dispatch, duplicate watchdog
-sweep or external monitor. Missed-wake drill recovery bar: 25 h. Events
+sweep or external monitor. Exception (coordinator assignment 2026-12-14,
+#205 stall): decision poll re-wakes controller while a #79 card waits ≤48 h;
+light wake, no sweep. Missed-wake drill recovery bar: 25 h. Events
 grant no authority: trusted `main` code and live state only, never run code or
 artifacts. Stopped controller cannot see its own silence until GitHub
 delivers another wake.

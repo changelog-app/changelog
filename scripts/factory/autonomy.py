@@ -9,6 +9,7 @@ import sys
 from urllib.parse import quote
 
 from .canary import APP_LOGIN, LABEL, MARKER, body, canary_day, title
+from .decisions import decision_poll
 from .health_cards import card
 from .metrics import recent_human_dispatches
 from .owner_identity import is_owner
@@ -100,8 +101,8 @@ def backup(event, payload):
 def wake(repo, event, run_id, now, payload=None):
     """Skip one event-triggered run per ISO week; a backup wake must recover the sweep."""
     key = week(now)
-    spare = backup(event, payload or {})
-    event = "heartbeat" if heartbeat(event, payload or {}) else event
+    spare, poll = backup(event, payload or {}), decision_poll(event, payload or {})
+    event = "heartbeat" if heartbeat(event, payload or {}) else "decision_poll" if poll else event
     log = drill_log(repo).get(key, {})
 
     def note(stage, text, extra=""):
@@ -112,7 +113,8 @@ def wake(repo, event, run_id, now, payload=None):
             note("armed", f"Missed-wake drill armed for {key}. The next event-triggered controller run skips its sweep.")
         return True
     if "skipped" not in log:
-        if spare or event == "workflow_dispatch":
+        # Never skip a poll run: that would end the decision poll chain.
+        if spare or poll or event == "workflow_dispatch":
             return True
         note("skipped", "Missed-wake drill: this run skipped its sweep. Waiting for automatic recovery.", f":{run_id}:{event}")
         return False
@@ -238,8 +240,8 @@ def main(argv):
             proceed = wake(repo, event, os.environ["RUN_ID"], now, payload)
         except ERRORS:
             proceed = True  # Never let the drill stop the controller.
-        # One definition of a sweep wake for every controller job.
-        sweep = proceed and (backup(event, payload) or event == "workflow_dispatch")
+        # One definition of a sweep wake for every controller job. A decision poll is a light bot wake.
+        sweep = proceed and (backup(event, payload) or (event == "workflow_dispatch" and not decision_poll(event, payload)))
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print(f"proceed={str(proceed).lower()}\nsweep={str(sweep).lower()}", file=output)
         return
