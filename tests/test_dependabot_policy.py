@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.factory.dependabot_policy import BOT, COPILOT, DECIDE, MAJOR, READY, classify, plan, reconcile
+from scripts.factory.dependabot_policy import BOT, COPILOT, DECIDE, MAJOR, READY, classify, plan, reconcile, vote
 
 
 class DependencyTests(unittest.TestCase):
@@ -75,33 +75,29 @@ class DependencyTests(unittest.TestCase):
         ready = self.comment(BOT, 4, f"<!-- factory-dependabot-ready:v2:{self.sha} -->")
         self.assertFalse(plan("major", self.sha, {READY}, rows + [ready], history, 77))
 
-    def test_firebase_needs_owner_before_review(self):
-        receipt = self.comment(BOT, 1, f"brief\n<!-- factory-dependabot-decision:v1:{self.sha} -->")
-        vote = self.comment(77, 2, "/decide A")
+    def test_firebase_waits_for_owner_rocket_on_one_card_then_follows_major_review(self):
         hold = dict(event="labeled", label={"name": DECIDE}, actor={"id": BOT}, id=1, created_at="1")
-        for user in (77, 78):
-            writes = plan("firebase", self.sha, {DECIDE}, [receipt, vote], [hold], user)
-            self.assertEqual(("remove", DECIDE) in writes, user == 77)
-            self.assertEqual(("add", MAJOR) in writes, user == 77)
-            self.assertNotIn(("add", READY), writes)
+        self.assertEqual(plan("firebase", self.sha, set(), [], [], 77), [("add", DECIDE), ("card", self.sha)])
+        for choice in (None, "B"):
+            self.assertEqual(plan("firebase", self.sha, {DECIDE}, [], [hold], 77, choice, True), [])
+        approved = plan("firebase", self.sha, {DECIDE}, [], [hold], 77, "A", True)
+        self.assertEqual(approved, [("remove", DECIDE), ("add", MAJOR), ("comment", f"<!-- factory-dependabot-major:v1:{self.sha} -->")])
+        self.assertEqual(plan("firebase", self.sha, {DECIDE}, [], [hold | {"actor": {"id": 77}}], 77, "A", True), [])
+        rows = [self.comment(BOT, 1, f"<!-- factory-dependabot-major:v1:{self.sha} -->"),
+                self.comment(77, 2, f"<!-- factory-dependabot-launch:v1:{self.sha}:1 -->"),
+                self.comment(COPILOT, 3, "Factory major review complete.")]
+        holds = [dict(event="labeled", label={"name": MAJOR}, actor={"id": BOT}, id=2, created_at="2")]
+        self.assertEqual(plan("firebase", self.sha, {MAJOR}, rows, holds, 77),
+                         [("remove", MAJOR), ("comment", f"<!-- factory-dependabot-ready:v2:{self.sha} -->"), ("add", READY)])
 
-    def test_review_permission_cannot_accept_firebase_upgrade(self):
-        sha = self.sha
-        rows = [self.comment(BOT, 1, f"brief\n<!-- factory-dependabot-decision:v1:{sha} -->"),
-                self.comment(77, 2, "/decide A"),
-                self.comment(BOT, 3, f"<!-- factory-dependabot-major:v1:{sha} -->"),
-                self.comment(77, 4, f"<!-- factory-dependabot-launch:v1:{sha}:1 -->"),
-                self.comment(COPILOT, 5, "Factory major review complete.")]
-        holds = [dict(event="labeled", label={"name": label}, actor={"id": BOT}, id=i, created_at=str(i))
-                 for i, label in ((3, MAJOR), (6, DECIDE))]
-        def actions(comments):
-            return plan("firebase", sha, {MAJOR, DECIDE}, comments, holds, 77)
-        [(action, prompt)] = actions(rows)
-        self.assertEqual(action, "comment")
-        self.assertIn(f"/accept {sha}", prompt)
-        rows.append(self.comment(BOT, 6, prompt))
-        for author, day, body in [(77, 5, f"/accept {sha}"), (77, 7, "/decide A"),
-                                  (77, 7, "/accept " + "b" * 40), (123, 7, f"/accept {sha}"),
-                                  (77, 7, f"/defer {sha}")]:
-            self.assertFalse(actions(rows + [self.comment(author, day, body)]))
-        self.assertIn(("add", READY), actions(rows + [self.comment(77, 7, f"/accept {sha}")]))
+    def test_card_vote_is_latest_owner_emoji_after_the_card(self):
+        card = {"created_at": "2"}
+        def react(user, day, content):
+            return {"user": {"id": user}, "created_at": str(day), "content": content}
+        self.assertIsNone(vote([react(77, 1, "rocket"), react(78, 3, "rocket"), react(77, 3, "heart")], card, 77))
+        self.assertEqual(vote([react(77, 3, "hooray"), react(77, 4, "rocket")], card, 77), "A")
+        self.assertIsNone(vote([react(77, 4, "hooray"), react(77, 4, "rocket")], card, 77))
+
+
+if __name__ == "__main__":
+    unittest.main()

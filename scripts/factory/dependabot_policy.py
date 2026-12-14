@@ -11,6 +11,7 @@ from .owner_identity import owner_id, owner_login
 
 BOT, COPILOT = 41898282, 198982749
 READY, MAJOR, DECIDE = "factory:dependabot-ready", "factory:major-pending", "needs:decision"
+INBOX, CHOICES = 79, {"rocket": "A", "hooray": "B"}
 HOLDS = {"factory:halt", "factory:parked", "factory:rejected", "blocked", "factory:blocked"}
 
 
@@ -53,12 +54,26 @@ def eligible(p, repo, n):
             and re.fullmatch("[a-f0-9]{40}", p["head"]["sha"]) and not HOLDS & {l["name"] for l in p["labels"]})
 
 
-def plan(tier, sha, labels, comments, events, owner):
+def vote(reactions, card, owner):
+    """Latest owner emoji on the Firebase card; a tie between answers waits."""
+    picks = [(r["created_at"], CHOICES[r["content"]]) for r in reactions
+             if r["user"]["id"] == owner and r["content"] in CHOICES and r["created_at"] >= card["created_at"]]
+    latest = max(picks, default=None)
+    if latest and len({choice for when, choice in picks if when == latest[0]}) == 1:
+        return latest[1]
+
+
+def card_body(repo, n, sha):
+    return (f"@{owner_login()} Should Copilot review and merge the Firebase major upgrade in #{n}?\n\n"
+            "🚀 A. Yes, review it and merge when checks pass\n🎉 B. No, keep it on hold\n\nReact to answer.\n\n"
+            f"Source: https://github.com/{repo}/pull/{n}\n\n<!-- factory-dependabot-decision:v2:{sha} -->")
+
+
+def plan(tier, sha, labels, comments, events, owner, choice=None, carded=False):
     """Return idempotent label/comment edits; never clear another actor's hold."""
     clean = [c for c in comments if c["created_at"] == c["updated_at"]]
     ready = f"<!-- factory-dependabot-ready:v2:{sha} -->"
     major = f"<!-- factory-dependabot-major:v1:{sha} -->"
-    decision = f"<!-- factory-dependabot-decision:v1:{sha} -->"
     launch = f"<!-- factory-dependabot-launch:v1:{sha}:1 -->"
 
     def receipt(marker):
@@ -67,34 +82,23 @@ def plan(tier, sha, labels, comments, events, owner):
             raise ValueError("Ambiguous dependency receipt")
         return hits[0]["created_at"] if hits else None
 
-    def own_hold(label, before):
+    def own_hold(label, before=None):
         changes = [r for r in events if r["event"] in {"labeled", "unlabeled"} and r["label"]["name"] == label]
         last = max(changes, key=lambda e: e["id"], default={})
-        return last.get("event") == "labeled" and last["actor"]["id"] == BOT and last["created_at"] < before
+        return (last.get("event") == "labeled" and last["actor"]["id"] == BOT
+                and (before is None or last["created_at"] < before))
 
     edits = []
     when = receipt(major) if tier != "routine" else None
-    if tier == "firebase":
-        brief = receipt(decision)
-        votes = [c for c in clean if brief and c["user"]["id"] == owner and c["created_at"] > brief
-                 and (not when or c["created_at"] < when)
-                 and c["body"] in {"/approve", "/decide A", "/decide B"}]
-        vote = max(votes, key=lambda c: c["id"], default=None)
-        if not vote or vote["body"] == "/decide B":
-            if READY in labels:
-                edits.append(("remove", READY))
-            if DECIDE not in labels:
-                edits.append(("add", DECIDE))
-            if not brief:
-                edits.append(("comment", f"@{owner_login()}, should we review this Firebase major upgrade? "
-                              f"Reply `/decide A` to review or `/decide B` to defer.\n\n{decision}"))
-            return edits
-        if DECIDE in labels and not when:
-            if not own_hold(DECIDE, vote["created_at"]):
-                return []
-            edits.append(("remove", DECIDE))
-    elif DECIDE in labels:
-        return []
+    # Firebase majors wait for the owner's 🚀 on a #79 card; the major marker is the receipt.
+    if tier == "firebase" and not when and choice != "A":
+        edits += [("remove", READY)] if READY in labels else []
+        edits += [("add", DECIDE)] if DECIDE not in labels else []
+        return edits + ([] if carded else [("card", sha)])
+    if DECIDE in labels:
+        if tier != "firebase" or not own_hold(DECIDE):
+            return []
+        edits.append(("remove", DECIDE))
 
     if tier != "routine":
         starts = [c["created_at"] for c in clean if when and c["created_at"] > when and c["user"]["id"] == owner
@@ -111,25 +115,6 @@ def plan(tier, sha, labels, comments, events, owner):
                 edits.append(("comment", major))
             return edits
         review = max(reviews, key=lambda c: c["id"])
-        if tier == "firebase":
-            marker = f"<!-- factory-dependabot-accept:v1:{sha}:{review['id']} -->"
-            prompt = receipt(marker)
-            choices = [c for c in clean if prompt and prompt > review["created_at"] and c["created_at"] > prompt
-                       and c["user"]["id"] == owner and c["body"] in {f"/accept {sha}", f"/defer {sha}"}]
-            choice = max(choices, key=lambda c: c["id"], default=None)
-            if not choice or choice["body"] != f"/accept {sha}":
-                if READY in labels:
-                    edits.append(("remove", READY))
-                if DECIDE not in labels:
-                    edits.append(("add", DECIDE))
-                if not prompt:
-                    edits.append(("comment", f"@{owner_login()}, Copilot finished its review. Should we accept this "
-                                  f"Firebase upgrade? Reply `/accept {sha}` or `/defer {sha}`.\n\n{marker}"))
-                return edits
-            if DECIDE in labels:
-                if not own_hold(DECIDE, choice["created_at"]):
-                    return []
-                edits.append(("remove", DECIDE))
         if MAJOR in labels:
             if not own_hold(MAJOR, review["created_at"]):
                 return edits
@@ -166,14 +151,26 @@ def reconcile(api, repo, n, expected, write=subprocess.run):
     tier = classify(api(prefix + "commits/" + sha), sha)
     issue = prefix + f"issues/{n}"
     labels = {l["name"] for l in p["labels"]}
+    owner = owner_id(lambda login: api("users/" + login))
+    choice = cards = None
+    if tier == "firebase":
+        marker = f"<!-- factory-dependabot-decision:v2:{sha} -->"
+        cards = [c for c in api(prefix + f"issues/{INBOX}/comments?per_page=100", True)
+                 if c["user"]["id"] == BOT and c["body"].endswith(marker)]
+        if len(cards) > 1:
+            raise ValueError("Ambiguous Firebase card")
+        if cards:
+            choice = vote(api(prefix + f"issues/comments/{cards[0]['id']}/reactions?per_page=100", True), cards[0], owner)
     edits = plan(tier, sha, labels,
                  api(issue + "/comments?per_page=100", True), api(issue + "/events?per_page=100", True),
-                 owner_id(lambda login: api("users/" + login)))
+                 owner, choice, bool(cards))
     for action, value in edits:
         live = pull()
         if not eligible(live, repo, n) or live["head"]["sha"] != sha or {l["name"] for l in live["labels"]} != labels:
             return
-        if action == "comment":
+        if action == "card":
+            args = ["comment", str(INBOX), "--body", card_body(repo, n, sha)]
+        elif action == "comment":
             args = ["comment", str(n), "--body", value]
         else:
             args = ["edit", str(n), "--" + action + "-label", value]

@@ -153,16 +153,6 @@ def major(read, pull, now=None):
     auth = [c for c in entries if d.bot(c) and c["body"] == f"<!-- factory-dependabot-major:v1:{sha} -->"]
     if starts:
         return "expired" if expired(starts, auth, history, sha, now or datetime.now(timezone.utc)) else "occupied"
-    brief = [c for c in entries if d.bot(c) and
-             c["body"].endswith(f"<!-- factory-dependabot-decision:v1:{sha} -->")]
-    if brief:
-        if len(brief) != 1 or not d.immutable(brief[0]):
-            return
-        replies = [c for c in entries if d.owner(c) and d.immutable(c) and c["created_at"] > brief[0]["created_at"]
-                   and re.match(r"^/(?:approve|decide|reject|hold|question)(?:\s|$)", c["body"].strip())]
-        latest = max((c["created_at"] for c in replies), default=None)
-        if [c["body"].strip() for c in replies if c["created_at"] == latest] not in (["/approve"], ["/decide A"]):
-            return
     if len(auth) == 1 and d.immutable(auth[0]):
         if not any(r["event"] == "unassigned" and r["assignee"]["id"] == COPILOT for r in history):
             return sha
