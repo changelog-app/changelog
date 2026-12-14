@@ -86,6 +86,13 @@ def drill(repo, now, run, event, *, resumed=False):
 
 def drill_result(repo, now, rows):
     states = history(repo, rows, now.strftime("%G-W%V"))
+    if len(states) == 2 and now - states[-1][2] > timedelta(minutes=30):
+        run = states[-1][1]
+        return False, f"no recovery within 30 minutes of [skipped run](https://github.com/{repo}/actions/runs/{run})"
+    if len(states) < 3:
+        previous = history(repo, rows, (now - timedelta(weeks=1)).strftime("%G-W%V"))
+        if len(previous) == 3 and now - previous[-1][2] <= timedelta(weeks=1):
+            states = previous
     if len(states) != 3:
         return False, "awaiting weekly recovery evidence"
     phase, run, end = states[-1]

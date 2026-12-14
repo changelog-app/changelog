@@ -64,6 +64,22 @@ class AutonomyTests(unittest.TestCase):
                 self.assertFalse(gate.drill_result(self.repo, self.now, self.store[84])[0])
                 self.assertEqual(self.wake(4, "schedule"), "")
 
+    def test_week_boundary_keeps_recent_proof_until_next_drill_misses_deadline(self):
+        self.enterContext(patch.object(gate, "observed", return_value=True))
+        self.now += timedelta(days=6, hours=23)
+        self.wake(1, "schedule")
+        self.wake(2, "issues")
+        self.now += timedelta(minutes=10)
+        self.wake(3, "schedule", True)
+        self.now += timedelta(hours=1)
+        self.wake(4, "schedule")
+        self.wake(5, "issues")
+        self.assertTrue(gate.drill_result(self.repo, self.now, self.store[84])[0])
+        self.now += timedelta(minutes=30, seconds=1)
+        ok, why = gate.drill_result(self.repo, self.now, self.store[84])
+        self.assertFalse(ok)
+        self.assertIn("no recovery within 30 minutes", why)
+
     def test_invalid_or_duplicate_receipt_never_suppresses_wake(self):
         self.wake(1, "schedule")
         self.store[84] *= 2
@@ -82,6 +98,21 @@ class AutonomyTests(unittest.TestCase):
         self.assertEqual(notify.call_count, 4)
         self.assertEqual(sum("PASS" in c["body"] for c in self.store[84]), 1)
         self.assertEqual(self.store[84], self.store[147])
+
+    def test_incomplete_history_publishes_unknown_without_copying_api_errors(self):
+        self.enterContext(patch("scripts.factory.retro.live_status"))
+        self.enterContext(patch("scripts.factory.retro.controls", return_value=True))
+        self.enterContext(patch("scripts.factory.canary_evidence.daily_results", return_value=(True, "3 daily merges")))
+        self.enterContext(patch.object(gate, "drill_result", return_value=(True, "900s")))
+        self.enterContext(patch("scripts.factory.metrics.recent_interventions", side_effect=ValueError("API detail")))
+        notify = self.enterContext(patch.object(health_cards, "autonomy_failure"))
+        gate.report(self.repo, self.now)
+        body = self.store[84][0]["body"]
+        self.assertIn("FAIL", body)
+        self.assertIn("72 hours: unknown", body)
+        self.assertNotIn("API detail", body)
+        self.assertEqual(self.store[84], self.store[147])
+        notify.assert_called_once_with(self.repo, 0)
 
     def test_one_decisions_card_per_failure_episode(self):
         inbox = dict(user={"id": gate.BOT_ID}, state="open", title="Decisions", labels=[], number=79,
