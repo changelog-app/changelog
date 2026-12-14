@@ -1,13 +1,9 @@
-tiers:
-  high:
-    gh_aw: gpt-6.2-astra
-    api: gpt-6.2-astra
-  mid:
-    gh_aw: gpt-6.2-sol
-    api: gpt-6.2-sol
+# Owner decision 2026-12-14: cross-family adversarial review. Each role pins one model.
 roles:
-  planner: high
-  threat_detection: high
-  implementer: mid
-  implementer_sensitive: high
-  dependabot: mid
+  planner: claude-opus-5.5?effort=high
+  plan_critic: gpt-6.2-astra
+  threat_detection: gpt-6.2-astra
+  implementer: gpt-6.2-sol
+  implementer_sensitive: gpt-6.2-astra
+  build_critic: claude-sonnet-5.5
+  dependabot: gpt-6.2-sol

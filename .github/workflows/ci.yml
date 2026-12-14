@@ -69,7 +69,7 @@ jobs:
       - name: Scan secrets and workflows
         run: |
           gitleaks git --no-banner --redact=100 --log-level error
-          mapfile -t workflows < <(git ls-files '.github/workflows/*.yml' ':(exclude).github/workflows/factory-planner.lock.yml')
+          mapfile -t workflows < <(git ls-files '.github/workflows/*.yml' ':(exclude).github/workflows/*.lock.yml')
           actionlint "${workflows[@]}"
           if grep -R -nE '^[[:space:]]*pull_request_target:' .github/workflows --include='*.yml'; then
             echo "::error::Public workflows must not use pull_request_target."
@@ -80,17 +80,19 @@ jobs:
             -ignore 'property "workflow_(ref|sha)" is not defined' \
             -ignore 'unexpected key "cache-mode" for "job" section' \
             -ignore 'unexpected key "queue" for "concurrency" section' \
-            .github/workflows/factory-planner.lock.yml
+            .github/workflows/*.lock.yml
           zizmor --offline .github/workflows
-      - name: Verify the planner lock
+      - name: Verify the gh-aw locks
         run: |
-          gh-aw compile factory-planner \
-            --action-tag 8320375318b28229673a6b518c5208d774f7f30c \
-            --no-check-update --no-logo --actionlint=false --zizmor=false
+          for workflow in factory-planner factory-review; do
+            gh-aw compile "$workflow" \
+              --action-tag 8320375318b28229673a6b518c5208d774f7f30c \
+              --no-check-update --no-logo --actionlint=false --zizmor=false
+          done
           # gh-aw may append the same SHA as an inline comment depending on its cache.
           sed -i 's|github/gh-aw/actions/setup@8320375318b28229673a6b518c5208d774f7f30c # 8320375318b28229673a6b518c5208d774f7f30c|github/gh-aw/actions/setup@8320375318b28229673a6b518c5208d774f7f30c|g' \
-            .github/workflows/factory-planner.lock.yml
-          git diff --exit-code -- .github/workflows/factory-planner.lock.yml
+            .github/workflows/*.lock.yml
+          git diff --exit-code -- '.github/workflows/*.lock.yml'
       - name: Build and test Core
         run: |
           swift build --package-path Packages/Core

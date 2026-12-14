@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require_relative "../scripts/factory/workflow-invariants"
+require_relative "../scripts/factory/models"
 
 class WorkflowInvariantsTest < Minitest::Test
   I = FactoryWorkflowInvariants
@@ -24,6 +25,15 @@ class WorkflowInvariantsTest < Minitest::Test
         { "env" => { "FILTER" => "${{ secrets.FACTORY_PRIVACY_DENYLIST }}" }, "run" => "python3 guard.py" }
       ]
     }
+  end
+
+  def test_model_policy_pins_every_role_in_its_workflow
+    root = File.expand_path("..", __dir__)
+    roles = FactoryModels.load(File.join(root, ".github/factory/models.yml"))
+    assert_empty FactoryModels.check(roles, root)
+    %w[planner plan_critic build_critic threat_detection].each do |role|
+      refute_empty FactoryModels.check(roles.merge(role => "gpt-0-unused"), root), role
+    end
   end
 
   def test_repository_workflows

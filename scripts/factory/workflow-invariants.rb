@@ -7,6 +7,8 @@ module FactoryWorkflowInvariants
   CI = ".github/workflows/ci.yml"
   CONTROLLER = ".github/workflows/factory-controller.yml"
   PLANNER = ".github/workflows/factory-planner.lock.yml"
+  REVIEW = ".github/workflows/factory-review.lock.yml"
+  GH_AW = [PLANNER, REVIEW].freeze
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
   MAIN = "github.ref == 'refs/heads/main'"
@@ -26,6 +28,12 @@ module FactoryWorkflowInvariants
     "factory-planner.lock.yml" => {
       "pre_activation" => %w[factory GITHUB_TOKEN], "deduplicate" => %w[factory COPILOT_GITHUB_TOKEN],
       "detection" => %w[factory COPILOT_GITHUB_TOKEN],
+      "conclusion" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN], "safe_outputs" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN],
+      "activation" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN],
+      "agent" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN]
+    },
+    "factory-review.lock.yml" => {
+      "pre_activation" => %w[factory GITHUB_TOKEN], "detection" => %w[factory COPILOT_GITHUB_TOKEN],
       "conclusion" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN], "safe_outputs" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN],
       "activation" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN],
       "agent" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN]
@@ -102,8 +110,9 @@ module FactoryWorkflowInvariants
         events.key?("pull_request") && [nil, {}].include?(events["pull_request"]) &&
         events["merge_group"] == { "types" => ["checks_requested"] } && events["push"] == { "branches" => ["main"] }
     end
-    planner = path == PLANNER
+    planner = GH_AW.include?(path)
     raise ArgumentError, "untrusted planner run" if planner && !(events.keys - %w[issues workflow_dispatch]).empty?
+    raise ArgumentError, "untrusted review run" if path == REVIEW && events.keys != ["workflow_dispatch"]
     jobs.each do |id, job|
       mapping(job)
       perm = mapping(job.fetch("permissions", {}))

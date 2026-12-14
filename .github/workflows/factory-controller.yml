@@ -9,7 +9,7 @@ on:
   pull_request:
     types: [closed]
   workflow_run: # zizmor: ignore[dangerous-triggers] - never load triggering code or artifacts.
-    workflows: [CI, Factory Planner]
+    workflows: [CI, Factory Planner, Factory Review]
     types: [completed]
   workflow_dispatch:
   schedule:
@@ -75,7 +75,8 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.merged) &&
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.head_repository.full_name == github.repository &&
-        ((github.event.workflow_run.path == '.github/workflows/factory-planner.lock.yml' &&
+        (((github.event.workflow_run.path == '.github/workflows/factory-planner.lock.yml' ||
+           github.event.workflow_run.path == '.github/workflows/factory-review.lock.yml') &&
           github.event.workflow_run.head_branch == 'main') ||
          (github.event.workflow_run.path == '.github/workflows/ci.yml' &&
           (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'merge_group' ||
@@ -300,6 +301,8 @@ jobs:
     timeout-minutes: 10
     concurrency: factory-admission
     permissions:
+      # actions: dispatch the build critic (factory-review) once per managed PR.
+      actions: write
       contents: read
       issues: write
     outputs:
@@ -371,7 +374,7 @@ jobs:
         run: python3 -m scripts.factory.repair stop
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECK_REPAIR_HEALTH: ${{ vars.FACTORY_ASSIGN_ENABLED == 'true' && (needs.wake.outputs.sweep == 'true' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI')) }}
+          CHECK_REPAIR_HEALTH: ${{ vars.FACTORY_ASSIGN_ENABLED == 'true' && (needs.wake.outputs.sweep == 'true' || (github.event_name == 'workflow_run' && (github.event.workflow_run.name == 'CI' || github.event.workflow_run.name == 'Factory Review'))) }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
 
@@ -400,7 +403,8 @@ jobs:
       github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name != 'pull_request' &&
       vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.stop.outputs.checked != '' &&
       (needs.wake.outputs.sweep == 'true' ||
-       (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI'))
+       (github.event_name == 'workflow_run' && (github.event.workflow_run.name == 'CI' ||
+        github.event.workflow_run.name == 'Factory Review')))
     environment: factory-assign
     concurrency: {group: factory-repair, cancel-in-progress: false}
     runs-on: ubuntu-24.04
@@ -602,12 +606,37 @@ jobs:
               return json.loads(result.stdout)
 
 
+          def review_fix(comments, repo, n, head, owner):
+              """One @copilot round for a verified build-critic must-fix verdict. Links it; never copies its text."""
+              if any(c["user"]["id"] == owner and "<!-- factory-review-fix:v1:" in c["body"] for c in comments):
+                  return None
+              verdicts = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
+                          and c["body"].startswith("Factory review (v1) ")
+                          and len(re.findall(r"(?m)^<!-- factory-review:v1:[a-f0-9]{40}:(?:clean|must-fix) -->$", c["body"])) == 1
+                          and re.search(r"(?m)^<!-- factory-review:v1:[a-f0-9]{40}:must-fix -->$", c["body"])]
+              if not verdicts:
+                  return None
+              url = verdicts[-1]["html_url"]
+              if not re.fullmatch(rf"https://github\.com/{re.escape(repo)}/pull/{n}#issuecomment-[1-9]\d*", url):
+                  raise ValueError("Unverified review link")
+              return (f"@copilot Fix the must-fix items in the factory review: {url}\n\n"
+                      f"<!-- factory-review-fix:v1:{head} -->")
+
+
           def repair(pr, repo, allowed, owner, token):
               if not eligible(pr, repo, allowed):
                   return
               n, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]
               root = f"repos/{repo}"
               issue = f"{root}/issues/{n}"
+              ask = review_fix(api(issue + "/comments?per_page=100", paginate=True), repo, n, head, owner)
+              if ask:
+                  if idle(api(issue + "/timeline?per_page=100", paginate=True)):
+                      posted = credential(issue + "/comments", token, ask)
+                      if posted["user"]["id"] != owner or posted["body"] != ask:
+                          raise ValueError("Review fix receipt not verified")
+                      print(f"Review fix requested on #{n}.")
+                  return
               sent = budget(api(issue + "/comments?per_page=100", paginate=True), n, head, owner)
               if sent is None:
                   return

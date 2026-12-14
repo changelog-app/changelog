@@ -94,8 +94,15 @@ def main():
             comments = api(f"repos/{repository()}/issues/{issue_number}/comments?per_page=100", paginate=True)
             retry(repository(), issue, comments, error.reason.value, write_json)
         return 1
-    output(decision_needed=str(plan.decision_needed).lower(), title_hash=expected[0], input_hash=expected[1])
+    output(decision_needed=str(plan.decision_needed).lower(), title_hash=expected[0], input_hash=expected[1],
+           critic="ok" if critic_ran(comment["body"]) else "skipped")
     return 0
+
+
+def critic_ran(body):
+    """Fail open: a missing or unavailable plan-critic line only flags the issue."""
+    lines = re.findall(r"(?m)^Critic \(plan-critic\): (.+)$", body)
+    return len(lines) == 1 and lines[0].strip() != "unavailable"
 
 
 def record_failure(reason: PlanReason):

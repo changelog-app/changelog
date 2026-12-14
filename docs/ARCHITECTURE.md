@@ -96,6 +96,14 @@ Allowlisted author adds a label to retry planning. Prior plan or brief
 blocks replanning, so an old reply cannot authorize a new plan; use a new
 issue.
 
+Adversarial review ([ADR 0015](decisions/0015-adversarial-review.md)): Opus
+planner calls inline Astra `plan-critic` once, folds must-fix, publishes one
+plan with a `Critic (plan-critic):` line (missing → `factory:critic-skipped`,
+plan still publishes). Build: admission dispatches `factory-review` (Sonnet)
+once per managed PR when green and finished; must-fix → one `@copilot`
+round via repair; no verdict in 30 min → admit + `factory:critic-skipped`.
+Models per role: `.github/factory/models.yml`.
+
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
 as emoji cards; controller records one final `Recorded your choice: X`
 receipt on the source issue and flips `needs:decision` → `decision:made`.

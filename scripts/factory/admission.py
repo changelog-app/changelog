@@ -1,11 +1,13 @@
 """Reconcile native queue entries against live, independently issued evidence."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 import re
 import subprocess
 from urllib.parse import quote
+
+from . import review
 
 
 holds = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected",
@@ -196,6 +198,30 @@ def removal_gate(p, q):
         return "queue_unverified"
     return None
 
+def issue_write(path, method, body):
+    """Actions-token write; nested objects become `key[sub]=value` fields."""
+    fields = [("%s[%s]" % (key, sub), item) for key, value in body.items()
+              for sub, item in (value.items() if isinstance(value, dict) else [(None, value)])]
+    args = [a for key, value in fields for a in ("-f", f"{key.replace('[None]', '')}={value}")]
+    return gh("api", "--method", method, path, *args, issue=True)
+
+def review_gate(n, head, p):
+    """Build critic for managed PRs: request once, admit clean or fixed, hold must-fix for one repair round,
+    fail open (label) 30 min after the request. Never blocks forever."""
+    status, since = review.state(api(f"issues/{n}/comments?per_page=100", pages=True))
+    if status in ("clean", "fixed"):
+        return None
+    if status == "must_fix":
+        return "review_fix"
+    if status == "none":
+        review.request(repo, n, head, issue_write)
+        return "review_waiting"
+    if datetime.now(timezone.utc) - since < review.WAIT:
+        return "review_waiting"
+    if review.SKIPPED not in labels(p):
+        issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": review.SKIPPED})
+    return None
+
 def blocked(p):
     return managed(p) and (p["title"] or "").startswith("Blocked:")
 
@@ -310,6 +336,8 @@ def reconcile(n):
                 reason = f"checks_failed:{head}:{base}"
             elif managed(p) and not verify(green, head, rules, checks):
                 reason = f"checks_waiting:{head}:{base}"
+            elif managed(p) and (gate := verify(review_gate, n, head, p)):
+                reason = f"{gate}:{head}:{base}"
             elif q["mergeQueueEntry"] is None:
                 reason = verify(removal_gate, p, q)
         if not reason:
@@ -366,7 +394,8 @@ def public_reason(row, reason):
         return "merge_error"
     if reason == f"queue_failed:{head}":
         return f"queue_failed:{head}"
-    codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting")]
+    codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
+                                                  "review_waiting", "review_fix")]
     return reason if reason in codes else "stale_revision"
 
 

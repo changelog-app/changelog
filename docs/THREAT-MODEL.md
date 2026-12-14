@@ -58,6 +58,13 @@ issue or PR, including `@copilot` mentions that start Copilot work; no labels,
 assignment, code or merge. Controller treats heartbeat only as wake (owner
 author, #147, marker → sweep). Suspected misuse → disable automation.
 
+Critics ([ADR 0015](decisions/0015-adversarial-review.md)) are quality gates,
+not security gates. Build critic reads untrusted diff and plan as data; no
+GitHub tools, bash or network; output = one comment on the bound PR, threat
+detection then route verifies format or deletes it. Fix nudge links the
+verdict, never copies its text into the owner-PAT comment. Fail open after 30
+min, so a broken critic cannot block or deadlock the queue.
+
 [Owner's queue decision](https://github.com/changelog-app/changelog/issues/143):
 `ci-core` and `ci-ios` required, no bypass; GitHub tests merge groups
 against `main`. Verify effective ruleset and bypass settings separately.
