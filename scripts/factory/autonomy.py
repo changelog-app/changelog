@@ -214,8 +214,12 @@ def main(argv):
         return
     if argv != ["daily"]:
         raise SystemExit("usage: autonomy wake|daily")
+    # Any wake opens today's canary; a dead cron must not silence the daily proof.
     open_canary(repo, now)
-    print(f"Autonomy gate: {report(repo, now, interventions(repo, now))}")
+    marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
+    if os.environ.get("EVENT") in ("schedule", "workflow_dispatch") or not any(
+            marker in c["body"] for c in bot_comments(repo, STATUS)):
+        print(f"Autonomy gate: {report(repo, now, interventions(repo, now))}")
 
 
 if __name__ == "__main__":

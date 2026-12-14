@@ -729,7 +729,7 @@ jobs:
     if: >-
       needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' &&
       vars.FACTORY_PLANNER_ENABLED == 'true' && vars.FACTORY_ASSIGN_ENABLED == 'true' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      github.event_name != 'pull_request'
     environment: factory-write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -750,5 +750,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CANARY_TOKEN: ${{ steps.token.outputs.token }}
           GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: python3 -m scripts.factory.autonomy daily
