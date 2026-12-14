@@ -19,7 +19,7 @@ from scripts.factory.planner import admitted_issue, form_requires_decision, revi
 
 COPILOT = 198982749
 STOP = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked"}
-OVERFLOW = "factory:unblocker"
+UNBLOCKER = "factory:unblocker"
 QUERY = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
 lastEditedAt timelineItems(last:100,itemTypes:[ASSIGNED_EVENT]){
 nodes{... on AssignedEvent{createdAt assignee{... on Bot{login} ... on User{login}}}}}
@@ -219,6 +219,11 @@ def major(read, pull, now=None):
             return sha
 
 
+def waiting(issue):
+    """Open native `blocked by` dependencies keep work out of the queue and outside the cap."""
+    return ((issue.get("issue_dependencies_summary") or {}).get("blocked_by") or 0) > 0
+
+
 def occupied(issues, pulls, launches, read):
     """Count active PRs plus reservations not yet replaced by a Copilot PR."""
     seats = {}
@@ -232,13 +237,13 @@ def occupied(issues, pulls, launches, read):
         if labels(p) & STOP:
             stopped.add(p["number"])
         else:
-            seats[p["number"]] = OVERFLOW in labels(p)
+            seats[p["number"]] = True
         if managed:
             matches = re.findall(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$", p["body"] or "")
             if len(matches) == 1:
                 closing.setdefault(int(matches[0]), []).append((p["number"], p["created_at"]))
     for i in issues:
-        if ("pull_request" in i or labels(i) & STOP or not any(a["id"] == COPILOT for a in i["assignees"])):
+        if ("pull_request" in i or labels(i) & STOP or waiting(i) or not any(a["id"] == COPILOT for a in i["assignees"])):
             continue
         refs = read(f"graph:{i['number']}")
         bots = ("copilot-swe-agent", "copilot-swe-agent[bot]")
@@ -262,7 +267,7 @@ def occupied(issues, pulls, launches, read):
         if finished and not linked:
             continue
         seat = next(iter(linked)) if len(linked) == 1 else i["number"]
-        seats[seat] = seats.get(seat, False) or OVERFLOW in labels(i)
+        seats[seat] = True
     return seats
 
 
@@ -276,15 +281,16 @@ def select(repo, allowed, limit):
     seats = occupied(issues, [p for p in pulls if majors.get(p["number"]) != "expired"],
                      {n for n, state in majors.items() if state == "occupied"}, read)
     shared = read.checks.copy()
-    for issue in sorted(issues, key=lambda i: (i["created_at"], i["number"])):
+    # FIFO; an unblocker jumps the line but never gets an extra seat.
+    for issue in sorted(issues, key=lambda i: (UNBLOCKER not in labels(i), i["created_at"], i["number"])):
         n = issue["number"]
         sha = majors.get(n)
-        if sha == "expired":
+        if sha == "expired" or waiting(issue):
             continue
         if n in seats:
             if not sha or sha == "occupied":
                 continue
-        elif len(seats) > limit or len(seats) == limit and not (any(seats.values()) or OVERFLOW in labels(issue)):
+        elif len(seats) >= limit:
             continue
         read.checks = shared.copy()
         try:

@@ -1,61 +1,21 @@
 """Reconcile live PR state. Bot handles stops; owner credential only posts repair requests."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
 import os
 import re
 import sys
-from urllib.parse import urlencode
 
 from . import guardrail_report, parking
-from .watchdog import api, api_pages, timestamp, write_json
+from .watchdog import api, write_json
 
 SHA = re.compile(r"[a-f0-9]{40}")
-FAILED = {"failure", "timed_out", "action_required"}
 
 
 def positive(n):
     if type(n) is not int or n <= 0:
         raise ValueError("Invalid GitHub number")
     return n
-
-
-def runner_clear(root):
-    # Require a measured protected-main simulator pass. Three possibly failed PRs since
-    # that pass pause nudges, even across reruns and moved heads. No log downloads or reruns.
-    recent = api(root + "/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=5")
-    for r in recent["workflow_runs"]:
-        if (r["event"] != "push" or r["head_branch"] != "main" or r["head_repository"]["full_name"] != root[6:]
-                or r["path"] != ".github/workflows/ci.yml" or not SHA.fullmatch(r["head_sha"])):
-            continue
-        jobs = api(f"{root}/actions/runs/{positive(r['id'])}/attempts/{positive(r['run_attempt'])}/jobs?per_page=100")
-        if jobs["total_count"] != len(jobs["jobs"]):
-            return False
-        ios = [j for j in jobs["jobs"] if j["name"] == "ci-ios"]
-        if (len(ios) == 1 and ios[0]["head_sha"] == r["head_sha"] and ios[0]["run_id"] == r["id"]
-                and ios[0]["conclusion"] == "success" and any(
-                    s["name"] == "Build and test simulator" and s["conclusion"] == "success" for s in ios[0]["steps"])):
-            passed = timestamp(ios[0]["completed_at"])
-            break
-    else:
-        return False
-    # GitHub allows reruns for 30 days. Include older starts whose attempts could
-    # have overlapped the checkpoint. Oversized or incomplete histories never authorize a nudge.
-    params = urlencode({"event": "pull_request", "created": ">=" + (passed - timedelta(days=32)).date().isoformat(),
-                        "per_page": 100})
-    suspects = set()
-    count = 0
-    for page in api_pages(f"{root}/actions/workflows/ci.yml/runs?{params}"):
-        for r in page["workflow_runs"]:
-            count += 1
-            if (r["head_repository"] or {}).get("full_name") != root[6:] or timestamp(r["updated_at"]) < passed:
-                continue
-            if r["conclusion"] in FAILED or r["run_attempt"] > 1:
-                links = r["pull_requests"]
-                suspects.update([positive(p["number"]) for p in links] or [-positive(r["id"])])
-                if len(suspects) >= 3:
-                    return False
-    return count == page["total_count"]
 
 
 def inspect(rows, operation):
@@ -99,7 +59,7 @@ def main(mode):
             if SHA.fullmatch(head):
                 checked.append([n, head])
     inspect(api(root + "/pulls?state=open&base=main&per_page=100", paginate=True), stop)
-    if checked and os.environ.get("CHECK_REPAIR_HEALTH") == "true" and runner_clear(root):
+    if checked and os.environ.get("CHECK_REPAIR_HEALTH") == "true":
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print("checked=" + json.dumps(checked, separators=(",", ":")), file=output)
 

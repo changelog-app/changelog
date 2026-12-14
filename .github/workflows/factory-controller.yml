@@ -418,6 +418,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       checks: read
+      issues: write
       pull-requests: read
     steps:
       - shell: python3 -I {0}
@@ -531,9 +532,17 @@ jobs:
                   match = re.search(r"<!-- factory-watchdog:nudge:v1:([a-f0-9]{40}) -->\Z", text)
                   if (not match or comment["created_at"] != comment["updated_at"] or
                           not any(text == message(n, match[1], r) for r in reasons)):
-                      return False
+                      return None
                   sent.add(match[1])
-              return head not in sent and len(sent) < 2
+              return None if head in sent else sent
+
+
+          def park(issue, head):
+              # Two nudges spent: park so the slot frees; owner decides what happens next.
+              run("api", "--method", "POST", issue + "/labels", "-f", "labels[]=factory:parked")
+              run("api", "--method", "POST", issue + "/comments", "-f",
+                  f"body=Parked: two repair requests did not fix this PR. Owner review needed.\n\n"
+                  f"<!-- factory-repair:parked:v1:{head} -->")
 
 
           def idle(timeline):
@@ -610,8 +619,8 @@ jobs:
               n, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]
               root = f"repos/{repo}"
               issue = f"{root}/issues/{n}"
-              comments = api(issue + "/comments?per_page=100", paginate=True)
-              if not budget(comments, n, head, owner):
+              sent = budget(api(issue + "/comments?per_page=100", paginate=True), n, head, owner)
+              if sent is None:
                   return
               def evidence():
                   p = api(f"{root}/pulls/{n}")
@@ -626,13 +635,17 @@ jobs:
                   return
               if evidence() != reason:
                   return
-              if not idle(api(issue + "/timeline?per_page=100", paginate=True)) or not budget(
-                      api(issue + "/comments?per_page=100", paginate=True), n, head, owner):
+              if not idle(api(issue + "/timeline?per_page=100", paginate=True)) or budget(
+                      api(issue + "/comments?per_page=100", paginate=True), n, head, owner) != sent:
                   return
               live = api(f"{root}/pulls/{n}")
               if (not eligible(live, repo, allowed) or live["mergeable_state"] != pr["mergeable_state"]
                       or (live["number"], live["head"]["sha"], live["base"]["sha"], live["labels"])
                       != (n, head, base, pr["labels"])):
+                  return
+              if len(sent) >= 2:
+                  park(issue, head)
+                  print(f"Parked #{n}.")
                   return
               text = message(n, head, reason)
               posted = credential(issue + "/comments", token, text)

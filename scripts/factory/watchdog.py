@@ -1,11 +1,12 @@
-"""Shared GitHub operations for main-only factory jobs. Never retry mutations."""
+"""Shared GitHub operations for main-only factory jobs. Reads back off on limits; writes run once."""
 
 from datetime import datetime, timezone
 import json
+import os
 import re
 import subprocess
+import time
 
-from .sweep_transport import transport
 
 BOT_ID = 41898282
 COPILOT_ID = 198982749
@@ -27,25 +28,58 @@ class GitHubOperationError(RuntimeError):
     pass
 
 
+READ_DELAYS = (0, 10, 60)
+RETRYABLE = re.compile(r"\bHTTP (?:403|429|5\d\d)\b|rate limit|abuse detection", re.I)
+
+
+def command(argv, **kwargs):
+    """One gh operation, never replayed: a lost response may still have written."""
+    if argv[0] != "gh" or "--paginate" in argv:
+        raise ValueError("expected a single gh operation")
+    env = os.environ.copy()
+    env.pop("GH_DEBUG", None)
+    try:
+        return subprocess.run(argv, env=env, timeout=90, **kwargs)
+    except subprocess.TimeoutExpired:
+        raise GitHubOperationError("GitHub request timed out") from None  # argv may hold a payload
+    except subprocess.CalledProcessError:
+        raise GitHubOperationError("GitHub operation failed") from None
+
+
+def failure(stderr):
+    match = re.search(r"\bHTTP [1-5]\d\d\b", stderr)
+    return GitHubOperationError(match[0] if match else "GitHub API request failed")
+
+
+def read(*args):
+    """GET with bounded backoff on rate limits and server errors only."""
+    for delay in READ_DELAYS:
+        time.sleep(delay)
+        result = subprocess.run(["gh", "api", *args], env={k: v for k, v in os.environ.items() if k != "GH_DEBUG"},
+                                capture_output=True, text=True, timeout=90)
+        if result.returncode == 0:
+            return result.stdout
+        if not RETRYABLE.search(result.stderr):
+            break
+    raise failure(result.stderr)
+
+
 def run(*args, allowed=(0,), input_data=None):
-    if args[:3] == ("api", "--paginate", "--slurp") and len(args) == 4:
-        return json.dumps(list(api_pages(args[3])))
-    if args[:1] == ("api",) and not args[1].startswith("-") and (
+    if args[:3] == ("api", "--paginate", "--slurp") and len(args) == 4 or args[:1] == ("api",) and not args[1].startswith("-") and (
         len(args) == 2 or len(args) == 4 and args[2] == "--jq"
     ):
-        try:
-            return transport.read(args[1], args[2:])
-        except RuntimeError as err:
-            raise GitHubOperationError(str(err)) from None
-    result = transport.command(["gh", *args], input=input_data, capture_output=True, text=True)
+        return read(*args[1:])
+    result = command(["gh", *args], input=input_data, capture_output=True, text=True)
     if result.returncode not in allowed:
-        match = re.search(r"\bHTTP [1-5]\d\d\b", result.stderr)
-        raise GitHubOperationError(match[0] if match else "GitHub API request failed")
+        raise failure(result.stderr)
     return result.stdout
 
 
 def api_pages(path):
-    yield from transport.pages(path)
+    pages = json.loads(read("--paginate", "--slurp", path))
+    if not isinstance(pages, list):
+        raise ValueError("Invalid response pages")
+    yield from pages
 
 
 def api(path, *, paginate=False):

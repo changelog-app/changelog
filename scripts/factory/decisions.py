@@ -12,8 +12,7 @@ from urllib.parse import quote
 from scripts.factory.planner import parse_comment
 from scripts.factory import decision_inbox, parking
 from scripts.factory.planner_followup import decision_brief
-from scripts.factory.watchdog import api as sweep_api, metric, run
-from scripts.factory.sweep_transport import transport
+from scripts.factory.watchdog import api as sweep_api, command, metric, run
 from scripts.factory.decision_reactions import candidates
 from scripts.factory.owner_identity import is_owner, legacy_owner_logins, owner_login
 
@@ -201,7 +200,7 @@ def acknowledge_reaction(number, entries, plan_id, choice, assign_enabled, assig
         else:
             status = "Waiting for the assignment switch; it starts automatically."
         message = f"Got it: {selection} ({emoji}). {status}"
-    transport.command(
+    command(
         ["gh", "issue", "comment", str(number), "--body", f"{message}\n\n{marker}"],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
@@ -215,7 +214,7 @@ def remind(number, entries, plan_id, brief, answer):
             and datetime.now(timezone.utc) >= timestamp(brief["created_at"]) + timedelta(hours=48)):
         message = ("Conflicting replies need resolving; remove superseded replies." if conflicted else
                    "A decision is waiting. If replies conflict, remove superseded replies.")
-        transport.command(["gh", "issue", "comment", str(number), "--body",
+        command(["gh", "issue", "comment", str(number), "--body",
                         f"@{owner_login()} {message}\n\n{reminder}"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         metric("decision_reminded", number)
@@ -338,12 +337,12 @@ def update_labels(repo, number, labels, answered):
         repo_labels = api(f"repos/{repo}/labels?per_page=100", paginate=True)
         if not any(label["name"] == wanted for label in repo_labels):
             color = "146b3a" if answered else "c26b00"
-            transport.command(["gh", "label", "create", wanted, "--repo", repo, "--color", color],
+            command(["gh", "label", "create", wanted, "--repo", repo, "--color", color],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        transport.command(["gh", "api", "--method", "POST", path, "-f", f"labels[]={wanted}"],
+        command(["gh", "api", "--method", "POST", path, "-f", f"labels[]={wanted}"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     if unwanted in labels:
-        transport.command(["gh", "api", "--method", "DELETE", f"{path}/{quote(unwanted, safe='')}"],
+        command(["gh", "api", "--method", "DELETE", f"{path}/{quote(unwanted, safe='')}"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
@@ -397,7 +396,7 @@ def unpark_answered(repo, number, plan_id, brief_id, initial_entries, *, inbox_n
             or not required <= live_labels(repo, number)):
         return False
     path = f"repos/{repo}/issues/{number}/labels/factory%3Aparked"
-    transport.command(["gh", "api", "--method", "DELETE", path],
+    command(["gh", "api", "--method", "DELETE", path],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     return assignable
 
@@ -526,5 +525,3 @@ if __name__ == "__main__":
     except (KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError):
         print("Decision processing failed; inspect the run status.", file=sys.stderr)
         sys.exit(1)
-    finally:
-        transport.output()

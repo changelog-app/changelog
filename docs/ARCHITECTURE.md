@@ -178,9 +178,9 @@ bounded repair request. See [ADR 0013](decisions/0013-factory-watchdog.md).
 Repair uses fixed, head-bound owner comments: at most one per head and two
 per PR, across all repair reasons: red `ci-core`/`ci-ios`, merge conflict or
 failed merge-group checks. A repeated CI event grants no extra attempt. Two red CI
-rounds stop work for a decision. A nudge requires a verified successful
-`main` simulator run and fewer than three possibly failing PRs since then.
-An unknown runner or session state blocks the nudge. The controller does
+rounds stop work for a decision. Next failing head after two nudges: PR gets
+`factory:parked` + fixed comment (workflow token); slot frees, owner decides.
+Unrelated red runs no longer veto a nudge. An active session blocks it. The controller does
 not rerun failed runners, restart stuck sessions or resume work by date.
 Investigate those cases manually.
 
@@ -280,10 +280,9 @@ Dependabot triage records the approved major head. The checkout-free
 `assign` job in `factory-assign` uses the owner PAT to post a fixed `@copilot` request
 for that head. It treats release notes as untrusted data. An old review cannot
 clear the hold on a newer dependency update.
-The queue uses creation time. `FACTORY_MAX_IN_FLIGHT` sets normal capacity
-(default 3). One labeled `factory:unblocker` may occupy an extra slot.
-When normal work finishes, its slot is free even if the unblocker is still active.
-A `Blocked by #N` line alone does not grant the extra slot. Shared file paths
+Queue: FIFO by creation time; `factory:unblocker` jumps the line, no extra
+slot. `FACTORY_MAX_IN_FLIGHT` hard cap (default 3). Issue with open native
+`blocked by` dependency: not assigned, holds no slot. Shared file paths
 do not block assignment. A skip does not reset queue age. The next sweep
 picks up slots freed by closed or parked work.
 

@@ -54,9 +54,10 @@ credentials or denylist contents in repository content, logs or chat.
    and renew both tokens before they expire.
    Then set `FACTORY_ASSIGN_ENABLED` to `true` and add a comment to the
    synthetic idea as the owner to trigger assignment. The queue defaults to
-   three normal slots. Set `FACTORY_MAX_IN_FLIGHT` to a positive integer to
-   change that number. When those slots are full, one item labeled
-   `factory:unblocker` can use an extra slot. `FACTORY_ASSIGN_ENABLED`
+   three slots. Set `FACTORY_MAX_IN_FLIGHT` to a positive integer to change
+   that number. An item labeled `factory:unblocker` goes to the front of the
+   queue but doesn't get an extra slot. Mark an issue as blocked by another
+   with GitHub's native dependencies to keep it out of the queue. `FACTORY_ASSIGN_ENABLED`
    also enables bounded repair mentions using the same owner PAT.
 9. Verify **Enable automations** is available for Agent Merge and test that
    it can repair failed CI on a same-repository PR. Agent Merge does not

@@ -50,7 +50,8 @@ head before posting. Do not nudge an active Copilot session. A conflict,
 failed required check or failed dequeue can trigger repair
 (trusted checks removed by owner decision 2026-12-13).
 All repair reasons share one budget: send fixed text once per head, at most twice per PR.
-Report unresolved PRs at the limit without pinging the owner.
+Next failing head after the limit: park the PR (`factory:parked`, workflow token) so its slot
+frees; no owner ping (owner decision 2026-12-13).
 
 When checking `factory:parked` issues, verify one unedited bot notice bound
 to the current parking event (format in `AGENTS.md`). Remove only the parked
@@ -74,10 +75,8 @@ PR's approved head, session, and review progress before treating it as stuck.
 After 30 minutes without a plan, allow at most two reserved retries on the
 eligible issue. Wait for active planner runs.
 
-Retry a verified `ci-ios` infrastructure failure once per head, at most
-twice per PR. Three distinct PRs with the same failure signature within
-one hour pause repair nudges and parking. Record the outage in the rolling
-issue. A later successful `ci-ios` run clears it; elapsed time does not.
+Owner decision 2026-12-13: no runner-outage pause; unrelated red runs do not
+veto repair. The controller never reruns failed runners.
 
 ## Consequences
 Repair cannot create PRs, merge, close work, or bypass admission.
