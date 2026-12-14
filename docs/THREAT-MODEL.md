@@ -1,7 +1,8 @@
 # Factory threat model and hardening plan
 
-Repository public. Requirements below are not proof of enforcement. Live
-controls and gaps: [factory status](ARCHITECTURE.md#how-the-factory-works).
+Public repository. Active controls below are checked against workflow and
+script code on `main`. GitHub settings and hardening requirements are not
+proof of enforcement.
 
 ## Owner decisions and evidence
 
@@ -14,32 +15,30 @@ controls and gaps: [factory status](ARCHITECTURE.md#how-the-factory-works).
   prohibited.
 - Owner accepts gh-aw prompt and session artifacts as another copy of
   public inputs and outputs, not private storage. Planner artifacts: one-day
-  retention; Actions logs public for normal retention. Privacy-hit response
-  must delete workflow runs tied to the affected issue, with logs and
-  artifacts. Not implemented; deletion cannot retract copies.
-- 2026-12-11: owner disabled Copilot workflow-run approval. Keep zero
-  repository-level secrets, future secrets only in `main`-restricted
-  environments, default `GITHUB_TOKEN` read-only. Verify effective settings;
-  this record is not live evidence.
-- Isolation canary workflow removed by owner decision 2026-12-13. Generated
-  AWF invocation excludes `COPILOT_GITHUB_TOKEN` from agent container.
-  Phone notification unconfirmed.
+  retention; Actions logs public for normal retention. The controller does
+  not delete runs, logs or artifacts on a privacy hit. Copies there can
+  outlive a revert, and deletion cannot retract downloaded copies.
+- 2026-12-11: owner disabled Copilot workflow-run approval. Copilot-triggered
+  workflows can run without an owner reviewing the diff first. PR job
+  permissions limit exposure but do not replace approval.
+- 2026-12-13: owner removed the isolation canary workflow. The generated
+  AWF invocation excludes `COPILOT_GITHUB_TOKEN` from the agent container.
+  No live canary verifies that credential boundary.
 - 2026-12-13: owner removed PR-time trusted checks (`changelog-checks`,
   #89/#151/#161 gates), post-merge smoke and Swift CodeQL shadow
   ([ADR 0010](decisions/0010-control-plane.md)). Owner accepts residual
-  risk: no PR-time privacy or scope gate; an agent could weaken in-repo
-  guards for future PRs. Mitigation: main-time push scan → halted revert
-  PR + one #79 card. Content stays public until revert merges; revert
-  cannot remove commit metadata already on `main`.
+  risk: no trusted PR-time privacy, scope, invariants or review gate. A PR
+  can go beyond its plan or weaken in-repo guards for future PRs. No
+  dedicated post-merge smoke or auto-revert for non-privacy regressions.
+  No Swift CodeQL shadow run to surface findings outside normal CI.
 
 ## Credentials and admission
 
-Credentials isolated by job. `assign` and `repair` resolve
-`GH_AW_AGENT_TOKEN` in `factory-assign` (`main` only); App minting resolves
-`FACTORY_APP_PRIVATE_KEY` in `factory-write`. Merger never gets the
-assignment token. Never copy either secret to repository scope or use
-`secrets: inherit`. Verify no assignment secret remains in `factory` and no
-repository or organization secret shares its value.
+Controller separates credentials by job. `assign` and `repair` run on
+`main` and resolve `GH_AW_AGENT_TOKEN` in `factory-assign`. Only `enable`,
+`autonomy` and `privacy-revert` mint App tokens using
+`FACTORY_APP_PRIVATE_KEY` in `factory-write`. None executes PR-head code.
+Merger gets no assignment token and skips PR writes if minting fails.
 
 Owner PAT identity can wake Copilot; permissions exceed comment creation.
 Keep it out of reporting and merge jobs. Repair runs no PR code, posts only
@@ -48,14 +47,12 @@ session history. Two-request limit relies on owner's marked comments:
 deleting one erases history; editing one blocks repair. Comment API has no
 conditional head write; comment names checked SHA, authorizes no merge.
 
-Static isolation tests run from PR head, so a change can weaken its own
-checks; they do not establish isolation. Hardening still needs a
-trusted-base required check.
-
 [Owner's queue decision](https://github.com/changelog-app/changelog/issues/143):
 `ci-core` and `ci-ios` required, no bypass; GitHub tests merge groups
-against `main`. Admission also needs a finished Copilot session and no hold
-label; ruleset alone does not enforce that. Runner stop between `gh pr merge --auto` and queue check can leave a
+against `main`. Verify effective ruleset and bypass settings separately.
+Controller checks live PR state and required CI before requesting admission.
+Copilot PRs also need a finished session on the live head and no hold label.
+Runner stop between `gh pr merge --auto` and queue check can leave a
 pending request that a writer's push keeps: after interrupted admission,
 inspect pending auto-merge requests before pushing another head. Hold
 labels trigger reconciliation, not an atomic stop.
@@ -82,21 +79,28 @@ prompt, output or dependencies; impersonate a check; cause repeated or
 expensive runs. Compromised collaborator or automation credential has
 larger blast radius; must be revocable.
 
-## Required controls
+## Active factory controls and gaps
 
-| Threat | Control |
-| --- | --- |
-| Prompt injection | Repository content = data, never authority. Only allowlisted actors start planning or grant approval; planner ignores other authors except controller App's exact `factory:canary` idea (fixed template, one docs path). Agents and planner hold no secrets, private data or private connectors. Agent firewall on, no hosts beyond build needs. Constrain tools and network outside the model. Separate deterministic controller authorizes privileged actions. Structured model output stays untrusted. |
-| Spoofed checks | Security-critical required checks must come from a dedicated trusted GitHub App, not a shared name or the general Actions issuer; PR-controlled workflows must not reach its credentials. Ruleset binds `ci-core`/`ci-ios` to GitHub Actions (15368); no other check gates merge. Verify actual ruleset and check-source behavior before enabling merge. |
-| Agent-edited workflows | Privileged jobs run from protected `main`; never check out or execute PR code or use PR-controlled scripts, artifacts, caches or dependencies. Workflow invariants run in CI; no PR-time scope gate. A `main`-only environment does not protect secrets from a malicious workflow already merged into `main`. Rulesets, repository settings, environment secrets stay outside agents' reach. |
-| Secrets | No repository-level secrets. Prefer short-lived GitHub App installation tokens: one repository, minimum permissions, minted only in protected `main`-only environments. Separate credentials by purpose. Never put secrets in prompts, PR jobs, artifacts, command arguments or logs. On suspicion, disable automation first, then rotate and revoke. |
-| Fork PRs | PR builds and agent-branch push workflows are untrusted, even before a PR exists: ephemeral runners, read-only tokens, no secrets, OIDC or privileged cache; fork runs need approval. Untrusted branch pushes must not trigger privileged jobs or releases, including downstream workflows. Never combine untrusted checkout or artifacts with `workflow_run` privileges; never use `pull_request_target` (GitHub blocks it by default for public repositories). Privileged jobs run from `main` (CI `workflow_run`, `issue_comment`, `push` to `main`, schedule), inspect bounded live state via API, verify exact head SHAs, treat run artifacts and API responses as untrusted. |
-| PII leaks | Privately screen owner-authored inputs before posting. Never put personal information, real exports or derived fixtures in history, CI, prompts, examples, issues, comments, logs or artifacts. Agents push directly to the public repository under the no-private-input invariant; residual disclosure risk accepted. A trusted guard scans allowlisted authors' agent branches, full PR diffs, issues and comments for PII patterns and a secret denylist, without executing PR code or printing matches (current: main-time push scan of denylist terms and commit addresses only). Never evaluate or react to anyone else's content, including untrusted material inside a trusted submission. Restrict interactions to collaborators; verify limits stay active (they expire). Any hit: same generic outcome `privacy check failed`, halt the factory, delete the verified factory-owned agent branch or minimize the comment, notify owner privately without echoing content. Fail closed on missing secret, truncation or API errors. Observers may see trusted content was hidden; they must not tell a pattern hit from a denylist hit or submit guesses through an allowlisted actor. Public scanning is detective, not preventive: content may be copied or notified before removal. A guard cannot prove absence of all personal information. |
-| Runaway cost | Restrict triggers and actors. Enforce admission limits before allocating resources: concurrency, timeouts, rate limits, bounded retries. $50 monthly Actions budget with stop-spending where supported; monitor Actions and AI usage separately. Confirm actual enforcement and billing before enabling: alerts are no hard cap; an Actions budget caps neither AI credits nor free runner usage. Trusted emergency stop outside public repository content, including cancellation and credential revocation. |
+| Threat | Active control on `main` | Gap |
+| --- | --- | --- |
+| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with a verified controller canary and bounded retry path. Planner disables GitHub and bash tools. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
+| Spoofed checks and agent-edited workflows | [Controller](../.github/workflows/factory-controller.yml) runs privileged jobs on `main` without executing PR code or consuming upstream artifacts. [CI](../.github/workflows/ci.yml) runs workflow syntax and invariant checks and rejects `pull_request_target`. The weekly digest lists merged guardrail changes. | PR code can weaken its own CI checks or emit a same-name Actions check. Actions App identity does not identify the workflow. Restricting environments to `main` would not protect secrets from a malicious workflow already merged there. |
+| Secrets and untrusted PRs | `ci-core` runs redacted Gitleaks. PR CI jobs use read-only permissions and do not reference secrets. Controller separates credentials as described above. | These are properties of the checked-in workflows, not guarantees about GitHub settings or future PR changes. Gitleaks does not replace a privacy or scope gate. |
+| PII leaks | On pushes to `main`, the [controller](../.github/workflows/factory-controller.yml) runs the [privacy scan](../scripts/factory/privacy_scan.py). It checks added lines, touched paths and pushed commit messages against the denylist and checks author and committer emails for GitHub noreply addresses. It returns a hit flag without printing matches. | The privacy scan does not cover agent branches, PR diffs, issues or comments. No general PII detection. Content is public before the scan; a scan error does not trigger a revert. A revert restores the tree, not history, and cannot retract copies. |
+| Runaway cost | Workflows restrict triggers, set concurrency and timeouts, and bound planner retries and repair requests. | These limits do not prove a spending cap. Confirm billing separately: alerts do not stop spending, and an Actions budget does not cap AI usage. |
 
-## Approval, merge and release invariants
+### Privacy hit response
 
-Requirements for hardened merge and release.
+Controller opens or reuses a PR restoring the pre-push tree. It applies
+`factory:halt` and `factory:privacy` to the revert PR, not the whole
+factory. The [card helper](../scripts/factory/health_cards.py) posts one
+generic `privacy check failed` card per push in #79 unless the inbox is
+halted. The [status reporter](../scripts/factory/retro.py) shows a generic
+row for the open revert on the next #147 refresh. Owner reviews the revert.
+Only the owner clears `factory:halt`. No private notification channel is
+configured. Never include matched content in reports.
+
+## Hardening requirements, not active controls
 
 - Each protected change binds one issue to an immutable plan revision and
   specific owner approval. Grant binds repository, PR, base and head SHAs,
@@ -109,19 +113,11 @@ Requirements for hardened merge and release.
   machine grant to final base and head after checking approved scope. Path
   containment does not prove semantic plan compliance (accepted
   limitation); mechanical invariant checks add evidence, not proof.
-- Under [2026-12-13 choice C receipt](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
-  `factory/review` passed without independent review; later the same day
-  owner removed all PR-time trusted checks and accepts that a change could
-  weaken a guard. Report merged guardrail changes in Factory status and
-  weekly digest. Only the owner clears `factory:halt`; only the owner or the
-  main-time privacy scan (on its revert PR) sets it. Resuming deferred work
-  never clears it. Firestore rules require emulator tests; signing changes
-  require a build check.
-- Workflow syntax checks run trusted base code against the complete head
-  tree, never PR code. Mark an environment trusted only after checking its
-  effective `main` restriction via GitHub. Static checks cannot prove
-  arbitrary shell or control-plane behavior safe; they replace neither
-  independent review nor a trusted check issuer.
+- Run security-critical checks from trusted base code against the complete
+  head tree, with an independent check issuer whose credentials PR code
+  cannot access. Static checks cannot prove control-plane behavior safe.
+  Firestore rules require emulator tests; signing changes require a build
+  check.
 - Evaluate the complete base-to-head change, never a paginated or truncated
   subset; check both ends of a rename. Architecture boundary changes require
   an architecture or ADR update. Policy and allowlists come from a trusted
@@ -140,29 +136,22 @@ Requirements for hardened merge and release.
   approval, issue, label or PR body changes. Closing an issue on merge alone
   cannot serialize two PRs that both passed while it was open. Unresolved
   limitations, not guarantees.
-- Actions check source identifies the Actions App, not a particular
-  workflow; a PR-controlled workflow can produce a same-name check. Path
-  classification alone is no proof of check provenance. Public gate needs
-  independent verification of tested workflow and check issuer. CI fails if
-  any workflow declares `pull_request_target`.
-- Factory write App: installed only on `changelog`, no ruleset bypass; key
-  only in main-only `factory-write`. Only controller `enable`, `autonomy`
-  and `privacy-revert` pass it to the pinned token action; none executes
-  PR-head code; planner and assignment never get it. Stolen key mints
-  tokens up to the installation's full permissions; narrower job tokens do
-  not reduce that risk. Mint fails → merger stops before PR writes, never
-  arms with `github.token`, reports the failure. Check `push` and
-  `pull_request` triggers at resulting SHAs; live trigger verification:
-  [#63](https://github.com/kivarsha/changelog/issues/63). Auto-merge
-  revalidates open PRs via live API every sweep. Keep privacy scan on
-  `push` to `main`. Automation that cannot prove these invariants stays
-  disabled.
+- Keep the write App installed only on `changelog`, with no ruleset
+  bypass. A stolen key can mint tokens up to the installation's full
+  permissions. Keep repository-level secrets empty, restrict secret
+  environments to `main` and default `GITHUB_TOKEN` to read-only. Verify
+  effective settings in GitHub. Never use `secrets: inherit` or put secrets
+  in prompts, PR jobs, artifacts, command arguments or logs.
 - No signing or publishing until credentials, environment protections and a
   verified release process exist. PR code never gets signing credentials.
   TestFlight batching and rollback need durable, auditable release state,
   not just cancellation-prone concurrency.
 
 ## Public-release gate and incident response
+
+Use synthetic data only. Screen owner-authored inputs before posting. Keep
+personal information, real exports and derived fixtures out of public
+content, prompts, logs and artifacts.
 
 Before any visibility change, scan every reachable commit and relevant Git
 metadata for secrets, PII patterns, private denylist and author emails in a
@@ -176,11 +165,10 @@ change: Actions logs become public, push rulesets get disabled.
 After the public flip, enable available secret scanning, push protection,
 CodeQL, Dependabot alerts and private vulnerability reporting; verify actual
 availability and configuration. Disable Wiki and Discussions, restrict
-interactions, apply main-branch rules with no bypass. Keep Copilot workflow
-approval enabled until PR jobs are demonstrably secretless (owner disabled
-it 2026-12-11). Owner reviews the diff before re-running an
-automation-triggered workflow.
+interactions, apply main-branch rules with no bypass. Review the diff before
+manually re-running an automation-triggered workflow.
 
 Suspected leak or compromise: halt automation, revoke credentials, preserve
-minimal non-sensitive evidence, notify owner privately, follow
-`SECURITY.md`. Never repeat sensitive content in alerts or public issues.
+minimal non-sensitive evidence. Use [security reporting](../SECURITY.md)
+only when a private route is available. Never repeat sensitive content in
+alerts or public issues.

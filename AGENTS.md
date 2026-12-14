@@ -43,8 +43,12 @@ Record consequential decisions in existing minimal ADR format.
 
 ## Factory controls
 
-Only the owner sets or clears `factory:halt`. One exception: trusted guard
-may set it on a verified privacy hit. Ping @kivarsha privately on that path.
+Only the owner clears `factory:halt`. Only the owner and the controller
+can set it; the controller sets it only on privacy reverts.
+On a privacy hit after a push to `main`, the controller opens a PR to
+restore the previous tree and labels it `factory:halt` and `factory:privacy`.
+It posts a generic card in #79 unless the inbox is halted. Factory status
+(#147) shows a generic row for the open revert on its next refresh.
 Report only `privacy check failed`; never quote the match. Leave existing
 halts for owner review.
 
