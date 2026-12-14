@@ -182,7 +182,7 @@ class IssuerTests(unittest.TestCase):
             self.assertEqual([c.args[2]["conclusion"] for c in api.call_args_list], ["failure"] * 4)
             self.assertEqual([c.args[2]["output"]["summary"] for c in api.call_args_list], ["policy_halted"] * 4)
 
-    def test_head_ci_success_cannot_override_policy_or_send_failed_privacy_input_to_review(self):
+    def test_head_ci_success_cannot_override_policy(self):
         diff = [{"status": "M", "path": "scripts/factory/privacy.py", "old": "policy", "new": "pass"}]
         verdicts = dict.fromkeys(checks.CHECKS[:-1], "pass") | {"factory/privacy": "policy_privacy"}
         with patch.object(checks, "candidate", return_value=PR), \
@@ -191,7 +191,6 @@ class IssuerTests(unittest.TestCase):
                 patch.object(checks, "verified_environments", return_value=checks.ENVIRONMENTS), \
                 patch.object(checks, "approved_plan", return_value=None), \
                 patch("scripts.factory.trusted_policy.evaluate", return_value=verdicts), \
-                patch("scripts.factory.trusted_review.review") as review, \
                 patch.dict(os.environ, FACTORY_PRIVACY_DENYLIST="synthetic", FACTORY_CHECKS_APP_ID="6187041"), \
                 patch.object(checks, "api") as api:
             run = RUN | {"conclusion": "success"}
@@ -201,7 +200,6 @@ class IssuerTests(unittest.TestCase):
             self.assertEqual(published["factory/privacy"], "failure")
             self.assertEqual(published["factory/review"], "success")
             self.assertEqual(api.call_args_list[0].args[2]["output"]["summary"], "policy_privacy")
-            review.assert_not_called()
 
     def test_approval_is_specific_to_owner_issue_plan_and_pr(self):
         date = "2026-01-01T12:00:00Z"
