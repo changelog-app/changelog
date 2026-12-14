@@ -179,7 +179,11 @@ def removal_gate(p, q):
     reason = (event["reason"] or "").lower()
     if reason == "manual" and (event["actor"] or {}).get("login") == "changelog-factory[bot]":
         return None  # Hold released after our own dequeue.
-    group = event["beforeCommit"] or {}
+    group = event["beforeCommit"]
+    if group is None:
+        # No merge group formed (e.g. merge_conflict): only a newer push readmits.
+        last = pushed(p)
+        return None if last and last > datetime.fromisoformat(event["createdAt"]) else "queue_unverified"
     parents = group.get("parents") or {}
     nodes = parents.get("nodes", [])
     if (not re.fullmatch("[0-9a-f]{40}", group.get("oid") or "") or parents.get("totalCount") != 2 or len(nodes) != 2 or
