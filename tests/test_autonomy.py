@@ -151,7 +151,6 @@ class InterventionTests(unittest.TestCase):
             5: [{"event": "labeled", "actor": owner, "created_at": recent},
                 {"event": "assigned", "actor": owner, "created_at": recent},
                 {"event": "commented", "actor": owner, "user": owner, "body": "please retry", "created_at": recent},
-                {"event": "commented", "actor": owner, "user": owner, "body": "/decide A", "created_at": recent},
                 {"event": "labeled", "actor": owner, "created_at": old},
                 {"event": "labeled", "actor": bot, "created_at": recent},
                 {"event": "closed", "actor": owner, "created_at": recent}],

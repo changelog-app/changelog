@@ -92,10 +92,10 @@ Privacy scan runs on `push` to `main` from `main` code, never
 Issue-form headings and checkboxes identify expected input shape, not
 cryptographic proof of which UI created issue. Assignment workflow
 accepts only allowlisted authors and rechecks published input hash, issue's
-last edit time and current labels. For inbox decisions it also checks the
-source plan, the source-to-comment binding and the live owner answer. A
-status label, a receipt or a collapsed inbox comment alone cannot authorize
-assignment. The API reads and subsequent assignment are not atomic: a hold
+last edit time and current labels. For decisions it also checks source plan
+and exact controller receipt (Actions bot, unedited, plan + card bound). Only
+controller writes receipts, after verified owner emoji on #79 card. Status
+label or collapsed card alone cannot authorize assignment. The API reads and subsequent assignment are not atomic: a hold
 can block the next assignment, but cannot cancel a session already started.
 
 ## Assets and trust boundaries

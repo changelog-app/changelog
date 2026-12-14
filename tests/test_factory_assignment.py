@@ -13,6 +13,7 @@ BOT = {"id": 41898282}
 OWNER = {"login": "fixture-owner", "id": 123}
 SHA = "a" * 40
 FORM = "\n".join(f"### {h}" for h in ("Problem", "Desired outcome", "Acceptance criteria", "Sensitive areas"))
+RECEIPT = "Recorded your choice: A (2026-01-05T00:00:00Z).\n\n<!-- factory-answer:v1:11:13:reaction:15:A -->"
 FORM += "\n- [ ] Data or privacy\n- [ ] Money or billing\n- [ ] Authentication or authorization"
 
 
@@ -52,13 +53,11 @@ def fixture(decision=False):
 @patch.dict(os.environ, FACTORY_OWNER_LOGIN=OWNER["login"])
 class AssignmentTests(unittest.TestCase):
     def test_routine_requires_current_unchanged_plan_and_no_holds_or_prior_agent(self):
-        for change in (None, "factory:halt", "factory:parked", "needs:decision", "reject", "revision",
+        for change in (None, "factory:halt", "factory:parked", "needs:decision", "revision",
                        "edit", "author", "released", "sensitive"):
             with self.subTest(change=change):
                 read, item, entries = fixture()
-                if change == "reject":
-                    entries.append(comment(14, 3, "/reject", OWNER))
-                elif change == "revision":
+                if change == "revision":
                     item["title"] += " edited"
                 elif change == "edit":
                     read["graph:1"]["lastEditedAt"] = entries[0]["created_at"]
@@ -74,50 +73,23 @@ class AssignmentTests(unittest.TestCase):
                 self.assertEqual(a.eligible(read, item, frozenset([OWNER["login"]])),
                                  None if change else {"role": "implementer", "plan": 11})
 
-    def test_decision_needs_matching_live_vote_and_bound_receipt(self):
-        read, item, entries = fixture(True)
-        box = issue(79) | {"title": "Decisions", "body": a.inbox.INBOX_MARKER, "user": BOT}
-        read["issues?state=all&per_page=100"] = [item, box]
-        card = comment(13, 3, "✅ Decided: A (2026-01-05)\n\n<!-- factory-decision:v2:11 -->", source=79)
-        card["updated_at"] = "2026-01-06T00:00:00Z"
-        entries.extend([comment(14, 4, a.inbox.source_body(REPO, 79, 11, 13)), comment(16, 6,
-            "Recorded your choice: A (2026-01-05T00:00:00Z).\n\n<!-- factory-answer:v1:11:13:reaction:15:A -->")])
-        read["issues/79/comments?per_page=100"] = [card]
-        votes = read["issues/comments/13/reactions?per_page=100"] = [
-            {"id": 15, "created_at": "2026-01-05T00:00:00Z", "user": OWNER, "content": "rocket"}]
+    def test_decision_needs_one_controller_receipt(self):
+        def result(*extra, labels=()):
+            read, item, entries = fixture(True)
+            entries.extend(extra)
+            item["labels"] += [{"name": label} for label in labels]
+            try:
+                return a.eligible(read, item, frozenset([OWNER["login"]]))
+            except ValueError:
+                return None
 
-        def result():
-            return a.eligible(read, item, frozenset([OWNER["login"]]))
-
-        self.assertEqual(result(), {"role": "implementer_sensitive", "choice": "A", "receipt": 16, "plan": 11, "card": 13, "inbox": 79})
-        read["issues/79/comments?per_page=100"].append(comment(18, 8, "/hold #1", OWNER, 79))
-        self.assertIsNone(result())
-        read["issues/79/comments?per_page=100"].pop()
-        votes.clear()
-        self.assertIsNone(result())
-
-    def test_missing_binding_never_revives_legacy_answer_after_inbox_publication(self):
-        for remnant in (None, "source receipt", "card", "source link", "status", "closed inbox"):
-            with self.subTest(remnant=remnant):
-                read, item, entries = fixture(True)
-                plan = a.d.verified_plan(REPO, 1, entries)[0]
-                entries.extend([comment(13, 3, a.inbox.legacy_command_body(plan, 11)),
-                                comment(14, 4, "/decide A", OWNER)])
-                box = issue(79) | {"title": "Decisions", "body": a.inbox.INBOX_MARKER, "user": BOT}
-                if remnant == "closed inbox":
-                    box["state"] = "closed"
-                if remnant == "source receipt":
-                    entries.append(comment(18, 8, "<!-- factory-answer:v1:11:15:reaction:16:A -->"))
-                shared = {"card": "<!-- factory-decision:v2:11 -->", "status": "<!-- factory-inbox-status:v1:11:15:hold:",
-                          "source link": f"See https://github.com/{REPO}/issues/1#issuecomment-11"}
-                read.update({"issues?state=all&per_page=100": [box],
-                             "issues/79/comments?per_page=100": [comment(15, 5, shared[remnant], source=79)] if remnant in shared else [],
-                             "issues/comments/13/reactions?per_page=100": []})
-                try:
-                    result = a.eligible(read, item, frozenset([OWNER["login"]]))
-                except ValueError:
-                    result = None
-                self.assertEqual(bool(result), remnant is None)
+        receipt = comment(16, 6, RECEIPT)
+        self.assertEqual(result(receipt), {"role": "implementer_sensitive", "choice": "A", "receipt": 16, "plan": 11, "card": 13})
+        for bad in ([], [receipt | {"user": OWNER}], [receipt | {"updated_at": "later"}],
+                    [comment(16, 6, "/decide A", OWNER)]):
+            with self.subTest(bad=bad):
+                self.assertIsNone(result(*bad))
+        self.assertIsNone(result(receipt, labels=["needs:decision"]))
 
     def test_pending_issue_replaced_by_same_session_pr_only(self):
         task = issue(1, a.UNBLOCKER) | {"assignees": [{"id": a.COPILOT}]}
@@ -214,14 +186,13 @@ class AssignmentTests(unittest.TestCase):
             item["state"] = "closed"
             self.assertFalse(verify(grant))
             read, item, entries = fixture(True)
-            plan = a.d.verified_plan(REPO, 1, entries)[0]
-            entries.extend([comment(13, 3, a.inbox.legacy_command_body(plan, 11)), comment(14, 4, "/decide A", OWNER)])
-            read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
-                         "issues?state=all&per_page=100": [item], "issues/comments/13/reactions?per_page=100": []})
+            entries.append(comment(16, 6, RECEIPT))
+            read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": []})
             sensitive = a.select(REPO, frozenset([OWNER["login"]]), 1)
             self.assertTrue(verify(sensitive))
-            with self.assertRaises(ValueError):
-                verify(sensitive | {"card": 12})
+            for bad in ({"card": 12}, {"choice": "B"}, {"receipt": 12}):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    verify(sensitive | bad)
             pull = issue(8, "factory:major-pending") | {"user": {"id": 49699333, "login": "dependabot[bot]"},
                 "draft": False, "base": {"ref": "main", "repo": {"full_name": REPO}}, "head": {"sha": SHA, "ref": "dependabot/pkg", "repo": {"full_name": REPO}}}
             item = pull | {"pull_request": {}}

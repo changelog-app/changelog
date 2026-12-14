@@ -111,8 +111,7 @@ def interventions(repo, now):
                 if not row.get("created_at") or timestamp(row["created_at"]) < since or not is_owner(actor):
                     continue
                 # Decisions answers are the owner's intended input, not an intervention.
-                count += row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX
-                                                     and not row["body"].lstrip().startswith("/decide"))
+                count += row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX)
         count += sum(is_owner(c["user"]) and timestamp(c["created_at"]) >= since
                      for c in api(f"{root}/pulls/comments?since={stamp(since)}&per_page=100", paginate=True))
         return count

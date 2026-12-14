@@ -21,10 +21,6 @@ def is_owner(user):
     return isinstance(login, str) and login.casefold() == owner_login()
 
 
-def legacy_owner_logins():
-    return {owner_login(), DEFAULT_LOGIN}
-
-
 def owner_id(lookup):
     login = owner_login()
     if login == DEFAULT_LOGIN:

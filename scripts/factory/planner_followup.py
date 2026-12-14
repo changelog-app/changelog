@@ -12,26 +12,6 @@ from scripts.factory.planner import (
     check_plan, form_requires_decision, parse_comment, repository, retry_context, revision, verify_comment,
 )
 from scripts.factory.planner_recovery import RECEIPT, eligible, history
-from scripts.factory.owner_identity import owner_login
-
-
-def decision_brief(plan, comment_id, *, mention=None):
-    """Reconstruct a legacy source brief for read-only verification."""
-    if not plan.decision_needed or type(comment_id) is not int or comment_id <= 0:
-        raise InvalidPlan(PlanReason.BAD_DECISION)
-    options = "\n".join(
-        f"{emoji} {letter}. {text}"
-        for emoji, letter, text in zip(
-            ("🚀", "🎉", "❤️"), "ABC",
-            (re.sub(r"^[ABC][.:)]\s+", "", option) for option in plan.options),
-        )
-    )
-    return (
-        f"{plan.question}\n\n{options}\n👎 Hold\n😕 Question\n\n"
-        f"👍 Recommendation: {plan.recommendation} @{mention or owner_login()}\n\n"
-        "React to answer. Comment if you need more.\n\n"
-        f"<!-- factory-decision:v2:{comment_id} -->\n"
-    )
 
 
 def published_plan(comment, issue_number):

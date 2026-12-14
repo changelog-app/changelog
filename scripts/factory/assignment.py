@@ -1,4 +1,4 @@
-"""Trusted main selector interprets plans, owner replies, votes, receipts and capacity.
+"""Trusted main selector interprets plans, decision receipts and capacity.
 
 The checkout-free verifier binds the selected role and issue to compulsory evidence
 and replays its hashes. It relies on this selector for decision semantics; neither
@@ -12,7 +12,7 @@ import os
 import re
 import subprocess
 
-from scripts.factory import decision_inbox as inbox, decisions as d
+from scripts.factory import decisions as d
 from scripts.factory.owner_identity import is_owner
 from scripts.factory.planner import admitted_issue, form_requires_decision, revision
 
@@ -67,63 +67,14 @@ def labels(issue):
     return {entry["name"] for entry in issue["labels"]}
 
 
-def approved(read, issue, entries, plan, published):
-    number, plan_id = issue["number"], published["id"]
-    legacy = d.legacy_brief(entries, plan, published)
-    bindings = [c for c in entries if d.bot(c) and "<!-- factory-inbox:" in c["body"]]
-    boxes = [i for i in read("issues?state=all&per_page=100") if "pull_request" not in i and d.bot(i)
-             and (i["title"] == "Decisions" or i["body"] == inbox.INBOX_MARKER)]
-    if len(boxes) > 1:
+def approved(issue, entries, published):
+    """Owner choice the decisions controller recorded once on the source issue."""
+    if "decision:made" not in labels(issue) or "needs:decision" in labels(issue):
         return
-    box = inbox._verified_inbox(boxes[0])["number"] if boxes else None
-    if box == number:
-        return
-    shared = read.comments(box) if box else []
-    card = inbox.find_card(read.repo, number, plan_id, shared)
-    if bindings or card:
-        if not (card and len(bindings) == 1 and "decision:made" in labels(issue)
-                and "needs:decision" not in labels(issue)):
-            return
-        link, card_id = bindings[0], card["id"]
-        if (link["body"] != inbox.source_body(read.repo, boxes[0]["number"], plan_id, card_id)
-                or not d.immutable(link) or not plan_id < card_id < link["id"]
-                or not published["created_at"] <= card["created_at"] <= link["created_at"] <= card["updated_at"]
-                or d.immutable(card)):
-            return
-        if legacy and (not inbox.legacy_command_matches(legacy["body"], plan, plan_id)
-                       or not legacy["id"] < card_id or any(d.owner(c) and legacy["created_at"] <=
-                       c["created_at"] <= card["created_at"] for c in entries)):
-            return
-    elif legacy and labels(issue) & {"decision:made", "needs:decision"}:
-        source = f"https://github.com/{read.repo}/issues/{number}#issuecomment-{plan_id}"
-        if (any(d.bot(c) and f"<!-- factory-answer:v1:{plan_id}:" in c["body"] for c in entries)
-                or any(d.bot(c) and any(mark in c["body"] for mark in (source, f"<!-- factory-decision:v2:{plan_id} -->",
-                       f"<!-- factory-inbox-status:v1:{plan_id}:")) for c in shared)):
-            return
-        card, card_id = legacy, legacy["id"]
-    else:
-        return
-    reactions = read(f"issues/comments/{card_id}/reactions?per_page=100")
-    if not bindings and not d.reaction_brief_matches(card["body"], plan, plan_id):
-        reactions = []  # Legacy command briefs did not offer voting.
-    answer = d.latest_answer(read.repo, number, entries, shared if bindings else [], reactions, plan,
-                             published, card, legacy=not bindings)
-    if not answer or answer.choice not in ("A", "B", "C", "recommendation"):
-        return
-    if bindings:
-        receipts = d.receipt_history(entries, plan_id, card_id)
-        pause = d.last_pause(number, plan_id, card_id, shared)
-        if (not receipts or receipts[-1].body != answer.receipt(plan_id, card_id)
-                or card["body"] != answer.collapsed(plan_id)
-                or pause and (answer.when < pause[0] or answer.when == pause[0] and pause[1])):
-            return
-        return {"choice": answer.choice, "receipt": receipts[-1].comment_id, "card": card_id, "inbox": box}
-    if answer.kind == "reaction" and not any(
-        d.bot(c) and d.immutable(c) and c["body"].endswith(
-            f"<!-- factory-reaction-ack:v1:{plan_id}:{answer.event_id} -->") for c in entries
-    ):
-        return
-    return {"choice": answer.choice, "receipt": plan_id, "card": card_id, "inbox": box}
+    recorded = d.receipt(entries, published["id"])
+    if recorded:
+        choice, _, receipt, card = recorded
+        return {"choice": choice, "receipt": receipt, "card": card}
 
 
 def eligible(read, issue, allowed):
@@ -135,9 +86,7 @@ def eligible(read, issue, allowed):
     entries = read.comments(number)
     plan, posted = d.verified_plan(read.repo, number, entries)
     marker = "<!-- factory-input:v2:%s:%s -->" % revision(issue)
-    if (sum(d.bot(c) and d.immutable(c) and c["body"] == marker for c in entries) != 1
-            or any(d.owner(c) and d.immutable(c) and c["body"].strip() == "/reject"
-                   and c["created_at"] > posted["created_at"] for c in entries)):
+    if sum(d.bot(c) and d.immutable(c) and c["body"] == marker for c in entries) != 1:
         return
     edit = read(f"graph:{number}")["lastEditedAt"]
     if edit and edit >= posted["created_at"]:
@@ -147,7 +96,7 @@ def eligible(read, issue, allowed):
         return
     sensitive = form_requires_decision(issue["body"])
     if plan.decision_needed:
-        grant = approved(read, issue, entries, plan, posted)
+        grant = approved(issue, entries, posted)
         if grant:
             return grant | {"role": "implementer_sensitive", "plan": posted["id"]}
     elif not sensitive and not labels(issue) & {"needs:decision", "decision:made"}:
