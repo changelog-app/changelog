@@ -180,8 +180,10 @@ module FactoryWorkflowInvariants
           refs = ["main", "refs/heads/main"]
           refs << "${{ github.workflow_sha }}" unless branch_event || path == CONTROLLER
           refs.concat([nil, "${{ github.sha }}"]) if planner && env == "factory"
+          # gh-aw may narrow its config checkout (sparse); that never changes the ref.
+          keys = %w[ref persist-credentials fetch-depth path] + (planner ? %w[sparse-checkout sparse-checkout-cone-mode] : [])
           raise ArgumentError, "untrusted checkout" unless refs.include?(options["ref"]) &&
-            options["persist-credentials"] == false && (options.keys - %w[ref persist-credentials fetch-depth path]).empty?
+            options["persist-credentials"] == false && (options.keys - keys).empty?
         elsif uses == "actions/download-artifact"
           # Compiled gh-aw passes files between jobs of this protected planner run only.
           raise ArgumentError, "untrusted artifact" unless planner && (options.keys - %w[name pattern path merge-multiple]).empty?

@@ -91,6 +91,15 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty policy(workflow(reader.merge("cache-mode" => "read")))
   end
 
+  def test_sparse_checkout_only_for_generated_gh_aw_runs
+    sparse = { "persist-credentials" => false, "sparse-checkout" => ".github\n", "sparse-checkout-cone-mode" => true }
+    job = { "runs-on" => "ubuntu-latest", "environment" => "factory", "permissions" => { "contents" => "read" },
+            "steps" => [{ "uses" => "actions/checkout@#{SHA}", "with" => sparse }] }
+    w = { "on" => { "workflow_dispatch" => nil }, "permissions" => {}, "jobs" => { "activation" => job } }
+    assert_empty policy(w, I::REVIEW)
+    refute_empty policy(w, ".github/workflows/other.yml")
+  end
+
   def test_generated_planner_can_only_receive_same_run_artifacts
     step = { "uses" => "actions/download-artifact@#{SHA}", "with" => { "name" => "activation" } }
     j = { "runs-on" => "ubuntu-latest", "environment" => "factory", "steps" => [step] }
