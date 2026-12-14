@@ -1,6 +1,7 @@
+import json
 import unittest
 import subprocess
-from unittest.mock import call, patch
+from unittest.mock import patch
 
 from scripts.factory import smoke
 
@@ -18,19 +19,20 @@ class SmokeTests(unittest.TestCase):
             api.assert_not_called()
 
     def test_complete_diff_and_exact_merged_pr(self):
-        pull = {"number": 17, "merged_at": "now", "merge_commit_sha": SHA,
-                "base": {"ref": "main", "repo": {"full_name": REPO}}}
+        pull = {"number": 17, "merged_at": "now", "base": {"ref": "main", "repo": {"full_name": REPO}}}
+        commits = {16: "b" * 40, 17: SHA}
         for path in (b".github/workflows/factory-controller.yml", b".github/factory/models.yml", b"scripts/factory/smoke.py"):
             with self.subTest(path=path), \
                     patch.object(smoke.subprocess, "check_output", return_value=b"App/File\0" * 301 + path + b"\0"), \
-                    patch.object(smoke, "api", return_value=[[pull | {"merge_commit_sha": "b" * 40}], [pull]]) as api:
+                    patch.object(smoke, "merge_commit", lambda repo, n: commits[n]), \
+                    patch.object(smoke, "api", return_value=[[pull | {"number": 16}], [pull]]) as api:
                 self.assertEqual(smoke.original_pr(REPO, SHA), 17)
                 api.assert_called_once_with(REPO, f"commits/{SHA}/pulls?per_page=100", pages=True)
 
     def test_waits_for_lagging_commit_index_before_skipping_probes(self):
-        pull = {"number": 17, "merged_at": "now", "merge_commit_sha": SHA,
-                "base": {"ref": "main", "repo": {"full_name": REPO}}}
+        pull = {"number": 17, "merged_at": "now", "base": {"ref": "main", "repo": {"full_name": REPO}}}
         with patch.object(smoke, "factory_merge", return_value=True), patch.object(smoke.time, "sleep") as sleep, \
+                patch.object(smoke, "merge_commit", return_value=SHA), \
                 patch.object(smoke, "api", side_effect=[[[]], [[]], [[pull]]]):
             self.assertEqual(smoke.original_pr(REPO, SHA), 17)
             self.assertEqual(sleep.call_count, 2)
@@ -39,34 +41,30 @@ class SmokeTests(unittest.TestCase):
             self.assertIsNone(smoke.original_pr(REPO, SHA))
             self.assertEqual(sleep.call_count, 6)
 
-    def test_fetches_missing_merge_sha_from_full_pr(self):
-        pull = {"number": 17, "merged_at": "now",
-                "base": {"ref": "main", "repo": {"full_name": REPO}}}
-        other = pull | {"number": 16}
-        with patch.object(smoke, "factory_merge", return_value=True), \
-                patch.object(smoke, "api", side_effect=[
-                    [[other, pull]], other | {"merge_commit_sha": "b" * 40}, pull | {"merge_commit_sha": SHA},
-                ]) as api:
+    def test_rest_without_merge_commit_sha_binds_through_graphql(self):
+        pull = {"number": 17, "merged_at": "now", "merge_commit_sha": None, "base": {"ref": "main", "repo": {"full_name": REPO}}}
+        graph = {"data": {"repository": {"pullRequest": {"merged": True, "baseRefName": "main", "mergeCommit": {"oid": SHA}}}}}
+        run = type("Run", (), {"stdout": json.dumps(graph)})
+        with patch.object(smoke, "factory_merge", return_value=True), patch.object(smoke.time, "sleep"), \
+                patch.object(smoke, "api", return_value=[[pull]]), patch.object(smoke.subprocess, "run", return_value=run) as gql:
             self.assertEqual(smoke.original_pr(REPO, SHA), 17)
-            self.assertEqual(api.call_args_list, [
-                call(REPO, f"commits/{SHA}/pulls?per_page=100", pages=True),
-                call(REPO, "pulls/16"),
-                call(REPO, "pulls/17"),
-            ])
+            self.assertEqual(gql.call_args.args[0][:3], ["gh", "api", "graphql"])
+            graph["data"]["repository"]["pullRequest"]["mergeCommit"]["oid"] = "b" * 40
+            run.stdout = json.dumps(graph)
+            self.assertIsNone(smoke.original_pr(REPO, SHA))
 
     def test_detect_outputs_pr_for_landed_merge_queue_commit(self):
         pull = {"number": 17, "merged_at": "now",
                 "base": {"ref": "main", "repo": {"full_name": REPO}},
                 "head": {"ref": "feature", "sha": "b" * 40}}
-        queue_pull = pull | {"number": 18, "merge_commit_sha": SHA, "merged_at": None,
-                             "head": {"ref": "gh-readonly-queue/main/pr-17", "sha": SHA}}
+        queue_pull = pull | {"number": 18, "merged_at": None, "head": {"ref": "gh-readonly-queue/main/pr-17", "sha": SHA}}
         with patch.dict(smoke.os.environ, {"GITHUB_REPOSITORY": REPO, "GITHUB_SHA": SHA}), \
                 patch.object(smoke.subprocess, "check_output", return_value=b"scripts/factory/smoke.py\0"), \
-                patch.object(smoke, "api", side_effect=[[[
-                    queue_pull, pull | {"merge_commit_sha": None},
-                ]], pull | {"merge_commit_sha": SHA}]), patch.object(smoke, "output") as output:
+                patch.object(smoke, "merge_commit", return_value=SHA) as commit, \
+                patch.object(smoke, "api", return_value=[[queue_pull, pull]]), patch.object(smoke, "output") as output:
             smoke.main("detect")
             output.assert_called_once_with("original_pr", 17)
+            commit.assert_called_once_with(REPO, 17)
 
     def observe(self, results, names=(WORKFLOW,), required=None):
         with patch.object(smoke, "inventory"), patch.object(smoke, "PROBES", dict.fromkeys(names, required or {"probe"})), \
