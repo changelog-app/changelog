@@ -68,8 +68,9 @@ Only then report **verified autonomous**. A green isolation probe or an
 ordinary merged PR does not count as a daily canary.
 
 Implementation ([#153](https://github.com/changelog-app/changelog/issues/153)):
-controller `autonomy` job (schedule) opens `Factory canary <UTC day>` once per
-day with the writer App token, so planner wakes. Planner and assignment
+controller `autonomy` job (any non-PR wake; cron is one) opens `Factory canary <UTC day>`
+once per day with the writer App token, so planner wakes. Gate report: every
+schedule, else once per day. Planner and assignment
 admit it only if `canary.canary_day()` verifies App author,
 label, exact title/body and marker day.
 `wake` arms drill on week's first scheduled run, skips next event-triggered run,

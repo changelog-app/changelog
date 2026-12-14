@@ -159,3 +159,18 @@ class InterventionTests(unittest.TestCase):
                 self.assertIsNone(a.interventions(REPO, NOW))
             with patch.object(a, "api", side_effect=RuntimeError):
                 self.assertIsNone(a.interventions(REPO, NOW))
+
+
+class DailyTests(unittest.TestCase):
+    def test_any_wake_opens_canary_but_reports_once_a_day_unless_scheduled(self):
+        posted = [note(f"x\n\n<!-- factory-autonomy:v1:{DAY} -->")]
+        for event, comments, reports in (("issue_comment", [], 1), ("issue_comment", posted, 0), ("schedule", posted, 1)):
+            with self.subTest(event=event, posted=bool(comments)), \
+                    patch.dict(os.environ, GH_REPO=REPO, EVENT=event), \
+                    patch.object(a, "datetime", wraps=a.datetime) as clock, \
+                    patch.object(a, "open_canary") as opened, patch.object(a, "bot_comments", return_value=comments), \
+                    patch.object(a, "interventions", return_value=0), patch.object(a, "report", return_value="PENDING") as report:
+                clock.now.return_value = NOW
+                a.main(["daily"])
+                opened.assert_called_once()
+                self.assertEqual(report.call_count, reports)
