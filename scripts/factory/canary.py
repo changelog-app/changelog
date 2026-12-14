@@ -34,3 +34,22 @@ def canary_day(issue):
             or not str(issue.get("created_at") or "").startswith(match[1] + "T")):
         return None
     return match[1]
+
+
+def planner_output(issue, output):
+    """gh-aw drops text of App-authored issues (bot role = none). Supply only the verified canary text."""
+    if (issue.get("user") or {}).get("id") != APP_ID:
+        return 0
+    if canary_day(issue) is None:
+        return 1
+    output.write(f"text<<EOF_CANARY\n{issue['title']}\n\n{issue['body']}\nEOF_CANARY\n")
+    return 0
+
+
+if __name__ == "__main__":
+    import json
+    import os
+    import sys
+
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        sys.exit(planner_output(json.load(sys.stdin), out))

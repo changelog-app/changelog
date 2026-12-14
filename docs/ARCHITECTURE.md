@@ -83,7 +83,9 @@ The [owner's decision](https://github.com/kivarsha/changelog/issues/84#issuecomm
 preauthorizes only a trusted controller's `factory:canary` idea with the canary
 marker and an exact plan to replace one synthetic line in `docs/factory-canary.md`.
 Any deviation takes the normal planning and approval path. A label or copied
-marker alone grants nothing.
+marker alone grants nothing. gh-aw drops App-authored issue text (bot role
+`none`), so planner `deduplicate` re-verifies the exact template and supplies
+it to the prompt. Owner ideas still use gh-aw sanitized text.
 
 The [stall alert decision](https://github.com/kivarsha/changelog/issues/102)
 specifies one Decisions card for the oldest eligible item after four hours
