@@ -1,4 +1,4 @@
-"""Publish rolling status and the last completed ISO week's digest. No work dispatch."""
+"""#147 lists exceptions and in-flight counts; one weekly digest. Fixed phrases only: no titles or comment text."""
 
 from datetime import date, datetime, timedelta, timezone
 import json
@@ -7,42 +7,119 @@ import re
 import sys
 from urllib.parse import urlencode
 
-from . import factory_status as status, guardrail_report, health_cards, status_signals
-from .owner_identity import is_owner
-from .watchdog import BOT_ID, api, run, timestamp, write_json
+from . import guardrail_report, health_cards
+from .watchdog import BOT_ID, api, timestamp, write_json
 
 
-def controls(repo, number):
-    issue = api(f"repos/{repo}/issues/{number}")
-    if issue["number"] != number or "pull_request" in issue or issue["state"] != "open":
-        raise ValueError("Invalid controls issue")
-    return not any(label["name"] == "factory:halt" for label in issue["labels"])
+STATUS = 147
+MARKER = "<!-- factory-status:v1 -->"
+HOLDS = (("factory:halt", "Halted"), ("factory:privacy", "Privacy check failed"), ("factory:parked", "Parked"),
+         ("factory:blocked", "Blocked"), ("blocked", "Blocked"), ("factory:rejected", "Rejected"),
+         ("factory:plan-failed", "Planning failed"), ("needs:decision", "Needs decision"),
+         ("factory:major-pending", "Major update pending"))
+RULESET = "Main's required checks differ from ci-core and ci-ios. Review the ruleset."
+UNREADABLE = "Could not read main's required checks."
+ADMISSION = "Admission did not finish on the latest controller run, so CI results are missing below."
 
 
-def live_status(repo):
-    owner, name = repo.split("/")
-    query = (f"query($o:String!,$r:String!){{repository(owner:$o,name:$r){{"
-             f"issue(number: 147) {{ state body {status.PROVENANCE} }}}}}}")
-    response = json.loads(run("api", "graphql", "-f", "query=" + query, "-f", "o=" + owner, "-f", "r=" + name))
-    if response.get("errors"):
-        raise ValueError("Incomplete GraphQL response")
-    item = response["data"]["repository"]["issue"]
-    if not (status.trusted_source(item) and item["state"] == "OPEN" and item["body"].startswith(status.MARKER + "\n")):
+def issue(repo, number):
+    """Open, bot-owned issue, or ValueError. Returns None when halted."""
+    item = api(f"repos/{repo}/issues/{number}")
+    if item["number"] != number or "pull_request" in item or item["state"] != "open":
+        raise ValueError("Invalid report issue")
+    return None if any(label["name"] == "factory:halt" for label in item["labels"]) else item
+
+
+def notes(item, pull, reasons):
+    n = item["number"]
+    if type(n) is not int or n < 1:
+        raise ValueError("Invalid number")
+    labels = {label["name"] for label in item["labels"]}
+    found = list(dict.fromkeys(text for label, text in HOLDS if label in labels))
+    if pull:
+        head, base = item["head"]["sha"], item["base"]["sha"]
+        if not all(re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (head, base)):
+            raise ValueError("Invalid revision")
+        for code, text in ((f"{n}:checks_failed:{head}:{base}", "Required CI failed"),
+                           (f"{n}:queue_failed:{head}", "Merge-group checks failed on this head"),
+                           (f"{n}:merge_error", "Cannot verify admission")):
+            if code in reasons:
+                found.append(text)
+    return found
+
+
+def ruleset(repo):
+    try:
+        rules = api(f"repos/{repo}/rules/branches/main")
+        contexts = {c["context"] for rule in rules if rule["type"] == "required_status_checks"
+                    for c in rule["parameters"]["required_status_checks"]}
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError):
+        return UNREADABLE
+    return None if contexts == {"ci-core", "ci-ios"} else RULESET
+
+
+def report(repo, now):
+    status = issue(repo, STATUS)
+    if status is None:
+        return
+    if status["user"]["id"] != BOT_ID or not (status["body"] or "").startswith(MARKER):
         raise ValueError("Unverified status issue")
-    return item["body"]
+    allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
+    if not isinstance(allowed, list) or not allowed or not all(isinstance(s, str) and s for s in allowed):
+        raise ValueError("Invalid author configuration")
+    admission = os.environ.get("ADMISSION_RESULT")
+    reasons = set(os.environ.get("ADMISSION_REASONS", "").split()) if admission == "success" else set()
+    attention, flight, candidates = [], {"Issue": 0, "PR": 0}, []
+    for pull, path in ((False, "issues?state=open"), (True, "pulls?state=open&base=main")):
+        for item in api(f"repos/{repo}/{path}&per_page=100", paginate=True):
+            if (not pull and ("pull_request" in item or item["number"] == STATUS) or
+                    pull and (item["head"]["repo"] or {}).get("full_name") != repo):
+                continue
+            kind, stamp, found = "PR" if pull else "Issue", item["updated_at"], notes(item, pull, reasons)
+            datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
+            if found:
+                attention.append(f"- {kind} #{item['number']}: {'; '.join(found)} (since {stamp})")
+            else:
+                flight[kind] += 1
+            holds = {label["name"] for label in item["labels"]} & {label for label, _ in HOLDS}
+            managed = item["user"]["login"] in allowed or item["user"]["id"] in {198982749, 49699333}
+            if managed and not holds and (pull or item["assignees"] or any(l["name"] == "plan:posted" for l in item["labels"])):
+                candidates.append((timestamp(stamp), item["number"], "pull request" if pull else "issue"))
+    lines = [MARKER, ""]
+    for line in (ruleset(repo), ADMISSION if admission == "failure" else None):
+        if line:
+            lines += [line, ""]
+    lines += ["Needs attention:", *sorted(attention)] if attention else ["Nothing needs attention."]
+    lines += ["", f"Moving normally: issues {flight['Issue']}, pull requests {flight['PR']}.", "",
+              "Daily canary evidence and the weekly digest are posted as comments below."]
+    body = "\n".join(lines)
+    # Skipped admission leaves no CI evidence; keep the last full view instead of flapping.
+    if admission in ("success", "failure") and body != status["body"]:
+        live = issue(repo, STATUS)
+        if live is None or live["body"] != status["body"]:
+            return
+        write_json(f"repos/{repo}/issues/{STATUS}", "PATCH", {"body": body})
+    health_cards.publish(repo, candidates, now)
+    target = os.environ.get("FACTORY_CONTROLS_ISSUE") or str(STATUS)
+    if not re.fullmatch(r"[1-9][0-9]{0,14}", target):
+        raise ValueError("Invalid controls issue")
+    digest(repo, int(target), now)
 
 
-def digest(repo, number, now, read, *, dry_run=False):
+def digest(repo, number, now):
+    """Last completed ISO week: stopped PRs, merged guardrail changes, token reminder. Posted once."""
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     end = day - timedelta(days=day.weekday())
     start = end - timedelta(days=7)
     marker = "<!-- factory-digest:v1 " + start.strftime("%G-W%V") + " -->"
     path = f"repos/{repo}/issues/{number}/comments"
-    def published():
-        return any(c["user"]["id"] == BOT_ID and c["issue_url"] == f"https://api.github.com/repos/{repo}/issues/{number}"
-                   and c["body"].startswith(marker + "\n") for c in api(path + "?per_page=100", paginate=True))
-    if not controls(repo, number) or published():
+    if issue(repo, number) is None or any(
+            c["user"]["id"] == BOT_ID and c["issue_url"] == f"https://api.github.com/repos/{repo}/issues/{number}"
+            and c["body"].startswith(marker + "\n") for c in api(path + "?per_page=100", paginate=True)):
         return
+    def read(method, route):
+        assert method == "GET"
+        return api(f"repos/{repo}/{route}")
     expiry = date.fromisoformat(os.environ["ASSIGNMENT_EXPIRY"])
     query = urlencode({"since": start.isoformat(), "per_page": 100})
     stalled = guardrail_report.stalled_changes(repo, api(f"repos/{repo}/issues/comments?{query}", paginate=True), start, end)
@@ -54,75 +131,12 @@ def digest(repo, number, now, read, *, dry_run=False):
         lines.append("Merged guardrail changes:\n" + "\n".join(f"- #{n}: {category}" for n, category in changes))
     lines += ["Review agent docs and README status against merged work. Batch updates in one PR.",
               f"Recorded assignment token expiry: {expiry}. Renew privately and update the recorded date."]
-    if not dry_run and controls(repo, number) and not published():
+    if issue(repo, number) is not None:
         write_json(path, "POST", {"body": "\n\n".join(lines)})
 
 
-def report(repo, now, *, dry_run=False):
-    original = live_status(repo)
-    if not controls(repo, 147):
-        return
-    def read(method, path):
-        assert method == "GET"
-        return api(f"repos/{repo}/{path}")
-    target = os.environ.get("FACTORY_CONTROLS_ISSUE") or "147"
-    if not re.fullmatch(r"[1-9][0-9]{0,14}", target):
-        raise ValueError("Invalid controls issue")
-    allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
-    if not isinstance(allowed, list) or not allowed or not all(isinstance(s, str) and s for s in allowed):
-        raise ValueError("Invalid author configuration")
-    reasons = set(os.environ.get("ADMISSION_REASONS", "").split())
-    rows, candidates = [], []
-    for pull, path in ((False, "issues?state=open"), (True, "pulls?state=open&base=main")):
-        for item in api(f"repos/{repo}/{path}&per_page=100", paginate=True):
-            if (not pull and ("pull_request" in item or item["number"] == 147) or
-                    pull and (item["head"]["repo"] or {}).get("full_name") != repo):
-                continue
-            row = status.row(item, pull, reasons, os.environ.get("ADMISSION_RESULT") == "success")
-            n, kind, _, state, stamp = row
-            if pull:
-                repairs = set()
-                for c in api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True):
-                    if c["issue_url"] != f"https://api.github.com/repos/{repo}/issues/{n}" or c["updated_at"] != c["created_at"]:
-                        continue
-                    match = guardrail_report.stalled_notice(c["body"])
-                    if match and c["user"]["id"] == BOT_ID and match[1] == str(n) and state.startswith("Needs decision"):
-                        state += "; " + status.STOPPED
-                    marker = re.search(r"\n\n<!-- factory-watchdog:nudge:v1:([a-f0-9]{40}) -->\Z", c["body"])
-                    if marker and is_owner(c["user"]):
-                        repairs.add(marker[1])
-                if len(repairs) >= 2:
-                    state += "; " + status.EXHAUSTED
-            rows.append((*row[:3], state, stamp))
-            managed = item["user"]["login"] in allowed or item["user"]["id"] in {198982749, 49699333}
-            if managed and state.split("; ")[0] in {"Planned", "Assigned", "In review", "Draft", "Merge requested"}:
-                candidates.append((timestamp(stamp), n, "pull request" if pull else "issue"))
-    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    through = (day - timedelta(days=1)).date()
-    try:
-        previous = status.parse(original, repo)
-    except ValueError:
-        previous = {}
-    changes = (previous["changes"] if previous.get("through") == str(through)
-               else guardrail_report.merged_changes(read, day - timedelta(days=7), day))
-    try:
-        setup = status_signals.setup(read("GET", "rules/branches/main"))
-    except (OSError, RuntimeError, TypeError, ValueError, KeyError):
-        setup = status_signals.UNKNOWN
-    body = status.render(repo, rows, setup, changes, through)
-    if not dry_run:
-        if not controls(repo, 147) or live_status(repo) != original:
-            return
-        if body != original:
-            write_json(f"repos/{repo}/issues/147", "PATCH", {"body": body})
-        health_cards.publish(repo, candidates, now)
-    digest(repo, int(target), now, read, dry_run=dry_run)
-
-
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--dry-run"]):
-        sys.exit("Unknown option")
     try:
-        report(os.environ["GH_REPO"], datetime.now(timezone.utc), dry_run=bool(sys.argv[1:]))
+        report(os.environ["GH_REPO"], datetime.now(timezone.utc))
     except Exception:
         sys.exit("Factory report unavailable")

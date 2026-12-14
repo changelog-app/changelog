@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.factory import factory_status, privacy, privacy_scan as scan
+from scripts.factory import privacy, privacy_scan as scan, retro
 
 REPO = "example/factory"
 BEFORE, AFTER = "a" * 40, "b" * 40
@@ -119,7 +119,7 @@ class RevertTests(unittest.TestCase):
     def test_status_row_says_privacy_check_failed_without_detail(self):
         item = {"number": 31, "head": {"sha": AFTER}, "base": {"sha": BEFORE}, "draft": False, "auto_merge": None,
                 "labels": [{"name": "factory:halt"}, {"name": "factory:privacy"}], "updated_at": "2026-12-14T00:00:00Z"}
-        self.assertEqual(factory_status.row(item, True, set())[3], "Halted; Privacy check failed")
+        self.assertEqual(retro.notes(item, True, set()), ["Halted", "Privacy check failed"])
 
 
 class WiringTests(unittest.TestCase):

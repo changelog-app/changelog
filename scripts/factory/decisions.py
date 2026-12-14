@@ -13,7 +13,7 @@ import sys
 from scripts.factory import parking
 from scripts.factory.owner_identity import is_owner, owner_login
 from scripts.factory.planner import parse_comment, recommendation_letter
-from scripts.factory.watchdog import BOT_ID, api, metric, run, write_json
+from scripts.factory.watchdog import BOT_ID, api, run, write_json
 
 
 INBOX = 79
@@ -143,7 +143,6 @@ def reconcile(repo, issue, cards):
     if not recorded:
         if card is None:
             write_json(f"repos/{repo}/issues/{INBOX}/comments", "POST", {"body": card_body(repo, number, plan, plan_id)})
-            metric("decision_card", number)
             return set_labels(repo, number, labels, False)
         if not immutable(card):
             raise ValueError("edited card without receipt")
@@ -155,14 +154,12 @@ def reconcile(repo, issue, cards):
         write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": (
             f"Recorded your choice: {choice} ({stamp}).\n\n"
             f"<!-- factory-answer:v1:{plan_id}:{card['id']}:reaction:{reaction_id}:{choice} -->")})
-        metric("decision_recorded", number)
         recorded = choice, when, None, card["id"]
     choice, when, _, card_id = recorded
     if card and card["id"] == card_id and card["body"] != collapsed(choice, when, plan_id):
         write_json(f"repos/{repo}/issues/comments/{card_id}", "PATCH", {"body": collapsed(choice, when, plan_id)})
     if "factory:parked" in labels and parking.decision_event(repo, number, entries, plan_id) is not None:
         run("api", "--method", "DELETE", f"repos/{repo}/issues/{number}/labels/factory%3Aparked")
-        metric("issue_unparked", number)
     set_labels(repo, number, labels, True)
 
 

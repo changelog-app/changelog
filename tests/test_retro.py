@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from scripts.factory import factory_status, guardrail_report, retro, status_signals
+from scripts.factory import guardrail_report, retro
 from tests.factory_fixtures import REPO
 
 
@@ -26,47 +26,62 @@ class ReportTests(unittest.TestCase):
             calls.append(data["body"])
             comments.append(data | {"user": {"id": retro.BOT_ID}, "issue_url": base + "147"})
         with patch.dict(os.environ, ASSIGNMENT_EXPIRY="2027-01-11"), patch.object(retro, "api", side_effect=get), \
-                patch.object(retro, "controls", return_value=True) as controls, \
+                patch.object(retro, "issue", return_value=None) as live, \
                 patch.object(guardrail_report, "merged_changes", return_value=[]), patch.object(retro, "write_json", side_effect=post):
-            retro.digest(REPO, 147, now, None, dry_run=True)
-            controls.return_value = False
-            retro.digest(REPO, 147, now, None)
+            retro.digest(REPO, 147, now)
             self.assertEqual(calls, [])
-            controls.return_value = True
+            live.return_value = {"number": 147}
             for _ in range(2):
-                retro.digest(REPO, 147, now, None)
+                retro.digest(REPO, 147, now)
         self.assertEqual(len(calls), 1)
         self.assertIn("Stopped after two red CI rounds: #23.", calls[0])
         self.assertIn("factory-digest:v1 2026-W50", calls[0])
 
-    def test_status_replay_reuses_verified_daily_evidence_and_respects_late_halt(self):
-        body = factory_status.MARKER + "\nlegacy header"
+    def test_status_lists_only_exceptions_in_fixed_phrases_and_never_flaps(self):
         now = datetime(2026, 12, 14, tzinfo=timezone.utc)
-        item = {"number": 2, "labels": [], "assignees": [], "user": {"id": 29, "login": "fixture"},
-                "updated_at": "2026-12-13T04:05:06Z", "title": "Never copy raw issue text"}
-        def patch_issue(path, method, data):
-            nonlocal body
-            self.assertEqual((path, method), (f"repos/{REPO}/issues/147", "PATCH"))
-            body = data["body"]
+        head, base = "a" * 40, "b" * 40
+        stamp = "2026-12-13T04:05:06Z"
+        def item(n, *labels, **extra):
+            return {"number": n, "labels": [{"name": l} for l in labels], "assignees": [], "updated_at": stamp,
+                    "user": {"id": 29, "login": "fixture"}, "title": "Never copy raw issue text"} | extra
+        pull = {"head": {"sha": head, "repo": {"full_name": REPO}}, "base": {"sha": base}}
+        issues = [item(2, "plan:posted"), item(3, "needs:decision", "factory:parked"), item(147)]
+        pulls = [item(4, **pull), item(5, "factory:halt", "factory:privacy", **pull)]
+        status = {"number": 147, "state": "open", "labels": [], "user": {"id": retro.BOT_ID}, "body": retro.MARKER}
         def read(path, **kwargs):
-            if "/issues?" in path:
-                return [item]
-            return []
-        with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE=""), \
-                patch.object(retro, "live_status", side_effect=lambda _: body), patch.object(retro, "api", side_effect=read), \
-                patch.object(retro, "controls", return_value=True) as controls, \
-                patch.object(guardrail_report, "merged_changes", return_value=[(3, "workflow configuration")]) as history, \
-                patch.object(retro.health_cards, "publish"), patch.object(retro, "digest"), \
-                patch.object(retro, "write_json", side_effect=patch_issue) as publish:
-            for _ in range(2):
+            if path.endswith("/issues/147"):
+                return status
+            if path.endswith("/rules/branches/main"):
+                return [{"type": "required_status_checks", "parameters": {"required_status_checks": [
+                    {"context": "ci-core"}, {"context": "ci-ios"}]}}]
+            return issues if "/issues?" in path else pulls
+        def write(path, method, data):
+            status["body"] = data["body"]
+        def run(result, reasons=""):
+            with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE="",
+                            ADMISSION_RESULT=result, ADMISSION_REASONS=reasons), \
+                    patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json", side_effect=write) as post, \
+                    patch.object(retro.health_cards, "publish") as cards, patch.object(retro, "digest"):
                 retro.report(REPO, now)
-            self.assertEqual(publish.call_count, 1)
-            self.assertEqual(history.call_count, 1)
-            self.assertNotIn(item["title"], body)
-            item["labels"] = [{"name": "factory:halt"}]
-            controls.side_effect = [True, False]
+            return post.call_count, cards.call_args.args[1]
+        self.assertEqual(run("skipped"), (0, [(retro.timestamp(stamp), 2, "issue"), (retro.timestamp(stamp), 4, "pull request")]))
+        self.assertEqual(run("success", f"4:checks_failed:{head}:{base} 5:merge_error")[0], 1)
+        self.assertEqual(status["body"], "\n".join([
+            retro.MARKER, "", "Needs attention:",
+            f"- Issue #3: Parked; Needs decision (since {stamp})",
+            f"- PR #4: Required CI failed (since {stamp})",
+            f"- PR #5: Halted; Privacy check failed; Cannot verify admission (since {stamp})",
+            "", "Moving normally: issues 1, pull requests 0.", "",
+            "Daily canary evidence and the weekly digest are posted as comments below."]))
+        self.assertNotIn("raw issue text", status["body"])
+        self.assertEqual(run("success", f"4:checks_failed:{head}:{base} 5:merge_error")[0], 0)
+        run("failure", f"4:checks_failed:{head}:{base}")
+        self.assertIn(retro.ADMISSION, status["body"])
+        self.assertNotIn("Required CI failed", status["body"])
+        status["labels"] = [{"name": "factory:halt"}]
+        with patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json") as post:
             retro.report(REPO, now)
-            self.assertEqual(publish.call_count, 1)
+        post.assert_not_called()
 
     def test_guardrail_categories_cover_control_plane_paths_only(self):
         self.assertEqual(guardrail_report.categories([".github/workflows/ci.yml", "App/View.swift"]), "workflow configuration")
@@ -75,20 +90,3 @@ class ReportTests(unittest.TestCase):
                          "factory policy code, guardrail tests, repository guardrail configuration")
         self.assertEqual(guardrail_report.categories(["tests/test_assignment_isolation.py"]),
                          "assignment-secret isolation or its reviewed job allowlist")
-
-    def test_status_checks_mode_and_live_admission_reasons(self):
-        head, base = "a" * 40, "b" * 40
-        item = {"number": 2, "head": {"sha": head}, "base": {"sha": base}, "labels": [], "draft": True,
-                "auto_merge": None, "updated_at": "2026-12-12T00:00:00Z"}
-        for reasons, verified, expected in (({"2:checks_waiting:" + head + ":" + base}, True, "Draft; Waiting for required CI"),
-                                           ({"2:checks_failed:" + head + ":" + head}, True, "Draft"),
-                                           ({"2:queue_failed:" + head}, True, "Draft; Merge-group checks failed on this head"),
-                                           ({"2:queue_failed:" + base}, True, "Draft"),
-                                           ({"2:checks_failed:" + head + ":" + base}, True, "Draft; Required CI failed"),
-                                           (set(), False, "Draft; Cannot verify admission")):
-            row = factory_status.row(item, True, reasons, verified)
-            self.assertEqual(row[3], expected)
-        rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [
-            {"context": "ci-core"}, {"context": "ci-ios"}]}}]
-        self.assertEqual(status_signals.setup(rules), status_signals.CI)
-        self.assertEqual(status_signals.setup([]), status_signals.CHECK_SETUP)
