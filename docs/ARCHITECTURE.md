@@ -280,10 +280,9 @@ Dependabot triage records the approved major head. The checkout-free
 `assign` job in `factory-assign` uses the owner PAT to post a fixed `@copilot` request
 for that head. It treats release notes as untrusted data. An old review cannot
 clear the hold on a newer dependency update.
-The queue uses creation time. `FACTORY_MAX_IN_FLIGHT` sets normal capacity
-(default 3). One labeled `factory:unblocker` may occupy an extra slot.
-When normal work finishes, its slot is free even if the unblocker is still active.
-A `Blocked by #N` line alone does not grant the extra slot. Shared file paths
+Queue: FIFO by creation time; `factory:unblocker` jumps the line, no extra
+slot. `FACTORY_MAX_IN_FLIGHT` hard cap (default 3). Issue with open native
+`blocked by` dependency: not assigned, holds no slot. Shared file paths
 do not block assignment. A skip does not reset queue age. The next sweep
 picks up slots freed by closed or parked work.
 

@@ -120,14 +120,16 @@ class AssignmentTests(unittest.TestCase):
                 self.assertEqual(bool(result), remnant is None)
 
     def test_pending_issue_replaced_by_same_session_pr_only(self):
-        task = issue(1, a.OVERFLOW) | {"assignees": [{"id": a.COPILOT}]}
+        task = issue(1, a.UNBLOCKER) | {"assignees": [{"id": a.COPILOT}]}
         pull = issue(2) | {"user": {"id": a.COPILOT}, "body": "Fixes #1", "created_at": "2026-01-03"}
         graph = {"timelineItems": {"nodes": [{"createdAt": "2026-01-02", "assignee": {"login": "copilot-swe-agent"}}]},
                  "closedByPullRequestsReferences": {"totalCount": 0, "nodes": []}}
         read = Reads({"graph:1": graph})
         self.assertEqual(a.occupied([task], [pull], set(), read), {2: True})
         self.assertEqual(a.occupied([task], [pull | {"labels": [{"name": "factory:parked"}]}], set(), read), {})
-        self.assertEqual(a.occupied([task], [pull | {"created_at": "2025-01-01"}], set(), read), {2: False, 1: True})
+        self.assertEqual(a.occupied([task], [pull | {"created_at": "2025-01-01"}], set(), read), {2: True, 1: True})
+        blocked = task | {"issue_dependencies_summary": {"blocked_by": 1}}
+        self.assertEqual(a.occupied([blocked], [pull | {"created_at": "2025-01-01"}], set(), read), {2: True})
         graph["closedByPullRequestsReferences"] = {"totalCount": 1, "nodes": [{"repository": {"nameWithOwner": REPO},
             "createdAt": pull["created_at"], "state": "MERGED", "author": {"login": "copilot-swe-agent"}}]}
         self.assertEqual(a.occupied([task], [], set(), read), {})
@@ -160,15 +162,21 @@ class AssignmentTests(unittest.TestCase):
                                                        "performed_via_github_app": {"id": 1143301}})
         self.assertEqual(a.major(read, pull, now), "occupied")
 
-    def test_select_respects_overflow_before_model_resolution(self):
+    def test_select_is_fifo_with_unblocker_first_hard_cap_and_skips_blocked(self):
         read, item, _ = fixture()
-        item["labels"].append({"name": a.OVERFLOW})
-        read.update({"issues/1": item, "issues?state=open&per_page=100": [item],
-                     "pulls?state=open&per_page=100": [issue(10) | {"user": {"id": a.COPILOT}}]})
+        older = issue(2, "plan:posted") | {"created_at": "2025-12-31"}
+        read.update({"issues/1": item, "issues/2": older, "issues?state=open&per_page=100": [older, item],
+                     "pulls?state=open&per_page=100": []})
         read.checks = {}
-        with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"):
+        with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"), \
+                patch.object(a, "eligible", return_value={"role": "implementer"}):
+            self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 1)["number"], 2)
+            item["labels"].append({"name": a.UNBLOCKER})
             self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 1)["number"], 1)
-            item["labels"].pop()
+            item["issue_dependencies_summary"] = {"blocked_by": 1}
+            self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 1)["number"], 2)
+            del item["issue_dependencies_summary"]
+            read["pulls?state=open&per_page=100"] = [issue(10) | {"user": {"id": a.COPILOT}}]
             self.assertIsNone(a.select(REPO, frozenset([OWNER["login"]]), 1))
 
     def test_checkout_free_reader_requires_current_complete_bound_evidence(self):
