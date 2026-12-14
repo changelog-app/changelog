@@ -32,14 +32,15 @@ class DecisionTests(unittest.TestCase):
     def setUp(self):
         self.issue = {"number": 2, "user": OWNER, "labels": [{"name": "plan:posted"}, {"name": "needs:decision"}]}
         self.inbox = {"number": 79, "user": BOT, "state": "open", "labels": []}
-        self.source, self.cards, self.reactions = [comment(10, 1, PLAN)], [], []
+        self.source, self.cards, self.reactions, self.extra = [comment(10, 1, PLAN)], [], [], {}
 
     def api(self, path, paginate=False):
         if path.endswith("/reactions?per_page=100"):
             return self.reactions
         root = f"repos/{REPO}/issues"
-        return {f"{root}/79": self.inbox, f"{root}?state=open&per_page=100": [self.issue],
-                f"{root}/79/comments?per_page=100": self.cards, f"{root}/2/comments?per_page=100": self.source}[path]
+        extra = {f"{root}/{n}/comments?per_page=100": source for n, (_, source) in self.extra.items()}
+        return {f"{root}/79": self.inbox, f"{root}?state=open&per_page=100": [self.issue, *(i for i, _ in self.extra.values())],
+                f"{root}/79/comments?per_page=100": self.cards, f"{root}/2/comments?per_page=100": self.source, **extra}[path]
 
     def poll(self, parked_for=None):
         self.writes, self.runs = [], []
@@ -54,7 +55,8 @@ class DecisionTests(unittest.TestCase):
         self.poll()
         [(method, path, body)] = self.writes
         self.assertEqual((method, path), ("POST", "issues/79/comments"))
-        self.assertEqual(body, "@fixture-owner Which option?\n\n🚀 A. One\n🎉 B. Two\n👍 Recommendation: B\n\nReact to answer.\n\n"
+        self.assertEqual(body, "@fixture-owner Which option?\n\nA. One\nB. Two\nRecommendation: B\n\n"
+                               "Reply with the letter (or 👍 for the recommendation).\n\n"
                                f"Source: https://github.com/{REPO}/issues/2#issuecomment-10\n\n<!-- factory-decision:v2:10 -->")
         card = comment(20, 2, body, issue=79)
         self.cards.append(card)
@@ -75,6 +77,74 @@ class DecisionTests(unittest.TestCase):
         self.reactions.append(reaction(7, 7, "rocket"))
         self.poll()
         self.assertEqual((self.writes, self.runs), ([], []))
+
+    def card(self, number=2, n=20):
+        self.poll()
+        body = next(b for m, p, b in self.writes if p == "issues/79/comments" and f"/issues/{number}#" in b)
+        self.cards.append(comment(n, 2, body, issue=79))
+        return self.cards[-1]
+
+    def reply(self, n, day, text, user=OWNER):
+        self.cards.append(comment(n, day, text, user=user, issue=79))
+
+    def test_owner_reply_on_inbox_records_receipt_hold_and_question_wait(self):
+        self.card()
+        self.reply(50, 1, "B")  # Before the card.
+        self.reply(51, 3, "A", {"login": "outsider"})
+        self.reactions.append(reaction(1, 3, "rocket"))
+        self.reply(52, 4, " No ")
+        self.reply(53, 5, "?")
+        self.reply(54, 5, "c")
+        self.poll()
+        self.assertEqual([(m, p, b.split("\n\n")[-1]) for m, p, b in self.writes],
+                         [("POST", "issues/79/comments", f"<!-- factory-note:v1:{n}:{k} -->")
+                          for n, k in ((52, "hold"), (53, "question"), (54, "option"))])
+        self.assertIn("On hold. #2 stays paused", self.writes[0][2])
+        self.assertIn("#2 only has options A, B.", self.writes[2][2])
+        self.cards += [comment(60 + i, 6, b, issue=79) for i, (_, _, b) in enumerate(self.writes)]
+        self.poll()
+        self.assertEqual((self.writes, self.runs), ([], []))  # One note per comment; still waiting.
+        self.reply(55, 7, "a\r\n")
+        self.poll()
+        receipt = "Recorded your choice: A (2026-01-07T00:00:00Z).\n\n<!-- factory-answer:v1:10:20:inbox:55:A -->"
+        self.assertEqual(self.writes[0], ("POST", "issues/2/comments", receipt))
+        self.assertEqual(self.runs, [FLIP])
+        self.assertEqual(d.receipt([comment(70, 8, receipt)], 10), ("A", d.timestamp("2026-01-07T00:00:00Z"), 70, 20))
+
+    def test_several_waiting_cards_need_source_number(self):
+        third = {"number": 3, "user": OWNER, "labels": [{"name": "plan:posted"}, {"name": "needs:decision"}]}
+        self.extra[3] = (third, [comment(11, 1, PLAN, issue=3)])
+        self.card()
+        self.cards.append(comment(21, 2, next(b for m, p, b in self.writes if "/issues/3#" in b), issue=79))
+        for n, text in ((50, "A"), (51, "#9 A")):
+            with self.subTest(text=text):
+                self.reply(n, 3, text)
+                self.poll()
+                [(method, path, body)] = self.writes
+                self.assertEqual(body, "More than one decision is waiting (#2, #3). Reply with the issue and the letter, "
+                                       f"like `#2 A`.\n\n<!-- factory-note:v1:{n}:ambiguous -->")
+                self.cards.append(comment(60 + n, 3, body, issue=79))
+        self.reply(52, 4, "#3 a")
+        self.poll()
+        receipt = "Recorded your choice: A (2026-01-04T00:00:00Z).\n\n<!-- factory-answer:v1:11:21:inbox:52:A -->"
+        self.assertEqual(self.writes[0], ("POST", "issues/3/comments", receipt))
+        self.assertEqual([r[2] for r in self.runs], ["3"])
+        self.cards[1].update(body=self.writes[1][2], updated_at="2026-01-04T00:00:00Z")
+        third["labels"] = [{"name": "plan:posted"}, {"name": "decision:made"}]
+        self.extra[3][1].append(comment(31, 4, receipt, issue=3))
+        self.poll()
+        self.assertEqual((self.writes, self.runs), ([], []))  # Stale bare "A" never answers #2 later.
+        self.reply(53, 5, "👍🏽")
+        self.poll()
+        self.assertEqual(self.writes[0][1:], ("issues/2/comments", RECEIPT.format("B", "2026-01-05T00:00:00Z", 53, "B")
+                                              .replace(":reaction:", ":inbox:")))
+        self.assertEqual(self.runs, [FLIP])
+
+    def test_answer_words_parse_case_insensitively(self):
+        for text, expected in (("b", (None, "B")), (" OK ", (None, "recommendation")), ("Yes", (None, "recommendation")),
+                               ("👎", (None, "hold")), ("#205 e", (205, "E")), ("?", (None, "question")),
+                               ("A please", None), ("f", None), ("#0 A", None), ("", None)):
+            self.assertEqual(d.parse_answer(text), expected, text)
 
     def test_existing_receipt_migrates_without_rewrites_and_unparks_only_a_decision_park(self):
         self.source += [comment(21, 2, "Decision: https://github.com/old/name/issues/79#issuecomment-20\n\n"

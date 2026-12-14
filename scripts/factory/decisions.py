@@ -1,7 +1,7 @@
-"""Owner decisions: one emoji card per plan on #79, one receipt on the source issue.
+"""Owner decisions: one card per plan on #79, one receipt on the source issue.
 
-Owner reacts on the card. The controller records the latest settled owner choice
-once, collapses the card and flips labels. No commands, acks or inbox discovery.
+Owner replies on #79 (wakes the controller) or reacts on the card (next wake). The
+controller records the latest settled owner choice once, collapses the card and flips labels.
 """
 
 from datetime import datetime, timezone
@@ -19,6 +19,8 @@ from scripts.factory.watchdog import BOT_ID, api, run, write_json
 INBOX = 79
 EMOJI = {"rocket": "A", "hooray": "B", "heart": "C", "+1": "recommendation"}
 HOLDS = {"factory:halt", "factory:rejected"}
+# Owner decision 2026-12-14 (Project chat, option C): answer cards by comment; no self-dispatch.
+ANSWER = re.compile(r"(?:#([1-9]\d*)\s+)?([a-e]|ok|yes|no|\?|👍[\U0001F3FB-\U0001F3FF]?|👎[\U0001F3FB-\U0001F3FF]?)", re.I)
 RECEIPT = re.compile(r"Recorded your choice: ([ABC]) \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)\.\n\n"
                      r"<!-- factory-answer:v1:([1-9]\d*):([1-9]\d*):(?:reaction|source|inbox):[1-9]\d*:\1 -->")
 
@@ -77,9 +79,10 @@ def card_body(repo, number, plan, plan_id):
     letter = recommendation_letter(plan)
     if not plan.decision_needed or not letter:
         raise ValueError("decision recommendation is unclear")
-    options = "\n".join(f"{emoji} {letter_}. " + re.sub(rf"^{letter_}[.:)]\s+", "", text)
-                        for emoji, letter_, text in zip(("🚀", "🎉", "❤️"), "ABC", plan.options))
-    return (f"@{owner_login()} {plan.question}\n\n{options}\n👍 Recommendation: {letter}\n\nReact to answer.\n\n"
+    options = "\n".join(f"{letter_}. " + re.sub(rf"^{letter_}[.:)]\s+", "", text)
+                        for letter_, text in zip("ABC", plan.options))
+    return (f"@{owner_login()} {plan.question}\n\n{options}\nRecommendation: {letter}\n\n"
+            "Reply with the letter (or 👍 for the recommendation).\n\n"
             f"Source: https://github.com/{repo}/issues/{number}#issuecomment-{plan_id}\n\n{marker(plan_id)}")
 
 
@@ -102,22 +105,80 @@ def receipt(entries, plan_id):
     return choice, when, comment_id, card_id
 
 
-def vote(reactions, card, plan):
-    """Latest owner emoji on the card as (when, choice, reaction id). A tie between answers waits."""
+def parse_answer(body):
+    """(source or None, kind): letter, `ok`/`yes`/👍 recommendation, `no`/👎 hold, `?` question."""
+    match = ANSWER.fullmatch((body or "").strip())
+    if not match:
+        return None
+    word = match[2].lower()
+    kind = (word.upper() if len(word) == 1 and "a" <= word <= "e" else "recommendation" if word in ("ok", "yes")
+            or word[0] == "👍" else "hold" if word == "no" or word[0] == "👎" else "question")
+    return (int(match[1]) if match[1] else None), kind
+
+
+def pending(repo, cards, needed):
+    """([(source, created)] for unanswered (never edited) cards whose source still needs a decision,
+    time of the newest collapsed card). Replies at or before that collapse were already read."""
+    source = re.compile(rf"\nSource: https://github\.com/{re.escape(repo)}/issues/([1-9]\d*)#issuecomment-[1-9]\d*\n\n"
+                        r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
+    decided = re.compile(r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
+    waiting = [(int(m[1]), timestamp(c["created_at"])) for c in cards if bot(c) and immutable(c)
+               and (m := source.search(c["body"])) and int(m[1]) in needed]
+    since = max((timestamp(c["updated_at"]) for c in cards if bot(c) and not immutable(c) and decided.search(c["body"])),
+                default=None)
+    return waiting, since
+
+
+def replies(cards, waiting, since):
+    """Owner replies on #79 as ({source: [(when, kind, comment id)]}, [(comment id, note kind, text)]).
+    A bare reply needs exactly one card waiting when it was written; otherwise `#<source> <answer>`."""
+    answers, notes = {}, []
+    for c in cards:
+        parsed = owner(c) and parse_answer(c.get("body"))
+        when = timestamp(c["created_at"])
+        if not parsed or since and when <= since or any(
+                bot(x) and x["body"].endswith(f"<!-- factory-note:v1:{c['id']}:ambiguous -->") for x in cards):
+            continue
+        target, kind = parsed
+        open_ = sorted({n for n, created in waiting if created <= when})
+        if not open_:
+            continue
+        if target in open_ or target is None and len(open_) == 1:
+            n = target or open_[0]
+            answers.setdefault(n, []).append((when, kind, positive(c.get("id"))))
+            if kind == "hold":
+                notes.append((c["id"], kind, f"On hold. #{n} stays paused until you reply with a letter."))
+            elif kind == "question":
+                notes.append((c["id"], kind, f"#{n} stays paused. Ask your question on #{n}, then reply here with a letter."))
+        else:
+            notes.append((c["id"], "ambiguous", f"More than one decision is waiting ({', '.join(f'#{n}' for n in open_)}). "
+                                                f"Reply with the issue and the letter, like `#{open_[0]} A`."))
+    return answers, notes
+
+
+def note(repo, cards, comment_id, kind, text):
+    """One short bot reply per owner comment; Actions-token comments wake nothing."""
+    mark = f"<!-- factory-note:v1:{comment_id}:{kind} -->"
+    if not any(bot(c) and c["body"].endswith(mark) for c in cards):
+        write_json(f"repos/{repo}/issues/{INBOX}/comments", "POST", {"body": f"{text}\n\n{mark}"})
+
+
+def vote(reactions, card, plan, answers=()):
+    """Latest owner answer as (when, choice, kind, id): emoji on the card or reply on #79 after it.
+    Hold or question wins time and records nothing. A tie between answers waits."""
     since, letters = timestamp(card["created_at"]), "ABC"[:len(plan.options)]
     votes = []
     for r in reactions:
-        if not owner(r) or r.get("content") not in EMOJI:
-            continue
-        choice = EMOJI[r["content"]]
-        choice = recommendation_letter(plan) if choice == "recommendation" else choice
-        when = timestamp(r.get("created_at"))
-        if choice and choice in letters and when >= since:
-            votes.append((when, choice, positive(r.get("id"))))
+        if owner(r) and r.get("content") in EMOJI:
+            votes.append((timestamp(r.get("created_at")), EMOJI[r["content"]], "reaction", positive(r.get("id"))))
+    votes += [(when, kind, "inbox", comment_id) for when, kind, comment_id in answers]
+    votes = [(when, recommendation_letter(plan) if choice == "recommendation" else choice, kind, n)
+             for when, choice, kind, n in votes if when >= since]
+    votes = [v for v in votes if v[1] in ("hold", "question") or v[1] and v[1] in letters]
     latest = max(votes, default=None)
-    if latest is None or len({choice for when, choice, _ in votes if when == latest[0]}) != 1:
+    if latest is None or len({choice for when, choice, *_ in votes if when == latest[0]}) != 1:
         return None
-    return latest
+    return None if latest[1] in ("hold", "question") else latest
 
 
 def set_labels(repo, number, labels, decided):
@@ -126,7 +187,7 @@ def set_labels(repo, number, labels, decided):
         run("issue", "edit", str(number), "--repo", repo, "--add-label", want, "--remove-label", drop)
 
 
-def reconcile(repo, issue, cards):
+def reconcile(repo, issue, cards, answers=()):
     number, labels = issue["number"], {label["name"] for label in issue["labels"]}
     entries = comments(repo, number)
     plan, published = verified_plan(repo, number, entries)
@@ -146,14 +207,19 @@ def reconcile(repo, issue, cards):
             return set_labels(repo, number, labels, False)
         if not immutable(card):
             raise ValueError("edited card without receipt")
-        latest = vote(api(f"repos/{repo}/issues/comments/{card['id']}/reactions?per_page=100", paginate=True), card, plan)
+        letters = "ABC"[:len(plan.options)]
+        for _, kind, comment_id in answers:
+            if len(kind) == 1 and kind not in letters:
+                note(repo, cards, comment_id, "option", f"#{number} only has options {', '.join(letters)}.")
+        latest = vote(api(f"repos/{repo}/issues/comments/{card['id']}/reactions?per_page=100", paginate=True),
+                      card, plan, answers)
         if not latest:
             return set_labels(repo, number, labels, False)
-        when, choice, reaction_id = latest
+        when, choice, kind, answer_id = latest
         stamp = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": (
             f"Recorded your choice: {choice} ({stamp}).\n\n"
-            f"<!-- factory-answer:v1:{plan_id}:{card['id']}:reaction:{reaction_id}:{choice} -->")})
+            f"<!-- factory-answer:v1:{plan_id}:{card['id']}:{kind}:{answer_id}:{choice} -->")})
         recorded = choice, when, None, card["id"]
     choice, when, _, card_id = recorded
     if card and card["id"] == card_id and card["body"] != collapsed(choice, when, plan_id):
@@ -177,16 +243,21 @@ def main():
     if any(label["name"] == "factory:halt" for label in inbox["labels"]):
         return
     cards = comments(repo, INBOX)
-    skipped = []
+    issues = []
     for issue in api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True):
         labels = {label["name"] for label in issue["labels"]}
-        if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
+        if not ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
                 or "plan:posted" not in labels or labels & HOLDS
                 or not labels & {"needs:decision", "decision:made"}
                 or "factory:parked" in labels and "needs:decision" not in labels):
-            continue
+            issues.append((issue, labels))
+    answers, notes = replies(cards, *pending(repo, cards, {i["number"] for i, labels in issues if "needs:decision" in labels}))
+    for comment_id, kind, text in notes:
+        note(repo, cards, comment_id, kind, text)
+    skipped = []
+    for issue, _ in issues:
         try:
-            reconcile(repo, issue, cards)
+            reconcile(repo, issue, cards, answers.get(issue["number"], ()))
         except (AttributeError, KeyError, OSError, TypeError, ValueError, RuntimeError):
             skipped.append(issue["number"])
     # One bad record must not stall the controller.

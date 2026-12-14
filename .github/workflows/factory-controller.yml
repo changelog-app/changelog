@@ -101,8 +101,12 @@ jobs:
         run: python3 -m scripts.factory.autonomy wake
 
   assignment-plan:
-    needs: wake
-    if: needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && vars.FACTORY_ASSIGN_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.merged)
+    # After decisions: a receipt posted by the Actions token wakes nothing, so assign in this run (#205).
+    needs: [wake, decisions]
+    if: >-
+      !cancelled() && needs.wake.result == 'success' && needs.wake.outputs.proceed == 'true' &&
+      github.ref == 'refs/heads/main' && vars.FACTORY_ASSIGN_ENABLED == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:

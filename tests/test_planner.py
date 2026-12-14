@@ -105,7 +105,7 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(plan.decision_needed)
         card = card_body(REPO, 7, plan, 42)
         self.assertEqual(card.splitlines()[0], "@kivarsha Which option?")
-        self.assertIn("🚀 A. Option A\n🎉 B. Option B\n👍 Recommendation: A", card)
+        self.assertIn("A. Option A\nB. Option B\nRecommendation: A\n\nReply with the letter", card)
         self.assertLessEqual(len(card.split()), 60)
 
     def test_recommendation_only_resolves_an_explicit_offered_letter_or_exact_option(self):

@@ -110,11 +110,14 @@ delete the `github-pages` environment.
 
 ## Answer a decision
 
-Open the pinned **Decisions** issue and react to the comment that mentions
-you: 👍 accepts the recommendation, 🚀 picks A, 🎉 picks B and ❤️ picks C.
-Other reactions don't count. The controller reads reactions the next time
-it runs. Your latest reaction counts; two different answers in the same
-second record nothing until you remove one.
+Open the pinned **Decisions** issue and reply with the letter you want, or
+👍 (or `ok`) for the recommendation. Your reply wakes the controller right
+away. If more than one decision is waiting, put the issue number first, like
+`#205 A`. Reply `no` or 👎 to keep it on hold, or `?` to keep it paused while
+you ask on the source issue. Reactions on the comment that mentions you also
+work (👍 recommendation, 🚀 A, 🎉 B, ❤️ C), but the controller only reads them
+the next time it runs. Your latest answer counts; two different answers in
+the same second record nothing until you remove one.
 
 The source issue then gets a "Recorded your choice" comment, and the
 Decisions comment shows your choice and the date. The answer is final. To
@@ -122,7 +125,7 @@ stop the work later, add `factory:rejected` or `factory:halt`, or close the
 issue. A label won't stop a Copilot session that has already started.
 
 Ideas you answered with `/decide` comments before December 14 get a new
-Decisions comment once they're unparked. React to that one.
+Decisions comment once they're unparked. Answer that one.
 
 ## Weekly digest and token expiry
 
