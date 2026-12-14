@@ -12,8 +12,10 @@ widgets and shortcuts. Say "Saved" only after a locally verified write. Keep
 Android possible.
 
 ## Quick-log journal
-Append one JSON event per line in Application Support. Exclude the journal
-directory from backups. Protect the file with
+Append one JSON event per line in Application Support. Include the journal
+in iCloud and computer device backups when enabled
+([backup decision](https://github.com/changelog-app/changelog/issues/210#issuecomment-7697547290)).
+Protect the file with
 `completeUntilFirstUserAuthentication` before writing care data. After a
 restart, the journal stays unreadable until the first unlock. Locking the
 phone again does not block access.

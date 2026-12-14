@@ -133,6 +133,24 @@ struct JournalTests {
     }
   }
 
+  #if canImport(Darwin)
+    @Test func loadClearsLegacyBackupExclusion() async throws {
+      try await withJournalFile { url in
+        var directory = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+
+        _ = try await Journal(url: url).load()
+
+        let reopened = URL(fileURLWithPath: directory.path, isDirectory: true)
+        let stored = try reopened.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(stored.isExcludedFromBackup != true)
+      }
+    }
+  #endif
+
   #if os(iOS)
     @Test func emptyJournalAlreadyHasPrivacyAttributes() async throws {
       try await withJournalFile { url in
@@ -140,7 +158,7 @@ struct JournalTests {
         let values = try url.deletingLastPathComponent().resourceValues(forKeys: [
           .isExcludedFromBackupKey
         ])
-        #expect(values.isExcludedFromBackup == true)
+        #expect(values.isExcludedFromBackup != true)
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         #if targetEnvironment(simulator)
           if attributes[.protectionKey] == nil { return }
