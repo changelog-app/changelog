@@ -15,7 +15,9 @@ from .owner_identity import is_owner
 from .watchdog import BOT_ID, api, run, timestamp, write_json
 
 STATUS, GATE, INBOX = 147, 84, 79
-LEAD, RECOVERY, WINDOW = timedelta(hours=2), timedelta(minutes=30), timedelta(hours=72)
+LEAD, RECOVERY, WINDOW = timedelta(hours=2), timedelta(hours=25), timedelta(hours=72)
+# Owner decision 2026-12-13: daily owner Copilot Automation edits this comment on #147 as the backup wake.
+HEARTBEAT = "<!-- factory-heartbeat:v1 -->"
 DRILL = re.compile(r"<!-- factory-drill:v1:(\d{4}-W\d\d):(armed|skipped|recovered)(?::(\d+):([a-z_]+))? -->\Z")
 ACTIONS = {"labeled", "unlabeled", "assigned", "unassigned"}
 ERRORS = (OSError, KeyError, TypeError, ValueError, RuntimeError, IndexError, subprocess.SubprocessError)
@@ -74,20 +76,36 @@ def drill_log(repo):
     return log
 
 
-def wake(repo, event, run_id, now):
-    """Skip one event-triggered run per ISO week; the backup schedule must recover the sweep."""
+def heartbeat(event, payload):
+    """Owner's heartbeat comment on #147 (created or edited). Only the owner can author it."""
+    issue, comment = payload.get("issue") or {}, payload.get("comment") or {}
+    return (event == "issue_comment" and payload.get("action") in ("created", "edited")
+            and issue.get("number") == STATUS and "pull_request" not in issue
+            and (comment.get("user") or {}).get("type") == "User" and is_owner(comment.get("user") or {})
+            and (comment.get("body") or "").startswith(HEARTBEAT))
+
+
+def backup(event, payload):
+    """Backup wake: Actions cron (unreliable) or the daily heartbeat."""
+    return event == "schedule" or heartbeat(event, payload)
+
+
+def wake(repo, event, run_id, now, payload=None):
+    """Skip one event-triggered run per ISO week; a backup wake must recover the sweep."""
     key = week(now)
+    spare = backup(event, payload or {})
+    event = "heartbeat" if heartbeat(event, payload or {}) else event
     log = drill_log(repo).get(key, {})
 
     def note(stage, text, extra=""):
         post(repo, STATUS, f"{text}\n\n<!-- factory-drill:v1:{key}:{stage}{extra} -->")
 
     if "armed" not in log:
-        if event == "schedule":
+        if spare:
             note("armed", f"Missed-wake drill armed for {key}. The next event-triggered controller run skips its sweep.")
         return True
     if "skipped" not in log:
-        if event in ("schedule", "workflow_dispatch"):
+        if spare or event == "workflow_dispatch":
             return True
         note("skipped", "Missed-wake drill: this run skipped its sweep. Waiting for automatic recovery.", f":{run_id}:{event}")
         return False
@@ -110,8 +128,9 @@ def interventions(repo, now):
                 actor = row.get("actor") or row.get("user") or {}
                 if not row.get("created_at") or timestamp(row["created_at"]) < since or not is_owner(actor):
                     continue
-                # Decisions answers are the owner's intended input, not an intervention.
-                count += row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX)
+                # Decisions answers and the heartbeat are intended owner input, not interventions.
+                count += row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX and not (
+                    issue["number"] == STATUS and (row.get("body") or "").startswith(HEARTBEAT)))
         count += sum(is_owner(c["user"]) and timestamp(c["created_at"]) >= since
                      for c in api(f"{root}/pulls/comments?since={stamp(since)}&per_page=100", paginate=True))
         return count
@@ -204,19 +223,24 @@ def report(repo, now, count=None):
 def main(argv):
     repo, now = os.environ["GH_REPO"], datetime.now(timezone.utc)
     if argv == ["wake"]:
+        event = os.environ["EVENT"]
+        with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
+            payload = json.load(source)
         try:
-            proceed = wake(repo, os.environ["EVENT"], os.environ["RUN_ID"], now)
+            proceed = wake(repo, event, os.environ["RUN_ID"], now, payload)
         except ERRORS:
             proceed = True  # Never let the drill stop the controller.
+        # One definition of a sweep wake for every controller job.
+        sweep = proceed and (backup(event, payload) or event == "workflow_dispatch")
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            print(f"proceed={str(proceed).lower()}", file=output)
+            print(f"proceed={str(proceed).lower()}\nsweep={str(sweep).lower()}", file=output)
         return
     if argv != ["daily"]:
         raise SystemExit("usage: autonomy wake|daily")
     # Any wake opens today's canary; a dead cron must not silence the daily proof.
     open_canary(repo, now)
     marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
-    if os.environ.get("EVENT") in ("schedule", "workflow_dispatch") or not any(
+    if os.environ.get("SWEEP") == "true" or not any(
             marker in c["body"] for c in bot_comments(repo, STATUS)):
         print(f"Autonomy gate: {report(repo, now, interventions(repo, now))}")
 

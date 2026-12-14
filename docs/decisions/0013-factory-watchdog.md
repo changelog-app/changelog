@@ -8,6 +8,7 @@ Capability reporting amended by [choice A for #144](https://github.com/changelog
 Trusted-check repairs authorized by the [direct owner decision in #151](https://github.com/changelog-app/changelog/issues/151).
 Consolidation authorized by the [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753).
 Owner decisions 2026-12-13 removed trusted checks, runner-outage pause, unrelated-red veto, owner ping on park, planner lock and reservation handshake.
+Owner decision 2026-12-13 (option A, Project chat): daily owner Copilot Automation heartbeat replaces dead Actions cron as backup wake.
 
 ## Context
 Branches, PRs and planned ideas can stall between jobs.
@@ -18,9 +19,13 @@ uses the Actions token; never reads environment secrets or checks out PR
 code. Factory status (#147) shows live work and observable setup problems.
 Commit timestamp alone does not establish a stall. Triggers: issue and
 comment events, closed PRs, completed `CI` and `Factory Planner` runs,
-manual dispatch, one off-minute backup cron. No self-dispatch, duplicate
-watchdog sweep, external monitor or wake service. Events grant no
-authority: trusted `main` code and live state only, never run code or
+manual dispatch, backup wakes. Backup = user-owned Copilot Automation
+`Factory heartbeat (user)`, daily 14:00 UTC: edits one owner comment on #147
+(`<!-- factory-heartbeat:v1 -->`); that `issue_comment` run sweeps like
+cron. Off-minute cron kept as free fallback (scheduled runs currently dead).
+Only wake service = that heartbeat; no self-dispatch, duplicate watchdog
+sweep or external monitor. Missed-wake drill recovery bar: 25 h. Events
+grant no authority: trusted `main` code and live state only, never run code or
 artifacts. Stopped controller cannot see its own silence until GitHub
 delivers another wake.
 

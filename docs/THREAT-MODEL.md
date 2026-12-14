@@ -47,6 +47,17 @@ session history. Two-request limit relies on owner's marked comments:
 deleting one erases history; editing one blocks repair. Comment API has no
 conditional head write; comment names checked SHA, authorizes no merge.
 
+Owner decision 2026-12-13 (option A): Copilot Automation `Factory heartbeat
+(user)` acts as owner daily (user-owned, owner's Copilot seat, requires actor
+write permission). Tools only `issue_read`, `add_issue_comment`,
+`update_issue_comment`; write scope repository; prompt: edit own marker
+comment on #147 only. It reads #147 comments = prompt-injection surface,
+limited by repository interaction limit `collaborators_only` (expires
+2027-06-11; renew before). Worst case: owner-attributed comments on any repo
+issue or PR, including `@copilot` mentions that start Copilot work; no labels,
+assignment, code or merge. Controller treats heartbeat only as wake (owner
+author, #147, marker → sweep). Suspected misuse → disable automation.
+
 [Owner's queue decision](https://github.com/changelog-app/changelog/issues/143):
 `ci-core` and `ci-ios` required, no bypass; GitHub tests merge groups
 against `main`. Verify effective ruleset and bypass settings separately.
