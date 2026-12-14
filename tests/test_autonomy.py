@@ -31,6 +31,17 @@ class CanaryTests(unittest.TestCase):
             with self.subTest(spoof=spoof):
                 self.assertIsNone(c.canary_day(idea(**spoof)))
 
+    def test_planner_gets_text_only_for_verified_app_idea(self):
+        import io
+
+        out = io.StringIO()
+        self.assertEqual(c.planner_output(idea(), out), 0)
+        self.assertEqual(out.getvalue(), f"text<<EOF_CANARY\n{c.title(DAY)}\n\n{c.body(DAY)}\nEOF_CANARY\n")
+        out = io.StringIO()
+        self.assertEqual(c.planner_output(idea(user={"id": 7, "login": "owner", "type": "User"}), out), 0)
+        self.assertEqual(c.planner_output(idea(labels=[]), out), 1)
+        self.assertEqual(out.getvalue(), "")
+
     def test_template_passes_idea_form_without_decision(self):
         from scripts.factory.planner import admitted_issue, form_requires_decision
 
