@@ -1,5 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
-Planned backend: shared storage, local journal + snapshot.
+Quick log uses a local journal. Shared storage and widget snapshots remain planned.
 CodeQL default setup stays active. Swift CodeQL shadow (removed below)
 never uploaded ([#32](https://github.com/kivarsha/changelog/issues/32)).
 
@@ -9,13 +9,14 @@ never uploaded ([#32](https://github.com/kivarsha/changelog/issues/32)).
 flowchart LR
     Person[Caregiver] --> App[SwiftUI app]
     App --> Core[Core package]
-    App -. future .-> Journal[Local journal]
+    Core --> Journal[On-device JSON Lines journal]
     Journal -. future .-> Snapshot[App Group snapshot]
     Snapshot -. future .-> Widget[Widgets and shortcuts]
     Journal -. future .-> Cloud[Firebase Auth and Firestore]
 ```
 
-App and Core: skeleton. Storage, sync, extensions: future.
+App records bottles, nursing starts and stops, and diapers. Core verifies
+appends and rebuilds last-logged times and open sessions from the journal.
 Keep cloud replaceable so another client stays possible.
 
 ## Invariants

@@ -1,3 +1,42 @@
-public struct CareEvent: Equatable, Sendable {
-  public init() {}
+import Foundation
+
+public enum VolumeUnit: String, Codable, CaseIterable, Sendable {
+  case milliliters, fluidOunces
+}
+
+public struct Volume: Codable, Equatable, Sendable {
+  public let value: Double
+  public let unit: VolumeUnit
+
+  public init(value: Double, unit: VolumeUnit) {
+    self.value = value
+    self.unit = unit
+  }
+}
+
+public enum Side: String, Codable, CaseIterable, Sendable {
+  case left, right, both
+}
+
+public enum DiaperKind: String, Codable, CaseIterable, Sendable {
+  case wet, dirty, mixed
+}
+
+public struct CareEvent: Codable, Equatable, Identifiable, Sendable {
+  public enum Kind: Codable, Equatable, Sendable {
+    case bottle(amount: Volume?)
+    case nursingStart(side: Side?)
+    case nursingStop(startID: UUID)
+    case diaper(DiaperKind)
+  }
+
+  public let id: UUID
+  public let date: Date
+  public let kind: Kind
+
+  public init(id: UUID = UUID(), date: Date = Date(), kind: Kind) {
+    self.id = id
+    self.date = date
+    self.kind = kind
+  }
 }

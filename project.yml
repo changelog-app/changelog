@@ -35,12 +35,27 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.coretests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "6.0"
+  QuickLogUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - QuickLogUITests
+    dependencies:
+      - target: Changelog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.quickloguitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Changelog
+        SWIFT_VERSION: "6.0"
 schemes:
   Changelog:
     build:
       targets:
         Changelog: all
         CoreAppTests: [test]
+        QuickLogUITests: [test]
     test:
       targets:
         - CoreAppTests
+        - QuickLogUITests
