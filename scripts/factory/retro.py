@@ -78,7 +78,7 @@ def report(repo, now):
             kind, stamp, found = "PR" if pull else "Issue", item["updated_at"], notes(item, pull, reasons)
             datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
             if found:
-                attention.append(f"- {kind} #{item['number']}: {'; '.join(found)} (since {stamp})")
+                attention.append((kind != "Issue", item["number"], f"- {kind} #{item['number']}: {'; '.join(found)} (since {stamp})"))
             else:
                 flight[kind] += 1
             holds = {label["name"] for label in item["labels"]} & {label for label, _ in HOLDS}
@@ -89,7 +89,7 @@ def report(repo, now):
     for line in (ruleset(repo), ADMISSION if admission == "failure" else None):
         if line:
             lines += [line, ""]
-    lines += ["Needs attention:", *sorted(attention)] if attention else ["Nothing needs attention."]
+    lines += ["Needs attention:", *(row for *_, row in sorted(attention))] if attention else ["Nothing needs attention."]
     lines += ["", f"Moving normally: issues {flight['Issue']}, pull requests {flight['PR']}.", "",
               "Daily canary evidence and the weekly digest are posted as comments below."]
     body = "\n".join(lines)

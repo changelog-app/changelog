@@ -45,7 +45,7 @@ class ReportTests(unittest.TestCase):
             return {"number": n, "labels": [{"name": l} for l in labels], "assignees": [], "updated_at": stamp,
                     "user": {"id": 29, "login": "fixture"}, "title": "Never copy raw issue text"} | extra
         pull = {"head": {"sha": head, "repo": {"full_name": REPO}}, "base": {"sha": base}}
-        issues = [item(2, "plan:posted"), item(3, "needs:decision", "factory:parked"), item(147)]
+        issues = [item(2, "plan:posted"), item(30, "factory:plan-failed"), item(3, "needs:decision", "factory:parked"), item(147)]
         pulls = [item(4, **pull), item(5, "factory:halt", "factory:privacy", **pull)]
         status = {"number": 147, "state": "open", "labels": [], "user": {"id": retro.BOT_ID}, "body": retro.MARKER}
         def read(path, **kwargs):
@@ -69,6 +69,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(status["body"], "\n".join([
             retro.MARKER, "", "Needs attention:",
             f"- Issue #3: Parked; Needs decision (since {stamp})",
+            f"- Issue #30: Planning failed (since {stamp})",
             f"- PR #4: Required CI failed (since {stamp})",
             f"- PR #5: Halted; Privacy check failed; Cannot verify admission (since {stamp})",
             "", "Moving normally: issues 1, pull requests 0.", "",
