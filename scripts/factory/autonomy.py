@@ -6,8 +6,9 @@ import os
 import re
 import subprocess
 import sys
+from urllib.parse import quote
 
-from .canary import LABEL, body, canary_day, title
+from .canary import APP_LOGIN, LABEL, MARKER, body, canary_day, title
 from .health_cards import card
 from .metrics import recent_human_dispatches
 from .owner_identity import is_owner
@@ -37,19 +38,29 @@ def post(repo, n, text):
     write_json(f"repos/{repo}/issues/{n}/comments", "POST", {"body": text})
 
 
+def app_write(method, path, payload):
+    env = os.environ | {"GH_TOKEN": os.environ["CANARY_TOKEN"]}
+    result = subprocess.run(["gh", "api", "--method", method, path, "--input", "-"], env=env, timeout=60,
+                            input=json.dumps(payload), capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError("Canary write failed")
+    return json.loads(result.stdout)
+
+
 def open_canary(repo, now):
-    """Open today's canary idea with the App token so the planner wakes. Replays reuse it."""
+    """Open today's canary idea with the App token so the planner wakes. Never twice a day."""
     day, root = now.date().isoformat(), f"repos/{repo}"
     if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
         return None
-    rows = api(f"{root}/issues?labels=factory%3Acanary&state=all&since={day}T00:00:00Z&per_page=100", paginate=True)
-    if any(canary_day(i) == day for i in rows):
+    # Match by App creator and marker, not label: a dropped label must not cause a second idea.
+    rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&state=all&since={day}T00:00:00Z&per_page=100",
+               paginate=True)
+    if any((m := MARKER.search(i.get("body") or "")) and m[1] == day for i in rows):
         return None
-    env = os.environ | {"GH_TOKEN": os.environ["CANARY_TOKEN"]}
-    result = subprocess.run(["gh", "api", "--method", "POST", f"{root}/issues", "--input", "-"], env=env, timeout=60,
-                            input=json.dumps({"title": title(day), "body": body(day), "labels": [LABEL]}),
-                            capture_output=True, text=True)
-    issue = json.loads(result.stdout) if result.returncode == 0 else {}
+    if not any(label["name"] == LABEL for label in api(f"{root}/labels?per_page=100", paginate=True)):
+        app_write("POST", f"{root}/labels", {"name": LABEL, "color": "ededed",
+                                             "description": "Daily autonomy canary (#153)"})
+    issue = app_write("POST", f"{root}/issues", {"title": title(day), "body": body(day), "labels": [LABEL]})
     if canary_day(issue) != day:
         raise RuntimeError("Canary idea not verified")
     return issue["number"]

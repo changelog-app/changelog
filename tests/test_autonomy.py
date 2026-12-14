@@ -40,21 +40,26 @@ class CanaryTests(unittest.TestCase):
         self.assertFalse(admitted_issue("owner", idea(), frozenset({"owner"})))
 
     def test_replay_opens_one_idea_per_day_and_halt_opens_none(self):
-        listed, posted = [], []
+        listed, posted, labels = [], [], []
 
         def api(path, **_):
-            return [] if "factory%3Ahalt" in path else listed
+            return [] if "factory%3Ahalt" in path else labels if "/labels?" in path else listed
 
         def create(args, **kw):
-            posted.append(json.loads(kw["input"]))
-            listed.append(idea())
+            payload = json.loads(kw["input"])
+            posted.append((args[4].rsplit("/", 1)[1], payload))
+            if args[4].endswith("/labels"):
+                labels.append(payload)
+                return type("R", (), {"returncode": 0, "stdout": "{}"})
+            listed.append(idea(labels=[]))  # A dropped label must not allow a second idea.
             return type("R", (), {"returncode": 0, "stdout": json.dumps(idea())})
 
         with patch.object(a, "api", api), patch.object(a.subprocess, "run", create), \
                 patch.dict(os.environ, CANARY_TOKEN="synthetic"):
             self.assertEqual(a.open_canary(REPO, NOW), 9)
             self.assertIsNone(a.open_canary(REPO, NOW))
-        self.assertEqual(posted, [{"title": c.title(DAY), "body": c.body(DAY), "labels": [c.LABEL]}])
+        self.assertEqual([kind for kind, _ in posted], ["labels", "issues"])
+        self.assertEqual(posted[1][1], {"title": c.title(DAY), "body": c.body(DAY), "labels": [c.LABEL]})
         with patch.object(a, "api", return_value=[{"number": 1}]), patch.object(a.subprocess, "run") as run:
             self.assertIsNone(a.open_canary(REPO, NOW + timedelta(days=1)))
             run.assert_not_called()
