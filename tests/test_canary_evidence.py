@@ -63,8 +63,9 @@ class ProofTests(unittest.TestCase):
         self.queue = {"__typename": "AddedToMergeQueueEvent", "createdAt": at(100), "actor": {"databaseId": proof.WRITER_BOT}}
         closer = {"__typename": "PullRequest", "repository": {"nameWithOwner": REPO}, "number": 8}
         links = {"totalCount": 1, "nodes": [{"__typename": "ClosedEvent", "closer": closer}]}
+        self.queue_history = {"totalCount": 1, "nodes": [self.queue]}
         graphs = {proof.ISSUE: {"issue": {"lastEditedAt": None, "timelineItems": links}},
-                  proof.QUEUE: {"pullRequest": {"timelineItems": {"totalCount": 1, "nodes": [self.queue]}}}}
+                  proof.QUEUE: {"pullRequest": {"timelineItems": self.queue_history}}}
         self.enterContext(patch.object(proof, "graph", side_effect=lambda r, n, query: graphs[query]))
         controller = {"path": proof.CONTROLLER, "head_repository": same, "repository": same, "head_branch": "main",
                       "run_attempt": 1, "run_started_at": at(0), "updated_at": at(50), "event": "schedule"}
@@ -78,6 +79,7 @@ class ProofTests(unittest.TestCase):
         self.group = ci | {"id": 14, "event": "merge_group", "head_branch": f"gh-readonly-queue/main/pr-8-{BASE}",
                            "head_sha": MERGE, "created_at": at(101), "updated_at": at(130),
                            "actor": {"id": proof.WRITER_BOT}, "triggering_actor": {"id": proof.WRITER_BOT}}
+        self.groups = [self.group]
         self.head_jobs = [{"id": i, "name": n, "head_sha": HEAD, "conclusion": "success"}
                           for i, n in enumerate(sorted(proof.CI), 21)]
         self.reads = {
@@ -93,7 +95,7 @@ class ProofTests(unittest.TestCase):
                                             "actor": BOT, "triggering_actor": BOT},
         }
         self.enterContext(patch.object(proof, "api", side_effect=lambda route, **kw: self.reads[route.removeprefix(root + "/")]))
-        lists = {f"commits/{HEAD}/check-runs": ("check_runs", self.checks),
+        self.lists = {f"commits/{HEAD}/check-runs": ("check_runs", self.checks),
                  "actions/workflows/factory-controller.yml/runs": ("workflow_runs", [self.assignment]),
                  "actions/runs/11/attempts/1/jobs": ("jobs", [{"name": "assign", "id": 15, "conclusion": "success", "steps": [mutation]}]),
                  "actions/runs/13/attempts/1/jobs": ("jobs", self.head_jobs),
@@ -104,9 +106,9 @@ class ProofTests(unittest.TestCase):
             if route == "actions/workflows/ci.yml/runs":
                 head = ci | {"id": 13, "event": "pull_request", "pull_requests": [{"number": 8}], "head_branch": self.pr["head"]["ref"],
                              "head_sha": HEAD, "created_at": at(41), "updated_at": at(90)}
-                key, rows = "workflow_runs", [self.group] if "merge_group" in query else [head]
+                key, rows = "workflow_runs", self.groups if "merge_group" in query else [head]
             else:
-                key, rows = lists[route]
+                key, rows = self.lists[route]
             return [{key: rows, "total_count": len(rows)}]
         self.enterContext(patch.object(proof, "api_pages", side_effect=pages))
 
@@ -132,6 +134,44 @@ class ProofTests(unittest.TestCase):
             (self.sessions[0], {"performed_via_github_app": {"id": 1}}), (self.group, {"head_sha": HEAD}),
             (self.reads["actions/runs/12"], {"triggering_actor": OWNER}),
         ):
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                self.result()
+
+    def test_queue_rebuild_after_main_advances_needs_one_final_automatic_pass(self):
+        removal = {"__typename": "RemovedFromMergeQueueEvent", "createdAt": at(97), "reason": "FAILED_CHECKS",
+                   "actor": {"login": "github-merge-queue", "databaseId": 88}}
+        self.queue_history.update(totalCount=3, nodes=[self.queue | {"createdAt": at(91)}, removal, self.queue])
+        self.groups.append(self.group | {"id": 24, "created_at": at(92), "updated_at": at(96)})
+        self.group["head_branch"] = "gh-readonly-queue/main/pr-8-" + "c" * 40
+        self.assertTrue(self.result()[0])
+        for obj, change in (
+            (removal, {"actor": {}, "reason": "MANUAL"}), (removal, {"reason": "MANUAL"}),
+            (self.queue_history, {"totalCount": 4}),
+            (self.group, {"head_branch": "gh-readonly-queue/main/pr-80-" + BASE}),
+            (self.group, {"head_branch": "gh-readonly-queue/main/pr-8-" + "Z" * 40}),
+            (self.groups[1], {"triggering_actor": OWNER}),
+            (self.groups[1], {"created_at": at(101), "updated_at": at(125)}),
+        ):
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                self.result()
+
+    def test_review_only_bot_telemetry_does_not_authorize_other_bot_actions(self):
+        review = {"event": "reviewed", "submitted_at": at(57), "user": {"type": "Bot", "id": 1234}}
+        self.sessions.append(review)
+        self.assertTrue(self.result()[0])
+        for change in ({"user": OWNER}, {"event": "commented"}, {"event": "labeled", "actor": review["user"]}):
+            with self.subTest(change=change), patch.dict(review, change), self.assertRaises(ValueError):
+                self.result()
+
+    def test_group_rerun_checks_every_actor_and_the_final_attempts_jobs(self):
+        first = self.group | {"run_started_at": at(101), "updated_at": at(105), "conclusion": "failure"}
+        self.reads["actions/runs/14/attempts/1"] = first
+        self.group.update(run_attempt=2, run_started_at=at(110))
+        old = self.lists.pop("actions/runs/14/attempts/1/jobs")
+        self.lists["actions/runs/14/attempts/2/jobs"] = old
+        self.assertTrue(self.result()[0])
+        for obj, change in ((self.group, {"triggering_actor": OWNER}), (first, {"triggering_actor": OWNER}),
+                            (first, {"updated_at": at(112)}), (old[1][0], {"conclusion": "skipped"})):
             with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
                 self.result()
 

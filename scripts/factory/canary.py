@@ -154,7 +154,7 @@ def exact_plan(repo, issue, comment):
         _, end, footer = after.partition("\n```")
         # gh-aw appends its own provenance after the model's single plan block.
         lines = [line for line in footer.splitlines() if line.strip()]
-        return bool(end and (not lines or planner_footer(repo, issue["number"], lines)))
+        return bool(end and planner_footer(repo, issue["number"], lines))
     except (KeyError, TypeError, ValueError):
         return False
 
@@ -167,7 +167,12 @@ def planner_footer(repo, number, lines):
     metadata = re.fullmatch(r"<!-- gh-aw-execution: (\{[^\n<>]*\}) -->", lines[3])
     if not metadata:
         return False
-    data = json.loads(metadata[1])
+    def unique(pairs):
+        data = dict(pairs)
+        if len(data) != len(pairs):
+            raise ValueError("Duplicate planner metadata")
+        return data
+    data = json.loads(metadata[1], object_pairs_hook=unique)
     run = data.get("run_id")
     if not isinstance(run, str) or not re.fullmatch(r"[1-9][0-9]*", run):
         return False

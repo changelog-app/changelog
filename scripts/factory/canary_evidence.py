@@ -24,8 +24,9 @@ issue(number:$n){lastEditedAt timelineItems(first:2,itemTypes:[CLOSED_EVENT,REOP
 totalCount nodes{__typename ... on ClosedEvent{closer{__typename ... on PullRequest{
 number repository{nameWithOwner}}}}}}}}}"""
 QUEUE = """query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){
-pullRequest(number:$n){timelineItems(first:2,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
-totalCount nodes{__typename ... on AddedToMergeQueueEvent{createdAt actor{... on Bot{databaseId}}}}}}}}"""
+pullRequest(number:$n){timelineItems(first:100,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
+totalCount nodes{__typename ... on AddedToMergeQueueEvent{createdAt actor{... on Bot{databaseId}}}
+... on RemovedFromMergeQueueEvent{createdAt reason actor{... on Bot{databaseId login}}}}}}}}"""
 
 
 def require(condition):
@@ -69,8 +70,8 @@ def counted(route, field):
     return rows
 
 
-def jobs(repo, run_id):
-    return counted(f"repos/{repo}/actions/runs/{number(run_id)}/attempts/1/jobs?per_page=100", "jobs")
+def jobs(repo, run_id, attempt=1):
+    return counted(f"repos/{repo}/actions/runs/{number(run_id)}/attempts/{number(attempt)}/jobs?per_page=100", "jobs")
 
 
 def automatic(repo, row, events):
@@ -93,19 +94,71 @@ def planner(repo, issue, plan):
     return run_id
 
 
-def ci(repo, event, branch, head, start, end, pull):
+def queue_intervals(queue, opened, merged):
+    nodes = queue["nodes"]
+    require(len(nodes) == number(queue["totalCount"]) and len(nodes) % 2 == 1)
+    previous, intervals = None, []
+    for i, node in enumerate(nodes):
+        when = timestamp(node["createdAt"])
+        require(opened <= when <= merged and (previous is None or previous < when))
+        actor = node["actor"] or {}
+        if i % 2 == 0:
+            require(node["__typename"] == "AddedToMergeQueueEvent" and actor.get("databaseId") == WRITER_BOT)
+            intervals.append((when, merged))
+        else:
+            # The actor fields come exclusively from GraphQL's Bot fragment.
+            native = actor.get("login") in {"github-merge-queue", "github-merge-queue[bot]"}
+            require(node["__typename"] == "RemovedFromMergeQueueEvent" and node["reason"].lower() == "failed_checks"
+                    and (actor.get("databaseId") == WRITER_BOT or native and number(actor["databaseId"])))
+            intervals[-1] = (intervals[-1][0], when)
+        previous = when
+    return intervals
+
+
+def group_attempts(repo, row, head):
+    attempt = number(row["run_attempt"])
+    require(attempt <= 10)
+    previous = None
+    for i in range(1, attempt + 1):
+        record = row if i == attempt else api(f"repos/{repo}/actions/runs/{number(row['id'])}/attempts/{i}")
+        require(record["id"] == row["id"] and record["head_branch"] == row["head_branch"]
+                and record["head_sha"] == head and record["head_repository"]["full_name"] == repo
+                and record["path"] == ".github/workflows/ci.yml" and record["event"] == "merge_group"
+                and record["run_attempt"] == i and record["actor"]["id"] == record["triggering_actor"]["id"] == WRITER_BOT)
+        if attempt > 1:
+            begin, finish = timestamp(record["run_started_at"]), timestamp(record["updated_at"])
+            require(begin <= finish and (previous is None or previous < begin))
+            if i < attempt:
+                require(record["conclusion"] in {"cancelled", "failure", "timed_out"})
+            previous = finish
+
+
+def ci(repo, event, branch, head, start, end, pull, intervals=None):
     route = f"repos/{repo}/actions/workflows/ci.yml/runs?event={event}&head_sha={head}&per_page=100"
-    row = one(r for r in counted(route, "workflow_runs") if r["head_branch"] == branch)
+    rows = counted(route, "workflow_runs")
+    if event == "merge_group":
+        final = []
+        for r in rows:
+            if not re.fullmatch(rf"gh-readonly-queue/main/pr-{pull}-[0-9a-f]{{40}}", r["head_branch"]):
+                continue
+            group_attempts(repo, r, head)
+            begin, finish = timestamp(r["created_at"]), timestamp(r["updated_at"])
+            span = one(pair for pair in intervals if pair[0] <= begin <= finish <= pair[1])
+            if span == intervals[-1]:
+                final.append((begin, finish, r))
+        last_start, _, row = one(entry for entry in final if entry[2]["conclusion"] == "success")
+        require(all(r is row or (finish < last_start and r["conclusion"] in {"cancelled", "failure", "timed_out"})
+                    for _, finish, r in final))
+    else:
+        row = one(r for r in rows if r["head_branch"] == branch)
     require(row["head_sha"] == head and row["head_repository"]["full_name"] == repo
-            and row["path"] == ".github/workflows/ci.yml" and row["run_attempt"] == 1
+            and row["path"] == ".github/workflows/ci.yml" and (event == "merge_group" or row["run_attempt"] == 1)
             and row["event"] == event and row["conclusion"] == "success"
             and start <= timestamp(row["created_at"]) <= timestamp(row["updated_at"]) <= end)
-    if event == "merge_group":
-        require(row["actor"]["id"] == row["triggering_actor"]["id"] == WRITER_BOT)
-    else:
+    if event != "merge_group":
         refs = row["pull_requests"] or api(f"repos/{repo}/commits/{head}/pulls?per_page=100", paginate=True)
         require([r["number"] for r in refs] == [pull])
-    children = jobs(repo, row["id"])
+    children = jobs(repo, row["id"], row["run_attempt"])
     for name in CI:
         job = one(j for j in children if j["name"] == name)
         require(job["conclusion"] == "success" and job["head_sha"] == head)
@@ -216,14 +269,13 @@ def measure(repo, issue, day, now):
                 actor = e["user"] if e["event"] in {"commented", "reviewed"} else e["actor"]
                 at = timestamp(e.get("submitted_at") or e["created_at"])
                 if created <= at <= merged:
-                    require(actor["type"] == "Bot" and actor["id"] in {COPILOT_ID, BOT_ID, WRITER_BOT})
+                    require(actor["type"] == "Bot" and number(actor["id"]) and (
+                        timeline_number == p and e["event"] == "reviewed" or actor["id"] in {COPILOT_ID, BOT_ID, WRITER_BOT}))
     queue = graph(repo, p, QUEUE)["pullRequest"]["timelineItems"]
-    require(queue["totalCount"] == 1)
-    add = one(queue["nodes"])
-    require(add["__typename"] == "AddedToMergeQueueEvent" and add["actor"]["databaseId"] == WRITER_BOT)
-    queued = timestamp(add["createdAt"])
+    intervals = queue_intervals(queue, opened, merged)
+    queued = intervals[-1][0]
     require(sessions[-1][0] <= queued <= merged)
-    group = ci(repo, "merge_group", f"gh-readonly-queue/main/pr-{p}-{base}", merge, queued, merged, p)
+    group = ci(repo, "merge_group", None, merge, queued, merged, p, intervals)
     head_ci = ci(repo, "pull_request", pr["head"]["ref"], head, opened, queued, p)
     trusted(repo, p, base, head, queued)
     creator = number(canary.creation_run(issue))

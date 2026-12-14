@@ -32,6 +32,7 @@ if: >-
   vars.FACTORY_PLANNER_ENABLED == 'true' &&
   github.ref == 'refs/heads/main' &&
   ((github.event_name == 'issues' &&
+    github.event.sender.type == 'User' && github.event.issue.user.type == 'User' &&
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.actor) &&
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.event.issue.user.login)) ||
    (github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.issue_number != '' &&

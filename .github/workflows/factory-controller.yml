@@ -54,7 +54,7 @@ jobs:
 
   wake:
     needs: signal
-    if: needs.signal.outputs.drill != 'skipped'
+    if: ${{ !cancelled() && needs.signal.result != 'skipped' && needs.signal.outputs.drill != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions: {}
@@ -711,14 +711,14 @@ jobs:
         run: python3 -m scripts.factory.decisions probe
 
   report:
-    needs: [wake, enable, stop]
+    needs: [wake, enable]
     if: >-
       github.ref == 'refs/heads/main' && needs.wake.result == 'success' && !cancelled() && !inputs.dry_run &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'workflow_run' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
     timeout-minutes: 12
-    permissions: {actions: read, checks: read, statuses: read, contents: read, pull-requests: read, issues: write}
+    permissions: {contents: read, pull-requests: read, issues: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}
@@ -732,8 +732,18 @@ jobs:
           ADMISSION_REASONS: ${{ needs.enable.outputs.reasons }}
           ADMISSION_RESULT: ${{ needs.enable.result }}
         run: python3 -m scripts.factory.retro
-      - if: ${{ !cancelled() && github.event_name == 'schedule' && github.run_attempt == 1 }}
-        env:
+  autonomy:
+    needs: [stop, plan-retry]
+    if: >-
+      github.ref == 'refs/heads/main' && !cancelled() && github.event_name == 'schedule' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions: {actions: read, checks: read, contents: read, pull-requests: read, issues: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - env:
           GH_TOKEN: ${{ github.token }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}

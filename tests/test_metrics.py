@@ -29,6 +29,7 @@ class MetricsTests(unittest.TestCase):
         self.addCleanup(env.stop)
         self.dispatch = {"total_count": 0, "workflow_runs": []}
         self.events, self.comments, self.reviews = [], [], []
+        self.issue = {"number": 15}
 
     def read(self, path, *, paginate=False):
         if not paginate:
@@ -41,7 +42,7 @@ class MetricsTests(unittest.TestCase):
         if "/issues?" in path:
             self.assertIn("state=all", path)
             self.assertIn("since=2026-12-10T23%3A59%3A59", path)
-            return [{"number": 15}]
+            return [self.issue]
         if "/issues/15/events?" in path:
             return self.events
         if "/issues/comments?" in path:
@@ -114,6 +115,28 @@ class MetricsTests(unittest.TestCase):
             with self.subTest(editor=editor), patch.object(metrics, "run", return_value=json.dumps(
                 {"data": {"node": {"updatedAt": START, "userContentEdits": edits}}})):
                 self.assertEqual(self.count(), expected)
+
+    def test_submitted_review_bodies_count_once_separately_from_inline_comments(self):
+        self.issue["pull_request"] = {}
+        self.events = [{"event": "reviewed"}]  # Review submission has its own timestamp, not created_at.
+        self.reviews = [comment(21, "inline reply", actor=COORD)]
+        author = {"__typename": "User", "login": OWNER["login"], "databaseId": OWNER["id"]}
+        review = dict(state="COMMENTED", submittedAt=START, body="Review summary", author=author, lastEditedAt=None)
+        first = [review | {"id": "r1"}, review | {"id": "r2", "body": ""},
+                 review | {"id": "r3", "submittedAt": END}, {"id": "r4", "state": "PENDING"}]
+        second = [review | {"id": "r5", "state": "CHANGES_REQUESTED"},
+                  review | {"id": "r6", "author": author | {"login": OTHER["login"], "databaseId": OTHER["id"]}}]
+        def page(rows, more):
+            return json.dumps({"data": {"repository": {"pullRequest": {"reviews": {
+                "nodes": rows, "totalCount": 6, "pageInfo": {"hasNextPage": more, "endCursor": "next"}}}}}})
+        with patch.object(metrics, "run", side_effect=[page(first, True), page(second, False)]) as fetch:
+            self.assertEqual(self.count(), 3)
+            self.assertIn("cursor=next", fetch.call_args.args)
+        with patch.object(metrics, "run", return_value=page(first, False)):
+            self.assertIsNone(self.count())
+        self.events = [{"event": "assigned", "id": 8, "assignee": OTHER}]  # Relevant event still needs its timestamp.
+        with patch.object(metrics, "run", side_effect=[page(first, True), page(second, False)]):
+            self.assertIsNone(self.count())
 
     def test_decision_exception_binds_immutable_owner_command_to_exact_card_and_plan(self):
         data = example() | dict(decision_needed=True, question="Which option?", options=["One", "Two"], recommendation="One")

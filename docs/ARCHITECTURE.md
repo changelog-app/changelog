@@ -67,8 +67,9 @@ Keep human and laptop recovery available until all three conditions hold:
    and native merge. A skipped day, a tap, a bypass or a relaxed check breaks
    the streak.
 2. The first scheduled sweep of the ISO week arms a drill on #84. The next
-   eligible event records its run and skips reconciliation once. A later event or
-   backup cron must finish a live PR sweep within 30 minutes. The controller
+   eligible event records its run and skips reconciliation once. Later events
+   reconcile normally. To prove the backup works, the scheduled controller
+   must finish a live PR sweep within 30 minutes. The controller
    measures time between GitHub receipts. A manual restart fails the drill.
 3. The preceding 72 hours contain no owner or coordinator dispatches, label
    changes, assignments or comments except verified Decisions answers.

@@ -74,13 +74,19 @@ def drill(repo, now, run, event, *, resumed=False):
     elif len(states) == 2 and run != states[-1][1]:
         if not resumed and event == "workflow_dispatch":
             phase = "manual"
-        elif resumed and event in EVENTS | {"schedule"}:
+        elif resumed and event == "schedule":
             phase = "automatic"
         else:
-            return "recover" if event in EVENTS | {"schedule"} else ""
+            return "recover" if event == "schedule" else ""
     else:
         return ""
-    post(repo, 84, drill_body(repo, week, phase, run))
+    try:
+        post(repo, 84, drill_body(repo, week, phase, run))
+    except (OSError, RuntimeError):
+        # A lost POST response is ambiguous. Never retry it or suppress this run.
+        # Historical verification also requires the wake job to have been skipped.
+        print("::warning::Could not confirm weekly drill receipt.")
+        return ""
     return phase
 
 
@@ -109,7 +115,7 @@ def drill_result(repo, now, rows):
 def observed(repo, phase, run, when):
     root = f"repos/{repo}/actions/runs/{run}"
     r = api(root)
-    events = {"armed": {"schedule"}, "skipped": EVENTS, "automatic": EVENTS | {"schedule"}}[phase]
+    events = EVENTS if phase == "skipped" else {"schedule"}
     if not (r["id"] == int(run) and r["head_branch"] == "main" and r["head_repository"]["full_name"] == repo
             and r["run_attempt"] == 1 and r["event"] in events and r["path"] == ".github/workflows/factory-controller.yml"):
         return False

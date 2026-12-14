@@ -26,7 +26,8 @@ class AutonomyTests(unittest.TestCase):
         self.assertEqual(self.wake(11, "schedule"), "armed")
         self.assertEqual(self.wake(12, "schedule"), "")
         self.assertEqual(self.wake(13, "issue_comment"), "skipped")
-        self.assertEqual(self.wake(14, "workflow_run"), "recover")
+        self.assertEqual(self.wake(14, "workflow_run"), "")
+        self.assertEqual(self.wake(14, "workflow_run", True), "")
         self.assertFalse(gate.drill_result(self.repo, self.now, self.store[84])[0])
         self.now += timedelta(minutes=30)
         self.assertEqual(self.wake(15, "schedule", True), "automatic")
@@ -86,6 +87,12 @@ class AutonomyTests(unittest.TestCase):
         self.assertEqual(self.wake(2, "issues"), "")
         with self.assertRaises(ValueError):
             gate.drill_result(self.repo, self.now, self.store[84])
+
+    def test_unconfirmed_skip_does_not_drop_the_event(self):
+        self.wake(1, "schedule")
+        with patch.object(gate, "post", side_effect=RuntimeError) as write:
+            self.assertEqual(self.wake(2, "issues"), "")
+            write.assert_called_once()
 
     def test_pass_requires_all_three_observations_and_alert_only_on_fail(self):
         notify = self.enterContext(patch.object(health_cards, "autonomy_failure"))

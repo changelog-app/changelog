@@ -124,51 +124,98 @@ def _answers(repo):
     return verified
 
 
-def _edited_by_human(row, start, end, people, kind):
-    # REST identifies the original author, not the editor. Older comments can
-    # be edited inside the window, including by someone other than their author.
-    query = "query($id:ID!,$cursor:String){node(id:$id){... on " + kind + """ {
-      updatedAt userContentEdits(first:100,after:$cursor){totalCount pageInfo{endCursor hasNextPage}
-      nodes{id editedAt editor{__typename login ... on User{databaseId} ... on Bot{databaseId}}}}}}}"""
-    seen, cursors, total, latest, human = set(), set(), None, None, False
+_ACTOR = "__typename login ... on User{databaseId} ... on Bot{databaseId}"
+_PAGE = "totalCount pageInfo{endCursor hasNextPage}"
+
+
+def _connection(query, args, select, *, limit=None):
+    seen, cursors, total = set(), set(), None
     cursor = []
     while True:
-        response = json.loads(run("api", "graphql", "-f", "query=" + query, "-f", "id=" + row["node_id"], *cursor))
-        node = response["data"]["node"]
-        if response.get("errors") or decisions.timestamp(node["updatedAt"]) != decisions.timestamp(row["updated_at"]):
-            raise ValueError("comment changed during verification")
-        page = node["userContentEdits"]
+        response = json.loads(run("api", "graphql", "-f", "query=" + query, *args, *cursor))
+        if response.get("errors"):
+            raise ValueError("incomplete GitHub evidence")
+        page = select(response["data"])
         count = page["totalCount"]
-        if type(count) is not int or count < 1 or total not in (None, count):
-            raise ValueError("incomplete edit history")
+        if (type(count) is not int or count < 0 or limit is not None and count > limit or total not in (None, count)
+                or not isinstance(page["nodes"], list)):
+            raise ValueError("incomplete connection")
         total = count
-        for edit in page["nodes"]:
-            key, when = edit["id"], decisions.timestamp(edit["editedAt"])
+        for item in page["nodes"]:
+            key = item["id"]
             if not isinstance(key, str) or not key or key in seen:
-                raise ValueError("ambiguous edit history")
+                raise ValueError("ambiguous connection")
             seen.add(key)
-            latest = max(latest or when, when)
-            if start <= when < end:
-                actor = edit["editor"]
-                human |= _human(dict(type=actor["__typename"], login=actor["login"], id=actor["databaseId"]), people)
+            yield item
         info = page["pageInfo"]
         if info["hasNextPage"] is False:
-            if len(seen) != total or latest != decisions.timestamp(row["updated_at"]):
-                raise ValueError("incomplete edit history")
-            return human
+            if len(seen) != total:
+                raise ValueError("incomplete connection")
+            return
         next_cursor = info["endCursor"]
-        if info["hasNextPage"] is not True or not next_cursor or next_cursor in cursors:
-            raise ValueError("incomplete edit history")
+        if (info["hasNextPage"] is not True or not next_cursor or next_cursor in cursors
+                or not page["nodes"] or len(seen) >= total):
+            raise ValueError("incomplete connection")
         cursors.add(next_cursor)
         cursor = ["-f", "cursor=" + next_cursor]
 
 
-def _rows(path, field="id"):
+def _graphql_human(actor, people):
+    return _human(dict(type=actor["__typename"], login=actor["login"], id=actor["databaseId"]), people)
+
+
+def _edited_by_human(row, start, end, people, kind, last_edit=None):
+    # REST identifies the original author, not the editor.
+    query = ("query($id:ID!,$cursor:String){node(id:$id){... on " + kind + "{updatedAt "
+             "userContentEdits(first:100,after:$cursor){" + _PAGE + " nodes{id editedAt editor{" + _ACTOR + "}}}}}}")
+    def select(data):
+        node = data["node"]
+        if decisions.timestamp(node["updatedAt"]) != decisions.timestamp(row["updated_at"]):
+            raise ValueError("comment changed during verification")
+        return node["userContentEdits"]
+    latest, human = None, False
+    for edit in _connection(query, ["-f", "id=" + row["node_id"]], select):
+        when = decisions.timestamp(edit["editedAt"])
+        latest = max(latest or when, when)
+        if start <= when < end:
+            human |= _graphql_human(edit["editor"], people)
+    if latest != decisions.timestamp(last_edit or row["updated_at"]):
+        raise ValueError("incomplete edit history")
+    return human
+
+
+def _review_comments(repo, number, start, end, people):
+    query = ("query($org:String!,$repo:String!,$n:Int!,$cursor:String){repository(owner:$org,name:$repo){"
+             "pullRequest(number:$n){reviews(first:100,after:$cursor){" + _PAGE + " nodes{id state submittedAt "
+             "lastEditedAt updatedAt author{" + _ACTOR + "} body}}}}}")
+    org, name = repo.split("/")
+    args = ["-f", "org=" + org, "-f", "repo=" + name, "-F", f"n={number}"]
+    total = 0
+    for review in _connection(query, args, lambda data: data["repository"]["pullRequest"]["reviews"], limit=1000):
+        if review["state"] == "PENDING":
+            continue
+        when = decisions.timestamp(review["submittedAt"])
+        if when >= end:
+            continue
+        if start <= when and review["body"].strip() and _graphql_human(review["author"], people):
+            total += 1
+        elif review["lastEditedAt"] and decisions.timestamp(review["lastEditedAt"]) >= max(start, when):
+            row = dict(node_id=review["id"], updated_at=review["updatedAt"])
+            total += _edited_by_human(row, max(start, when), end, people, "PullRequestReview", review["lastEditedAt"])
+    return total
+
+
+def _rows(path, field="id", *, events=None):
     rows = api(path, paginate=True)
     if not isinstance(rows, list):
         raise ValueError("invalid inventory")
     seen = set()
     for row in rows:
+        if events is not None:
+            if not isinstance(row["event"], str) or not row["event"]:
+                raise ValueError("unidentified issue event")
+            if row["event"] not in events:
+                continue
         key = row[field]
         if type(key) is not int or key <= 0 or key in seen:
             raise ValueError("ambiguous inventory")
@@ -196,19 +243,20 @@ def recent_interventions(repo, end):
         base = f"repos/{repo}"
         for issue in _rows(f"{base}/issues?state=all&{since}&per_page=100", "number"):
             number = issue["number"]
-            events = list(_rows(f"{base}/issues/{number}/events?per_page=100"))
+            if "pull_request" in issue:
+                total += _review_comments(repo, number, start, end, people)
+            events = list(_rows(f"{base}/issues/{number}/events?per_page=100",
+                                events={"assigned", "unassigned", "labeled", "unlabeled", "comment_deleted"}))
             copilot = [row for row in events if row["event"] in ("assigned", "unassigned")
                        and decisions.identifier(row["assignee"]) == COPILOT_ID]
             for row in events:
                 event = row["event"]
-                if not isinstance(event, str) or not event:
-                    return None
                 when = decisions.timestamp(row["created_at"])
                 if not start <= when < end:
                     continue
                 if event == "comment_deleted":
                     return None  # The deleted content and author may no longer be readable.
-                if event in {"assigned", "unassigned", "labeled", "unlabeled"} and _human(row["actor"], people):
+                if _human(row["actor"], people):
                     if (event == "assigned" and copilot == [row] and "pull_request" not in issue
                             and row["actor"]["id"] == people[owner_identity.owner_login()]
                             and assigned(repo, number, when)):
