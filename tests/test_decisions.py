@@ -43,7 +43,7 @@ class DecisionTests(unittest.TestCase):
 
     def poll(self, parked_for=None):
         self.writes, self.runs = [], []
-        with patch.object(d, "api", side_effect=self.api), patch.object(d, "metric"), \
+        with patch.object(d, "api", side_effect=self.api), \
                 patch.object(d, "write_json", side_effect=lambda p, m, b: self.writes.append((m, p.split("/", 3)[3], b["body"]))), \
                 patch.object(d, "run", side_effect=lambda *args: self.runs.append(args)), \
                 patch.object(d.parking, "decision_event", return_value=parked_for), \

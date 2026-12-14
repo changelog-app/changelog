@@ -101,8 +101,12 @@ or send a card until GitHub starts another run.
 
 Owner decision 2026-12-13 removed the Pages dashboard. Pinned
 [#147 Factory status](https://github.com/changelog-app/changelog/issues/147) is
-the view: open work, holds, admission notes, guardrail changes, canary/drill
-evidence and weekly digest.
+the view. Body = exceptions only (hold labels, plan failure, privacy, failed CI
+or merge-group checks, unverified admission, ruleset drift) + count of items
+moving normally. Fixed phrases; no titles or comment text. Comments: daily
+canary/drill evidence (#153) and weekly digest (stopped PRs, merged guardrail
+changes, token expiry). Owner decision 2026-12-13 (shrink pass): no full
+open-work table, provenance replay or log metrics.
 
 ## Invariants
 
@@ -117,7 +121,7 @@ evidence and weekly digest.
 ### Restart and reconciliation
 
 `factory-controller.yml` routes issue and comment events, closed PRs, completed
-`CI` and `Factory Planner` runs, manual dispatch and one backup cron at minutes 7 and 37.
+`CI` and `Factory Planner` runs, manual dispatch and one backup cron about every 30 minutes.
 No job dispatches the controller to keep it running. A missed event can wait
 for the next scheduled run. GitHub does not guarantee a precise polling interval.
 
@@ -127,9 +131,9 @@ before writing. Assignment and bounded repair use the owner PAT in `factory-assi
 Only ready/enqueue, canary and privacy-revert jobs mint the write App token. Status and
 digest do not grant permission to assign, repair or merge.
 
-The status job
-reports live work and admission failures on [#147](https://github.com/changelog-app/changelog/issues/147).
-It distinguishes required CI contexts from PR-bound admission checks.
+Status job (`retro.py`) rewrites [#147](https://github.com/changelog-app/changelog/issues/147)
+only after admission ran (skipped admission → keep last view; failed → one
+line, no CI notes).
 Missing policy evidence shows as unverified. For credential health, inspect
 the latest controller run; #147 does not publish a daily credential report.
 

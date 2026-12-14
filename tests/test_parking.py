@@ -34,7 +34,7 @@ class ParkingTests(unittest.TestCase):
         ):
             with self.subTest(dependency=dependency, live=live), \
                  patch.object(parking, "api", side_effect=[[notice], [event], dependency, live]) as api, \
-                 patch.object(parking, "run") as run, patch.object(parking, "metric"):
+                 patch.object(parking, "run") as run:
                 parking.resume(repo, issue, {"owner"})
                 self.assertEqual(api.call_args_list[2].args, ("repos/org/repo/issues/7",))
                 if remove:

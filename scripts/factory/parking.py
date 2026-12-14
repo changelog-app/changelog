@@ -2,7 +2,7 @@
 
 import re
 
-from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, metric, run
+from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run
 
 
 PARKED = "factory:parked"
@@ -74,5 +74,4 @@ def resume(repo, issue, allowed):
     if (live["state"] == "open" and live["updated_at"] == issue["updated_at"] and
             PARKED in live_labels and "factory:halt" not in live_labels):
         run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
-        metric("issue_unparked", number)
         return "unparked"

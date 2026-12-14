@@ -75,9 +75,10 @@ and [inference](https://github.github.com/gh-aw/reference/auth/#copilot_github_t
 
 ## Check factory status
 
-[Factory status](https://github.com/changelog-app/changelog/issues/147) shows
-open work, anything waiting on you, merged guardrail changes and the daily
-canary results. Check **Decisions** for questions and stalled work. After four
+[Factory status](https://github.com/changelog-app/changelog/issues/147) lists
+only what needs your attention, plus a count of work that's moving normally.
+Daily canary results and a weekly digest of merged guardrail changes are posted
+there as comments. Check **Decisions** for questions and stalled work. After four
 hours without progress, the factory posts one card for the oldest eligible
 item. The card tells you when progress stopped and what the factory checked.
 If neither an event nor a scheduled run reaches the controller, no card can

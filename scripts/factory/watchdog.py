@@ -1,6 +1,6 @@
 """Shared GitHub operations for main-only factory jobs. Reads back off on limits; writes run once."""
 
-from datetime import datetime, timezone
+from datetime import datetime
 import json
 import os
 import re
@@ -15,13 +15,6 @@ DEPENDABOT_ID = 49699333
 
 def timestamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
-def metric(action, number=None):
-    event = {"version": 1, "action": action, "time": datetime.now(timezone.utc).isoformat()}
-    if number is not None:
-        event["number"] = number
-    print("factory-metric:v1 " + json.dumps(event), flush=True)
 
 
 class GitHubOperationError(RuntimeError):
