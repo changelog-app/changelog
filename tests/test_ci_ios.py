@@ -20,7 +20,7 @@ def phone(name, number, available=True):
 
 
 class CIIOSSimulatorTests(unittest.TestCase):
-    def run_build(self, *inventories):
+    def run_build(self, *inventories, capture=False):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
         build = next(step for step in steps if step.get("name") == "Build and test simulator")
         self.assertEqual(build["shell"], "bash")
@@ -42,6 +42,10 @@ elif sys.argv[1:] == ["simctl", "list", "devices", "available", "-j"]:
     if inventory is None:
         sys.exit(1)
     print(json.dumps(inventory))
+elif sys.argv[1:3] == ["simctl", "create"]:
+    print("FRESH-UDID")
+elif sys.argv[1:3] in (["simctl", "bootstatus"], ["simctl", "delete"]):
+    pass
 else:
     sys.exit("Unexpected xcrun arguments")
 """,
@@ -57,6 +61,7 @@ else:
                 env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "INVENTORIES": json.dumps(inventories),
+                    "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": "/runner-temp",
                 },
             )
             delays = (root / "delays").read_text().splitlines() if (root / "delays").exists() else []
@@ -81,6 +86,16 @@ else:
         self.assertEqual((polls, delays), (1, []))
         self.assert_build(args, preferred)
         self.assertIn(f"iPhone 17, iOS 26.10 ({preferred['udid']})", result.stdout)
+
+    def test_pull_request_capture_retries_a_failed_ui_test_once(self):
+        # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
+        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(args, [
+            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination", "platform=iOS Simulator,id=FRESH-UDID",
+            "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
+            "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "CODE_SIGNING_ALLOWED=NO", "build", "test",
+        ])
 
     def test_retries_then_uses_first_available_ios_iphone(self):
         fallback = phone("iPhone 16", 1)

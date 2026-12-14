@@ -190,7 +190,10 @@ jobs:
             trap 'xcrun simctl delete "$sim_udid"' EXIT
             xcrun simctl bootstatus "$sim_udid" -b
             export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
-            result_args=(-parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult")
+            # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
+            # PR runs only; merge group and main push stay single-shot.
+            result_args=(-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2
+                         -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult")
           fi
           echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
           xcodebuild -project Changelog.xcodeproj -scheme Changelog \
