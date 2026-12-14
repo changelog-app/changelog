@@ -16,6 +16,8 @@ if: >-
   github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
   github.event.sender.id == 41898282 && github.run_attempt == 1
 environment: factory
+# Diff and plan arrive as prompt data; never check out repository or PR code in the agent job.
+checkout: false
 permissions:
   contents: read
   issues: read
