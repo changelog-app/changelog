@@ -17,6 +17,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog
         PRODUCT_NAME: Changelog
+        # ADR 0001: iPhone only. App Store upload needs an icon and a launch screen.
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         GENERATE_INFOPLIST_FILE: YES
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"

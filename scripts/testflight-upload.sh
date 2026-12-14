@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Archive with cloud-managed signing (App Store Connect API key), then upload for internal TestFlight.
+# Archive unsigned, then sign at export with a cloud-managed Apple Distribution certificate
+# (App Store Connect API key) and upload for internal TestFlight. App Store profiles need no devices;
+# archive-time automatic signing wants a Development profile and fails on a team without devices.
 set -euo pipefail
 : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_KEY_P8:?}" "${TEAM_ID:?}" "${BUILD_NUMBER:?}"
 [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ && "$TEAM_ID" =~ ^[A-Z0-9]{10}$ && "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ &&
@@ -17,7 +19,7 @@ auth=(-allowProvisioningUpdates -authenticationKeyPath "$key"
 xcodegen generate
 xcodebuild -project Changelog.xcodeproj -scheme Changelog -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Changelog.xcarchive" \
-  "${auth[@]}" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+  DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive
 
 cat > "$dir/ExportOptions.plist" <<PLIST
