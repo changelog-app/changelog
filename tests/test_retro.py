@@ -73,15 +73,12 @@ class ReportTests(unittest.TestCase):
         head, base = "a" * 40, "b" * 40
         item = {"number": 2, "head": {"sha": head}, "base": {"sha": base}, "labels": [], "draft": True,
                 "auto_merge": None, "updated_at": "2026-12-12T00:00:00Z"}
-        reason = "2:trusted_warned_privacy:policy_privacy:"
-        for reasons, verified, expected in (({reason + head + ":" + base}, True,
-                                             "Draft; Trusted admission warned: factory/privacy (policy_privacy)"),
-                                           ({"2:trusted_warned_privacy:private-text:" + head + ":" + base}, True, "Draft"),
-                                           ({reason + head + ":" + head}, True, "Draft"),
+        for reasons, verified, expected in (({"2:checks_waiting:" + head + ":" + base}, True, "Draft; Waiting for required CI"),
+                                           ({"2:checks_failed:" + head + ":" + head}, True, "Draft"),
                                            ({"2:queue_failed:" + head}, True, "Draft; Merge-group checks failed on this head"),
                                            ({"2:queue_failed:" + base}, True, "Draft"),
                                            ({"2:checks_failed:" + head + ":" + base}, True, "Draft; Required CI failed"),
-                                           (set(), False, "Draft; Cannot verify trusted checks")):
+                                           (set(), False, "Draft; Cannot verify admission")):
             row = factory_status.row(item, True, reasons, verified)
             self.assertEqual(row[3], expected)
         rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [

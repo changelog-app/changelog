@@ -1,8 +1,5 @@
 import importlib.util
-import json
 import pathlib
-import subprocess
-import tempfile
 import unittest
 
 
@@ -56,61 +53,6 @@ class DiffInventoryTests(unittest.TestCase):
     def test_factory_configuration_and_privacy_manifests_remain_protected(self):
         self.assertTrue(inventory.classify([("M", "config/factory/settings.yml")])["control_plane"])
         self.assertTrue(inventory.classify([("M", "App/PrivacyInfo.xcprivacy")])["sensitive"])
-
-    def test_swift_shadow_runs_for_build_inputs_and_unknown_paths(self):
-        for path in (
-            "Example.swift", "docs/example.swift", "App/Assets/image.png",
-            "Packages/Core/Resources/example.json", "Package.swift",
-            "vendor/Package.resolved", "project.yml", ".github/workflows/xcodegen.yml",
-            "vendor/Release.xcconfig", ".swift-version", ".tool-versions",
-            ".github/codeql/config.yml", ".github/workflows/codeql-config.yml",
-            ".github/workflows/codeql-swift-shadow.yml", ".github/workflows/ci.yml",
-            "scripts/build-swift.sh", "unknown.txt",
-        ):
-            with self.subTest(path=path):
-                self.assertTrue(inventory.swift_shadow_needed([("M", path)]))
-
-    def test_swift_shadow_skips_only_known_non_inputs(self):
-        changes = [
-            ("A", "scripts/factory/planner.py"),
-            ("M", "scripts/factory/workflow-invariants.rb"),
-            ("D", ".github/workflows/factory-assign.yml"),
-            ("M", "docs/ARCHITECTURE.md"),
-            ("M", "docs/decisions/0006-xcodegen.md"),
-        ]
-        self.assertFalse(inventory.swift_shadow_needed(changes))
-        self.assertTrue(inventory.swift_shadow_needed(changes + [("D", "Example.swift")]))
-        self.assertTrue(inventory.swift_shadow_needed([("T", "docs/ARCHITECTURE.md")]))
-
-    def test_git_diff_includes_rename_source(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = pathlib.Path(directory)
-
-            def git(*args):
-                return subprocess.check_output(["git", "-C", directory, *args]).decode().strip()
-
-            def commit(message):
-                git(
-                    "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                    "-c", "commit.gpgsign=false", "commit", "-qm", message,
-                    "-m", "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>",
-                )
-
-            git("init", "-q")
-            source = root / "tests" / "example_test.py"
-            source.parent.mkdir()
-            source.write_text("synthetic\n")
-            git("add", ".")
-            commit("base")
-            base = git("rev-parse", "HEAD")
-            source.rename(root / "ordinary.py")
-            git("add", "-A")
-            commit("head")
-            head = git("rev-parse", "HEAD")
-            result = subprocess.check_output(
-                ["python3", str(PATH), base, head], cwd=directory
-            )
-            self.assertTrue(json.loads(result)["sensitive"])
 
 
 if __name__ == "__main__":

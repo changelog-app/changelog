@@ -41,6 +41,15 @@ def check_authorized(
     return "passed" if passes(content(), denylist()) else "privacy check failed"
 
 
+def denylisted(content: str, denylist: str) -> bool:
+    """True when any private term appears. Heuristics stay out: they would revert routine merges."""
+    terms = [_term_pattern(_normalize(term.strip())) for term in denylist.splitlines() if term.strip()]
+    if not terms:
+        raise ValueError("Privacy check configuration is unavailable.")
+    text = _normalize(content)
+    return any(term.search(text) for term in terms)
+
+
 def passes(content: str, denylist: str) -> bool:
     """Scan only after the caller has independently authorized the source."""
     terms = [_term_pattern(_normalize(term.strip())) for term in denylist.splitlines() if term.strip()]

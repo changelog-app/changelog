@@ -1,0 +1,75 @@
+"""Scan each push to main for private terms; on a hit, open a halted revert PR. Never print a match."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+from .health_cards import card
+from .privacy import denylisted
+
+SHA = re.compile(r"[0-9a-f]{40}")
+LABELS = ["factory:halt", "factory:privacy"]
+
+
+def git(*args):
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, errors="replace").stdout
+
+
+def pushed_text(before, after):
+    """Added lines, touched paths and commit messages of one pushed range."""
+    if not (SHA.fullmatch(before) and SHA.fullmatch(after)) or set(before) == {"0"}:
+        raise ValueError("Unsupported push range")
+    diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--text", "--unified=0", before, after, "--")
+    added = [line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    paths = git("diff", "--name-only", "--no-renames", before, after, "--").splitlines()
+    return "\n".join([*paths, git("log", "--format=%B", f"{before}..{after}"), *added])
+
+
+def app(method, path, payload=None):
+    args = ["gh", "api", "--method", method, path]
+    env = os.environ | {"GH_TOKEN": os.environ["APP_TOKEN"]}
+    result = subprocess.run(args + (["--input", "-"] if payload is not None else []), env=env, timeout=60,
+                            input=json.dumps(payload) if payload is not None else None, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError("Privacy revert write failed")
+    return json.loads(result.stdout or "null")
+
+
+def revert(repo, before, after):
+    """Open one PR whose tree is the pre-push tree. Replays reuse it."""
+    root, branch = f"repos/{repo}", f"fix/privacy-revert-{after[:12]}"
+    owner = repo.split("/")[0]
+    existing = app("GET", f"{root}/pulls?state=all&head={owner}:{branch}&per_page=1")
+    if existing:
+        number = existing[0]["number"]
+    else:
+        tree = app("GET", f"{root}/git/commits/{before}")["tree"]["sha"]
+        commit = app("POST", f"{root}/git/commits", {"message": f"Revert {after[:12]}: privacy check failed",
+                                                      "tree": tree, "parents": [after]})
+        app("POST", f"{root}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
+        number = app("POST", f"{root}/pulls", {
+            "title": "Revert: privacy check failed", "head": branch, "base": "main",
+            "body": "Privacy check failed on a push to `main`. This PR restores the previous tree. Owner review required.",
+        })["number"]
+    app("POST", f"{root}/issues/{number}/labels", {"labels": LABELS})
+    card(repo, f"privacy:{after}", "privacy check failed", f"Opened #{number} to restore the previous tree.")
+    return number
+
+
+def main(argv):
+    before, after = os.environ["BEFORE"], os.environ["AFTER"]
+    if argv == ["scan"]:
+        hit = denylisted(pushed_text(before, after), os.environ["FACTORY_PRIVACY_DENYLIST"])
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print(f"hit={str(hit).lower()}", file=output)
+        print("privacy check failed" if hit else "privacy check passed")
+    elif argv == ["revert"]:
+        print(f"Opened revert #{revert(os.environ['GH_REPO'], before, after)}.")
+    else:
+        raise SystemExit("usage: privacy_scan scan|revert")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

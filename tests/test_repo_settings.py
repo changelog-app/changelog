@@ -36,7 +36,7 @@ class RepoSettingsTests(unittest.TestCase):
         for field, value in (
             ("strict_required_status_checks_policy", True),
             ("required_status_checks", CHECKS[:1]),
-            ("required_status_checks", CHECKS + [{"context": "factory/privacy", "integration_id": 100}]),
+            ("required_status_checks", CHECKS + [{"context": "extra-check", "integration_id": 100}]),
             ("required_status_checks", [CHECKS[0], CHECKS[1] | {"integration_id": -1}]),
         ):
             rules = policy()
@@ -47,12 +47,10 @@ class RepoSettingsTests(unittest.TestCase):
         rules["rules"].pop(3)
         self.assertFalse(self.matches(rules))
 
-    def test_main_only_branch_policies_and_distinct_issuer(self):
+    def test_main_only_branch_policies(self):
         fake_gh = """#!/bin/sh
 case "$*" in
   *"/deployment-branch-policies"*) echo "$POLICIES";;
-  *"/variables/FACTORY_APP_ID"*) echo 200;;
-  *"/variables/FACTORY_CHECKS_APP_ID"*) echo 100;;
   *"api repos/example/repo/environments/"*)
     printf '{"name":"%s","deployment_branch_policy":{"custom_branch_policies":true,"protected_branches":false}}' "${2##*/}";;
   *) exit 1;;
@@ -73,5 +71,3 @@ esac
                                     ([[main], [main | {"type": "tag"}]], False)):
                 self.assertEqual(verify("environments", POLICIES=json.dumps(
                     [{"branch_policies": rows} for rows in pages])), expected)
-            for issuer in ("", "101", "200", "100"):
-                self.assertEqual(verify("issuer", FACTORY_CHECKS_APP_ID=issuer), issuer == "100")

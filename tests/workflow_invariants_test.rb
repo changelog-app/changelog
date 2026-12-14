@@ -6,20 +6,20 @@ require_relative "../scripts/factory/workflow-invariants"
 class WorkflowInvariantsTest < Minitest::Test
   I = FactoryWorkflowInvariants
   SHA = "a" * 40
-  VERIFIED = %w[factory factory-write factory-assign factory-checks].freeze
-  CHECKS = ".github/workflows/factory-trusted-checks.yml"
+  VERIFIED = %w[factory factory-write factory-assign].freeze
+  EVENTS = { "pull_request" => { "types" => ["closed"] }, "push" => { "branches" => ["main"] } }.freeze
 
-  def workflow(job, id = "evaluate", event = "workflow_run")
-    { "on" => { event => nil }, "permissions" => {}, "jobs" => { id => job } }
+  def workflow(job, id = "privacy", event = nil)
+    { "on" => event ? { event => nil } : EVENTS, "permissions" => {}, "jobs" => { id => job } }
   end
 
-  def policy(w, path = CHECKS, trusted = VERIFIED)
+  def policy(w, path = I::CONTROLLER, trusted = VERIFIED)
     I.validate(path, YAML.dump(w), trusted)
   end
 
   def reader
     {
-      "runs-on" => "ubuntu-latest", "environment" => "factory", "steps" => [
+      "runs-on" => "ubuntu-latest", "environment" => "factory", "if" => I::MAIN, "steps" => [
         { "uses" => "actions/checkout@#{SHA}", "with" => { "ref" => "main", "persist-credentials" => false } },
         { "env" => { "FILTER" => "${{ secrets.FACTORY_PRIVACY_DENYLIST }}" }, "run" => "python3 guard.py" }
       ]
@@ -34,7 +34,7 @@ class WorkflowInvariantsTest < Minitest::Test
 
   def test_secret_requires_exact_job_and_verified_environment
     assert_empty policy(workflow(reader))
-    refute_empty policy(workflow(reader), CHECKS, ["factory-write"])
+    refute_empty policy(workflow(reader), I::CONTROLLER, ["factory-write"])
     refute_empty policy(workflow(reader), ".github/workflows/example.yml")
     refute_empty policy(workflow(reader, "unrelated"))
     refute_empty policy(workflow(reader.merge("environment" => "${{ inputs.environment }}")))
@@ -51,13 +51,13 @@ class WorkflowInvariantsTest < Minitest::Test
   def test_rejects_ambiguous_documents_and_mutable_or_local_actions
     w = workflow(reader)
     text = YAML.dump(w)
-    refute_empty I.validate(CHECKS, "#{text}\nPermissions: {}\n", VERIFIED)
-    refute_empty I.validate(CHECKS, "#{text}\n---\n{}\n", VERIFIED)
+    refute_empty I.validate(I::CONTROLLER, "#{text}\nPermissions: {}\n", VERIFIED)
+    refute_empty I.validate(I::CONTROLLER, "#{text}\n---\n{}\n", VERIFIED)
     %W[actions/checkout@main ./local@#{SHA} docker://example@#{SHA} external/unchecked@#{SHA}].each do |uses|
-      w["jobs"]["evaluate"]["steps"][0]["uses"] = uses
+      w["jobs"]["privacy"]["steps"][0]["uses"] = uses
       refute_empty policy(w)
     end
-    refute_empty policy(workflow(reader, "evaluate", "pull_request_target"))
+    refute_empty policy(workflow(reader, "privacy", "pull_request_target"))
   end
 
   def test_credentials_cannot_load_branch_code_artifacts_or_cache
@@ -107,18 +107,23 @@ class WorkflowInvariantsTest < Minitest::Test
     end
   end
 
-  def test_app_key_is_only_a_mint_input_and_cannot_grant_merge_authority_to_issuer
-    key = "${{ secrets.FACTORY_CHECKS_APP_PRIVATE_KEY }}"
-    options = { "private-key" => key, "client-id" => "${{ vars.FACTORY_CHECKS_APP_CLIENT_ID }}", "permission-checks" => "read" }
+  def test_app_key_is_only_a_mint_input_with_a_bounded_scope
+    key = "${{ secrets.FACTORY_APP_PRIVATE_KEY }}"
+    options = { "private-key" => key, "client-id" => "${{ vars.FACTORY_APP_CLIENT_ID }}", "owner" => "${{ github.repository_owner }}",
+                "repositories" => "${{ github.event.repository.name || '!' }}", "permission-contents" => "write" }
     step = { "uses" => "actions/create-github-app-token@#{SHA}", "with" => options }
-    j = { "runs-on" => "ubuntu-latest", "environment" => "factory-checks", "steps" => [step] }
-    assert_empty policy(workflow(j, "publish"))
-    refute_empty policy(workflow(j, "evaluate"))
-    options["permission-contents"] = "write"
-    refute_empty policy(workflow(j, "publish"))
-    options.delete("permission-contents")
+    j = { "runs-on" => "ubuntu-latest", "environment" => "factory-write", "if" => I::MAIN, "steps" => [step] }
+    assert_empty policy(workflow(j, "privacy-revert"))
+    refute_empty policy(workflow(j, "privacy"))
+    options["permission-issues"] = "write"
+    assert_empty policy(workflow(j, "privacy-revert"))
+    refute_empty policy(workflow(j, "enable"))
+    options.delete("permission-issues")
+    options["permission-checks"] = "write"
+    refute_empty policy(workflow(j, "privacy-revert"))
+    options.delete("permission-checks")
     step["env"] = { "COPY" => key }
-    refute_empty policy(workflow(j, "publish"))
+    refute_empty policy(workflow(j, "privacy-revert"))
   end
 
   def test_writer_app_issues_scope_only_for_controller_canary

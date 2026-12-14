@@ -20,9 +20,9 @@ ever need private inputs.
 
 ## Consequences
 Post-publication scanning cannot prevent prior exposure or guarantee absence
-of personal information. Verify trusted check provenance, validate the base
-atomically and protect the control plane. The [#161 rollout decision](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839)
-temporarily permits queue admission without verified trusted checks.
+of personal information. Owner decision 2026-12-13 removed PR-time trusted
+checks; queue admission needs only required CI. Each push to `main` is scanned
+for denylist terms; a hit opens a halted revert PR. Protect the control plane.
 Before enabling public pushes, verify agent runtime, setup steps, connectors,
 hosts and checkout credentials cannot access private inputs or privileged
 credentials. Verify push capability narrowly scoped to factory-owned branches
