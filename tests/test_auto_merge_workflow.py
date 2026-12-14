@@ -96,12 +96,12 @@ class AdmissionTests(unittest.TestCase):
             now = now.replace(minute=30)
             self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
             self.assertIn("labels[]=factory:critic-skipped", writes[-1])
-            verdict = f"Factory review (v1) {self.head}\n\nMust-fix:\n- x\n\nNits:\n- none\n\n<!-- factory-review:v1:{self.head}:"
-            comments.append({"user": bot, "body": verdict + "must-fix -->\n\n> footer", "created_at": stamp(5), "updated_at": stamp(5)})
+            verdict = lambda kind: f"Factory review (v1) {self.head}\n\nVerdict: {kind}\n\nMust-fix:\n- x\n\nNits:\n- none\n\n> footer"
+            comments.append({"user": bot, "body": verdict("must-fix"), "created_at": stamp(5), "updated_at": stamp(5)})
             self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_fix")
             comments.append({"user": {"login": "lead"}, "body": "x <!-- factory-review-fix:v1:" + self.head + " -->"})
             self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
-            comments[-2:] = [{"user": bot, "body": verdict + "clean -->", "created_at": stamp(5), "updated_at": stamp(5)}]
+            comments[-2:] = [{"user": bot, "body": verdict("clean"), "created_at": stamp(5), "updated_at": stamp(5)}]
             self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
             comments.clear()
             def broken(*args, issue=False):

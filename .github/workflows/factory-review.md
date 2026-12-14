@@ -106,17 +106,18 @@ Post exactly one comment, at most 300 words, no `@`:
 ```text
 Factory review (v1) <head SHA from above>
 
+Verdict: <must-fix or clean>
+
 Must-fix:
 - <one concrete defect per line, or "none">
 
 Nits:
 - <at most three, or "none">
-
-<!-- factory-review:v1:<head SHA>:<must-fix or clean> -->
 ```
 
 Must-fix only for: violates the plan or acceptance criteria; a bug; a privacy
 or security problem (personal data, secrets, public repository); changed
 behavior without a test; scope beyond the plan. Everything else is a nit.
-Nits never block. Use `must-fix` in the last line exactly when a must-fix
-bullet is not `none`; otherwise `clean`. Take no other action.
+Nits never block. Write `Verdict: must-fix` exactly when a must-fix bullet
+is not `none`; otherwise `Verdict: clean`. No HTML comments. Take no other
+action.
