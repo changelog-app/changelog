@@ -17,6 +17,7 @@ and [#108](https://github.com/kivarsha/changelog/issues/108#issuecomment-7662003
 Admission = required `ci-core` + `ci-ios`, finished Copilot session, no hold.
 Replacement: controller scans each push to `main` for denylist terms; hit →
 halted revert PR (`factory:halt` + `factory:privacy`) + one #79 card.
+Same decision removes the Pages dashboard; pinned #147 Factory status is the view.
 Workflow invariants still run in CI. Report merged guardrail changes in Factory status
 and in the weekly digest ([#144 decision receipt](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095)).
 The `factory:halt` kill switch remains.

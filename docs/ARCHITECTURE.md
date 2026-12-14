@@ -44,7 +44,7 @@ Four workflow sources remain:
 | `ci.yml` | Core and iOS checks; unsigned simulator and device artifacts from `main`. |
 | `copilot-setup-steps.yml` | Coding agent build environment. |
 | `factory-planner.md` | Generate a plan. The gh-aw lock is generated; `aw.json` is configuration. |
-| `factory-controller.yml` | Assignment, queue admission, privacy scan, canary, decisions, Dependabot triage, repair, status, digest and Pages. |
+| `factory-controller.yml` | Assignment, queue admission, privacy scan, canary, decisions, Dependabot triage, repair, status and digest. |
 
 ### Autonomy acceptance gate
 
@@ -87,49 +87,19 @@ marker alone grants nothing.
 The [stall alert decision](https://github.com/kivarsha/changelog/issues/102)
 specifies one Decisions card for the oldest eligible item after four hours
 without progress. A missed canary must use the same incident path.
-The retro and dashboard need live queue observations for creation-to-merge
+The retro needs live queue observations for creation-to-merge
 lead time and the age of the oldest eligible item. An issue's last edit or
 a PR's green-to-merge time cannot establish either measurement.
 The [owner chose GitHub-only recovery](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651497829).
 If both events and backup cron stop, no in-repository job can detect the wedge
 or send a card until GitHub starts another run.
 
-### Public dashboard
+### Factory status
 
-The controller builds the [Pages dashboard](https://github.com/changelog-app/changelog/deployments)
-from public issue, PR and Actions metadata. The build runs from `main`;
-upstream run artifacts and PR code never enter it. The snapshot job screens `data.json` before upload. Only the
-deploy job can publish to Pages. GitHub reports the deployed URL for the
-current repository (`https://<repo-owner>.github.io/<repo-name>/` by default).
-
-Each card represents one issue or one same-repository PR targeting `main`.
-The generator checks the author and title edits before including the title.
-The snapshot contains the public repository slug but no author identities,
-issue bodies, comments or logs.
-It counts human dispatches over the preceding 72 hours using factory
-`workflow_dispatch` runs. User credentials count even if a script used
-them. The count excludes the Actions bot; an unattributed dispatch or
-incomplete run history gives an unknown count. A manual rerun is not a
-new dispatch; it still disqualifies a canary that needed it to merge.
-
-Stage rules, first match wins:
-
-1. PR merged in the last seven days: **Shipped**. Exclude older merges and
-   other closed items.
-2. `needs:decision` or `factory:halt`: **Needs owner**.
-3. `factory:parked` or `factory:rejected`: **Idea** (inactive backlog).
-4. Open issue: **Building** if assigned, **Planning** if `plan:posted`,
-   otherwise **Idea**.
-5. Open PR: **Building** if draft, **Merging** if auto-merge is armed and
-   both required checks pass, otherwise **CI**. Missing checks show as unknown.
-
-The page fetches the same-origin snapshot every 60 seconds. Stage lists put
-Needs owner first. Shipped shows the five latest merges by default.
-Expand a row for dated GitHub milestones and related issue or PR links.
-The snapshot records opening, selected recent timeline events, the latest
-required checks on the PR head, active auto-merge and merge. It does not
-reconstruct missing transitions or publish raw timeline labels.
-The dashboard cannot approve, assign or merge work.
+Owner decision 2026-12-13 removed the Pages dashboard. Pinned
+[#147 Factory status](https://github.com/changelog-app/changelog/issues/147) is
+the view: open work, holds, admission notes, guardrail changes, canary/drill
+evidence and weekly digest.
 
 ## Invariants
 
@@ -151,15 +121,14 @@ for the next scheduled run. GitHub does not guarantee a precise polling interval
 An event wakes a job; it grants no authority. Privileged jobs use trusted
 `main` code, never PR code or upstream artifacts. Each job rechecks live state
 before writing. Assignment and bounded repair use the owner PAT in `factory-assign`.
-Only ready/enqueue, canary and privacy-revert jobs mint the write App token. Status, digest
-and Pages do not grant permission to assign, repair or merge.
+Only ready/enqueue, canary and privacy-revert jobs mint the write App token. Status and
+digest do not grant permission to assign, repair or merge.
 
-Dispatch the controller on `main` with `dry_run: true` to probe access without
-writing. Leave `dry_run` off for normal reconciliation. The status job
+The status job
 reports live work and admission failures on [#147](https://github.com/changelog-app/changelog/issues/147).
 It distinguishes required CI contexts from PR-bound admission checks.
 Missing policy evidence shows as unverified. For credential health, inspect
-the probe jobs; #147 does not publish a daily credential report.
+the latest controller run; #147 does not publish a daily credential report.
 
 ### Plan and assign
 
