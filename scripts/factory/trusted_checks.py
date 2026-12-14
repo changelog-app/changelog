@@ -114,6 +114,7 @@ def changes_between(base, head):
             raise EvaluationError("blob_invalid") from None
 
     return [{"path": p, "status": "D" if p not in after else "A" if p not in before else "M",
+             "old_mode": before[p][1] if p in before else None, "new_mode": after[p][1] if p in after else None,
              "old": text(before.get(p)), "new": text(after.get(p))} for p in paths]
 
 
@@ -208,14 +209,38 @@ def approved_paths(issue, comments, number, now):
     return {"paths": json.loads(paths)}
 
 
-def approved_plan(pr):
+def copilot_canary(pr, source):
+    copilot = 198982749
+    expected_owner = owner_id(lambda login: api("GET", f"users/{login}", repository=False))
+
+    def owner(user):
+        return is_owner(user) and user["type"] == "User" and user["id"] == expected_owner
+
+    def assignees(users):
+        return (any(u["id"] == copilot for u in users) and
+                all(u["id"] == copilot or owner(u) for u in users))
+
+    author = pr["user"]
+    if not (assignees(source["assignees"]) and (author["type"] == "Bot" and author["id"] == copilot
+            or owner(author) and assignees(pr["assignees"]))):
+        return False
+    # CI can finish before Copilot; queue admission independently requires a completed session.
+    events = api("GET", f"issues/{pr['number']}/timeline?per_page=100")
+    work = [e for e in events if e["event"].startswith("copilot_work_")]
+    return (len(events) < 100 and bool(work) and all(e["performed_via_github_app"]["id"] == 1143301 and
+            e["event"] == ("copilot_work_started" if i % 2 == 0 else "copilot_work_finished")
+            for i, e in enumerate(work)))
+
+
+def approved_plan(pr, changes=None):
+    from . import canary
     # Use GitHub's linkage, never a partial match in PR prose or a head file.
     repo = os.environ["GITHUB_REPOSITORY"]
     owner, name = repo.split("/")
     query = """query($owner:String!,$name:String!,$number:Int!) {
       repository(owner:$owner,name:$name) {
         pullRequest(number:$number) {
-          closingIssuesReferences(first:2) {totalCount nodes {number repository {nameWithOwner}}}
+          closingIssuesReferences(first:2) {totalCount nodes {number lastEditedAt repository {nameWithOwner}}}
         }
       }
     }"""
@@ -226,7 +251,7 @@ def approved_plan(pr):
             raise EvaluationError("rate_limited")
         raise EvaluationError("plan_unverified")
     refs = data["data"]["repository"]["pullRequest"]["closingIssuesReferences"]
-    if refs["totalCount"] != 1 or refs["nodes"][0]["repository"]["nameWithOwner"] != repo:
+    if refs["totalCount"] != 1 or len(refs["nodes"]) != 1 or refs["nodes"][0]["repository"]["nameWithOwner"] != repo:
         return None
     issue = refs["nodes"][0]["number"]
     if type(issue) is not int or issue < 1:
@@ -235,6 +260,16 @@ def approved_plan(pr):
     comments = api("GET", f"issues/{issue}/comments?per_page=100")
     if len(comments) >= 100 or resource["comments"] != len(comments):
         raise EvaluationError("plan_unverified")
+    if (changes is not None and canary.trusted_issue(repo, resource)
+            and resource["number"] == issue and resource["state"] == "open" and refs["nodes"][0]["lastEditedAt"] is None
+            and {l["name"] for l in resource["labels"]} == {canary.LABEL, "plan:posted"}
+            and canary.verified_inputs(repo, resource, comments)
+            and not any(is_owner(c["user"]) and c["body"].strip() == "/reject" for c in comments)
+            and canary.exact_change(canary.issue_day(resource), changes)
+            and copilot_canary(pr, resource)
+            and canary.creation_verified(repo, resource, lambda p: api("GET", p, repository=False), completed=True)):
+        return {"paths": [canary.FILE]}
+    # Deviations need the same PR-specific owner approval as ordinary work.
     return approved_paths(resource, comments, pr["number"], datetime.now(timezone.utc))
 
 
@@ -259,7 +294,7 @@ def evaluate_run(run):
             env_error = error.code if isinstance(error, EvaluationError) else "env_unverified"
         plan_error = None
         try:
-            plan = approved_plan(pr)
+            plan = approved_plan(pr, changes)
         except Exception as error:
             plan = None
             plan_error = error.code if isinstance(error, EvaluationError) else "plan_unverified"

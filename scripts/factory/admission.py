@@ -299,6 +299,7 @@ def finished(n, p):
 
 query = """query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){
   pullRequest(number:$n){id headRefOid isMergeQueueEnabled autoMergeRequest{enabledBy{login}} mergeQueueEntry{id}
+    closingIssuesReferences(first:100){totalCount nodes{author{login} title body}}
     timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
       nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt actor{login}
         beforeCommit{oid parents(first:2){totalCount nodes{oid}}}}}}}}}"""
@@ -317,6 +318,15 @@ def queue(n):
         if q[key] is not None and not isinstance(q[key], dict):
             raise ValueError("Invalid queue state")
     return q
+
+
+def canary_source(q):
+    refs = q["closingIssuesReferences"]
+    if type(refs["totalCount"]) is not int or len(refs["nodes"]) != refs["totalCount"]:
+        raise ValueError("Incomplete source issues")
+    return any((i["author"] or {}).get("login") in {"github-actions", "github-actions[bot]"}
+               and (i["title"].startswith("Daily factory canary: ") or "<!-- factory-canary:v1:" in i["body"])
+               for i in refs["nodes"])
 
 def dequeue(pr_id):
     gh("api", "graphql", "-f", "query=mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}",
@@ -494,7 +504,7 @@ def reconcile(n):
         # Warn mode reports failures without holding admission; block mode holds on the first one.
         if not inspect_trusted(n, p):
             return "stale_revision"
-        if observations[n] and mode != "warn":
+        if observations[n] and (mode != "warn" or canary_source(q) or "factory:canary" in labels(p)):
             return observations[n][0]
 
     if not verify(eligible, p):

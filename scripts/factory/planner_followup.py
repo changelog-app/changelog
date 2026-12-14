@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 
+from scripts.factory import canary
 from scripts.factory.planner import (
     ACTION_BOT_ID, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted,
     check_plan, form_requires_decision, parse_comment, repository, retry_context, revision, verify_comment,
@@ -94,6 +95,7 @@ def check_recovery(issue_number, inputs, actor, issue, *, preflight=False, route
         receipts = history([comment for page in pages for comment in page], issue_number)
         if not receipts or receipts[-1]["id"] != receipt["id"]:
             raise ValueError("Superseded planner recovery.")
+    return match[1]
 
 
 def check_publication(routed=False, *, cleanup=False):
@@ -105,22 +107,45 @@ def check_publication(routed=False, *, cleanup=False):
         comment_id = os.environ["COMMENT_ID"]
         if not re.fullmatch(r"[1-9][0-9]*", comment_id):
             raise InvalidPlan(PlanReason.UNVERIFIED_COMMENT)
-        plan = published_plan(json.loads(gh("api", f"repos/{repository()}/issues/comments/{comment_id}")), number)
+        comment = json.loads(gh("api", f"repos/{repository()}/issues/comments/{comment_id}"))
+        plan = published_plan(comment, number)
         check_plan(plan, form_requires_decision(issue["body"]))
+        check_canary_plan(issue, plan, comment)
 
 
-def check_retry():
+def check_canary_plan(issue, plan, comment):
+    if canary.trusted_issue(repository(), issue) and not plan.decision_needed and not canary.exact_plan(repository(), issue, comment):
+        raise InvalidPlan(PlanReason.CANARY_SCOPE)
+
+
+def check_admission():
+    number = int(os.environ["ISSUE_NUMBER"])
+    issue = live_issue(number)
+    if (canary.trusted_issue(repository(), issue) and
+            not canary.creation_verified(repository(), issue, lambda p: json.loads(gh("api", p)))):
+        raise ValueError("Unverified canary source")
+    check_retry(issue)
+
+
+def check_retry(issue=None):
     issue_number = int(os.environ["ISSUE_NUMBER"])
     inputs, actor = retry_input(event_payload(), issue_number)
-    issue = live_issue(issue_number)
+    if issue is None:
+        issue = live_issue(issue_number)
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if (issue_number <= 0 or not isinstance(allowed, list)
-            or not admitted(actor, issue["user"]["login"], frozenset(allowed))):
+            or not (admitted(actor, issue["user"]["login"], frozenset(allowed))
+                    or inputs.get("recovery_id") and actor == issue["user"]["login"]
+                    and canary.trusted_issue(repository(), issue))):
         raise ValueError("Invalid retry admission.")
     verify_revision(issue, (inputs["title_hash"], inputs["input_hash"]))
     if inputs.get("recovery_id"):
-        check_recovery(issue_number, inputs, actor, issue, preflight=True)
-        output(reason="")
+        attempt = check_recovery(issue_number, inputs, actor, issue, preflight=True)
+        reason = ""
+        if canary.trusted_issue(repository(), issue):
+            reason = canary.plan_prompt(issue) if attempt == "1" else (
+                "The daily plan needs normal owner review. Set decision_needed true and ask whether to proceed.")
+        output(reason=reason)
     else:
         output(reason=PlanReason(inputs["reason"]).value)
 
@@ -177,6 +202,7 @@ def main():
             raise InvalidPlan(PlanReason.BAD_COMMENT)
         plan = parse_comment(comment.get("body"))
         check_plan(plan, sensitive)
+        check_canary_plan(issue, plan, comment)
     except InvalidPlan as error:
         record_failure(error.reason)
         return recover(error.reason, issue_number, comment_path, event, expected)
@@ -193,6 +219,9 @@ def record_failure(reason: PlanReason):
 
 def cli():
     try:
+        if sys.argv[1:] == ["--check-admission"]:
+            check_admission()
+            return 0
         if sys.argv[1:] == ["--check-retry"]:
             check_retry()
             return 0

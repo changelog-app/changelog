@@ -13,6 +13,7 @@ import re
 import subprocess
 
 from scripts.factory import decision_inbox as inbox, decisions as d
+from scripts.factory import canary
 from scripts.factory.owner_identity import is_owner
 from scripts.factory.planner import admitted, form_requires_decision, revision
 
@@ -129,9 +130,13 @@ def approved(read, issue, entries, plan, published):
 def eligible(read, issue, allowed):
     number = issue["number"]
     author = issue["user"]["login"]
+    synthetic = canary.trusted_issue(read.repo, issue)
     if ("pull_request" in issue or issue["state"] != "open" or "plan:posted" not in labels(issue)
-            or labels(issue) & STOP or not admitted(author, author, allowed)
+            or labels(issue) & STOP or not (admitted(author, author, allowed) or synthetic)
             or any(not is_owner(a) for a in issue["assignees"])):
+        return
+    if synthetic and not canary.creation_verified(
+            read.repo, issue, lambda path: read(path.removeprefix(f"repos/{read.repo}/")), completed=True):
         return
     entries = read.comments(number)
     plan, posted = d.verified_plan(read.repo, number, entries)
@@ -141,7 +146,7 @@ def eligible(read, issue, allowed):
                    and c["created_at"] > posted["created_at"] for c in entries)):
         return
     edit = read(f"graph:{number}")["lastEditedAt"]
-    if edit and edit >= posted["created_at"]:
+    if edit and (synthetic or edit >= posted["created_at"]):
         return
     history = read(f"issues/{number}/timeline?per_page=100")
     if any(row["event"] in ("assigned", "unassigned") and row["assignee"]["id"] == COPILOT for row in history):
@@ -152,6 +157,8 @@ def eligible(read, issue, allowed):
         if grant:
             return grant | {"role": "implementer_sensitive", "plan": posted["id"]}
     elif not sensitive and not labels(issue) & {"needs:decision", "decision:made"}:
+        if synthetic and (labels(issue) != {canary.LABEL, "plan:posted"} or not canary.verified_inputs(read.repo, issue, entries)):
+            return
         return {"role": "implementer", "plan": posted["id"]}
 
 

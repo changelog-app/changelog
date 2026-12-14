@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import json
 import re
 
+from . import canary
 from scripts.factory.planner import (
     ACTION_BOT_ID, PLAN_FAILED_MARKER, InvalidPlan, admitted, check_plan, form_requires_decision, repository,
     parse_comment, retry_context, revision, verify_comment,
@@ -30,7 +31,7 @@ def eligible(issue, allowed, *, routed=False, inspecting=False):
     if labels & stops or issue["assignees"]:
         return False
     actor = issue["user"]["login"]
-    if not admitted(actor, actor, allowed):
+    if not admitted(actor, actor, allowed) and not canary.trusted_issue(repository(), issue):
         return False
     if not isinstance(issue["title"], str) or not isinstance(issue["body"], (str, type(None))):
         raise ValueError("invalid planner issue revision")
@@ -111,7 +112,10 @@ def reconcile(repo, issue, now, allowed, api, write_json, *, skipped=None):
     number = issue["number"]
     if type(number) is not int or number < 1:
         raise ValueError("invalid issue number")
-    if now - datetime.fromisoformat(issue["created_at"]) < WAIT:
+    synthetic = canary.trusted_issue(repo, issue)
+    if synthetic and not canary.creation_verified(repo, issue, api):
+        return
+    if not synthetic and now - datetime.fromisoformat(issue["created_at"]) < WAIT:
         return
     path = f"repos/{repo}/issues/{number}"
     def snapshot(*, inspecting=False):

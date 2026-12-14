@@ -26,6 +26,7 @@ on:
         type: string
         required: false
   roles: [admin, maintain, write]
+  bots: ['github-actions[bot]']
   status-comment: false
 if: >-
   vars.FACTORY_PLANNER_ENABLED == 'true' &&
@@ -91,6 +92,7 @@ jobs:
     outputs:
       reason: ${{ steps.retry.outputs.reason }}
     permissions:
+      actions: read
       contents: read
       issues: read
     steps:
@@ -122,14 +124,14 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/issues?per_page=1" --silent
           test "$(python3 -I scripts/factory/capability_probes.py copilot)" = status=healthy
-      - name: Verify retry admission and revision
+      - name: Verify retry admission and reserved controller canary before inference
         id: retry
         if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
-        run: python3 -m scripts.factory.planner_followup --check-retry
+        run: python3 -m scripts.factory.planner_followup --check-admission
   activation:
     needs: [deduplicate]
     permissions:

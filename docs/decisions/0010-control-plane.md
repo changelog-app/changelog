@@ -33,7 +33,9 @@ real PRs passing all four checks permanently restore blocking. Reruns cannot cou
 as extra PRs. Pending checks neither count nor break a streak. In blocking mode,
 missing or failed verification prevents admission.
 On reconciliation, withdraw any queue entry or pending auto-merge request that no longer qualifies.
-Holds and required CI checks apply in both modes.
+Holds and required CI checks apply in both modes. The [#84 canary decision](https://github.com/changelog-app/changelog/issues/84#issuecomment-7651784643)
+requires the daily canary to pass all four trusted checks before admission,
+including during rollout. It grants no scope outside the dated one-line change.
 The serialized merger keeps the streak on [merged PR #154](https://github.com/changelog-app/changelog/pull/154).
 It verifies the writer App's comment and label event and reads back each change. An unverifiable record blocks
 admission; the public Factory status table cannot reset or authorize the mode.

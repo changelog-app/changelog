@@ -40,6 +40,7 @@ class PlanReason(StrEnum):
     SENSITIVE_NO_DECISION = "sensitive_no_decision"
     RECOMMENDATION_LETTER = "recommendation_letter"
     VERIFICATION_ERROR = "verification_error"
+    CANARY_SCOPE = "canary_scope"
 
 
 class InvalidPlan(ValueError):

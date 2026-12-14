@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  wake:
+  signal:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'pull_request' || github.event.pull_request.merged) &&
@@ -38,8 +38,28 @@ jobs:
           (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'merge_group' ||
            (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))))
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read, issues: write}
+    outputs:
+      drill: ${{ steps.signal.outputs.drill }}
+    steps:
+      - if: ${{ !inputs.dry_run && github.run_attempt == 1 && vars.FACTORY_ASSIGN_ENABLED == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - name: Observe missed-wake signal
+        id: signal
+        if: ${{ !inputs.dry_run && github.run_attempt == 1 && vars.FACTORY_ASSIGN_ENABLED == 'true' }}
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: python3 -m scripts.factory.autonomy signal
+
+  wake:
+    needs: signal
+    if: needs.signal.outputs.drill != 'skipped'
+    runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions: {}
+    outputs:
+      drill: ${{ needs.signal.outputs.drill }}
     steps:
       - run: echo "Reconcile live repository state."
 
@@ -49,6 +69,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
+      actions: read
       contents: read
       issues: read
       pull-requests: read
@@ -77,6 +98,7 @@ jobs:
     timeout-minutes: 5
     environment: factory-assign
     permissions:
+      actions: read
       issues: read
       pull-requests: read
     steps:
@@ -146,7 +168,8 @@ jobs:
                   org, name = repo.split("/")
                   args = ["graphql", "-f", "query=" + query, "-f", "org=" + org,
                           "-f", "repo=" + name, "-F", "n=" + path.split(":")[1]]
-              elif (path in (inventory, pulls, "issues?state=all&per_page=100") or re.fullmatch(
+              elif (path in (inventory, pulls, "issues?state=all&per_page=100") or
+                    re.fullmatch(r"actions/runs/[1-9]\d*(?:/attempts/1/jobs)?", path) or re.fullmatch(
                     r"(?:issues|pulls)/[1-9]\d*|issues/[1-9]\d*/(?:comments|timeline)\?per_page=100|issues/comments/[1-9]\d*/reactions\?per_page=100", path)):
                   args = (["--paginate", "--slurp"] if "per_page=" in path else []) + [f"repos/{repo}/{path}"]
               else:
@@ -214,7 +237,7 @@ jobs:
                   raise ValueError("incomplete capacity evidence")
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                   print("current=true", file=out)
-      - name: Assign one issue or request one major review
+      - name: "Assign factory item #${{ fromJSON(needs.assignment-plan.outputs.grant || '{}').number }}"
         if: ${{ !inputs.dry_run && steps.verify.outputs.current == 'true' }}
         shell: python3 -I {0}
         env:
@@ -338,6 +361,11 @@ jobs:
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
 
+      - name: Record missed-wake recovery
+        if: needs.wake.outputs.drill == 'recover'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: python3 -m scripts.factory.autonomy resumed
+
   plan-retry:
     if: >-
       github.ref == 'refs/heads/main' && !inputs.dry_run && github.run_attempt == 1 &&
@@ -353,7 +381,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}
-      - run: python3 -m scripts.factory.repair plan
+      - id: ensure
+        if: github.event_name == 'schedule' && vars.FACTORY_ASSIGN_ENABLED == 'true'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: python3 -m scripts.factory.autonomy canary
+      - name: "Created factory canary #${{ steps.ensure.outputs.created }}"
+        if: steps.ensure.outputs.created != ''
+        run: ':'
+      - if: ${{ !cancelled() }}
+        run: python3 -m scripts.factory.repair plan
         env:
           GH_TOKEN: ${{ github.token }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
@@ -675,14 +711,14 @@ jobs:
         run: python3 -m scripts.factory.decisions probe
 
   report:
-    needs: [wake, enable]
+    needs: [wake, enable, stop]
     if: >-
       github.ref == 'refs/heads/main' && needs.wake.result == 'success' && !cancelled() && !inputs.dry_run &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'workflow_run' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
     timeout-minutes: 12
-    permissions: {contents: read, pull-requests: read, issues: write}
+    permissions: {actions: read, checks: read, statuses: read, contents: read, pull-requests: read, issues: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}
@@ -696,6 +732,14 @@ jobs:
           ADMISSION_REASONS: ${{ needs.enable.outputs.reasons }}
           ADMISSION_RESULT: ${{ needs.enable.result }}
         run: python3 -m scripts.factory.retro
+      - if: ${{ !cancelled() && github.event_name == 'schedule' && github.run_attempt == 1 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+          FACTORY_CHECKS_APP_ID: ${{ vars.FACTORY_CHECKS_APP_ID || '6187041' }}
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+        run: python3 -m scripts.factory.autonomy report
 
   report-probe:
     if: github.ref == 'refs/heads/main' && inputs.dry_run

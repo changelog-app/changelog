@@ -35,7 +35,7 @@ class AdmissionTests(unittest.TestCase):
     def setUp(self):
         a.repo, a.allowed = self.repo, ["maintainer"]
         self.q = dict(id="PR", headRefOid=self.head, isMergeQueueEnabled=True, mergeQueueEntry=None,
-                      autoMergeRequest=None, timelineItems={"nodes": []})
+                      autoMergeRequest=None, timelineItems={"nodes": []}, closingIssuesReferences={"nodes": [], "totalCount": 0})
         self.p = dict(number=7, state="open", draft=False, title="", labels=[], assignees=[], changed_files=2,
                       head=dict(sha=self.head, ref="feat/sample", repo={"full_name": self.repo}),
                       base=dict(sha=self.base, ref="main"), user=dict(id=1, type="User", login="maintainer"))
@@ -151,6 +151,17 @@ class AdmissionTests(unittest.TestCase):
         self.p["labels"] = [{"name": "factory:halt"}]
         a.reconcile(7)
         self.assertEqual(self.writes, ["enqueue", "dequeue"])
+
+    def test_canary_deviation_withdraws_even_in_warn_mode(self):
+        a.mode, self.ledger.state = "warn", a.initial()
+        self.q.update(mergeQueueEntry={"id": "Q"}, closingIssuesReferences={"totalCount": 1, "nodes": [
+            {"author": {"login": "github-actions"}, "title": "Daily factory canary: 2026-12-14", "body": ""}]})
+        self.runs[1].update(conclusion="failure", output={"summary": "plan_missing"})
+        self.assertIn("plan-scope:plan_missing", a.reconcile(7))
+        self.assertEqual(self.writes, ["dequeue"])
+        self.q["closingIssuesReferences"]["nodes"][0]["title"] = "Unrelated bot issue"
+        self.assertIsNone(a.reconcile(7))
+        self.assertEqual(self.writes, ["dequeue", "enqueue"])
 
     def test_only_real_current_passes_credit_rollout(self):
         a.mode, self.ledger.state = "warn", a.initial()

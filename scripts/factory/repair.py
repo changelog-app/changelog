@@ -79,7 +79,7 @@ def main(mode):
     if mode == "plan":
         from . import planner_recovery
         def replan(issue):
-            entry = planner_recovery.reconcile(repo, issue, datetime.now(timezone.utc), allowed, api, write_json)
+            entry = planner_recovery.reconcile(repo, issue, datetime.now(timezone.utc), frozenset(allowed), api, write_json)
             if entry:
                 print(f"::warning::Planner requires review on #{positive(issue['number'])}.")
         inspect(api(root + "/issues?state=open&per_page=100", paginate=True), replan)

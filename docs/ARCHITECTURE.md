@@ -259,7 +259,9 @@ Under the [#159 decision](https://github.com/changelog-app/changelog/issues/159#
 allowlist changes, appear in Factory status and the weekly digest.
 
 For `factory/plan-scope`, link exactly one open plan issue via GitHub's
-closing-issue link. Owner posts one unedited comment on that issue:
+closing-issue link. The [#84 preapproval](https://github.com/changelog-app/changelog/issues/84#issuecomment-7651784643)
+covers only the controller's dated canary, its exact planner output and its
+one-line replacement. For other scopes, the owner posts one unedited comment:
 
 ```text
 /approve-scope #17 123456

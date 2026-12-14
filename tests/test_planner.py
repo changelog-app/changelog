@@ -62,7 +62,9 @@ class AdmissionTests(unittest.TestCase):
         self.assertIn("!cancelled()", smoke["if"])
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.dry_run", smoke["if"])
         self.assertEqual(smoke["environment"], "factory")
-        self.assertEqual(smoke["permissions"], {"contents": "read", "issues": "read"})
+        self.assertEqual(smoke["permissions"], {"actions": "read", "contents": "read", "issues": "read"})
+        self.assertEqual(jobs["pre_activation"]["steps"][-1]["env"]["GH_AW_ALLOWED_BOTS"], "github-actions[bot]")
+        self.assertTrue(any("--check-admission" in s.get("run", "") for s in smoke["steps"]))
         step, = [s for s in smoke["steps"] if s.get("if") == "inputs.dry_run"]
         self.assertIn("status=healthy", step["run"])
         self.assertEqual(step["env"]["COPILOT_GITHUB_TOKEN"], "${{ secrets.COPILOT_GITHUB_TOKEN }}")

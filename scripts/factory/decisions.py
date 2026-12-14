@@ -10,7 +10,7 @@ import sys
 from urllib.parse import quote
 
 from scripts.factory.planner import parse_comment
-from scripts.factory import decision_inbox, parking
+from scripts.factory import canary, decision_inbox, parking
 from scripts.factory.planner_followup import decision_brief
 from scripts.factory.watchdog import api as sweep_api, metric, run
 from scripts.factory.sweep_transport import transport
@@ -424,7 +424,7 @@ def main():
             raise ValueError("invalid inventory number")
         try:
             labels = {item["name"] for item in issue["labels"]}
-            if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
+            if ("pull_request" in issue or not (issue["user"]["login"].casefold() in allowed or canary.trusted_issue(repo, issue))
                     or labels & {"factory:halt", "factory:rejected"}
                     or not labels.intersection({"needs:decision", "decision:made", "plan:posted", "factory:parked"})):
                 continue

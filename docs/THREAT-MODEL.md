@@ -72,7 +72,7 @@ Its installation grants only Checks write and mandatory Metadata read on `change
 The controller rejects the merge App as the source of required factory checks.
 The [#161 choice A receipt](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839)
 changes enforcement of [#151](https://github.com/changelog-app/changelog/issues/151).
-During rollout, a PR can enter the queue without verified privacy, scope,
+During rollout, a non-canary PR can enter the queue without verified privacy, scope,
 invariant or review results. The controller reports fixed reason codes. Holds,
 including `factory:halt`, still block. Three consecutive distinct real PRs with
 all four successes from `changelog-checks` for the live PR, base and head restore
