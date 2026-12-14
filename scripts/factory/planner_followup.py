@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted,
+    ACTION_BOT_ID, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted_issue,
     check_plan, form_requires_decision, parse_comment, repository, retry_context, revision, verify_comment,
 )
 from scripts.factory.planner_recovery import RECEIPT, eligible, history
@@ -115,7 +115,7 @@ def check_retry():
     issue = live_issue(issue_number)
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if (issue_number <= 0 or not isinstance(allowed, list)
-            or not admitted(actor, issue["user"]["login"], frozenset(allowed))):
+            or not admitted_issue(actor, issue, frozenset(allowed))):
         raise ValueError("Invalid retry admission.")
     verify_revision(issue, (inputs["title_hash"], inputs["input_hash"]))
     if inputs.get("recovery_id"):

@@ -1,4 +1,4 @@
-"""Notify Decisions once for the oldest eligible item with no update in four hours."""
+"""Notify Decisions once per incident: a four-hour stall or a failed autonomy gate."""
 
 from datetime import timedelta
 
@@ -7,29 +7,35 @@ from .owner_identity import owner_login
 from .watchdog import BOT_ID, api, write_json
 
 
+def card(repo, key, headline, tried, details=()):
+    """Post one Decisions card per incident key unless the inbox is halted."""
+    root = f"repos/{repo}/issues"
+    inbox = _verified_inbox(api(f"{root}/79"))
+    if any(label["name"] == "factory:halt" for label in inbox["labels"]):
+        return False
+    marker = f"<!-- factory-health:v1:{key} -->"
+    source = f"https://api.github.com/{root}/79"
+    comments = api(f"{root}/79/comments?per_page=100", paginate=True)
+    if any(c["user"]["id"] == BOT_ID and c["issue_url"] == source and c["body"].endswith("\n\n" + marker)
+           for c in comments):
+        return False
+    body = "\n\n".join([f"@{owner_login()} {headline}", *details, f"Tried: {tried}", marker])
+    write_json(f"{root}/79/comments", "POST", {"body": body})
+    return True
+
+
 def publish(repo, candidates, now):
     if not candidates:
         return
     stamp, n, kind = min(candidates)
     if now - stamp < timedelta(hours=4):
         return
-    root = f"repos/{repo}/issues"
-    inbox = _verified_inbox(api(f"{root}/79"))
-    if any(label["name"] == "factory:halt" for label in inbox["labels"]):
-        return
     since = stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
-    marker = f"<!-- factory-health:v1:stall:{n}:{since} -->"
-    source = f"https://api.github.com/{root}/79"
-    comments = api(f"{root}/79/comments?per_page=100", paginate=True)
-    if any(c["user"]["id"] == BOT_ID and c["issue_url"] == source and c["body"].endswith("\n\n" + marker)
-           for c in comments):
-        return
-    live = api(f"{root}/{n}")
+    live = api(f"repos/{repo}/issues/{n}")
     if live["state"] != "open" or live["updated_at"] != since or any(
         label["name"] in {"factory:halt", "factory:parked", "needs:decision", "factory:rejected",
                           "factory:blocked", "factory:major-pending", "blocked"} for label in live["labels"]
     ):
         return
-    body = (f"@{owner_login()} No progress on #{n}.\n\nStalled since: {since}\n\n"
-            f"Tried: Checked the open {kind}, labels and last update.\n\n{marker}")
-    write_json(f"{root}/79/comments", "POST", {"body": body})
+    card(repo, f"stall:{n}:{since}", f"No progress on #{n}.", f"Checked the open {kind}, labels and last update.",
+         [f"Stalled since: {since}"])

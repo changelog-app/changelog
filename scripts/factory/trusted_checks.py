@@ -11,6 +11,7 @@ import sys
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .owner_identity import is_owner, owner_id
+from .canary import PATH as CANARY_PATH, canary_day
 from .trusted_reasons import CHECK_REASONS, INVARIANTS, PASS, PRIVACY, REASON_CODES, REVIEW, SCOPE
 
 
@@ -183,15 +184,18 @@ def approved_paths(issue, comments, number, now):
         return None
     plans = [c for c in comments if c["user"]["id"] == 41898282 and c["body"].startswith("Factory plan (v1)")]
     matching = [c for c in comments if is_owner(c["user"])]
-    if not matching:
+    # The owner preauthorized one path for the controller's exact daily canary idea (#84, #153).
+    canary = canary_day(issue) is not None
+    if not matching and not canary:
         return None
-    expected_id = owner_id(lambda login: api("GET", f"users/{login}", repository=False))
+    expected_id = owner_id(lambda login: api("GET", f"users/{login}", repository=False)) if matching else None
     owner = [c for c in matching if c["user"]["id"] == expected_id]
     approvals = [c for c in owner if c["body"].startswith(f"/approve-scope #{number} ")]
-    if len(plans) != 1 or len(approvals) != 1 or any(c["body"].strip() == "/reject" for c in owner):
+    if (len(plans) != 1 or len(approvals) != (0 if canary and not approvals else 1)
+            or any(c["body"].strip() == "/reject" for c in owner)):
         return None
-    plan, approval = plans[0], approvals[0]
-    if any(c["created_at"] != c["updated_at"] or c["issue_url"] != issue["url"] for c in (plan, approval)):
+    plan = plans[0]
+    if any(c["created_at"] != c["updated_at"] or c["issue_url"] != issue["url"] for c in (plan, *approvals)):
         return None
     parse_comment(plan["body"])
     hashes = [hashlib.sha256(issue[k].encode()).hexdigest() for k in ("title", "body")]
@@ -199,6 +203,9 @@ def approved_paths(issue, comments, number, now):
     if sum(c["user"]["id"] == 41898282 and c["issue_url"] == issue["url"] and c["body"] == marker
            and c["created_at"] == c["updated_at"] for c in comments) != 1:
         return None
+    if not approvals:
+        return {"paths": [CANARY_PATH]}
+    approval = approvals[0]
     line, _, paths = approval["body"].partition("\n")
     if line != f"/approve-scope #{number} {plan['id']}":
         return None

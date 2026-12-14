@@ -121,6 +121,14 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty policy(workflow(j, "publish"))
   end
 
+  def test_writer_app_issues_scope_only_for_controller_canary
+    text = File.read(File.expand_path("../#{I::CONTROLLER}", __dir__))
+    assert_empty I.validate(I::CONTROLLER, text, VERIFIED)
+    widened = text.sub("permission-workflows: write\n", "permission-workflows: write\n          permission-issues: write\n")
+    refute_equal text, widened
+    refute_empty I.validate(I::CONTROLLER, widened, VERIFIED)
+  end
+
   def test_controller_probe_ref_requires_main_and_a_boolean_dispatch
     ref = "${{ inputs.dry_run && github.workflow_sha || 'main' }}"
     job = { "if" => I::MAIN, "steps" => [{ "uses" => "actions/checkout@#{SHA}",

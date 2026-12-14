@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 import subprocess
 import unittest
@@ -29,3 +30,14 @@ class AssignmentIsolationTests(unittest.TestCase):
         self.assertIn("!inputs.dry_run", writes[0]["if"])
         self.assertIn("steps.verify.outputs.current == 'true'", writes[0]["if"])
         self.assertEqual(writes[0]["env"]["GH_TOKEN"], "${{ secrets.GH_AW_AGENT_TOKEN }}")
+
+    def test_environment_jobs_skip_pull_request_events(self):
+        # Closed-PR runs deploy from refs/pull/N/merge, which main-only environments reject.
+        jobs = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]
+        for name, job in jobs.items():
+            if "environment" in job and name != "deploy":
+                with self.subTest(job=name):
+                    guard = job["if"]
+                    excluded = re.search(r"github\.event_name != 'pull_request'(?!\s*\|\|)", guard)
+                    self.assertTrue(excluded or ("pull_request" not in guard and "github.event_name == 'schedule'" in guard))
+        self.assertEqual(jobs["deploy"]["needs"], "dashboard")
