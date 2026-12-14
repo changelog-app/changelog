@@ -191,6 +191,10 @@ laptop recovery until all three hold:
    unknown, not zero.
 
 Only then report **verified autonomous**. Ordinary merged PR ≠ daily canary.
+Owner decision 2026-12-14: canary daily until #84 gets a PASS verdict, then
+Mondays (UTC) only, never reverting. Weekly mode: streak = three latest
+canaries ≤7 days apart (22-day window); skipped days never FAIL. Drill stays
+weekly.
 [#153](https://github.com/changelog-app/changelog/issues/153) automates
 canary, drill and verdict (evidence on #147, verdict changes on #84, FAIL →
 #79 card); interventions = owner labels, assignments, comments outside #79
