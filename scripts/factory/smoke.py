@@ -46,9 +46,19 @@ def factory_merge(sha):
     return any(path.startswith(PREFIXES) for path in paths.split(b"\0"))
 
 
-def original_pr(repo, sha):
+def original_pr(repo, sha, attempts=7):
     if not factory_merge(sha):
         return None
+    # The commit-to-PR index lags a fresh merge. An empty answer is not evidence yet.
+    for attempt in range(attempts):
+        if number := merged_pr(repo, sha):
+            return number
+        if attempt + 1 < attempts:
+            time.sleep(10)
+    return None
+
+
+def merged_pr(repo, sha):
     matches = set()
     for page in api(repo, f"commits/{sha}/pulls?per_page=100", pages=True):
         for pr in page:

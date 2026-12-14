@@ -16,8 +16,10 @@ class CapabilityTests(unittest.TestCase):
                                            (200, b'{"data":[]}', "failed"), (302, b"", "failed")):
                 response.status, response.read.return_value = status, data
                 self.assertEqual(probes.copilot(), expected)
-                connect.assert_called_with("api.business.githubcopilot.com", timeout=15)
+                connect.assert_called_with("api.githubcopilot.com", timeout=15)
                 self.assertEqual(connect.return_value.request.call_args.args, ("GET", "/models"))
+                self.assertEqual(connect.return_value.request.call_args.kwargs["headers"]["Authorization"],
+                                 "Bearer synthetic")
 
     def test_service_diagnostic_never_reaches_stdout(self):
         with patch.object(probes, "copilot", side_effect=ValueError("private diagnostic")), \

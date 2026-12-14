@@ -270,8 +270,12 @@ def same(p, head):
             (p["head"]["repo"] or {}).get("full_name") == repo and p["head"]["sha"] == head)
 
 def pushed(p):
+    """Time of the push that produced the live head, or None when GitHub kept no record."""
     ref = "refs/heads/" + p["head"]["ref"]
-    [activity] = api("activity?direction=desc&per_page=1&ref=" + quote(ref, safe=""))
+    rows = api("activity?direction=desc&per_page=1&ref=" + quote(ref, safe=""))
+    if not rows:
+        return None
+    [activity] = rows
     if activity["ref"] != ref or activity["after"] != p["head"]["sha"]:
         raise ValueError("Cannot verify current head push")
     return datetime.fromisoformat(activity["timestamp"])
@@ -284,8 +288,10 @@ def finished(n, p):
     times = [datetime.fromisoformat(e["created_at"]) for e in work]
     if (any(e["performed_via_github_app"]["id"] != 1143301 or
             e["event"] != ("copilot_work_finished" if i % 2 else "copilot_work_started")
-            for i, e in enumerate(work)) or any(a >= b for a, b in zip(times, times[1:])) or
-            pushed(p) >= times[-1]):
+            for i, e in enumerate(work)) or any(a >= b for a, b in zip(times, times[1:]))):
+        return False
+    last = pushed(p)
+    if last is None or last >= times[-1]:
         return False
     inline = api(f"pulls/{n}/comments?per_page=100", pages=True)
     for e in [*events, *inline]:
@@ -354,7 +360,8 @@ def removal_gate(p, q):
         return "queue_unverified"
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
         return f"queue_failed:{p['head']['sha']}"
-    if p["head"]["sha"] in {c["oid"] for c in nodes} or pushed(p) <= datetime.fromisoformat(event["createdAt"]):
+    last = None if p["head"]["sha"] in {c["oid"] for c in nodes} else pushed(p)
+    if last is None or last <= datetime.fromisoformat(event["createdAt"]):
         return "queue_unverified"
     return None
 

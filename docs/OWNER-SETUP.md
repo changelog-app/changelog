@@ -145,9 +145,9 @@ read. None of these tokens can publish the factory checks.
 The separate `changelog-checks` App (`6187041`) needs only **Checks: Read
 and write** and GitHub's required **Metadata: Read-only** on `changelog`.
 Keep `FACTORY_CHECKS_APP_ID`, `FACTORY_CHECKS_APP_CLIENT_ID` and the secret
-`FACTORY_CHECKS_APP_PRIVATE_KEY` in `factory-checks`. The credential probe
-uses `COPILOT_GITHUB_TOKEN` (Copilot Requests: read-only) in `factory-checks`;
-the planner still needs it in `factory`. Remove any old copy from `factory-write`.
+`FACTORY_CHECKS_APP_PRIVATE_KEY` in `factory-checks`. Trusted checks no longer
+call Copilot, so you can delete `COPILOT_GITHUB_TOKEN` from `factory-checks` and
+`factory-write`. The planner still needs it in `factory`.
 
 To rotate the key, generate a new private key in the App settings. Replace
 `FACTORY_APP_PRIVATE_KEY` under **Settings > Environments > factory-write**.

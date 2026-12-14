@@ -513,7 +513,10 @@ def main():
             skipped.add(number)
     if reconcile and inbox:
         decision_inbox.notify(repo, inbox, waiting, inbox_entries)
-    if skipped:
+    for number in sorted(skipped):
+        print(f"::warning::Decision follow-up skipped for issue #{number}.")
+    # One bad record must not stall the controller; probes still fail closed.
+    if skipped and not reconcile:
         raise ValueError("one or more decision follow-ups failed")
 
 

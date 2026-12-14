@@ -30,7 +30,7 @@ module FactoryWorkflowInvariants
     "factory-smoke.yml" => { "recover" => %w[factory-write FACTORY_APP_PRIVATE_KEY] },
     "factory-trusted-checks.yml" => {
       "smoke_evaluate" => %w[factory FACTORY_PRIVACY_DENYLIST], "evaluate" => %w[factory FACTORY_PRIVACY_DENYLIST],
-      "publish" => %w[factory-checks FACTORY_CHECKS_APP_PRIVATE_KEY COPILOT_GITHUB_TOKEN]
+      "publish" => %w[factory-checks FACTORY_CHECKS_APP_PRIVATE_KEY]
     },
     "factory-planner.lock.yml" => {
       "pre_activation" => %w[factory GITHUB_TOKEN], "deduplicate" => %w[factory COPILOT_GITHUB_TOKEN],

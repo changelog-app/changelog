@@ -27,6 +27,18 @@ class SmokeTests(unittest.TestCase):
                 self.assertEqual(smoke.original_pr(REPO, SHA), 17)
                 api.assert_called_once_with(REPO, f"commits/{SHA}/pulls?per_page=100", pages=True)
 
+    def test_waits_for_lagging_commit_index_before_skipping_probes(self):
+        pull = {"number": 17, "merged_at": "now", "merge_commit_sha": SHA,
+                "base": {"ref": "main", "repo": {"full_name": REPO}}}
+        with patch.object(smoke, "factory_merge", return_value=True), patch.object(smoke.time, "sleep") as sleep, \
+                patch.object(smoke, "api", side_effect=[[[]], [[]], [[pull]]]):
+            self.assertEqual(smoke.original_pr(REPO, SHA), 17)
+            self.assertEqual(sleep.call_count, 2)
+        with patch.object(smoke, "factory_merge", return_value=True), patch.object(smoke.time, "sleep") as sleep, \
+                patch.object(smoke, "api", return_value=[[]]):
+            self.assertIsNone(smoke.original_pr(REPO, SHA))
+            self.assertEqual(sleep.call_count, 6)
+
     def test_fetches_missing_merge_sha_from_full_pr(self):
         pull = {"number": 17, "merged_at": "now",
                 "base": {"ref": "main", "repo": {"full_name": REPO}}}
