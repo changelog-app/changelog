@@ -102,15 +102,18 @@ public actor Journal {
     else { throw JournalError.invalidLocation }
 
     #if canImport(Darwin)
-      var backupDirectory = directory
-      var values = URLResourceValues()
-      values.isExcludedFromBackup = true
-      try backupDirectory.setResourceValues(values)
-      backupDirectory.removeAllCachedResourceValues()
-      guard
-        try backupDirectory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
-          == true
-      else { throw JournalError.protectionUnavailable }
+      let existing = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+      if existing.isExcludedFromBackup == true {
+        var backupDirectory = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = false
+        try backupDirectory.setResourceValues(values)
+        backupDirectory.removeAllCachedResourceValues()
+        guard
+          try backupDirectory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+            .isExcludedFromBackup != true
+        else { throw JournalError.protectionUnavailable }
+      }
     #endif
 
     if !manager.fileExists(atPath: url.path) {

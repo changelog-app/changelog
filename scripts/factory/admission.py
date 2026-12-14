@@ -169,7 +169,33 @@ def withdrawn(n, q):
         if q["autoMergeRequest"] is not None or q["mergeQueueEntry"] is not None:
             raise RuntimeError("Auto-merge withdrawal not verified")
 
-def removal_gate(p, q):
+def requeue_once(p, group, removed_at, rules):
+    """Merge-group required checks only succeeded or were cancelled (e.g. runner never acquired): re-enqueue once
+    per head. A later removal of the same head, any failure, timeout or missing check keeps the normal hold."""
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
+        return False
+    runs = check_runs(group)
+    contexts = {r["context"] for r in rules}
+    for rule in rules:
+        issuer = rule.get("integration_id")
+        matches = [c for c in runs if c["name"] == rule["context"] and (issuer in (None, -1) or c["app"]["id"] == issuer)]
+        if not matches or any(c["status"] != "completed" or c["conclusion"] not in ("success", "cancelled") for c in matches):
+            return False
+    if not any(c["name"] in contexts and c["conclusion"] == "cancelled" for c in runs):
+        return False
+    prefix = f"<!-- factory-requeue:v1:{p['head']['sha']}:"
+    marker = f"{prefix}{removed_at} -->"
+    seen = [c["body"] for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True)
+            if c["user"]["id"] == 41898282 and prefix in (c["body"] or "")]
+    if any(marker not in body for body in seen):
+        return False
+    if not seen:
+        issue_write(f"issues/{p['number']}/comments", "POST", {"body": (
+            "A required merge queue check was cancelled, not failed (no runner picked it up). "
+            f"Re-queued once.\n\n{marker}")})
+    return True
+
+def removal_gate(p, q, rules):
     nodes = q["timelineItems"]["nodes"]
     if not nodes:
         return None
@@ -192,7 +218,7 @@ def removal_gate(p, q):
             not all(re.fullmatch("[0-9a-f]{40}", c["oid"]) for c in nodes)):
         return "queue_unverified"
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
-        return f"queue_failed:{p['head']['sha']}"
+        return None if requeue_once(p, group["oid"], event["createdAt"], rules) else f"queue_failed:{p['head']['sha']}"
     last = None if p["head"]["sha"] in {c["oid"] for c in nodes} else pushed(p)
     if last is None or last <= datetime.fromisoformat(event["createdAt"]):
         return "queue_unverified"
@@ -346,7 +372,7 @@ def reconcile(n):
             elif managed(p) and (gate := verify(review_gate, n, head, p)):
                 reason = f"{gate}:{head}:{base}"
             elif q["mergeQueueEntry"] is None:
-                reason = verify(removal_gate, p, q)
+                reason = verify(removal_gate, p, q, rules)
         if not reason:
             # Recheck the PR after the slower session and queue reads.
             live = verify(api, f"pulls/{n}")

@@ -70,6 +70,43 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, writes)
 
+    def test_cancelled_merge_group_check_requeues_once_per_head_then_holds(self):
+        # #209: merge-group ci-ios "not acquired by Runner" → cancelled → failed_checks removal.
+        group = "c" * 40
+        def removed(at):
+            self.q["timelineItems"]["nodes"] = [{
+                "__typename": "RemovedFromMergeQueueEvent", "reason": "FAILED_CHECKS", "createdAt": at,
+                "actor": {"login": "github-merge-queue"},
+                "beforeCommit": {"oid": group, "parents": {"totalCount": 2, "nodes": [{"oid": self.base}, {"oid": self.head}]}}}]
+        def run(name, conclusion):
+            return {"id": len(name) + len(conclusion), "name": name, "status": "completed", "conclusion": conclusion,
+                    "app": {"id": 15368}}
+        rules = [{"context": "ci-core"}, {"context": "ci-ios"}]
+        posted = []
+        self.enterContext(patch.object(a, "queue_rules", lambda: rules))
+        self.enterContext(patch.object(a, "required", lambda _: [{"state": "SUCCESS", "name": c["context"]} for c in rules]))
+        self.enterContext(patch.object(a, "issue_write", lambda path, method, body: posted.append(body["body"]) or
+                                       self.comments.append({"user": {"id": 41898282}, "body": body["body"]})))
+        for runs in ([run("ci-core", "success"), run("ci-ios", "failure")], [run("ci-core", "success"), run("ci-ios", "timed_out")],
+                     [run("ci-core", "success")], [run("ci-core", "success"), run("ci-ios", "success")]):
+            with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
+                removed("2026-01-01T10:00:00Z")
+                self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
+        cancelled = [run("ci-core", "success"), run("ci-ios", "cancelled")]
+        with patch.object(a, "check_runs", return_value=cancelled) as reads:
+            removed("2026-01-01T10:00:00Z")
+            self.assertIsNone(a.reconcile(7))
+            self.assertEqual(reads.call_args.args, (group,))
+            self.assertEqual(self.writes, ["enqueue"])
+            self.q["mergeQueueEntry"] = None  # Same removal seen again (lost enqueue): still the one retry.
+            self.assertIsNone(a.reconcile(7))
+            self.assertEqual(len(posted), 1)
+            self.assertIn(f"<!-- factory-requeue:v1:{self.head}:2026-01-01T10:00:00Z -->", posted[0])
+            self.q["mergeQueueEntry"] = None
+            removed("2026-01-01T11:00:00Z")  # Cancelled again on the same head → normal hold.
+            self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
+            self.assertEqual(len(posted), 1)
+
     def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):
         bot = {"id": 41898282}
         comments, writes = [], []

@@ -102,8 +102,10 @@ def collect():
     if screenshots:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             summary.write(f"Quick Log evidence: {screenshots}\n")
+    body = (pr["body"] or "")[:8_000]  # Claimed evidence, checked against plan and diff (#206 screenshots).
     text = (f"Head SHA: {head}\nQuick Log evidence: {screenshots or 'unavailable'}"
-            f"\n\nPublished plan:\n\n{plan}\n\nPull request diff:\n\n```diff\n{diff}\n```")
+            f"\n\nPublished plan:\n\n{plan}\n\nPull request description:\n\n{body}\n\n"
+            f"Pull request diff:\n\n```diff\n{diff}\n```")
     fence = "EOF_" + secrets.token_hex(16)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"context<<{fence}\n{text}\n{fence}\n")
