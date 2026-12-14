@@ -1,0 +1,25 @@
+# Pebble design language and Daymark icon
+
+Status: Accepted (owner decision 2026-12-14, Project chat)
+
+## Context
+Placeholder icon and system-default UI. [PRODUCT.md](../PRODUCT.md): design
+for one hand, darkness, quiet. App needs one consistent visual language.
+
+## Decision
+Owner decision 2026-12-14 (Project chat): design language = Pebble
+(Lamplight sans + Quilt softness); app icon = Daymark final (no waves,
+scaled up).
+
+- UI follows [`docs/design/pebble-spec.md`](../design/pebble-spec.md);
+  values in `pebble-tokens.json` are the source of truth. Mockups, grain
+  tiles and glyphs live beside it.
+- Three palettes: light (depth + grain), dark (depth), night (flat amber on
+  black, app-owned, automatic 10 PM–6 AM).
+- App icon: `AppIcon` single-size 1024 set with default (RGB, no alpha),
+  dark and tinted appearances. Sources: `docs/design/icon/` (SVG, layers,
+  board).
+
+## Consequences
+UI changes cite spec sections; deviations amend the spec in the same PR.
+Mockups and previews use synthetic data only ("Partner" placeholder).

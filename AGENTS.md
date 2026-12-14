@@ -5,6 +5,7 @@
 - `App/`: SwiftUI entry point.
 - `Packages/Core/`: dependency-free domain package.
 - `docs/PRODUCT.md`: product scope, UX principles.
+- `docs/design/pebble-spec.md`: UI follows this spec; tokens in `pebble-tokens.json`, mockups beside it.
 - `docs/ARCHITECTURE.md`: boundaries, factory overview.
 - `docs/decisions/`: architectural decision records (ADRs).
 - `.github/factory/models.yml`: pinned model per factory role; CI checks workflows match.

@@ -1,0 +1,470 @@
+{
+  "name": "Pebble",
+  "version": "1.0",
+  "app": "Changelog",
+  "notes": "Modes: light and dark follow the system color scheme. night is an app-owned third palette (setting: Off, On, Automatic 10 PM to 6 AM). Sizes are points. Fonts are SF Pro Rounded via .fontDesign(.rounded). See pebble-spec.md for usage.",
+  "color": {
+    "light": {
+      "background": "#F6EBD9",
+      "surfaceRaised": "#FFF8EC",
+      "surfaceRecessed": "#EEDFC6",
+      "textPrimary": "#2E2418",
+      "textSecondary": "#62513C",
+      "separator": "#E0CEAF",
+      "timer": "#643B0D",
+      "chipFill": "#F2DAB0",
+      "chipGlyph": "#6B3F0E",
+      "logButtonFill": "#FFF8EC",
+      "logButtonLabel": "#2E2418",
+      "logButtonGlyph": "#8E5212",
+      "stopFill": "#9A4C1C",
+      "stopLabel": "#FFFFFF",
+      "estimateOutline": "#957F62",
+      "tabInactive": "#62513C",
+      "tabSelected": "#2E2418",
+      "tabSelectedFill": {
+        "hex": "#2E2418",
+        "opacity": 0.08
+      },
+      "mockGlassBar": {
+        "hex": "#FFFDF9",
+        "opacity": 0.72
+      },
+      "controlOutline": null
+    },
+    "dark": {
+      "background": "#1A150F",
+      "surfaceRaised": "#272018",
+      "surfaceRecessed": "#120E09",
+      "textPrimary": "#F5EADB",
+      "textSecondary": "#C2B29C",
+      "separator": "#362D22",
+      "timer": "#F2B565",
+      "chipFill": "#3A2C18",
+      "chipGlyph": "#F2B565",
+      "logButtonFill": "#272018",
+      "logButtonLabel": "#F5EADB",
+      "logButtonGlyph": "#F2B565",
+      "stopFill": "#F2B565",
+      "stopLabel": "#2A1A06",
+      "estimateOutline": "#756650",
+      "tabInactive": "#C2B29C",
+      "tabSelected": "#F5EADB",
+      "tabSelectedFill": {
+        "hex": "#FFF0DC",
+        "opacity": 0.1
+      },
+      "mockGlassBar": {
+        "hex": "#2C282E",
+        "opacity": 0.62
+      },
+      "controlOutline": null
+    },
+    "night": {
+      "background": "#000000",
+      "surfaceRaised": "#000000",
+      "surfaceRecessed": "#140D06",
+      "textPrimary": "#E8A15E",
+      "textSecondary": "#B47C45",
+      "separator": "#26190C",
+      "timer": "#F0AC68",
+      "chipFill": "#1F1409",
+      "chipGlyph": "#E8A15E",
+      "logButtonFill": "#000000",
+      "logButtonLabel": "#E8A15E",
+      "logButtonGlyph": "#E8A15E",
+      "stopFill": "#2C1B0B",
+      "stopLabel": "#F0AC68",
+      "estimateOutline": "#7C5634",
+      "tabInactive": "#A87244",
+      "tabSelected": "#E8A15E",
+      "tabSelectedFill": {
+        "hex": "#E8A15E",
+        "opacity": 0.1
+      },
+      "mockGlassBar": {
+        "hex": "#100A05",
+        "opacity": 0.92
+      },
+      "controlOutline": "#7F5227"
+    }
+  },
+  "shadow": {
+    "light": {
+      "raised": [
+        {
+          "kind": "innerHighlight",
+          "color": "#FFFFFF",
+          "opacity": 0.85,
+          "x": 0,
+          "y": 1,
+          "cssBlur": 0,
+          "swiftUIRadius": 0,
+          "edge": "top"
+        },
+        {
+          "kind": "drop",
+          "color": "#5A3C28",
+          "opacity": 0.14,
+          "x": 0,
+          "y": 6,
+          "cssBlur": 14,
+          "swiftUIRadius": 7
+        },
+        {
+          "kind": "drop",
+          "color": "#5A3C28",
+          "opacity": 0.1,
+          "x": 0,
+          "y": 1,
+          "cssBlur": 2,
+          "swiftUIRadius": 1
+        }
+      ],
+      "raisedPressed": [
+        {
+          "kind": "drop",
+          "color": "#5A3C28",
+          "opacity": 0.12,
+          "x": 0,
+          "y": 2,
+          "cssBlur": 4,
+          "swiftUIRadius": 2
+        }
+      ],
+      "recessed": [
+        {
+          "kind": "inner",
+          "color": "#5A3C28",
+          "opacity": 0.14,
+          "x": 0,
+          "y": 2,
+          "cssBlur": 5,
+          "swiftUIRadius": 2.5
+        },
+        {
+          "kind": "inner",
+          "color": "#FFFFFF",
+          "opacity": 0.6,
+          "x": 0,
+          "y": -1,
+          "cssBlur": 0,
+          "swiftUIRadius": 0
+        }
+      ]
+    },
+    "dark": {
+      "raised": [
+        {
+          "kind": "innerHighlight",
+          "color": "#FFFFFF",
+          "opacity": 0.07,
+          "x": 0,
+          "y": 1,
+          "cssBlur": 0,
+          "swiftUIRadius": 0,
+          "edge": "top"
+        },
+        {
+          "kind": "drop",
+          "color": "#000000",
+          "opacity": 0.45,
+          "x": 0,
+          "y": 8,
+          "cssBlur": 18,
+          "swiftUIRadius": 9
+        }
+      ],
+      "raisedPressed": [
+        {
+          "kind": "drop",
+          "color": "#000000",
+          "opacity": 0.35,
+          "x": 0,
+          "y": 2,
+          "cssBlur": 4,
+          "swiftUIRadius": 2
+        }
+      ],
+      "recessed": [
+        {
+          "kind": "inner",
+          "color": "#000000",
+          "opacity": 0.5,
+          "x": 0,
+          "y": 2,
+          "cssBlur": 6,
+          "swiftUIRadius": 3
+        }
+      ]
+    },
+    "night": {
+      "raised": [
+        {
+          "kind": "strokeInside",
+          "color": "#7F5227",
+          "opacity": 1,
+          "width": 1.5
+        }
+      ],
+      "raisedPressed": [
+        {
+          "kind": "strokeInside",
+          "color": "#7F5227",
+          "opacity": 1,
+          "width": 1.5
+        }
+      ],
+      "recessed": []
+    }
+  },
+  "grain": {
+    "light": {
+      "asset": "PebbleGrain",
+      "files": [
+        "assets/pebble-grain.png",
+        "assets/pebble-grain@2x.png",
+        "assets/pebble-grain@3x.png"
+      ],
+      "tileSizePt": 180,
+      "maxAlpha": 0.09,
+      "blend": "normal",
+      "drawOn": "background only"
+    },
+    "dark": null,
+    "night": null
+  },
+  "radius": {
+    "card": 34,
+    "tray": 34,
+    "logButton": 34,
+    "runningRowTimeline": 30,
+    "estimateBox": 22,
+    "banner": 22,
+    "pill": "capsule",
+    "chip": "circle",
+    "bottomAccessory": "capsule",
+    "accessoryButton": "capsule",
+    "style": "continuous"
+  },
+  "spacing": {
+    "screenMargin": 16,
+    "sectionGapToday": 12,
+    "sectionGapTimeline": 10,
+    "cardPaddingTop": 16,
+    "cardPaddingHorizontal": 18,
+    "cardPaddingBottom": 14,
+    "cardHeaderGap": 12,
+    "timerTopGap": 6,
+    "cardFooterTopGap": 8,
+    "trayPaddingVertical": 6,
+    "rowPaddingHorizontal": 16,
+    "rowChipToText": 14,
+    "separatorLeadingInset": 70,
+    "estimatePaddingVertical": 12,
+    "estimatePaddingHorizontal": 16,
+    "estimateIconGap": 12,
+    "logButtonGap": 12,
+    "logButtonsAboveTabBar": 24,
+    "bannerPaddingLeading": 16,
+    "bannerPaddingTrailing": 10,
+    "bannerPaddingVertical": 8,
+    "bannerAboveButtons": 16,
+    "accessoryInnerPadding": 7,
+    "accessoryButtonGap": 8,
+    "sectionHeaderTop": 10,
+    "sectionHeaderLeading": 18,
+    "sectionHeaderBottom": 2
+  },
+  "size": {
+    "minTapTarget": 44,
+    "chipToday": 40,
+    "chipTimeline": 34,
+    "chipGlyphToday": 21,
+    "chipGlyphTimeline": 18,
+    "logButtonHeight": 106,
+    "logButtonGlyph": 30,
+    "stopGlyph": 26,
+    "pillHeight": 44,
+    "pillPaddingHorizontal": 16,
+    "pillGlyph": 17,
+    "rowMinHeightToday": 68,
+    "rowMinHeightTimeline": 52,
+    "runningRowMinHeightTimeline": 68,
+    "bannerMinHeight": 56,
+    "bottomAccessoryHeight": 60,
+    "accessoryButtonHeight": 46,
+    "navButton": 44,
+    "estimateDash": [
+      5,
+      4
+    ],
+    "estimateStroke": 1.5,
+    "nightOutline": 1.5,
+    "separator": 1
+  },
+  "type": {
+    "screenTitle": {
+      "size": 34,
+      "lineHeight": 41,
+      "weight": "bold",
+      "textStyle": "largeTitle"
+    },
+    "timerValue": {
+      "size": 54,
+      "lineHeight": 60,
+      "weight": "bold",
+      "textStyle": "largeTitle",
+      "scaled": "@ScaledMetric(relativeTo: .largeTitle)",
+      "maxSize": 76,
+      "monospacedDigits": true,
+      "unitScale": 0.42
+    },
+    "timerElapsedLabel": {
+      "size": 17,
+      "lineHeight": 22,
+      "weight": "medium",
+      "textStyle": "body",
+      "color": "textSecondary"
+    },
+    "timelineElapsed": {
+      "size": 22,
+      "lineHeight": 28,
+      "weight": "bold",
+      "textStyle": "title2",
+      "monospacedDigits": true
+    },
+    "cardTitle": {
+      "size": 17,
+      "lineHeight": 22,
+      "weight": "semibold",
+      "textStyle": "headline"
+    },
+    "rowTitle": {
+      "size": 17,
+      "lineHeight": 22,
+      "weight": "semibold",
+      "textStyle": "headline"
+    },
+    "rowTitleTimeline": {
+      "size": 16,
+      "lineHeight": 20,
+      "weight": "semibold",
+      "textStyle": "callout"
+    },
+    "rowSubtitle": {
+      "size": 15,
+      "lineHeight": 20,
+      "weight": "medium",
+      "textStyle": "subheadline",
+      "mockupSize": 14
+    },
+    "rowSubtitleTimeline": {
+      "size": 13,
+      "lineHeight": 16,
+      "weight": "medium",
+      "textStyle": "footnote"
+    },
+    "rowTrailingTime": {
+      "size": 15,
+      "lineHeight": 20,
+      "weight": "semibold",
+      "textStyle": "subheadline",
+      "mockupSize": 14
+    },
+    "sectionHeader": {
+      "size": 12,
+      "lineHeight": 15,
+      "weight": "semibold",
+      "textStyle": "caption",
+      "uppercase": true,
+      "tracking": 0.6
+    },
+    "meta": {
+      "size": 15,
+      "lineHeight": 20,
+      "weight": "medium",
+      "textStyle": "subheadline"
+    },
+    "estimate": {
+      "size": 16,
+      "lineHeight": 21,
+      "weight": "medium",
+      "textStyle": "callout",
+      "timeWeight": "bold"
+    },
+    "estimateFootnote": {
+      "size": 13,
+      "lineHeight": 17,
+      "weight": "regular",
+      "textStyle": "footnote"
+    },
+    "logButtonLabel": {
+      "size": 17,
+      "lineHeight": 20,
+      "weight": "semibold",
+      "textStyle": "headline"
+    },
+    "stopLabel": {
+      "size": 16,
+      "lineHeight": 19,
+      "weight": "semibold",
+      "textStyle": "callout"
+    },
+    "pillLabel": {
+      "size": 15,
+      "lineHeight": 18,
+      "weight": "semibold",
+      "textStyle": "subheadline"
+    },
+    "bannerTitle": {
+      "size": 15,
+      "lineHeight": 19,
+      "weight": "semibold",
+      "textStyle": "subheadline"
+    },
+    "bannerSubtitle": {
+      "size": 13,
+      "lineHeight": 17,
+      "weight": "medium",
+      "textStyle": "footnote"
+    },
+    "design": "rounded"
+  },
+  "motion": {
+    "press": {
+      "scale": 0.97,
+      "spring": {
+        "response": 0.4,
+        "dampingFraction": 0.85
+      },
+      "nightOrReduceMotion": {
+        "scale": 1.0,
+        "opacity": 0.7,
+        "duration": 0.12
+      }
+    },
+    "banner": {
+      "insert": "move(edge: .bottom) + opacity",
+      "spring": {
+        "response": 0.4,
+        "dampingFraction": 0.9
+      },
+      "savedAutoDismissSeconds": 4,
+      "failedAutoDismiss": false
+    },
+    "timerDigits": "contentTransition(.numericText(countsDown: false)); off when Reduce Motion is on",
+    "newRow": {
+      "insert": "opacity + move(edge: .top)",
+      "duration": 0.25
+    }
+  },
+  "haptics": {
+    "pressDay": ".sensoryFeedback(.impact(flexibility: .soft), trigger:) / UIImpactFeedbackGenerator(style: .soft)",
+    "pressNight": "none",
+    "saveSucceeded": ".sensoryFeedback(.success, trigger:) / UINotificationFeedbackGenerator().notificationOccurred(.success)",
+    "saveFailed": ".sensoryFeedback(.warning, trigger:) / UINotificationFeedbackGenerator().notificationOccurred(.warning)",
+    "timerStarted": ".sensoryFeedback(.impact(flexibility: .soft), trigger:) after the start is saved",
+    "incomingPartnerEntry": "none"
+  }
+}

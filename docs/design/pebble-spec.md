@@ -1,0 +1,535 @@
+# Pebble design spec
+
+Pebble is the UI design for Changelog, an iPhone baby-care tracker for two caregivers. This spec is for a SwiftUI implementer who can't see the mockups, so every screen is also described in words and numbers.
+
+The tokens in `pebble-tokens.json` are the source of truth for values; this file explains how to use them. Mockups for checking by eye are in `mockups/`.
+
+Target: iPhone only, iOS 26 or later, SwiftUI, Liquid Glass system bars. All sizes are in points.
+
+## 1. Principles
+
+1. **Raised means you can press it. Recessed means it is a record.** Buttons, the Switch pill and banners are raised. The running-feed card, the record tray and timeline rows are recessed.
+2. **Soft by day, flat at night.** Light mode has depth and a faint grain. Dark mode has depth and no grain. Night has no shadows or grain: controls get a thin outline, and records get a slightly lighter fill.
+3. **What is happening now comes first.** A running feed is the first thing on Today and on Timeline. The next-feed estimate comes after it, never before.
+4. **One Stop per screen, low in reach.** On Today it is the middle log button. On every other tab it is in the bottom accessory, above the tab bar.
+5. **Words over color.** Who logged an entry, sync state and estimates are always written out. Color never carries meaning alone.
+6. **Saved only after the local write succeeds.** No success banner or haptic before that.
+7. **Estimates are never alarms.** They are drawn dashed, always labelled "Next feed estimate", never count down, never change color, and never notify.
+
+## 2. Modes
+
+There are three palettes:
+
+| Mode | When | Notes |
+|---|---|---|
+| `light` | System light appearance, night off | Depth and grain |
+| `dark` | System dark appearance, night off | Depth, no grain |
+| `night` | Night palette active | App-owned. Flat, warm amber on black |
+
+Night setting: Settings > Display > Night palette, with **Off**, **On** and **Automatic** (default). Automatic is active from 10:00 PM to 6:00 AM local time. Store it in `@AppStorage("nightPalette")`.
+
+Resolve the mode once at the root and pass it down:
+
+```swift
+enum PebbleMode { case light, dark, night }
+
+// At the root view:
+@Environment(\.colorScheme) private var colorScheme
+@AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
+// nightActive = nightSetting == .on || (nightSetting == .automatic && (hour >= 22 || hour < 6))
+// mode = nightActive ? .night : (colorScheme == .dark ? .dark : .light)
+// Apply .preferredColorScheme(nightActive ? .dark : nil) so sheets, keyboards and menus are dark at night.
+// Inject: .environment(\.pebbleMode, mode) and .environment(\.pebblePalette, Pebble.palette(for: mode))
+```
+
+Re-check Automatic every minute, for example with `TimelineView(.everyMinute)` at the root.
+
+The night palette can't change the status bar, widgets or Control Center. It applies to app content only.
+
+## 3. Color
+
+Names match `pebble-tokens.json > color`. Build a `PebblePalette` struct with one instance per mode. Don't put these colors in the asset catalog's Any/Dark slots, because night is a third mode.
+
+| Token | Light | Dark | Night | Use |
+|---|---|---|---|---|
+| `background` | `#F6EBD9` | `#1A150F` | `#000000` | Screen background |
+| `surfaceRaised` | `#FFF8EC` | `#272018` | `#000000` | Raised surfaces: Switch pill, banners, nav buttons |
+| `surfaceRecessed` | `#EEDFC6` | `#120E09` | `#140D06` | Running card, record tray, Timeline running row |
+| `textPrimary` | `#2E2418` | `#F5EADB` | `#E8A15E` | Titles, values |
+| `textSecondary` | `#62513C` | `#C2B29C` | `#B47C45` | Subtitles, status, times, section headers |
+| `separator` | `#E0CEAF` | `#362D22` | `#26190C` | Row separators inside trays |
+| `timer` | `#643B0D` | `#F2B565` | `#F0AC68` | Today timer digits |
+| `chipFill` | `#F2DAB0` | `#3A2C18` | `#1F1409` | Glyph chip background |
+| `chipGlyph` | `#6B3F0E` | `#F2B565` | `#E8A15E` | Glyph inside chips |
+| `logButtonFill` | `#FFF8EC` | `#272018` | `#000000` | Bottle, Nursing, Diaper buttons |
+| `logButtonLabel` | `#2E2418` | `#F5EADB` | `#E8A15E` | Their labels |
+| `logButtonGlyph` | `#8E5212` | `#F2B565` | `#E8A15E` | Their glyphs |
+| `stopFill` | `#9A4C1C` | `#F2B565` | `#2C1B0B` | Stop button and accessory Stop |
+| `stopLabel` | `#FFFFFF` | `#2A1A06` | `#F0AC68` | Stop label and glyph |
+| `estimateOutline` | `#957F62` | `#756650` | `#7C5634` | Dashed estimate outline; accessory Switch outline |
+| `tabInactive` | `#62513C` | `#C2B29C` | `#A87244` | Tab labels (mockup) |
+| `tabSelected` | `#2E2418` | `#F5EADB` | `#E8A15E` | Tab tint |
+
+Other colors:
+- `tabSelectedFill` is the selected-tab highlight used in the mockups. With the native tab bar, set only `.tint(palette.tabSelected)` and let the system draw the selection.
+- `mockGlassBar` is how the mockups fake the Liquid Glass bar. Use the native bar.
+- `controlOutline` (night only, `#7F5227`) is the 1.5 pt outline drawn inside every raised control at night.
+- Warm shadow color, light mode only: `#5A3C28`, used at the opacities listed in section 4.
+
+## 4. Depth
+
+### Recipes per mode
+
+| Style | Light | Dark | Night |
+|---|---|---|---|
+| Raised (buttons, Switch pill, banner, nav buttons) | Fill `surfaceRaised`, or `logButtonFill` / `stopFill`. Top inner highlight: white 85%, 1 pt. Drop shadow `#5A3C28` 14%, y 6, radius 7. Drop shadow `#5A3C28` 10%, y 1, radius 1 | Same fills. Top inner highlight: white 7%, 1 pt. Drop shadow black 45%, y 8, radius 9 | Fill as listed, plus `controlOutline` stroke 1.5 pt inside the shape. No shadow |
+| Raised, pressed | Scale 0.97. Shadows replaced by one drop shadow `#5A3C28` 12%, y 2, radius 2 | Scale 0.97. Drop shadow black 35%, y 2, radius 2 | No scale. Opacity 0.7 |
+| Recessed (running card, tray, timeline running row) | Fill `surfaceRecessed`. Inner shadow `#5A3C28` 14%, y 2, radius 2.5. Inner highlight white 60%, y -1, radius 0 | Fill `surfaceRecessed`. Inner shadow black 50%, y 2, radius 3 | Fill `surfaceRecessed` only. No outline |
+
+Shadow radii above are SwiftUI `radius` values. The tokens also list the CSS blur, which is about twice the SwiftUI radius.
+
+### SwiftUI recipes
+
+```swift
+let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
+
+// Recessed, light
+shape.fill(palette.surfaceRecessed
+    .shadow(.inner(color: warm.opacity(0.14), radius: 2.5, x: 0, y: 2))
+    .shadow(.inner(color: .white.opacity(0.60), radius: 0, x: 0, y: -1)))
+
+// Raised, light
+shape.fill(palette.surfaceRaised)
+    .shadow(color: warm.opacity(0.14), radius: 7, x: 0, y: 6)
+    .shadow(color: warm.opacity(0.10), radius: 1, x: 0, y: 1)
+    .overlay(shape.strokeBorder(
+        LinearGradient(colors: [.white.opacity(0.85), .clear],
+                       startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.15)),
+        lineWidth: 1))
+
+// Raised, night
+shape.fill(palette.logButtonFill)
+    .overlay(shape.strokeBorder(palette.controlOutline, lineWidth: 1.5))
+```
+
+`ShapeStyle.shadow(.inner(...))` requires iOS 16 or later, so it is available. Wrap these in two view modifiers, `.pebbleRaised(radius:)` and `.pebbleRecessed(radius:)`, that switch on `pebbleMode`.
+
+Performance: depth must not redraw every second. Keep the ticking timer text out of the shadowed shape's view so the shadow doesn't re-render. If profiling shows cost, use `.compositingGroup()` or `.drawingGroup()` on static cards.
+
+## 5. Grain (light mode only)
+
+- **Asset:** an image set named `PebbleGrain`, built from `assets/pebble-grain.png`, `@2x` and `@3x` (180, 360 and 540 px). It is a 180 pt tile of warm brown noise on transparent, with a maximum alpha of about 8%.
+- **Use:** on the screen background only, never on cards or buttons:
+  ```swift
+  palette.background
+      .overlay(Image("PebbleGrain").resizable(resizingMode: .tile))
+      .ignoresSafeArea()
+  ```
+- Off in dark and night modes, and off when Reduce Transparency or Increase Contrast is on.
+
+## 6. Type
+
+SF Pro Rounded everywhere: apply `.fontDesign(.rounded)` once at the root. Use text styles so Dynamic Type works. The sizes below are the defaults at the Large content size.
+
+| Token | Default size / line height | Weight | SwiftUI | Used for |
+|---|---|---|---|---|
+| `screenTitle` | 34/41 | Bold | `.largeTitle.bold()` | "Today", "Tonight", "Timeline" |
+| `timerValue` | 54/60 | Bold | `.system(size: timerSize, weight: .bold)` + `.monospacedDigit()`, with `@ScaledMetric(relativeTo: .largeTitle) var timerSize = 54`, capped at 76 | Running timer digits on Today |
+| (units inside timer) | 0.42 × timer size (about 23) | Bold | Same font at `timerSize * 0.42` | "m", "s" after the digits |
+| `timerElapsedLabel` | 17/22 | Medium | `.body.weight(.medium)` | "elapsed" next to the timer |
+| `timelineElapsed` | 22/28 | Bold | `.title2.bold().monospacedDigit()` | "8m 42s elapsed" in the Timeline running row |
+| `cardTitle` / `rowTitle` | 17/22 | Semibold | `.headline` | "Nursing, left side", "Bottle, 120 mL" |
+| `rowTitleTimeline` | 16/20 | Semibold | `.callout.weight(.semibold)` | Timeline row titles |
+| `rowSubtitle` | 15/20 | Medium | `.subheadline.weight(.medium)` | "2 h 5 min ago, by Partner", card status line. The mockup uses 14; use the text style |
+| `rowSubtitleTimeline` | 13/16 | Medium | `.footnote.weight(.medium)` | "by Partner", running-row status |
+| `rowTrailingTime` | 15/20 | Semibold | `.subheadline.weight(.semibold).monospacedDigit()` | "1:56 PM" on Timeline rows |
+| `sectionHeader` | 12/15 | Semibold | `.caption.weight(.semibold)`, `.textCase(.uppercase)`, `.tracking(0.6)` | "AFTERNOON" |
+| `meta` | 15/20 | Medium | `.subheadline.weight(.medium)` | Timeline day summary and sync line |
+| `estimate` | 16/21 | Medium, time Bold | `.callout.weight(.medium)`; time `.bold()` | Estimate box main line |
+| `estimateFootnote` | 13/17 | Regular | `.footnote` | "From the last 3 feeds" |
+| `logButtonLabel` | 17/20 | Semibold | `.headline` | "Bottle", "Diaper", "Nursing" |
+| `stopLabel` | 16/19 | Semibold | `.callout.weight(.semibold)` | "Stop nursing" on the big button, on two lines |
+| `pillLabel` | 15/18 | Semibold | `.subheadline.weight(.semibold)` | "Switch to right", "Retry", accessory buttons |
+| `bannerTitle` | 15/19 | Semibold | `.subheadline.weight(.semibold)` | Banner first line |
+| `bannerSubtitle` | 13/17 | Medium | `.footnote.weight(.medium)` | Banner second line |
+
+Text colors: titles and values use `textPrimary`. Subtitles, status lines, times, section headers and "elapsed" use `textSecondary`. The Today timer digits use `timer`. On Timeline, the elapsed line uses `textPrimary`.
+
+## 7. Shape
+
+Corners: always `RoundedRectangle(cornerRadius:style: .continuous)`.
+
+| Element | Radius |
+|---|---|
+| Running-feed card (Today), record tray, log buttons, Stop button | 34 |
+| Timeline running row | 30 |
+| Estimate box, banner | 22 |
+| Switch pill, Retry pill, bottom accessory and its buttons | `Capsule()` |
+| Glyph chips | `Circle()` |
+
+Pebble's capsule and tray rules:
+- Anything you tap that holds a single line of text is a capsule: Switch, Retry, and the accessory buttons.
+- The log buttons are not capsules. They are tall (106 pt) with a 34 pt corner radius, so they read as soft pebbles.
+- Records always sit together in **one recessed tray**, never as separate floating cards:
+  - On Today, the tray holds the last bottle and the last diaper.
+  - On Timeline, one tray holds all sections, with section headers inside it.
+- Inside a tray, rows are separated by a 1 pt `separator` line inset 70 from the leading edge. There is no line above the first row.
+
+## 8. Spacing and sizes
+
+| Token | Value |
+|---|---|
+| Screen side margin | 16 |
+| Vertical gap between blocks, Today | 12 |
+| Vertical gap between blocks, Timeline | 10 |
+| Running card padding | top 16, sides 18, bottom 14 |
+| Running card: chip to title gap | 12 |
+| Running card: title to timer | 6 |
+| Running card: timer to footer | 8 |
+| Tray vertical padding | 6 |
+| Row horizontal padding | 16 |
+| Row: chip to text gap | 14 |
+| Row min height | 68 Today, 52 Timeline |
+| Chip | 40 Today (glyph 21), 34 Timeline (glyph 18) |
+| Estimate box padding | 12 vertical, 16 horizontal; icon (22) to text gap 12 |
+| Log buttons | height 106, gap 12, glyph 30 (Stop glyph 26), 24 above the tab bar |
+| Switch pill | height 44, horizontal padding 16, glyph 17, gap 7 |
+| Bottom accessory | height 60, capsule; inner padding 7; two buttons of height 46 with gap 8 |
+| Banner | min height 56; padding 8 top and bottom, 16 leading, 10 trailing; 16 above the log buttons |
+| Nav buttons (top right) | 44 × 44 circle |
+| Minimum tap target | 44 × 44 everywhere |
+
+## 9. Symbols
+
+| Use | Symbol |
+|---|---|
+| Bottle | Custom: `assets/glyph-bottle.svg` |
+| Diaper | Custom: `assets/glyph-diaper.svg` |
+| Nursing, left | `circle.lefthalf.filled`, or custom `assets/glyph-nurse.svg` |
+| Nursing, right | `circle.righthalf.filled`, or custom `assets/glyph-nurseR.svg` |
+| Nursing, both | `circle.fill` |
+| Stop | `stop.fill` |
+| Switch side | `arrow.left.arrow.right` |
+| Estimate | `clock` |
+| Synced | `checkmark.icloud` |
+| Waiting to sync | `icloud.and.arrow.up` |
+| Sync failed / save failed | `exclamationmark.circle` |
+| Retry | `arrow.counterclockwise` |
+| Caregivers (Today nav) | `person.2` |
+| Add entry (Timeline nav) | `plus` |
+| Disclosure | `chevron.right` |
+| Tabs | Today `clock`, Timeline `list.bullet`, Growth `chart.line.uptrend.xyaxis`, More `ellipsis` |
+
+The custom glyphs are 24 × 24 outline paths with a 1.8 stroke and round caps and joins. Two ways to use them:
+- **Preferred:** turn them into custom SF Symbols with the SF Symbols app's template, so they follow Dynamic Type and weight.
+- **Quick option:** load the SVGs as template images with "Preserve Vector Data" on.
+
+Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph` on log buttons.
+
+## 10. Screens
+
+### Today (Quick log), with a feed running
+
+Top to bottom inside a `ScrollView`, 16 pt side margins:
+
+1. **Nav bar.** Large title "Today" (or "Tonight" from 8 PM to 6 AM), plus a top-trailing glass button with `person.2` (label "Caregivers"). For the rounded large title, use `UINavigationBarAppearance` with a bold 34 pt `UIFont` whose descriptor is `.withDesign(.rounded)`.
+2. **Running-feed card** (recessed, radius 34):
+   - Header row: a 40 pt chip with the side glyph, then "Nursing, left side" (`cardTitle`).
+   - Timer row, baseline aligned: "8m 42s" in `timerValue` with the units at 0.42 size, then "elapsed" (`timerElapsedLabel`, `textSecondary`), 10 pt apart.
+   - Footer row:
+     - Leading, filling the space: the status line "Started 2:32 PM by you. Synced." (`rowSubtitle`, `textSecondary`, up to 2 lines).
+     - Trailing: the Switch pill "Switch to right" (raised capsule, 44 tall).
+3. **Record tray** (recessed, radius 34). Two rows:
+   - Bottle: chip with the bottle glyph, "Bottle, 120 mL" (`rowTitle`), "2 h 5 min ago, by Partner" (`rowSubtitle`), and a trailing `chevron.right` in `textSecondary`.
+   - Diaper: the same layout, "Diaper, wet", "45 min ago, by Partner".
+   - Tapping a row opens that entry for editing.
+4. **Estimate box**:
+   - A dashed outline in `estimateOutline`, 1.5 pt, dash [5, 4], radius 22, with no fill.
+   - Leading `clock` icon.
+   - Line 1: "Next feed estimate: around **5:15 PM**".
+   - Line 2: "From the last 3 feeds" (`estimateFootnote`).
+5. **Log buttons**, pinned with `.safeAreaInset(edge: .bottom)` so they stay 24 pt above the tab bar. Three equal raised buttons, 106 tall, 12 apart, each a glyph above a label:
+   - **Bottle** (bottle glyph).
+   - **Stop nursing**: `stopFill`, label on two lines "Stop" / "nursing" in `stopLabel` color, `stop.fill` glyph. It replaces the Nursing button while a feed runs.
+   - **Diaper** (diaper glyph).
+
+The content scrolls under the log buttons. There are no other bottom controls on Today.
+
+### Today, idle (no feed running)
+
+- The running card becomes a **Last feed** card (recessed, same size):
+  - Header: chip and "Last feed".
+  - Value row: "14 min" in `textPrimary` (digits 40 pt bold, "min" at half size), then "nursing, right side".
+  - Status line: "Ended 3:20 AM by you. Saved on this iPhone. Waiting to sync."
+  - If the last feed was a bottle, the value is "90 mL" and the label is "bottle".
+- The middle log button becomes **Nursing** (`circle.lefthalf.filled` glyph, normal log button style). Tapping it asks for the side (Left, Right, Both) in a small menu, then starts the timer.
+
+### Timeline, with a feed running
+
+Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
+
+1. **Nav bar.** Large title "Timeline", plus a top-trailing glass `plus` button (label "Add entry").
+2. **Running row** (recessed, radius 30, min height 68, padding 8, leading 12):
+   - A 34 pt chip.
+   - Three lines:
+     - "Nursing, left side" (`cardTitle`, `textPrimary`).
+     - "8m 42s elapsed" (`timelineElapsed`, `textPrimary`).
+     - "Started 2:32 PM by you. Synced." (`rowSubtitleTimeline`).
+   - No buttons in this row. Switch and Stop are in the bottom accessory.
+3. **Estimate box.** The same as Today, without the footnote line.
+4. **Day summary** (`meta`, `textSecondary`):
+   - Line 1: "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress." At night: "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
+   - Line 2: a sync icon and "All entries synced, 1 min ago", or "1 entry waiting to sync: the feed in progress".
+5. **One record tray** (recessed, radius 34) holding:
+   - Section headers ("AFTERNOON", "MORNING", or at night "AFTER MIDNIGHT", "SUNDAY EVENING").
+   - Rows, newest first: a 34 pt chip, title (`rowTitleTimeline`, for example "Diaper, wet" or "Nursing, right, 14 min"), "by Partner" or "by you" (`rowSubtitleTimeline`), and a trailing time "1:56 PM" (`rowTrailingTime`, `textSecondary`). Rows open the editor on tap.
+6. **Bottom accessory** (see section 11).
+
+Section rules:
+- Morning is 5:00 to 11:59, Afternoon 12:00 to 4:59 PM, Evening 5:00 to 11:59 PM, and After midnight 12:00 to 4:59 AM.
+- A section from the previous calendar day gets the weekday in front, for example "SUNDAY EVENING".
+
+## 11. Components
+
+### Running-feed card
+- Recessed, radius 34.
+- VoiceOver: a single element, `.accessibilityElement(children: .combine)`, with a label like "Nursing, left side, 8 minutes 42 seconds elapsed. Started 2:32 PM by you. Synced."
+- Add `.accessibilityAddTraits(.updatesFrequently)`, and keep the Switch pill as a separate element.
+- Elapsed time comes from the stored start date, not a counter:
+  ```swift
+  TimelineView(.periodic(from: feed.start, by: 1)) { context in
+      let seconds = Int(context.date.timeIntervalSince(feed.start))
+      ElapsedText(seconds: seconds) // "8m 42s"; 1 hour or more: "1h 05m"
+          .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
+  }
+  ```
+
+### Record row (Today)
+- Min height 68, inside the tray. Chip 40 with `chipFill` and `chipGlyph`.
+- Title, then subtitle with "ago" and who logged it.
+- Chevron. Full-row tap target. VoiceOver adds the hint "Opens the entry".
+
+### Timeline row
+- Min height 52, chip 34, title, "by you" or "by Partner", trailing time. Full-row tap target.
+
+### Log buttons
+- A custom `ButtonStyle` that applies `.pebbleRaised(radius: 34)` and the press behavior from section 12.
+- Glyph 30 in `logButtonGlyph`, label in `logButtonLabel`.
+- Each button is at least 106 × 106 (about a third of the width minus gaps), well above 44.
+
+### Stop
+- The same component as the log buttons, with `stopFill` and `stopLabel`. Raised in light and dark, outlined at night.
+- VoiceOver label "Stop nursing", hint "Ends and saves the feed".
+- Tapping Stop ends the feed at the tap time, writes it locally, then shows the saved banner. There is no confirmation dialog; the entry can be edited later.
+
+### Switch
+- On Today: a raised capsule, 44 tall, with `arrow.left.arrow.right` and "Switch to right" or "Switch to left" (`pillLabel`, `textPrimary`).
+- In the accessory: an outlined capsule, 46 tall, with a 1.5 pt `estimateOutline` stroke, no fill, and the same label.
+- Switching records the side change at the tap time. The timer keeps running.
+
+### Estimate box
+- Dashed outline only. Not tappable on Today; a tap may open an explanation sheet later, but it must never set an alarm or reminder.
+- If there are fewer than 3 feeds, show "Next feed estimate appears after 3 feeds."
+
+### Bottom accessory (every tab except Today, only while a feed runs)
+- Attach `.tabViewBottomAccessory { ... }` to the `TabView`.
+- Content: two equal capsules, 46 tall, 8 apart, with 7 pt inner padding:
+  - "Switch to right" (outlined).
+  - "Stop nursing" (`stopFill`, `stopLabel`, `stop.fill` glyph). At night it also gets the `controlOutline` stroke.
+- Set `.tabBarMinimizeBehavior(.never)` while a feed is running, so the accessory stays above the tab bar instead of moving inline.
+- If your SDK shows an empty accessory when there is no content, use `.safeAreaInset(edge: .bottom)` on those tab roots instead.
+
+### Saved banner
+- A raised rounded rectangle (radius 22, min height 56), 16 above the log buttons.
+- Leading icon `icloud.and.arrow.up` (waiting) or `checkmark.icloud` (synced).
+- Title, for example "Feed saved on this iPhone" (`bannerTitle`); subtitle "Waiting to sync with Partner" (`bannerSubtitle`).
+- Shown only after the local write commits. It dismisses after 4 seconds.
+- Post `AccessibilityNotification.Announcement("Feed saved on this iPhone").post()`.
+
+### Failed banner
+- Same shape, with leading `exclamationmark.circle`.
+- Title "Couldn't save the feed"; subtitle "Your entry is kept on this screen."
+- Trailing raised capsule "Retry" with `arrow.counterclockwise`.
+- Stays until Retry succeeds or the user dismisses it. Keep the unsaved entry in memory and on screen, with no success haptic.
+
+### Nav buttons
+- 44 pt glass circles in the toolbar (`ToolbarItem(placement: .topBarTrailing)`).
+- Label "Caregivers" on Today and "Add entry" on Timeline.
+
+### Tab bar
+- Native `TabView` with the `Tab` API: Today, Timeline, Growth, More.
+- `.tint(palette.tabSelected)`. Don't restyle the glass bar.
+
+### Home Screen widget (systemSmall)
+- Background: `.containerBackground(palette.surfaceRaised, for: .widget)`, light palette by day, night palette after 10 PM if night is Automatic or On.
+- Rows (times only, no amounts or sides):
+  - "Changelog" (caption, `textSecondary`).
+  - Nursing glyph, "Feed started", "8m ago".
+  - Diaper glyph, "Diaper", "45m ago".
+  - Then a dashed estimate box: "Next feed estimate" over "5:15 PM".
+
+### Lock Screen widget (accessoryRectangular)
+- System rendered, no glyphs. Three rows:
+  - "Feed started" / "6 min ago".
+  - "Last change" / "8 min ago".
+  - "Next feed estimate" / "~5:50 AM".
+- Mark the values `.privacySensitive()`, so they redact when the user has turned on hiding data on the locked screen.
+
+## 12. Motion
+
+| What | How |
+|---|---|
+| Press (light, dark) | `.scaleEffect(isPressed ? 0.97 : 1)` and pressed shadows, `.animation(.spring(response: 0.4, dampingFraction: 0.85), value: isPressed)` |
+| Press (night, or Reduce Motion on) | No scale. `.opacity(isPressed ? 0.7 : 1)`, `.easeOut(duration: 0.12)` |
+| Timer digits | `.contentTransition(.numericText(countsDown: false))` with `.animation(.default, value: seconds)`; `.identity` when Reduce Motion is on |
+| Banner in and out | `.transition(.move(edge: .bottom).combined(with: .opacity))`, `.spring(response: 0.4, dampingFraction: 0.9)`; opacity only with Reduce Motion |
+| New Timeline row | `.transition(.opacity.combined(with: .move(edge: .top)))`, 0.25 s |
+| Partner's entry arriving | Same as a new row, with no other highlight |
+
+Read Reduce Motion with `@Environment(\.accessibilityReduceMotion)`.
+
+## 13. Haptics
+
+| Event | SwiftUI | UIKit equivalent |
+|---|---|---|
+| Press a log button, Switch or Stop (light and dark only) | `.sensoryFeedback(.impact(flexibility: .soft), trigger: pressCount)` | `UIImpactFeedbackGenerator(style: .soft).impactOccurred()` |
+| Press at night | None | None |
+| Save committed (any entry, also at night) | `.sensoryFeedback(.success, trigger: savedCount)` | `UINotificationFeedbackGenerator().notificationOccurred(.success)` |
+| Save failed | `.sensoryFeedback(.warning, trigger: failedCount)` | `UINotificationFeedbackGenerator().notificationOccurred(.warning)` |
+| Feed started (after the start is saved) | `.sensoryFeedback(.impact(flexibility: .soft), trigger: startCount)` | `UIImpactFeedbackGenerator(style: .soft)` |
+| Partner's entry synced in | None | None |
+
+Trigger `savedCount` only from the persistence layer's success callback, never from the button action.
+
+## 14. Copy
+
+Voice: plain, short and calm. No exclamation marks. Never cute about the baby, and no medical claims.
+
+**Today**
+- Titles: "Today" (6 AM to 8 PM), "Tonight" (8 PM to 6 AM).
+- Running card title: "Nursing, left side" / "Nursing, right side" / "Nursing, both sides".
+- Timer: "8m 42s" plus "elapsed". From one hour: "1h 05m" plus "elapsed".
+- Running status:
+  - "Started 2:32 PM by you. Synced."
+  - "Started 3:06 AM by you. Waiting to sync."
+  - "Started 3:06 AM by Partner. Synced."
+  - "Started 3:06 AM by you. Couldn't sync. Tap to retry."
+- Switch: "Switch to right" / "Switch to left".
+- Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
+- Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2 h 5 min ago, by Partner"; "45 min ago, by you".
+- Idle card: "Last feed"; "14 min" + "nursing, right side"; "Ended 3:20 AM by you. Saved on this iPhone. Waiting to sync."
+- Log buttons: "Bottle", "Nursing", "Diaper".
+
+**Estimate**
+- "Next feed estimate: around 5:15 PM"
+- "From the last 3 feeds"
+- "Next feed estimate appears after 3 feeds."
+
+**Timeline**
+- "Timeline"
+- "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
+- "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
+- "All entries synced, 1 min ago"
+- "1 entry waiting to sync: the feed in progress"
+- "2 entries couldn't sync. Tap to retry."
+- Rows: "Diaper, wet" + "by Partner"; "Nursing, right, 14 min" + "by you"; "Bottle, 90 mL" + "by Partner".
+
+**Banners**
+- Saved: "Feed saved on this iPhone" / "Waiting to sync with Partner". For other entries: "Wet diaper saved on this iPhone", "Bottle saved on this iPhone". After sync confirms: "Synced with Partner".
+- Failed: "Couldn't save the feed" / "Your entry is kept on this screen." / "Retry".
+
+**Empty states**
+- Today: "Nothing here yet. Your first entry starts the day."
+- Timeline: "No entries yet."
+
+**Formatting rules**
+- Running durations: "8m 42s". Past durations: "14 min", "2 h 5 min".
+- "Ago" values: "45 min ago", "2 h 5 min ago", "just now" under 1 minute.
+- Clock times use the user's locale (`Date.FormatStyle`), for example "2:32 PM".
+- Attribution: "by you" for this phone's caregiver, and the partner's display name for the other. The mockups use the placeholder "Partner". "By" means who logged the entry, not who fed or changed the baby.
+
+## 15. Accessibility
+
+### Contrast
+
+Measured with the WCAG 2.x formula on the token colors. Targets are this product's: 7:1 for primary text and running timers, 4.5:1 for other text, and 3:1 for outlines and glyphs that carry meaning.
+
+| Pair | Target | Light | Dark | Night |
+|---|---|---|---|---|
+| Primary text on background | 7:1 | 12.9 | 15.3 | 9.7 |
+| Primary text on recessed | 7:1 | 11.6 | 16.2 | 8.9 |
+| Secondary text on background | 4.5:1 | 6.4 | 8.8 | 5.9 |
+| Secondary text on recessed | 4.5:1 | 5.8 | 9.3 | 5.4 |
+| Running timer on recessed card | 7:1 | 7.4 | 10.6 | 9.9 |
+| Chip glyph on chip | 3:1 | 6.6 | 7.5 | 8.3 |
+| Log button label | 4.5:1 | 14.4 | 13.5 | 9.7 |
+| Log button glyph | 3:1 | 5.9 | 8.9 | 9.7 |
+| Stop label on Stop | 4.5:1 | 6.1 | 9.3 | 8.5 |
+| Estimate outline on background | 3:1 | 3.2 | 3.3 | 3.2 |
+| Inactive tab label on mock glass bar | 4.5:1 | 7.2 | 7.7 | 4.9 |
+| Night control outline on background | 3:1 | n/a | n/a | 3.1 |
+
+The night tab-label value uses the mockup's glass. With the native bar, check it on device.
+
+These are ratios, not a glare test. Check the night palette on a real phone at low brightness, including a cold launch.
+
+### Targets
+- 44 × 44 minimum everywhere.
+- The smallest controls are the Switch pill and nav buttons (44) and the accessory buttons (46 tall).
+- Rows are full-width tap targets.
+
+### Dynamic Type
+All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibilitySize`):
+- **Running card:** stack header, timer, status, then a full-width Switch below. The timer caps at 76 pt and may wrap the units to the next line.
+- **Log buttons:**
+  - Stop the bottom inset.
+  - Show the controls as a vertical stack of full-width raised rows (min height 64, glyph leading, label trailing), placed in the scroll content directly after the running card, Stop first.
+  - Then show records and the estimate.
+- **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
+- **Bottom accessory:** shows only "Stop nursing". Switch moves into the Timeline running row as a full-width capsule.
+- **Tab bar:** native, with Large Content Viewer.
+- Test at AX5 and on the smallest supported iPhone.
+
+### VoiceOver
+- Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
+- Don't announce every second. The elapsed value is read on focus.
+- Estimate box label: "Next feed estimate, around 5:15 PM, from the last 3 feeds."
+- Icon-only nav buttons are labelled "Caregivers" and "Add entry".
+- Section headers get `.accessibilityAddTraits(.isHeader)`.
+- Sync and save results are announced once with `AccessibilityNotification.Announcement`.
+
+### Other settings
+- **Reduce Transparency** (`accessibilityReduceTransparency`): turn grain off. The system handles the glass bars.
+- **Increase Contrast** (`colorSchemeContrast == .increased`):
+  - Grain off.
+  - Night `controlOutline` width 2.
+  - Estimate outline uses `textSecondary`.
+  - Light-mode recessed surfaces get a 1 pt `separator` stroke.
+- **Reduce Motion:** see section 12.
+
+## 16. Behavior rules that affect the design
+
+- **Saving:** every entry point uses the same save function: the app, Siri, the Action button, Control Center and widgets. The banner and success haptic fire only after it returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
+- **Sync states,** always in words:
+  - "Synced" (or "All entries synced, 1 min ago").
+  - "Waiting to sync".
+  - "Couldn't sync. Tap to retry."
+  - Never say the partner has seen something.
+- **One running feed at a time.** If the partner stops it on their phone, this phone's card changes to the idle Last feed card on the next sync.
+- **Estimate:** the average interval of the last 3 feeds, added to the last feed's start. It is always labelled as an estimate, with no countdown and no notifications.
+- **Night palette:** see section 2. It never changes data or behavior, only colors, depth and press haptics.
+
+## 17. Mockups
+
+All are iPhone 17 Pro size (402 × 874 pt) rendered at 3x, and all use the same synthetic data.
+
+| File | Shows |
+|---|---|
+| `mockups/pebble-quicklog-light.png` | Today at 2:41 PM, light. Nursing left running 8m 42s, started 2:32 PM by you, synced. Bottle 120 mL 2 h 5 min ago by Partner. Diaper wet 45 min ago by Partner. Estimate around 5:15 PM |
+| `mockups/pebble-quicklog-dark.png` | The same in dark mode |
+| `mockups/pebble-quicklog-night.png` | Tonight at 3:12 AM, night palette. Nursing right running 6m 15s, started 3:06 AM by you, waiting to sync. Bottle 90 mL 2 h 40 min ago by Partner. Diaper wet 8 min ago by you. Estimate around 5:50 AM |
+| `mockups/pebble-timeline-light.png` / `-dark` / `-night` | Timeline for the same moments, with the bottom accessory showing Switch and Stop nursing |
+| `mockups/pebble-quicklog-night-saved.png` | 3:21 AM after Stop: Last feed card (14 min, nursing right, ended 3:20 AM), saved banner, Nursing button back in the middle |
+| `mockups/pebble-quicklog-night-failed.png` | The same moment with the failed banner and Retry |
+
+Synthetic data only. Use "Partner" as the placeholder caregiver name in previews and tests. Never use real names.
