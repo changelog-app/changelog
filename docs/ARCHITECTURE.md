@@ -137,11 +137,16 @@ the latest controller run; #147 does not publish a daily credential report.
 
 Planner reviews architecture/simplicity, design/accessibility,
 security/privacy and tests. Verifier logs fixed reason codes, never rejected
-text. Invalid model output gets one retry on the same issue revision after
-the bot removes its unverified comment. Retry prompt gets only the code.
-Changed or malformed issue input blocks retry. With `FACTORY_PLANNER_ENABLED`
-set, timer and manual runs can reserve up to two retries for a missing plan.
-A label alone does not establish approval.
+text. Owner decision 2026-12-13 (shrink pass): one retry budget per issue
+revision, max 2. Dispatcher posts `factory-plan-retry:v1:N:<title>:<body>`
+marker, then dispatches; lost dispatch still spends. Route spends on invalid
+output after deleting own comment (prompt gets only reason code). Controller
+`plan-retry` (any non-PR wake) spends on missing plan 30 min after last
+planner activity, or resumes partial publish (input marker, decision label,
+`plan:posted`) for verified plan. Budget gone → `factory:plan-failed`.
+Changed or malformed issue input blocks retry. No repo-wide lock or
+reservation handshake: planner per-issue concurrency queues runs; dedupe
+refuses second plan. A label alone does not establish approval.
 If invalid model output set `factory:plan-failed`, clear it before explicitly
 replanning. The inference token stays outside the gh-aw
 agent container. Owner decides consequential options, not routine PRs.
@@ -259,7 +264,7 @@ Dependency park clears only when named issue completed.
 If plan verification fails, the workflow removes its own unverified plan
 comment. Allowlisted author can add the label to retry planning. Prior
 brief blocks replanning; old reply cannot authorize new plan. Use new issue
-in that case. Recovery still needs end-to-end test.
+in that case.
 
 ### Weekly retro
 

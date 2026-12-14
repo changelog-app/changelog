@@ -373,11 +373,10 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
 
   plan-retry:
+    needs: wake
     if: >-
-      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
-      vars.FACTORY_PLANNER_ENABLED == 'true' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    concurrency: {group: factory-plan-retry, cancel-in-progress: false}
+      needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      vars.FACTORY_PLANNER_ENABLED == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

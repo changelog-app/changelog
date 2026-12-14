@@ -211,7 +211,7 @@ class PlanTests(unittest.TestCase):
 @patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})
 class FollowupTests(unittest.TestCase):
     issue = {
-        "state": "open", "title": "Synthetic idea", "user": {"login": "allowed"},
+        "number": 7, "state": "open", "title": "Synthetic idea", "user": {"login": "allowed"},
         "body": ("### Problem\nx\n### Desired outcome\nx\n### Acceptance criteria\nx\n"
                  "### Sensitive areas\n- [ ] Data or privacy\n- [ ] Money or billing\n"
                  "- [ ] Authentication or authorization\n"),
@@ -220,20 +220,23 @@ class FollowupTests(unittest.TestCase):
     bad_body = comment_body("DO_NOT_LOG_THIS_SYNTHETIC_TEXT")
     valid_body = comment_body(json.dumps(example()))
 
-    def invoke(self, event, body, *, issue=None, replacement=None, preflight=False, comment_id="42"):
+    def invoke(self, event, body, *, issue=None, replacement=None, preflight=False, comment_id="42", spent=0):
         comment = {"body": body, "user": {"id": followup.ACTION_BOT_ID}, "created_at": "time",
                    "updated_at": "time", "issue_url": f"https://api.github.com/repos/{REPO}/issues/7"}
-        writes = []
-        reads = 0
+        issue = self.issue if issue is None else issue
+        markers = [{"user": {"id": followup.ACTION_BOT_ID}, "body": f"{recovery.PREFIX}{n}:{':'.join(followup.revision(issue))} -->"}
+                   for n in range(1, spent + 1)]
+        writes, reads = [], 0
 
-        def gh(*args, payload=None):
+        def api(path, paginate=False):
             nonlocal reads
-            if args == ("api", f"repos/{REPO}/issues/comments/42"):
+            if path == f"repos/{REPO}/issues/comments/42":
                 reads += 1
-                return json.dumps(comment if reads == 1 or replacement is None else comment | replacement)
-            if args == ("api", f"repos/{REPO}/issues/7"):
-                return json.dumps(self.issue if issue is None else issue)
-            writes.append((args, payload))
+                return comment if reads == 1 or replacement is None else comment | replacement
+            if path == f"repos/{REPO}/issues/7":
+                return issue
+            self.assertEqual((path, paginate), (f"repos/{REPO}/issues/7/comments?per_page=100", True))
+            return markers
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -248,49 +251,49 @@ class FollowupTests(unittest.TestCase):
             args = ["planner_followup"] + (["--check-retry"] if preflight else [])
             stdout, stderr = StringIO(), StringIO()
             with patch.dict(os.environ, env), patch.object(followup.sys, "argv", args), \
-                 patch.object(followup, "gh", side_effect=gh), redirect_stdout(stdout), redirect_stderr(stderr):
+                 patch.object(followup, "api", side_effect=api), \
+                 patch.object(followup, "run", side_effect=lambda *a: writes.append((a[-1], None))), \
+                 patch.object(followup, "write_json", side_effect=lambda p, m, b: writes.append((p, b))), \
+                 redirect_stdout(stdout), redirect_stderr(stderr):
                 result = followup.cli()
             self.assertEqual(stdout.getvalue(), "")
             self.assertNotIn("DO_NOT_LOG_THIS_SYNTHETIC_TEXT", stderr.getvalue() + summary.read_text() + repr(writes))
             self.assertEqual(stderr.getvalue(), summary.read_text())
             return result, output.read_text(), summary.read_text(), writes
 
-    def test_retry_uses_only_the_reason_and_accepts_a_corrected_plan(self):
+    def retry_event(self):
+        dispatch = self.invoke(self.original_event, self.bad_body)[3][-1][1]
+        return {"inputs": dispatch["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
+
+    def test_failure_spends_one_marker_and_the_retry_accepts_a_corrected_plan(self):
         result, output, summary, writes = self.invoke(self.original_event, self.bad_body)
-        self.assertEqual((result, output, summary), (0, "", "Planner verification failed: bad_json\n"))
-        self.assertEqual(len(writes), 2)
-        self.assertIn("DELETE", writes[0][0])
-        self.assertTrue(writes[1][0][3].endswith("/dispatches"))
-        dispatch = writes[1][1]
-        self.assertEqual(dispatch["ref"], "main")
-        self.assertEqual(dispatch["inputs"]["reason"], "bad_json")
-        retry = {"inputs": dispatch["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
+        self.assertEqual((result, output, summary), (1, "", "Planner verification failed: bad_json\n"))
+        self.assertEqual([path for path, _ in writes], [f"repos/{REPO}/issues/comments/42", f"repos/{REPO}/issues/7/comments",
+                                                       f"repos/{REPO}/{recovery.WORKFLOW}/dispatches"])
+        self.assertEqual(writes[1][1]["body"], f"{recovery.PREFIX}1:{':'.join(followup.revision(self.issue))} -->")
+        self.assertEqual((writes[2][1]["ref"], writes[2][1]["inputs"]["reason"]), ("main", "bad_json"))
+        retry = self.retry_event()
         self.assertEqual(self.invoke(retry, self.bad_body, preflight=True), (0, "reason=bad_json\n", "", []))
+        missing = retry | {"inputs": retry["inputs"] | {"reason": "missing_plan"}}
+        self.assertEqual(self.invoke(missing, self.bad_body, preflight=True), (0, "reason=\n", "", []))
         result, output, summary, writes = self.invoke(retry, self.valid_body)
         self.assertEqual((result, summary, writes), (0, "", []))
         self.assertIn("decision_needed=false\n", output)
         self.assertIn("input_hash=", output)
 
-    def test_second_failure_reports_the_code_and_never_dispatches_again(self):
-        dispatch = self.invoke(self.original_event, self.bad_body)[3][1][1]
-        retry = {"inputs": dispatch["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
-        result, output, summary, writes = self.invoke(retry, "bad marker")
-        self.assertEqual((result, output, summary), (1, "", "Planner verification failed: bad_comment\n"))
-        self.assertEqual(len(writes), 4)
-        self.assertEqual(writes[1][0][-1], "<!-- factory-plan-failed:v1:bad_comment -->")
-        self.assertFalse(any("dispatches" in " ".join(args) or "@" in " ".join(args) for args, _ in writes))
-
-    def test_missing_comment_on_retry_reports_bad_comment_without_deleting(self):
-        dispatch = self.invoke(self.original_event, self.bad_body)[3][1][1]
-        retry = {"inputs": dispatch["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
-        result, output, summary, writes = self.invoke(retry, None, comment_id="")
-        self.assertEqual((result, output, summary), (1, "", "Planner verification failed: bad_comment\n"))
-        self.assertEqual(len(writes), 3)
-        self.assertEqual(writes[0][0][-1], "<!-- factory-plan-failed:v1:bad_comment -->")
+    def test_spent_budget_marks_plan_failed_and_never_dispatches(self):
+        for comment_id, reason in (("42", "bad_comment"), ("", "bad_comment")):
+            with self.subTest(comment_id=comment_id):
+                result, output, summary, writes = self.invoke(self.retry_event(), "bad marker",
+                                                              comment_id=comment_id, spent=2)
+                self.assertEqual((result, output, summary), (1, "", f"Planner verification failed: {reason}\n"))
+                self.assertEqual(writes[-2:], [(f"repos/{REPO}/issues/7/comments", {"body": f"<!-- factory-plan-failed:v1:{reason} -->"}),
+                                               (f"repos/{REPO}/issues/7/labels", {"labels": ["factory:plan-failed"]})])
+                self.assertEqual(len(writes), 3 if comment_id else 2)
+                self.assertFalse(any("dispatches" in path or "@" in repr(body) for path, body in writes))
 
     def test_stale_or_untrusted_retry_does_not_reach_the_model(self):
-        dispatch = self.invoke(self.original_event, self.bad_body)[3][1][1]
-        retry = {"inputs": dispatch["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
+        retry = self.retry_event()
         for event, issue, reason in (
             (retry, self.issue | {"title": "Changed"}, "issue_changed"),
             (retry, self.issue | {"user": {"login": "outsider"}}, "verification_error"),
@@ -320,173 +323,85 @@ class FollowupTests(unittest.TestCase):
         ):
             with self.subTest(reason=reason):
                 result, output, summary, writes = self.invoke(self.original_event | {"issue": issue}, body, issue=issue)
-                self.assertEqual((result, output, summary),
-                                 (0 if retryable else 1, "", f"Planner verification failed: {reason}\n"))
-                self.assertEqual(len(writes), 2 if retryable else 1)
+                self.assertEqual((result, output, summary), (1, "", f"Planner verification failed: {reason}\n"))
+                self.assertEqual(len(writes), 3 if retryable else 1)
 
 
 @patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        self.issue = FollowupTests.issue | {"number": 7, "labels": [], "assignees": [],
+        self.issue = FollowupTests.issue | {"labels": [], "assignees": [],
                                             "created_at": (self.now - timedelta(minutes=30)).isoformat()}
-        self.comments = []
-        self.dispatches = []
-        self.active = None
+        self.comments, self.writes = [], []
         self.path = f"repos/{REPO}/issues/7"
 
     def api(self, path, *, paginate=False):
-        if path == self.path:
-            return self.issue
-        if path == self.path + "/comments?per_page=100" and paginate:
-            return self.comments.copy()
-        if f"{recovery.WORKFLOW}/runs?branch=main&status=" in path:
-            runs = [1] if f"status={self.active}&" in path else []
-            return {"total_count": len(runs), "workflow_runs": runs}
-        self.fail(path)
+        self.assertEqual((path, paginate), (self.path + "/comments?per_page=100", True))
+        return self.comments.copy()
 
     def write(self, path, method, data):
         self.assertEqual(method, "POST")
+        self.writes.append((path.removeprefix(f"repos/{REPO}/"), data))
         if path == self.path + "/comments":
-            receipt = {"id": len(self.comments) + 10, "user": {"id": followup.ACTION_BOT_ID},
-                       "body": data["body"], "created_at": self.now.isoformat(), "updated_at": self.now.isoformat(),
-                       "issue_url": "https://api.github.com/" + self.path}
-            self.comments.append(receipt)
-            return json.dumps(receipt | {"reactions": {"total_count": 0}})
-        self.assertEqual(path, f"repos/{REPO}/{recovery.WORKFLOW}/dispatches")
-        self.dispatches.append(data)
+            self.comments.append(self.comment(len(self.comments) + 10, data["body"]))
 
-    def reconcile(self, *, write=None):
-        return recovery.reconcile(REPO, self.issue, self.now, frozenset({"allowed"}),
-                                  self.api, write or self.write)
+    def comment(self, n, body, age=timedelta()):
+        stamp = (self.now - age).isoformat()
+        return {"id": n, "user": {"id": followup.ACTION_BOT_ID}, "body": body, "created_at": stamp,
+                "updated_at": stamp, "issue_url": "https://api.github.com/" + self.path}
 
-    def test_dead_workflow_retries_twice_across_revisions_then_reports_without_a_ping(self):
+    def reconcile(self):
+        self.writes.clear()
+        recovery.reconcile(REPO, self.issue, self.now, frozenset({"allowed"}), self.api, self.write)
+        return [path for path, _ in self.writes]
+
+    def test_missing_plan_retries_twice_per_revision_then_marks_failed(self):
         self.now -= timedelta(seconds=1)
-        self.reconcile()
-        self.assertFalse(self.comments)
+        self.assertEqual(self.reconcile(), [])
         self.now += timedelta(seconds=1)
-        self.reconcile()
-        self.reconcile()
-        self.assertEqual(len(self.dispatches), 1)
-        self.assertEqual(self.dispatches[0]["inputs"]["recovery_id"], "10")
-        self.issue["title"] += " edited"
+        self.assertEqual(self.reconcile(), ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
+        self.assertEqual(self.writes[1][1]["inputs"]["reason"], "missing_plan")
+        self.assertEqual(self.reconcile(), [])
         self.now += timedelta(minutes=30)
-        self.reconcile()
-        self.assertEqual(len(self.dispatches), 2)
-        self.assertNotEqual(self.dispatches[0]["inputs"]["title_hash"], self.dispatches[1]["inputs"]["title_hash"])
-        self.assertIsNone(self.reconcile())
-        self.now += timedelta(minutes=31)
-        self.assertEqual(self.reconcile()["text"], "- #7: two planner retries used; no verified plan.")
-        self.assertEqual(len(self.dispatches), 2)
-
-    def test_incomplete_or_stopped_work_never_spends_a_retry(self):
-        for label in ("plan:posted", "needs:decision", "factory:halt", "factory:plan-failed", "factory:parked"):
-            self.issue["labels"] = [{"name": label}]
-            self.reconcile()
-        self.issue["labels"] = []
-        self.issue["user"] = {"login": "other"}
-        self.reconcile()
-        self.issue["user"] = {"login": "allowed"}
-        for marker in ("Factory plan (v1)", "<!-- factory-input:v2:", "<!-- factory-grant:v1"):
-            self.comments = [{"user": {"id": followup.ACTION_BOT_ID}, "body": marker}]
-            self.reconcile()
-            self.assertEqual(len(self.comments), 1)
-        self.comments.clear()
-        for self.active in ("queued", "in_progress", "pending", "requested", "waiting"):
-            self.reconcile()
-        self.assertFalse(self.comments or self.dispatches)
-
-    def test_malformed_idea_reports_without_dispatching_non_ideas_or_relaxing_the_form(self):
-        body = self.issue["body"]
-        self.issue["body"] = body.replace("### Acceptance criteria", "### Acceptance criteria (extra constraints)")
-        self.assertIn("bad_form", self.reconcile()["text"])
-        self.assertFalse(recovery.eligible(self.issue, frozenset({"allowed"})))
-        for content in ("### Observed behavior\nx\n### Reproduction steps\ny", "<!-- factory-watchdog:report:v1 -->\n" + body):
-            self.issue["body"] = content
-            self.assertIsNone(self.reconcile())
-        self.assertFalse(self.comments or self.dispatches)
-
-    def test_partial_or_stale_plan_reports_for_manual_verification_without_reusing_authority(self):
-        self.issue["labels"] = [{"name": "plan:posted"}]
-        self.assertIn("manual verification", self.reconcile()["text"])
-        before = self.now.isoformat()
-        plan = {"id": 11, "body": FollowupTests.valid_body, "user": {"id": followup.ACTION_BOT_ID},
-                "created_at": before, "updated_at": before, "issue_url": "https://api.github.com/" + self.path}
-        marker = "<!-- factory-input:v2:" + ":".join(followup.revision(self.issue)) + " -->"
-        receipt = plan | {"id": 12, "body": marker}
-        self.comments = [plan, receipt]
-        self.assertIsNone(self.reconcile())
-        for damaged in ([plan], [receipt], [plan | {"body": FollowupTests.bad_body}, receipt],
-                        [plan | {"updated_at": "later"}, receipt], [plan, receipt | {"user": {"id": 9}}]):
-            self.comments = damaged
-            self.assertIn("manual verification", self.reconcile()["text"])
-        self.issue["labels"] = []
-        self.comments = [plan]
-        self.assertIn("manual verification", self.reconcile()["text"])
+        self.assertEqual(self.reconcile(), ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
+        self.assertIn(f"{recovery.PREFIX}2:", self.writes[0][1]["body"])
+        self.now += timedelta(minutes=30)
+        self.assertEqual(self.reconcile(), ["issues/7/comments", "issues/7/labels"])
         self.issue["labels"] = [{"name": "factory:plan-failed"}]
-        self.assertIsNone(self.reconcile())
-        self.assertFalse(self.dispatches)
-
-    def test_live_halt_race_and_an_unknown_dispatch_outcome_cannot_resend_a_reservation(self):
-        def halt_after_reserving(*args):
-            result = self.write(*args)
-            self.issue["labels"] = [{"name": "factory:halt"}]
-            return result
-        self.reconcile(write=halt_after_reserving)
-        self.assertFalse(self.dispatches)
-        self.issue["labels"] = []
+        self.assertEqual(self.reconcile(), [])
+        self.issue |= {"labels": [], "title": "Edited idea"}
         self.now += timedelta(minutes=30)
-        def lost_reply(path, *args):
-            result = self.write(path, *args)
-            if path.endswith("/dispatches"):
-                raise TimeoutError
-            return result
-        with self.assertRaises(TimeoutError):
-            self.reconcile(write=lost_reply)
-        self.now += timedelta(minutes=30)
-        self.assertIsNotNone(self.reconcile())
-        self.assertEqual(len(self.dispatches), 1)
+        self.assertEqual(self.reconcile(), ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
+        self.assertIn(f"{recovery.PREFIX}1:", self.writes[0][1]["body"])
 
-    def test_admission_checks_reservation_identity_revision_and_current_labels(self):
-        self.reconcile()
-        inputs = self.dispatches[0]["inputs"]
-        event = {"inputs": inputs, "sender": {"id": followup.ACTION_BOT_ID}}
-        published = self.comments[0] | {"id": 11, "body": FollowupTests.valid_body}
-        def gh(*args):
-            if args == ("api", self.path):
-                return json.dumps(self.issue)
-            if args == ("api", f"repos/{REPO}/issues/comments/10"):
-                return json.dumps(self.comments[0])
-            if args == ("api", f"repos/{REPO}/issues/comments/11"):
-                return json.dumps(published)
-            if args == ("api", "--paginate", "--slurp", self.path + "/comments?per_page=100"):
-                return json.dumps([self.comments])
-            self.fail(args)
-        with patch.dict(os.environ, {"FACTORY_ALLOWED_AUTHORS": '["allowed"]', "ISSUE_NUMBER": "7", "COMMENT_ID": "11",
-                                     "GITHUB_EVENT_NAME": "workflow_dispatch"}), \
-             patch.object(followup, "gh", gh), patch.object(followup, "event_payload", return_value=event), \
-             patch.object(followup, "output") as output:
-            followup.check_retry()
-            output.assert_called_once_with(reason="")
-            self.assertEqual(followup.recover(PlanReason.BAD_JSON, 7, None, event, followup.revision(self.issue)), 1)
-            original = self.comments[0].copy()
-            for changes in ({"user": {"id": 9}}, {"issue_url": "other"}, {"updated_at": "later"},
-                            {"body": original["body"].replace(inputs["title_hash"], "a" * 64)}):
-                self.comments[0] = original | changes
-                with self.assertRaises(ValueError):
-                    followup.check_retry()
-            self.comments[0] = original
-            self.comments.append(published)
-            self.assertEqual(followup.main(), 0)
-            output.assert_called_with(decision_needed="false", title_hash=inputs["title_hash"], input_hash=inputs["input_hash"])
-            followup.check_publication()
-            published["updated_at"] = "later"
-            with self.assertRaisesRegex(ValueError, "unverified_comment"):
-                followup.check_publication()
-            self.issue["labels"] = [{"name": "factory:halt"}]
-            with self.assertRaises(ValueError):
-                followup.check_publication()
+    def test_stopped_assigned_outsider_or_malformed_issue_never_spends_a_retry(self):
+        for change in [{"labels": [{"name": label}]} for label in recovery.STOPS] + [
+                {"assignees": [{"login": "allowed"}]}, {"user": {"login": "other"}}, {"body": "Missing form"},
+                {"pull_request": {}}]:
+            with self.subTest(change=change):
+                saved = self.issue
+                self.issue = saved | change
+                self.assertEqual(self.reconcile(), [])
+                self.issue = saved
+
+    def test_partial_publish_resumes_marker_and_labels_after_the_wait(self):
+        decision = example() | dict(decision_needed=True, risk="high", question="Which?", options=["One"], recommendation="A")
+        marker = "<!-- factory-input:v2:" + ":".join(followup.revision(self.issue)) + " -->"
+        self.comments = [self.comment(11, comment_body(json.dumps(decision)), timedelta(minutes=29))]
+        self.assertEqual(self.reconcile(), [])
+        self.now += timedelta(minutes=1)
+        self.assertEqual(self.reconcile(), ["issues/7/comments", "issues/7/labels", "issues/7/labels"])
+        self.assertEqual([body for _, body in self.writes], [{"body": marker}, {"labels": ["needs:decision"]},
+                                                             {"labels": ["plan:posted"]}])
+        self.issue["labels"] = [{"name": "needs:decision"}]
+        self.assertEqual(self.reconcile(), ["issues/7/labels"])
+        self.comments = [self.comment(11, FollowupTests.bad_body, timedelta(hours=1))]
+        with self.assertRaises(InvalidPlan):
+            self.reconcile()
+        self.comments *= 2
+        with self.assertRaises(ValueError):
+            self.reconcile()
 
 
 if __name__ == "__main__":

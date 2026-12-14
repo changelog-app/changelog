@@ -16,10 +16,6 @@ on:
       input_hash:
         type: string
         required: false
-      recovery_id:
-        description: Watchdog reservation comment for a missing plan
-        type: string
-        required: false
   roles: [admin, maintain, write]
   bots: ['changelog-factory[bot]']
   status-comment: false
@@ -53,19 +49,6 @@ safe-outputs:
   report-failed-jobs: false
   report-failure-as-issue: false
   create-issue: false
-  steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      if: inputs.recovery_id != ''
-      with:
-        ref: main
-        persist-credentials: false
-    - name: Recheck recovery before posting a planner comment
-      if: inputs.recovery_id != ''
-      env:
-        GH_TOKEN: ${{ github.token }}
-        ISSUE_NUMBER: ${{ inputs.issue_number }}
-        FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
-      run: python3 -m scripts.factory.planner_followup --check-retry
   add-comment:
     target: ${{ github.event.issue.number || inputs.issue_number }}
     max: 1
@@ -152,7 +135,6 @@ jobs:
     env:
       COMMENT_ID: ${{ needs.safe_outputs.outputs.comment_id }}
       FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
-      RECOVERY_ID: ${{ inputs.recovery_id }}
     permissions:
       actions: write
       contents: read
@@ -168,19 +150,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
         run: python3 -m scripts.factory.planner_followup
-      - name: Queue decision for inbox publication
+      - name: Mark decision needed
         if: steps.plan.outputs.decision_needed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
         run: |
-          guard() {
-            if [[ -n "$RECOVERY_ID" ]]; then python3 -m scripts.factory.planner_followup --check-publication; fi
-          }
-          guard
           gh label create needs:decision --color c26b00 --force
-          guard
           gh issue edit "$ISSUE_NUMBER" --add-label needs:decision
       - name: Record input revision and publish readiness
         if: steps.plan.outputs.input_hash != ''
@@ -190,20 +167,9 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
           INPUT_HASH: ${{ steps.plan.outputs.input_hash }}
           TITLE_HASH: ${{ steps.plan.outputs.title_hash }}
-          DECISION: ${{ steps.plan.outputs.decision_needed }}
         run: |
-          guard() {
-            if [[ -n "$RECOVERY_ID" ]]; then
-              args=(--check-publication)
-              if [[ "$DECISION" == true ]]; then args+=(--decision-queued); fi
-              python3 -m scripts.factory.planner_followup "${args[@]}"
-            fi
-          }
-          guard
           gh issue comment "$ISSUE_NUMBER" --body "<!-- factory-input:v2:$TITLE_HASH:$INPUT_HASH -->"
-          guard
           gh label create plan:posted --color 146b3a --force
-          guard
           gh issue edit "$ISSUE_NUMBER" --add-label plan:posted
 ---
 
