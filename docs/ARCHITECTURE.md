@@ -178,9 +178,9 @@ bounded repair request. See [ADR 0013](decisions/0013-factory-watchdog.md).
 Repair uses fixed, head-bound owner comments: at most one per head and two
 per PR, across all repair reasons: red `ci-core`/`ci-ios`, merge conflict or
 failed merge-group checks. A repeated CI event grants no extra attempt. Two red CI
-rounds stop work for a decision. A nudge requires a verified successful
-`main` simulator run and fewer than three possibly failing PRs since then.
-An unknown runner or session state blocks the nudge. The controller does
+rounds stop work for a decision. Next failing head after two nudges: PR gets
+`factory:parked` + fixed comment (workflow token); slot frees, owner decides.
+Unrelated red runs no longer veto a nudge. An active session blocks it. The controller does
 not rerun failed runners, restart stuck sessions or resume work by date.
 Investigate those cases manually.
 
