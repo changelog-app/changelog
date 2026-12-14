@@ -223,6 +223,8 @@ Owner ideas still use gh-aw sanitized text.
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact
-proves no signing or phone install. CI holds no signing credentials,
-publishes no TestFlight build. Install:
-[owner setup](OWNER-SETUP.md#try-changelog-on-an-iphone).
+proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
+`ci-ios`, `main` push only, env `testflight`) archives with cloud-managed
+signing via App Store Connect API key and uploads an internal-only
+TestFlight build, build number = run number. Missing secrets → notice,
+green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).

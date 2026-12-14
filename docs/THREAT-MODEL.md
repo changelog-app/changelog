@@ -160,10 +160,15 @@ configured. Never include matched content in reports.
   environments to `main` and default `GITHUB_TOKEN` to read-only. Verify
   effective settings in GitHub. Never use `secrets: inherit` or put secrets
   in prompts, PR jobs, artifacts, command arguments or logs.
-- No signing or publishing until credentials, environment protections and a
-  verified release process exist. PR code never gets signing credentials.
-  TestFlight batching and rollback need durable, auditable release state,
-  not just cancellation-prone concurrency.
+- Signing and publishing: owner decision 2026-12-14. Only CI job
+  `testflight` (main push, after `ci-ios`, env `testflight` main-only, iOS
+  runner, contents read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
+  invariants pin that shape. PR code never gets signing credentials. Key =
+  Admin team key (cloud-managed certificates need Account Holder or Admin):
+  can manage the whole team, so revoke on suspicion. `.p8` written mode 600
+  under `RUNNER_TEMP`, deleted by trap and `always()` step; never in logs,
+  artifacts or arguments beyond its path. Uploads serialize (no cancel);
+  builds internal-only; rollback = expire build in TestFlight.
 
 ## Public-release gate and incident response
 

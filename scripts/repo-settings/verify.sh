@@ -24,7 +24,11 @@ verify_rules() {
 }
 verify_environments() {
   local environment
-  for environment in factory factory-assign factory-write; do
+  for environment in factory factory-assign factory-write testflight; do
+    if [[ "$environment" == testflight ]] && ! gh api "$api/environments/$environment" --silent 2>/dev/null; then
+      echo "testflight: not created yet (TestFlight upload stays off)."
+      continue
+    fi
     gh api "$api/environments/$environment" |
       jq -e --arg env "$environment" '.name == $env and
         .deployment_branch_policy == {custom_branch_policies: true, protected_branches: false}' >/dev/null
@@ -52,7 +56,7 @@ echo "Expected: all external fork contributors require workflow approval."
 gh api "$api/actions/permissions/fork-pr-contributor-approval"
 echo "Expected: zero repository-level secrets."
 gh api "$api/actions/secrets" --jq '{total_count}'
-echo "Expected: factory, factory-assign and factory-write restricted to main; confirm enforcement on the current plan."
+echo "Expected: factory, factory-assign, factory-write and testflight restricted to main; confirm enforcement on the current plan."
 verify_environments
 echo "Expected: Copilot workflow approval disabled; agent PR jobs have no secrets and firewall remains on."
 gh api "$api/copilot/cloud-agent/configuration" \

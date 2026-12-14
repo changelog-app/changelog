@@ -11,8 +11,9 @@ rotate tokens.
 
 1. With an account that can read repository settings, run
    `bash scripts/repo-settings/verify.sh`; it changes nothing. In
-   **Settings > Environments**, check that `factory`, `factory-assign` and
-   `factory-write` allow only the `main` branch, with no tag rules.
+   **Settings > Environments**, check that `factory`, `factory-assign`,
+   `factory-write` and `testflight` allow only the `main` branch, with no
+   tag rules.
    Investigate any failure. Repository-level secrets aren't allowed.
 2. In **Settings > Copilot > Copilot in the cloud**, check that the firewall
    is on and allows no extra hosts beyond what builds need, and that agents
@@ -191,23 +192,40 @@ cancellation fails, look for pending auto-merge requests on open PRs before
 resuming. Signing credentials, App Store Connect and TestFlight setup come
 after hardening.
 
-## Try Changelog on an iPhone
+## Install Changelog with TestFlight
 
-1. Open a successful **CI** run on `main` that produced unsigned artifacts.
-   Download `Changelog-unsigned-device` and extract
-   `Changelog-unsigned.ipa`. GitHub keeps the artifact for 30 days.
-2. Connect your iPhone to your Mac and open
-   [Sideloadly](https://sideloadly.io/). Select the phone, drop in the IPA
-   and click **Start** with a spare Apple ID. Never enter your main Apple
-   ID. GitHub builds the app; your Mac signs and installs it. If prompted,
-   trust the developer profile under **Settings > General > VPN & Device
-   Management** and turn on **Developer Mode** under **Settings > Privacy &
-   Security**.
-3. Free signing expires after 7 days. Run the install again with the same
-   Apple ID to renew it. Apple allows up to 3 registered test devices per
-   free account.
+Once the steps below are done, every green build of `main` goes to
+TestFlight for internal testing. Until then the upload step skips itself
+with a one-line notice and CI stays green.
 
-The current app needs no paid capabilities. Free signing can't test remote
-push, Siri entitlements, Sign in with Apple, Time Sensitive notifications,
-CloudKit or App Attest. Use a TestFlight build with those capabilities
-configured when you need to test them.
+1. Finish enrolling in the Apple Developer Program.
+2. In App Store Connect, create the app: **Apps > + > New App**, platform
+   iOS, bundle ID `com.kivarsha.changelog`, name Changelog, any SKU. If the
+   bundle ID isn't offered, register it first under **Certificates,
+   Identifiers & Profiles > Identifiers**.
+3. Create the signing key under **Users and Access > Integrations > App
+   Store Connect API > Team Keys** with the **Admin** role. Apple only lets
+   Account Holder or Admin use
+   [cloud-managed certificates](https://developer.apple.com/help/account/certificates/cloud-managed-certificates),
+   which the build signs with, so an App Manager key won't work. Download
+   the `.p8` file (Apple shows it once) and note the Key ID and Issuer ID.
+4. In GitHub, go to **Settings > Environments**, create `testflight` and
+   allow only the `main` branch, with no tag rules. Add the secrets
+   `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (paste the whole `.p8`
+   file), and the variable `APPLE_TEAM_ID` from your membership details.
+   Delete the `.p8` from your Mac afterwards. Agents never see these values.
+5. In App Store Connect, open **TestFlight > Internal Testing**, create a
+   group with automatic distribution, and add yourself. Invite your partner
+   under **Users and Access** with the most limited role that can test, then
+   add them to the same group.
+6. Install the TestFlight app on both phones and accept the invites. New
+   builds arrive on their own; the build number is the CI run number, so
+   you can match a build to its run.
+
+The key can manage your whole developer team, so revoke it in App Store
+Connect right away if you suspect a leak, then replace the secrets. The
+app declares that it uses only exempt encryption, so TestFlight doesn't ask
+the export compliance question.
+
+The unsigned `Changelog-unsigned-device` artifact from CI still exists, but
+only as a compile check. Install through TestFlight.

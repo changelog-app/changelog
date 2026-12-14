@@ -18,8 +18,10 @@ module FactoryWorkflowInvariants
     "!cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'))"
   ].freeze
 
+  IOS_RUNNER = "${{ vars.IOS_RUNNER || 'xcode-27' }}"
   # Names only. A matching environment does not grant another job access.
   SECRET_JOBS = {
+    "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "factory-controller.yml" => {
       "assign" => %w[factory-assign GH_AW_AGENT_TOKEN], "repair" => %w[factory-assign GH_AW_AGENT_TOKEN],
       "enable" => %w[factory-write FACTORY_APP_PRIVATE_KEY], "autonomy" => %w[factory-write FACTORY_APP_PRIVATE_KEY],
@@ -138,20 +140,23 @@ module FactoryWorkflowInvariants
       end
       raise ArgumentError, "secret outside allowlist" unless (secrets(job) - allowed).empty? && secrets(job.except("steps")).empty?
       privileged = env || !writes.empty?
+      # Owner decision 2026-12-14: one main-push TestFlight job may hold App Store Connect secrets on the iOS runner.
+      release = path == CI && id == "testflight" && env == "testflight" && writes.empty? && main_only?(job) &&
+        condition(job).include?("github.event_name == 'push'") && job["runs-on"] == IOS_RUNNER
       if privileged
         raise ArgumentError, "untrusted execution environment" unless
-          job["runs-on"].to_s.match?(/\Aubuntu-(?:slim|latest|[0-9]{2}\.04)\z/) &&
+          (release || job["runs-on"].to_s.match?(/\Aubuntu-(?:slim|latest|[0-9]{2}\.04)\z/)) &&
           (job.keys & %w[container services defaults]).empty? && !workflow.key?("defaults")
       end
       push = events["push"]
       branch_event = events.key?("pull_request") || events.key?("merge_group") ||
         (events.key?("push") && !(push.is_a?(Hash) && push["branches"] == ["main"] && (push.keys - %w[branches paths paths-ignore]).empty?))
-      if privileged
+      if privileged && !release
         raise ArgumentError, "untrusted privileged trigger" unless
           (events.keys - %w[issues issue_comment workflow_run workflow_dispatch schedule push pull_request]).empty?
         raise ArgumentError, "branch dispatch privileges" if events.key?("workflow_dispatch") && !env && !main_only?(job)
       end
-      if privileged && (branch_event || path == CONTROLLER)
+      if privileged && !release && (branch_event || path == CONTROLLER)
         raise ArgumentError, "untrusted branch privileges" unless path == CONTROLLER && main_only?(job) &&
           events["pull_request"] == { "types" => ["closed"] } && !events.key?("merge_group") &&
           [nil, { "branches" => ["main"] }].include?(events["push"])
@@ -179,6 +184,7 @@ module FactoryWorkflowInvariants
         if uses == "actions/checkout"
           refs = ["main", "refs/heads/main"]
           refs << "${{ github.workflow_sha }}" unless branch_event || path == CONTROLLER
+          refs << "${{ github.sha }}" if release
           refs.concat([nil, "${{ github.sha }}"]) if planner && env == "factory"
           # gh-aw may narrow its config checkout (sparse); that never changes the ref.
           keys = %w[ref persist-credentials fetch-depth path] + (planner ? %w[sparse-checkout sparse-checkout-cone-mode] : [])
