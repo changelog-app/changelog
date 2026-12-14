@@ -150,7 +150,7 @@ class DecisionTests(unittest.TestCase):
                     patch.object(d.decision_inbox, "find_inbox", return_value={"number": 79}), \
                     patch.object(d, "comments", side_effect=[[self.card], self.source]), \
                     patch.object(d, "api", side_effect=[reactions, self.card]), \
-                    patch.object(d, "restore_waiting") as revoke, patch.object(d.transport, "command") as write:
+                    patch.object(d, "restore_waiting") as revoke, patch.object(d, "command") as write:
                 self.assertIs(d.unpark_answered(REPO, 2, 42, 55, self.source, inbox_number=79), expected)
                 self.assertEqual(write.called, expected)
                 self.assertEqual(revoke.called, not reactions)
