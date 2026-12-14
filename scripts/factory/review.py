@@ -86,8 +86,9 @@ def collect():
 def valid(body, head):
     """`Factory review (v1) <head>`, `Verdict:`, Must-fix and Nits; verdict agrees with must-fix bullets."""
     found = VERDICT.findall(body)
-    sections = re.match(rf"Factory review \(v1\) {head}\n+Verdict: (clean|must-fix)\n+Must-fix:\n((?:- [^\n@]+\n)+)"
-                        r"\n*Nits:\n((?:- [^\n@]+(?:\n|$))+)", body)
+    # gh-aw re-renders markdown: blank line between each label and its bullets.
+    sections = re.match(rf"Factory review \(v1\) {head}\n+Verdict: (clean|must-fix)\n+Must-fix:\n+((?:- [^\n@]+\n)+)"
+                        r"\n*Nits:\n+((?:- [^\n@]+(?:\n|$))+)", body)
     if len(found) != 1 or not sections:
         return False
     must = [line for line in sections[2].splitlines() if line.strip().lower() != "- none"]
