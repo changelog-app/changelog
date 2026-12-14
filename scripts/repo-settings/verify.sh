@@ -35,8 +35,8 @@ verify_rules() {
     return 1
   fi
   gh api "$api/rulesets/$ruleset" |
-    python3 "$(dirname "$0")/ruleset.py" verify "$actions_id" "$FACTORY_CHECKS_APP_ID"
-  echo "factory-main: strict required checks, verified issuers, no bypass."
+    python3 "$(dirname "$0")/ruleset.py" "$actions_id"
+  echo "factory-main: native merge queue, non-strict CI checks, no bypass."
 }
 verify_environments() {
   local environment
@@ -82,7 +82,7 @@ gh api "$api/interaction-limits"
 if [[ -n "${FACTORY_CHECKS_APP_ID:-}" ]]; then
   verify_rules
 else
-  echo "Rules not verified; after the rules phase set FACTORY_CHECKS_APP_ID to the checks-only App ID and run verify.sh rules."
+  echo "Rules not verified; set FACTORY_CHECKS_APP_ID to the checks-only App ID and run verify.sh rules."
 fi
 echo "Expected after public flip: private vulnerability reporting and Dependabot alerts enabled."
 gh api "$api/private-vulnerability-reporting"

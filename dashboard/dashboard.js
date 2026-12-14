@@ -47,22 +47,13 @@ function validMilestone(event, item) {
     || (item.kind === 'pr' && checks.includes(event.kind) && checkLabels.has(item.checks[event.kind])));
 }
 
-function validStatus(status, repository) {
-  const count = (value) => Number.isSafeInteger(value) && value >= 0;
-  const runPrefix = `https://github.com/${repository}/actions/runs/`;
-  return status == null || ((status.last_success === null || utc(status.last_success))
-    && (status.sampled == null || utc(status.sampled))
-    && (status.signals === undefined || (Array.isArray(status.signals) && status.signals.every((row) =>
-      Array.isArray(row) && row.length === 3 && row.every((cell) => typeof cell === 'string')
-      && /^(actions(?:\/runs\/[1-9][0-9]*)?|pull\/[1-9][0-9]*|blob\/main\/docs\/OWNER-SETUP\.md)$/.test(row[2]))))
-    && (status.remaining === null || count(status.remaining)) && (status.used === null || count(status.used))
-    && count(status.cap) && status.cap > 0 && Array.isArray(status.rows) && status.rows.every((row) =>
-    row && ['Issue', 'PR'].includes(row.kind) && Number.isSafeInteger(row.number) && row.number > 0
-    && (row.head === null || (typeof row.head === 'string' && /^[a-f0-9]{40}$/.test(row.head)))
-    && utc(row.since) && ['state', 'reason', 'waiting', 'action', 'retries'].every((key) => typeof row[key] === 'string')
-    && (row.evidence === `https://github.com/${repository}/${row.kind === 'PR' ? 'pull' : 'issues'}/${row.number}`
-      || (typeof row.evidence === 'string' && row.evidence.startsWith(runPrefix)
-        && /^[1-9][0-9]{0,19}$/.test(row.evidence.slice(runPrefix.length))))));
+function validStatus(status) {
+  const number = (n) => Number.isSafeInteger(n) && n > 0;
+  return status == null || (typeof status.setup === 'string'
+    && Array.isArray(status.changes) && status.changes.every(([n, category]) => number(n) && typeof category === 'string')
+    && Array.isArray(status.rows) && status.rows.every((row) => row && ['Issue', 'PR'].includes(row.kind)
+      && number(row.number) && typeof row.state === 'string' && utc(row.updated)
+      && (row.kind === 'PR' ? /^[a-f0-9]{40}$/.test(row.head) : row.head === '—')));
 }
 
 function valid(data) {
@@ -189,22 +180,15 @@ function mergedAt(item) {
 }
 
 function drawStatus(status, repoUrl) {
-  const summary = status
-    ? `Last successful sweep: ${status.last_success ?? 'Unknown'} · API budget remaining: ${status.remaining ?? 'Unknown'}`
-      + ` · Slots used: ${status.used ?? 'Unknown'}/${status.cap} (+1 for an unblocker).`
-      + (status.rows.length ? '' : ' No open items in this sweep.')
-    : 'Factory status unavailable.';
-  setText($('sweep-summary'), summary);
+  setText($('sweep-summary'), status?.setup ?? 'Factory status unavailable.');
   const rows = status?.rows ?? [];
-  const signals = status?.signals ?? [];
-  setText($('signal-summary'), status?.sampled ? `Daily signals checked: ${status.sampled}` : '');
+  const signals = status?.changes ?? [];
+  setText($('signal-summary'), signals.length ? 'Guardrail changes in the last seven completed UTC days:' : '');
   const signature = JSON.stringify([repoUrl, rows, signals]);
   if (signature === statusSignature) return;
-  $('signal-rows').replaceChildren(...signals.map(([kind, detail, path]) => {
+  $('signal-rows').replaceChildren(...signals.map(([n, category]) => {
     const item = node('li');
-    const evidence = node('a', '', `${kind}: ${detail}`);
-    evidence.href = `${repoUrl}/${path}`;
-    item.append(evidence);
+    item.append(link(repoUrl, 'pr', n, `#${n}: ${category}`, `guardrail-${n}`));
     return item;
   }));
   const focused = $('status-table').contains(document.activeElement) ? document.activeElement.id : '';
@@ -217,14 +201,7 @@ function drawStatus(status, repoUrl) {
     item.append(link(repoUrl, row.kind.toLowerCase(), row.number, `${row.kind} #${row.number}`, key));
     const head = node('td');
     head.append(node('code', '', row.head ?? '—'));
-    tr.append(item, head, ...['state', 'reason', 'since', 'waiting', 'action', 'retries'].map((k) => node('td', '', row[k])));
-    const evidence = node('td');
-    const anchor = node('a', '', 'View');
-    anchor.href = row.evidence;
-    anchor.id = `${key}-evidence`;
-    anchor.setAttribute('aria-label', `View evidence for ${row.kind} #${row.number}`);
-    evidence.append(anchor);
-    tr.append(evidence);
+    tr.append(item, head, node('td', '', row.state), node('td', '', row.updated));
     fragment.append(tr);
   }
   $('status-rows').replaceChildren(fragment);

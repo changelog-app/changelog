@@ -5,10 +5,10 @@ credentials or denylist contents in repository content, logs or chat.
 
 ## Walking skeleton
 
-1. After reviewing this revision, the coordinator runs
-   `bash scripts/repo-settings/apply.sh prepare` with owner credentials, then
-   `bash scripts/repo-settings/verify.sh`. Both commands use `GITHUB_REPOSITORY`
-   when set, or resolve the checkout's repository through `gh`.
+1. Use an account with permission to read the repository settings. Set
+   `FACTORY_CHECKS_APP_ID` to the independently verified checks App ID and run
+   `bash scripts/repo-settings/verify.sh`. It reads `GITHUB_REPOSITORY` when set
+   or resolves the checkout's repository through `gh`. It does not change settings.
    In **Settings > Environments**, verify that `factory`, `factory-assign`,
    `factory-write` and `factory-checks`
    allow only the `main` branch, with no tag rules. Investigate
@@ -23,8 +23,9 @@ credentials or denylist contents in repository content, logs or chat.
    credential. Remove the assignment secret from `factory`. Run the
    **Synthetic factory isolation canary** workflow on `main`; it checks
    selected sandbox paths and attempts a connection to a local sink, without
-   printing the values. Then dispatch it on a non-main ref and verify the
-   environment policy denies the job. Inspect the run and its outputs for
+   printing the values. Then dispatch it on a non-main ref and verify no
+   credential-bearing job runs. A skipped job does not prove the environment
+   policy works; check the branch restriction separately. Inspect the run and its outputs for
    accidental exposure without repeating canary values.
 4. The canary is a bounded surrogate, not a model run or proof that all
    reachable paths are clear. The planner uses `COPILOT_GITHUB_TOKEN` from
@@ -58,7 +59,7 @@ credentials or denylist contents in repository content, logs or chat.
    three normal slots. Set `FACTORY_MAX_IN_FLIGHT` to a positive integer to
    change that number. When those slots are full, one item labeled
    `factory:unblocker` can use an extra slot. `FACTORY_ASSIGN_ENABLED`
-   also enables the watchdog's bounded repair mentions using the same owner PAT.
+   also enables bounded repair mentions using the same owner PAT.
 9. Verify **Enable automations** is available for Agent Merge and test that
    it can repair failed CI on a same-repository PR. Agent Merge does not
    merge PRs. Verify commit authors and trailers on a synthetic test before
@@ -75,26 +76,26 @@ and [inference](https://github.github.com/gh-aw/reference/auth/#copilot_github_t
 
 ## Open the factory dashboard
 
-Open the latest `github-pages` [deployment](https://github.com/kivarsha/changelog/deployments)
+Open the latest `github-pages` [deployment](https://github.com/changelog-app/changelog/deployments)
 to find the factory dashboard at the current repository owner's Pages URL.
 The dashboard shows work by stage, with work that needs you at the top.
 Tap an item to see when it reached each recorded milestone, or follow its
 GitHub link. Shipped shows the latest
 five merges. Expand that list to see the rest from the last seven days.
 
-Check **Factory status** for credential warnings, setup instructions, guardrail
-changes and repeated job failures. Check **Decisions** for questions and stalled
+Check [Factory status](https://github.com/changelog-app/changelog/issues/147)
+for open work and merged guardrail changes. Check **Decisions** for questions and stalled
 work. After four hours without progress, the factory posts one card for the
 oldest eligible item. The card tells you when progress stopped and what the
-factory checked. If both the tick chain and GitHub Actions stop, no card can
-arrive. Check the dashboard's snapshot time and the latest **Factory tick**
+factory checked. If neither an event nor a scheduled run reaches the
+controller, no card can arrive. Check the dashboard's snapshot time and the latest **Factory controller**
 run before treating a quiet inbox as a healthy queue.
 
 To publish it for the first time, choose **Settings > Pages > Build and
 deployment > Source > GitHub Actions**. Under **Settings > Environments**,
 restrict `github-pages` to the `main` branch (no tags). Keep
 `FACTORY_PRIVACY_DENYLIST` in the protected `factory` environment.
-Run `factory-dashboard.yml` from `main` and wait for the deploy job.
+Run `factory-controller.yml` from `main` and wait for the Pages deployment.
 If the privacy check fails, the previous snapshot stays up. Investigate
 privately; never paste the title or denylist into a public issue.
 
@@ -106,11 +107,11 @@ the idea on hold, and 😕 pauses it for a question. 👀 never approves work.
 
 The source issue links to your brief. Expect one inbox mention for a
 30-minute batch, or an earlier mention if a decision is urgent. The factory
-checks reactions every five minutes, though GitHub may delay a run. Your
+checks reactions at minutes 7 and 37 each hour. GitHub may delay a run. Your
 latest reaction counts. If two answers tie, remove the one you don’t want.
 
 To answer by comment, use `/decide #34 A` or `/approve #34` in the inbox.
-Substitute your source issue number. The full `kivarsha/changelog#34` reference also works.
+Substitute your source issue number. The full `changelog-app/changelog#34` reference also works.
 On the source issue, use `/decide A`, `/decide B`, `/decide C` or `/approve`.
 After you decide, the brief shows your choice and the date. If Copilot has
 already started, putting the issue on hold won’t stop that session.
@@ -121,9 +122,8 @@ or command on the current brief. Check the source link for the full plan.
 
 Subscribe to **Factory status** for the weekly digest. To keep the digest
 on a separate open issue, set `FACTORY_CONTROLS_ISSUE` to its number. The digest links
-open decisions, merged guardrail changes and any proposed fixes. Follow a
-proposal's idea-form link to send it to the planner. Close the proposal
-after submitting or declining it.
+open decisions, merged guardrail changes and PRs stalled after two red CI
+rounds. Use the idea form if you want to propose a fix.
 
 The first assignment token expires on 2027-01-11. Set a private calendar
 reminder to renew it before then. After each renewal, replace the secret in
@@ -155,14 +155,12 @@ Verify that the merger mints a token without a fallback warning, then delete
 the old key in the App settings. If a key may have leaked, disable automation
 and revoke that key immediately.
 
-Use a fresh dispatch on `main` to check a repair. Check the merger's token
-step if Factory status reports a credential problem.
+To check a credential after a repair, run **Factory controller** on `main`
+with `dry_run` selected. Inspect the token step in the `enable` job.
 
-After the controller is deployed on `main`, let it merge a fresh eligible
-PR. Record that PR and its `push` run at the merge commit SHA on `main`
-in [issue #63](https://github.com/kivarsha/changelog/issues/63).
-Confirm the factory App performed the merge before setting the Actions variable
-`FACTORY_APP_MERGE_VERIFIED` to `true` to migrate legacy auto-merge requests.
+[Issue #63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
+records a verified App merge and the resulting `main` push. The owner set
+`FACTORY_APP_MERGE_VERIFIED=true` to migrate legacy auto-merge requests.
 
 To verify the queue controller after deployment, queue two eligible synthetic PRs
 at the same time. Record both merges and their merge-group checks. On a synthetic
@@ -197,8 +195,8 @@ Signing credentials, App Store Connect and TestFlight setup follow hardening.
 
 ## Try Changelog on an iPhone
 
-1. Open the latest successful **Unsigned iOS build** run for `main` in GitHub
-   Actions. Download `Changelog-unsigned-device` and extract
+1. Open a successful **CI** run on `main` that produced unsigned artifacts.
+   Download `Changelog-unsigned-device` and extract
    `Changelog-unsigned.ipa`. GitHub keeps the artifact for 30 days.
 2. Connect your iPhone to your Mac and open [Sideloadly](https://sideloadly.io/).
    Select the phone, drop in the IPA, and click **Start** with a spare Apple ID.

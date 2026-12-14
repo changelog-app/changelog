@@ -10,11 +10,11 @@ from .smoke_identity import recovery_pull
 
 
 BOT = 41898282
-CI = {".github/workflows/ci.yml", ".github/workflows/ci-ios.yml"}
+CI = ".github/workflows/ci.yml"
 ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->")
 STALL = "<!-- factory-ci-stall:v1 -->"
-ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-assign.yml",
-             ".github/workflows/factory-canary.yml", ".github/workflows/factory-dependabot.yml"}
+ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-controller.yml",
+             ".github/workflows/factory-canary.yml"}
 CATEGORIES = {"assignment-secret isolation or its reviewed job allowlist", "workflow configuration",
               "guardrail tests", "repository settings controls", "factory policy code",
               "repository guardrail configuration"}
@@ -63,7 +63,7 @@ def _owned(item):
 def eligible(pr, repo, allowed):
     return (pr["state"] == "open" and pr["base"]["ref"] == "main" and
             (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"] == repo and
-            not any(label["name"] == "factory:halt" for label in pr["labels"]) and
+            not any(label["name"] in {"factory:halt", "factory:parked"} for label in pr["labels"]) and
             (pr["user"]["id"] in {198982749, 49699333} or
              pr["user"]["login"] in allowed or recovery_pull(pr)))
 
@@ -81,7 +81,7 @@ def red_history(request, pr, repo):
             red.add((run["head_sha"], str(run["run_attempt"])))
 
     for run in runs:
-        if (run["event"] != "pull_request" or run["path"] not in CI or run["head_branch"] != branch or
+        if (run["event"] != "pull_request" or run["path"] != CI or run["head_branch"] != branch or
                 (run["head_repository"] or {}).get("full_name") != repo):
             continue
         if (not re.fullmatch("[a-f0-9]{40}", run["head_sha"]) or type(run["id"]) is not int or run["id"] < 1
@@ -139,10 +139,11 @@ def reconcile_red(request, pr, repo, allowed):
         return
     if len(seen) < 2 and seen.issuperset(keys):
         return
-    def current():
+    def current(*, finish=False):
         live = request("GET", f"pulls/{n}")
         return (eligible(live, repo, allowed) and live["head"]["sha"] == head and
-                live["head"]["ref"] == pr["head"]["ref"])
+                live["head"]["ref"] == pr["head"]["ref"] and
+                (finish or not any(label["name"] == "needs:decision" for label in live["labels"])))
 
     for sha, attempt in keys:
         if len(seen) < 2 and (sha, attempt) not in seen:
@@ -151,9 +152,12 @@ def reconcile_red(request, pr, repo, allowed):
             request("POST", path, {"body": f"<!-- factory-ci-round:v1:{n}:{sha}:{attempt} -->"})
             seen.add((sha, attempt))
     if len(seen) >= 2:
-        if not current():
+        if not current(finish=True):
             return
-        request("POST", f"issues/{n}/labels", {"labels": ["needs:decision"]})
+        if not any(label["name"] == "needs:decision" for label in pr["labels"]):
+            request("POST", f"issues/{n}/labels", {"labels": ["needs:decision"]})
+        if not current(finish=True):
+            return
         request("POST", path, {"body": stalled})
 
 
@@ -162,14 +166,14 @@ def stalled_notice(body):
                         r"\. Please review the failed checks\.", body)
 
 
-def stalled_changes(comments, start, end):
+def stalled_changes(repo, comments, start, end):
     # Read unedited, typed notices. Never quote arbitrary comment bodies in the digest.
     stalled = set()
     for c in comments:
         if not _owned(c) or not start <= _time(c["created_at"]) < end:
             continue
         match = stalled_notice(c["body"])
-        if match and c["issue_url"].endswith("/issues/" + match[1]):
+        if match and c["issue_url"] == f"https://api.github.com/repos/{repo}/issues/{match[1]}":
             stalled.add(int(match[1]))
     return stalled
 

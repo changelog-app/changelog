@@ -66,7 +66,7 @@ Checked installed set: no scripts, no symlinks, no
 
 | Tool | Use | Status |
 |---|---|---|
-| `gh pr edit <n> --attach './after.png#alt'`, `gh pr comment <n> --attach` | Upload screenshot or video into PR body or comment. | In gh 2.106.1. Needs push access. Token type for Actions and agent: UNVERIFIED. Never put owner PAT in PR CI. Fallback: `actions/upload-artifact` link, as in `unsigned-build.yml`. |
+| `gh pr edit <n> --attach './after.png#alt'`, `gh pr comment <n> --attach` | Upload screenshot or video into PR body or comment. | In gh 2.106.1. Needs push access. Token type for Actions and agent: UNVERIFIED. Never put owner PAT in PR CI. Fallback: `actions/upload-artifact` link, as in `ci.yml`. |
 | `xcrun simctl io booted screenshot`, `simctl io booted recordVideo`, `simctl ui <udid> appearance dark`, `simctl status_bar <udid> override --time 9:41` | Capture light, dark and video evidence. | macOS CI only. Merged `ci-ios` does not capture screenshots or video. |
 | `XCUIApplication().performAccessibilityAudit()` | Automated accessibility evidence in a UI test. | macOS CI only. iOS 17+ API. |
 | `gh skill preview OWNER/REPO SKILL@SHA` | Read a skill before vendoring. | Works. |

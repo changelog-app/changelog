@@ -1,4 +1,4 @@
-"""Reserve missing-plan retries on the issue before dispatching from the watchdog lock."""
+"""Reserve missing-plan retries on the issue before dispatching the protected planner."""
 
 from datetime import datetime, timedelta
 import json

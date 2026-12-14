@@ -34,49 +34,6 @@ def timestamp(value):
     return when
 
 
-def valid_reply(comment, brief_time, option_count, *, include_reject=False):
-    if not isinstance(comment, dict) or not isinstance(comment.get("user"), dict):
-        return False
-    if not is_owner(comment["user"]):
-        return False
-    if comment.get("updated_at") != comment.get("created_at") or timestamp(comment["created_at"]) <= brief_time:
-        return False
-    body = comment.get("body", "").strip()
-    if body == "/approve" or (include_reject and body == "/reject"):
-        return True
-    match = re.fullmatch(r"/decide ([ABC])", body)
-    return bool(match and "ABC".index(match.group(1)) < option_count)
-
-
-def state(comments):
-    bot_comments = [
-        comment for comment in comments
-        if isinstance(comment, dict) and isinstance(comment.get("user"), dict)
-        and comment["user"].get("id") == _BOT
-    ]
-    plans = [comment for comment in bot_comments if "Factory plan (v1)" in comment.get("body", "")]
-    if len(plans) != 1 or not isinstance(plans[0].get("id"), int) or plans[0]["id"] <= 0:
-        raise InvalidDecision("ambiguous decision")
-    marker = f'<!-- factory-decision:v2:{plans[0]["id"]} -->'
-    reminder = f'<!-- factory-decision-reminder:v2:{plans[0]["id"]} -->'
-    briefs = [comment for comment in bot_comments if marker in comment.get("body", "")]
-    if len(briefs) != 1:
-        raise InvalidDecision("ambiguous decision")
-    brief = briefs[0]
-    if any(item.get("created_at") != item.get("updated_at") for item in (brief, plans[0])):
-        raise InvalidDecision("edited decision")
-    plan = parse_comment(plans[0]["body"])
-    if not plan.decision_needed:
-        raise InvalidDecision("not a decision")
-    brief_time = timestamp(brief["created_at"])
-    replies = {
-        comment["body"].strip() for comment in comments
-        if valid_reply(comment, brief_time, len(plan.options), include_reject=True)
-    }
-    reminded = any(reminder in comment.get("body", "") for comment in bot_comments)
-    return plan, brief_time, len(replies) == 1, reminded, len(replies) > 1, plans[0]["id"]
-
-
 def api(path, paginate=False):
     try:
         return sweep_api(path, paginate=paginate)
@@ -447,24 +404,8 @@ def unpark_answered(repo, number, plan_id, brief_id, initial_entries, *, inbox_n
 
 def main():
     skipped = set()
-    reasons = set()
-
-    def skip(number, code="decision_error"):
-        skipped.add(number)
-        reasons.add(f"{number}:{code}")
-
-    try:
-        sweep(skip, skipped)
-    finally:
-        if reasons and (output := os.environ.get("GITHUB_OUTPUT")):
-            with open(output, "a", encoding="utf-8") as file:
-                print("skipped=" + " ".join(map(str, sorted(skipped)[:100])), file=file)
-                print("reasons=" + " ".join(sorted(reasons)), file=file)
-
-
-def sweep(skip, skipped):
     repo = os.environ["GH_REPO"]
-    if sys.argv[1:] not in (["remind"], ["reconcile"], ["probe"]):
+    if sys.argv[1:] not in (["reconcile"], ["probe"]):
         raise ValueError("invalid operation")
     reconcile = sys.argv[1] == "reconcile"
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
@@ -472,29 +413,11 @@ def sweep(skip, skipped):
         raise ValueError("invalid allowlist")
     allowed = {login.casefold() for login in allowed}
     issues = api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True)
-    if sys.argv[1] == "probe":
-        inbox = decision_inbox.find_inbox(repo)
-        inbox_entries = comments(repo, inbox["number"]) if inbox else []
-        for issue in issues:
-            labels = {item["name"] for item in issue["labels"]}
-            if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
-                    or not {"plan:posted", "needs:decision"} <= labels or "factory:halt" in labels):
-                continue
-            number = issue["number"]
-            entries = comments(repo, number)
-            plan, published = verified_plan(repo, number, entries)
-            if plan.decision_needed:
-                card = decision_inbox.find_card(repo, number, identifier(published), inbox_entries)
-                if card:
-                    reconcile_card(repo, number, plan, published, entries, inbox_entries, card,
-                                   inbox["number"], verify_only=True)
+    inbox = decision_inbox.find_inbox(repo)
+    if inbox and any(label["name"] == "factory:halt" for label in inbox["labels"]):
         return
-    inbox, inbox_entries, waiting = None, [], []
-    looked_up_inbox = False
-    existing, existing_entries = None, []
-    tick = os.environ.get("FACTORY_TICK") == "true"
-
-    dispatch_candidates = []
+    inbox_entries = comments(repo, inbox["number"]) if inbox else []
+    waiting = []
     for issue in issues:
         number = issue["number"]
         if type(number) != int or number <= 0:
@@ -504,6 +427,8 @@ def sweep(skip, skipped):
             if ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
                     or labels & {"factory:halt", "factory:rejected"}
                     or not labels.intersection({"needs:decision", "decision:made", "plan:posted", "factory:parked"})):
+                continue
+            if not reconcile and not {"plan:posted", "needs:decision"} <= labels:
                 continue
             labels = live_labels(repo, number)
             if not labels:
@@ -517,21 +442,26 @@ def sweep(skip, skipped):
                 parked_target = condition[1]
             plan, published = verified_plan(repo, number, entries)
             if not plan.decision_needed:
-                if "decision:made" in labels:
+                if reconcile and "decision:made" in labels:
                     restore_waiting(repo, number)
                 continue
             plan_id = identifier(published)
             if parked_target is not None and parked_target != plan_id:
                 continue
+            card = decision_inbox.find_card(repo, number, plan_id, inbox_entries)
+            if not reconcile:
+                if card:
+                    reconcile_card(repo, number, plan, published, entries, inbox_entries, card,
+                                   inbox["number"], verify_only=True)
+                continue
             legacy = legacy_brief(entries, plan, published)
             assigned = any(a.get("id") == 198982749 or a.get("login") == "copilot-swe-agent[bot]"
                            for a in issue.get("assignees", []))
             enabled = os.environ.get("FACTORY_ASSIGN_ENABLED") == "true"
-            orphan = None
             bound = any(bot(e) and "<!-- factory-inbox:v1:" in e["body"] for e in entries)
             if legacy:
                 reactable = reaction_brief_matches(legacy["body"], plan, plan_id)
-                if bound and reactable:
+                if (bound or card) and reactable:
                     raise ValueError("ambiguous reaction target")
                 prior_reply = any(owner(e) and (timestamp(e["created_at"]) >= timestamp(legacy["created_at"])
                                                  or (e["body"].strip() == "/reject" and
@@ -540,40 +470,23 @@ def sweep(skip, skipped):
                 migrate = (reconcile and not reactable and not prior_reply and
                            decision_inbox.recommendation_letter(plan) and "decision:made" not in labels
                            and not assigned and "factory:parked" not in labels)
-                if not (bound or migrate):
-                    if not looked_up_inbox and not inbox:
-                        existing = decision_inbox.find_inbox(repo)
-                        existing_entries = comments(repo, existing["number"]) if existing else []
-                        looked_up_inbox = True
-                    if inbox or existing:
-                        orphan = decision_inbox.find_card(repo, number, plan_id, inbox_entries if inbox else existing_entries)
-                        if orphan and reactable:
-                            raise ValueError("ambiguous reaction target")
-                if bound or migrate or orphan:
+                if bound or migrate or card:
                     legacy = None
             if not legacy:
-                if not bound and not orphan and "decision:made" in labels:
+                if not bound and not card and "decision:made" in labels:
                     raise InvalidDecision("missing decision brief")
-                if not reconcile and not (bound or orphan):
-                    continue
                 if inbox is None:
-                    candidate = decision_inbox.ensure_inbox(repo)
-                    inbox_entries = comments(repo, candidate["number"])
-                    inbox = candidate
-                if orphan:
-                    found = decision_inbox.find_card(repo, number, plan_id, inbox_entries)
-                    if not found or found["id"] != orphan["id"]:
-                        raise ValueError("orphan card changed during recovery")
+                    inbox = decision_inbox.ensure_inbox(repo)
+                    inbox_entries = comments(repo, inbox["number"])
                 card = decision_inbox.ensure_card(repo, inbox, issue, plan, plan_id, entries, inbox_entries)
                 result = reconcile_card(repo, number, plan, published, entries, inbox_entries, card, inbox["number"])
-                assignable, answered = result is True, result is not False
+                answered = result is not False
                 if result is False:
                     waiting.append((issue, card))
             else:
                 answer = legacy_answer(repo, number, entries, plan, published, legacy)
                 remind(number, entries, plan_id, legacy, answer)
-                assignable = answer and answer.choice in ("A", "B", "C", "recommendation")
-                answered = assignable or (answer and answer.choice == "reject")
+                answered = answer and answer.choice in ("A", "B", "C", "recommendation", "reject")
                 if reconcile and answer and answer.kind in ("reaction", "ambiguous"):
                     acknowledge_reaction(number, entries, plan_id, (answer.choice, answer.event_id, answer.content),
                                          enabled, assigned)
@@ -582,36 +495,25 @@ def sweep(skip, skipped):
                 continue
             update_labels(repo, number, labels, answered)
             if answered and "factory:parked" in labels:
-                unparked = unpark_answered(repo, number, plan_id, identifier(legacy or card), entries,
-                                           inbox_number=None if legacy else inbox["number"])
-            else:
-                unparked = "factory:parked" not in labels
-            if not tick and reconcile and assignable and enabled and unparked and not assigned and "plan:posted" in labels:
-                dispatch_candidates.append(number)
+                unpark_answered(repo, number, plan_id, identifier(legacy or card), entries,
+                                inbox_number=None if legacy else inbox["number"])
         except json.JSONDecodeError:
             print(f"Decision follow-up read failed for issue #{number}.", file=sys.stderr)
-            skip(number)
+            skipped.add(number)
         except ValueError:
             try:
-                restore_waiting(repo, number)
+                if reconcile:
+                    restore_waiting(repo, number)
             except (KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
                 pass
             print(f"Invalid decision evidence for issue #{number}.", file=sys.stderr)
-            skip(number, "decision_invalid")
+            skipped.add(number)
         except (AttributeError, KeyError, OSError, TypeError, RuntimeError, subprocess.SubprocessError):
             print(f"Decision follow-up failed for issue #{number}.", file=sys.stderr)
-            skip(number)
-    if inbox:
+            skipped.add(number)
+    if reconcile and inbox:
         decision_inbox.notify(repo, inbox, waiting, inbox_entries)
-    for number in dispatch_candidates:
-        try:
-            labels = live_labels(repo, number)
-            if {"plan:posted", "decision:made"} <= labels and not labels & {"factory:parked", "needs:decision"}:
-                run("workflow", "run", "factory-assign.yml", "--repo", repo, "--ref", "main")
-                break
-        except (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
-            skip(number)
-    if skipped and not tick:
+    if skipped:
         raise ValueError("one or more decision follow-ups failed")
 
 

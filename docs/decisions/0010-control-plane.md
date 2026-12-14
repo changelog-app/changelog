@@ -46,11 +46,9 @@ nothing about the queue's synthetic SHA. Do not require these contexts in the
 ruleset without evidence that all four report on that SHA. Environment checks
 use the evaluator's read-only workflow token. No App permission changes or owner setup are needed.
 
-Direct merger dispatch
-wakes the watchdog with `merge_only=true`, without routine reporting or
-repair nudges. Regular reconciliation runs through the factory tick under
-the [#78 decision receipt](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060)
-and [#82 scope](https://github.com/kivarsha/changelog/issues/82#issuecomment-7658926695).
+The [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753)
+replaces the tick and watchdog dispatch chain with one controller. Route
+events to separate jobs and use one off-minute backup cron. No self-dispatch.
 See [ADR 0013](0013-factory-watchdog.md) for triggers and queue failures.
 CI rejects any workflow that declares `pull_request_target`; GitHub's
 default public-repo policy blocks that event at startup.
@@ -71,9 +69,9 @@ Only the separate recovery job uses the write App for this purpose.
 It files a bug with job evidence. Never revert a revert, push to `main`,
 or bypass a halt or required check.
 
-The watchdog's `nudge` job may use `GH_AW_AGENT_TOKEN` in `factory-assign`
+The controller's bounded repair job may use `GH_AW_AGENT_TOKEN` in `factory-assign`
 to post a fixed, head-bound repair request as the owner. Bot-authored
-mentions do not wake Copilot. The job runs inline from `main`, with no
+mentions do not wake Copilot. The PAT-bearing write runs from `main`, with no
 checkout, artifact download, or PR code execution. The rolling report
 continues to use the Actions token.
 

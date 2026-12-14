@@ -1,216 +1,107 @@
-import json
-import os
-from pathlib import Path
-import subprocess
-import tempfile
 import unittest
 
-from scripts.factory.dependabot_policy import classify
-from tests.factory_fixtures import REPO
+from scripts.factory.dependabot_policy import BOT, COPILOT, DECIDE, MAJOR, READY, classify, plan, reconcile
 
 
-ROOT = Path(__file__).resolve().parents[1]
+class DependencyTests(unittest.TestCase):
+    sha = "a" * 40
 
+    def commit(self, author=49699333, verified=True, kind="major"):
+        message = ("---\nupdated-dependencies:\n- dependency-name: actions/checkout\n"
+                   "  update-type: version-update:semver-patch\n- dependency-name: firebase-sdk\n"
+                   f"  update-type: version-update:semver-{kind}\n...\n")
+        return dict(sha=self.sha, author={"id": author}, committer={"id": 19864447},
+                    commit=dict(message=message, verification={"verified": verified, "reason": "valid"}))
 
-class DependabotPolicyTests(unittest.TestCase):
-    def test_classifies_patch_and_minor_as_routine(self):
-        body = (
-            "Updates `actions/checkout` from 4.4.0 to 4.4.1\n"
-            "Updates `swift-format` from 600.0.0 to 600.1.0"
-        )
-        self.assertEqual(classify(body), "routine")
-
-    def test_classifies_major_and_firebase_major_separately(self):
-        self.assertEqual(classify("Updates `actions/checkout` from 4.4.0 to 7.0.1"), "major")
-        self.assertEqual(classify("Updates `firebase-ios-sdk` from 10.1.0 to 11.0.0"), "firebase-major")
-
-    def test_unrecognized_update_fails_closed(self):
+    def test_grouped_signed_transitions(self):
+        self.assertEqual(classify(self.commit(), self.sha), "firebase")
+        self.assertEqual(classify(self.commit(kind="minor"), self.sha), "routine")
+        for args in (dict(author=BOT), dict(verified=False), dict(kind="unknown")):
+            with self.assertRaises(ValueError):
+                classify(self.commit(**args), self.sha)
         with self.assertRaises(ValueError):
-            classify("Dependabot grouped an update but supplied no version transition.")
+            classify(self.commit(), "b" * 40)
 
-    def test_probe_reads_all_pages_and_classifies_only_eligible_pulls(self):
-        pull = {"user": {"id": 49699333, "login": "dependabot[bot]"}, "state": "open", "draft": False,
-                "base": {"ref": "main"}, "head": {"repo": {"full_name": "example/factory"}},
-                "labels": [], "body": "Updates `swift-format` from 1.0 to 2.0"}
-        pages = [[pull | {"draft": True, "body": None}], [pull]]
-        result = subprocess.run(
-            ["python3", "-m", "scripts.factory.dependabot_policy", "--inventory"],
-            cwd=ROOT, env=os.environ | {"GH_REPO": "example/factory"}, input=json.dumps(pages),
-            capture_output=True, check=True, text=True,
-        )
-        self.assertEqual(result.stdout, "tier=major\n")
+    def test_ci_is_a_hint_and_duplicate_wakes_do_not_repeat_writes(self):
+        repo = "example/factory"
+        origin = {"full_name": repo}
+        head = {"sha": self.sha, "ref": "dependabot/actions", "repo": origin}
+        pull = dict(head=head, number=7, state="open", commits=1, draft=False, labels=[],
+                    base={"ref": "main", "repo": origin}, user={"login": "dependabot[bot]", "id": 49699333})
+        run = dict(head_sha=self.sha, head_branch=head["ref"], head_repository=origin,
+                   path=".github/workflows/ci.yml", id=77, run_attempt=1)
+        comments, writes = [], []
+        job = {"name": "dependabot-metadata", "conclusion": "failure"}
+        commit = self.commit(kind="patch")
+        def api(path, *_):
+            route = path.removeprefix(f"repos/{repo}/").split("?")[0]
+            return {"pulls/7": pull, "actions/workflows/ci.yml/runs": {"workflow_runs": [run]},
+                    "actions/runs/77/attempts/1/jobs": {"jobs": [job]}, "commits/" + self.sha: commit,
+                    "issues/7/comments": comments, "issues/7/events": []}[route]
+        def write(args, **kw):
+            writes.append(args[2])
+            if args[2] == "comment":
+                comments.append(self.comment(BOT, 1, args[5]))
+            else:
+                pull["labels"].append({"name": args[5]})
+        reconcile(api, repo, 7, self.sha, write)
+        job["conclusion"] = "success"
+        commit["commit"]["verification"]["verified"] = False
+        with self.assertRaises(ValueError):
+            reconcile(api, repo, 7, self.sha, write)
+        self.assertFalse(writes)
+        commit["commit"]["verification"]["verified"] = True
+        reconcile(api, repo, 7, self.sha, write)
+        reconcile(api, repo, 7, self.sha, write)
+        self.assertEqual(writes, ["comment", "edit"])
 
-    def test_dispatch_and_tick_reconcile_live_dependabot_prs(self):
-        triage = json.loads(subprocess.check_output(
-            ["ruby", "-ryaml", "-rjson", "-e", 'puts JSON.generate(YAML.safe_load_file(ARGV[0]).dig("jobs", "triage"))',
-             str(ROOT / ".github/workflows/factory-dependabot.yml")],
-        ))
-        self.assertEqual(triage["permissions"]["pull-requests"], "write")
-        script = next(step["run"] for step in triage["steps"] if step.get("name") == "Classify live Dependabot updates")
-        sha = "a" * 40
-        pull = {"user": {"id": 49699333, "login": "dependabot[bot]"}, "state": "open", "draft": False,
-                "base": {"ref": "main"}, "head": {"repo": {"full_name": REPO}, "sha": sha},
-                "body": "Updates `actions/checkout` from 4.4.0 to 7.0.1\n\n"
-                "Updates `actions/upload-artifact` from 4.6.2 to 7.0.2"}
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            mock = root / "gh"
-            mock.write_text(
-                "#!/bin/sh\n"
-                "case \"$*\" in\n"
-                "  'api --paginate '*'/pulls?'*) printf '%s\\n' \"${NUMBERS:-8}\" ;;\n"
-                f"  'api repos/{REPO}/pulls/7') exit 1 ;;\n"
-                f"  'api repos/{REPO}/pulls/8') cat \"$RUNNER_TEMP/pull.json\" ;;\n"
-                f"  'api repos/{REPO}/commits/{sha}') cat \"$RUNNER_TEMP/head.json\" ;;\n"
-                "  'api users/factory-lead') echo '{\"type\":\"User\",\"id\":42,\"login\":\"factory-lead\"}' ;;\n"
-                "  'api --paginate --slurp '*'/issues/8/comments?'*) cat \"$RUNNER_TEMP/comments.json\" ;;\n"
-                "  'api --paginate --slurp '*'/issues/8/events?'*) cat \"$RUNNER_TEMP/events.json\" ;;\n"
-                "  'label create '*|'issue edit '*|'issue comment '*) echo \"$*\" >> \"$RUNNER_TEMP/writes\" ;;\n"
-                "  *) exit 1 ;;\n"
-                "esac\n"
-            )
-            mock.chmod(0o755)
-            env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
-                                "GH_REPO": REPO,
-                                "GITHUB_OUTPUT": str(root / "output")}
-            (root / "comments.json").write_text("[[]]")
-            head_date = "2027-01-01T12:00:00Z"
-            (root / "head.json").write_text(json.dumps({"commit": {"committer": {"date": head_date}}}))
-            writes = root / "writes"
-            for labels in ([{"name": "needs:decision"}], []):
-                with self.subTest(labels=labels):
-                    writes.write_text("")
-                    (root / "pull.json").write_text(json.dumps(pull | {"labels": labels}))
-                    subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True)
-                    if labels:
-                        self.assertIn("reasons=8:needs_decision\n", (root / "output").read_text())
-                    self.assertEqual(writes.read_text().splitlines(), [] if labels else [
-                        "label create factory:major-pending --color c26b00 --force",
-                        f"issue edit 8 --repo {REPO} --add-label factory:major-pending",
-                        f"issue comment 8 --repo {REPO} --body <!-- factory-dependabot-major:v1:{sha} -->",
-                    ])
+    def comment(self, author, day, text):
+        return dict(id=day, user={"id": author}, created_at=str(day), updated_at=str(day), body=text)
 
-            env.update(NUMBERS="7\n8")
-            writes.write_text("")
-            (root / "output").write_text("")
-            self.assertNotEqual(subprocess.run(["bash", "-c", script], cwd=ROOT, env=env).returncode, 0)
-            self.assertIn("issue edit 8 ", writes.read_text())
-            self.assertEqual((root / "output").read_text(), "reasons=7:dependabot_error\nskipped=7\ngh_operations=7\n")
+    def test_major_requires_current_receipt_launch_review_and_own_hold(self):
+        receipt = self.comment(BOT, 1, f"<!-- factory-dependabot-major:v1:{self.sha} -->")
+        launch = self.comment(77, 2, f"review\n<!-- factory-dependabot-launch:v1:{self.sha}:1 -->")
+        review = self.comment(COPILOT, 3, "> quoted\nFactory major review complete.")
+        history = [dict(event="labeled", label={"name": MAJOR}, actor={"id": BOT}, id=1, created_at="1")]
+        def actions(rows, events=history):
+            return plan("major", self.sha, {MAJOR}, rows, events, 77)
+        for bad in ([receipt, review], [receipt, launch, review | {"updated_at": "4"}],
+                    [receipt, launch, review | {"user": {"id": BOT}}],
+                    [receipt, launch, review | {"body": "> Factory major review complete."}]):
+            self.assertNotIn(("add", READY), actions(bad))
+        rows = [receipt, launch, review]
+        self.assertIn(("add", READY), actions(rows))
+        self.assertFalse(actions(rows, [history[0] | {"created_at": "4"}]))
+        ready = self.comment(BOT, 4, f"<!-- factory-dependabot-ready:v2:{self.sha} -->")
+        self.assertFalse(plan("major", self.sha, {READY}, rows + [ready], history, 77))
 
-            env.update(NUMBERS="8")
-            for tier, body, marker, author, reply, label in [
-                ("major", pull["body"], "major", 198982749, "Factory major review complete.", "factory:major-pending"),
-                ("firebase", "Updates `firebase-ios-sdk` from 10.1 to 11.0", "decision", 49215128,
-                 "/approve", "needs:decision"),
-            ]:
-                with self.subTest(tier=tier):
-                    comments = [[{"body": f"<!-- factory-dependabot-{marker}:v1:{sha} -->", "user": {"id": 41898282},
-                                  "id": 1, "created_at": "2027-01-01T00:00:00Z", "updated_at": "2027-01-01T00:00:00Z"},
-                                 {"body": reply, "user": {"id": author}, "id": 2,
-                                  "created_at": "2027-01-02T00:00:00Z", "updated_at": "2027-01-02T00:00:00Z"}]]
-                    (root / "comments.json").write_text(json.dumps(comments))
-                    event = {"id": 3, "actor": {"id": 41898282}, "label": {"name": label},
-                             "event": "labeled", "created_at": "2027-01-01"}
-                    (root / "events.json").write_text(json.dumps([[event]]))
-                    for current in (label, "factory:dependabot-ready"):
-                        writes.write_text("")
-                        (root / "pull.json").write_text(json.dumps(pull | {"body": body, "labels": [{"name": current}]}))
-                        subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True)
-                        if current == label:
-                            self.assertIn(f"--remove-label {label}", writes.read_text())
-                            self.assertIn("--add-label factory:dependabot-ready", writes.read_text())
-                        else:
-                            self.assertEqual(writes.read_text(), "")
-                    # A later hold cannot be cleared by replaying the old approval.
-                    (root / "events.json").write_text(json.dumps([[event | {"created_at": "2027-01-03"}]]))
-                    (root / "pull.json").write_text(json.dumps(pull | {"body": body, "labels": [{"name": label}]}))
-                    subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True)
-                    self.assertEqual(writes.read_text(), "")
+    def test_firebase_needs_owner_before_review(self):
+        receipt = self.comment(BOT, 1, f"brief\n<!-- factory-dependabot-decision:v1:{self.sha} -->")
+        vote = self.comment(77, 2, "/decide A")
+        hold = dict(event="labeled", label={"name": DECIDE}, actor={"id": BOT}, id=1, created_at="1")
+        for user in (77, 78):
+            writes = plan("firebase", self.sha, {DECIDE}, [receipt, vote], [hold], user)
+            self.assertEqual(("remove", DECIDE) in writes, user == 77)
+            self.assertEqual(("add", MAJOR) in writes, user == 77)
+            self.assertNotIn(("add", READY), writes)
 
-            label = "factory:major-pending"
-            phrase = "Factory major review complete."
-            receipt_date = "2027-01-01T00:00:00Z"
-            fresh = "2027-01-02T00:00:00Z"
-            receipt = {"id": 1, "user": {"id": 41898282}, "body": f"<!-- factory-dependabot-major:v1:{sha} -->",
-                       "created_at": receipt_date, "updated_at": receipt_date}
-            event = {"id": 3, "actor": {"id": 41898282}, "label": {"name": label},
-                     "event": "labeled", "created_at": receipt_date}
-            (root / "events.json").write_text(json.dumps([[event]]))
-            (root / "pull.json").write_text(json.dumps(pull | {"labels": [{"name": label}]}))
-            for name, body, author, timestamp, accepted in [
-                ("plain", phrase, 198982749, fresh, True),
-                ("quoted reply", f"> @copilot review this\n\n{phrase}", 198982749, fresh, True),
-                ("trailing quote", f"{phrase}\r\n  > quoted text\r\n \r\n", 198982749, fresh, True),
-                ("quote only", f"> {phrase}", 198982749, fresh, False),
-                ("trailing text", f"{phrase}\nExtra text", 198982749, fresh, False),
-                ("wrong author", phrase, 49215128, fresh, False),
-                ("stale", phrase, 198982749, "2027-01-01T06:00:00Z", False),
-                ("same time as head", phrase, 198982749, head_date, False),
-            ]:
-                reply = {"id": 2, "body": body, "user": {"id": author},
-                         "created_at": timestamp, "updated_at": timestamp}
-                (root / "comments.json").write_text(json.dumps([[receipt, reply]]))
-                with self.subTest(case=name):
-                    writes.write_text("")
-                    subprocess.run(["bash", "-c", script], cwd=ROOT, check=True, env=env)
-                    self.assertEqual(writes.read_text().splitlines(), [
-                        f"issue edit 8 --repo {REPO} --remove-label factory:major-pending",
-                        "label create factory:dependabot-ready --color 146b3a --force",
-                        f"issue edit 8 --repo {REPO} --add-label factory:dependabot-ready",
-                    ] if accepted else [])
-
-            label = "needs:decision"
-            firebase = pull | {"body": "Updates `firebase-ios-sdk` from 10.1 to 11.0", "labels": [{"name": label}],
-                               "assignees": [{"id": 42}]}
-            (root / "events.json").write_text(json.dumps([[event | {"label": {"name": label}}]]))
-            (root / "pull.json").write_text(json.dumps(firebase))
-            receipt["body"] = f"<!-- factory-dependabot-decision:v1:{sha} -->"
-            for author in (42, 49215128):
-                reply = {"id": 2, "body": "/approve", "user": {"id": author, "login": "factory-lead"},
-                         "created_at": fresh, "updated_at": fresh}
-                (root / "comments.json").write_text(json.dumps([[receipt, reply]]))
-                writes.write_text("")
-                subprocess.run(
-                    ["bash", "-c", script], cwd=ROOT, check=True,
-                    env=env | {"FACTORY_OWNER_LOGIN": "Factory-Lead"},
-                )
-                self.assertEqual(writes.read_text().splitlines(), [
-                    f"issue edit 8 --repo {REPO} --remove-label needs:decision",
-                    "label create factory:dependabot-ready --color 146b3a --force",
-                    f"issue edit 8 --repo {REPO} --add-label factory:dependabot-ready",
-                ] if author == 42 else [])
-
-    def test_config_excludes_generated_locks_and_limits_grouped_updates(self):
-        result = subprocess.run(
-            ["ruby", "-ryaml", "-rjson", "-e",
-             'puts JSON.generate(YAML.safe_load(File.read(ARGV[0]))["updates"])',
-             str(ROOT / ".github/dependabot.yml")],
-            check=True, stdout=subprocess.PIPE, text=True,
-        )
-        actions, swift = json.loads(result.stdout)
-        self.assertIn("**/*.lock.yml", actions["exclude-paths"])
-        self.assertEqual([actions["open-pull-requests-limit"], swift["open-pull-requests-limit"]], [3, 3])
-        self.assertEqual(actions["cooldown"]["default-days"], 7)
-        self.assertEqual(swift["cooldown"]["default-days"], 7)
-        self.assertEqual(
-            {kind for group in actions["groups"].values() for kind in group["update-types"]},
-            {"major", "minor", "patch"},
-        )
-        self.assertEqual(
-            {kind for group in swift["groups"].values() for kind in group["update-types"]},
-            {"major", "minor", "patch"},
-        )
-
-    def test_dependabot_triage_uses_trusted_events_and_live_api_state(self):
-        source = (ROOT / ".github/workflows/factory-dependabot.yml").read_text()
-        self.assertNotIn("pull_request_target:", source)
-        self.assertNotIn("workflow_run:", source)
-        self.assertNotIn("issue_comment:", source)
-        self.assertIn("workflow_dispatch:", source)
-        self.assertIn("workflow_call:", source)
-        self.assertIn('ref: main', source)
-        self.assertNotIn("GH_AW_AGENT_TOKEN", source)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_review_permission_cannot_accept_firebase_upgrade(self):
+        sha = self.sha
+        rows = [self.comment(BOT, 1, f"brief\n<!-- factory-dependabot-decision:v1:{sha} -->"),
+                self.comment(77, 2, "/decide A"),
+                self.comment(BOT, 3, f"<!-- factory-dependabot-major:v1:{sha} -->"),
+                self.comment(77, 4, f"<!-- factory-dependabot-launch:v1:{sha}:1 -->"),
+                self.comment(COPILOT, 5, "Factory major review complete.")]
+        holds = [dict(event="labeled", label={"name": label}, actor={"id": BOT}, id=i, created_at=str(i))
+                 for i, label in ((3, MAJOR), (6, DECIDE))]
+        def actions(comments):
+            return plan("firebase", sha, {MAJOR, DECIDE}, comments, holds, 77)
+        [(action, prompt)] = actions(rows)
+        self.assertEqual(action, "comment")
+        self.assertIn(f"/accept {sha}", prompt)
+        rows.append(self.comment(BOT, 6, prompt))
+        for author, day, body in [(77, 5, f"/accept {sha}"), (77, 7, "/decide A"),
+                                  (77, 7, "/accept " + "b" * 40), (123, 7, f"/accept {sha}"),
+                                  (77, 7, f"/defer {sha}")]:
+            self.assertFalse(actions(rows + [self.comment(author, day, body)]))
+        self.assertIn(("add", READY), actions(rows + [self.comment(77, 7, f"/accept {sha}")]))

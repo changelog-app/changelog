@@ -60,15 +60,6 @@ def _encode(data):
     return json.dumps(data, ensure_ascii=False)
 
 
-def review_patch(changes):
-    """Return the same bounded diff representation inspected by the privacy gate."""
-    _inventory(changes)
-    text = _encode(_hunks(changes))
-    if len(text.encode()) > 128_000:
-        raise ValueError("Review input too large")
-    return text
-
-
 def _invariants(pr, changes, inventory):
     if diff_inventory.classify(inventory)["architecture_update_required"]:
         return False

@@ -15,16 +15,10 @@ SPEC.loader.exec_module(inventory)
 class DiffInventoryTests(unittest.TestCase):
     def test_control_plane_paths_are_classified(self):
         for path in (
-            ".github/workflows/ci.yml", "scripts/factory/privacy.py", "scripts/repo-settings/apply.sh",
+            ".github/workflows/ci.yml", "scripts/factory/privacy.py", "scripts/repo-settings/verify.sh",
             "scripts/example.py", "scripts/nested/example.py",
             "tests/factory_fixtures.py", "tests/test_planner.py", "tests/test_assignment_isolation.py",
-            "tests/test_decision_reactions.py",
-            "tests/test_ci_concurrency.py", "tests/test_watchdog.py", "tests/test_watchdog_nudge.py",
-            "tests/test_auto_merge_workflow.py",
-            "tests/test_metrics.py", "tests/test_retro.py",
-            "tests/test_runner_recovery.py", "tests/test_session_recovery.py", "tests/test_major_session.py",
-            "tests/test_tick.py", "tests/test_tick_workflow.py",
-            "tests/test_sweep_transport.py",
+            "tests/test_new_factory_guard.py",
         ):
             with self.subTest(path=path):
                 result = inventory.classify([("D", path)])
@@ -70,7 +64,7 @@ class DiffInventoryTests(unittest.TestCase):
             "vendor/Package.resolved", "project.yml", ".github/workflows/xcodegen.yml",
             "vendor/Release.xcconfig", ".swift-version", ".tool-versions",
             ".github/codeql/config.yml", ".github/workflows/codeql-config.yml",
-            ".github/workflows/codeql-swift-shadow.yml", ".github/workflows/ci-ios.yml",
+            ".github/workflows/codeql-swift-shadow.yml", ".github/workflows/ci.yml",
             "scripts/build-swift.sh", "unknown.txt",
         ):
             with self.subTest(path=path):

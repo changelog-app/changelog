@@ -1,5 +1,6 @@
 import contextlib
 import io
+import re
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -53,7 +54,7 @@ class TrustedPolicyTests(unittest.TestCase):
         original = subprocess.check_output(["git", "show", f"{self.sha}:{path}"], cwd=policy.ROOT).decode()
         change = {"path": path, "status": "D", "old": original, "new": None}
         self.assertEqual(self.check([change])[policy.INVARIANTS], "policy_invariants")
-        changed = original.replace("name: ci-core\n    if: ${{ !cancelled() }}", "name: ci-core\n    if: 'false'")
+        changed = re.sub(r"(    name: ci-core\n    if:) [^\n]+", r"\1 'false'", original, count=1)
         self.assertNotEqual(changed, original)
         change.update(status="M", new=changed)
         self.assertEqual(self.check([change])[policy.INVARIANTS], "policy_invariants")
@@ -77,13 +78,11 @@ class TrustedPolicyTests(unittest.TestCase):
         self.assertEqual(result[policy.PRIVACY], "policy_privacy_unavailable")
         self.assertEqual(self.check([add("App/Example.swift", "example")])[policy.SCOPE], "plan_missing")
 
-    def test_privacy_screens_review_context_but_not_unchanged_unrelated_lines(self):
+    def test_privacy_screens_hunk_context_but_not_unchanged_unrelated_lines(self):
         prefix = "reservedword\n" + "unchanged\n" * 8
         change = {"path": "fixture.txt", "status": "M", "old": prefix + "old\n", "new": prefix + "new\n"}
-        self.assertNotIn("reservedword", policy.review_patch([change]))
         self.assertEqual(self.check([change])[policy.PRIVACY], "pass")
         change.update(old=prefix + "reservedword\nold\n", new=prefix + "reservedword\nnew\n")
-        self.assertIn("reservedword", policy.review_patch([change]))
         self.assertEqual(self.check([change])[policy.PRIVACY], "policy_privacy")
 
     def test_unsupported_hunks_are_not_privacy_configuration_errors(self):

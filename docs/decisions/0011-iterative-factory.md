@@ -27,8 +27,11 @@ that.
 [#56](https://github.com/kivarsha/changelog/pull/56) through planning,
 assignment and auto-merge. Unsigned iPhone IPA workflow merged. First
 [`push` run](https://github.com/kivarsha/changelog/actions/runs/48977482288)
-failed building the IPA. Device artifact delivery and end-to-end red-CI
-repair unverified. TestFlight release remains a stub.
+failed building the IPA. A [later `main` run](https://github.com/changelog-app/changelog/actions/runs/49103299526)
+published both `Changelog-unsigned-device` and `Changelog-unsigned-simulator`.
+End-to-end red-CI repair remains unverified. Under the [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753),
+`ci.yml` owns both required jobs and unsigned artifacts. Remove the release
+stub. No workflow signs or publishes a TestFlight build.
 
 Keep the [threat model](../THREAT-MODEL.md) release gate, including
 check-provenance, head-binding and grant-consumption risks.

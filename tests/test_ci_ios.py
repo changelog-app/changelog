@@ -21,7 +21,7 @@ def phone(name, number, available=True):
 
 class CIIOSSimulatorTests(unittest.TestCase):
     def run_build(self, *inventories):
-        steps = load_workflow(WORKFLOWS / "ci-ios.yml")["jobs"]["ci-ios"]["steps"]
+        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
         build = next(step for step in steps if step.get("name") == "Build and test simulator")
         self.assertEqual(build["shell"], "bash")
         with tempfile.TemporaryDirectory() as directory:

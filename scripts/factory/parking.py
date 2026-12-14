@@ -9,13 +9,6 @@ PARKED = "factory:parked"
 BOTS = {BOT_ID, COPILOT_ID}
 
 
-def session_notice(reason, event_id, cycle, retry_date):
-    condition = (f"retry on {retry_date} UTC" if cycle <= 2 else
-                 "the owner reviews this issue; both dated retries have been used")
-    return (f"Parked: {reason}\nResume when: {condition}.\n"
-            f"<!-- factory-parked:v1:{event_id} -->")
-
-
 def _record(repo, number, comments):
     events = api(f"repos/{repo}/issues/{number}/events?per_page=100", paginate=True)
     changes = [event for event in events if event["event"] in {"labeled", "unlabeled"}

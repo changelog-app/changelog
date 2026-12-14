@@ -69,9 +69,8 @@ def fixture():
 
 def status_item(n=109, **extra):
     body = board.factory_status.render(
-        REPO, {102: ("Issue", None, "plan"), 104: ("PR", "a" * 40, "draft")},
-        {}, TODAY, True, 0, 2, 1, {"assign": {"outputs": {"skipped": "102"}}}, run_id="123",
-        daily=[("Guardrail change", "Merged #99: guardrail tests", "pull/99")],
+        REPO, [(102, "Issue", "—", "Planned", TODAY), (104, "PR", "a" * 40, "Draft", TODAY)],
+        board.factory_status.status_signals.CI, [(99, "guardrail tests")], "2026-12-09",
     )
     return item(n, board.factory_status.TITLE, state="OPEN", author=WRITER, body=body) | extra
 
@@ -169,16 +168,14 @@ class DashboardTests(unittest.TestCase):
                     return subprocess.run(cmd, check=True, capture_output=True, timeout=30, text=True,
                                           env=os.environ | {"TMPDIR": profile}).stdout
                 html = render()
-                self.assertIn(f"Last successful sweep: {TODAY} · API budget remaining: 0 · Slots used: 2/1", html)
-                self.assertIn(f'href="https://github.com/{REPO}/actions/runs/123"', html)
-                self.assertIn(f'href="https://github.com/{REPO}/pull/99">Guardrail change: Merged #99: guardrail tests', html)
+                self.assertIn("Merge groups require ci-core and ci-ios.", html)
+                self.assertIn(f'href="https://github.com/{REPO}/pull/99"', html)
                 for row in snapshot["factoryStatus"]["rows"]:
                     self.assertIn(f">{row['kind']} #{row['number']}</a>", html)
-                    self.assertIn(f'href="{row["evidence"]}" id="status-{row["number"]}-evidence"', html)
-                    for field in ("state", "reason", "since", "waiting", "action", "retries"):
+                    for field in ("state", "updated"):
                         self.assertIn(f"<td>{row[field]}</td>", html)
                 self.assertIn("a" * 40, html)
-                snapshot["factoryStatus"]["rows"][0]["evidence"] = "https://example.invalid/"
+                snapshot["factoryStatus"]["rows"][0]["number"] = "https://example.invalid/"
                 files["/data.json"] = json.dumps(snapshot).encode()
                 rejected = render()
                 self.assertIn("Could not load the board.", rejected)
