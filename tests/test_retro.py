@@ -68,6 +68,14 @@ class ReportTests(unittest.TestCase):
             retro.report(REPO, now)
             self.assertEqual(publish.call_count, 1)
 
+    def test_guardrail_categories_cover_control_plane_paths_only(self):
+        self.assertEqual(guardrail_report.categories([".github/workflows/ci.yml", "App/View.swift"]), "workflow configuration")
+        self.assertEqual(guardrail_report.categories(["Packages/Core/Tests/CoreTests/X.swift", "docs/ARCHITECTURE.md"]), "")
+        self.assertEqual(guardrail_report.categories(["scripts/factory/repair.py", "tests/test_x.py", "CODEOWNERS"]),
+                         "factory policy code, guardrail tests, repository guardrail configuration")
+        self.assertEqual(guardrail_report.categories(["tests/test_assignment_isolation.py"]),
+                         "assignment-secret isolation or its reviewed job allowlist")
+
     def test_status_checks_mode_and_live_admission_reasons(self):
         head, base = "a" * 40, "b" * 40
         item = {"number": 2, "head": {"sha": head}, "base": {"sha": base}, "labels": [], "draft": True,

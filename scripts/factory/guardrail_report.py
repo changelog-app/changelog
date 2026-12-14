@@ -1,10 +1,10 @@
 """Collect guardrail changes and enforce the two-red-round stop."""
 
 from datetime import datetime
+import fnmatch
 import re
 from urllib.parse import urlencode
 
-from .diff_inventory import classify
 from .owner_identity import LOGIN_PATTERN, owner_login
 
 
@@ -13,6 +13,9 @@ CI = ".github/workflows/ci.yml"
 ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->")
 STALL = "<!-- factory-ci-stall:v1 -->"
 ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-controller.yml"}
+# Paths whose change alters factory guardrails. Lowercased fnmatch patterns.
+CONTROL = (".github/*", "config/factory/*", "factory.json", "*/factory.json", "factory.y*ml", "*/factory.y*ml",
+           ".gitleaks*", ".swiftlint*", "codeowners", "scripts/*", "tests/*")
 CATEGORIES = {"assignment-secret isolation or its reviewed job allowlist", "workflow configuration",
               "guardrail tests", "repository settings controls", "factory policy code",
               "repository guardrail configuration"}
@@ -33,7 +36,7 @@ def pages(request, path):
 def categories(paths):
     labels = set()
     for p in paths:
-        if not classify([("M", p)])["control_plane"]:
+        if not any(fnmatch.fnmatchcase(p.lower(), pattern) for pattern in CONTROL):
             continue
         if p in ALLOWLIST:
             labels.add("assignment-secret isolation or its reviewed job allowlist")

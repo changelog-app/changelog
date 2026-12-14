@@ -22,15 +22,16 @@ class CIConcurrencyTests(unittest.TestCase):
         workflow = load_workflow(WORKFLOWS / "ci.yml")
         self.assertEqual(workflow["true"]["push"], {"branches": ["main"]})
         ci = workflow["jobs"]
-        for job in ("ci-preflight", "ci-core", "ci-ios"):
+        for job in ("ci-core", "ci-ios"):
             self.assertEqual(ci[job]["if"], "${{ !cancelled() && (github.ref != 'refs/heads/main' || "
                              "(github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}")
-        self.assertEqual(ci["ci-core"]["needs"], "ci-preflight")
-        require = next(step for step in ci["ci-core"]["steps"] if step.get("name") == "Require preflight")
-        self.assertEqual(require["run"], 'test "$PREFLIGHT_RESULT" = success')
+        self.assertNotIn("ci-preflight", ci)
+        names = [step.get("name") for step in ci["ci-core"]["steps"]]
+        self.assertLess(names.index("Scan secrets and workflows"), names.index("Build and test Core"))
+        self.assertLess(names.index("Verify the planner lock"), names.index("Build and test Core"))
 
     def test_branch_name_warning_is_advisory_and_scoped_to_prs(self):
-        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-preflight"]["steps"]
+        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-core"]["steps"]
         step = next(item for item in steps if item.get("name") == "Check branch name")
         self.assertEqual(step["if"], "github.event_name == 'pull_request'")
         for branch, warning in (
