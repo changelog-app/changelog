@@ -27,7 +27,6 @@ class AssignmentIsolationTests(unittest.TestCase):
                          ["${{ needs.assignment-plan.outputs.grant }}"] * 2)
         writes = [s for s in job["steps"] if '"POST"' in s.get("run", "")]
         self.assertEqual(len(writes), 1)
-        self.assertIn("!inputs.dry_run", writes[0]["if"])
         self.assertIn("steps.verify.outputs.current == 'true'", writes[0]["if"])
         self.assertEqual(writes[0]["env"]["GH_TOKEN"], "${{ secrets.GH_AW_AGENT_TOKEN }}")
 
@@ -35,10 +34,9 @@ class AssignmentIsolationTests(unittest.TestCase):
         # Closed-PR runs deploy from refs/pull/N/merge, which main-only environments reject.
         jobs = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]
         for name, job in jobs.items():
-            if "environment" in job and name != "deploy":
+            if "environment" in job:
                 with self.subTest(job=name):
                     guard = job["if"]
                     excluded = re.search(r"github\.event_name != 'pull_request'(?!\s*\|\|)", guard)
                     allowlisted = re.search(r"github\.event_name == '(?:schedule|push)'", guard)
                     self.assertTrue(excluded or ("pull_request" not in guard and allowlisted))
-        self.assertEqual(jobs["deploy"]["needs"], "dashboard")

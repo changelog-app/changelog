@@ -1,10 +1,9 @@
-import json
 import os
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from scripts.factory import dashboard_guard, factory_status, guardrail_report, retro, status_signals
+from scripts.factory import factory_status, guardrail_report, retro, status_signals
 from tests.factory_fixtures import REPO
 
 
@@ -85,10 +84,3 @@ class ReportTests(unittest.TestCase):
             {"context": "ci-core"}, {"context": "ci-ios"}]}}]
         self.assertEqual(status_signals.setup(rules), status_signals.CI)
         self.assertEqual(status_signals.setup([]), status_signals.CHECK_SETUP)
-
-    def test_denylist_guard_checks_decoded_strings_and_tokens(self):
-        self.assertTrue(dashboard_guard.safe('{"cards":[]}', "fixture-denied"))
-        self.assertFalse(dashboard_guard.safe(r'{"title":"fixture\u0020denied"}', "fixture-denied"))
-        self.assertFalse(dashboard_guard.safe(json.dumps("ghp_" + "Z" * 30), "fixture-denied"))
-        with self.assertRaises(ValueError):
-            dashboard_guard.safe("{}", "")

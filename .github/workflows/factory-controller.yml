@@ -1,5 +1,4 @@
 name: Factory controller
-run-name: ${{ inputs.dry_run && 'Factory smoke probe' || 'Factory controller' }}
 on:
   push:
     branches: [main]
@@ -13,18 +12,13 @@ on:
     workflows: [CI, Factory Planner]
     types: [completed]
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: Probe controller access without changing repository state
-        type: boolean
-        default: false
   schedule:
     - cron: '7,37 * * * *'
 
 permissions: {}
 concurrency:
   # Each push gets its own privacy scan; a newer pending run must never cancel it.
-  group: ${{ inputs.dry_run && format('factory-probe-{0}', github.run_id) || github.event_name == 'push' && format('factory-privacy-{0}', github.sha) || format('factory-controller-{0}', github.ref) }}
+  group: ${{ github.event_name == 'push' && format('factory-privacy-{0}', github.sha) || format('factory-controller-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
@@ -81,7 +75,6 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.merged) &&
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.head_repository.full_name == github.repository &&
-        github.event.workflow_run.display_title != 'Factory smoke probe' &&
         ((github.event.workflow_run.path == '.github/workflows/factory-planner.lock.yml' &&
           github.event.workflow_run.head_branch == 'main') ||
          (github.event.workflow_run.path == '.github/workflows/ci.yml' &&
@@ -101,12 +94,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           RUN_ID: ${{ github.run_id }}
-          DRY_RUN: ${{ inputs.dry_run || false }}
         run: python3 -m scripts.factory.autonomy wake
 
   assignment-plan:
     needs: wake
-    if: needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && !inputs.dry_run && vars.FACTORY_ASSIGN_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.merged)
+    if: needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && vars.FACTORY_ASSIGN_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -132,7 +124,7 @@ jobs:
     needs: assignment-plan
     if: >-
       github.ref == 'refs/heads/main' && !cancelled() && github.event_name != 'pull_request' &&
-      (inputs.dry_run || (vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.assignment-plan.result == 'success' && needs.assignment-plan.outputs.grant != ''))
+      vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.assignment-plan.result == 'success' && needs.assignment-plan.outputs.grant != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: factory-assign
@@ -154,7 +146,6 @@ jobs:
             '.type == "User" and (.login|ascii_downcase) == $owner and .id == $id' >/dev/null
           gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=1" --silent
       - name: Re-read every input to the grant under the controller lock
-        if: ${{ !inputs.dry_run }}
         id: verify
         shell: python3 -I {0}
         env:
@@ -275,7 +266,7 @@ jobs:
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                   print("current=true", file=out)
       - name: Assign one issue or request one major review
-        if: ${{ !inputs.dry_run && steps.verify.outputs.current == 'true' }}
+        if: steps.verify.outputs.current == 'true'
         shell: python3 -I {0}
         env:
           GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
@@ -325,7 +316,7 @@ jobs:
       reasons: ${{ steps.admit.outputs.reasons }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: "${{ inputs.dry_run && github.workflow_sha || 'main' }}", persist-credentials: false}
+        with: {ref: main, persist-credentials: false}
       - id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -338,11 +329,7 @@ jobs:
           permission-pull-requests: write
           permission-statuses: read
           permission-workflows: write
-      - if: inputs.dry_run
-        env: {GH_TOKEN: '${{ steps.token.outputs.token }}'}
-        run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --silent
       - id: admit
-        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           ISSUE_TOKEN: ${{ github.token }}
@@ -355,7 +342,7 @@ jobs:
     needs: wake
     if: >-
       needs.wake.outputs.proceed == 'true' &&
-      github.ref == 'refs/heads/main' && !inputs.dry_run &&
+      github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'issue_comment' && github.event.issue.pull_request) ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci.yml' &&
@@ -375,7 +362,7 @@ jobs:
     needs: wake
     if: >-
       needs.wake.outputs.proceed == 'true' &&
-      github.ref == 'refs/heads/main' && !inputs.dry_run && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       (github.event_name != 'pull_request' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -400,7 +387,7 @@ jobs:
 
   plan-retry:
     if: >-
-      github.ref == 'refs/heads/main' && !inputs.dry_run && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       vars.FACTORY_PLANNER_ENABLED == 'true' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     concurrency: {group: factory-plan-retry, cancel-in-progress: false}
@@ -421,7 +408,7 @@ jobs:
   repair:
     needs: stop
     if: >-
-      github.ref == 'refs/heads/main' && !inputs.dry_run && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.stop.outputs.checked != '' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'CI'))
@@ -682,7 +669,7 @@ jobs:
     needs: wake
     if: >-
       needs.wake.outputs.proceed == 'true' &&
-      github.ref == 'refs/heads/main' && !inputs.dry_run &&
+      github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'issue_comment' || github.event_name == 'issues' ||
        github.event.workflow_run.name == 'Factory Planner')
@@ -700,26 +687,11 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: python3 -m scripts.factory.decisions reconcile
 
-  decisions-probe:
-    if: github.ref == 'refs/heads/main' && inputs.dry_run
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: {contents: read, issues: read}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: "${{ inputs.dry_run && github.workflow_sha || 'main' }}", persist-credentials: false}
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
-          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
-        run: python3 -m scripts.factory.decisions probe
-
   report:
     needs: [wake, enable]
     if: >-
       needs.wake.outputs.proceed == 'true' &&
-      github.ref == 'refs/heads/main' && needs.wake.result == 'success' && !cancelled() && !inputs.dry_run &&
+      github.ref == 'refs/heads/main' && needs.wake.result == 'success' && !cancelled() &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'workflow_run' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
@@ -742,7 +714,7 @@ jobs:
   autonomy:
     needs: wake
     if: >-
-      needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && !inputs.dry_run &&
+      needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' &&
       vars.FACTORY_PLANNER_ENABLED == 'true' && vars.FACTORY_ASSIGN_ENABLED == 'true' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     environment: factory-write
@@ -767,55 +739,3 @@ jobs:
           GH_REPO: ${{ github.repository }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: python3 -m scripts.factory.autonomy daily
-
-  report-probe:
-    if: github.ref == 'refs/heads/main' && inputs.dry_run
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    permissions: {contents: read, pull-requests: read, issues: read}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: "${{ inputs.dry_run && github.workflow_sha || 'main' }}", persist-credentials: false}
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
-          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
-          FACTORY_CONTROLS_ISSUE: ${{ vars.FACTORY_CONTROLS_ISSUE }}
-          ASSIGNMENT_EXPIRY: ${{ vars.FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON || '2027-01-11' }}
-        run: python3 -m scripts.factory.retro --dry-run
-
-  dashboard:
-    needs: report
-    if: github.ref == 'refs/heads/main' && !inputs.dry_run && github.event_name != 'pull_request'
-    environment: factory
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: {actions: read, checks: read, contents: read, issues: read, pull-requests: read}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
-        run: |
-          mkdir site
-          cp -- dashboard/index.html dashboard/dashboard.css dashboard/dashboard.js site/
-          python3 -m scripts.factory.dashboard > site/data.json
-      - name: Guard final public snapshot
-        env:
-          FACTORY_PRIVACY_DENYLIST: ${{ secrets.FACTORY_PRIVACY_DENYLIST }}
-        run: python3 -I scripts/factory/dashboard_guard.py < site/data.json
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with: {path: site/}
-
-  deploy:
-    needs: dashboard
-    if: github.ref == 'refs/heads/main' && !inputs.dry_run
-    environment: {name: github-pages, url: '${{ steps.deployment.outputs.page_url }}'}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: {pages: write, id-token: write}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
