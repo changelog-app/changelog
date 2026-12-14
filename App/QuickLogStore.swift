@@ -10,7 +10,7 @@ final class QuickLogStore {
 
   private let journal: Journal
   private var events: [CareEvent] = []
-  private var unconfirmedID: UUID?
+  private var unconfirmedEvent: CareEvent?
   private(set) var phase: Phase = .unloaded
   private(set) var summary: Summary?
   private(set) var notice: String?
@@ -40,7 +40,7 @@ final class QuickLogStore {
       try await journal.append(event)
     } catch {
       // The write may have reached disk even if verification failed.
-      unconfirmedID = event.id
+      unconfirmedEvent = event
       return await reload()
     }
     events.append(event)
@@ -53,12 +53,12 @@ final class QuickLogStore {
   @discardableResult
   private func reload() async -> Bool {
     do {
-      events = try await journal.load()
+      events = try await journal.load(recovering: unconfirmedEvent)
       summary = Summary(events: events)
       phase = .ready
-      if let unconfirmedID {
-        self.unconfirmedID = nil
-        let found = events.contains { $0.id == unconfirmedID }
+      if let unconfirmedEvent {
+        self.unconfirmedEvent = nil
+        let found = events.contains(unconfirmedEvent)
         tell(
           found
             ? "The entry is in your journal. You don’t need to log it again."
@@ -72,7 +72,7 @@ final class QuickLogStore {
       summary = nil
       phase = .unavailable
       tell(
-        unconfirmedID == nil
+        unconfirmedEvent == nil
           ? "Can’t read your journal. Reload it to keep logging."
           : "Can’t confirm your last entry. Reload your journal before logging it again."
       )

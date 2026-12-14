@@ -23,9 +23,19 @@ public actor Journal {
     self.readBack = readBack
   }
 
-  public func load() throws -> [CareEvent] {
+  public func load(recovering event: CareEvent? = nil) throws -> [CareEvent] {
     try prepareFile()
-    return try Self.replay(Data(contentsOf: url)).events
+    if event != nil {
+      // A failed append can leave readable bytes that have not reached storage.
+      let writer = try FileHandle(forWritingTo: url)
+      defer { try? writer.close() }
+      try writer.synchronize()
+    }
+    let events = try Self.replay(Data(contentsOf: url)).events
+    if let event, events.contains(where: { $0.id == event.id && $0 != event }) {
+      throw JournalError.verificationFailed
+    }
+    return events
   }
 
   public func append(_ event: CareEvent) throws {

@@ -12,6 +12,19 @@ struct QuickLogView: View {
   @FocusState private var editingAmount: Bool
 
   var body: some View {
+    Group {
+      if scenePhase == .active {
+        journalContent
+      } else {
+        Color(.systemBackground).ignoresSafeArea().accessibilityHidden(true)
+      }
+    }
+    .task(id: scenePhase) {
+      if scenePhase == .active { await store.refresh() }
+    }
+  }
+
+  private var journalContent: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
         Text("Quick log")
@@ -46,9 +59,6 @@ struct QuickLogView: View {
         .padding(.vertical, 8)
         .background(.regularMaterial)
       }
-    }
-    .task(id: scenePhase) {
-      if scenePhase == .active { await store.refresh() }
     }
   }
 

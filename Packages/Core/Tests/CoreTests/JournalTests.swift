@@ -82,10 +82,24 @@ struct JournalTests {
         return Data([0x20]) + bytes.dropFirst(Int(offset))
       }
       await #expect(throws: JournalError.verificationFailed) { try await journal.append(event) }
-      let reloaded = try await journal.load()
+      let reloaded = try await journal.load(recovering: event)
       #expect(reloaded == [event])
       #expect(Summary(events: reloaded).openNursing == event)
       await #expect(throws: JournalError.duplicateEvent) { try await journal.append(event) }
+    }
+  }
+
+  @Test func recoveryRejectsDifferentEventWithSameID() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let event = CareEvent(kind: .diaper(.wet))
+      #expect(try await journal.load(recovering: event).isEmpty)
+      try await journal.append(event)
+      let mismatch = CareEvent(id: event.id, date: event.date, kind: .diaper(.dirty))
+      await #expect(throws: JournalError.verificationFailed) {
+        try await journal.load(recovering: mismatch)
+      }
+      #expect(try await journal.load() == [event])
     }
   }
 
