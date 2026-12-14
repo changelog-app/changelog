@@ -10,7 +10,6 @@ module FactoryWorkflowInvariants
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
   MAIN = "github.ref == 'refs/heads/main'"
-  PROBE_REF = "${{ inputs.dry_run && github.workflow_sha || 'main' }}"
   APP_TOKEN = "actions/create-github-app-token"
   CI_GUARDS = [
     "!cancelled()", "always()",
@@ -23,7 +22,6 @@ module FactoryWorkflowInvariants
       "assign" => %w[factory-assign GH_AW_AGENT_TOKEN], "repair" => %w[factory-assign GH_AW_AGENT_TOKEN],
       "enable" => %w[factory-write FACTORY_APP_PRIVATE_KEY], "autonomy" => %w[factory-write FACTORY_APP_PRIVATE_KEY],
       "privacy" => %w[factory FACTORY_PRIVACY_DENYLIST], "privacy-revert" => %w[factory-write FACTORY_APP_PRIVATE_KEY],
-      "dashboard" => %w[factory FACTORY_PRIVACY_DENYLIST]
     },
     "factory-planner.lock.yml" => {
       "pre_activation" => %w[factory GITHUB_TOKEN], "deduplicate" => %w[factory COPILOT_GITHUB_TOKEN],
@@ -105,18 +103,14 @@ module FactoryWorkflowInvariants
         events["merge_group"] == { "types" => ["checks_requested"] } && events["push"] == { "branches" => ["main"] }
     end
     planner = path == PLANNER
-    dispatch_inputs = events.dig("workflow_dispatch", "inputs")
-    probe_ref = path == CONTROLLER && dispatch_inputs.is_a?(Hash) && dispatch_inputs.keys == ["dry_run"] &&
-      dispatch_inputs.dig("dry_run", "type") == "boolean"
     raise ArgumentError, "untrusted planner run" if planner && !(events.keys - %w[issues workflow_dispatch]).empty?
     jobs.each do |id, job|
       mapping(job)
       perm = mapping(job.fetch("permissions", {}))
       raise ArgumentError, "invalid permissions" unless (perm.values - %w[none read write]).empty?
       writes = perm.select { |_, v| v == "write" }.keys
-      pages = path == CONTROLLER && id == "deploy"
       raise ArgumentError, "workflow token exceeds write ceiling" unless
-        (writes - %w[actions issues pull-requests] - (planner || pages ? ["id-token"] : []) - (pages ? ["pages"] : [])).empty?
+        (writes - %w[actions issues pull-requests] - (planner ? ["id-token"] : [])).empty?
       label = job.fetch("name", id)
       raise ArgumentError, "dynamic check identity" unless label.is_a?(String) && !label.include?("${{")
       if REQUIRED.include?(label.downcase) || (path == CI && REQUIRED.include?(id))
@@ -131,7 +125,7 @@ module FactoryWorkflowInvariants
       raise ArgumentError, "wrong job environment" if scope && scope != env
       if job.key?("environment")
         raise ArgumentError, "unverified environment" unless
-          (pages && env == "github-pages") || ((scope || "factory") == env && trusted.include?(env))
+          (scope || "factory") == env && trusted.include?(env)
       end
       raise ArgumentError, "secret outside allowlist" unless (secrets(job) - allowed).empty? && secrets(job.except("steps")).empty?
       privileged = env || !writes.empty?
@@ -171,14 +165,11 @@ module FactoryWorkflowInvariants
           trusted_actions = ["actions/checkout"]
           trusted_actions << APP_TOKEN if scope == "factory-write"
           trusted_actions += %w[github/gh-aw/actions/setup actions/download-artifact actions/upload-artifact actions/setup-node actions/github-script] if planner
-          trusted_actions << "actions/upload-pages-artifact" if path == CONTROLLER && id == "dashboard"
-          trusted_actions << "actions/deploy-pages" if pages
           raise ArgumentError, "action with credentials" unless scope != "factory-assign" && trusted_actions.include?(uses)
         end
         if uses == "actions/checkout"
           refs = ["main", "refs/heads/main"]
           refs << "${{ github.workflow_sha }}" unless branch_event || path == CONTROLLER
-          refs << PROBE_REF if probe_ref && main_only?(job)
           refs.concat([nil, "${{ github.sha }}"]) if planner && env == "factory"
           raise ArgumentError, "untrusted checkout" unless refs.include?(options["ref"]) &&
             options["persist-credentials"] == false && (options.keys - %w[ref persist-credentials fetch-depth path]).empty?

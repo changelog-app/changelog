@@ -1,10 +1,9 @@
-import json
 import os
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from scripts.factory import dashboard_guard, factory_status, guardrail_report, retro, status_signals
+from scripts.factory import factory_status, guardrail_report, retro, status_signals
 from tests.factory_fixtures import REPO
 
 
@@ -69,6 +68,14 @@ class ReportTests(unittest.TestCase):
             retro.report(REPO, now)
             self.assertEqual(publish.call_count, 1)
 
+    def test_guardrail_categories_cover_control_plane_paths_only(self):
+        self.assertEqual(guardrail_report.categories([".github/workflows/ci.yml", "App/View.swift"]), "workflow configuration")
+        self.assertEqual(guardrail_report.categories(["Packages/Core/Tests/CoreTests/X.swift", "docs/ARCHITECTURE.md"]), "")
+        self.assertEqual(guardrail_report.categories(["scripts/factory/repair.py", "tests/test_x.py", "CODEOWNERS"]),
+                         "factory policy code, guardrail tests, repository guardrail configuration")
+        self.assertEqual(guardrail_report.categories(["tests/test_assignment_isolation.py"]),
+                         "assignment-secret isolation or its reviewed job allowlist")
+
     def test_status_checks_mode_and_live_admission_reasons(self):
         head, base = "a" * 40, "b" * 40
         item = {"number": 2, "head": {"sha": head}, "base": {"sha": base}, "labels": [], "draft": True,
@@ -85,10 +92,3 @@ class ReportTests(unittest.TestCase):
             {"context": "ci-core"}, {"context": "ci-ios"}]}}]
         self.assertEqual(status_signals.setup(rules), status_signals.CI)
         self.assertEqual(status_signals.setup([]), status_signals.CHECK_SETUP)
-
-    def test_denylist_guard_checks_decoded_strings_and_tokens(self):
-        self.assertTrue(dashboard_guard.safe('{"cards":[]}', "fixture-denied"))
-        self.assertFalse(dashboard_guard.safe(r'{"title":"fixture\u0020denied"}', "fixture-denied"))
-        self.assertFalse(dashboard_guard.safe(json.dumps("ghp_" + "Z" * 30), "fixture-denied"))
-        with self.assertRaises(ValueError):
-            dashboard_guard.safe("{}", "")

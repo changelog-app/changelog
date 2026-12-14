@@ -1,14 +1,9 @@
 ---
-run-name: ${{ inputs.dry_run && 'Factory smoke probe' || 'Factory Planner' }}
 on:
   issues:
     types: [opened, labeled]
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: Check planner access without inference or publication
-        type: boolean
-        default: false
       issue_number:
         type: string
         required: false
@@ -36,7 +31,7 @@ if: >-
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.event.issue.user.login)) ||
    (github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.id == 368122559 &&
     github.event.issue.user.id == 368122559 && contains(github.event.issue.labels.*.name, 'factory:canary')) ||
-   (github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.issue_number != '' &&
+   (github.event_name == 'workflow_dispatch' && inputs.issue_number != '' &&
     inputs.reason != '' && inputs.title_hash != '' && inputs.input_hash != '' &&
     github.event.sender.id == 41898282 && github.run_attempt == 1))
 environment: factory
@@ -78,16 +73,14 @@ timeout-minutes: 10
 observability:
   otlp: false
 concurrency:
-  group: factory-plan-${{ inputs.dry_run && format('smoke-{0}', github.run_id) || github.event.issue.number || inputs.issue_number }}
+  group: factory-plan-${{ github.event.issue.number || inputs.issue_number }}
   cancel-in-progress: false
   queue: max
   job-discriminator: ${{ github.run_id }}
 jobs:
   deduplicate:
     needs: [pre_activation]
-    if: >-
-      !cancelled() && (needs.pre_activation.outputs.activated == 'true' ||
-      (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.dry_run))
+    if: needs.pre_activation.outputs.activated == 'true' && !cancelled()
     environment: factory
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -98,7 +91,6 @@ jobs:
       issues: read
     steps:
       - name: Refuse to reuse a plan, decision brief or inbox link
-        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -124,19 +116,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER" | python3 -I -c 'import json, sys; sys.path.insert(0, "scripts/factory"); from canary import canary_day; sys.exit(canary_day(json.load(sys.stdin)) is None)'
-      - name: Read planner inputs and check Copilot authentication without inference
-        if: inputs.dry_run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/issues?per_page=1" --silent
-          # Advisory: the fine-grained PAT cannot be verified without inference; real planner runs prove it.
-          test "$(python3 -I scripts/factory/capability_probes.py copilot)" = status=healthy ||
-            echo "::warning::Copilot credential probe unhealthy"
       - name: Verify retry admission and revision
         id: retry
-        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}

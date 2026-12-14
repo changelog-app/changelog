@@ -36,11 +36,11 @@ jobs:
             all(.[]; (.dependencyName | type == "string" and length > 0) and
               (.updateType | IN("version-update:semver-patch","version-update:semver-minor","version-update:semver-major")))' >/dev/null
 
-  ci-preflight:
-    name: ci-preflight
+  ci-core:
+    name: ci-core
     if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -57,21 +57,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install pinned scanners
+      - name: Trust the Swift installer signing key
+        run: gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys E813C892820A6FA13755B268F167DF1ACF9CE069
+      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        with:
+          swift-version: "6.2.3"
+      - name: Install pinned tools
         run: |
-          mkdir -p "$RUNNER_TEMP/scanners"
-          cd "$RUNNER_TEMP/scanners"
-          curl -fsSL --retry 3 -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum -c
-          tar -xzf gitleaks.tar.gz gitleaks
-          curl -fsSL --retry 3 -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz' | sha256sum -c
-          tar -xzf actionlint.tar.gz actionlint
-          curl -fsSL --retry 3 -o zizmor.tar.gz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
-          echo '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tar.gz' | sha256sum -c
-          tar -xzf zizmor.tar.gz zizmor
-          echo "$RUNNER_TEMP/scanners" >> "$GITHUB_PATH"
-      - name: Scan without executing PR source
+          bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
+          echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
+      - name: Scan secrets and workflows
         run: |
           gitleaks git --no-banner --redact=100 --log-level error
           mapfile -t workflows < <(git ls-files '.github/workflows/*.yml' ':(exclude).github/workflows/factory-planner.lock.yml')
@@ -89,44 +84,13 @@ jobs:
           zizmor --offline .github/workflows
       - name: Verify the planner lock
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gh-aw" \
-            https://github.com/github/gh-aw/releases/download/v1.4.8/linux-amd64
-          echo '706ecc3eb412d19e0fa4059c87bf8e18c945e61d1e599792697e76886a567826  '"$RUNNER_TEMP/gh-aw" | sha256sum -c
-          chmod +x "$RUNNER_TEMP/gh-aw"
-          "$RUNNER_TEMP/gh-aw" compile factory-planner \
+          gh-aw compile factory-planner \
             --action-tag 8320375318b28229673a6b518c5208d774f7f30c \
             --no-check-update --no-logo --actionlint=false --zizmor=false
           # gh-aw may append the same SHA as an inline comment depending on its cache.
           sed -i 's|github/gh-aw/actions/setup@8320375318b28229673a6b518c5208d774f7f30c # 8320375318b28229673a6b518c5208d774f7f30c|github/gh-aw/actions/setup@8320375318b28229673a6b518c5208d774f7f30c|g' \
             .github/workflows/factory-planner.lock.yml
           git diff --exit-code -- .github/workflows/factory-planner.lock.yml
-
-  ci-core:
-    name: ci-core
-    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}
-    needs: ci-preflight
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - name: Require preflight
-        env:
-          PREFLIGHT_RESULT: ${{ needs.ci-preflight.result }}
-        run: test "$PREFLIGHT_RESULT" = success
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Trust the Swift installer signing key
-        run: gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys E813C892820A6FA13755B268F167DF1ACF9CE069
-      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
-        with:
-          swift-version: "6.2.3"
-      - name: Install pinned tools
-        run: |
-          bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
-          echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
       - name: Build and test Core
         run: |
           swift build --package-path Packages/Core

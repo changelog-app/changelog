@@ -134,24 +134,15 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty I.validate(I::CONTROLLER, widened, VERIFIED)
   end
 
-  def test_controller_probe_ref_requires_main_and_a_boolean_dispatch
-    ref = "${{ inputs.dry_run && github.workflow_sha || 'main' }}"
+  def test_controller_checkout_is_main_only
     job = { "if" => I::MAIN, "steps" => [{ "uses" => "actions/checkout@#{SHA}",
-            "with" => { "ref" => ref, "persist-credentials" => false } }] }
-    inputs = { "dry_run" => { "type" => "boolean" } }
+            "with" => { "ref" => "main", "persist-credentials" => false } }] }
     w = workflow(job, "probe", "workflow_dispatch")
-    w["on"]["workflow_dispatch"] = { "inputs" => inputs }
-    w["on"]["workflow_run"] = nil
     assert_empty policy(w, I::CONTROLLER)
-    refute_empty policy(w, ".github/workflows/other.yml")
-    job["if"] += " || true"
-    refute_empty policy(w, I::CONTROLLER)
-    job["if"] = I::MAIN
-    inputs["dry_run"]["type"] = "string"
-    refute_empty policy(w, I::CONTROLLER)
-    inputs["dry_run"]["type"] = "boolean"
-    job["steps"][0]["with"]["ref"] = "${{ inputs.dry_run && inputs.branch || 'main' }}"
-    refute_empty policy(w, I::CONTROLLER)
+    ["${{ inputs.dry_run && github.workflow_sha || 'main' }}", "${{ github.workflow_sha }}"].each do |ref|
+      job["steps"][0]["with"]["ref"] = ref
+      refute_empty policy(w, I::CONTROLLER)
+    end
   end
 
   def test_required_contexts_cannot_be_spoofed_skipped_or_given_write_access

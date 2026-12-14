@@ -7,9 +7,9 @@ import re
 import sys
 from urllib.parse import urlencode
 
-from . import dashboard, factory_status as status, guardrail_report, health_cards, status_signals
+from . import factory_status as status, guardrail_report, health_cards, status_signals
 from .owner_identity import is_owner
-from .watchdog import BOT_ID, api, write_json
+from .watchdog import BOT_ID, api, run, timestamp, write_json
 
 
 def controls(repo, number):
@@ -20,8 +20,13 @@ def controls(repo, number):
 
 
 def live_status(repo):
-    item = dashboard.Repository(repo).read(
-        f"issue(number: 147) {{ state body {status.PROVENANCE} }}")["issue"]
+    owner, name = repo.split("/")
+    query = (f"query($o:String!,$r:String!){{repository(owner:$o,name:$r){{"
+             f"issue(number: 147) {{ state body {status.PROVENANCE} }}}}}}")
+    response = json.loads(run("api", "graphql", "-f", "query=" + query, "-f", "o=" + owner, "-f", "r=" + name))
+    if response.get("errors"):
+        raise ValueError("Incomplete GraphQL response")
+    item = response["data"]["repository"]["issue"]
     if not (status.trusted_source(item) and item["state"] == "OPEN" and item["body"].startswith(status.MARKER + "\n")):
         raise ValueError("Unverified status issue")
     return item["body"]
@@ -91,7 +96,7 @@ def report(repo, now, *, dry_run=False):
             rows.append((*row[:3], state, stamp))
             managed = item["user"]["login"] in allowed or item["user"]["id"] in {198982749, 49699333}
             if managed and state.split("; ")[0] in {"Planned", "Assigned", "In review", "Draft", "Merge requested"}:
-                candidates.append((dashboard.timestamp(stamp), n, "pull request" if pull else "issue"))
+                candidates.append((timestamp(stamp), n, "pull request" if pull else "issue"))
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     through = (day - timedelta(days=1)).date()
     try:

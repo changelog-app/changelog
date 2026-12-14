@@ -8,7 +8,7 @@ Changelog is a planned iPhone care log for feeds, diapers and growth, with widge
 - In progress: [Factory sweep](https://github.com/kivarsha/changelog/issues/82).
 - Next: Care logging, the rest of the [app MVP](docs/PRODUCT.md#mvp-checklist) and the [factory dashboard](https://github.com/kivarsha/changelog/issues/73).
 
-The [iPhone build workflow](https://github.com/kivarsha/changelog/pull/56) has merged, but a successful device build is unverified. Find the [GitHub Pages dashboard](https://github.com/kivarsha/changelog/deployments) in the latest `github-pages` deployment.
+The [iPhone build workflow](https://github.com/kivarsha/changelog/pull/56) has merged, but a successful device build is unverified. Follow factory work in [Factory status](https://github.com/changelog-app/changelog/issues/147).
 
 [Open PRs](https://github.com/kivarsha/changelog/pulls) · [Copilot agent sessions](https://github.com/kivarsha/changelog/agents)
 

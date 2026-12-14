@@ -206,7 +206,7 @@ def main(argv):
     repo, now = os.environ["GH_REPO"], datetime.now(timezone.utc)
     if argv == ["wake"]:
         try:
-            proceed = os.environ.get("DRY_RUN") == "true" or wake(repo, os.environ["EVENT"], os.environ["RUN_ID"], now)
+            proceed = wake(repo, os.environ["EVENT"], os.environ["RUN_ID"], now)
         except ERRORS:
             proceed = True  # Never let the drill stop the controller.
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

@@ -72,30 +72,19 @@ Fine-grained token requirements are documented for
 [assignment](https://github.github.com/gh-aw/reference/copilot-cloud-agent/#authentication)
 and [inference](https://github.github.com/gh-aw/reference/auth/#copilot_github_token).
 
-## Open the factory dashboard
+## Check factory status
 
-Open the latest `github-pages` [deployment](https://github.com/changelog-app/changelog/deployments)
-to find the factory dashboard at the current repository owner's Pages URL.
-The dashboard shows work by stage, with work that needs you at the top.
-Tap an item to see when it reached each recorded milestone, or follow its
-GitHub link. Shipped shows the latest
-five merges. Expand that list to see the rest from the last seven days.
+[Factory status](https://github.com/changelog-app/changelog/issues/147) shows
+open work, anything waiting on you, merged guardrail changes and the daily
+canary results. Check **Decisions** for questions and stalled work. After four
+hours without progress, the factory posts one card for the oldest eligible
+item. The card tells you when progress stopped and what the factory checked.
+If neither an event nor a scheduled run reaches the controller, no card can
+arrive, so check the latest **Factory controller** run before treating a quiet
+inbox as a healthy queue.
 
-Check [Factory status](https://github.com/changelog-app/changelog/issues/147)
-for open work and merged guardrail changes. Check **Decisions** for questions and stalled
-work. After four hours without progress, the factory posts one card for the
-oldest eligible item. The card tells you when progress stopped and what the
-factory checked. If neither an event nor a scheduled run reaches the
-controller, no card can arrive. Check the dashboard's snapshot time and the latest **Factory controller**
-run before treating a quiet inbox as a healthy queue.
-
-To publish it for the first time, choose **Settings > Pages > Build and
-deployment > Source > GitHub Actions**. Under **Settings > Environments**,
-restrict `github-pages` to the `main` branch (no tags). Keep
-`FACTORY_PRIVACY_DENYLIST` in the protected `factory` environment.
-Run `factory-controller.yml` from `main` and wait for the Pages deployment.
-If the privacy check fails, the previous snapshot stays up. Investigate
-privately; never paste the title or denylist into a public issue.
+The Pages dashboard is gone. You can turn off **Settings > Pages** and delete
+the `github-pages` environment.
 
 ## Answer a decision
 
@@ -150,8 +139,8 @@ Verify that the merger mints a token without a fallback warning, then delete
 the old key in the App settings. If a key may have leaked, disable automation
 and revoke that key immediately.
 
-To check a credential after a repair, run **Factory controller** on `main`
-with `dry_run` selected. Inspect the token step in the `enable` job.
+To check a credential after a repair, look at the token step in the `enable`
+job of the next **Factory controller** run.
 
 [Issue #63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
 records a verified App merge and the resulting `main` push. The owner set
