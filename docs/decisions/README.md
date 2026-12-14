@@ -1,5 +1,9 @@
 # Architecture decision records
 
+Accepted ADRs bind changes. If the owner approves a conflicting change, amend
+the ADR in the same PR and cite the receipt that records the owner's decision.
+See [AGENTS.md](../../AGENTS.md) for the rule.
+
 - [0001](0001-native-ios.md): Native iPhone app
 - [0002](0002-storage.md): Shared storage and local journal
 - [0003](0003-public-privacy.md): Public repository privacy gate
