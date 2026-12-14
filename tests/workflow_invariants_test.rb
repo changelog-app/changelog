@@ -100,6 +100,8 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(release.merge("if" => "needs.ci-ios.result == 'success'"))
     refute_empty check.call(release.merge("if" => release["if"].sub("github.event_name == 'push'", "true")))
     refute_empty check.call(release.merge("runs-on" => "self-hosted"))
+    refute_empty check.call(release.merge("runs-on" => "macos-latest"))
+    assert_equal "macos-26", release["runs-on"]
     refute_empty check.call(release.merge("container" => "example/image"))
     refute_empty check.call(release.merge("permissions" => { "contents" => "write" }))
     refute_empty check.call(release, "ci-ios")
