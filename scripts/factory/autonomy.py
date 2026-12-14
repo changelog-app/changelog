@@ -49,9 +49,16 @@ def app_write(method, path, payload):
     return json.loads(result.stdout)
 
 
-def open_canary(repo, now):
+def weekly(repo):
+    """Owner decision 2026-12-14: daily canaries until #84 posts PASS, then Mondays (UTC) only. Never reverts."""
+    return any(re.search(r"<!-- factory-gate:v1:[0-9-]+:PASS -->\Z", c["body"]) for c in bot_comments(repo, GATE))
+
+
+def open_canary(repo, now, weekly=False):
     """Open today's canary idea with the App token so the planner wakes. Never twice a day."""
     day, root = now.date().isoformat(), f"repos/{repo}"
+    if weekly and now.weekday():
+        return None
     if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
         return None
     # Match by App creator and marker, not label: a dropped label must not cause a second idea.
@@ -149,9 +156,9 @@ def merged(repo, n):
     return min(((timestamp(p["mergedAt"]), p["number"]) for p in nodes), default=(None, None))
 
 
-def canaries(repo, now):
-    """{day: (issue number, created, merged or None, PR number)} for verified canaries this week."""
-    rows = api(f"repos/{repo}/issues?labels=factory%3Acanary&state=all&since={stamp(now - timedelta(days=8))}"
+def canaries(repo, now, weekly=False):
+    """{day: (issue number, created, merged or None, PR number)} for verified canaries in the streak window."""
+    rows = api(f"repos/{repo}/issues?labels=factory%3Acanary&state=all&since={stamp(now - timedelta(days=22 if weekly else 8))}"
                "&per_page=100", paginate=True)
     out = {}
     for issue in sorted(rows, key=lambda i: i["number"]):
@@ -160,8 +167,9 @@ def canaries(repo, now):
     return out
 
 
-def verdict(now, runs, log, count):
-    """Return (PASS|FAIL|PENDING, rows, failure key). Incomplete evidence never passes."""
+def verdict(now, runs, log, count, weekly=False):
+    """Return (PASS|FAIL|PENDING, rows, failure key). Incomplete evidence never passes.
+    Weekly mode: canaries up to 7 days apart still count as consecutive; a skipped day never fails."""
     def lead(day):
         _, created, done, _ = runs[day]
         return done - created if done else (None if now - created <= LEAD else now - created)
@@ -179,7 +187,7 @@ def verdict(now, runs, log, count):
     streak = resolved[:3]
     days = [datetime.fromisoformat(d).date() for d in streak]
     ok &= (len(streak) == 3 and all(lead(d) <= LEAD for d in streak)
-           and all((a - b).days == 1 for a, b in zip(days, days[1:])))
+           and all(1 <= (a - b).days <= (7 if weekly else 1) for a, b in zip(days, days[1:])))
     weeks = [w for w in sorted(log, reverse=True) if "skipped" in log[w]]
     if not weeks:
         rows.append(("Missed-wake drill", "not run", "—"))
@@ -203,9 +211,9 @@ def verdict(now, runs, log, count):
     return ("FAIL" if failure else "PASS" if ok else "PENDING"), rows, failure
 
 
-def report(repo, now, count=None):
+def report(repo, now, count=None, weekly=False):
     day = now.date().isoformat()
-    result, rows, failure = verdict(now, canaries(repo, now), drill_log(repo), count)
+    result, rows, failure = verdict(now, canaries(repo, now, weekly), drill_log(repo), count, weekly)
     lines = [f"Autonomy gate {day}: **{result}**", "", "| Check | Result | Evidence |", "| --- | --- | --- |",
              *(f"| {a} | {b} | {c} |" for a, b, c in rows)]
     text = "\n".join(lines)
@@ -238,11 +246,12 @@ def main(argv):
     if argv != ["daily"]:
         raise SystemExit("usage: autonomy wake|daily")
     # Any wake opens today's canary; a dead cron must not silence the daily proof.
-    open_canary(repo, now)
+    cadence = weekly(repo)
+    open_canary(repo, now, cadence)
     marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
     if os.environ.get("SWEEP") == "true" or not any(
             marker in c["body"] for c in bot_comments(repo, STATUS)):
-        print(f"Autonomy gate: {report(repo, now, interventions(repo, now))}")
+        print(f"Autonomy gate: {report(repo, now, interventions(repo, now), cadence)}")
 
 
 if __name__ == "__main__":

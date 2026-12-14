@@ -77,6 +77,17 @@ class CanaryTests(unittest.TestCase):
             self.assertIsNone(a.open_canary(REPO, NOW + timedelta(days=1)))
             run.assert_not_called()
 
+    def test_weekly_after_any_posted_pass_opens_mondays_only(self):
+        gate = lambda result, day="2026-12-15": note(f"x\n\n<!-- factory-gate:v1:{day}:{result} -->")
+        with patch.object(a, "bot_comments", return_value=[gate("PENDING")]):
+            self.assertFalse(a.weekly(REPO))
+        with patch.object(a, "bot_comments", return_value=[gate("PASS"), gate("PENDING", "2026-12-16")]):
+            self.assertTrue(a.weekly(REPO))
+        with patch.object(a, "api", side_effect=AssertionError("read")):
+            self.assertIsNone(a.open_canary(REPO, NOW, weekly=True))  # Wednesday
+            with self.assertRaisesRegex(AssertionError, "read"):
+                a.open_canary(REPO, NOW - timedelta(days=2), weekly=True)  # Monday
+
 
 class DrillTests(unittest.TestCase):
     def setUp(self):
@@ -167,6 +178,18 @@ class GateTests(unittest.TestCase):
         gap.pop(min(gap))
         gap[(NOW - timedelta(days=5)).date().isoformat()] = (99, NOW - timedelta(days=5), NOW - timedelta(days=5), 98)
         self.assertEqual(a.verdict(NOW, gap, self.log(), 0)[0], "PENDING")
+
+    def test_weekly_mode_counts_canaries_up_to_seven_days_apart_and_never_fails_a_skipped_day(self):
+        def runs(*ages):
+            out = {}
+            for i, age in enumerate(ages, 1):
+                created = NOW - timedelta(days=age)
+                out[created.date().isoformat()] = (10 + i, created, created + timedelta(minutes=40), 20 + i)
+            return out
+        self.assertEqual(a.verdict(NOW, runs(2, 9, 16), self.log(), 0, weekly=True)[0], "PASS")
+        self.assertEqual(a.verdict(NOW, runs(2, 9, 10), self.log(), 0, weekly=True)[0], "PASS")  # daily → weekly
+        self.assertEqual(a.verdict(NOW, runs(2, 9, 16), self.log(), 0)[0], "PENDING")
+        self.assertEqual(a.verdict(NOW, runs(2, 10, 17), self.log(), 0, weekly=True)[0], "PENDING")
 
     def test_latest_slow_or_unmerged_canary_fails_once_resolved(self):
         slow = self.runs([timedelta(hours=2, seconds=1)] + [timedelta(minutes=5)] * 2)

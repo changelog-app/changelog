@@ -62,8 +62,9 @@ and [inference](https://github.github.com/gh-aw/reference/auth/#copilot_github_t
 
 [Factory status](https://github.com/changelog-app/changelog/issues/147)
 lists only what needs your attention, plus a count of work that's moving
-normally. Daily canary results and the weekly digest arrive there as
-comments. **Decisions** holds your questions and stall alerts: after four
+normally. Canary results and the weekly digest arrive there as comments.
+The canary runs every day until the autonomy gate on #84 first passes, then
+only on Mondays (UTC). **Decisions** holds your questions and stall alerts: after four
 hours without progress, the factory posts one card for the oldest eligible
 item, saying when progress stopped and what it checked.
 
