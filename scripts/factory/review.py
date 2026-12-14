@@ -6,9 +6,10 @@ import os
 import re
 import secrets
 import sys
+import time
 
 from .owner_identity import is_owner, owner_login
-from .watchdog import BOT_ID, api, run, timestamp
+from .watchdog import BOT_ID, GitHubOperationError, api, run, timestamp
 
 WORKFLOW = "actions/workflows/factory-review.lock.yml"
 WAIT = timedelta(minutes=30)
@@ -20,6 +21,7 @@ VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
 HEADER = re.compile(r"Factory review \(v1\) ([a-f0-9]{40})\n")
 SHA = re.compile(r"[a-f0-9]{40}")
 MAX_DIFF = 40_000
+SCREENSHOT_WAIT = 600
 
 
 def bot(c):
@@ -62,6 +64,40 @@ def pull(repo, n, head):
     return pr
 
 
+def screenshot_status(repo, n, head):
+    name = "quick-log-screenshots"
+    runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}")
+    pending = False
+    for row in runs["workflow_runs"]:
+        run_id = row["id"]
+        if (type(run_id) is not int or run_id <= 0 or row["head_sha"] != head
+                or not any(pr["number"] == n for pr in row["pull_requests"])):
+            continue
+        if row["status"] != "completed":
+            pending = True
+            continue
+        if row["conclusion"] != "success":
+            continue
+        artifacts = api(f"repos/{repo}/actions/runs/{run_id}/artifacts?name={name}")
+        for artifact in artifacts["artifacts"]:
+            artifact_id = artifact["id"]
+            if (artifact["name"] == name and artifact["expired"] is False
+                    and type(artifact_id) is int and artifact_id > 0):
+                return f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{artifact_id}"
+    return "pending" if pending else None
+
+
+def screenshots(repo, n, head):
+    deadline = time.monotonic() + SCREENSHOT_WAIT
+    status = screenshot_status(repo, n, head)
+    while status == "pending" and (remaining := deadline - time.monotonic()) > 0:
+        time.sleep(min(15, remaining))
+        if time.monotonic() >= deadline:
+            break
+        status = screenshot_status(repo, n, head)
+    return status
+
+
 def collect():
     repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
     if n <= 0 or not SHA.fullmatch(head):
@@ -77,12 +113,20 @@ def collect():
     diff = run("api", f"repos/{repo}/pulls/{n}", "-H", "Accept: application/vnd.github.diff")
     if len(diff.encode()) > MAX_DIFF:
         diff = diff.encode()[:MAX_DIFF].decode(errors="ignore") + "\n[diff truncated]"
+    try:
+        evidence = screenshots(repo, n, head)
+    except GitHubOperationError:
+        print("::warning::Quick Log screenshot artifact lookup failed.")
+        evidence = None
     body = (pr["body"] or "")[:8_000]  # Claimed evidence, checked against plan and diff (#206 screenshots).
     text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\nPull request description:\n\n{body}\n\n"
             f"Pull request diff:\n\n```diff\n{diff}\n```")
     fence = "EOF_" + secrets.token_hex(16)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"context<<{fence}\n{text}\n{fence}\n")
+        out.write(f"screenshots_url={evidence if evidence and evidence != 'pending' else ''}\n")
+        if evidence == "pending":
+            print("Quick Log screenshot CI is still pending.")
 
 
 def valid(body, head):
@@ -109,6 +153,13 @@ def verify():
             or not SHA.fullmatch(head)):
         raise ValueError("Unverified review comment")
     if valid(comment["body"], head):
+        url = os.environ.get("SCREENSHOTS_URL", "")
+        if url:
+            if not re.fullmatch(rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*", url):
+                raise ValueError("Invalid Quick Log screenshot artifact URL")
+            pull(repo, n, head)
+            run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",
+                input_data=json.dumps({"body": f"Factory review screenshots (v1) {head}: {url}"}))
         return 0
     run("api", "--method", "DELETE", path)
     print("Build critic verdict malformed; deleted. Admission fails open after the wait.", file=sys.stderr)

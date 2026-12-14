@@ -185,44 +185,67 @@ jobs:
           done
           IFS=$'\t' read -r sim_udid sim_name sim_os sim_type <<< "$simulator"
           result_args=()
+          dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
             sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
             trap 'xcrun simctl delete "$sim_udid"' EXIT
             xcrun simctl bootstatus "$sim_udid" -b
+            xcrun simctl ui "$sim_udid" appearance light
             export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
             # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
             # PR runs only; merge group and main push stay single-shot.
-            result_args=(-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2
-                         -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult")
+            result_args=(-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2)
           fi
           echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
-          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-            -destination "platform=iOS Simulator,id=$sim_udid" \
-            "${result_args[@]}" \
-            CODE_SIGNING_ALLOWED=NO build test
+          build_args=(-project Changelog.xcodeproj -scheme Changelog
+                      -destination "platform=iOS Simulator,id=$sim_udid" CODE_SIGNING_ALLOWED=NO)
+          if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
+            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" \
+              -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" build test
+            xcrun simctl ui "$sim_udid" appearance dark
+            xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
+              -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test
+          else
+            xcodebuild "${build_args[@]}" build test
+          fi
       - name: Extract synthetic quick-log screenshots
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
           attachments="$RUNNER_TEMP/quick-log-attachments"
+          screenshots="$RUNNER_TEMP/quick-log-shots"
+          mkdir -p "$screenshots"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLog.xcresult" \
             --output-path "$attachments" >/dev/null
-          for name in quick-log-light quick-log-dark; do
-            filename="$(jq -er --arg name "$name" '
-              [.[] | select(.testIdentifier | endswith("QuickLogScreenshotTests/testSyntheticQuickLog()"))
-               | .attachments[] | select(.suggestedHumanReadableName | startswith($name))
-               | .exportedFileName] | select(length == 1) | .[0] | select(test("^[a-zA-Z0-9._-]+$"))
-            ' "$attachments/manifest.json")"
-            [[ "$(file -b --mime-type "$attachments/$filename")" == image/png ]]
-            cp "$attachments/$filename" "$RUNNER_TEMP/$name.png"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLogDark.xcresult" \
+            --output-path "$attachments-dark" >/dev/null
+          for mode in light dark ax; do
+            source="$attachments"
+            test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
+            if [[ "$mode" == dark ]]; then
+              source="$attachments-dark"
+              test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark()"
+            fi
+            pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
+              [.[] | select(.testIdentifier | endswith($test_id))
+               | .attachments[]
+               | (.suggestedHumanReadableName | capture("^(?<name>quick-log-" + $mode + "-[1-8])(?:_[^/]+\\.png|\\.png)?$").name) as $name
+               | {name: $name, file: .exportedFileName}]
+              | sort_by(.name)
+              | select(length > 0 and (map(.name[-1:] | tonumber) == [range(1; length + 1)]))
+              | .[] | [.name, .file] | @tsv
+            ' "$source/manifest.json")"
+            while IFS=$'\t' read -r name filename; do
+              [[ "$filename" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
+              [[ "$(file -b --mime-type "$source/$filename")" == image/png ]]
+              cp "$source/$filename" "$screenshots/$name.png"
+            done <<< "$pages"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request'
         with:
           name: quick-log-screenshots
-          path: |
-            ${{ runner.temp }}/quick-log-light.png
-            ${{ runner.temp }}/quick-log-dark.png
+          path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
           retention-days: 7
 

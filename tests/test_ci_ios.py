@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 from pathlib import Path
@@ -44,13 +45,16 @@ elif sys.argv[1:] == ["simctl", "list", "devices", "available", "-j"]:
     print(json.dumps(inventory))
 elif sys.argv[1:3] == ["simctl", "create"]:
     print("FRESH-UDID")
+elif sys.argv[1:5] == ["simctl", "ui", "FRESH-UDID", "appearance"]:
+    with open("build-args", "a") as log:
+        print(f"appearance {sys.argv[5]}", file=log)
 elif sys.argv[1:3] in (["simctl", "bootstatus"], ["simctl", "delete"]):
     pass
 else:
     sys.exit("Unexpected xcrun arguments")
 """,
                 "sleep": '#!/bin/sh\nprintf "%s\\n" "$@" >> delays\n',
-                "xcodebuild": '#!/bin/sh\nprintf "%s\\n" "$@" > build-args\n',
+                "xcodebuild": '#!/bin/sh\nprintf "%s\\n" "$@" >> build-args\n',
             }.items():
                 stub = root / command
                 stub.write_text(script)
@@ -87,14 +91,20 @@ else:
         self.assert_build(args, preferred)
         self.assertIn(f"iPhone 17, iOS 26.10 ({preferred['udid']})", result.stdout)
 
-    def test_pull_request_capture_retries_a_failed_ui_test_once(self):
+    def test_pull_request_sets_simulator_appearance_before_each_capture_run(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(args, [
+        common = [
             "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination", "platform=iOS Simulator,id=FRESH-UDID",
-            "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
-            "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "CODE_SIGNING_ALLOWED=NO", "build", "test",
+            "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
+        ]
+        test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
+        self.assertEqual(args, [
+            "appearance light", *common, f"-skip-testing:{test}",
+            "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "build", "test",
+            "appearance dark", *common, f"-only-testing:{test}",
+            "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test",
         ])
 
     def test_retries_then_uses_first_available_ios_iphone(self):
@@ -115,3 +125,57 @@ else:
         self.assertEqual((polls, delays, args), (3, ["5", "10"], []))
         self.assertIn("No available iPhone simulator found after 3 attempts", result.stderr)
         self.assertIn("iOS 26.10 (fixture runtime)", result.stderr)
+
+
+class QuickLogScreenshotExportTests(unittest.TestCase):
+    def export(self, names):
+        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
+        export = next(step for step in steps if step.get("name") == "Extract synthetic quick-log screenshots")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stub = root / "xcrun"
+            stub.write_text("""#!/bin/sh
+case "$5:$7" in
+    "$RUNNER_TEMP/QuickLog.xcresult:$RUNNER_TEMP/quick-log-attachments"|\
+"$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-dark") exit 0 ;;
+    *) exit 1 ;;
+esac
+""")
+            stub.chmod(0o755)
+            png = base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
+                "ScLbtAAAAABJRU5ErkJggg=="
+            )
+            for dark in (False, True):
+                attachments = root / ("quick-log-attachments-dark" if dark else "quick-log-attachments")
+                attachments.mkdir()
+                manifest = []
+                selected = [name for name in names if name.startswith("quick-log-dark-") == dark]
+                for index, name in enumerate(selected):
+                    filename = f"{index}.png"
+                    (attachments / filename).write_bytes(png)
+                    manifest.append({"exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png"})
+                test = "testSyntheticQuickLogDark" if dark else "testSyntheticQuickLog"
+                (attachments / "manifest.json").write_text(json.dumps([{
+                    "testIdentifier": f"QuickLogScreenshotTests/{test}()",
+                    "attachments": manifest,
+                }]))
+            result = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", export["run"]],
+                capture_output=True, text=True, env=os.environ | {
+                    "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
+                },
+            )
+            return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
+
+    def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
+        names = ["quick-log-light-1", "quick-log-dark-1", "quick-log-dark-2", "quick-log-ax-1"]
+        result, exported = self.export([*reversed(names), "Screenshot", "quick-log-dark-10"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exported, sorted(f"{name}.png" for name in names))
+
+    def test_rejects_missing_or_duplicate_pages(self):
+        for dark_pages in ([], ["quick-log-dark-2"], ["quick-log-dark-1"] * 2):
+            with self.subTest(dark_pages=dark_pages):
+                result, _ = self.export(["quick-log-light-1", "quick-log-ax-1", *dark_pages])
+                self.assertNotEqual(result.returncode, 0)
