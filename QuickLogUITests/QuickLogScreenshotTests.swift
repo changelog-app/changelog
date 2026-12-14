@@ -14,56 +14,138 @@ final class QuickLogScreenshotTests: XCTestCase {
     defer { device.appearance = originalAppearance }
     device.appearance = .light
     let app = XCUIApplication()
-    app.launchArguments = ["-AppleInterfaceStyle", "Light"]
     app.launch()
+    seedJournal(app)
+    app.terminate()
 
-    let logBottle = app.buttons["logBottle"]
-    XCTAssertTrue(logBottle.waitForExistence(timeout: 10))
+    app.launch()
     let lastBottle = app.staticTexts["lastBottle"]
-    let emptyBottle = lastBottle.label
-    XCTAssertEqual(emptyBottle, "Last bottle: none yet")
-    logBottle.tap()
-    XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 10))
-    XCTAssertEqual(device.appearance, .light)
-    capture(app, named: "quick-log-light")
+    XCTAssertTrue(lastBottle.waitForExistence(timeout: 10))
+    XCTAssertNotEqual(lastBottle.label, "Last bottle: none yet")
+    let standardHeight = app.staticTexts["Quick log"].frame.height
+    try captureJournal(app, named: "quick-log-light", dark: false)
 
     app.terminate()
     device.appearance = .dark
-    app.launchArguments = ["-AppleInterfaceStyle", "Dark"]
     app.launch()
-    XCTAssertTrue(lastBottle.waitForExistence(timeout: 10))
-    XCTAssertTrue(lastBottle.label.hasPrefix("Last bottle:"))
-    XCTAssertNotEqual(lastBottle.label, emptyBottle)
-    XCTAssertEqual(device.appearance, .dark)
-    capture(app, named: "quick-log-dark")
+    try captureJournal(app, named: "quick-log-dark", dark: true)
 
-    tryLoggingAtLargestTextSize(app)
-  }
-
-  @MainActor
-  private func tryLoggingAtLargestTextSize(_ app: XCUIApplication) {
-    let heading = app.staticTexts["Quick log"]
-    let standardHeight = heading.frame.height
     app.terminate()
-    app.launchArguments += [
+    device.appearance = .light
+    app.launchArguments = [
       "-UIPreferredContentSizeCategoryName",
       UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
     ]
     app.launch()
+    let heading = app.staticTexts["Quick log"]
     XCTAssertTrue(heading.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(heading.frame.height, standardHeight)
-    let wetDiaper = app.buttons["logWet"]
-    for _ in 0..<6 where !wetDiaper.isHittable { app.swipeUp() }
-    XCTAssertTrue(wetDiaper.isHittable)
-    wetDiaper.tap()
+    try captureJournal(app, named: "quick-log-accessibility", dark: false)
+    app.buttons["logMixed"].tap()
     XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 10))
   }
 
   @MainActor
-  private func capture(_ app: XCUIApplication, named name: String) {
-    let attachment = XCTAttachment(screenshot: app.screenshot())
+  private func seedJournal(_ app: XCUIApplication) {
+    let scroll = app.scrollViews.firstMatch
+    let logBottle = app.buttons["logBottle"]
+    XCTAssertTrue(logBottle.waitForExistence(timeout: 10))
+    XCTAssertEqual(app.staticTexts["lastBottle"].label, "Last bottle: none yet")
+    logBottle.tap()
+    XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 10))
+
+    let startNursing = app.buttons["startNursing"]
+    reveal(startNursing, in: scroll)
+    startNursing.tap()
+    XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
+
+    let wetDiaper = app.buttons["logWet"]
+    reveal(wetDiaper, in: scroll)
+    XCTAssertTrue(app.staticTexts["Last diaper: none yet"].exists)
+    wetDiaper.tap()
+    XCTAssertTrue(lastWetDiaper(in: app).waitForExistence(timeout: 10))
+  }
+
+  @MainActor
+  private func lastWetDiaper(in app: XCUIApplication) -> XCUIElement {
+    app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Last diaper:", ", Wet")
+    ).firstMatch
+  }
+
+  @MainActor
+  private func reveal(_ element: XCUIElement, in scroll: XCUIElement) {
+    for _ in 0..<8 where !visible(element, in: scroll) { scrollDown(scroll) }
+    XCTAssertTrue(visible(element, in: scroll) && element.isHittable)
+  }
+
+  @MainActor
+  private func visible(_ element: XCUIElement, in scroll: XCUIElement) -> Bool {
+    guard element.exists else { return false }
+    let frame = element.frame
+    return !frame.isEmpty && scroll.frame.contains(frame)
+  }
+
+  @MainActor
+  private func scrollDown(_ scroll: XCUIElement) {
+    let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+    let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
+    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+  }
+
+  @MainActor
+  private func captureJournal(_ app: XCUIApplication, named name: String, dark: Bool) throws {
+    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
+    let scroll = app.scrollViews.firstMatch
+    let texts = app.staticTexts
+    var remaining =
+      [
+        texts["Quick log"], texts["Bottle"], texts["lastBottle"], texts["Nursing"],
+        texts["Nursing, elapsed time"], texts["Diaper"], lastWetDiaper(in: app),
+      ] + ["logBottle", "stopNursing", "logWet", "logDirty", "logMixed"].map { app.buttons[$0] }
+
+    for page in 1...8 {
+      if page > 1 { scrollDown(scroll) }
+      try capture(named: String(format: "%@-%02d", name, page), dark: dark)
+      remaining.removeAll { visible($0, in: scroll) }
+      if remaining.isEmpty { return }
+    }
+    XCTFail("\(name) did not show: \(remaining.map(\.debugDescription))")
+  }
+
+  @MainActor
+  private func capture(named name: String, dark: Bool) throws {
+    let screenshot = XCUIScreen.main.screenshot()
+    let image = try XCTUnwrap(screenshot.image.cgImage)
+    // Sample the side gutter inside the app, away from text, controls and system chrome.
+    let width = image.width / 100
+    let height = image.height / 2
+    let gutter = try XCTUnwrap(
+      image.cropping(
+        to: CGRect(x: width, y: image.height / 4, width: width, height: height)))
+    let pixels = try XCTUnwrap(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+    pixels.draw(gutter, in: CGRect(x: 0, y: 0, width: width, height: height))
+    let gray = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
+    let stride = pixels.bytesPerRow
+    var sum = 0
+    for row in 0..<height {
+      for column in 0..<width {
+        sum += Int(gray[row * stride + column])
+      }
+    }
+    let average = Double(sum) / Double(width * height)
+
+    let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
     attachment.lifetime = .keepAlways
     add(attachment)
+    if dark {
+      XCTAssertLessThan(average, 128, "\(name) has a light background")
+    } else {
+      XCTAssertGreaterThan(average, 128, "\(name) has a dark background")
+    }
   }
 }

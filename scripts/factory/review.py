@@ -8,7 +8,7 @@ import secrets
 import sys
 
 from .owner_identity import is_owner, owner_login
-from .watchdog import BOT_ID, api, run, timestamp
+from .watchdog import BOT_ID, GitHubOperationError, api, run, timestamp
 
 WORKFLOW = "actions/workflows/factory-review.lock.yml"
 WAIT = timedelta(minutes=30)
@@ -62,6 +62,23 @@ def pull(repo, n, head):
     return pr
 
 
+def screenshot_link(repo, n, head):
+    name = "quick-log-screenshots"
+    runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}")
+    for row in runs["workflow_runs"]:
+        run_id = row["id"]
+        if (type(run_id) is not int or run_id <= 0 or row["head_sha"] != head
+                or not any(pr["number"] == n for pr in row["pull_requests"])):
+            continue
+        artifacts = api(f"repos/{repo}/actions/runs/{run_id}/artifacts?name={name}")
+        for artifact in artifacts["artifacts"]:
+            artifact_id = artifact["id"]
+            if (artifact["name"] == name and artifact["expired"] is False
+                    and type(artifact_id) is int and artifact_id > 0):
+                return f"[{name}](https://github.com/{repo}/actions/runs/{run_id}/artifacts/{artifact_id})"
+    return None
+
+
 def collect():
     repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
     if n <= 0 or not SHA.fullmatch(head):
@@ -77,7 +94,16 @@ def collect():
     diff = run("api", f"repos/{repo}/pulls/{n}", "-H", "Accept: application/vnd.github.diff")
     if len(diff.encode()) > MAX_DIFF:
         diff = diff.encode()[:MAX_DIFF].decode(errors="ignore") + "\n[diff truncated]"
-    text = f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\nPull request diff:\n\n```diff\n{diff}\n```"
+    try:
+        screenshots = screenshot_link(repo, n, head)
+    except GitHubOperationError:
+        print("::warning::Quick Log screenshot artifact lookup failed.")
+        screenshots = None
+    if screenshots:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            summary.write(f"Quick Log evidence: {screenshots}\n")
+    text = (f"Head SHA: {head}\nQuick Log evidence: {screenshots or 'unavailable'}"
+            f"\n\nPublished plan:\n\n{plan}\n\nPull request diff:\n\n```diff\n{diff}\n```")
     fence = "EOF_" + secrets.token_hex(16)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"context<<{fence}\n{text}\n{fence}\n")

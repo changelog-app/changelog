@@ -56,6 +56,7 @@ jobs:
     outputs:
       context: ${{ steps.collect.outputs.context }}
     permissions:
+      actions: read
       contents: read
       issues: read
       pull-requests: read
@@ -118,6 +119,8 @@ Nits:
 Must-fix only for: violates the plan or acceptance criteria; a bug; a privacy
 or security problem (personal data, secrets, public repository); changed
 behavior without a test; scope beyond the plan. Everything else is a nit.
+If Quick Log evidence has an artifact link, copy it below Nits for reviewers.
+Do not claim to have inspected the screenshots.
 Nits never block. Write `Verdict: must-fix` exactly when a must-fix bullet
 is not `none`; otherwise `Verdict: clean`. No HTML comments. Take no other
 action.

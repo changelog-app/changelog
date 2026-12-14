@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import call, patch
 
 from scripts.factory import review
 from scripts.factory.planner_followup import critic_ran
@@ -13,6 +14,32 @@ def body(must="- none", verdict="clean", head=HEAD):
 
 
 class ReviewTests(unittest.TestCase):
+    @patch.object(review, "api")
+    def test_screenshot_link_matches_pr_head_and_live_artifact(self, api):
+        name = "quick-log-screenshots"
+        api.side_effect = [
+            {"workflow_runs": [
+                {"id": 1, "head_sha": "b" * 40, "pull_requests": [{"number": 211}]},
+                {"id": 2, "head_sha": HEAD, "pull_requests": [{"number": 212}]},
+                {"id": 3, "head_sha": HEAD, "pull_requests": [{"number": 211}]},
+            ]},
+            {"artifacts": [
+                {"id": 4, "name": name, "expired": True},
+                {"id": 5, "name": name, "expired": False},
+            ]},
+        ]
+        repo = "example/changelog"
+        self.assertEqual(review.screenshot_link(repo, 211, HEAD),
+                         f"[{name}](https://github.com/{repo}/actions/runs/3/artifacts/5)")
+        self.assertEqual(api.call_args_list, [
+            call(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={HEAD}"),
+            call(f"repos/{repo}/actions/runs/3/artifacts?name={name}"),
+        ])
+
+    @patch.object(review, "api", return_value={"workflow_runs": []})
+    def test_screenshot_link_is_optional(self, _):
+        self.assertIsNone(review.screenshot_link("example/changelog", 211, HEAD))
+
     def test_verdict_marker_must_agree_with_must_fix_bullets_and_head(self):
         self.assertTrue(review.valid(body(), HEAD))
         self.assertTrue(review.valid(f"Factory review (v1) {HEAD}\nVerdict: clean\nMust-fix:\n- none\nNits:\n- tidy", HEAD))

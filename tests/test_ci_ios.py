@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 from pathlib import Path
@@ -100,3 +101,48 @@ else:
         self.assertEqual((polls, delays, args), (3, ["5", "10"], []))
         self.assertIn("No available iPhone simulator found after 3 attempts", result.stderr)
         self.assertIn("iOS 26.10 (fixture runtime)", result.stderr)
+
+
+class QuickLogScreenshotExportTests(unittest.TestCase):
+    def export(self, names):
+        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
+        export = next(step for step in steps if step.get("name") == "Extract synthetic quick-log screenshots")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            attachments = root / "quick-log-attachments"
+            attachments.mkdir()
+            stub = root / "xcrun"
+            stub.write_text("#!/bin/sh\nexit 0\n")
+            stub.chmod(0o755)
+            png = base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
+                "ScLbtAAAAABJRU5ErkJggg=="
+            )
+            manifest = []
+            for index, name in enumerate(names):
+                filename = f"{index}.png"
+                (attachments / filename).write_bytes(png)
+                manifest.append({"exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png"})
+            (attachments / "manifest.json").write_text(json.dumps([{
+                "testIdentifier": "QuickLogScreenshotTests/testSyntheticQuickLog()",
+                "attachments": manifest,
+            }]))
+            result = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", export["run"]],
+                capture_output=True, text=True, env=os.environ | {
+                    "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
+                },
+            )
+            return result, sorted(path.stem for path in (root / "quick-log-screenshots").glob("*.png"))
+
+    def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
+        names = ["quick-log-light-01", "quick-log-dark-01", "quick-log-dark-02", "quick-log-accessibility-01"]
+        result, exported = self.export([*reversed(names), "Screenshot"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exported, sorted(names))
+
+    def test_rejects_missing_or_duplicate_pages(self):
+        for dark_pages in ([], ["quick-log-dark-02"], ["quick-log-dark-01"] * 2):
+            with self.subTest(dark_pages=dark_pages):
+                result, _ = self.export(["quick-log-light-01", "quick-log-accessibility-01", *dark_pages])
+                self.assertNotEqual(result.returncode, 0)

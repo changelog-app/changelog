@@ -103,6 +103,8 @@ plan with a `Critic (plan-critic):` line (missing → `factory:critic-skipped`,
 plan still publishes). Build: admission dispatches `factory-review` (Sonnet)
 once per managed PR when green and finished; must-fix → one `@copilot`
 round via repair; no verdict in 30 min → admit + `factory:critic-skipped`.
+Review links the bound PR head's `quick-log-screenshots` CI artifact when
+available: synthetic light, dark, and largest Dynamic Type viewports.
 Models per role: `.github/factory/models.yml`.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
