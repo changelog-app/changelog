@@ -1,199 +1,180 @@
 # Owner setup checklist
 
-The repository is public. Use synthetic inputs only; never put personal data,
-credentials or denylist contents in repository content, logs or chat.
+The repository is public. Use synthetic inputs only, and never put personal
+data, credentials or denylist contents in repository content, logs or chat.
 
-## Walking skeleton
+## Settings and tokens
 
-1. Use an account with permission to read the repository settings and run
-   `bash scripts/repo-settings/verify.sh`. It reads `GITHUB_REPOSITORY` when set
-   or resolves the checkout's repository through `gh`. It does not change settings.
-   In **Settings > Environments**, verify that `factory`, `factory-assign`
-   and `factory-write` allow only the `main` branch, with no tag rules. Investigate
-   any verification failures. No repository-level secrets are permitted.
-2. Verify **Settings > Copilot > Copilot in the cloud** has the firewall on,
-   with no extra hosts except those needed for builds. Verify agents have no
-   access to environment secrets or private inputs. Workflow-run approval
-   was disabled by the owner on 2026-12-11.
-3. Before adding the assignment token, set `GH_AW_AGENT_TOKEN` in the
-   `factory-assign` environment to a random synthetic value: `FACTORY_CANARY_`
-   followed by exactly 64 lowercase hexadecimal characters. Never reuse it as a
-   credential. Remove the assignment secret from `factory`. Run the
-   **Synthetic factory isolation canary** workflow on `main`; it checks
-   selected sandbox paths and attempts a connection to a local sink, without
-   printing the values. Then dispatch it on a non-main ref and verify no
-   credential-bearing job runs. A skipped job does not prove the environment
-   policy works; check the branch restriction separately. Inspect the run and its outputs for
-   accidental exposure without repeating canary values.
-4. The canary is a bounded surrogate, not a model run or proof that all
-   reachable paths are clear. The planner uses `COPILOT_GITHUB_TOKEN` from
-   `factory`. Keep the assignment token synthetic until the isolation review
-   is complete.
-5. To create the inference token, open
+Issue #7 records the first successful assignment, so nobody should ask you
+for the assignment token again. Use these steps to check settings and to
+rotate tokens.
+
+1. With an account that can read repository settings, run
+   `bash scripts/repo-settings/verify.sh`; it changes nothing. In
+   **Settings > Environments**, check that `factory`, `factory-assign` and
+   `factory-write` allow only the `main` branch, with no tag rules.
+   Investigate any failure. Repository-level secrets aren't allowed.
+2. In **Settings > Copilot > Copilot in the cloud**, check that the firewall
+   is on and allows no extra hosts beyond what builds need, and that agents
+   can't reach environment secrets or private inputs. You turned off
+   workflow-run approval on 2026-12-11.
+3. Keep `GH_AW_AGENT_TOKEN` in `factory-assign` only, never in `factory`.
+   The planner reads `COPILOT_GITHUB_TOKEN` from `factory`. Your decision on
+   2026-12-13 removed the isolation canary workflow.
+4. To make the inference token, open
    [fine-grained personal access tokens](https://github.com/settings/personal-access-tokens)
-   on the phone and select **Generate new token**. Select the owner's account
-   and only `changelog`. Under **Account permissions**, set **Copilot Requests**
-   to **Read-only**; grant no additional repository permissions. Choose an
-   expiration, generate and copy it.
-6. On the repository page, open **Settings > Environments > factory >
-   Environment secrets** and replace `COPILOT_GITHUB_TOKEN` with the inference
-   token. Do not use repository secrets. Never send the
-   token in chat or paste it into an issue.
-7. Set the Actions repository variable `FACTORY_PLANNER_ENABLED` to `true`;
-   leave `FACTORY_ASSIGN_ENABLED` unset. Submit a synthetic idea and inspect
-   the live planner run while the assignment token remains a canary. The
-   `FACTORY_OWNER_LOGIN` repository variable identifies the human owner and
-   defaults to `kivarsha`. The author allowlist defaults to this login unless
-   `FACTORY_ALLOWED_AUTHORS` is set. Confirm the owner receives a phone
-   notification for a synthetic decision brief.
-8. After the live isolation review, create the separate assignment token with
-   **Only select repositories** and `changelog`. Set repository permissions
-   **Actions**, **Contents**, **Issues** and **Pull requests** to **Read and
-   write**; **Metadata** is automatically **Read-only**. Set a 30-day expiry.
-   Replace `GH_AW_AGENT_TOKEN` in `factory-assign`. Record expirations privately
-   and renew both tokens before they expire.
-   Then set `FACTORY_ASSIGN_ENABLED` to `true` and add a comment to the
-   synthetic idea as the owner to trigger assignment. The queue defaults to
-   three slots. Set `FACTORY_MAX_IN_FLIGHT` to a positive integer to change
-   that number. An item labeled `factory:unblocker` goes to the front of the
-   queue but doesn't get an extra slot. Mark an issue as blocked by another
-   with GitHub's native dependencies to keep it out of the queue. `FACTORY_ASSIGN_ENABLED`
-   also enables bounded repair mentions using the same owner PAT.
-9. Verify **Enable automations** is available for Agent Merge and test that
-   it can repair failed CI on a same-repository PR. Agent Merge does not
-   merge PRs. Verify commit authors and trailers on a synthetic test before
-   relying on public agent commits; a profile display name can be personal.
+   on your phone and select **Generate new token**. Pick your account and
+   only `changelog`. Under **Account permissions**, set **Copilot Requests**
+   to **Read-only** and grant no repository permissions. Choose an
+   expiration, then generate and copy the token.
+5. Open **Settings > Environments > factory > Environment secrets** and
+   replace `COPILOT_GITHUB_TOKEN` with it. Don't use repository secrets, and
+   never paste the token into chat or an issue.
+6. The planner runs while the Actions variable `FACTORY_PLANNER_ENABLED` is
+   `true`. `FACTORY_OWNER_LOGIN` names the owner (default `kivarsha`), and
+   only that login may submit ideas unless `FACTORY_ALLOWED_AUTHORS` is set.
+   Confirm that a synthetic decision reaches your phone as a notification.
+7. Make the assignment token with **Only select repositories** and
+   `changelog`. Set **Actions**, **Contents**, **Issues** and **Pull
+   requests** to **Read and write**; **Metadata** becomes **Read-only** by
+   itself. Give it a 30-day expiry and replace `GH_AW_AGENT_TOKEN` in
+   `factory-assign`. Note both tokens' expiry dates privately and renew them
+   in time.
+8. `FACTORY_ASSIGN_ENABLED=true` turns on assignment and the repair
+   comments, which use the same token. The queue has three slots; set
+   `FACTORY_MAX_IN_FLIGHT` to another positive integer to change that. An
+   issue labeled `factory:unblocker` goes to the front of the queue without
+   an extra slot. To hold an issue back, mark it as blocked by another issue
+   with GitHub's native dependencies.
+9. Check that **Enable automations** is available for Agent Merge and that
+   it can fix failed CI on a same-repository PR. Agent Merge doesn't merge
+   PRs. Before you rely on agent commits, check authors and trailers on a
+   synthetic test, since a profile display name can be personal.
 10. In **Billing and licensing > Budgets and alerts**, set a $50 monthly
-   Actions budget and verify whether it stops usage at the limit. Monitor
-   Copilot and other AI usage separately.
+    Actions budget and check whether it really stops usage at the limit.
+    Watch Copilot and other AI usage separately.
 
-Issue #7 records successful assignment. Keep the isolation steps above for
-rotation and recovery; do not request the assignment token again.
-Fine-grained token requirements are documented for
+GitHub documents the token requirements for
 [assignment](https://github.github.com/gh-aw/reference/copilot-cloud-agent/#authentication)
 and [inference](https://github.github.com/gh-aw/reference/auth/#copilot_github_token).
 
 ## Check factory status
 
-[Factory status](https://github.com/changelog-app/changelog/issues/147) lists
-only what needs your attention, plus a count of work that's moving normally.
-Daily canary results and a weekly digest of merged guardrail changes are posted
-there as comments. Check **Decisions** for questions and stalled work. After four
+[Factory status](https://github.com/changelog-app/changelog/issues/147)
+lists only what needs your attention, plus a count of work that's moving
+normally. Daily canary results and the weekly digest arrive there as
+comments. **Decisions** holds your questions and stall alerts: after four
 hours without progress, the factory posts one card for the oldest eligible
-item. The card tells you when progress stopped and what the factory checked.
-If neither an event nor a scheduled run reaches the controller, no card can
-arrive, so check the latest **Factory controller** run before treating a quiet
-inbox as a healthy queue.
+item, saying when progress stopped and what it checked.
 
-The Pages dashboard is gone. You can turn off **Settings > Pages** and delete
-the `github-pages` environment.
+Scheduled runs are unreliable right now. If no event or scheduled run
+reaches the controller, no card can arrive, so look at the latest **Factory
+controller** run before you read a quiet inbox as a healthy queue.
+
+The Pages dashboard is gone. You can turn off **Settings > Pages** and
+delete the `github-pages` environment.
 
 ## Answer a decision
 
 Open the pinned **Decisions** issue and react to the comment that mentions
-you. 👍 accepts the recommendation, 🚀 picks A, 🎉 picks B and ❤️ picks C.
-Other reactions don't count.
+you: 👍 accepts the recommendation, 🚀 picks A, 🎉 picks B and ❤️ picks C.
+Other reactions don't count. The controller reads reactions the next time
+it runs. Your latest reaction counts; two different answers in the same
+second record nothing until you remove one.
 
-The factory reads reactions whenever its controller runs, which is usually
-within half an hour. Your latest reaction counts. If you leave two different
-answers in the same second, nothing is recorded until you remove one.
-
-Once your answer is recorded, the source issue gets a "Recorded your choice"
-comment and the Decisions comment shows your choice and the date. The answer
-is final. To stop the work later, add `factory:rejected` or `factory:halt`, or
-close the issue. A label won't stop a Copilot session that has already started.
+The source issue then gets a "Recorded your choice" comment, and the
+Decisions comment shows your choice and the date. The answer is final. To
+stop the work later, add `factory:rejected` or `factory:halt`, or close the
+issue. A label won't stop a Copilot session that has already started.
 
 Ideas you answered with `/decide` comments before December 14 get a new
 Decisions comment once they're unparked. React to that one.
 
-## Weekly factory digest
+## Weekly digest and token expiry
 
-Subscribe to **Factory status** for the weekly digest. To keep the digest
-on a separate open issue, set `FACTORY_CONTROLS_ISSUE` to its number. The digest links
-open decisions, merged guardrail changes and PRs stalled after two red CI
-rounds. Use the idea form if you want to propose a fix.
+Subscribe to **Factory status** for the weekly digest, or set
+`FACTORY_CONTROLS_ISSUE` to another open issue's number to post it there.
+It lists PRs stalled after two red CI rounds and merged guardrail changes,
+and points to open decisions. Use the idea form to propose a fix.
 
-The first assignment token expires on 2027-01-11. Set a private calendar
-reminder to renew it before then. After each renewal, replace the secret in
-`factory-assign` and set `FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON` to the next
-expiry (`YYYY-MM-DD`). Only the date goes in this variable and the public
-digest. Never enter the token in an issue, variable or workflow input.
+The first assignment token expires on 2027-01-11, so set a private reminder
+to renew it. After each renewal, replace the secret in `factory-assign` and
+set `FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON` to the next expiry
+(`YYYY-MM-DD`). Only the date goes in this variable and the public digest.
+Never enter the token in an issue, variable or workflow input.
 
 ## Factory write credentials
 
-The private Changelog Factory App (`changelog-factory`, bot `changelog-factory[bot]`)
-is installed on `changelog` only.
-Keep `FACTORY_APP_ID` (`6178861`), `FACTORY_APP_CLIENT_ID` and the environment
-secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Do not grant the App
-ruleset bypass or use a personal access token for these writes.
-The merger requests Contents, Pull requests and Workflows write, plus Checks
-and Commit statuses read. The daily canary and the privacy revert job also
-request Issues write.
+The private Changelog Factory App (`changelog-factory`, bot
+`changelog-factory[bot]`) is installed on `changelog` only. Keep
+`FACTORY_APP_ID` (`6178861`), `FACTORY_APP_CLIENT_ID` and the environment
+secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Don't give the App a
+ruleset bypass or use a personal access token for these writes. The merger
+asks for Contents, Pull requests and Workflows write plus Checks and Commit
+statuses read. The daily canary asks for Issues write. The privacy revert
+asks for Contents, Pull requests and Issues write.
 
-Nothing uses the `factory-checks` environment or the `changelog-checks` App
-anymore, so you can delete both. The planner still needs `COPILOT_GITHUB_TOKEN`
-in `factory`; delete any other copy.
+Nothing uses the `factory-checks` environment, the `changelog-checks` App
+or the `FACTORY_APP_MERGE_VERIFIED` variable anymore, so you can delete
+them. [Issue #63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
+records the verified App merge after which you set that variable to migrate
+old auto-merge requests. The planner still
+needs `COPILOT_GITHUB_TOKEN` in `factory`; delete any other copy.
 
-To rotate the key, generate a new private key in the App settings. Replace
-`FACTORY_APP_PRIVATE_KEY` under **Settings > Environments > factory-write**.
-Verify that the merger mints a token without a fallback warning, then delete
-the old key in the App settings. If a key may have leaked, disable automation
-and revoke that key immediately.
+To rotate the key, generate a new private key in the App settings and
+replace `FACTORY_APP_PRIVATE_KEY` under **Settings > Environments >
+factory-write**. Check that the merger mints a token without a fallback
+warning (the token step of the `enable` job in the next **Factory
+controller** run), then delete the old key. If a key may have leaked,
+disable automation and revoke it right away.
 
-To check a credential after a repair, look at the token step in the `enable`
-job of the next **Factory controller** run.
+To check the queue controller after a deployment, queue two eligible synthetic
+PRs at once and record both merges and their merge-group checks. Then fail
+a required merge-group check on a synthetic Copilot PR. GitHub should
+remove the PR, Factory status should report it, and a second sweep should
+neither requeue nor nudge that head.
 
-[Issue #63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
-records a verified App merge and the resulting `main` push. The owner set
-`FACTORY_APP_MERGE_VERIFIED=true` to migrate legacy auto-merge requests.
+## Privacy and hardening
 
-To verify the queue controller after deployment, queue two eligible synthetic PRs
-at the same time. Record both merges and their merge-group checks. On a synthetic
-Copilot PR, fail a required merge-group check. Confirm GitHub removes the PR,
-Factory status reports it, and a second sweep neither requeues nor nudges that head again.
+Every push to `main` is checked against the denylist, and every pushed
+commit must use a GitHub noreply address for author and committer. If
+either check fails, the controller opens a revert PR labeled `factory:halt`
+and `factory:privacy` and posts "privacy check failed" in Decisions without
+showing what matched. Review the revert, merge it yourself, then clear the
+halt. Keep `FACTORY_PRIVACY_DENYLIST` in the `factory` environment secrets,
+and never show, print, commit or send its value. The old
+`factory:trusted-state-…` label on
+[PR #154](https://github.com/changelog-app/changelog/pull/154) is no longer
+read, so you can remove it.
 
-## Later hardening
+1. Keep interaction limits at collaborators only and renew them before they
+   expire. Check that secret scanning, push protection, Dependabot alerts,
+   CodeQL and private vulnerability reporting are on.
+2. `bash scripts/repo-settings/verify.sh environments` checks branch and tag
+   settings for the three factory environments without reading secrets.
 
-1. Keep interaction limits at collaborators only and renew before expiration.
-   Verify secret scanning, push protection, Dependabot alerts, CodeQL and
-   private vulnerability reporting.
-2. `bash scripts/repo-settings/verify.sh environments` checks the effective
-   branch and tag settings for the three factory environments without reading secrets.
-3. Keep `FACTORY_PRIVACY_DENYLIST` in `factory` environment secrets. Never
-   show, print, commit or send its value.
-
-Every push to `main` is checked against the denylist, and every pushed commit
-must use a GitHub noreply address for its author and committer. If either check
-fails, the controller opens a revert PR labeled `factory:halt` and
-`factory:privacy` and posts "privacy check failed" in Decisions. It never shows
-what matched. Review the revert, merge it yourself, then clear the halt. The old
-`factory:trusted-state-…` label on [PR #154](https://github.com/changelog-app/changelog/pull/154)
-is no longer read, so you can remove it.
-Leave the ruleset and App permissions unchanged. If
-reconciliation or cancellation fails, inspect open PRs for pending auto-merge
-requests before resuming.
-
-The [owner's queue decision](https://github.com/changelog-app/changelog/issues/143)
-uses non-strict required checks for PR heads. `ci-core` and `ci-ios` also run on `merge_group`.
-
-Signing credentials, App Store Connect and TestFlight setup follow hardening.
+Leave the ruleset and App permissions as they are. If reconciliation or
+cancellation fails, look for pending auto-merge requests on open PRs before
+resuming. Signing credentials, App Store Connect and TestFlight setup come
+after hardening.
 
 ## Try Changelog on an iPhone
 
 1. Open a successful **CI** run on `main` that produced unsigned artifacts.
    Download `Changelog-unsigned-device` and extract
    `Changelog-unsigned.ipa`. GitHub keeps the artifact for 30 days.
-2. Connect your iPhone to your Mac and open [Sideloadly](https://sideloadly.io/).
-   Select the phone, drop in the IPA, and click **Start** with a spare Apple ID.
-   Never enter your main Apple ID. The Mac signs and installs the app; GitHub
-   builds it. If prompted, trust the developer profile under **Settings >
-   General > VPN & Device Management** and enable **Developer Mode** under
-   **Settings > Privacy & Security**.
+2. Connect your iPhone to your Mac and open
+   [Sideloadly](https://sideloadly.io/). Select the phone, drop in the IPA
+   and click **Start** with a spare Apple ID. Never enter your main Apple
+   ID. GitHub builds the app; your Mac signs and installs it. If prompted,
+   trust the developer profile under **Settings > General > VPN & Device
+   Management** and turn on **Developer Mode** under **Settings > Privacy &
+   Security**.
 3. Free signing expires after 7 days. Run the install again with the same
-   Apple ID to renew it. Apple allows up to 3 registered test devices per free
-   account.
+   Apple ID to renew it. Apple allows up to 3 registered test devices per
+   free account.
 
-The current app needs no paid capabilities. Free signing cannot test remote
+The current app needs no paid capabilities. Free signing can't test remote
 push, Siri entitlements, Sign in with Apple, Time Sensitive notifications,
-CloudKit, or App Attest. Use a TestFlight build with those capabilities
+CloudKit or App Attest. Use a TestFlight build with those capabilities
 configured when you need to test them.
