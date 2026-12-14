@@ -58,16 +58,24 @@ def original_pr(repo, sha, attempts=7):
     return None
 
 
+def merge_commit(repo, number):
+    """API 2026-03-10 omits merge_commit_sha; GraphQL still binds a PR to its merge commit."""
+    owner, name = repo.split("/")
+    query = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
+             "pullRequest(number:$n){merged baseRefName mergeCommit{oid}}}}")
+    pr = json.loads(subprocess.run(
+        ["gh", "api", "graphql", "-f", "query=" + query, "-f", "o=" + owner, "-f", "r=" + name, "-F", f"n={number}"],
+        check=True, stdout=subprocess.PIPE, text=True, timeout=30,
+    ).stdout)["data"]["repository"]["pullRequest"]
+    return (pr["mergeCommit"] or {}).get("oid") if pr["merged"] and pr["baseRefName"] == "main" else None
+
+
 def merged_pr(repo, sha):
     matches = set()
     for page in api(repo, f"commits/{sha}/pulls?per_page=100", pages=True):
         for pr in page:
-            if not pr.get("merged_at"):
-                continue
-            if pr.get("merge_commit_sha") is None:
-                pr = api(repo, f"pulls/{pr['number']}")
-            if (pr.get("merged_at") and pr.get("merge_commit_sha") == sha
-                    and pr["base"]["ref"] == "main" and pr["base"]["repo"]["full_name"] == repo):
+            if (pr.get("merged_at") and pr["base"]["ref"] == "main" and pr["base"]["repo"]["full_name"] == repo
+                    and merge_commit(repo, pr["number"]) == sha):
                 matches.add(pr["number"])
     if len(matches) > 1:
         raise ValueError("Ambiguous merged PR")

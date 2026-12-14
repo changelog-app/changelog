@@ -65,6 +65,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(smoke["permissions"], {"contents": "read", "issues": "read"})
         step, = [s for s in smoke["steps"] if s.get("if") == "inputs.dry_run"]
         self.assertIn("status=healthy", step["run"])
+        self.assertIn("::warning::Copilot credential probe unhealthy", step["run"])
         self.assertEqual(step["env"]["COPILOT_GITHUB_TOKEN"], "${{ secrets.COPILOT_GITHUB_TOKEN }}")
 
     def test_both_identities_must_be_explicitly_allowed(self):
