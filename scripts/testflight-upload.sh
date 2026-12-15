@@ -17,18 +17,32 @@ auth=(-allowProvisioningUpdates -authenticationKeyPath "$key"
       -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 
 xcodegen generate
+archive="$RUNNER_TEMP/Changelog.xcarchive"
 xcodebuild -project Changelog.xcodeproj -scheme Changelog -configuration Release \
-  -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Changelog.xcarchive" \
+  -destination 'generic/platform=iOS' -archivePath "$archive" \
   DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive
 
-cat > "$dir/ExportOptions.plist" <<PLIST
+# Unsigned archives carry no entitlements, and export re-signs with only what the archived signature
+# requests (sync-design §14). Ad-hoc sign each bundle with its target's entitlements (App Group, #266).
+settings="$(xcodebuild -project Changelog.xcodeproj -scheme Changelog -configuration Release \
+  -destination 'generic/platform=iOS' -showBuildSettings -json)"
+app="$archive/Products/Applications/Changelog.app"
+for bundle in "$app"/Frameworks/* "$app"/PlugIns/*.appex "$app"; do
+  [[ -e "$bundle" ]] || continue
+  file="$(jq -r --arg name "${bundle##*/}" \
+    'first(.[].buildSettings | select(.FULL_PRODUCT_NAME == $name) | .CODE_SIGN_ENTITLEMENTS // "") // ""' <<< "$settings")"
+  codesign --force --sign - --timestamp=none ${file:+--entitlements "$file"} "$bundle"
+done
+
+export_to() {
+  cat > "$dir/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>method</key><string>app-store-connect</string>
-  <key>destination</key><string>upload</string>
+  <key>destination</key><string>$1</string>
   <key>teamID</key><string>$TEAM_ID</string>
   <key>signingStyle</key><string>automatic</string>
   <key>testFlightInternalTestingOnly</key><true/>
@@ -37,6 +51,29 @@ cat > "$dir/ExportOptions.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Changelog.xcarchive" \
-  -exportOptionsPlist "$dir/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" "${auth[@]}"
+  xcodebuild -exportArchive -archivePath "$archive" \
+    -exportOptionsPlist "$dir/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export-$1" "${auth[@]}"
+}
+
+groups() {
+  python3 -I -c 'import plistlib, sys
+data = sys.stdin.buffer.read().strip()
+print(" ".join(plistlib.loads(data).get("com.apple.security.application-groups", []) if data else []))'
+}
+
+# Check the distribution-signed IPA, then upload the same archive. No App Group → widgets show nothing.
+export_to export
+ipa=("$RUNNER_TEMP"/export-export/*.ipa)
+unzip -q "${ipa[0]}" -d "$RUNNER_TEMP/ipa"
+want="$(groups < Shared/CareWidgets.entitlements)"
+[[ -n "$want" ]] || { echo "::error::Shared/CareWidgets.entitlements names no App Group."; exit 1; }
+for bundle in Changelog.app Changelog.app/PlugIns/ChangelogWidgets.appex; do
+  got="$(codesign -d --entitlements - --xml "$RUNNER_TEMP/ipa/Payload/$bundle" 2>/dev/null | groups)"
+  if [[ "$got" != "$want" ]]; then
+    echo "::error::$bundle is signed without App Group $want (got: ${got:-none}). Upload stopped."
+    exit 1
+  fi
+  echo "$bundle application-groups: $got"
+done
+export_to upload
 echo "Uploaded build $BUILD_NUMBER for internal TestFlight testing."
