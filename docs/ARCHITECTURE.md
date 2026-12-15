@@ -289,11 +289,12 @@ Owner ideas still use gh-aw sanitized text.
 ### Builds
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
-completion wakes controller. Main push reuses merge-group ci-ios by SHA
-(coordinator 2026-12-15): job `proof` finds a merge-group CI run on the same
-SHA whose `ci-ios` passed; only without it does `ci-ios` run on main.
-`testflight` uploads only with that proof or a passing `ci-ios`. Main push =
-2 macOS jobs (`build` + `testflight`). 6-hourly schedule rebuilds both unsigned
+completion wakes controller. Red PR `ci-ios` uploads XCTest failure
+screenshots as artifact `ci-ios-failure` (7 days). Main push reuses
+merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
+merge-group CI run on the same SHA whose `ci-ios` passed; only without it does
+`ci-ios` run on main. `testflight` uploads only with that proof or a passing
+`ci-ios`. Main push = 2 macOS jobs (`build` + `testflight`). 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 tested-tree proof, `main` push only, env `testflight`) archives unsigned, signs at

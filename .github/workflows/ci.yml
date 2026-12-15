@@ -254,6 +254,26 @@ jobs:
           path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
           retention-days: 7
+      # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
+      - name: Export failure screenshots
+        if: failure() && github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          for bundle in QuickLog QuickLogDark; do
+            if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
+              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
+                --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && github.event_name == 'pull_request'
+        with:
+          name: ci-ios-failure
+          path: |
+            ${{ runner.temp }}/ci-ios-failure/*/*.png
+            ${{ runner.temp }}/ci-ios-failure/*/manifest.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   proof:
     # The queue fast-forwards main to the merge-group commit it tested: same SHA, same tree.
