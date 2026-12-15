@@ -4,7 +4,10 @@ CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 on main push (`macos-26`, CodeQL manual mode traces the XcodeGen + `xcodebuild`
 simulator build of App and Core, read-only token; any finding fails job as annotation;
 no upload: code scanning rejects advanced CodeQL while default setup is on);
-default-setup autobuild saw only `Packages/Core` (#97). Old Swift shadow never uploaded
+default-setup autobuild saw only `Packages/Core` (#97). Findings → controller
+(`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
+(rule, file:line, short message; exact text verified like the canary) →
+planner → Copilot. Old Swift shadow never uploaded
 ([#32](https://github.com/kivarsha/changelog/issues/32)).
 
 ## App containers
@@ -164,7 +167,9 @@ merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:
 
 Repair: two red CI rounds → `factory:stalled` + owner notice. Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = one
-automatic re-run per head (Actions token, logged on #147), never a round. Owner-PAT
+automatic re-run per head (Actions token, logged on #147), never a round.
+Same for the newest `main` push CI run: one re-run on attempt 1; a later push
+carries a second starve. Owner-PAT
 nudge: one per head, two per PR (red CI, conflict, failed merge group),
 never during an active session; then PR parked, slot freed. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
@@ -264,3 +269,9 @@ export with cloud-managed Apple Distribution via App Store Connect API key
 TestFlight build, build number = run number. Runner pinned `macos-26`
 (not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
 green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
+
+Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
+`main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session
+with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
+partner, every shipped flow and edge case. Artifact `agent-qa` (14 days):
+`report.json` verdict per flow, `report.md`, PNGs. Shell tool denied.

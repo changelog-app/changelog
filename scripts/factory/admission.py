@@ -190,7 +190,7 @@ def requeue_once(p, group, removed_at, rules):
     if any(marker not in body for body in seen):
         return False
     if not seen:
-        issue_write(f"issues/{p['number']}/comments", "POST", {"body": (
+        issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": (
             "A required merge queue check was cancelled, not failed (no runner picked it up). "
             f"Re-queued once.\n\n{marker}")})
     return True

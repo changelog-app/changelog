@@ -89,6 +89,80 @@ class CanaryTests(unittest.TestCase):
                 a.open_canary(REPO, NOW - timedelta(days=2), weekly=True)  # Monday
 
 
+RULE, FILE = "swift/path-injection", "App/QuickLogStore.swift"
+
+
+def finding_idea(**change):
+    body = c.finding_body(RULE, FILE, 42, "Synthetic flow reaches a file path")
+    return {"number": 12, "user": APP, "labels": [{"name": c.FINDING_LABEL}], "title": c.finding_title(RULE, FILE),
+            "body": body} | change
+
+
+class CodeQLFindingTests(unittest.TestCase):
+    """Red Swift CodeQL on main was seen by nobody: each finding becomes one verified idea for the factory."""
+
+    def test_only_exact_app_finding_idea_qualifies_and_reaches_planner(self):
+        import io
+        from scripts.factory.planner import admitted_issue, form_requires_decision
+
+        self.assertEqual(c.finding(finding_idea()), (RULE, FILE))
+        self.assertFalse(form_requires_decision(finding_idea()["body"]))
+        self.assertTrue(admitted_issue(c.APP_LOGIN, finding_idea(), frozenset({"owner"})))
+        body = finding_idea()["body"]
+        for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": []}, {"title": "CodeQL other"},
+                      {"body": body + "\nextra"}, {"body": body.replace("file path", "file `path`")},
+                      {"body": body.replace(f"v1:{RULE}:{FILE}", f"v1:{RULE}:App/Other.swift")}, {"pull_request": {}}):
+            with self.subTest(spoof=spoof):
+                self.assertIsNone(c.finding(finding_idea(**spoof)))
+                self.assertFalse(admitted_issue(c.APP_LOGIN, finding_idea(**spoof), frozenset({"owner"})))
+        out = io.StringIO()
+        self.assertEqual(c.planner_output(finding_idea(), out), 0)
+        self.assertIn(c.finding_title(RULE, FILE), out.getvalue())
+
+    def scan(self, conclusion="failure", issues=()):
+        notes = [{"annotation_level": "failure", "path": FILE, "start_line": 42,
+                  "message": f"{RULE}: Synthetic flow reaches a `file` path <b>\nnext"},
+                 {"annotation_level": "failure", "path": FILE, "start_line": 50, "message": f"{RULE}: Same rule, same file"},
+                 {"annotation_level": "failure", "path": "App/QuickLogView.swift", "start_line": 7,
+                  "message": "swift/cleartext-logging: Synthetic value logged"},
+                 {"annotation_level": "failure", "path": ".github", "start_line": 1, "message": "Process completed with exit code 1."}]
+        def api(path, **_):
+            if "/workflows/ci.yml/runs?" in path:
+                return {"workflow_runs": [{"id": 3, "run_attempt": 1, "path": ".github/workflows/ci.yml",
+                                           "head_branch": "main", "event": "push"}]}
+            if "/jobs?" in path:
+                return {"jobs": [{"name": "ci-core", "id": 4, "conclusion": "success"},
+                                 {"name": "build", "id": 5, "conclusion": conclusion}]}
+            if "/check-runs/5/annotations" in path:
+                return notes
+            if "factory%3Ahalt" in path or "/labels?" in path:
+                return []
+            if "factory%3Acodeql" in path:
+                return list(issues)
+            raise AssertionError(path)
+        posted = []
+        def create(args, **kw):
+            payload = json.loads(kw["input"])
+            posted.append((args[4].rsplit("/", 1)[1], payload))
+            issue = payload | {"number": 20 + len(posted), "user": APP,
+                               "labels": [{"name": label} for label in payload.get("labels", [])]}
+            return type("R", (), {"returncode": 0, "stdout": json.dumps(issue)})
+        with patch.object(a, "api", api), patch.object(a.subprocess, "run", create), \
+                patch.dict(os.environ, CANARY_TOKEN="synthetic"):
+            return a.open_findings(REPO), posted
+
+    def test_red_scan_opens_one_idea_per_rule_and_file_and_skips_known(self):
+        opened, posted = self.scan()
+        issues = [payload for kind, payload in posted if kind == "issues"]
+        self.assertEqual(len(opened), 2)
+        self.assertEqual([i["title"] for i in issues],
+                         ["CodeQL swift/cleartext-logging in App/QuickLogView.swift", c.finding_title(RULE, FILE)])
+        self.assertIn("line 42: Synthetic flow reaches a file path b next", issues[1]["body"])
+        self.assertEqual(posted[0][0], "labels")
+        self.assertEqual(self.scan(issues=[finding_idea()])[0], [22])
+        self.assertEqual(self.scan(conclusion="success"), ([], []))
+
+
 class DrillTests(unittest.TestCase):
     def setUp(self):
         self.comments = []

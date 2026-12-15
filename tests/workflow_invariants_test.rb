@@ -107,6 +107,20 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(release, "ci-ios")
   end
 
+  def test_agent_qa_holds_copilot_token_only_in_main_dispatch_job
+    path = File.expand_path("../.github/workflows/agent-qa.yml", __dir__)
+    qa = YAML.safe_load(File.read(path), aliases: false).transform_keys { |key| key == true ? "on" : key }
+    job = qa["jobs"]["qa"]
+    check = ->(change, workflow = {}) { policy(qa.merge(workflow).merge("jobs" => { "qa" => job.merge(change) }), I::AGENT_QA) }
+    assert_empty check.call({})
+    refute_empty check.call({}, "on" => { "workflow_dispatch" => nil, "pull_request" => nil })
+    refute_empty check.call("if" => "true")
+    refute_empty check.call("permissions" => { "contents" => "write" })
+    refute_empty check.call("runs-on" => "self-hosted")
+    refute_empty check.call("steps" => job["steps"] + [{ "run" => "echo", "env" => { "T" => "${{ secrets.GH_AW_GITHUB_TOKEN }}" } }])
+    refute_empty check.call("steps" => job["steps"] + [{ "uses" => "actions/cache@#{SHA}" }])
+  end
+
   def test_codeql_swift_rides_main_push_build_without_write_token
     ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
       .transform_keys { |key| key == true ? "on" : key }

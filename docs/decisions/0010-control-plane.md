@@ -12,9 +12,11 @@ trusted checks (`factory/invariants|privacy|plan-scope|review`, App
 `changelog-checks`), post-merge smoke with auto-revert, Swift CodeQL shadow
 and Pages dashboard (pinned #147 Factory status replaces it). 2026-12-15
 (#97 gap): Swift CodeQL returns on main push inside CI job `build`; any
-finding fails it. Main push reuses merge-group ci-ios by SHA; `testflight`
-needs that proof or a passing `ci-ios` (coordinator relay 2026-12-15). No upload (default setup, kept for actions, python, ruby,
-blocks advanced uploads). Supersedes
+finding fails it. No upload (default setup, kept for actions, python, ruby,
+blocks advanced uploads). Controller opens one verified `factory:codeql`
+idea per rule + file (coordinator relay 2026-12-15). Main push reuses
+merge-group ci-ios by SHA; `testflight` needs that proof or a passing
+`ci-ios` (coordinator relay 2026-12-15). Supersedes
 [#159 choice C](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
 [#161 choice A](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839),
 [#151](https://github.com/changelog-app/changelog/issues/151), [#89](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044)
