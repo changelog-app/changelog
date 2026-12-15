@@ -122,8 +122,7 @@ module FactoryWorkflowInvariants
       raise ArgumentError, "invalid permissions" unless (perm.values - %w[none read write]).empty?
       writes = perm.select { |_, v| v == "write" }.keys
       raise ArgumentError, "workflow token exceeds write ceiling" unless
-        (writes - %w[actions issues pull-requests] - (planner ? ["id-token"] : []) -
-         (path == CI && id == "codeql-swift" ? ["security-events"] : [])).empty?
+        (writes - %w[actions issues pull-requests] - (planner ? ["id-token"] : [])).empty?
       label = job.fetch("name", id)
       raise ArgumentError, "dynamic check identity" unless label.is_a?(String) && !label.include?("${{")
       if REQUIRED.include?(label.downcase) || (path == CI && REQUIRED.include?(id))
@@ -145,9 +144,7 @@ module FactoryWorkflowInvariants
       main_push = path == CI && main_only?(job) && condition(job).include?("github.event_name == 'push'") &&
         RELEASE_RUNNERS.include?(job["runs-on"])
       # Owner decision 2026-12-14: one main-push TestFlight job may hold App Store Connect secrets on the iOS runner.
-      # CodeQL Swift (#97 gap): one main-push job may upload code scanning results, nothing else.
-      scan = main_push && id == "codeql-swift" && env.nil? && writes == ["security-events"]
-      release = main_push && ((id == "testflight" && env == "testflight" && writes.empty?) || scan)
+      release = main_push && id == "testflight" && env == "testflight" && writes.empty?
       if privileged
         raise ArgumentError, "untrusted execution environment" unless
           (release || job["runs-on"].to_s.match?(/\Aubuntu-(?:slim|latest|[0-9]{2}\.04)\z/)) &&
@@ -182,7 +179,6 @@ module FactoryWorkflowInvariants
         raise ArgumentError, "untrusted shell" if step.key?("shell") && !["bash", "sh", "python3 -I {0}"].include?(step["shell"])
         if uses
           trusted_actions = ["actions/checkout"]
-          trusted_actions += %w[github/codeql-action/init github/codeql-action/analyze] if scan
           trusted_actions << APP_TOKEN if scope == "factory-write"
           trusted_actions += %w[github/gh-aw/actions/setup actions/download-artifact actions/upload-artifact actions/setup-node actions/github-script] if planner
           raise ArgumentError, "action with credentials" unless scope != "factory-assign" && trusted_actions.include?(uses)

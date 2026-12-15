@@ -2,8 +2,9 @@ Changelog: native iPhone app, dependency-free domain core.
 Quick log uses a local journal. Shared storage and widget snapshots remain planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
-build of App and Core, uploads `/language:swift`); default-setup autobuild
-saw only `Packages/Core` (#97). Old Swift shadow never uploaded
+build of App and Core, read-only token; any finding fails job as annotation;
+no upload: code scanning rejects advanced CodeQL while default setup is on);
+default-setup autobuild saw only `Packages/Core` (#97). Old Swift shadow never uploaded
 ([#32](https://github.com/kivarsha/changelog/issues/32)).
 
 ## App containers
