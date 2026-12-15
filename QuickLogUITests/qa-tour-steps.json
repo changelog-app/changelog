@@ -1,0 +1,35 @@
+[
+  ["ax5:estimate-around", "ax5:feed-retry-persisted", "ax5:feed-retry-saved", "ax5:feed-save-failed"],
+  [
+    "light:empty-timeline",
+    "light:empty-today",
+    "light:estimate-first-feed",
+    "light:estimate-off",
+    "light:feed-retry-persisted",
+    "light:feed-retry-saved",
+    "light:feed-save-failed",
+    "light:increase-contrast",
+    "light:privacy-bottle",
+    "light:privacy-today",
+    "light:reduce-motion",
+    "light:shortcut-bottle",
+    "light:shortcut-diaper",
+    "light:shortcut-last-feed",
+    "light:shortcut-start",
+    "light:shortcut-stop",
+    "light:timeline-edit-saved",
+    "light:timeline-editor",
+    "light:timeline-remove-confirmation",
+    "light:timeline-removed",
+    "light:timeline-restored",
+    "light:two-caregiver-sync"
+  ],
+  [
+    "night:automatic-night",
+    "night:timeline-edit-saved",
+    "night:timeline-editor",
+    "night:timeline-remove-confirmation",
+    "night:timeline-removed",
+    "night:timeline-restored"
+  ]
+]

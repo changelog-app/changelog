@@ -139,17 +139,7 @@ final class QuickLogStore {
   }
 
   private func append(_ event: CareEvent) async -> Bool {
-    #if DEBUG && targetEnvironment(simulator)
-      let result: CommitResult
-      if qaFailNextStop, case .nursingStop = event.kind {
-        qaFailNextStop = false
-        result = .notConfirmed
-      } else {
-        result = await commit(event)
-      }
-    #else
-      let result = await commit(event)
-    #endif
+    let result = await commit(event)
     switch result {
     case .invalidCorrection(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
@@ -196,7 +186,13 @@ final class QuickLogStore {
   }
 
   private func commit(_ event: CareEvent) async -> CommitResult {
-    await CareLog.commit(
+    #if DEBUG && targetEnvironment(simulator)
+      if qaFailNextStop, case .nursingStop = event.kind {
+        qaFailNextStop = false
+        return .notConfirmed
+      }
+    #endif
+    return await CareLog.commit(
       event, expecting: expectedEntry, journal: journal, publisher: publisher)
   }
 

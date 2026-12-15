@@ -313,6 +313,24 @@ TestFlight build, build number = run number. Runner pinned `macos-26`
 (not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
 green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 
+QA tour: CI `ci-ios` publishes `qa-tour` on PRs and pushes to `main`.
+Open `manifest.json` beside its PNGs. `failed` includes missing selectors;
+`notShipped` means a planned feature; `notCovered` explains a capture limit.
+CI rejects missing steps or evidence, but keeps screenshots of failed flows.
+Shortcut replies come from the shipped intent handlers, not Siri speech
+recognition or lock-screen invocation. Inspect the inactive cover in the
+app switcher; Notification Center obscures it in automated screenshots.
+
+Run on a freshly created iPhone simulator after `xcodegen generate`:
+
+```sh
+TEST_RUNNER_QA_TOUR_DIR="$(mktemp -d)" \
+  xcodebuild -project Changelog.xcodeproj -scheme Changelog \
+  -destination 'platform=iOS Simulator,id=<fresh-simulator-udid>' \
+  CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+  -only-testing:QuickLogUITests/QATourTests test
+```
+
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +

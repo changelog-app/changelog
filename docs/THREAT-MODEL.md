@@ -60,6 +60,9 @@ proof of enforcement.
   dispatch on `main` only; no write token. Residual: Copilot request spend.
   Judge ideas (`factory:qa`, coordinator decision) are auto-planned after API
   verification of the judge and QA runs; their fields are model-written.
+- The deterministic QA tour uses DEBUG simulator hooks and a separate
+  synthetic journal. It does not publish widget snapshots. PR CI checks
+  that the Release executable contains no QA launch keys or probe.
 
 ## Planned sync (not active)
 

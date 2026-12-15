@@ -68,9 +68,11 @@
     let reply: String?
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-      let flags = "contrast=\(contrast == .increased);motion=\(reduceMotion)"
+      let flags =
+        "contrast=\(contrast == .increased);motion=\(reduceMotion);ax5=\(typeSize == .accessibility5)"
       Text("QA probe")
         .font(.system(size: 1))
         .foregroundStyle(.clear)

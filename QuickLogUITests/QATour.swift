@@ -1,0 +1,221 @@
+import UIKit
+import XCTest
+
+@MainActor
+final class QATour {
+  enum Status: String, Encodable {
+    case passed, failed, notShipped, notCovered
+  }
+
+  struct Gap: Error {
+    let status: Status
+    let reason: String
+  }
+
+  private struct Step: Encodable {
+    let id: String
+    let mode: String
+    let status: Status
+    let reason: String?
+    let screenshot: String?
+    let spokenReply: String?
+  }
+
+  private struct Manifest: Encodable {
+    let version = 1
+    let caregiver = "Partner"
+    let commit: String
+    let device: String
+    var steps: [Step] = []
+  }
+
+  let app = XCUIApplication()
+  private let directory: URL
+  private var manifest: Manifest
+  private(set) var mode = "light"
+  var reply: String?
+  var afterCapture: (() -> Void)?
+
+  init() throws {
+    let env = ProcessInfo.processInfo.environment
+    guard let output = env["QA_TOUR_DIR"], !output.isEmpty else {
+      throw XCTSkip("QA tour requires a fresh synthetic simulator and QA_TOUR_DIR.")
+    }
+    directory = URL(fileURLWithPath: output, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    manifest = Manifest(
+      commit: env["QA_TOUR_COMMIT"] ?? "local", device: env["QA_TOUR_DEVICE"] ?? "")
+  }
+
+  func launch(
+    _ mode: String, journal: UUID = UUID(), interval: Int = 0, night: String? = nil,
+    hour: String? = nil, extra: [String] = []
+  ) {
+    self.mode = mode
+    app.launchArguments =
+      [
+        "-qaJournal", journal.uuidString,
+        "-nightPalette", night ?? (mode == "night" ? "on" : "off"),
+        "-nextFeedIntervalMinutes", String(interval),
+        "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+      ] + extra
+    if let hour { app.launchArguments += ["-qaNow", "2026-12-15T\(hour):00"] }
+    if mode == "ax5" {
+      app.launchArguments += [
+        "-UIPreferredContentSizeCategoryName",
+        UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+      ]
+    }
+    relaunch()
+  }
+
+  func relaunch() {
+    app.terminate()
+    app.launch()
+  }
+
+  func step(_ id: String, mode: String? = nil, capture: Bool = true, _ body: () throws -> Void) {
+    let mode = mode ?? self.mode
+    reply = nil
+    var status = Status.passed
+    var reason: String?
+    var screenshot: String?
+    do {
+      try body()
+    } catch let gap as Gap {
+      status = gap.status
+      reason = gap.reason
+    } catch {
+      status = .failed
+      reason = String(describing: error)
+    }
+    if capture {
+      let filename = "\(mode)-\(id).png"
+      do {
+        try XCUIScreen.main.screenshot().pngRepresentation.write(
+          to: directory.appending(path: filename))
+        screenshot = filename
+      } catch {
+        XCTFail("Could not write \(filename): \(error)")
+      }
+    }
+    manifest.steps.append(
+      Step(
+        id: id, mode: mode, status: status, reason: reason, screenshot: screenshot,
+        spokenReply: reply))
+    afterCapture?()
+    afterCapture = nil
+  }
+
+  func finish() throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try encoder.encode(manifest).write(to: directory.appending(path: "manifest.json"))
+  }
+
+  func tab(_ title: String) -> XCUIElement { app.tabBars.buttons[title] }
+
+  func element(_ id: String) -> XCUIElement {
+    app.descendants(matching: .any).matching(identifier: id).firstMatch
+  }
+
+  func labeled(_ prefix: String) -> XCUIElement {
+    app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+  }
+
+  func banner(_ title: String) -> XCUIElement {
+    app.staticTexts.matching(identifier: "savedBanner")
+      .matching(NSPredicate(format: "label == %@", title)).firstMatch
+  }
+
+  func rows(_ prefix: String) -> XCUIElementQuery {
+    app.buttons.matching(identifier: "timelineRow")
+      .matching(NSPredicate(format: "label BEGINSWITH %@", prefix))
+  }
+
+  func row(_ prefix: String) -> XCUIElement { rows(prefix).firstMatch }
+
+  func check(_ condition: Bool, _ reason: String) throws {
+    guard condition else { throw Gap(status: .failed, reason: reason) }
+  }
+
+  func require(_ element: XCUIElement) throws {
+    try check(element.waitForExistence(timeout: 5), "Selector not found: \(element)")
+  }
+
+  func press(_ element: XCUIElement) throws {
+    try require(element)
+    try check(element.isHittable && element.isEnabled, "Control not available: \(element)")
+    element.tap()
+  }
+
+  func reveal(_ targets: [XCUIElement]) throws {
+    let scroll = app.scrollViews.firstMatch
+    try require(scroll)
+    for attempt in 0...8 {
+      let screen = app.frame
+      let top = max(app.navigationBars.firstMatch.frame.maxY, screen.minY)
+      let bottom = min(app.tabBars.firstMatch.frame.minY, screen.maxY)
+      let visible = CGRect(x: screen.minX, y: top, width: screen.width, height: bottom - top)
+      let bounds = mode == "ax5" ? visible.intersection(scroll.frame) : visible
+      if targets.allSatisfy({
+        $0.exists && !$0.frame.isEmpty && bounds.contains($0.frame) && $0.isHittable
+      }) {
+        return
+      }
+      if attempt == 8 { break }
+      let target = targets.filter(\.exists).reduce(CGRect.null) { $0.union($1.frame) }
+      let offset =
+        target.minY < bounds.minY
+        ? bounds.minY - target.minY + 8 : min(-24, bounds.maxY - target.maxY - 8)
+      let fraction = offset.isFinite ? min(0.25, max(-0.25, offset / scroll.frame.height)) : -0.25
+      let start = scroll.coordinate(
+        withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+      let end = scroll.coordinate(
+        withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42 + fraction))
+      start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+    throw Gap(status: .failed, reason: "Not fully visible: \(targets)")
+  }
+
+  func estimate(_ id: String, prefix: String) {
+    step(id) {
+      if !tab("Today").isSelected { try press(tab("Today")) }
+      let estimate = element("nextFeedEstimate")
+      try require(estimate)
+      try reveal([estimate])
+      try check(estimate.label.hasPrefix(prefix), "Unexpected estimate: \(estimate.label)")
+    }
+  }
+
+  @discardableResult
+  func requireProbe(_ text: String) throws -> String {
+    let probe = element("qaProbe")
+    try require(probe)
+    let predicate = NSPredicate(format: "value CONTAINS %@", text)
+    let match = app.descendants(matching: .any).matching(identifier: "qaProbe")
+      .matching(predicate).firstMatch
+    let found = match.waitForExistence(timeout: 5)
+    let value = probe.value as? String ?? ""
+    reply = value.components(separatedBy: ";reply=").last.flatMap { $0.isEmpty ? nil : $0 }
+    try check(found, "Expected probe to show \(text); got \(value)")
+    return value
+  }
+
+  func requireNightPixels() throws {
+    let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+    let scale = CGFloat(image.width) / app.frame.width
+    let strip = CGRect(
+      x: 2 * scale, y: CGFloat(image.height) / 2, width: 8 * scale, height: 8 * scale)
+    let gutter = try XCTUnwrap(image.cropping(to: strip.integral))
+    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    let pixels = try XCTUnwrap(
+      CGContext(
+        data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+        bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
+    pixels.draw(gutter, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    let red = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self).pointee
+    try check(red < 8, "Expected black night gutter; red channel was \(red)")
+  }
+}
