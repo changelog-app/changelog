@@ -200,13 +200,13 @@ jobs:
           build_args=(-project Changelog.xcodeproj -scheme Changelog
                       -destination "platform=iOS Simulator,id=$sim_udid" CODE_SIGNING_ALLOWED=NO)
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" \
+            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" -skip-testing:QATour \
               -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" build test
             xcrun simctl ui "$sim_udid" appearance dark
             xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
               -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test
           else
-            xcodebuild "${build_args[@]}" build test
+            xcodebuild "${build_args[@]}" -skip-testing:QATour build test
           fi
       - name: Extract synthetic Today and Timeline screenshots
         if: github.event_name == 'pull_request'
@@ -261,8 +261,10 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       build: ${{ steps.result.outputs.build }}
+      qa_tour: ${{ steps.qa.outputs.run }}
     steps:
       - name: Check for an existing build on scheduled sweeps
         id: result
@@ -289,6 +291,24 @@ jobs:
             done
           fi
           echo "build=true" >> "$GITHUB_OUTPUT"
+      - name: Check QA tour scope
+        id: qa
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          # macOS capacity: tour only when app code or the tour changed on main, or on dispatch.
+          run=false
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            run=true
+          elif [ "$EVENT_NAME" = push ]; then
+            run="$(gh api "repos/$GH_REPO/compare/$BEFORE...$HEAD_SHA" --jq '
+              [.files[].filename | select(test("^(App|Packages|QATour)/|^project\\.yml$"))] | length > 0')" || run=true
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
   build:
     needs: resolve
@@ -349,6 +369,32 @@ jobs:
           path: ${{ runner.temp }}/Changelog-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
+
+  qa-tour:
+    # Owner request 2026-12-15: QA pass of every shipped flow (QATour/). Evidence for daily review; never required.
+    needs: resolve
+    if: needs.resolve.outputs.qa_tour == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Run QA tour
+        env:
+          QA_TOUR_DIR: ${{ runner.temp }}/qa-tour
+        run: bash scripts/qa-tour.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-tour
+          path: ${{ runner.temp }}/qa-tour
+          if-no-files-found: warn
+          retention-days: 14
 
   testflight:
     # Owner decision 2026-12-14: TestFlight install path. Inactive until the testflight environment has its secrets.

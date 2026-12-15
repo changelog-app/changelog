@@ -121,6 +121,7 @@ struct BottleEntrySheet: View {
           }
           .pickerStyle(.menu)
           .frame(minHeight: Pebble.Size.minTapTarget)
+          .accessibilityIdentifier("bottleUnit")
           Button {
             submit(parsedAmount.map { Volume(value: $0, unit: unit) })
           } label: {
