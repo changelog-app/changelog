@@ -11,6 +11,64 @@ struct JournalTests {
     try await body(directory.appendingPathComponent("events.jsonl"))
   }
 
+  @Test func correctionsAppendWithoutRewritingHistoryAndRestoreDeletedIDs() async throws {
+    try await withJournalFile { url in
+      let now = Date(timeIntervalSinceReferenceDate: 60)
+      let journal = Journal(url: url, now: { now })
+      let start = CareEvent(date: now, kind: .nursingStart(side: .left))
+      let entry = Entry.nursing(start: now, end: nil, side: .left)
+      let hide = CareEvent(kind: .correction(entryID: start.id, replacement: nil))
+      let undo = CareEvent(kind: .correction(entryID: start.id, replacement: entry))
+      let stop = CareEvent(date: now, kind: .nursingStop(startID: start.id))
+      try await journal.append(start)
+      let originalBytes = try Data(contentsOf: url)
+      try await journal.append(hide)
+      #expect(try await Summary(events: journal.load()).openNursing == nil)
+      await #expect(throws: JournalError.invalidNursingTransition) {
+        try await journal.append(stop)
+      }
+      await #expect(throws: JournalError.duplicateEvent) { try await journal.append(hide) }
+      await #expect(throws: JournalError.invalidCorrection(.unknownEntry)) {
+        try await journal.append(
+          CareEvent(kind: .correction(entryID: hide.id, replacement: entry)))
+      }
+      await #expect(throws: JournalError.invalidCorrection(.inFuture)) {
+        try await journal.append(
+          CareEvent(
+            kind: .correction(
+              entryID: start.id,
+              replacement: .bottle(date: now.addingTimeInterval(60), amount: nil))))
+      }
+      try await journal.append(undo)
+      try await journal.append(stop)
+      let restored = try await Journal(url: url).load()
+      #expect(restored == [start, hide, undo, stop])
+      #expect(try Data(contentsOf: url).starts(with: originalBytes))
+      #expect(Summary(events: restored).lastNursing == start)
+    }
+  }
+
+  @Test func stopCannotPrecedeCorrectedStart() async throws {
+    try await withJournalFile { url in
+      let now = Date(timeIntervalSinceReferenceDate: 100)
+      let journal = Journal(url: url, now: { now })
+      let start = CareEvent(date: now.addingTimeInterval(-2), kind: .nursingStart(side: nil))
+      let stop = CareEvent(date: now.addingTimeInterval(-1), kind: .nursingStop(startID: start.id))
+      let edit = CareEvent(
+        kind: .correction(
+          entryID: start.id, replacement: .nursing(start: now, end: nil, side: nil)))
+      try await journal.append(start)
+      try await journal.append(edit)
+      await #expect(throws: JournalError.invalidNursingTransition) {
+        try await journal.append(stop)
+      }
+      #expect(try await journal.load(recovering: stop) == [start, edit])
+      let atStart = CareEvent(date: now, kind: .nursingStop(startID: start.id))
+      try await journal.append(atStart)
+      await #expect(throws: JournalError.duplicateEvent) { try await journal.append(atStart) }
+    }
+  }
+
   @Test func switchesPersistSideWithoutRestartingTimer() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)

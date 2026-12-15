@@ -1,5 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log and Siri use one local journal. Shared storage and widget snapshots remain planned.
+Quick log, Timeline and Siri use one local journal. Shared storage and widget snapshots remain planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, read-only token; any finding fails job as annotation;
@@ -24,8 +24,9 @@ flowchart LR
     Journal -. future .-> Cloud[Firebase Auth and Firestore]
 ```
 
-App records bottles, nursing starts, side switches and stops, and diapers. Core verifies
-appends and rebuilds last-logged times and open sessions from the journal.
+App records bottles, nursing starts, side switches and stops, diapers and corrections.
+Core verifies appends. Its Timeline folds events by original ID into current entries.
+Summary reads that projection for last-logged times and open sessions.
 Keep cloud replaceable so another client stays possible.
 
 ## Invariants
