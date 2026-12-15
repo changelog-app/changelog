@@ -17,7 +17,7 @@ struct ShortcutEnvironment {
     case .notRunning: "No feed is running."
     case .feedChanged: "The running feed changed. Open Changelog to check."
     case .needsFirstUnlock: Self.unlockReply
-    case .invalidCorrection, .notConfirmed: "Couldn't save the \(noun). Open Changelog to check."
+    case .invalidEntry, .notConfirmed: "Couldn't save the \(noun). Open Changelog to check."
     }
   }
 

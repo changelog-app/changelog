@@ -2,14 +2,18 @@ import Core
 import SwiftUI
 
 struct EntryEditor: View {
+  enum Creation { case measurement, note }
+
   let store: QuickLogStore
-  let entry: TimelineEntry
+  let entry: TimelineEntry?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.calendar) private var calendar
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
   @State private var draft: EntryDraft
   @State private var confirmingRemoval = false
+  @State private var pendingID: UUID?
+  @State private var rejected = false
 
   init(store: QuickLogStore, entry: TimelineEntry) {
     self.store = store
@@ -17,21 +21,33 @@ struct EntryEditor: View {
     _draft = State(initialValue: EntryDraft(entry.value))
   }
 
+  init(store: QuickLogStore, creating kind: Creation) {
+    self.store = store
+    self.entry = nil
+    let value: Entry =
+      switch kind {
+      case .measurement: .growth(date: Date(), measurement: GrowthMeasurement())
+      case .note: .note(date: Date(), text: "")
+      }
+    _draft = State(initialValue: EntryDraft(value))
+  }
+
   var body: some View {
     Group {
       if scenePhase == .active {
         NavigationStack {
           form
-            .navigationTitle("Edit entry")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
               ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
+                  .disabled(store.phase == .working)
               }
               ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { submit(draft.replacement) }
                   .disabled(
-                    validation != nil || store.phase != .ready || draft.replacement == entry.value
+                    validation != nil || store.phase != .ready || draft.replacement == entry?.value
                   )
                   .accessibilityIdentifier("entrySave")
               }
@@ -45,26 +61,55 @@ struct EntryEditor: View {
     .onChange(of: scenePhase) {
       if scenePhase != .active { confirmingRemoval = false }
     }
+    .onChange(of: store.banner) {
+      if case .saved(let event) = store.banner, event.id == pendingID {
+        pendingID = nil
+        dismiss()
+      }
+    }
+  }
+
+  private var title: String {
+    switch draft.kind {
+    case .measurement: entry == nil ? "Add measurement" : "Edit measurement"
+    case .note: entry == nil ? "Add note" : "Edit note"
+    default: "Edit entry"
+    }
   }
 
   private var validation: String? {
+    if draft.kind == .measurement {
+      if draft.growth.hasInvalidField {
+        return "Enter a number greater than zero, or leave the field blank."
+      }
+      if !draft.growth.measurement.isValid { return "Enter at least one measurement." }
+    }
+    if draft.kind == .note && NoteText.normalized(draft.note) == nil {
+      return draft.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ? "Write a note before saving." : "Keep your note to \(NoteText.maxLength) characters."
+    }
     if draft.kind == .bottle && !draft.amount.isEmpty && draft.parsedAmount == nil {
       return "Enter an amount greater than zero, or leave it blank."
     }
-    return store.validation(for: entry.id, replacement: draft.replacement)
+    if let entry { return store.validation(for: entry.id, replacement: draft.replacement) }
+    return draft.date > Date() ? "Choose a time that isn't in the future." : nil
   }
 
   private var form: some View {
     Form {
       Section {
-        Picker("Entry kind", selection: $draft.kind) {
-          ForEach(EntryDraft.Kind.allCases, id: \.self) { kind in
-            Text(kind.rawValue).tag(kind)
+        if EntryDraft.Kind.careKinds.contains(draft.kind) {
+          Picker("Entry kind", selection: $draft.kind) {
+            ForEach(EntryDraft.Kind.careKinds, id: \.self) { kind in
+              Text(kind.rawValue).tag(kind)
+            }
           }
+          .accessibilityIdentifier("entryKind")
         }
-        .accessibilityIdentifier("entryKind")
         DatePicker(
-          draft.kind == .nursing ? "Start" : "Time", selection: minuteSelection($draft.date))
+          draft.kind == .nursing ? "Start" : "Time", selection: minuteSelection($draft.date)
+        )
+        .accessibilityIdentifier("entryDate")
         switch draft.kind {
         case .bottle: bottleFields
         case .diaper:
@@ -75,37 +120,78 @@ struct EntryEditor: View {
           }
           .accessibilityIdentifier("entryDiaperKind")
         case .nursing: nursingFields
+        case .measurement: GrowthEntryFields(draft: $draft.growth)
+        case .note: noteFields
         }
       }
       .listRowBackground(palette.surfaceRecessed)
+      .disabled(store.phase != .ready)
       if let validation {
         Label(validation, systemImage: "exclamationmark.circle")
           .font(.subheadline)
           .listRowBackground(palette.surfaceRecessed)
       }
-      Section {
-        Button("Delete entry", role: .destructive) { confirmingRemoval = true }
-          .frame(minHeight: Pebble.Size.minTapTarget)
-          .accessibilityIdentifier("entryDelete")
-          .confirmationDialog(
-            "Remove this entry?", isPresented: $confirmingRemoval, titleVisibility: .visible
-          ) {
-            Button("Remove from timeline", role: .destructive) { submit(nil) }
-            Button("Cancel", role: .cancel) {}
-          } message: {
-            Text(
-              "This hides the entry from Today and Timeline. The original stays in your journal and in any backups."
-            )
-          }
+      if entry != nil {
+        deletion
       }
-      .listRowBackground(palette.surfaceRecessed)
+      if let banner = editorBanner {
+        QuickLogBanner(banner: banner, phase: store.phase) {
+          Task {
+            if store.phase == .unavailable {
+              await store.refresh()
+            } else if await store.retry(), pendingID != nil {
+              pendingID = nil
+              dismiss()
+            }
+          }
+        }
+        .listRowBackground(palette.background)
+      }
     }
     .pickerStyle(.menu)
-    .disabled(store.phase != .ready)
     .scrollDismissesKeyboard(.interactively)
     .scrollContentBackground(.hidden)
     .background(palette.background)
     .foregroundStyle(palette.textPrimary)
+  }
+
+  private var editorBanner: QuickLogStore.Banner? {
+    switch store.banner {
+    case .failed(let event) where event.id == pendingID: store.banner
+    case .rejected where rejected || pendingID != nil: store.banner
+    case .unreadable: store.banner
+    default: nil
+    }
+  }
+
+  @ViewBuilder private var noteFields: some View {
+    TextField("Note", text: $draft.note, axis: .vertical)
+      .lineLimit(3...10)
+      .accessibilityIdentifier("noteText")
+    let count = draft.note.trimmingCharacters(in: .whitespacesAndNewlines).count
+    Text("\(count) of \(NoteText.maxLength) characters")
+      .font(.footnote)
+      .foregroundStyle(palette.textSecondary)
+  }
+
+  private var deletion: some View {
+    Section {
+      Button("Delete entry", role: .destructive) { confirmingRemoval = true }
+        .frame(minHeight: Pebble.Size.minTapTarget)
+        .accessibilityIdentifier("entryDelete")
+        .confirmationDialog(
+          "Remove this entry?", isPresented: $confirmingRemoval, titleVisibility: .visible
+        ) {
+          Button("Remove from timeline", role: .destructive) { submit(nil) }
+          Button("Cancel", role: .cancel) {}
+        } message: {
+          Text(
+            "This hides the entry from your lists. The original stays in your journal and in any backups."
+          )
+        }
+    }
+    .listRowBackground(palette.surfaceRecessed)
+    .disabled(store.phase != .ready)
   }
 
   @ViewBuilder private var bottleFields: some View {
@@ -145,11 +231,24 @@ struct EntryEditor: View {
 
   private func submit(_ replacement: Entry?) {
     Task {
-      if await store.correct(entry.id, replacement: replacement) {
+      let success: Bool
+      if let entry {
+        success = await store.correct(entry.id, replacement: replacement)
+      } else {
+        switch replacement {
+        case .growth(let date, let measurement):
+          success = await store.save(.growth(measurement), date: date)
+        case .note(let date, let text):
+          success = await store.save(.note(text), date: date)
+        default: return
+        }
+      }
+      if success {
         dismiss()
       } else {
         switch store.banner {
-        case .failed, .rejected: dismiss()
+        case .failed(let event): pendingID = event.id
+        case .rejected: rejected = true
         default: break
         }
       }
@@ -158,10 +257,14 @@ struct EntryEditor: View {
 }
 
 private struct EntryDraft {
-  enum Kind: String, CaseIterable {
+  enum Kind: String {
     case bottle = "Bottle"
     case nursing = "Nursing"
     case diaper = "Diaper"
+    case measurement = "Measurement"
+    case note = "Note"
+
+    static let careKinds: [Kind] = [.bottle, .nursing, .diaper]
   }
 
   var kind: Kind
@@ -172,6 +275,8 @@ private struct EntryDraft {
   var side: Side?
   var hasEnd = true
   var end: Date
+  var growth = GrowthDraft()
+  var note = ""
 
   init(_ value: Entry) {
     date = value.date
@@ -192,6 +297,12 @@ private struct EntryDraft {
       self.side = side
       hasEnd = end != nil
       self.end = end ?? Date()
+    case .growth(_, let measurement):
+      kind = .measurement
+      growth = GrowthDraft(measurement)
+    case .note(_, let text):
+      kind = .note
+      note = text
     }
   }
 
@@ -209,6 +320,8 @@ private struct EntryDraft {
     case .bottle: .bottle(date: date, amount: parsedAmount.map { Volume(value: $0, unit: unit) })
     case .diaper: .diaper(date: date, kind: diaper)
     case .nursing: .nursing(start: date, end: hasEnd ? end : nil, side: side)
+    case .measurement: .growth(date: date, measurement: growth.measurement)
+    case .note: .note(date: date, text: NoteText.normalized(note) ?? "")
     }
   }
 }

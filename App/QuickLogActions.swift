@@ -1,6 +1,30 @@
 import Core
 import SwiftUI
 
+struct AddNoteAction: ViewModifier {
+  let store: QuickLogStore
+  @State private var presented = false
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.pebblePalette) private var palette
+
+  func body(content: Content) -> some View {
+    content
+      .toolbar {
+        if scenePhase == .active {
+          ToolbarItem(placement: .topBarTrailing) {
+            Button("Add note", systemImage: "square.and.pencil") { presented = true }
+              .accessibilityIdentifier("addNote")
+              .disabled(store.phase != .ready)
+          }
+        }
+      }
+      .sheet(isPresented: $presented) {
+        EntryEditor(store: store, creating: .note)
+          .presentationBackground(palette.background)
+      }
+  }
+}
+
 struct QuickLogActions: View {
   let open: CareEvent?
   let showBottle: () -> Void

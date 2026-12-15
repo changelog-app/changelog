@@ -8,6 +8,7 @@ struct TimelineScreen: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
   @State private var selection: TimelineEntry?
+  @State private var creation: EntryEditor.Creation?
 
   var body: some View {
     Group {
@@ -15,10 +16,26 @@ struct TimelineScreen: View {
         journalContent
           .navigationTitle("Timeline")
           .navigationBarTitleDisplayMode(.large)
+          .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+              Menu {
+                Button("Add note") { creation = .note }
+                Button("Add measurement") { creation = .measurement }
+              } label: {
+                Label("Add entry", systemImage: "plus")
+              }
+              .accessibilityIdentifier("addEntry")
+              .disabled(store.phase != .ready)
+            }
+          }
       } else {
         palette.background.ignoresSafeArea().accessibilityHidden(true)
           .toolbar(.hidden, for: .navigationBar)
       }
+    }
+    .sheet(item: $creation) { kind in
+      EntryEditor(store: store, creating: kind)
+        .presentationBackground(palette.background)
     }
     .sheet(item: $selection) { entry in
       EntryEditor(store: store, entry: entry)
@@ -53,7 +70,7 @@ struct TimelineScreen: View {
       .padding(.horizontal, Pebble.Spacing.screenMargin)
       .padding(.vertical, Pebble.Spacing.sectionGapTimeline)
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) { feedback }
+    .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
     .foregroundStyle(palette.textPrimary)
   }
 
@@ -75,6 +92,7 @@ struct TimelineScreen: View {
       switch entry.value {
       case .bottle, .nursing: feeds += 1
       case .diaper: diapers += 1
+      case .growth, .note: break
       }
     }
     let progress = store.summary?.openNursing == nil ? "" : ", 1 in progress"
@@ -119,8 +137,17 @@ struct TimelineScreen: View {
     .accessibilityIdentifier("timelineRow")
     .disabled(store.phase != .ready)
   }
+}
 
-  @ViewBuilder private var feedback: some View {
+extension EntryEditor.Creation: Identifiable {
+  var id: Self { self }
+}
+
+struct JournalFeedback: View {
+  let store: QuickLogStore
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
     if store.banner != nil || store.undoEntry != nil {
       VStack(spacing: 4) {
         if let banner = store.banner {
@@ -147,20 +174,23 @@ struct TimelineScreen: View {
       }
       .padding(.horizontal, Pebble.Spacing.screenMargin)
       .padding(.vertical, 4)
+      .foregroundStyle(palette.textPrimary)
       .background(palette.background)
     }
   }
 }
 
-private struct TimelineRow: View {
+struct TimelineRow: View {
   let entry: Entry
   let running: Bool
+  var showsDate = false
+  @AppStorage("growthUnits") private var growthUnits: GrowthUnits = .metric
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let time = entry.date.formatted(date: .omitted, time: .shortened)
+    let time = entry.date.formatted(date: showsDate ? .abbreviated : .omitted, time: .shortened)
     if running {
       TimelineView(.periodic(from: entry.date, by: 1)) { context in
         let seconds = max(0, Int(context.date.timeIntervalSince(entry.date)))
@@ -190,7 +220,7 @@ private struct TimelineRow: View {
       }
     } else {
       let layout =
-        typeSize.isAccessibilitySize
+        typeSize.isAccessibilitySize || showsDate
         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
       HStack(spacing: Pebble.Spacing.rowChipToText) {
         chip
@@ -221,6 +251,21 @@ private struct TimelineRow: View {
     case .bottle(_, let volume):
       return volume.map { "Bottle, \($0.value.formatted()) \($0.unit.displayName)" } ?? "Bottle"
     case .diaper(_, let kind): return "Diaper, \(kind.rawValue)"
+    case .note(_, let text): return "Note: \(text)"
+    case .growth(_, let measurement):
+      let weightUnit = growthUnits.weightUnit
+      let lengthUnit = growthUnits.lengthUnit
+      return [
+        measurement.weight.map {
+          "Weight \(quantity($0.value, $0.unit.symbol, as: $0.value(in: weightUnit), weightUnit.symbol))"
+        },
+        measurement.length.map {
+          "Length \(quantity($0.value, $0.unit.symbol, as: $0.value(in: lengthUnit), lengthUnit.symbol))"
+        },
+        measurement.headCircumference.map {
+          "Head circumference \(quantity($0.value, $0.unit.symbol, as: $0.value(in: lengthUnit), lengthUnit.symbol))"
+        },
+      ].compactMap { $0 }.joined(separator: ", ")
     case .nursing(let start, let end, let side):
       var text = "Nursing"
       if let side {
@@ -235,11 +280,22 @@ private struct TimelineRow: View {
     }
   }
 
+  private func quantity(_ raw: Double, _ unit: String, as converted: Double, _ target: String)
+    -> String
+  {
+    if unit == target || !converted.isFinite || converted == 0 {
+      return "\(raw.formatted(.number.precision(.significantDigits(1...15)))) \(unit)"
+    }
+    return "\(converted.formatted(.number.precision(.significantDigits(1...4)))) \(target)"
+  }
+
   private var chip: some View {
     let image: Image =
       switch entry {
       case .bottle: Image("glyph-bottle")
       case .diaper: Image("glyph-diaper")
+      case .note: Image(systemName: "note.text")
+      case .growth: Image(systemName: "ruler")
       case .nursing(_, _, .right): Image("glyph-nurseR")
       case .nursing(_, _, .left): Image("glyph-nurse")
       case .nursing(_, _, .both): Image(systemName: "circle.fill")

@@ -53,7 +53,7 @@ final class QuickLogStore {
     }
   }
 
-  func save(_ kind: CareEvent.Kind) async -> Bool {
+  func save(_ kind: CareEvent.Kind, date: Date = Date()) async -> Bool {
     guard phase == .ready, let summary else { return false }
     switch kind {
     case .nursingStart where summary.openNursing != nil: return false
@@ -64,7 +64,7 @@ final class QuickLogStore {
 
     phase = .working
     banner = nil
-    return await append(CareEvent(kind: kind))
+    return await append(CareEvent(date: date, kind: kind))
   }
 
   func validation(for id: UUID, replacement: Entry?) -> String? {
@@ -79,6 +79,9 @@ final class QuickLogStore {
     case .inFuture: "Choose a time that isn't in the future."
     case .overlapsNursing: "This feed overlaps another nursing session."
     case .unknownEntry: "This entry couldn't be found."
+    case .kindMismatch: "This entry can't change to that kind."
+    case .invalidGrowth: "Enter at least one measurement. Each value must be greater than zero."
+    case .invalidNote: "Enter a note of 1 to \(NoteText.maxLength) characters."
     }
   }
 
@@ -115,7 +118,7 @@ final class QuickLogStore {
 
   private func append(_ event: CareEvent) async -> Bool {
     switch await CareLog.commit(event, journal: journal) {
-    case .invalidCorrection(let error):
+    case .invalidEntry(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
       pendingRemoval = nil
       banner = .rejected(Self.message(for: error))

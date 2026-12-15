@@ -14,7 +14,7 @@ struct ChangelogApp: App {
 }
 
 private struct PebbleRoot: View {
-  private enum Page { case today, timeline }
+  private enum Page { case today, timeline, growth }
 
   let store: QuickLogStore
   @Environment(\.colorScheme) private var colorScheme
@@ -34,15 +34,12 @@ private struct PebbleRoot: View {
           navigation(palette) { QuickLogView(store: store, now: context.date) }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
-          navigation(palette) {
+          journalNavigation(palette) {
             TimelineScreen(store: store, now: context.date)
-              .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !useNativeAccessory, showsAccessory {
-                  RunningFeedAccessory(store: store)
-                    .background(.bar)
-                }
-              }
           }
+        }
+        Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
+          journalNavigation(palette) { GrowthScreen(store: store) }
         }
       }
       .tabBarMinimizeBehavior(.never)
@@ -79,7 +76,20 @@ private struct PebbleRoot: View {
   }
 
   private var showsAccessory: Bool {
-    page == .timeline && scenePhase == .active && store.summary?.openNursing != nil
+    page != .today && scenePhase == .active && store.summary?.openNursing != nil
+  }
+
+  private func journalNavigation<Content: View>(
+    _ palette: PebblePalette, @ViewBuilder content: () -> Content
+  ) -> some View {
+    navigation(palette) {
+      content()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          if !useNativeAccessory, showsAccessory {
+            RunningFeedAccessory(store: store).background(.bar)
+          }
+        }
+    }
   }
 
   private var useNativeAccessory: Bool {

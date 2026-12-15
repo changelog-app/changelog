@@ -66,6 +66,7 @@ struct EstimateBox: View {
 
 struct FeedCard: View {
   let summary: Summary
+  let journalIsEmpty: Bool
   let switchSide: (UUID, Side) -> Void
 
   @Environment(\.pebblePalette) private var palette
@@ -199,7 +200,7 @@ struct FeedCard: View {
     } else {
       header("Last feed", image: Image("glyph-nurse"))
       Text(
-        summary.lastDiaper == nil
+        journalIsEmpty
           ? "Nothing here yet. Your first entry starts the day." : "No feeds yet."
       )
       .font(Pebble.TypeStyle.rowSubtitle)

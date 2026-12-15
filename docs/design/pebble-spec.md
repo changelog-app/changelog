@@ -234,7 +234,7 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 
 ### Today (Quick log), with a feed running
 
-Local journal version: omit the Caregivers button. Show
+Local journal version: show "Add note" instead of the Caregivers button. Show
 the start time and record ages without attribution or sync status. Records
 stay read-only: no chevron or edit hint. Bottle opens a sheet for the optional
 amount and unit. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
@@ -276,8 +276,9 @@ The content scrolls under the log buttons. There are no other bottom controls on
 
 ### Timeline, with a feed running
 
-Local journal version: log from Today. Omit Add entry, estimate, attribution
-and sync status. Tap any entry, including the running feed, to edit it.
+Local journal version: "Add entry" offers a note or measurement. Log feeds
+and diapers from Today. Omit the estimate, attribution and sync status.
+Tap any entry, including the running feed, to edit it.
 Confirm removal before hiding an entry; explain that the journal and backups
 keep it. Offer Undo after the write succeeds.
 
@@ -473,6 +474,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 **Empty states**
 - Today: "Nothing here yet. Your first entry starts the day."
 - Timeline: "No entries yet."
+- Growth: "No measurements yet."
 
 **Formatting rules**
 - Running durations: "8m 42s". Past durations: "14 min", "2 h 5 min".

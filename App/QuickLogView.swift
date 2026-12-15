@@ -25,6 +25,7 @@ struct QuickLogView: View {
         privacyCover.toolbar(.hidden, for: .navigationBar)
       }
     }
+    .modifier(AddNoteAction(store: store))
     .sheet(isPresented: $bottlePresented) {
       Group {
         if scenePhase == .active {
@@ -55,7 +56,7 @@ struct QuickLogView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapToday) {
         if let summary = store.summary {
-          FeedCard(summary: summary) { startID, side in
+          FeedCard(summary: summary, journalIsEmpty: store.entries.isEmpty) { startID, side in
             save(.nursingSwitch(startID: startID, side: side))
           }
           .disabled(store.phase != .ready)
@@ -132,6 +133,8 @@ extension CareEvent {
     case .bottle: "Bottle saved on this iPhone"
     case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved on this iPhone"
     case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved on this iPhone"
+    case .growth: "Measurement saved on this iPhone"
+    case .note: "Note saved on this iPhone"
     case .correction(_, nil): "Entry removed from Timeline"
     case .correction: "Changes saved on this iPhone"
     }
@@ -142,6 +145,8 @@ extension CareEvent {
     case .bottle: "Couldn't save the bottle"
     case .diaper: "Couldn't save the diaper"
     case .nursingStart, .nursingSwitch, .nursingStop: "Couldn't save the feed"
+    case .growth: "Couldn't save the measurement"
+    case .note: "Couldn't save the note"
     case .correction: "Couldn't save your change"
     }
   }
