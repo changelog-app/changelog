@@ -21,6 +21,17 @@ enum CommitResult: Equatable, Sendable {
 }
 
 enum CareLog {
+  static func saveBottle(amount: Volume?, milk: MilkType?, journal: isolated Journal) async
+    -> CommitResult
+  {
+    do {
+      let choice = try milk ?? Summary(events: journal.load()).lastMilkType
+      return await commit(CareEvent(kind: .bottle(amount: amount, milk: choice)), journal: journal)
+    } catch {
+      return await needsFirstUnlock(error) ? .needsFirstUnlock : .notConfirmed
+    }
+  }
+
   static func commit(_ event: CareEvent, journal: isolated Journal) async -> CommitResult {
     do {
       do {
@@ -32,6 +43,12 @@ enum CareLog {
         // Stay on the journal actor so another entry cannot change the reason for rejection.
         guard let open = try Summary(events: journal.load()).openNursing else { return .notRunning }
         if case .nursingStart = event.kind { return .alreadyRunning(open) }
+        return .feedChanged
+      } catch JournalError.invalidPumpTransition {
+        guard let open = try Summary(events: journal.load()).openPump else { return .notRunning }
+        if case .pumpStart = event.kind { return .alreadyRunning(open) }
+        return .feedChanged
+      } catch JournalError.invalidStopUndo {
         return .feedChanged
       }
     } catch {
