@@ -29,6 +29,7 @@ public struct CareEvent: Codable, Equatable, Identifiable, Sendable {
     case nursingSwitch(startID: UUID, side: Side)
     case nursingStop(startID: UUID)
     case diaper(DiaperKind)
+    case correction(entryID: UUID, replacement: Entry?)
   }
 
   public let id: UUID

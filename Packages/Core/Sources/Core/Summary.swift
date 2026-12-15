@@ -10,25 +10,28 @@ public struct Summary: Sendable {
   public private(set) var lastNursingEnd: Date?
 
   public init(events: [CareEvent]) {
-    for event in events {
-      switch event.kind {
-      case .bottle:
-        lastBottle = event
-      case .diaper:
-        lastDiaper = event
-      case .nursingStart(let side):
-        openNursing = event
-        openSide = side
-      case .nursingSwitch(let startID, let side):
-        guard openNursing?.id == startID else { continue }
-        openSide = side
-      case .nursingStop(let startID):
-        guard openNursing?.id == startID else { continue }
-        lastNursing = openNursing
-        lastNursingSide = openSide
-        lastNursingEnd = event.date
-        openNursing = nil
-        openSide = nil
+    self.init(timeline: Timeline(events: events))
+  }
+
+  public init(timeline: Timeline) {
+    for entry in timeline.entries {
+      switch entry.value {
+      case .bottle(let date, let amount) where lastBottle == nil:
+        lastBottle = CareEvent(id: entry.id, date: date, kind: .bottle(amount: amount))
+      case .diaper(let date, let kind) where lastDiaper == nil:
+        lastDiaper = CareEvent(id: entry.id, date: date, kind: .diaper(kind))
+      case .nursing(let start, let end, let side):
+        let event = CareEvent(
+          id: entry.id, date: start, kind: .nursingStart(side: timeline.startSide(for: entry.id)))
+        if end == nil {
+          openNursing = event
+          openSide = side
+        } else if lastNursing == nil {
+          lastNursing = event
+          lastNursingSide = side
+          lastNursingEnd = end
+        }
+      default: break
       }
     }
   }

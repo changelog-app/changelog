@@ -5,21 +5,25 @@ public enum JournalError: Error, Equatable {
   case protectionUnavailable
   case duplicateEvent
   case invalidNursingTransition
+  case invalidCorrection(CorrectionError)
   case verificationFailed
 }
 
 /// Share one journal per file. Its parent directory must be dedicated to the journal.
 public actor Journal {
   private let url: URL
+  private let now: @Sendable () -> Date
   private let readBack: @Sendable (URL, UInt64) throws -> Data
 
-  public init(url: URL) {
+  public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
     self.url = url
+    self.now = now
     self.readBack = Self.readSuffix
   }
 
   init(url: URL, readBack: @escaping @Sendable (URL, UInt64) throws -> Data) {
     self.url = url
+    self.now = Date.init
     self.readBack = readBack
   }
 
@@ -44,6 +48,10 @@ public actor Journal {
     let (events, offset) = try Self.replay(bytes)
     guard !events.contains(where: { $0.id == event.id }) else { throw JournalError.duplicateEvent }
     switch event.kind {
+    case .correction(let id, let replacement):
+      let error = CorrectionValidator.validate(
+        entryID: id, replacement: replacement, events: events, now: now())
+      if let error { throw JournalError.invalidCorrection(error) }
     case .nursingStart:
       guard Summary(events: events).openNursing == nil else {
         throw JournalError.invalidNursingTransition
