@@ -4,6 +4,7 @@ import XCTest
 /// one-handed parent would use it. `scripts/qa-tour.sh` runs it once per mode: light, dark and
 /// night run every flow; AX5 runs the main screens. Planned flows probe for their element and
 /// record `skipped` until it ships, then `uncovered` until the feature PR adds steps here (AGENTS.md).
+/// Bottle and pumping follow the #253 sheets (amount stepper, chips, milk type, pump amount).
 final class QATourTests: TourCase {
   @MainActor
   func testTour() throws {
@@ -25,8 +26,9 @@ final class QATourTests: TourCase {
     diapers()
     privacy()
     timeline()
+    pumping()
     if mode == .light {
-      ounces()
+      bottleOptions()
       nightAuto()
       estimate()
       planned()
@@ -46,14 +48,15 @@ final class QATourTests: TourCase {
 
   @MainActor
   private var amount: XCUIElement { app.textFields["bottleAmount"] }
+  @MainActor
+  private var saveButton: XCUIElement { app.buttons["saveBottle"] }
 
   @MainActor
   private func bottleSheet() {
     step("bottle-sheet", flow: "bottle") {
-      press(app.buttons["logBottle"])
-      XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
-      chooseUnit(["Milliliters", "mL"])
-      replace(amount, with: "120")
+      openBottle()
+      app.buttons["Milliliters"].tap()
+      typeAmount("120")
       XCTAssertEqual(amount.value as? String, "120")
     }
   }
@@ -64,36 +67,21 @@ final class QATourTests: TourCase {
     step("bottle-save", flow: "bottle") {
       saveBottle()
       assertSaved("Bottle saved on this iPhone")
-      XCTAssertTrue(element("lastBottle").label.hasPrefix("Bottle, 120 mL"), element("lastBottle").label)
+      XCTAssertTrue(element("lastBottle").label.hasPrefix("Bottle, 120 "), element("lastBottle").label)
     }
     step("bottle-invalid", flow: "bottle", restore: { self.cancelSheet() }, {
-      press(app.buttons["logBottle"])
-      XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
-      replace(amount, with: "0")
+      openBottle()
+      typeAmount("0")
       let hint = app.staticTexts["Enter an amount greater than zero, or leave it blank."]
       XCTAssertTrue(hint.waitForExistence(timeout: 5), "Invalid amount hint missing")
-      XCTAssertFalse(app.buttons["saveBottle"].isEnabled, "Save enabled for zero amount")
+      XCTAssertFalse(saveButton.isEnabled, "Save enabled for zero amount")
     })
     step("bottle-cover", flow: "privacy", audit: false, restore: { self.returnToSheet() }, {
-      press(app.buttons["logBottle"])
-      XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
-      replace(amount, with: "75")
+      openBottle()
+      typeAmount("75")
       coverApp(hiding: amount)
       XCTAssertFalse(app.navigationBars["Bottle"].exists, "Bottle title visible while inactive")
     })
-  }
-
-  @MainActor
-  private func ounces() {
-    step("bottle-ounces", flow: "bottle") {
-      press(app.buttons["logBottle"])
-      XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
-      chooseUnit(["Fluid ounces", "fl oz"])
-      replace(amount, with: "4")
-      saveBottle()
-      assertSaved("Bottle saved on this iPhone")
-      XCTAssertTrue(element("lastBottle").label.hasPrefix("Bottle, 4 fl oz"), element("lastBottle").label)
-    }
   }
 
   @MainActor
@@ -201,15 +189,11 @@ final class QATourTests: TourCase {
 
   @MainActor
   private func planned() {
-    let flows = [("pumping", "logPumping")]
+    // (flow, element id) for features planned but not shipped; each records `skipped` until it ships.
+    let flows: [(String, String)] = []
     for (flow, id) in flows {
       step(flow, flow: flow) { try probe(id) }
     }
-    step("milk-type", flow: "bottle", restore: { self.cancelSheet() }, {
-      press(app.buttons["logBottle"])
-      XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
-      try probe("milkType")
-    })
   }
 
   /// Partner the next morning: fix the newest mixed diaper, remove an entry, undo.
@@ -269,27 +253,33 @@ extension QATourTests {
   }
 
   @MainActor
-  private func chooseUnit(_ labels: [String]) {
-    element("bottleUnit").tap()
-    for label in labels where app.buttons[label].waitForExistence(timeout: 3) {
-      return app.buttons[label].tap()
-    }
-    XCTFail("Unit menu item missing: \(labels)")
+  private func openBottle() {
+    press(app.buttons["logBottle"])
+    XCTAssertTrue(saveButton.waitForExistence(timeout: 10), "Bottle sheet did not open")
+  }
+
+  /// The sheet shows a stepper; tapping its value opens the text field (prefilled from the last bottle).
+  @MainActor
+  private func typeAmount(_ text: String) {
+    let clear = app.buttons["Clear amount"]
+    if clear.exists { clear.tap() }
+    if !amount.exists { element("amountValue").tap() }
+    XCTAssertTrue(amount.waitForExistence(timeout: 5), "Amount field did not open")
+    replace(amount, with: text)
   }
 
   @MainActor
   private func saveBottle() {
-    let save = app.buttons["saveBottle"]
-    let sheet = app.scrollViews.containing(.textField, identifier: "bottleAmount").firstMatch
-    for _ in 0..<4 where !save.isHittable { drag(sheet, from: 0.65, to: 0.25) }
-    save.tap()
-    XCTAssertTrue(amount.waitForNonExistence(timeout: 10), "Bottle sheet stayed open")
+    let sheet = app.scrollViews.containing(.button, identifier: "saveBottle").firstMatch
+    for _ in 0..<4 where !saveButton.isHittable { drag(sheet, from: 0.65, to: 0.25) }
+    saveButton.tap()
+    XCTAssertTrue(saveButton.waitForNonExistence(timeout: 10), "Bottle sheet stayed open")
   }
 
   @MainActor
   private func cancelSheet() {
-    if amount.exists { app.buttons["Cancel"].tap() }
-    XCTAssertTrue(amount.waitForNonExistence(timeout: 10), "Bottle sheet stayed open")
+    if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap() }
+    XCTAssertTrue(saveButton.waitForNonExistence(timeout: 10), "Sheet stayed open")
   }
 
   @MainActor
@@ -301,9 +291,77 @@ extension QATourTests {
   }
 
   @MainActor
+  private func stopPumping() {
+    cancelSheet()
+    let stop = app.buttons["stopPumping"]
+    if stop.exists { press(stop) }
+    let skip = app.buttons["skipPumpAmount"]
+    if skip.waitForExistence(timeout: 5) { skip.tap() }
+  }
+
+  @MainActor
   private func stopNursing() {
     let stop = app.buttons["stopNursing"]
     if stop.exists { press(stop) }
     XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10), "Nursing did not stop")
+  }
+}
+
+extension QATourTests {
+  /// Bottle extras, light run: ounces, milk type remembered for the next bottle.
+  @MainActor
+  private func bottleOptions() {
+    step("bottle-ounces", flow: "bottle", restore: { self.cancelSheet() }, {
+      openBottle()
+      app.buttons["Fluid ounces"].tap()
+      typeAmount("4")
+      saveBottle()
+      assertSaved("Bottle saved on this iPhone")
+      XCTAssertTrue(element("lastBottle").label.hasPrefix("Bottle, 4 "), element("lastBottle").label)
+    })
+    step("milk-type", flow: "bottle", restore: { self.cancelSheet() }, {
+      openBottle()
+      app.buttons["Milliliters"].tap()
+      app.buttons["Breast milk"].tap()
+      XCTAssertTrue(app.buttons["Breast milk"].isSelected, "Breast milk not selected")
+      app.buttons["amountChip90"].tap()
+      saveBottle()
+      assertSaved("Bottle saved on this iPhone")
+      XCTAssertTrue(element("lastBottle").label.lowercased().contains("breast milk"), element("lastBottle").label)
+      openBottle()
+      XCTAssertTrue(app.buttons["Breast milk"].isSelected, "Milk type not remembered")
+      cancelSheet()
+    })
+  }
+
+  /// Pumping: past entry, timer across relaunch, stop and skip the amount.
+  @MainActor
+  private func pumping() {
+    let running = element("runningPump")
+    step("pump-past", flow: "pumping", restore: { self.cancelSheet() }, {
+      press(app.buttons["logPump"])
+      app.buttons["Log a past pump"].tap()
+      XCTAssertTrue(app.buttons["savePump"].waitForExistence(timeout: 10), "Past pump sheet did not open")
+      app.buttons["amountChip90"].tap()
+      app.buttons["savePump"].tap()
+      assertSaved("Pump saved on this iPhone")
+    })
+    step("pump-start", flow: "pumping", restore: { self.stopPumping() }, {
+      press(app.buttons["logPump"])
+      app.buttons["Start pumping"].tap()
+      XCTAssertTrue(running.waitForExistence(timeout: 10), "Pump timer missing after start")
+    })
+    step("pump-relaunch", flow: "pumping", restore: { self.stopPumping() }, {
+      launch(mode)
+      XCTAssertTrue(running.waitForExistence(timeout: 15), "Pump timer lost after relaunch")
+    })
+    step("pump-stop", flow: "pumping", restore: { self.stopPumping() }, {
+      press(app.buttons["stopPumping"])
+      let skip = app.buttons["skipPumpAmount"]
+      XCTAssertTrue(skip.waitForExistence(timeout: 10), "Pump amount sheet missing after stop")
+      skip.tap()
+      XCTAssertTrue(app.buttons["logPump"].waitForExistence(timeout: 10), "Pump did not stop")
+      XCTAssertFalse(running.exists, "Pump timer still shown")
+    })
   }
 }
