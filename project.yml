@@ -13,6 +13,8 @@ targets:
       - App
     dependencies:
       - package: Core
+      - target: ChangelogControls
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog
@@ -27,6 +29,24 @@ targets:
         # No export-compliance prompt in TestFlight: the app uses only exempt encryption.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         SWIFT_VERSION: "6.0"
+  ChangelogControls:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Controls/ChangelogControls.swift
+      - App/LogBottleIntent.swift
+    settings:
+      base:
+        INFOPLIST_FILE: Controls/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.controls
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) CONTROL_EXTENSION
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
   CoreAppTests:
     type: bundle.unit-test
     platform: iOS
@@ -34,6 +54,7 @@ targets:
       - Packages/Core/Tests/CoreTests
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
+      - App/LogBottleIntent.swift
       - App/QuickLogStore.swift
       - AppTests
     dependencies:

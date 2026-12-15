@@ -14,6 +14,7 @@ flowchart LR
     Person[Caregiver] --> App[SwiftUI app]
     Person --> Siri[Siri and Shortcuts]
     Siri --> Intent[App Intents in app target]
+    Bottle[Bottle control] -->|LogBottleIntent| Intent
     App --> Save[CareLog commit]
     Intent --> Save
     Save --> Core[Core package]
@@ -34,9 +35,23 @@ Keep cloud replaceable so another client stays possible.
 - UI reports a save only after a locally verified write.
 - `App/Pebble` owns shared [Pebble tokens and styles](design/pebble-spec.md).
   The root resolves the palette ([ADR 0016](decisions/0016-design-language.md)).
-- Quick log and App Intents share one `Journal` actor. Only future widgets use an App Group snapshot.
+- Quick log and App Intents share one `Journal` actor. The bottle control extension has no journal.
+  [Choice A](https://github.com/changelog-app/changelog/issues/229#issuecomment-7732027303)
+  permits only a feed-running Boolean for the planned nursing control.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
+
+### Locked-device check for the bottle control
+
+Use synthetic entries on an Action-button iPhone. Add **Log bottle** to Control
+Center and select the same control in Settings > Action Button > Controls.
+Allow Control Center access while locked. Restart, unlock once, then lock again
+without launching Changelog. Press the control. Check that the phone stays
+locked and Changelog does not appear. Unlock and check Quick log for one new
+bottle without an amount. Repeat from a cold start using the Action button.
+Test on the minimum supported iOS and the current release. A missing entry,
+unlock prompt or foreground launch fails the check. Simulator tests cannot
+establish this behavior.
 
 ## Factory
 
