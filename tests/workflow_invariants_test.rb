@@ -107,6 +107,23 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(release, "ci-ios")
   end
 
+  def test_codeql_swift_uploads_only_from_main_push
+    ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
+      .transform_keys { |key| key == true ? "on" : key }
+    scan = ci["jobs"]["codeql-swift"]
+    check = ->(job, id = "codeql-swift") { policy(ci.merge("jobs" => ci["jobs"].merge(id => job)), I::CI) }
+    assert_empty check.call(scan)
+    refute_empty check.call(scan.merge("if" => "github.event_name == 'push'"))
+    refute_empty check.call(scan.merge("if" => "github.ref == 'refs/heads/main'"))
+    refute_empty check.call(scan.merge("permissions" => { "contents" => "write", "security-events" => "write" }))
+    refute_empty check.call(scan.merge("environment" => "testflight"))
+    refute_empty check.call(scan.merge("runs-on" => "ubuntu-latest"))
+    refute_empty check.call(scan, "ci-ios")
+    refute_empty check.call(scan, "build")
+    steps = scan["steps"].map { |step| step.merge("uses" => step["uses"]&.sub("codeql-action/analyze", "upload-sarif-action/x")) }
+    refute_empty check.call(scan.merge("steps" => steps))
+  end
+
   def test_sparse_checkout_only_for_generated_gh_aw_runs
     sparse = { "persist-credentials" => false, "sparse-checkout" => ".github\n", "sparse-checkout-cone-mode" => true }
     job = { "runs-on" => "ubuntu-latest", "environment" => "factory", "permissions" => { "contents" => "read" },
