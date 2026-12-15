@@ -48,7 +48,7 @@ public actor Journal {
       guard Summary(events: events).openNursing == nil else {
         throw JournalError.invalidNursingTransition
       }
-    case .nursingStop(let startID):
+    case .nursingStop(let startID), .nursingSwitch(let startID, _):
       guard Summary(events: events).openNursing?.id == startID else {
         throw JournalError.invalidNursingTransition
       }

@@ -1,19 +1,27 @@
 import Core
-import SwiftUI
+import Foundation
+import Observation
 
 @MainActor
 @Observable
 final class QuickLogStore {
   enum Phase {
-    case unloaded, working, ready, unavailable
+    case unloaded, working, ready, retryable, unavailable
+  }
+
+  enum Banner: Equatable {
+    case saved(CareEvent)
+    case failed(CareEvent)
+    case unreadable
   }
 
   private let journal: Journal
   private var events: [CareEvent] = []
-  private var unconfirmedEvent: CareEvent?
   private(set) var phase: Phase = .unloaded
   private(set) var summary: Summary?
-  private(set) var notice: String?
+  private(set) var banner: Banner?
+  private(set) var savedCount = 0
+  private(set) var failedCount = 0
 
   init(journal: Journal) {
     self.journal = journal
@@ -21,8 +29,24 @@ final class QuickLogStore {
 
   func refresh() async {
     guard phase != .working else { return }
+    let pending: CareEvent?
+    if case .failed(let event) = banner {
+      pending = event
+    } else {
+      pending = nil
+    }
     phase = .working
-    await reload()
+    guard await load(recovering: pending) else { return }
+    if let pending {
+      if events.contains(pending) {
+        confirm(pending)
+      } else {
+        phase = .retryable
+      }
+    } else {
+      if banner == .unreadable { banner = nil }
+      phase = .ready
+    }
   }
 
   func save(_ kind: CareEvent.Kind) async -> Bool {
@@ -30,58 +54,67 @@ final class QuickLogStore {
     switch kind {
     case .nursingStart where summary.openNursing != nil: return false
     case .nursingStop(let id) where summary.openNursing?.id != id: return false
+    case .nursingSwitch(let id, _) where summary.openNursing?.id != id: return false
     default: break
     }
 
     phase = .working
-    notice = nil
-    let event = CareEvent(kind: kind)
+    banner = nil
+    return await append(CareEvent(kind: kind))
+  }
+
+  func retry() async -> Bool {
+    guard phase == .retryable, case .failed(let event) = banner else { return false }
+    phase = .working
+    guard await load(recovering: event) else { return false }
+    if events.contains(event) {
+      confirm(event)
+      return true
+    }
+    return await append(event)
+  }
+
+  func dismissSaved(_ eventID: UUID) {
+    if case .saved(let event) = banner, event.id == eventID { banner = nil }
+  }
+
+  private func append(_ event: CareEvent) async -> Bool {
     do {
       try await journal.append(event)
     } catch {
-      // The write may have reached disk even if verification failed.
-      unconfirmedEvent = event
-      return await reload()
+      // Verification can fail after a write lands. Retry must check the same event.
+      banner = .failed(event)
+      phase = .retryable
+      failedCount += 1
+      return false
     }
     events.append(event)
     self.summary = Summary(events: events)
-    phase = .ready
-    tell("Saved")
+    confirm(event)
     return true
   }
 
-  @discardableResult
-  private func reload() async -> Bool {
+  private func load(recovering event: CareEvent?) async -> Bool {
     do {
-      events = try await journal.load(recovering: unconfirmedEvent)
+      events = try await journal.load(recovering: event)
       summary = Summary(events: events)
-      phase = .ready
-      if let unconfirmedEvent {
-        self.unconfirmedEvent = nil
-        let found = events.contains(unconfirmedEvent)
-        tell(
-          found
-            ? "The entry is in your journal. You don’t need to log it again."
-            : "The entry wasn’t saved. You can log it again."
-        )
-        return found
-      }
-      notice = nil
       return true
     } catch {
-      summary = nil
+      // Keep the last known summary (including the timer) behind disabled controls.
       phase = .unavailable
-      tell(
-        unconfirmedEvent == nil
-          ? "Can’t read your journal. Reload it to keep logging."
-          : "Can’t confirm your last entry. Reload your journal before logging it again."
-      )
+      if let event {
+        banner = .failed(event)
+        failedCount += 1
+      } else {
+        banner = .unreadable
+      }
       return false
     }
   }
 
-  private func tell(_ message: String) {
-    notice = message
-    AccessibilityNotification.Announcement(message).post()
+  private func confirm(_ event: CareEvent) {
+    banner = .saved(event)
+    phase = .ready
+    savedCount += 1
   }
 }
