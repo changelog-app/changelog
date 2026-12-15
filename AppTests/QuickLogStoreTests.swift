@@ -65,6 +65,49 @@ struct QuickLogStoreTests {
       probe.calls == [.write(feed: nil, diaper: nil), .write(feed: nil, diaper: diaper.date)])
   }
 
+  @Test func rejectedStaleStartClearsBannerAndReloadsRunningFeed() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
+    await store.refresh()
+    #expect(await store.save(.diaper(.wet)))
+    let diaper = try #require(store.summary?.lastDiaper)
+    #expect(store.banner == .saved(diaper))
+
+    let env = ShortcutEnvironment(journal: journal, defaults: .standard) {
+      await CareLog.commit($0, journal: $1, publisher: .discarding)
+    }
+    #expect(await StartNursingIntent().reply(env: env) == "Feed saved on this iPhone.")
+    let events = try await journal.load()
+    let start = try #require(Summary(events: events).openNursing)
+    #expect(store.summary?.openNursing == nil)
+    #expect(await !store.save(.nursingStart(side: nil)))
+    #expect(store.summary?.openNursing == start)
+    #expect(store.banner == nil)
+    #expect(store.phase == .ready)
+    #expect(store.savedCount == 1)
+    #expect(store.failedCount == 0)
+    #expect(try await journal.load() == events)
+  }
+
+  @Test func verifiedSaveReloadsExternalJournalEntry() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
+    await store.refresh()
+    let bottle = CareEvent(kind: .bottle(amount: nil))
+    #expect(await CareLog.commit(bottle, journal: journal, publisher: .discarding) == .saved)
+    #expect(store.summary?.lastBottle == nil)
+
+    #expect(await store.save(.diaper(.wet)))
+    let diaper = try #require(store.summary?.lastDiaper)
+    #expect(store.banner == .saved(diaper))
+    #expect(store.summary?.lastBottle == bottle)
+    #expect(try await journal.load() == [bottle, diaper])
+  }
+
   @Test func retryAfterTargetDisappearsDoesNotBlockLogging() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

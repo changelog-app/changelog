@@ -94,19 +94,45 @@ struct CareShortcutsTests {
   }
 
   @Test func staleStopLeavesReplacementFeedRunning() async throws {
-    try await withEnvironment { env in
+    try await withEnvironment { environment in
+      var env = environment
       let first = CareEvent(kind: .nursingStart(side: nil))
+      let stop = CareEvent(kind: .nursingStop(startID: first.id))
+      let replacement = CareEvent(kind: .nursingStart(side: .right))
       try await env.journal.append(first)
-      let staleStop = CareEvent(kind: .nursingStop(startID: first.id))
-      _ = await StopNursingIntent().reply(env: env)
-      _ = await StartNursingIntent().reply(env: env)
-      let before = try await env.journal.load()
-      let replacement = try #require(Summary(events: before).openNursing)
-      #expect(replacement.id != first.id)
-      let result = await CareLog.commit(staleStop, journal: env.journal, publisher: .discarding)
-      #expect(result == .feedChanged)
-      #expect(try await env.journal.load() == before)
+      env.commit = { event, journal in
+        #expect(event.kind == stop.kind)
+        #expect(await environment.commit(stop, journal) == .saved)
+        #expect(await environment.commit(replacement, journal) == .saved)
+        return await environment.commit(event, journal)
+      }
+
+      let reply = await StopNursingIntent().reply(env: env)
+      #expect(reply == "The running feed changed. Open Changelog to check.")
+      let events = try await env.journal.load()
+      #expect(events == [first, stop, replacement])
+      #expect(Summary(events: events).openNursing == replacement)
     }
+  }
+
+  @Test func unreadableJournalReturnsFeedFailureReplies() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appending(path: "events.jsonl")
+    let journal = Journal(url: url)
+    _ = try await journal.load()
+    let invalid = Data("invalid\n".utf8)
+    try invalid.write(to: url)
+    let env = ShortcutEnvironment(journal: journal, defaults: .standard) { _, _ in
+      Issue.record("An unreadable journal must not reach commit")
+      return .notConfirmed
+    }
+
+    let stopped = await StopNursingIntent().reply(env: env)
+    let lastFeed = await LastFeedIntent().reply(env: env)
+    #expect(stopped == "Couldn't save the feed. Open Changelog to check.")
+    #expect(lastFeed == "Couldn't read the last feed. Open Changelog to check.")
+    #expect(try Data(contentsOf: url) == invalid)
   }
 
   @Test func logsMixedDiaper() async throws {
