@@ -133,7 +133,7 @@ struct FeedCard: View {
       .accessibilityAddTraits(.updatesFrequently)
       .accessibilityIdentifier(pumping ? "runningPump" : "runningFeed")
     }
-    if pumping {
+    if pumping || typeSize.isAccessibilitySize {
       Text(started)
         .font(Pebble.TypeStyle.rowSubtitle)
         .foregroundStyle(palette.textSecondary)
@@ -144,29 +144,16 @@ struct FeedCard: View {
   }
 
   private func runningFooter(_ open: CareEvent, started: String) -> some View {
-    let vertical = typeSize.isAccessibilitySize
-    let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-    return layout {
+    HStack {
       Text(started)
         .font(Pebble.TypeStyle.rowSubtitle)
         .foregroundStyle(palette.textSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityHidden(true)
       let destination: Side = summary.openSide == .left ? .right : .left
-      Button {
+      NursingSwitchButton(destination: destination) {
         switchSide(open.id, destination)
-      } label: {
-        HStack(spacing: 7) {
-          Image(systemName: "arrow.left.arrow.right")
-            .font(.system(size: Pebble.Size.pillGlyph))
-            .accessibilityHidden(true)
-          Text("Switch to \(destination.rawValue)").font(Pebble.TypeStyle.pillLabel)
-        }
-        .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-        .frame(maxWidth: vertical ? .infinity : nil, minHeight: Pebble.Size.pillHeight)
       }
-      .buttonStyle(PebbleButtonStyle())
-      .accessibilityIdentifier("switchSide")
     }
   }
 

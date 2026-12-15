@@ -24,23 +24,15 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(feed.frame.height, standardFeedHeight)
-    let accessibility = try captureJournal(
-      app, named: "quick-log-ax", palette: .light, diaperKind: "dirty")
-    let timelineAX = try captureTimeline(app, named: "timeline-ax-1", palette: .light)
-    let diaper = app.buttons["logDiaper"]
     let stop = app.buttons["stopNursing"]
-    let scroll = app.scrollViews.firstMatch
-    // At AX sizes the log controls scroll above the records and version footer.
-    for _ in 0..<8 where !stop.isHittable { drag(scroll, from: 0.25, to: 0.65) }
     XCTAssertEqual(app.buttons.matching(identifier: "stopNursing").count, 1)
-    let bottle = app.buttons["logBottle"]
-    XCTAssertGreaterThan(bottle.frame.width, standardButtonWidth)
-    XCTAssertLessThanOrEqual(stop.frame.maxY, bottle.frame.minY)
-    for _ in 0..<8 where !diaper.isHittable { drag(scroll, from: 0.65, to: 0.25) }
-    diaper.tap()
-    XCTAssertTrue(app.buttons["Dirty"].exists)
-    app.buttons["Mixed"].tap()
-    assertSaved("Mixed diaper saved on this iPhone", in: app)
+    XCTAssertLessThanOrEqual(stop.frame.maxY, app.tabBars.firstMatch.frame.minY)
+    XCTAssertTrue(stop.isHittable)
+    XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standardButtonWidth)
+    let accessibility = try captureJournal(
+      app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
+    let timelineAX = try captureTimeline(app, named: "timeline-ax-1", palette: .light)
+    logMixedDiaper(app)
     let axEstimate = try captureEstimate(
       app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light)
 
@@ -211,7 +203,8 @@ final class QuickLogScreenshotTests: XCTestCase {
 
   @MainActor
   private func captureJournal(
-    _ app: XCUIApplication, named name: String, palette: Palette, diaperKind: String = "wet"
+    _ app: XCUIApplication, named name: String, palette: Palette, diaperKind: String = "wet",
+    pinnedControl: XCUIElement? = nil
   ) throws -> [XCTAttachment] {
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Today"].exists || app.navigationBars["Tonight"].exists)
@@ -249,7 +242,10 @@ final class QuickLogScreenshotTests: XCTestCase {
       if remaining.isEmpty {
         return attachments
       }
-      drag(scroll, from: 0.75, to: 0.25)
+      // Start inside the records, not on the pinned controls.
+      let pinnedTop = (pinnedControl ?? app.buttons["logBottle"]).frame.minY
+      let visible = min(1, (pinnedTop - scroll.frame.minY) / scroll.frame.height)
+      drag(scroll, from: 0.85 * visible, to: 0.20 * visible)
     }
     XCTFail("\(name) did not show: \(remaining.map(\.debugDescription))")
     return []
@@ -257,6 +253,20 @@ final class QuickLogScreenshotTests: XCTestCase {
 }
 
 extension QuickLogScreenshotTests {
+  @MainActor
+  private func logMixedDiaper(_ app: XCUIApplication) {
+    let diaper = app.buttons["logDiaper"]
+    let scroll = app.scrollViews.firstMatch
+    for _ in 0..<8 where !diaper.isHittable {
+      let above = diaper.frame.midY < scroll.frame.midY
+      drag(scroll, from: above ? 0.25 : 0.55, to: above ? 0.55 : 0.25)
+    }
+    diaper.tap()
+    XCTAssertTrue(app.buttons["Dirty"].exists)
+    app.buttons["Mixed"].tap()
+    assertSaved("Mixed diaper saved on this iPhone", in: app)
+  }
+
   @MainActor
   private func exerciseCorrections(_ app: XCUIApplication) {
     let tabs = app.tabBars.buttons
@@ -367,9 +377,8 @@ extension QuickLogScreenshotTests {
     // After relaunch, wait for the journal before testing the idle state.
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
     if stop.exists {
-      // At AX sizes the saved banner and Stop share the scroll view. Let Stop settle before tapping.
       XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
-      for _ in 0..<8 where !stop.isHittable { drag(scroll, from: 0.25, to: 0.75) }
+      XCTAssertTrue(stop.isHittable)
       stop.tap()
       XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
     }

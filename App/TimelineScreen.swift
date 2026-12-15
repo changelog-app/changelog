@@ -275,6 +275,7 @@ private struct TimelineRow: View {
 
 struct RunningFeedAccessory: View {
   let store: QuickLogStore
+  var includesSwitch = false
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -302,6 +303,12 @@ struct RunningFeedAccessory: View {
     if !typeSize.isAccessibilitySize || summary.openPump != nil {
       SessionSlot(kind: .pump, store: store, accessory: true) {
         store.timelinePastPumpPresented = true
+      }
+    }
+    if includesSwitch, let open = summary.openNursing {
+      let destination: Side = summary.openSide == .left ? .right : .left
+      NursingSwitchButton(destination: destination) {
+        Task { _ = await store.save(.nursingSwitch(startID: open.id, side: destination)) }
       }
     }
   }

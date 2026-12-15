@@ -92,6 +92,10 @@ struct QuickLogView: View {
         actions
           .padding(.horizontal, Pebble.Spacing.screenMargin)
           .padding(.bottom, Pebble.Size.LogButtonGrid.aboveTabBar)
+      } else if let summary = store.summary, summary.openNursing != nil || summary.openPump != nil {
+        RunningFeedAccessory(store: store, includesSwitch: true)
+          .frame(maxWidth: .infinity)
+          .background(.bar)
       }
     }
     .scrollEdgeEffectStyle(.soft, for: .bottom)

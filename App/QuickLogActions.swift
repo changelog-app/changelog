@@ -12,8 +12,6 @@ struct QuickLogActions: View {
   var body: some View {
     if typeSize.isAccessibilitySize {
       VStack(spacing: GridSize.rowGap) {
-        if store.summary?.openNursing != nil { nursing }
-        if store.summary?.openPump != nil { pump }
         bottle
         diaper
         if store.summary?.openNursing == nil { nursing }
@@ -62,6 +60,28 @@ struct QuickLogActions: View {
 
   private var pump: some View {
     SessionSlot(kind: .pump, store: store, showPastPump: showPastPump)
+  }
+}
+
+struct NursingSwitchButton: View {
+  let destination: Side
+  let action: () -> Void
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 7) {
+        Image(systemName: "arrow.left.arrow.right")
+          .font(.system(size: Pebble.Size.pillGlyph))
+          .accessibilityHidden(true)
+        Text("Switch to \(destination.rawValue)").font(Pebble.TypeStyle.pillLabel)
+      }
+      .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+      .frame(
+        maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, minHeight: Pebble.Size.pillHeight)
+    }
+    .buttonStyle(PebbleButtonStyle())
+    .accessibilityIdentifier("switchSide")
   }
 }
 

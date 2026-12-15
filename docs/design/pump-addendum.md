@@ -45,7 +45,7 @@ Behavior:
 - **Each Stop** ends only its own session at the tap time (§16 rule, unchanged). There is no "stop both" button in the app.
 - **Slot swap:** in light and dark, `.animation(.spring(response: 0.35, dampingFraction: 0.9), value: runningSet)` with an opacity transition per slot. At night or with Reduce Motion, swap without animation.
 - **VoiceOver order:** Bottle, Diaper, then the left slot, then the right slot. After a start is saved, move focus to that session's Stop with `@AccessibilityFocusState`. The Stops are labelled "Stop nursing" and "Stop pumping", never just "Stop".
-- **AX sizes** (§15): use the vertical stack. Stops come first in slot order, then Bottle and Diaper, then any session that can still start.
+- **AX sizes** (§15): pin running Stops in slot order and the nursing Switch above the tab bar. Stack them when they do not fit side by side. Bottle, Diaper and available starts stay in the scroll view.
 - **Large non-AX sizes** (xLarge to xxxLarge): labels may wrap to 2 lines. The height grows from 60 to fit, and both slots in a row share the height.
 
 ## 3. Today running cards and tray
@@ -84,7 +84,7 @@ Behavior:
 ## 5. Timeline
 
 - **Running rows:** one per running session, in the same fixed order as Today. Each row is the §10 running row: chip, title, "14m 10s elapsed", status.
-- **Switch** always lives in the nursing running row on Timeline, as a full-width raised capsule, 44 tall, under the status line, inset 46 from the leading edge to align with the text. It is no longer in the accessory (change to §11 "Bottom accessory"). Today keeps the Switch pill in the nursing card.
+- **Switch** always lives in the nursing running row on Timeline, as a full-width raised capsule, 44 tall, under the status line, inset 46 from the leading edge to align with the text. It is no longer in the Timeline accessory (change to §11 "Bottom accessory"). Today keeps Switch in the nursing card except at AX sizes, where it stays pinned with Stop.
 - **Bottom accessory** (`.tabViewBottomAccessory`, 60 tall, inner padding 7, gap 8) mirrors Today's low row: the left half is the nursing slot and the right half is the pump slot, whatever is running. A second session starting never moves a Stop under the thumb.
 
 | Running | Left half | Right half |
