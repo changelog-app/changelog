@@ -120,7 +120,8 @@ struct CareShortcutsTests {
     let denied = CocoaError(.fileReadNoPermission)
     #expect(CareLog.needsFirstUnlock(denied, protectedDataAvailable: false))
     #expect(!CareLog.needsFirstUnlock(denied, protectedDataAvailable: true))
-    #expect(!CareLog.needsFirstUnlock(JournalError.verificationFailed, protectedDataAvailable: false))
+    let mismatch = JournalError.verificationFailed
+    #expect(!CareLog.needsFirstUnlock(mismatch, protectedDataAvailable: false))
   }
 
   @Test func lastFeedReadsNewestBottleOrNursingWithoutWriting() async throws {
