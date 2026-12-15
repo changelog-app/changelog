@@ -577,6 +577,9 @@ jobs:
                   return "wait"
               if event["reason"].lower() == "manual" and event["actor"] == {"login": "changelog-factory[bot]", "databaseId": 368122559}:
                   return "withdrawn"
+              if event["beforeCommit"] is None:
+                  # No merge group formed (merge_conflict, #240): judge the head itself.
+                  return "clear"
               parents = event["beforeCommit"]["parents"]["nodes"]
               if (not SHA.fullmatch(event["beforeCommit"]["oid"]) or len(parents) != 2
                       or not all(SHA.fullmatch(p["oid"]) for p in parents)):
