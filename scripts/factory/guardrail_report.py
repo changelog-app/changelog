@@ -80,6 +80,22 @@ def starved(request, run):
     return bool(bad) and all(j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"] for j in bad)
 
 
+def rerun_main(request):
+    """Newest main push CI run starved on attempt 1 → re-run failed jobs once, log on #147. A later push carries
+    a second starve."""
+    runs = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1")["workflow_runs"]
+    run = runs[0] if runs else None
+    if (not run or (run["path"], run["head_branch"], run["event"]) != (CI, "main", "push")
+            or run["status"] != "completed" or run["conclusion"] != "failure" or run["run_attempt"] != 1
+            or not re.fullmatch("[a-f0-9]{40}", run["head_sha"]) or not starved(request, run)):
+        return None
+    request("POST", f"actions/runs/{run['id']}/rerun-failed-jobs", {})
+    request("POST", f"issues/{STATUS}/comments", {"body": (
+        f"Re-ran main CI once at {run['head_sha'][:7]}: a job was cancelled before any runner picked it up.\n\n"
+        f"<!-- factory-ci-rerun:v1:main:{run['head_sha']} -->")})
+    return run["id"]
+
+
 def red_history(request, pr, repo):
     """Return (red rounds, run id to re-run once). Runner-starved attempts never count as red."""
     # One branch page, newest runs first. Look behind reruns only until two rounds are proven.

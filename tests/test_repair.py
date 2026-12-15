@@ -120,7 +120,7 @@ class StopTests(unittest.TestCase):
                {"conclusion": "cancelled", "runner_name": "", "steps": []},
                {"conclusion": "skipped", "runner_name": None, "steps": []}]
 
-    def run_stop(self, post, runs=None, jobs=None):
+    def run_stop(self, post, runs=None, jobs=None, main=()):
         from scripts.factory import repair
         pr = PR | {"labels": [], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
                    "head": {"sha": HEAD, "ref": "copilot/x", "repo": REPOSITORY},
@@ -130,6 +130,8 @@ class StopTests(unittest.TestCase):
         def api(path, paginate=False):
             if "/pulls?state=open" in path:
                 return [pr]
+            if "/actions/workflows/ci.yml/runs?" in path:
+                return {"workflow_runs": list(main)}
             if "/actions/runs?" in path:
                 return {"workflow_runs": runs}
             if "/jobs?" in path:
@@ -175,6 +177,20 @@ class StopTests(unittest.TestCase):
         again = self.RED | {"run_attempt": 2}
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[again], jobs=self.STARVED)
         self.assertEqual(posts, [])
+
+    def test_starved_main_push_reruns_once_and_never_a_real_failure(self):
+        # Main runs 49552932325, 49555048635: macOS jobs never acquired a runner, testflight skipped.
+        main = self.RED | {"id": 9, "event": "push", "head_branch": "main", "pull_requests": []}
+        green = self.RED | {"conclusion": "success"}
+        posts = []
+        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[main])
+        self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/9/rerun-failed-jobs", {}))
+        self.assertEqual(posts[1][0], f"repos/{REPO}/issues/147/comments")
+        self.assertIn(f"<!-- factory-ci-rerun:v1:main:{HEAD} -->", posts[1][1]["body"])
+        for later, jobs in ((main | {"run_attempt": 2}, self.STARVED), (main, self.FAILED)):
+            posts.clear()
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=jobs, main=[later])
+            self.assertFalse([p for p in posts if "rerun" in p[0] or "/147/" in p[0]])
 
     def test_two_red_rounds_label_stalled_not_needs_decision(self):
         posts = []
