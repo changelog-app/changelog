@@ -22,9 +22,12 @@ Plan: planner run drafts, calls inline `plan-critic` sub-agent once, folds
 must-fix into the one published plan; comment line `Critic (plan-critic): …`.
 Build: first time a managed PR is green with Copilot finished, admission
 posts a request marker and dispatches `factory-review` (+1 workflow, no new
-secrets). Critic gets plan, PR description and diff; checks each acceptance
-criterion and evidence requirement (tests, screenshots); missing or
-code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Verdict
+secrets). Critic gets plan, PR description, changed-file list, screenshot
+artifact presence and up to 150 KB of whole-file diffs (app code first;
+generated/binary listed only; two env-sized chunks). Files left out →
+`factory:critic-partial` + #147 row, never a must-fix (#223). Checks each
+acceptance criterion and evidence requirement (tests, screenshots); missing
+or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Verdict
 comment lists must-fix and nits; route verifies or deletes it. Must-fix →
 one owner-PAT `@copilot` round linking the verdict → next green head admits.
 Clean → admit. Nits never block. Review run is Actions-token dispatched, so
