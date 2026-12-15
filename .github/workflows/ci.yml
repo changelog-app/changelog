@@ -219,12 +219,14 @@ jobs:
             --output-path "$attachments" >/dev/null
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLogDark.xcresult" \
             --output-path "$attachments-dark" >/dev/null
-          for mode in light dark ax; do
+          for mode in light dark night ax; do
             source="$attachments"
             test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
             if [[ "$mode" == dark ]]; then
               source="$attachments-dark"
               test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark()"
+            elif [[ "$mode" == night ]]; then
+              test_id="QuickLogScreenshotTests/testSyntheticQuickLogNight()"
             fi
             pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
               [.[] | select(.testIdentifier | endswith($test_id))
