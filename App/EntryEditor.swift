@@ -9,12 +9,14 @@ struct EntryEditor: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
   @State private var draft: EntryDraft
+  @State private var amountTarget: UUID?
   @State private var confirmingRemoval = false
 
   init(store: QuickLogStore, entry: TimelineEntry) {
     self.store = store
     self.entry = entry
     _draft = State(initialValue: EntryDraft(entry.value))
+    _amountTarget = State(initialValue: store.pumpAmountTarget(for: entry.id))
   }
 
   var body: some View {
@@ -29,11 +31,14 @@ struct EntryEditor: View {
                 Button("Cancel") { dismiss() }
               }
               ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { submit(draft.replacement) }
-                  .disabled(
-                    validation != nil || store.phase != .ready || draft.replacement == entry.value
-                  )
-                  .accessibilityIdentifier("entrySave")
+                Button(pumpAmountChange == nil ? "Save" : "Add amount") {
+                  submit(draft.replacement)
+                }
+                .disabled(
+                  invalidAmount || validation != nil || store.phase != .ready
+                    || draft.replacement == entry.value
+                )
+                .accessibilityIdentifier("entrySave")
               }
             }
         }
@@ -47,11 +52,12 @@ struct EntryEditor: View {
     }
   }
 
+  private var invalidAmount: Bool {
+    draft.showsAmount && !draft.amount.isEmpty && draft.parsedAmount == nil
+  }
+
   private var validation: String? {
-    if draft.kind == .bottle && !draft.amount.isEmpty && draft.parsedAmount == nil {
-      return "Enter an amount greater than zero, or leave it blank."
-    }
-    return store.validation(for: entry.id, replacement: draft.replacement)
+    store.validation(for: entry.id, replacement: draft.replacement)
   }
 
   private var form: some View {
@@ -63,10 +69,14 @@ struct EntryEditor: View {
           }
         }
         .accessibilityIdentifier("entryKind")
-        DatePicker(
-          draft.kind == .nursing ? "Start" : "Time", selection: minuteSelection($draft.date))
+        if draft.kind != .pump {
+          DatePicker(
+            draft.kind == .nursing ? "Start" : "Time", selection: minuteSelection($draft.date))
+        }
         switch draft.kind {
-        case .bottle: bottleFields
+        case .bottle:
+          MilkTypeControl(milk: $draft.milk, showsClearButton: true)
+          amountFields
         case .diaper:
           Picker("Diaper kind", selection: $draft.diaper) {
             ForEach(DiaperKind.allCases, id: \.self) { kind in
@@ -75,6 +85,7 @@ struct EntryEditor: View {
           }
           .accessibilityIdentifier("entryDiaperKind")
         case .nursing: nursingFields
+        case .pump: pumpFields
         }
       }
       .listRowBackground(palette.surfaceRecessed)
@@ -108,16 +119,25 @@ struct EntryEditor: View {
     .foregroundStyle(palette.textPrimary)
   }
 
-  @ViewBuilder private var bottleFields: some View {
-    TextField("Amount (optional)", text: $draft.amount)
-      .keyboardType(.decimalPad)
-      .accessibilityIdentifier("entryAmount")
-    Picker("Unit", selection: $draft.unit) {
-      ForEach(VolumeUnit.allCases, id: \.self) { unit in
-        Text(unit.displayName)
-          .accessibilityLabel(unit == .milliliters ? "Milliliters" : "Fluid ounces")
-          .tag(unit)
+  private var amountFields: some View {
+    AmountControl(
+      amount: $draft.amount, unit: $draft.unit, kind: draft.kind == .bottle ? .bottle : .pump,
+      caption: draft.kind == .pump ? "Total from both sides." : nil, fieldID: "entryAmount"
+    )
+    .buttonStyle(.borderless)
+  }
+
+  @ViewBuilder private var pumpFields: some View {
+    Toggle("Pump has ended", isOn: $draft.hasEnd)
+    if draft.hasEnd {
+      DatePicker("Ended", selection: minuteSelection($draft.end))
+      Toggle("Include duration", isOn: $draft.hasDuration)
+      if draft.hasDuration {
+        DatePicker("Start", selection: minuteSelection($draft.date))
       }
+      amountFields
+    } else {
+      DatePicker("Start", selection: minuteSelection($draft.date))
     }
   }
 
@@ -143,9 +163,23 @@ struct EntryEditor: View {
     }
   }
 
+  private var pumpAmountChange: CareEvent.Kind? {
+    guard case .pump(let end, nil, let duration) = entry.value,
+      case .pump(end, let amount?, duration) = draft.replacement,
+      let target = amountTarget
+    else { return nil }
+    return .pumpAmount(stopID: target, amount: amount)
+  }
+
   private func submit(_ replacement: Entry?) {
     Task {
-      if await store.correct(entry.id, replacement: replacement) {
+      let saved: Bool
+      if replacement != nil, let pumpAmountChange {
+        saved = await store.save(pumpAmountChange)
+      } else {
+        saved = await store.correct(entry.id, replacement: replacement, expecting: entry.value)
+      }
+      if saved {
         dismiss()
       } else {
         switch store.banner {
@@ -161,29 +195,32 @@ private struct EntryDraft {
   enum Kind: String, CaseIterable {
     case bottle = "Bottle"
     case nursing = "Nursing"
+    case pump = "Pump"
     case diaper = "Diaper"
   }
 
   var kind: Kind
   var date: Date
   var amount = ""
-  var unit: VolumeUnit = .milliliters
+  var unit =
+    UserDefaults.standard.string(forKey: "bottleVolumeUnit")
+    .flatMap(VolumeUnit.init(rawValue:)) ?? .milliliters
+  var milk: MilkType?
   var diaper: DiaperKind = .wet
   var side: Side?
   var hasEnd = true
+  var hasDuration = false
+  private var originalDuration: TimeInterval?
   var end: Date
 
   init(_ value: Entry) {
     date = value.date
     end = date
     switch value {
-    case .bottle(_, let volume):
+    case .bottle(_, let volume, let milk):
       kind = .bottle
-      if let volume {
-        amount = volume.value.formatted(
-          .number.grouping(.never).precision(.significantDigits(1...17)))
-        unit = volume.unit
-      }
+      self.milk = milk
+      setAmount(volume)
     case .diaper(_, let kind):
       self.kind = .diaper
       diaper = kind
@@ -192,23 +229,54 @@ private struct EntryDraft {
       self.side = side
       hasEnd = end != nil
       self.end = end ?? Date()
+    case .pumping(let start):
+      kind = .pump
+      date = start
+      end = Date()
+      hasEnd = false
+      hasDuration = true
+    case .pump(let end, let amount, let duration):
+      kind = .pump
+      self.end = end
+      date = end.addingTimeInterval(-(duration ?? 0))
+      hasDuration = duration != nil
+      originalDuration = duration
+      setAmount(amount)
     }
   }
 
-  var parsedAmount: Double? {
-    let parts = amount.components(separatedBy: Locale.current.decimalSeparator ?? ".")
-    guard parts.count <= 2,
-      parts.allSatisfy({ $0.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains) }),
-      let value = try? Double(amount, format: .number, lenient: false), value.isFinite, value > 0
-    else { return nil }
-    return value
+  private mutating func setAmount(_ volume: Volume?) {
+    if let volume {
+      amount = volume.value.formatted(
+        .number.grouping(.never).precision(.significantDigits(1...17)))
+      unit = volume.unit
+    }
   }
+
+  var showsAmount: Bool { kind == .bottle || (kind == .pump && hasEnd) }
+
+  private var duration: TimeInterval? {
+    guard hasDuration else { return nil }
+    if let originalDuration, end.addingTimeInterval(-originalDuration) == date {
+      return originalDuration
+    }
+    return end.timeIntervalSince(date)
+  }
+
+  var parsedAmount: Volume? { SheetVolume.parse(amount, unit: unit, locale: .current) }
 
   var replacement: Entry {
     switch kind {
-    case .bottle: .bottle(date: date, amount: parsedAmount.map { Volume(value: $0, unit: unit) })
+    case .bottle:
+      .bottle(date: date, amount: parsedAmount, milk: milk)
     case .diaper: .diaper(date: date, kind: diaper)
     case .nursing: .nursing(start: date, end: hasEnd ? end : nil, side: side)
+    case .pump:
+      if hasEnd {
+        .pump(end: end, amount: parsedAmount, duration: duration)
+      } else {
+        .pumping(start: date)
+      }
     }
   }
 }

@@ -5,6 +5,46 @@ import Testing
 
 @MainActor
 struct QuickLogStoreTests {
+  @Test(arguments: [true, false])
+  func stoppedPumpRejectsStaleDraftOrRetriedDelete(retryDelete: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appending(path: "events.jsonl")
+    let journal = Journal(url: url)
+    let store = QuickLogStore(journal: journal)
+    await store.refresh()
+    #expect(await store.save(.pumpStart))
+    let original = try #require(store.entries.first)
+    if retryDelete {
+      let bytes = try Data(contentsOf: url)
+      try Data("invalid\n".utf8).write(to: url)
+      #expect(await !store.correct(original.id, replacement: nil, expecting: original.value))
+      #expect(store.phase == .retryable)
+      try bytes.write(to: url)
+    }
+
+    let stop = CareEvent(kind: .pumpStop(startID: original.id))
+    try await journal.append(stop)
+    if retryDelete {
+      #expect(await !store.retry())
+    } else {
+      let draft = Entry.pumping(start: original.value.date.addingTimeInterval(-60))
+      #expect(await !store.correct(original.id, replacement: draft, expecting: original.value))
+    }
+    #expect(store.banner == .rejected("This entry changed. Reopen it to see the latest details."))
+    #expect(store.phase == .ready)
+    #expect(store.undoEntry == nil)
+    #expect(store.summary?.openPump == nil)
+    #expect(store.pumpAmountTarget(for: original.id) == stop.id)
+    #expect(try await journal.load().count == 2)
+
+    let finished = try #require(store.entries.first)
+    #expect(await store.correct(finished.id, replacement: nil, expecting: finished.value))
+    #expect(store.undoEntry == finished)
+    #expect(await store.undo())
+    #expect(store.entries == [finished])
+  }
+
   @Test func staleStopPreservesNewSessionAndOtherTimer() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

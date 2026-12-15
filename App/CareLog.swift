@@ -34,10 +34,12 @@ enum CareLog {
     }
   }
 
-  static func commit(_ event: CareEvent, journal: isolated Journal) async -> CommitResult {
+  static func commit(
+    _ event: CareEvent, expecting value: Entry? = nil, journal: isolated Journal
+  ) async -> CommitResult {
     do {
       do {
-        try journal.append(event)
+        try journal.append(event, expecting: value)
         return .saved
       } catch JournalError.invalidCorrection(let reason) {
         return .invalidCorrection(reason)
