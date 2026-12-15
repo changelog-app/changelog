@@ -1,13 +1,15 @@
 # Shared storage and local journal
 
-Status: Accepted
+Status: Accepted. Phase 2 superseded by
+[ADR 0017](0017-two-caregiver-sync-supabase.md).
 
 ## Context
 Two caregivers need shared data and fast local interactions.
 
 ## Decision
-Phase 2: use Firestore and Firebase Auth with Sign in with Apple on the
-Spark free plan. Keep a thin on-device journal. Use an App Group snapshot
+Phase 2 (Firestore, Firebase Auth, Sign in with Apple, Spark plan):
+superseded by [ADR 0017](0017-two-caregiver-sync-supabase.md), Supabase Free.
+Keep a thin on-device journal. Use an App Group snapshot
 for widgets. Say "Saved" only after a locally verified write. Keep
 Android possible.
 
@@ -73,8 +75,8 @@ but only the app process may write entries. No migration. For the nursing
 control, the only approved App Group data is a Boolean: whether a feed is running.
 
 ## Consequences
-Design offline reconciliation and privacy before implementation. Phase 1A
-shipped no backend.
+Offline reconciliation and privacy: [sync design](../sync-design.md).
+Phase 1A shipped no backend.
 
 ## Prototype display preferences
 [ADR 0016](0016-design-language.md) replaces the proposed synthetic

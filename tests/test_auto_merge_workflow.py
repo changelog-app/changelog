@@ -71,9 +71,10 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, writes)
 
-    def test_cancelled_merge_group_check_requeues_once_per_head_then_holds(self):
-        # #209: merge-group ci-ios "not acquired by Runner" → cancelled → failed_checks removal.
+    def test_starved_merge_group_requeues_three_times_30_min_apart_then_holds(self):
+        # #209, #249, #252: merge-group ci-ios "not acquired by Runner" → cancelled → failed_checks removal.
         group = "c" * 40
+        clock = [a.datetime(2026, 1, 1, 10, 1, tzinfo=a.timezone.utc)]
         def removed(at):
             self.q["timelineItems"]["nodes"] = [{
                 "__typename": "RemovedFromMergeQueueEvent", "reason": "FAILED_CHECKS", "createdAt": at,
@@ -82,33 +83,58 @@ class AdmissionTests(unittest.TestCase):
         def run(name, conclusion):
             return {"id": len(name) + len(conclusion), "name": name, "status": "completed", "conclusion": conclusion,
                     "app": {"id": 15368}}
+        jobs = {}
+        def api(path, issue=False, **kwargs):
+            if path.startswith("actions/jobs/"):
+                self.assertTrue(issue)
+                return jobs[int(path.rsplit("/", 1)[1])]
+            return self.api(path, **kwargs)
         rules = [{"context": "ci-core"}, {"context": "ci-ios"}]
-        posted = []
+        posted, logged = [], []
+        self.enterContext(patch.object(a, "api", api))
+        self.enterContext(patch.object(a, "utcnow", lambda: clock[0]))
         self.enterContext(patch.object(a, "queue_rules", lambda: rules))
         self.enterContext(patch.object(a, "required", lambda _: [{"state": "SUCCESS", "name": c["context"]} for c in rules]))
-        # #251: a bare `issues/N/comments` path hit api.github.com/issues → 404 → merge_error every wake.
-        self.enterContext(patch.object(a, "issue_write", lambda path, method, body: self.assertEqual(
-            path, f"repos/{a.repo}/issues/7/comments") or posted.append(body["body"]) or
-            self.comments.append({"user": {"id": 41898282}, "body": body["body"]})))
+        def write(path, method, body):
+            # #251: a bare `issues/N/comments` path hit api.github.com/issues → 404 → merge_error every wake.
+            if path == f"repos/{a.repo}/issues/147/comments":
+                return logged.append(body["body"])
+            self.assertEqual(path, f"repos/{a.repo}/issues/7/comments")
+            posted.append(body["body"])
+            self.comments.append({"user": {"id": 41898282}, "body": body["body"],
+                                  "created_at": clock[0].strftime("%Y-%m-%dT%H:%M:%SZ")})
+        self.enterContext(patch.object(a, "issue_write", write))
+        starved = run("ci-ios", "cancelled")
+        jobs[starved["id"]] = {"id": starved["id"], "conclusion": "cancelled", "runner_name": "", "steps": []}
         for runs in ([run("ci-core", "success"), run("ci-ios", "failure")], [run("ci-core", "success"), run("ci-ios", "timed_out")],
-                     [run("ci-core", "success")], [run("ci-core", "success"), run("ci-ios", "success")]):
+                     [run("ci-core", "success")], [run("ci-core", "success"), run("ci-ios", "success")],
+                     [run("ci-core", "success"), starved | {"app": {"id": 99}}]):
             with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
                 removed("2026-01-01T10:00:00Z")
                 self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
-        cancelled = [run("ci-core", "success"), run("ci-ios", "cancelled")]
-        with patch.object(a, "check_runs", return_value=cancelled) as reads:
-            removed("2026-01-01T10:00:00Z")
+        with patch.object(a, "check_runs", return_value=[run("ci-core", "success"), starved]) as reads:
+            jobs[starved["id"]] |= {"runner_name": "GitHub Actions 1", "steps": [{}]}  # Ran, then cancelled.
+            self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
+            jobs[starved["id"]] |= {"runner_name": "", "steps": []}
             self.assertIsNone(a.reconcile(7))
             self.assertEqual(reads.call_args.args, (group,))
             self.assertEqual(self.writes, ["enqueue"])
-            self.q["mergeQueueEntry"] = None  # Same removal seen again (lost enqueue): still the one retry.
+            self.q["mergeQueueEntry"] = None  # Same removal seen again (lost enqueue): same retry, no new note.
             self.assertIsNone(a.reconcile(7))
             self.assertEqual(len(posted), 1)
             self.assertIn(f"<!-- factory-requeue:v1:{self.head}:2026-01-01T10:00:00Z -->", posted[0])
-            self.q["mergeQueueEntry"] = None
-            removed("2026-01-01T11:00:00Z")  # Cancelled again on the same head → normal hold.
-            self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
-            self.assertEqual(len(posted), 1)
+            self.assertIn("(1/3)", posted[0])
+            self.assertEqual(logged, ["Re-queued #7 at aaaaaaa (1/3): a required merge queue job never got a runner."])
+            for at, now, expected in (("2026-01-01T10:20:00Z", (10, 25), f"queue_starved:{self.head}"),
+                                      ("2026-01-01T10:20:00Z", (10, 31), None),
+                                      ("2026-01-01T11:00:00Z", (11, 2), None),
+                                      ("2026-01-01T12:00:00Z", (12, 30), f"queue_failed:{self.head}")):
+                self.q["mergeQueueEntry"] = None
+                clock[0] = clock[0].replace(hour=now[0], minute=now[1])
+                removed(at)
+                self.assertEqual(a.reconcile(7), expected, at)
+            self.assertEqual([body.count("(%d/3)" % i) for i, body in enumerate(posted, 1)], [1, 1, 1])
+            self.assertEqual(a.public_reason(dict(self.p), f"queue_starved:{self.head}"), f"queue_starved:{self.head}")
 
     def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):
         bot = {"id": 41898282}

@@ -12,14 +12,14 @@ class ReportTests(unittest.TestCase):
         now = datetime(2026, 12, 14, tzinfo=timezone.utc)
         base = f"https://api.github.com/repos/{REPO}/issues/"
         comments, calls = [], []
-        def stall(n, stamp):
-            return dict(body=guardrail_report.STALL + f"\n@fixture #{n} stopped after two red CI rounds. Please review the failed checks.",
+        def stall(n, stamp, mention=""):
+            return dict(body=guardrail_report.STALL + f"\n{mention}#{n} stopped after two red CI rounds. Please review the failed checks.",
                         user={"id": retro.BOT_ID}, issue_url=base + str(n), created_at=stamp, updated_at=stamp)
         notice = stall(23, "2026-12-10T10:00:00Z")
         def get(path, **kwargs):
             if "/issues/comments?" in path:
                 return [notice, notice, notice | {"issue_url": base + "24"}, notice | {"user": {"id": 12}},
-                        stall(26, "2026-12-14T01:00:00Z"), stall(27, "2026-12-07T00:00:00Z") | {"updated_at": "edited"},
+                        stall(26, "2026-12-14T01:00:00Z"), stall(29, "2026-12-09T00:00:00Z", "@fixture "), stall(27, "2026-12-07T00:00:00Z") | {"updated_at": "edited"},
                         stall(28, "2026-12-10T00:00:00Z") | {"issue_url": "https://api.github.com/repos/other/repo/issues/28"}]
             return comments
         def post(path, method, data):
@@ -34,7 +34,8 @@ class ReportTests(unittest.TestCase):
             for _ in range(2):
                 retro.digest(REPO, 147, now)
         self.assertEqual(len(calls), 1)
-        self.assertIn("Stopped after two red CI rounds: #23.", calls[0])
+        # Old notices (with @mention) still count after the no-ping change.
+        self.assertIn("Stopped after two red CI rounds: #23, #29.", calls[0])
         self.assertIn("factory-digest:v1 2026-W50", calls[0])
 
     def test_status_lists_only_exceptions_in_fixed_phrases_and_never_flaps(self):
@@ -87,6 +88,22 @@ class ReportTests(unittest.TestCase):
         with patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json") as post:
             retro.report(REPO, now)
         post.assert_not_called()
+
+    def test_stall_card_skips_ideas_waiting_on_an_open_blocked_by(self):
+        # #234 is blocked_by open #233 on purpose; the card hit #79 as "No progress on #234".
+        from scripts.factory import health_cards
+        now = datetime(2026, 12, 15, 20, tzinfo=timezone.utc)
+        live = {234: {"state": "open", "updated_at": "2026-12-15T09:00:00Z", "labels": [],
+                      "issue_dependencies_summary": {"blocked_by": 1, "total_blocked_by": 1}},
+                240: {"state": "open", "updated_at": "2026-12-15T10:00:00Z", "labels": [],
+                      "issue_dependencies_summary": {"blocked_by": 0, "total_blocked_by": 1}}}
+        candidates = [(datetime(2026, 12, 15, 10, tzinfo=timezone.utc), 240, "issue"),
+                      (datetime(2026, 12, 15, 9, tzinfo=timezone.utc), 234, "issue")]
+        with patch.object(health_cards, "api", side_effect=lambda path: live[int(path.rsplit("/", 1)[1])]), \
+                patch.object(health_cards, "card") as card:
+            health_cards.publish(REPO, candidates, now)
+        card.assert_called_once()
+        self.assertEqual(card.call_args.args[1], "stall:240:2026-12-15T10:00:00Z")
 
     def test_guardrail_categories_cover_control_plane_paths_only(self):
         self.assertEqual(guardrail_report.categories([".github/workflows/ci.yml", "App/View.swift"]), "workflow configuration")
