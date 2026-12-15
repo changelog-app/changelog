@@ -379,19 +379,19 @@ Section rules:
 - `.tint(palette.tabSelected)`. Don't restyle the glass bar.
 
 ### Home Screen widget (systemSmall)
-- Background: `.containerBackground(palette.surfaceRaised, for: .widget)`, light palette by day, night palette after 10 PM if night is Automatic or On.
+- Background: `.containerBackground(palette.surfaceRaised, for: .widget)`. Follow system light or dark appearance.
 - Rows (times only, no amounts or sides):
   - "Changelog" (caption, `textSecondary`).
-  - Nursing glyph, "Feed started", "8m ago".
+  - Nursing glyph, "Feed started" and elapsed time while running; otherwise "Last feed" and time ago.
   - Diaper glyph, "Diaper", "45m ago".
-  - Then a dashed estimate box: "Next feed estimate" over "5:15 PM".
 
 ### Lock Screen widget (accessoryRectangular)
-- System rendered, no glyphs. Three rows:
-  - "Feed started" / "6 min ago".
+- Opt-in through the widget gallery. System rendered, no glyphs. Two rows:
+  - "Feed started" and elapsed time, or "Last feed" and time ago.
   - "Last change" / "8 min ago".
-  - "Next feed estimate" / "~5:50 AM".
 - Mark the values `.privacySensitive()`, so they redact when the user has turned on hiding data on the locked screen.
+- Both families: "No entries yet." for an empty journal; "Unavailable" when the snapshot cannot be read.
+  Leave the estimate row for later ([recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823)).
 
 ## 12. Motion
 
@@ -529,7 +529,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 
 ## 16. Behavior rules that affect the design
 
-- **Saving:** every entry point uses the same save function: the app, Siri, the Action button, Control Center and widgets. The banner and success haptic fire only after it returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
+- **Saving:** every logging entry point uses the same save function: the app, Siri, the Action button and Control Center. Widgets are read-only. The banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
 - **Sync states,** always in words:
   - "Synced" (or "All entries synced, 1 min ago").
   - "Waiting to sync".

@@ -1,5 +1,6 @@
 import Core
 import Foundation
+import WidgetKit
 
 #if canImport(UIKit)
   import UIKit
@@ -21,35 +22,81 @@ enum CommitResult: Equatable, Sendable {
   case notConfirmed
 }
 
+struct SnapshotPublisher: Sendable {
+  let write: @Sendable (WidgetSnapshot) throws -> Void
+  let reload: @Sendable () -> Void
+
+  static let live = Self(
+    write: { try CareWidgetFile.write($0) },
+    reload: { WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind) })
+
+  func publish(_ events: [CareEvent]) {
+    let snapshot = WidgetSnapshot(summary: Core.Summary(events: events), generatedAt: .now)
+    do {
+      try write(snapshot)
+      reload()
+    } catch {
+      // The widget is derived data. A failed write must not change the journal result.
+    }
+  }
+}
+
 enum CareLog {
   static func saveBottle(
-    amount: Volume?, milk: MilkType?, journal: isolated Journal
+    amount: Volume?, milk: MilkType?, journal: isolated Journal,
+    publisher: SnapshotPublisher = .live
   ) async -> CommitResult {
     do {
-      let choice = try milk ?? Summary(events: journal.load()).lastMilkType
+      let choice = try milk ?? Core.Summary(events: journal.load()).lastMilkType
       try journal.append(CareEvent(kind: .bottle(amount: amount, milk: choice)))
+      _ = try? load(journal: journal, publisher: publisher)
       return .saved
     } catch {
       return await needsFirstUnlock(error) ? .needsFirstUnlock : .notConfirmed
     }
   }
 
+  static func stopObserved(
+    nursingID: UUID?, pumpID: UUID?, at date: Date, journal: isolated Journal,
+    publisher: SnapshotPublisher
+  ) throws -> [CareEvent] {
+    let stops = try journal.stopObserved(nursingID: nursingID, pumpID: pumpID, at: date)
+    if !stops.isEmpty { _ = try? load(journal: journal, publisher: publisher) }
+    return stops
+  }
+
+  // Keep the read, snapshot write and reload in one journal actor turn. A later
+  // shortcut save cannot publish first and then be overwritten by this snapshot.
+  static func load(
+    journal: isolated Journal, recovering event: CareEvent? = nil, publisher: SnapshotPublisher?
+  ) throws -> [CareEvent] {
+    let events = try journal.load(recovering: event)
+    if event.map(events.contains) ?? true { publisher?.publish(events) }
+    return events
+  }
+
   static func commit(
-    _ event: CareEvent, expecting value: Entry? = nil, journal: isolated Journal
+    _ event: CareEvent, expecting value: Entry? = nil, journal: isolated Journal,
+    publisher: SnapshotPublisher = .live
   ) async -> CommitResult {
     do {
       do {
         try journal.append(event, expecting: value)
+        _ = try? load(journal: journal, publisher: publisher)
         return .saved
       } catch JournalError.invalidCorrection(let reason) {
         return .invalidCorrection(reason)
       } catch JournalError.invalidNursingTransition {
         // Stay on the journal actor so another entry cannot change the reason for rejection.
-        guard let open = try Summary(events: journal.load()).openNursing else { return .notRunning }
+        guard let open = try Core.Summary(events: journal.load()).openNursing else {
+          return .notRunning
+        }
         if case .nursingStart = event.kind { return .alreadyRunning(open) }
         return .feedChanged
       } catch JournalError.invalidPumpTransition {
-        guard let open = try Summary(events: journal.load()).openPump else { return .notRunning }
+        guard let open = try Core.Summary(events: journal.load()).openPump else {
+          return .notRunning
+        }
         if case .pumpStart = event.kind { return .alreadyRunning(open) }
         return .feedChanged
       } catch JournalError.invalidStopUndo {

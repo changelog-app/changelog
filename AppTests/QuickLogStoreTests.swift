@@ -1,7 +1,33 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Core
+
+extension SnapshotPublisher {
+  static let discarding = Self(write: { _ in }, reload: {})
+}
+
+final class SnapshotProbe: Sendable {
+  enum Call: Equatable {
+    case write(feed: Date?, diaper: Date?)
+    case reload
+  }
+
+  private let storage = Mutex<[Call]>([])
+  var calls: [Call] { storage.withLock { $0 } }
+
+  func publisher(failingWrite: Bool = false) -> SnapshotPublisher {
+    SnapshotPublisher(
+      write: { snapshot in
+        self.storage.withLock {
+          $0.append(.write(feed: snapshot.lastFeedStart, diaper: snapshot.lastDiaper))
+        }
+        if failingWrite { throw CocoaError(.fileWriteOutOfSpace) }
+      },
+      reload: { self.storage.withLock { $0.append(.reload) } })
+  }
+}
 
 @MainActor
 struct QuickLogStoreTests {
@@ -11,7 +37,7 @@ struct QuickLogStoreTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let url = directory.appending(path: "events.jsonl")
     let journal = Journal(url: url)
-    let store = QuickLogStore(journal: journal)
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
     #expect(await store.save(.pumpStart))
     let original = try #require(store.entries.first)
@@ -49,7 +75,7 @@ struct QuickLogStoreTests {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let journal = Journal(url: directory.appending(path: "events.jsonl"))
-    let store = QuickLogStore(journal: journal)
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
     #expect(await store.save(.nursingStart(side: .left)))
     #expect(await store.save(.pumpStart))
@@ -81,7 +107,7 @@ struct QuickLogStoreTests {
     try await writer.append(pump)
     try await writer.append(nursing)
     let journal = Journal(url: url) { _, _ in Data() }
-    let store = QuickLogStore(journal: journal)
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
     #expect(store.summary?.openPump == pump)
     #expect(store.summary?.openNursing == nursing)
@@ -106,11 +132,13 @@ struct QuickLogStoreTests {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let journal = Journal(url: directory.appending(path: "events.jsonl"))
-    let store = QuickLogStore(journal: journal)
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
     #expect(store.lastMilkType == nil)
     #expect(await store.save(.bottle(amount: nil, milk: .formula)))
-    #expect(await CareLog.saveBottle(amount: nil, milk: nil, journal: journal) == .saved)
+    #expect(
+      await CareLog.saveBottle(amount: nil, milk: nil, journal: journal, publisher: .discarding)
+        == .saved)
     await store.refresh()
     let bottle = try #require(store.summary?.lastBottle)
     #expect(bottle.kind == .bottle(amount: nil, milk: .formula))
@@ -124,7 +152,7 @@ struct QuickLogStoreTests {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let journal = Journal(url: directory.appending(path: "events.jsonl"))
-    let store = QuickLogStore(journal: journal)
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
     #expect(await store.save(.pumpStart))
     let start = try #require(store.summary?.openPump)
@@ -143,6 +171,43 @@ struct QuickLogStoreTests {
     #expect(try await journal.load().count == 4)
   }
 
+}
+
+extension QuickLogStoreTests {
+  @Test func concurrentVerifiedSavesLeaveBothTimesInLastSnapshot() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let probe = SnapshotProbe()
+    let publisher = probe.publisher()
+    let bottle = CareEvent(kind: .bottle(amount: nil))
+    let diaper = CareEvent(kind: .diaper(.wet))
+    async let first = CareLog.commit(bottle, journal: journal, publisher: publisher)
+    async let second = CareLog.commit(diaper, journal: journal, publisher: publisher)
+    let results = await [first, second]
+    #expect(results == [.saved, .saved])
+    let calls = probe.calls
+    #expect(calls.count == 4)
+    #expect(calls.suffix(2) == [.write(feed: bottle.date, diaper: diaper.date), .reload])
+  }
+
+  @Test func snapshotWriteFailureDoesNotRejectVerifiedSaveOrReloadWidget() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let probe = SnapshotProbe()
+    let store = QuickLogStore(journal: journal, publisher: probe.publisher(failingWrite: true))
+    await store.refresh()
+    #expect(await store.save(.diaper(.wet)))
+    let diaper = try #require(store.summary?.lastDiaper)
+    #expect(store.banner == .saved(diaper))
+    #expect(store.phase == .ready)
+    #expect(store.savedCount == 1)
+    #expect(store.failedCount == 0)
+    #expect(
+      probe.calls == [.write(feed: nil, diaper: nil), .write(feed: nil, diaper: diaper.date)])
+  }
+
   @Test func retryAfterTargetDisappearsDoesNotBlockLogging() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -150,7 +215,7 @@ struct QuickLogStoreTests {
     let journal = Journal(url: url)
     let bottle = CareEvent(kind: .bottle(amount: nil))
     try await journal.append(bottle)
-    let store = QuickLogStore(journal: journal)
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
     try Data("invalid\n".utf8).write(to: url)
     #expect(await !store.correct(bottle.id, replacement: nil))
@@ -171,20 +236,28 @@ struct QuickLogStoreTests {
     let bottle = CareEvent(kind: .bottle(amount: nil))
     try await Journal(url: url).append(bottle)
     let journal = Journal(url: url) { _, _ in Data() }
-    let store = QuickLogStore(journal: journal)
+    let probe = SnapshotProbe()
+    let store = QuickLogStore(journal: journal, publisher: probe.publisher())
     await store.refresh()
+    let launched: [SnapshotProbe.Call] = [.write(feed: bottle.date, diaper: nil), .reload]
+    #expect(probe.calls == launched)
     let original = try #require(store.entries.first)
     #expect(await !store.correct(bottle.id, replacement: nil))
     #expect(store.summary?.lastBottle == bottle)
     #expect(store.undoEntry == nil)
+    #expect(probe.calls == launched)
     #expect(await store.retry())
+    let removed = launched + [.write(feed: nil, diaper: nil), .reload]
+    #expect(probe.calls == removed)
     #expect(store.savedCount == 1)
     #expect(store.summary?.lastBottle == nil)
     #expect(store.undoEntry == original)
     #expect(try await journal.load().count == 2)
 
     #expect(await !store.undo())
+    #expect(probe.calls == removed)
     await store.refresh()
+    #expect(probe.calls == removed + [.write(feed: bottle.date, diaper: nil), .reload])
     #expect(store.undoEntry == nil)
     #expect(store.entries == [original])
     #expect(store.summary?.lastBottle == bottle)
@@ -197,7 +270,7 @@ struct QuickLogStoreTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let url = directory.appending(path: "events.jsonl")
     let journal = writeLanded ? Journal(url: url) { _, _ in Data() } : Journal(url: url)
-    let store = QuickLogStore(journal: journal)
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
     if !writeLanded {
       try Data("invalid\n".utf8).write(to: url)

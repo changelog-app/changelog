@@ -11,11 +11,15 @@ targets:
     platform: iOS
     sources:
       - App
+      - Shared/CareWidgetFile.swift
     dependencies:
       - package: Core
+      - target: ChangelogWidgets
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog
+        CODE_SIGN_ENTITLEMENTS: Shared/CareWidgets.entitlements
         PRODUCT_NAME: Changelog
         # ADR 0001: iPhone only. App Store upload needs an icon and a launch screen.
         TARGETED_DEVICE_FAMILY: "1"
@@ -26,6 +30,30 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         # No export-compliance prompt in TestFlight: the app uses only exempt encryption.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        SWIFT_VERSION: "6.0"
+  ChangelogWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+        excludes:
+          - Info.plist
+      - Shared/CareWidgetFile.swift
+      - App/Pebble/PebbleTokens.swift
+      - App/Assets.xcassets
+    dependencies:
+      - package: Core
+    settings:
+      base:
+        INFOPLIST_FILE: Widgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Shared/CareWidgets.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
   ChangelogControls:
     type: app-extension
@@ -69,6 +97,8 @@ targets:
       - App/LogBottleIntent.swift
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
+      - Shared/CareWidgetFile.swift
+      - Widgets/CareWidgetProvider.swift
       - AppTests
     dependencies:
       - package: Core

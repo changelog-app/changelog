@@ -15,6 +15,7 @@ public struct Summary: Sendable {
   public private(set) var lastNursing: CareEvent?
   public private(set) var lastNursingSide: Side?
   public private(set) var lastNursingEnd: Date?
+  private(set) var lastFeedStart: Date?
   public private(set) var openPump: CareEvent?
   public private(set) var lastPump: TimelineEntry?
 
@@ -44,6 +45,7 @@ public struct Summary: Sendable {
       switch entry.value {
       case .bottle(let date, let amount, let milk) where lastBottle == nil:
         lastBottle = CareEvent(id: entry.id, date: date, kind: .bottle(amount: amount, milk: milk))
+        lastFeedStart = max(lastFeedStart ?? date, date)
       case .pumping(let start):
         openPump = CareEvent(id: entry.id, date: start, kind: .pumpStart)
       case .pump(let end, let amount, _):
@@ -56,6 +58,7 @@ public struct Summary: Sendable {
       case .diaper(let date, let kind) where lastDiaper == nil:
         lastDiaper = CareEvent(id: entry.id, date: date, kind: .diaper(kind))
       case .nursing(let start, let end, let side):
+        lastFeedStart = max(lastFeedStart ?? start, start)
         let event = CareEvent(
           id: entry.id, date: start, kind: .nursingStart(side: timeline.startSide(for: entry.id)))
         if let end {

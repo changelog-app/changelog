@@ -7,7 +7,7 @@ Two caregivers need shared data and fast local interactions.
 
 ## Decision
 Phase 2: use Firestore and Firebase Auth with Sign in with Apple on the
-Spark free plan. Keep a thin on-device journal. Plan an App Group snapshot
+Spark free plan. Keep a thin on-device journal. Use an App Group snapshot
 for widgets. Say "Saved" only after a locally verified write. Keep
 Android possible.
 
@@ -30,9 +30,19 @@ Store the volume unit and display preference in `UserDefaults`; keep event
 data in the journal. Prefill milk type from the last bottle in the journal
 ([recorded choice B](https://github.com/changelog-app/changelog/issues/243#issuecomment-7734191079)).
 Replay pumping independently of nursing. Match stops, added amounts and
-stop undos by ID. No App Group or backend for quick log.
+stop undos by ID. Quick log saves to the app-private journal without an
+App Group or backend.
 Older bottles decode without a milk type. Builds predating pumping cannot
 read journals containing pump events.
+
+## Widget snapshot
+[Recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823):
+share dates only: running nursing start, latest feed start, latest diaper and
+snapshot generation time. After journal verification, atomically replace
+`Library/Application Support/WidgetSnapshot/snapshot.json` in the App Group
+and request a widget reload. Exclude the directory from backups. Protect the
+file with `completeUntilFirstUserAuthentication`. A snapshot failure does not
+undo a journal save. Widgets follow system appearance. Defer the estimate row.
 
 ## Timeline corrections
 Append corrections against the original entry ID (start ID for timed sessions).

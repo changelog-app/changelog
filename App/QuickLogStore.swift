@@ -18,6 +18,7 @@ final class QuickLogStore {
   }
 
   private let journal: Journal
+  private let publisher: SnapshotPublisher
   private var events: [CareEvent] = []
   private var timeline = Timeline(events: [])
   private var pendingRemoval: TimelineEntry?
@@ -39,8 +40,9 @@ final class QuickLogStore {
     timeline.pumpAmountTarget(for: entryID)
   }
 
-  init(journal: Journal) {
+  init(journal: Journal, publisher: SnapshotPublisher = .live) {
     self.journal = journal
+    self.publisher = publisher
   }
 
   func refresh() async {
@@ -52,7 +54,9 @@ final class QuickLogStore {
       pending = nil
     }
     phase = .working
-    guard await load(recovering: pending) else { return }
+    guard await load(recovering: pending, publish: summary == nil || pending != nil) else {
+      return
+    }
     if let pending {
       if events.contains(pending) {
         confirm(pending)
@@ -119,7 +123,7 @@ final class QuickLogStore {
   func retry() async -> Bool {
     guard phase == .retryable, case .failed(let event) = banner else { return false }
     phase = .working
-    guard await load(recovering: event) else { return false }
+    guard await load(recovering: event, publish: true) else { return false }
     if events.contains(event) {
       confirm(event)
       return true
@@ -132,7 +136,9 @@ final class QuickLogStore {
   }
 
   private func append(_ event: CareEvent) async -> Bool {
-    switch await CareLog.commit(event, expecting: expectedEntry, journal: journal) {
+    switch await CareLog.commit(
+      event, expecting: expectedEntry, journal: journal, publisher: publisher)
+    {
     case .invalidCorrection(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
       pendingRemoval = nil
@@ -177,9 +183,10 @@ final class QuickLogStore {
     }
   }
 
-  private func load(recovering event: CareEvent?) async -> Bool {
+  private func load(recovering event: CareEvent?, publish: Bool = false) async -> Bool {
     do {
-      events = try await journal.load(recovering: event)
+      events = try await CareLog.load(
+        journal: journal, recovering: event, publisher: publish ? publisher : nil)
       project()
       return true
     } catch {

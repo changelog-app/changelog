@@ -100,6 +100,7 @@ private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent 
   #expect(summary.lastNursing == long)
   #expect(summary.lastNursingSide == .left)
   #expect(summary.lastNursingEnd == time(180))
+  #expect(WidgetSnapshot(summary: summary, generatedAt: time(180)).lastFeedStart == instant.date)
 }
 
 @Test func validationUsesExactTimesAndHalfOpenIntervals() {

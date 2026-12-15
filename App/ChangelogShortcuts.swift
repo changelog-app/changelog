@@ -6,11 +6,20 @@ import Foundation
 struct ShortcutEnvironment {
   let journal: Journal
   let defaults: UserDefaults
-  var commit: @MainActor (CareEvent, Journal) async -> CommitResult = { event, journal in
-    if case .bottle(let amount, let milk) = event.kind {
-      return await CareLog.saveBottle(amount: amount, milk: milk, journal: journal)
+  let publisher: SnapshotPublisher
+  var commit: @MainActor (CareEvent, Journal) async -> CommitResult
+
+  init(journal: Journal, defaults: UserDefaults, publisher: SnapshotPublisher = .live) {
+    self.journal = journal
+    self.defaults = defaults
+    self.publisher = publisher
+    self.commit = { event, journal in
+      if case .bottle(let amount, let milk) = event.kind {
+        return await CareLog.saveBottle(
+          amount: amount, milk: milk, journal: journal, publisher: publisher)
+      }
+      return await CareLog.commit(event, journal: journal, publisher: publisher)
     }
-    return await CareLog.commit(event, journal: journal)
   }
 
   static var live: Self { Self(journal: CareJournal.shared, defaults: .standard) }
@@ -172,8 +181,9 @@ struct TimerStops {
     let observedNursing = choice == .pumping ? nil : nursing
     let observedPump = choice == .nursing ? nil : pump
     do {
-      let stops = try await env.journal.stopObserved(
-        nursingID: observedNursing?.id, pumpID: observedPump?.id, at: .now)
+      let stops = try await CareLog.stopObserved(
+        nursingID: observedNursing?.id, pumpID: observedPump?.id, at: .now, journal: env.journal,
+        publisher: env.publisher)
       if stops.count == 2 { return "Both stopped and saved on this iPhone." }
       if let stop = stops.first {
         switch (stop.kind, observedNursing, observedPump) {
