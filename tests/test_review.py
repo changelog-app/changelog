@@ -101,8 +101,10 @@ class ReviewTests(unittest.TestCase):
         files = [{"filename": "App/Quick.swift", "status": "modified", "additions": 3, "deletions": 1, "patch": "+ let x = 1"},
                  {"filename": ".github/workflows/factory-review.lock.yml", "status": "modified", "additions": 9, "deletions": 9,
                   "patch": "+ generated"}]
+        answer = plan | {"body": "Recorded your answer (2026-01-04T00:00:00Z):\n\n> Run on a locked phone.\n\n"
+                                 "<!-- factory-answer:v1:3:4:inbox:5:custom -->"}
         def api(path, **_):
-            return pr if path.endswith("/pulls/5") else files if "/files" in path else [plan]
+            return pr if path.endswith("/pulls/5") else files if "/files" in path else [plan, answer]
         with tempfile.TemporaryDirectory() as directory, \
                 patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
                            GITHUB_OUTPUT=str(Path(directory, "out"))), \
@@ -114,6 +116,9 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn(SCREENSHOTS_URL, text.split("screenshots_url=", 1)[0])
         self.assertIn("screenshots artifact (found by the factory in this PR's CI): present", text)
         self.assertIn("Published plan:\n\nFactory plan (v1)\nShow dark mode.", text)
+        # #228: a written owner answer goes beyond the plan's options; the critic must not call it scope drift.
+        self.assertIn("Owner decision on the plan (overrides its options):\n\nRecorded your answer (2026-01-04T00:00:00Z):"
+                      "\n\n> Run on a locked phone.\n\nPull request description:", text)
         self.assertIn("Pull request description:\n\nFixes #4\n\n![dark](shot.png)", text)
         self.assertNotIn("x" * 8_000, text)
         self.assertIn("- .github/workflows/factory-review.lock.yml [modified] +9 -9 (generated or binary, not inlined)", text)

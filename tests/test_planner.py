@@ -105,7 +105,7 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(plan.decision_needed)
         card = card_body(REPO, 7, plan, 42)
         self.assertEqual(card.splitlines()[0], "@kivarsha Which option?")
-        self.assertIn("A. Option A\nB. Option B\nRecommendation: A\n\nReply with the letter", card)
+        self.assertIn("A. Option A\nB. Option B\nRecommendation: A\n\nReply with the letter or 👍. With several cards open, start each line with the idea number, e.g. #231 A.", card)
         self.assertLessEqual(len(card.split()), 60)
 
     def test_recommendation_only_resolves_an_explicit_offered_letter_or_exact_option(self):
@@ -146,7 +146,8 @@ class PlanTests(unittest.TestCase):
         data.update(decision_needed=True, question="word " * 31 + "question?",
                     options=["One", "Two", "Three"], recommendation="One")
         card = card_body(REPO, 7, parse_plan(json.dumps(data)), 42)
-        self.assertLessEqual(len(card.split()), 60)
+        # Content budget unchanged; the multi-line answer footer (2026-12-15) adds 11 words to the card.
+        self.assertLessEqual(len(card.split()), 71)
 
     def test_existing_decision_prevents_replanning(self):
         source = subprocess.run(

@@ -111,16 +111,25 @@ delete the `github-pages` environment.
 ## Answer a decision
 
 Open the pinned **Decisions** issue and reply with the letter you want, or
-👍 (or `ok`) for the recommendation. Your reply wakes the controller right
-away. If more than one decision is waiting, put the issue number first, like
-`#205 A`. Reply `no` or 👎 to keep it on hold, or `?` to keep it paused while
-you ask on the source issue. Reactions on the comment that mentions you also
+👍 (or `ok`) for the recommendation. If no option fits, write your own answer
+in up to 300 characters, and Copilot will follow it instead of the options.
+While a decision is waiting, anything else you write there counts as your
+answer, so keep other notes on the source issue. Your reply wakes the
+controller right away. If more than one decision is waiting, put the issue
+number first, like `#205 A` or `#205 run it on a locked phone`. To answer
+several in one comment, put each on its own line (`#235 A`, then `#231 B`,
+then `#233 👍`). Lines that don't match get one reply listing just those;
+the rest still count. Reply `no`
+or 👎 to keep it on hold, or `?` to keep it paused while you ask on the
+source issue. Reactions on the comment that mentions you also
 work (👍 recommendation, 🚀 A, 🎉 B, ❤️ C), but the controller only reads them
 the next time it runs. Your latest answer counts; two different answers in
 the same second record nothing until you remove one.
 
-The source issue then gets a "Recorded your choice" comment, and the
-Decisions comment shows your choice and the date. The answer is final. To
+The source issue then gets a "Recorded your choice" comment (or "Recorded
+your answer" with your words quoted), and the Decisions comment shows your
+choice and the date. The answer is final. Editing an idea after its plan is
+posted doesn't re-plan it; open a new issue instead. To
 stop the work later, add `factory:rejected` or `factory:halt`, or close the
 issue. A label won't stop a Copilot session that has already started.
 

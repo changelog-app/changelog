@@ -184,7 +184,7 @@ jobs:
                   raise ValueError("invalid plan")
               if role == "implementer_sensitive":
                   fields.update(("choice", "receipt", "card"))
-                  if not all(positive(grant[k]) for k in ("receipt", "card")) or grant["choice"] not in ("A", "B", "C"):
+                  if not all(positive(grant[k]) for k in ("receipt", "card")) or grant["choice"] not in ("A", "B", "C", "custom"):
                       raise ValueError("invalid decision")
           else:
               raise ValueError("unknown assignment role")
@@ -253,6 +253,9 @@ jobs:
                           choice = grant["choice"]
                           receipt = (rf"Recorded your choice: {choice} \(\d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\dZ\)\.\n\n"
                                      rf"<!-- factory-answer:v1:{grant['plan']}:{grant['card']}:\w+:[1-9]\d*:{choice} -->")
+                          if choice == "custom":
+                              receipt = (r"Recorded your answer \(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\):\n\n(?:> [^\n]*\n)+\n"
+                                         rf"<!-- factory-answer:v1:{grant['plan']}:{grant['card']}:inbox:[1-9]\d*:custom -->")
                           if not any(c["id"] == grant["receipt"] and re.fullmatch(receipt, c["body"]) for c in rows):
                               raise ValueError("misbound decision authority")
           else:
@@ -286,9 +289,11 @@ jobs:
               agent = {"base_branch": "main", "model": g["model"]}
               if "receipt" in g:
                   r, c = g["receipt"], g["choice"]
-                  if type(r) != int or r < 1 or c not in ("A", "B", "C"):
+                  if type(r) != int or r < 1 or c not in ("A", "B", "C", "custom"):
                       raise ValueError("invalid decision")
-                  agent["custom_instructions"] = f"Owner choice: {c}. See https://github.com/{repo}/issues/{n}#issuecomment-{r}."
+                  link = f"https://github.com/{repo}/issues/{n}#issuecomment-{r}"
+                  agent["custom_instructions"] = (f"Owner choice: {c}. See {link}." if c != "custom" else
+                      f"Owner answered in writing instead of picking an option. Follow that answer over the plan's options: {link}.")
               resource, body = "assignees", {"assignees": ["copilot-swe-agent[bot]"], "agent_assignment": agent}
           response = json.loads(subprocess.check_output(["gh", "api", "--method", "POST",
               f"repos/{repo}/issues/{n}/{resource}", "--input", "-"], input=json.dumps(body).encode()))

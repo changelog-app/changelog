@@ -20,9 +20,15 @@ INBOX = 79
 EMOJI = {"rocket": "A", "hooray": "B", "heart": "C", "+1": "recommendation"}
 HOLDS = {"factory:halt", "factory:rejected"}
 # Owner decision 2026-12-14 (Project chat, option C): answer cards by comment; no self-dispatch.
+# Anything else the owner writes is a custom answer (#228): plain text, at most CUSTOM_MAX characters.
+TARGETED = re.compile(r"#([1-9]\d*)\s+(\S[\s\S]*)")
+CUSTOM_MAX = 300
 ANSWER = re.compile(r"(?:#([1-9]\d*)\s+)?([a-e]|ok|yes|no|\?|👍[\U0001F3FB-\U0001F3FF]?|👎[\U0001F3FB-\U0001F3FF]?)", re.I)
 RECEIPT = re.compile(r"Recorded your choice: ([ABC]) \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)\.\n\n"
                      r"<!-- factory-answer:v1:([1-9]\d*):([1-9]\d*):(?:reaction|source|inbox):[1-9]\d*:\1 -->")
+# Owner's own words, quoted line by line; assignment tells Copilot to follow them over the plan's options.
+CUSTOM = re.compile(r"Recorded your answer \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\):\n\n(?:> [^\n]*\n)+\n"
+                    r"<!-- factory-answer:v1:([1-9]\d*):([1-9]\d*):inbox:[1-9]\d*:custom -->")
 
 
 def timestamp(value):
@@ -82,12 +88,14 @@ def card_body(repo, number, plan, plan_id):
     options = "\n".join(f"{letter_}. " + re.sub(rf"^{letter_}[.:)]\s+", "", text)
                         for letter_, text in zip("ABC", plan.options))
     return (f"@{owner_login()} {plan.question}\n\n{options}\nRecommendation: {letter}\n\n"
-            "Reply with the letter (or 👍 for the recommendation).\n\n"
+            "Reply with the letter or 👍. With several cards open, start each line with the idea number, "
+            "e.g. #231 A.\n\n"
             f"Source: https://github.com/{repo}/issues/{number}#issuecomment-{plan_id}\n\n{marker(plan_id)}")
 
 
 def collapsed(choice, when, plan_id):
-    return f"✅ Decided: {choice} ({when.astimezone(timezone.utc).date()})\n\n{marker(plan_id)}"
+    decided = "your own answer" if choice == "custom" else choice
+    return f"✅ Decided: {decided} ({when.astimezone(timezone.utc).date()})\n\n{marker(plan_id)}"
 
 
 def receipt(entries, plan_id):
@@ -95,10 +103,13 @@ def receipt(entries, plan_id):
     found = []
     for c in entries:
         if bot(c) and f"<!-- factory-answer:v1:{plan_id}:" in c["body"]:
-            match = RECEIPT.fullmatch(c["body"])
-            if not match or not immutable(c) or int(match[3]) != plan_id:
+            if match := RECEIPT.fullmatch(c["body"]):
+                choice, when, plan, card = match[1], match[2], match[3], match[4]
+            elif match := CUSTOM.fullmatch(c["body"]):
+                choice, when, plan, card = "custom", match[1], match[2], match[3]
+            if not match or not immutable(c) or int(plan) != plan_id:
                 raise ValueError("invalid answer receipt")
-            found.append((positive(c.get("id")), match[1], timestamp(match[2]), int(match[4])))
+            found.append((positive(c.get("id")), choice, timestamp(when), int(card)))
     if not found:
         return None
     comment_id, choice, when, card_id = max(found)
@@ -106,24 +117,46 @@ def receipt(entries, plan_id):
 
 
 def parse_answer(body):
-    """(source or None, kind): letter, `ok`/`yes`/👍 recommendation, `no`/👎 hold, `?` question."""
-    match = ANSWER.fullmatch((body or "").strip())
+    """(source or None, kind): letter, `ok`/`yes`/👍 recommendation, `no`/👎 hold, `?` question, else custom."""
+    text = (body or "").strip()
+    match = ANSWER.fullmatch(text)
     if not match:
-        return None
+        targeted = TARGETED.fullmatch(text)
+        return ((int(targeted[1]), "custom") if targeted else (None, "custom")) if text else None
     word = match[2].lower()
     kind = (word.upper() if len(word) == 1 and "a" <= word <= "e" else "recommendation" if word in ("ok", "yes")
             or word[0] == "👍" else "hold" if word == "no" or word[0] == "👎" else "question")
     return (int(match[1]) if match[1] else None), kind
 
 
+def per_line(body):
+    """Lines of a multi-answer reply (every non-empty line `#N …`, at least two), else None."""
+    lines = [line.strip() for line in (body or "").strip().splitlines() if line.strip()]
+    return lines if len(lines) > 1 and all(TARGETED.fullmatch(line) for line in lines) else None
+
+
+def answer_text(body, number):
+    """The owner's own words for one source: its line in a multi-answer reply, else the whole reply."""
+    lines = per_line(body)
+    line = next((line for line in lines if parse_answer(line)[0] == number), None) if lines else body
+    return custom_text(line)
+
+
+def custom_text(body):
+    """Owner's own answer without the `#N` prefix, or None when it can't be recorded safely."""
+    text = (body or "").strip()
+    text = (targeted[2] if (targeted := TARGETED.fullmatch(text)) else text).strip()
+    return text if text and len(text) <= CUSTOM_MAX and "<!--" not in text and "-->" not in text else None
+
+
 def pending(repo, cards, needed):
-    """([(source, created)] for unanswered (never edited) cards whose source still needs a decision,
-    time of the newest collapsed card). Replies at or before that collapse were already read."""
+    """([(source, created, option letters)] for unanswered (never edited) cards whose source still needs a
+    decision, time of the newest collapsed card). Replies at or before that collapse were already read."""
     source = re.compile(rf"\nSource: https://github\.com/{re.escape(repo)}/issues/([1-9]\d*)#issuecomment-[1-9]\d*\n\n"
                         r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
     decided = re.compile(r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
-    waiting = [(int(m[1]), timestamp(c["created_at"])) for c in cards if bot(c) and immutable(c)
-               and (m := source.search(c["body"])) and int(m[1]) in needed]
+    waiting = [(int(m[1]), timestamp(c["created_at"]), set(re.findall(r"(?m)^(?:[^\sA-Z]+ )?([ABC])\. ", c["body"])))
+               for c in cards if bot(c) and immutable(c) and (m := source.search(c["body"])) and int(m[1]) in needed]
     since = max((timestamp(c["updated_at"]) for c in cards if bot(c) and not immutable(c) and decided.search(c["body"])),
                 default=None)
     return waiting, since
@@ -131,7 +164,8 @@ def pending(repo, cards, needed):
 
 def replies(cards, waiting, since):
     """Owner replies on #79 as ({source: [(when, kind, comment id)]}, [(comment id, note kind, text)]).
-    A bare reply needs exactly one card waiting when it was written; otherwise `#<source> <answer>`."""
+    A bare reply needs exactly one card waiting when it was written; otherwise `#<source> <answer>`,
+    one per line to answer several at once."""
     answers, notes = {}, []
     for c in cards:
         parsed = owner(c) and parse_answer(c.get("body"))
@@ -140,11 +174,31 @@ def replies(cards, waiting, since):
                 bot(x) and x["body"].endswith(f"<!-- factory-note:v1:{c['id']}:ambiguous -->") for x in cards):
             continue
         target, kind = parsed
-        open_ = sorted({n for n, created in waiting if created <= when})
+        letters = {n: options for n, created, options in waiting if created <= when}
+        open_ = sorted(letters)
         if not open_:
+            continue
+        if lines := per_line(c.get("body")):
+            targets, bad = [parse_answer(line)[0] for line in lines], []
+            for line in lines:
+                target, kind = parse_answer(line)
+                if (target not in letters or targets.count(target) > 1 or kind == "custom" and custom_text(line) is None
+                        or len(kind) == 1 and kind not in letters[target]):
+                    bad.append(line)
+                else:
+                    answers.setdefault(target, []).append((when, kind, positive(c.get("id"))))
+            if bad:
+                notes.append((c["id"], "lines", f"I couldn't use {'this line' if len(bad) == 1 else 'these lines'}: "
+                                                f"{', '.join(f'`{line}`' for line in bad)}. Waiting: "
+                                                f"{', '.join(f'#{n}' for n in open_)}. Check the number and the letter, "
+                                                "then send just those lines again."))
             continue
         if target in open_ or target is None and len(open_) == 1:
             n = target or open_[0]
+            if kind == "custom" and custom_text(c.get("body")) is None:
+                notes.append((c["id"], "long", f"Keep a written answer for #{n} under {CUSTOM_MAX} characters of plain "
+                                               f"text. Put details on #{n}, then reply here."))
+                continue
             answers.setdefault(n, []).append((when, kind, positive(c.get("id"))))
             if kind == "hold":
                 notes.append((c["id"], kind, f"On hold. #{n} stays paused until you reply with a letter."))
@@ -152,7 +206,8 @@ def replies(cards, waiting, since):
                 notes.append((c["id"], kind, f"#{n} stays paused. Ask your question on #{n}, then reply here with a letter."))
         else:
             notes.append((c["id"], "ambiguous", f"More than one decision is waiting ({', '.join(f'#{n}' for n in open_)}). "
-                                                f"Reply with the issue and the letter, like `#{open_[0]} A`."))
+                                                f"Start your reply with the issue, like `#{open_[0]} A` or "
+                                                f"`#{open_[0]} your answer`."))
     return answers, notes
 
 
@@ -174,7 +229,7 @@ def vote(reactions, card, plan, answers=()):
     votes += [(when, kind, "inbox", comment_id) for when, kind, comment_id in answers]
     votes = [(when, recommendation_letter(plan) if choice == "recommendation" else choice, kind, n)
              for when, choice, kind, n in votes if when >= since]
-    votes = [v for v in votes if v[1] in ("hold", "question") or v[1] and v[1] in letters]
+    votes = [v for v in votes if v[1] in ("hold", "question", "custom") or v[1] and v[1] in letters]
     latest = max(votes, default=None)
     if latest is None or len({choice for when, choice, *_ in votes if when == latest[0]}) != 1:
         return None
@@ -217,9 +272,15 @@ def reconcile(repo, issue, cards, answers=()):
             return set_labels(repo, number, labels, False)
         when, choice, kind, answer_id = latest
         stamp = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": (
-            f"Recorded your choice: {choice} ({stamp}).\n\n"
-            f"<!-- factory-answer:v1:{plan_id}:{card['id']}:{kind}:{answer_id}:{choice} -->")})
+        if choice == "custom":
+            text = answer_text(next(c["body"] for c in cards if c["id"] == answer_id), number).replace("\r\n", "\n")
+            quote = "".join(f"> {line}\n" for line in text.split("\n"))
+            receipt_body = (f"Recorded your answer ({stamp}):\n\n{quote}\n"
+                            f"<!-- factory-answer:v1:{plan_id}:{card['id']}:inbox:{answer_id}:custom -->")
+        else:
+            receipt_body = (f"Recorded your choice: {choice} ({stamp}).\n\n"
+                            f"<!-- factory-answer:v1:{plan_id}:{card['id']}:{kind}:{answer_id}:{choice} -->")
+        write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": receipt_body})
         recorded = choice, when, None, card["id"]
     choice, when, _, card_id = recorded
     if card and card["id"] == card_id and card["body"] != collapsed(choice, when, plan_id):

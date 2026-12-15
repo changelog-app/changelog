@@ -85,6 +85,8 @@ input hash, last edit and labels; decisions also need source plan and exact
 controller receipt (Actions bot, unedited, bound to plan + card). Only the
 controller writes receipts, after verified owner emoji on the #79 card or
 owner reply on #79 newer than card (bare reply only when one card waits).
+Free-text reply → quoted custom receipt (≤300 chars, no HTML comments);
+assign tells Copilot to follow the owner's words.
 Label or collapsed card alone cannot authorize. Reads and assignment not
 atomic: hold blocks next assignment, cannot cancel a started session.
 

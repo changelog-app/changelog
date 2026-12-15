@@ -226,10 +226,10 @@ Each text field and each option: at most 4,000 characters before trimming.
   match position (`A.`, `B.`, `C.`). Recommendation: just the single
   uppercase letter of an offered option.
 - No `@` (including mentions or email addresses), CR, or LF in the question,
-  any option, or the recommendation. Use plain words. The published decision
-  fits 60 words including boilerplate: question + all options +
-  recommendation must total at most `60 - 18 - 2 × option count`
-  whitespace-separated words (36 with three options).
+  any option, or the recommendation. Use plain words. Keep the decision
+  short: question + all options + recommendation must total at most
+  `60 - 18 - 2 × option count` whitespace-separated words (36 with three
+  options).
 
 Keep the issue form unchanged and open. It must contain each of the
 Problem, Desired outcome, Acceptance criteria and Sensitive areas headings,

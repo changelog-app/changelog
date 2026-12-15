@@ -118,10 +118,12 @@ bound PR head's `quick-log-screenshots` artifact URL when available.
 Models per role: `.github/factory/models.yml`.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
-as cards. Owner replies on #79 (letter, `ok`/👍 recommendation; `#<source>
-<letter>` when several wait); reply wakes controller. Card emoji still count
-on next wake. Controller records one final `Recorded your choice: X`
-receipt on the source issue and flips `needs:decision` → `decision:made`.
+as cards. Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
+≤300 chars; `#<source> …` when several wait, one per line for several);
+reply wakes controller. Card
+emoji still count on next wake. Controller records one final `Recorded your
+choice: X` (or quoted `Recorded your answer`) receipt on the source issue and
+flips `needs:decision` → `decision:made`.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run.
 #79 also gets stall, autonomy and privacy cards. Labels show status, never
 authorization ([receipt checks](THREAT-MODEL.md#credentials-and-admission));
