@@ -38,6 +38,8 @@ def notes(item, pull, reasons):
     found = list(dict.fromkeys(text for label, text in HOLDS if label in labels))
     if "factory:critic-skipped" in labels:
         found.append("Critic skipped (review failed open)")
+    if "factory:critic-partial" in labels:
+        found.append("Critic review partial (diff too large)")
     if pull:
         head, base = item["head"]["sha"], item["base"]["sha"]
         if not all(re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (head, base)):

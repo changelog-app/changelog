@@ -22,7 +22,12 @@ FIX = "<!-- factory-review-fix:v1:"
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
 HEADER = re.compile(r"Factory review \(v1\) ([a-f0-9]{40})\n")
 SHA = re.compile(r"[a-f0-9]{40}")
-MAX_DIFF = 40_000
+# Prompt data arrives as env vars (128 KiB each on Linux): header plus two diff chunks, 150 KB of patches (#223).
+DIFF_CAP, CHUNK, MAX_LISTED = 150_000, 100_000, 300
+PARTIAL = "factory:critic-partial"
+# Generated or binary: listed with line counts, never inlined.
+SUMMARIZED = re.compile(r"\.lock\.yml$|\.(?:png|jpe?g|gif|webp|pdf|zip|ipa)$|(?:^|/)pebble-tokens\.json$"
+                        r"|\.pbxproj$|(?:^|/)Package\.resolved$")
 SCREENSHOT_WAIT = 600
 
 
@@ -102,6 +107,55 @@ def screenshots(repo, n, head):
     return status
 
 
+def rank(path):
+    """App code first, then tests, other code and config, docs last."""
+    if path.endswith(".swift") or path.startswith(("App/", "Packages/")):
+        return 0
+    if re.search(r"(?:^|/)tests?/|Tests?/|(?:^|/)test_", path):
+        return 1
+    return 3 if path.endswith(".md") else 2
+
+
+def fenced(blocks):
+    body = "".join(blocks)
+    fence = "`" * max(3, max((len(m) for m in re.findall(r"`+", body)), default=0) + 1)
+    return f"{fence}diff\n{body}{fence}\n"
+
+
+def diff_sections(files):
+    """(two fenced chunks, unreviewed paths): whole-file patches by rank within DIFF_CAP, each chunk < CHUNK."""
+    chunks, total, unreviewed = [[]], 0, []
+    for f in sorted(files, key=lambda f: (rank(f["filename"]), f["filename"])):
+        path = f["filename"]
+        if SUMMARIZED.search(path):
+            continue
+        block = f"diff --git a/{path} b/{path}\n{f['patch']}\n" if f.get("patch") is not None else ""
+        size = len(block.encode())
+        if not block or total + size > DIFF_CAP or size > CHUNK - 1_000:
+            unreviewed.append(path)
+            continue
+        if sum(len(b.encode()) for b in chunks[-1]) + size > CHUNK - 1_000:
+            if len(chunks) == 2:
+                unreviewed.append(path)
+                continue
+            chunks.append([])
+        chunks[-1].append(block)
+        total += size
+    return [fenced(c) if c else "" for c in chunks + [[]] * (2 - len(chunks))], unreviewed
+
+
+def file_list(files, unreviewed):
+    lines = []
+    for f in files[:MAX_LISTED]:
+        path = f["filename"]
+        note = (" (generated or binary, not inlined)" if SUMMARIZED.search(path)
+                else " (NOT SHOWN: too large or no patch)" if path in unreviewed else "")
+        lines.append(f"- {path} [{f['status']}] +{f['additions']} -{f['deletions']}{note}")
+    if len(files) > MAX_LISTED:
+        lines.append(f"- … {len(files) - MAX_LISTED} more files not listed")
+    return "\n".join(lines)
+
+
 def collect():
     repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
     if n <= 0 or not SHA.fullmatch(head):
@@ -114,20 +168,26 @@ def collect():
         plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)\n")]
         if len(plans) == 1:
             plan = plans[0][:20_000]
-    diff = run("api", f"repos/{repo}/pulls/{n}", "-H", "Accept: application/vnd.github.diff")
-    if len(diff.encode()) > MAX_DIFF:
-        diff = diff.encode()[:MAX_DIFF].decode(errors="ignore") + "\n[diff truncated]"
+    files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
+    diffs, unreviewed = diff_sections(files)
     try:
         evidence = screenshots(repo, n, head)
     except GitHubOperationError:
         print("::warning::Quick Log screenshot artifact lookup failed.")
         evidence = None
     body = (pr["body"] or "")[:8_000]  # Claimed evidence, checked against plan and diff (#206 screenshots).
+    shots = ("present; the factory links it under your verdict" if evidence and evidence != "pending" else
+             "CI still running" if evidence == "pending" else "none found")
+    adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
     text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\nPull request description:\n\n{body}\n\n"
-            f"Pull request diff:\n\n```diff\n{diff}\n```")
-    fence = "EOF_" + secrets.token_hex(16)
+            f"Quick Log screenshots artifact (found by the factory in this PR's CI): {shots}\n\n"
+            f"Changed files ({len(files)}, +{adds} -{dels}):\n{file_list(files, unreviewed)}\n\n"
+            f"Pull request diff (whole files, app code first):")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        out.write(f"context<<{fence}\n{text}\n{fence}\n")
+        for key, value in (("context", text), ("diff_1", diffs[0]), ("diff_2", diffs[1])):
+            fence = "EOF_" + secrets.token_hex(16)
+            out.write(f"{key}<<{fence}\n{value}\n{fence}\n")
+        out.write(f"partial={'true' if unreviewed else 'false'}\n")
         out.write(f"screenshots_url={evidence if evidence and evidence != 'pending' else ''}\n")
         if evidence == "pending":
             print("Quick Log screenshot CI is still pending.")
@@ -166,6 +226,10 @@ def verify():
             or not SHA.fullmatch(head)):
         raise ValueError("Unverified review comment")
     if valid(comment["body"], head):
+        if os.environ.get("PARTIAL") == "true":
+            pull(repo, n, head)
+            run("label", "create", PARTIAL, "--color", "fbca04", "--force", "--repo", repo)
+            run("api", "--method", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={PARTIAL}")
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:
             if not re.fullmatch(rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*", url):

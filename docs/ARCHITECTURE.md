@@ -108,7 +108,8 @@ plan with a `Critic (plan-critic):` line (missing → `factory:critic-skipped`,
 plan still publishes). Build: admission dispatches `factory-review` (Sonnet)
 once per managed PR when green and finished; must-fix → one `@copilot`
 round via repair; run ends without usable verdict → admit at once, no
-verdict in 30 min → admit; both + `factory:critic-skipped`.
+verdict in 30 min → admit; both + `factory:critic-skipped`. Diff over 150 KB
+→ verdict still counts, PR flagged `factory:critic-partial`.
 After verdict verification, the route job posts a separate comment with the
 bound PR head's `quick-log-screenshots` artifact URL when available.
 Models per role: `.github/factory/models.yml`.

@@ -92,25 +92,47 @@ class ReviewTests(unittest.TestCase):
             with self.subTest(bad=bad[-60:]):
                 self.assertFalse(review.valid(bad, HEAD))
 
-    def test_collect_gives_critic_plan_description_and_diff(self):
+    def test_collect_gives_critic_plan_description_files_and_diff(self):
         # #206: screenshots claimed in the description failed plan criteria; critic must see the claim.
+        # #223: 40 KB cap hid most of the PR; critic said the artifact was missing though CI had it.
         pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"},
               "body": "Fixes #4\n\n![dark](shot.png)" + "x" * 9_000}
         plan = {"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t", "body": "Factory plan (v1)\nShow dark mode."}
+        files = [{"filename": "App/Quick.swift", "status": "modified", "additions": 3, "deletions": 1, "patch": "+ let x = 1"},
+                 {"filename": ".github/workflows/factory-review.lock.yml", "status": "modified", "additions": 9, "deletions": 9,
+                  "patch": "+ generated"}]
+        def api(path, **_):
+            return pr if path.endswith("/pulls/5") else files if "/files" in path else [plan]
         with tempfile.TemporaryDirectory() as directory, \
                 patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
                            GITHUB_OUTPUT=str(Path(directory, "out"))), \
-                patch.object(review, "api", side_effect=lambda path, **_: pr if path.endswith("/pulls/5") else [plan]), \
-                patch.object(review, "run", return_value="+ diff"), \
+                patch.object(review, "api", side_effect=api), \
                 patch.object(review, "screenshots", return_value=SCREENSHOTS_URL):
             review.collect()
             text = Path(directory, "out").read_text()
-        self.assertTrue(text.endswith(f"screenshots_url={SCREENSHOTS_URL}\n"))
+        self.assertTrue(text.endswith(f"partial=false\nscreenshots_url={SCREENSHOTS_URL}\n"))
         self.assertNotIn(SCREENSHOTS_URL, text.split("screenshots_url=", 1)[0])
+        self.assertIn("screenshots artifact (found by the factory in this PR's CI): present", text)
         self.assertIn("Published plan:\n\nFactory plan (v1)\nShow dark mode.", text)
         self.assertIn("Pull request description:\n\nFixes #4\n\n![dark](shot.png)", text)
         self.assertNotIn("x" * 8_000, text)
-        self.assertIn("```diff\n+ diff\n```", text)
+        self.assertIn("- .github/workflows/factory-review.lock.yml [modified] +9 -9 (generated or binary, not inlined)", text)
+        self.assertIn("```diff\ndiff --git a/App/Quick.swift b/App/Quick.swift\n+ let x = 1\n```", text)
+        self.assertNotIn("+ generated", text)
+
+    def test_diff_keeps_app_code_first_within_two_chunks_and_names_the_rest(self):
+        def f(path, size, patch="+"):
+            return {"filename": path, "patch": patch * size if patch else None}
+        files = [f("docs/a.md", 20_000), f("tests/test_a.py", 30_000), f("App/B.swift", 60_000), f("App/A.swift", 60_000),
+                 f("scripts/c.py", 10_000), f("App/icon.png", 1, None), f("App/huge.swift", 120_000), f("README.md", 5, "```")]
+        (one, two), unreviewed = review.diff_sections(files)
+        self.assertTrue(one.startswith("```diff\ndiff --git a/App/A.swift"))
+        self.assertTrue(two.startswith("`" * 16 + "diff\ndiff --git a/App/B.swift"))  # README patch holds 15 backticks
+        self.assertEqual(unreviewed, ["App/huge.swift", "tests/test_a.py", "docs/a.md"])
+        self.assertTrue(all(len(c.encode()) < review.CHUNK for c in (one, two)))
+        self.assertIn("scripts/c.py", two)
+        self.assertIn("````diff", review.fenced(["+ ```\n"]))
+        self.assertEqual(review.diff_sections([f("App/a.png", 1)]), (["", ""], []))
 
     def test_bot_dispatched_review_and_planner_retry_wake_the_controller(self):
         # #213 stall: verdict must-fix at 21:47Z, no controller run for 80 min (no workflow_run from Actions-token runs).
@@ -145,6 +167,18 @@ class ReviewTests(unittest.TestCase):
         good = bot | {"body": body()}
         self.assertEqual(review.state([marker, good]), ("clean", None))
         self.assertEqual(review.state([marker | {"updated_at": "edited"}])[0], "none")
+
+    def test_partial_review_is_labelled_after_a_valid_verdict(self):
+        calls = []
+        comment = {"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t", "body": body(),
+                   "issue_url": "https://api.github.com/repos/o/r/issues/5"}
+        with patch.object(review, "run", lambda *args, **_: calls.append(args) or "{}"), \
+                patch.object(review, "api", return_value=comment), patch.object(review, "pull"), \
+                patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, COMMENT_ID="9",
+                           PARTIAL="true", SCREENSHOTS_URL=""):
+            self.assertEqual(review.verify(), 0)
+        self.assertEqual(calls[-1], ("api", "--method", "POST", "repos/o/r/issues/5/labels", "-f",
+                                     "labels[]=factory:critic-partial"))
 
     def test_plan_critic_line_present_once_and_not_unavailable(self):
         self.assertTrue(critic_ran("Factory plan (v1)\nCritic (plan-critic): no must-fix\n"))
