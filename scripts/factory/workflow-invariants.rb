@@ -141,9 +141,10 @@ module FactoryWorkflowInvariants
       end
       raise ArgumentError, "secret outside allowlist" unless (secrets(job) - allowed).empty? && secrets(job.except("steps")).empty?
       privileged = env || !writes.empty?
+      main_push = path == CI && main_only?(job) && condition(job).include?("github.event_name == 'push'") &&
+        RELEASE_RUNNERS.include?(job["runs-on"])
       # Owner decision 2026-12-14: one main-push TestFlight job may hold App Store Connect secrets on the iOS runner.
-      release = path == CI && id == "testflight" && env == "testflight" && writes.empty? && main_only?(job) &&
-        condition(job).include?("github.event_name == 'push'") && RELEASE_RUNNERS.include?(job["runs-on"])
+      release = main_push && id == "testflight" && env == "testflight" && writes.empty?
       if privileged
         raise ArgumentError, "untrusted execution environment" unless
           (release || job["runs-on"].to_s.match?(/\Aubuntu-(?:slim|latest|[0-9]{2}\.04)\z/)) &&

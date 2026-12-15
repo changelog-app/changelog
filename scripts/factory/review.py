@@ -162,12 +162,16 @@ def collect():
         raise ValueError("Invalid review input")
     pr = pull(repo, n, head)
     links = re.findall(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$", pr["body"] or "")
-    plan = "No linked plan found."
+    plan, decision = "No linked plan found.", "none"
     if len(links) == 1:
         rows = api(f"repos/{repo}/issues/{links[0]}/comments?per_page=100", paginate=True)
         plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)\n")]
         if len(plans) == 1:
             plan = plans[0][:20_000]
+        # A written owner answer can go beyond the plan's options (#228); it is not scope drift.
+        receipts = [c["body"] for c in rows if bot(c) and c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
+        if receipts:
+            decision = receipts[-1].split("\n\n<!--", 1)[0][:2_000]
     files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
     diffs, unreviewed = diff_sections(files)
     try:
@@ -179,7 +183,9 @@ def collect():
     shots = ("present; the factory links it under your verdict" if evidence and evidence != "pending" else
              "CI still running" if evidence == "pending" else "none found")
     adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
-    text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\nPull request description:\n\n{body}\n\n"
+    text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\n"
+            f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
+            f"Pull request description:\n\n{body}\n\n"
             f"Quick Log screenshots artifact (found by the factory in this PR's CI): {shots}\n\n"
             f"Changed files ({len(files)}, +{adds} -{dels}):\n{file_list(files, unreviewed)}\n\n"
             f"Pull request diff (whole files, app code first):")

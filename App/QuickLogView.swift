@@ -9,6 +9,7 @@ struct QuickLogView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @AppStorage("nextFeedIntervalMinutes") private var intervalMinutes = 0
   @State private var bottlePresented = false
   @State private var amount = ""
 
@@ -64,6 +65,10 @@ struct QuickLogView: View {
         if typeSize.isAccessibilitySize { actions }
         if let summary = store.summary {
           RecordTray(summary: summary, now: now)
+          EstimateBox(
+            estimate: summary.nextFeedEstimate(intervalMinutes: intervalMinutes),
+            intervalMinutes: intervalMinutes
+          )
         }
         let version =
           Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String

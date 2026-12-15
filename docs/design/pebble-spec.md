@@ -4,6 +4,8 @@ Pebble is the UI design for Changelog, an iPhone baby-care tracker for two careg
 
 The tokens in `pebble-tokens.json` are the source of truth for values; this file explains how to use them. Mockups for checking by eye are in `mockups/`.
 
+Pumping, concurrent nursing and pumping timers, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
+
 Target: iPhone only, iOS 26 or later, SwiftUI, Liquid Glass system bars. All sizes are in points.
 
 ## 1. Principles
@@ -28,6 +30,7 @@ There are three palettes:
 
 Night setting: Settings > Display > Night palette, with **Off**, **On** and **Automatic** (default). Automatic is active from 10:00 PM to 6:00 AM local time. Store it in `@AppStorage("nightPalette")`.
 Until Changelog has a Settings screen, use iOS Settings > Apps > Changelog > Display > Night palette.
+Feed interval sits beside Night palette. Default: Off.
 
 Resolve the mode once at the root and pass it down:
 
@@ -147,7 +150,7 @@ SF Pro Rounded everywhere: apply `.fontDesign(.rounded)` once at the root. Use t
 | `sectionHeader` | 12/15 | Semibold | `.caption.weight(.semibold)`, `.textCase(.uppercase)`, `.tracking(0.6)` | "AFTERNOON" |
 | `meta` | 15/20 | Medium | `.subheadline.weight(.medium)` | Timeline day summary and sync line |
 | `estimate` | 16/21 | Medium, time Bold | `.callout.weight(.medium)`; time `.bold()` | Estimate box main line |
-| `estimateFootnote` | 13/17 | Regular | `.footnote` | "From the last 3 feeds" |
+| `estimateFootnote` | 13/17 | Regular | `.footnote` | "Every 2 h 30 min, from your setting" |
 | `logButtonLabel` | 17/20 | Semibold | `.headline` | "Bottle", "Diaper", "Nursing" |
 | `stopLabel` | 16/19 | Semibold | `.callout.weight(.semibold)` | "Stop nursing" on the big button, on two lines |
 | `pillLabel` | 15/18 | Semibold | `.subheadline.weight(.semibold)` | "Switch to right", "Retry", accessory buttons |
@@ -231,7 +234,7 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 
 ### Today (Quick log), with a feed running
 
-Local journal version: omit the Caregivers button and estimate. Show
+Local journal version: omit the Caregivers button. Show
 the start time and record ages without attribution or sync status. Records
 stay read-only: no chevron or edit hint. Bottle opens a sheet for the optional
 amount and unit. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
@@ -250,12 +253,7 @@ Top to bottom inside a `ScrollView`, 16 pt side margins:
    - Bottle: chip with the bottle glyph, "Bottle, 120 mL" (`rowTitle`), "2 h 5 min ago, by Partner" (`rowSubtitle`), and a trailing `chevron.right` in `textSecondary`.
    - Diaper: the same layout, "Diaper, wet", "45 min ago, by Partner".
    - Tapping a row opens that entry for editing.
-4. **Estimate box**:
-   - A dashed outline in `estimateOutline`, 1.5 pt, dash [5, 4], radius 22, with no fill.
-   - Leading `clock` icon.
-   - Line 1: "Next feed estimate: around **5:15 PM**".
-   - Line 2: "From the last 3 feeds" (`estimateFootnote`).
-5. **Log buttons**, pinned with `.safeAreaInset(edge: .bottom)` so they stay 24 pt above the tab bar. Three equal raised buttons, 106 tall, 12 apart, each a glyph above a label:
+4. **Log buttons**, pinned with `.safeAreaInset(edge: .bottom)` so they stay 24 pt above the tab bar. Three equal raised buttons, 106 tall, 12 apart, each a glyph above a label:
    - **Bottle** (bottle glyph).
    - **Stop nursing**: `stopFill`, label on two lines "Stop" / "nursing" in `stopLabel` color, `stop.fill` glyph. It replaces the Nursing button while a feed runs.
    - **Diaper** (diaper glyph).
@@ -270,6 +268,11 @@ The content scrolls under the log buttons. There are no other bottom controls on
   - Status line: "Ended 3:20 AM by you. Saved on this iPhone. Waiting to sync."
   - If the last feed was a bottle, the value is "90 mL" and the label is "bottle".
 - The middle log button becomes **Nursing** (`circle.lefthalf.filled` glyph, normal log button style). Tapping it asks for the side (Left, Right, Both) in a small menu, then starts the timer.
+- **Estimate box**, after the record tray:
+  - Dashed `estimateOutline`, 1.5 pt, dash [5, 4], radius 22, no fill.
+  - Leading `clock` icon. Padding: 12 pt vertical, 16 pt horizontal. Icon gap: 12 pt.
+  - "Next feed estimate: around **5:15 PM**".
+  - "Every 2 h 30 min, from your setting" (`estimateFootnote`).
 
 ### Timeline, with a feed running
 
@@ -343,7 +346,7 @@ Section rules:
 
 ### Estimate box
 - Dashed outline only. Not tappable on Today; a tap may open an explanation sheet later, but it must never set an alarm or reminder.
-- If there are fewer than 3 feeds, show "Next feed estimate appears after 3 feeds."
+- Hide the box while nursing. When idle, show the off or no-feed copy below if needed.
 
 ### Bottom accessory (every tab except Today, only while a feed runs)
 - Attach `.tabViewBottomAccessory { ... }` to the `TabView`.
@@ -435,8 +438,10 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Estimate**
 - "Next feed estimate: around 5:15 PM"
-- "From the last 3 feeds"
-- "Next feed estimate appears after 3 feeds."
+- "Every 2 h 30 min, from your setting"
+- "Next feed estimate is off"
+- "Turn it on in Settings › Changelog › Feed interval."
+- "Next feed estimate: after the first feed"
 
 **Timeline**
 - "Timeline"
@@ -508,7 +513,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 ### VoiceOver
 - Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
 - Don't announce every second. The elapsed value is read on focus.
-- Estimate box label: "Next feed estimate, around 5:15 PM, from the last 3 feeds."
+- Estimate box: combine both lines into one element. Hide the decorative clock from VoiceOver.
 - Icon-only nav buttons are labelled "Caregivers" and "Add entry".
 - Section headers get `.accessibilityAddTraits(.isHeader)`.
 - Sync and save results are announced once with `AccessibilityNotification.Announcement`.
@@ -531,7 +536,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
   - "Couldn't sync. Tap to retry."
   - Never say the partner has seen something.
 - **One running feed at a time.** If the partner stops it on their phone, this phone's card changes to the idle Last feed card on the next sync.
-- **Estimate:** the average interval of the last 3 feeds, added to the last feed's start. It is always labelled as an estimate, with no countdown and no notifications.
+- **Estimate:** add the caregiver's interval to the last bottle or nursing start, whichever is later. Keep "around" even after the time passes. No countdown or notifications.
 - **Night palette:** see section 2. It changes colors, depth and press motion, never journal data.
 
 ## 17. Mockups

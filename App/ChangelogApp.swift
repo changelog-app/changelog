@@ -3,10 +3,7 @@ import SwiftUI
 
 @main
 struct ChangelogApp: App {
-  @State private var store = QuickLogStore(
-    journal: Journal(
-      url: URL.applicationSupportDirectory.appending(path: "CareJournal/events.jsonl"))
-  )
+  @State private var store = QuickLogStore(journal: CareJournal.shared)
 
   var body: some Scene {
     WindowGroup {

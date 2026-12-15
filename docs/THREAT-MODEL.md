@@ -35,6 +35,11 @@ proof of enforcement.
   can go beyond its plan or weaken in-repo guards for future PRs. No
   dedicated post-merge smoke or auto-revert for non-privacy regressions.
   No Swift CodeQL shadow run to surface findings outside normal CI.
+- 2026-12-15: Swift CodeQL returns as CI job `codeql-swift` (main push,
+  App and Core, read-only token). No Security tab upload: code scanning
+  rejects advanced CodeQL while default setup is on. Any finding fails the
+  job as annotation. PRs get no Swift scan (macOS capacity); findings show
+  after merge.
 
 ## Credentials and admission
 
@@ -85,6 +90,8 @@ input hash, last edit and labels; decisions also need source plan and exact
 controller receipt (Actions bot, unedited, bound to plan + card). Only the
 controller writes receipts, after verified owner emoji on the #79 card or
 owner reply on #79 newer than card (bare reply only when one card waits).
+Free-text reply → quoted custom receipt (≤300 chars, no HTML comments);
+assign tells Copilot to follow the owner's words.
 Label or collapsed card alone cannot authorize. Reads and assignment not
 atomic: hold blocks next assignment, cannot cancel a started session.
 

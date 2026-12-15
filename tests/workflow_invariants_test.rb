@@ -107,6 +107,16 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(release, "ci-ios")
   end
 
+  def test_codeql_swift_holds_no_write_token
+    ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
+      .transform_keys { |key| key == true ? "on" : key }
+    scan = ci["jobs"]["codeql-swift"]
+    check = ->(job) { policy(ci.merge("jobs" => ci["jobs"].merge("codeql-swift" => job)), I::CI) }
+    assert_empty check.call(scan)
+    assert_equal "never", scan["steps"].find { |step| step["uses"]&.include?("codeql-action/analyze") }.dig("with", "upload")
+    refute_empty check.call(scan.merge("permissions" => { "contents" => "read", "security-events" => "write" }))
+  end
+
   def test_sparse_checkout_only_for_generated_gh_aw_runs
     sparse = { "persist-credentials" => false, "sparse-checkout" => ".github\n", "sparse-checkout-cone-mode" => true }
     job = { "runs-on" => "ubuntu-latest", "environment" => "factory", "permissions" => { "contents" => "read" },

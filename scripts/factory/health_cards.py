@@ -33,7 +33,8 @@ def publish(repo, candidates, now):
     live = api(f"repos/{repo}/issues/{n}")
     if live["state"] != "open" or live["updated_at"] != since or any(
         label["name"] in {"factory:halt", "factory:parked", "needs:decision", "factory:rejected",
-                          "factory:blocked", "factory:major-pending", "blocked"} for label in live["labels"]
+                          "factory:blocked", "factory:major-pending", "blocked", "factory:stalled"}
+        for label in live["labels"]
     ):
         return
     card(repo, f"stall:{n}:{since}", f"No progress on #{n}.", f"Checked the open {kind}, labels and last update.",

@@ -114,26 +114,34 @@ final class QuickLogStore {
   }
 
   private func append(_ event: CareEvent) async -> Bool {
-    do {
-      try await journal.append(event)
-    } catch JournalError.invalidCorrection(let error) {
+    switch await CareLog.commit(event, journal: journal) {
+    case .invalidCorrection(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
       pendingRemoval = nil
       banner = .rejected(Self.message(for: error))
       phase = .ready
       failedCount += 1
       return false
-    } catch {
+    case .saved:
+      // Reload entries written by shortcuts since the last refresh.
+      if await load(recovering: nil) {
+        confirm(event)
+      } else {
+        updateUndo(for: event)
+        savedCount += 1
+      }
+      return true
+    case .alreadyRunning, .notRunning, .feedChanged:
+      banner = nil
+      if await load(recovering: nil) { phase = .ready }
+      return false
+    case .needsFirstUnlock, .notConfirmed:
       // Verification can fail after a write lands. Retry must check the same event.
       banner = .failed(event)
       phase = .retryable
       failedCount += 1
       return false
     }
-    events.append(event)
-    project()
-    confirm(event)
-    return true
   }
 
   private func load(recovering event: CareEvent?) async -> Bool {
@@ -161,6 +169,13 @@ final class QuickLogStore {
   }
 
   private func confirm(_ event: CareEvent) {
+    updateUndo(for: event)
+    banner = .saved(event)
+    phase = .ready
+    savedCount += 1
+  }
+
+  private func updateUndo(for event: CareEvent) {
     if case .correction(let id, let replacement) = event.kind {
       if replacement == nil {
         undoEntry = pendingRemoval
@@ -169,8 +184,5 @@ final class QuickLogStore {
         undoEntry = nil
       }
     }
-    banner = .saved(event)
-    phase = .ready
-    savedCount += 1
   }
 }
