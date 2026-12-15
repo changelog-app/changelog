@@ -53,24 +53,25 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func exerciseTimelineNote(_ app: XCUIApplication) {
+    let originalText = "Walk \(UInt32.random(in: 100_000_000...999_999_999))"
+    let updated = "\(originalText) outside"
     app.tabBars.buttons["Timeline"].tap()
     app.buttons["addEntry"].tap()
     app.buttons["Add note"].tap()
     let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
     text.tap()
-    text.typeText("Morning walk")
+    text.typeText(originalText)
     let save = app.buttons["entrySave"]
     save.tap()
     assertSaved("Note saved on this iPhone", in: app)
-    let original = row("timelineRow", labeled: "Note: Morning walk", in: app)
+    let original = row("timelineRow", labeled: "Note: \(originalText)", in: app)
     XCTAssertTrue(original.waitForExistence(timeout: 10))
     original.tap()
-    // The field wraps at larger sizes; read the edited text instead of assuming caret placement.
     text.tap()
-    text.typeText("!")
-    let updated = text.value as? String ?? ""
-    XCTAssertEqual(updated.replacingOccurrences(of: "!", with: ""), "Morning walk")
-    XCTAssertNotEqual(updated, "Morning walk")
+    // Tap below the short note's last line to put the caret at the end.
+    text.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9)).tap()
+    text.typeText(" outside")
+    XCTAssertEqual(text.value as? String, updated)
     save.tap()
     assertSaved("Changes saved on this iPhone", in: app)
     let edited = row("timelineRow", labeled: "Note: \(updated)", in: app)
