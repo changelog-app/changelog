@@ -65,6 +65,10 @@ class ReportTests(unittest.TestCase):
                 retro.report(REPO, now)
             return post.call_count, cards.call_args.args[1]
         self.assertEqual(run("skipped"), (0, [(retro.timestamp(stamp), 2, "issue"), (retro.timestamp(stamp), 4, "pull request")]))
+        # #233 card: its PR #252 was busy until 20:41Z; an idea with an open PR is measured by the PR.
+        pulls[0]["body"] = "Adds growth notes.\n\nFixes changelog-app/changelog#2"
+        self.assertEqual(run("skipped")[1], [(retro.timestamp(stamp), 4, "pull request")])
+        del pulls[0]["body"]
         self.assertEqual(retro.notes(item(9, "factory:critic-skipped"), False, set()), ["Critic skipped (review failed open)"])
         self.assertEqual(retro.notes(item(9, "factory:critic-partial"), False, set()), ["Critic review partial (diff too large)"])
         self.assertEqual(retro.notes(pulls[0], True, {"4:queue_unverified"}),

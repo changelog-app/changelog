@@ -52,6 +52,9 @@ class RepairTests(unittest.TestCase):
             wake()
             self.assertEqual(len(comments), count)
         self.assertEqual(parked, [(f"repos/{REPO}/issues/7", "d" * 40)])
+        # #252: labelling a PR via the issues API needs pull-requests: write; read-only made park 403 silently.
+        self.assertEqual(load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["repair"]["permissions"]["pull-requests"],
+                         "write")
         comments.clear()
         self.worker["api"] = Mock(side_effect=[[], [], PR, [], PR, [], [], PR | {"labels": [{"name": "factory:halt"}]}])
         self.worker["repair"](PR, REPO, [], 17, "synthetic")

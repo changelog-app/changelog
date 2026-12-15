@@ -138,8 +138,9 @@ jobs:
   ci-ios:
     name: ci-ios
     # Main push reuses merge-group ci-ios by SHA (coordinator 2026-12-15): runs on main only without that proof.
-    needs: proof
-    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
+    # Owner 2026-12-15: PRs and merge groups touching no TRIGGERS path (scripts/ci_paths.py) skip it.
+    needs: [proof, paths]
+    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
     runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 30
     permissions:
@@ -282,27 +283,45 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       tested: ${{ steps.proof.outputs.tested }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Find a merge-group ci-ios pass for this SHA
         id: proof
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
-        run: |
-          tested=false
-          runs="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=merge_group&head_sha=$HEAD_SHA&per_page=20" \
-            --jq '.workflow_runs[] | select(.head_sha == env.HEAD_SHA) | .id')" || runs=""
-          for id in $runs; do
-            if gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
-                --jq 'any(.jobs[]; .name == "ci-ios" and .conclusion == "success")' | grep -qx true; then
-              tested=true
-            fi
-          done
-          echo "Merge-group ci-ios passed for $HEAD_SHA: $tested" >> "$GITHUB_STEP_SUMMARY"
-          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+        run: python3 -I scripts/ci_paths.py proof | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+
+  paths:
+    # Owner 2026-12-15: factory/docs-only PRs skip ci-ios. Any doubt or failure → ci-ios runs.
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.paths.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check ci-ios trigger paths
+        id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: python3 -I scripts/ci_paths.py skip | tee -a "$GITHUB_OUTPUT"
 
   resolve:
     if: >-

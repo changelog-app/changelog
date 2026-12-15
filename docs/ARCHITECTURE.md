@@ -189,8 +189,9 @@ with an open native `blocked by` dependency hold no slot. Issue with prior
 Copilot assignment never reassigned; investigate stalls manually.
 Assignment live since [#29](https://github.com/kivarsha/changelog/pull/29).
 
-`enable` admits a PR when required `ci-core` + `ci-ios` pass, Copilot
-session finished on live head, no hold label, author allowlisted,
+`enable` admits a PR when required `ci-core` + `ci-ios` pass (`ci-ios`
+skipped counts), no Copilot session running or `@copilot` request pending
+(an owner push after the last session is fine, #253), no hold label, author allowlisted,
 Copilot-managed or ready Dependabot. Native merge queue
 ([#143](https://github.com/changelog-app/changelog/issues/143)) tests the
 merge-group SHA against `main`; PR branches need no update. Holds cancel
@@ -252,7 +253,7 @@ proposals. Compare agent docs and README status with merged work; batch
 README updates in one PR with `humanizer`, manually: retro has no approved
 PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):
 one #79 card for the oldest eligible item after four hours without
-progress; a missed canary uses the same path.
+progress (an idea with an open PR that closes it is measured by that PR); a missed canary uses the same path.
 
 ### Autonomy gate
 
@@ -297,9 +298,14 @@ Owner ideas still use gh-aw sanitized text.
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. Red PR `ci-ios` uploads XCTest failure
-screenshots as artifact `ci-ios-failure` (7 days). Main push reuses
+screenshots as artifact `ci-ios-failure` (7 days). Owner 2026-12-15:
+factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
+when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
+controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
+scripts ci-ios runs; pinned by test, grows only); any doubt runs it. Main push reuses
 merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
-merge-group CI run on the same SHA whose `ci-ios` passed; only without it does
+merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
+`TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
 `ci-ios`. Main push = 2 macOS jobs (`build` + `testflight`). 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact

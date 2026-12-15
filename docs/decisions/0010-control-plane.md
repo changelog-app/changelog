@@ -16,7 +16,10 @@ finding fails it. No upload (default setup, kept for actions, python, ruby,
 blocks advanced uploads). Controller opens one verified `factory:codeql`
 idea per rule + file (coordinator relay 2026-12-15). Main push reuses
 merge-group ci-ios by SHA; `testflight` needs that proof or a passing
-`ci-ios` (coordinator relay 2026-12-15). Supersedes
+`ci-ios` (coordinator relay 2026-12-15). Owner 2026-12-15: factory/docs-only
+PRs skip ci-ios (job `paths`, `scripts/ci_paths.py` `TRIGGERS`; merge groups
+too; a skipped merge-group ci-ios counts for `testflight` only with no trigger
+change since the last tested main). Supersedes
 [#159 choice C](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
 [#161 choice A](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839),
 [#151](https://github.com/changelog-app/changelog/issues/151), [#89](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044)

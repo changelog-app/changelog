@@ -63,16 +63,21 @@ def check_runs(head):
         raise ValueError("Incomplete check run pages")
     return runs
 
+# Owner 2026-12-15: ci-ios skips on PRs and merge groups touching no app, test or build path (scripts/ci_paths.py).
+SKIPPABLE = {"ci-ios"}
+
 def green(head, rules, checks):
-    if {r["context"] for r in rules} - {c["name"] for c in checks} or any(c["state"] != "SUCCESS" for c in checks):
+    if {r["context"] for r in rules} - {c["name"] for c in checks} or any(
+            c["state"] != "SUCCESS" and not (c["state"] == "SKIPPED" and c["name"] in SKIPPABLE) for c in checks):
         return False
     runs = check_runs(head)
     for rule in rules:
         issuer = rule.get("integration_id")
         matches = [c for c in runs if c["name"] == rule["context"] and
                    (issuer in (None, -1) or c["app"]["id"] == issuer)]
+        ok = {"success", "skipped"} if rule["context"] in SKIPPABLE else {"success"}
         if (not matches and issuer not in (None, -1) or
-                any(c["status"] != "completed" or c["conclusion"] != "success" for c in matches)):
+                any(c["status"] != "completed" or c["conclusion"] not in ok for c in matches)):
             return False
     return True
 
@@ -119,8 +124,9 @@ def finished(n, p):
             e["event"] != ("copilot_work_finished" if i % 2 else "copilot_work_started")
             for i, e in enumerate(work)) or any(a >= b for a, b in zip(times, times[1:]))):
         return False
-    last = pushed(p)
-    if last is None or last >= times[-1]:
+    # A push after the last session (owner fix, conflict merge: #253) is fine; only a running session or a
+    # pending @copilot request waits.
+    if pushed(p) is None:
         return False
     inline = api(f"pulls/{n}/comments?per_page=100", pages=True)
     for e in [*events, *inline]:

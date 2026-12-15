@@ -18,8 +18,9 @@ module FactoryWorkflowInvariants
   CI_GUARDS = [
     "!cancelled()", "always()",
     "!cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'))",
-    # ci-ios: main push reuses the merge-group pass by SHA; PRs and merge groups always run it.
-    "!cancelled() && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true'))"
+    # ci-ios: main push reuses the merge-group pass by SHA. Owner 2026-12-15: PRs and merge groups touching no
+    # TRIGGERS path skip it (scripts/ci_paths.py, pinned by tests/test_ci_paths.py).
+    "!cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true'))"
   ].freeze
 
   IOS_RUNNER = "${{ vars.IOS_RUNNER || 'xcode-27' }}"

@@ -427,7 +427,8 @@ jobs:
     permissions:
       checks: read
       issues: write
-      pull-requests: read
+      # Park labels a PR: issues API on a PR needs pull-requests: write (#252 park got 403, skipped silently).
+      pull-requests: write
     steps:
       - shell: python3 -I {0}
         env:
