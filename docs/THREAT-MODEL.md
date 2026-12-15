@@ -35,8 +35,8 @@ proof of enforcement.
   can go beyond its plan or weaken in-repo guards for future PRs. No
   dedicated post-merge smoke or auto-revert for non-privacy regressions.
   No Swift CodeQL shadow run to surface findings outside normal CI.
-- 2026-12-15: Swift CodeQL returns as CI job `codeql-swift` (main push,
-  App and Core, read-only token). No Security tab upload: code scanning
+- 2026-12-15: Swift CodeQL returns on main push inside CI job `build`
+  (App and Core, read-only token). No Security tab upload: code scanning
   rejects advanced CodeQL while default setup is on. Any finding fails the
   job as annotation. PRs get no Swift scan (macOS capacity); findings show
   after merge.

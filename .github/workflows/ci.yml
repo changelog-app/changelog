@@ -137,7 +137,9 @@ jobs:
 
   ci-ios:
     name: ci-ios
-    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}
+    # Main push reuses merge-group ci-ios by SHA (coordinator 2026-12-15): runs on main only without that proof.
+    needs: proof
+    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
     runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 30
     permissions:
@@ -253,6 +255,35 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  proof:
+    # The queue fast-forwards main to the merge-group commit it tested: same SHA, same tree.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      tested: ${{ steps.proof.outputs.tested }}
+    steps:
+      - name: Find a merge-group ci-ios pass for this SHA
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          tested=false
+          runs="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=merge_group&head_sha=$HEAD_SHA&per_page=20" \
+            --jq '.workflow_runs[] | select(.head_sha == env.HEAD_SHA) | .id')" || runs=""
+          for id in $runs; do
+            if gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
+                --jq 'any(.jobs[]; .name == "ci-ios" and .conclusion == "success")' | grep -qx true; then
+              tested=true
+            fi
+          done
+          echo "Merge-group ci-ios passed for $HEAD_SHA: $tested" >> "$GITHUB_STEP_SUMMARY"
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+
   resolve:
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
@@ -294,16 +325,25 @@ jobs:
     needs: resolve
     if: needs.resolve.outputs.build == 'true'
     concurrency: unsigned-build-${{ github.sha }}
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    timeout-minutes: 30
+    # Literal macos-26 (Xcode 26): CodeQL can't trace Swift under Xcode 27.
+    runs-on: macos-26
+    timeout-minutes: 45
     permissions:
       contents: read
+      security-events: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
+      # Swift CodeQL on main push rides the simulator build (#97 gap: default setup saw only Packages/Core).
+      # No upload: code scanning rejects advanced CodeQL while default setup is on (run 49530766262).
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: github.event_name == 'push'
+        with:
+          languages: swift
+          build-mode: manual
       - name: Build unsigned simulator app
         run: |
           xcodegen generate
@@ -320,6 +360,12 @@ jobs:
           path: ${{ runner.temp }}/Changelog-simulator.zip
           if-no-files-found: error
           retention-days: 7
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: github.event_name == 'push'
+        with:
+          category: /language:swift
+          upload: never
+          output: ${{ runner.temp }}/codeql
       - name: Build unsigned iPhone app
         run: bash scripts/build-unsigned-device.sh build
       - name: Package device IPA
@@ -349,11 +395,24 @@ jobs:
           path: ${{ runner.temp }}/Changelog-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
+      - name: Fail on Swift findings
+        if: github.event_name == 'push'
+        env:
+          SARIF: ${{ runner.temp }}/codeql/swift.sarif
+        run: |
+          jq -r '.runs[].results[] | .locations[0].physicalLocation as $l
+            | "::error file=\($l.artifactLocation.uri),line=\($l.region.startLine // 1)::\(.ruleId): \(.message.text | gsub("[\r\n]+"; " "))"' \
+            "$SARIF" | tee "$RUNNER_TEMP/findings"
+          echo "Swift CodeQL findings: $(wc -l < "$RUNNER_TEMP/findings" | tr -d ' ')" >> "$GITHUB_STEP_SUMMARY"
+          test ! -s "$RUNNER_TEMP/findings"
 
   testflight:
     # Owner decision 2026-12-14: TestFlight install path. Inactive until the testflight environment has its secrets.
-    needs: ci-ios
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.ci-ios.result == 'success'
+    # Upload only a tested tree: merge-group ci-ios passed on this SHA, or ci-ios ran here first.
+    needs: [proof, ci-ios]
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() &&
+      (needs.proof.outputs.tested == 'true' || needs.ci-ios.result == 'success')
     environment: testflight
     concurrency: {group: testflight-upload, cancel-in-progress: false}
     # Literal label: four main pushes (2026-12-14) got "not acquired by Runner of type hosted" via the vars expression
@@ -396,44 +455,3 @@ jobs:
       - name: Delete the API key file
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"
-
-  codeql-swift:
-    # Default-setup Swift autobuild extracts only Packages/Core; App/ needs the XcodeGen project (#97 gap).
-    # No upload: code scanning rejects advanced CodeQL while default setup is on (run 49530766262).
-    # Any Swift finding fails this job instead. Main push only: macOS runner capacity.
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: macos-26
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      security-events: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Install pinned XcodeGen
-        run: bash scripts/install-xcodegen.sh
-      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          languages: swift
-          build-mode: manual
-      - name: Build app and Core for CodeQL
-        run: |
-          xcodegen generate
-          xcodebuild -project Changelog.xcodeproj -scheme Changelog -sdk iphonesimulator -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
-      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          category: /language:swift
-          upload: never
-          output: ${{ runner.temp }}/codeql
-      - name: Fail on Swift findings
-        env:
-          SARIF: ${{ runner.temp }}/codeql/swift.sarif
-        run: |
-          jq -r '.runs[].results[] | .locations[0].physicalLocation as $l
-            | "::error file=\($l.artifactLocation.uri),line=\($l.region.startLine // 1)::\(.ruleId): \(.message.text | gsub("[\r\n]+"; " "))"' \
-            "$SARIF" | tee "$RUNNER_TEMP/findings"
-          echo "Swift CodeQL findings: $(wc -l < "$RUNNER_TEMP/findings" | tr -d ' ')" >> "$GITHUB_STEP_SUMMARY"
-          test ! -s "$RUNNER_TEMP/findings"

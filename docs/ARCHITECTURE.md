@@ -1,8 +1,8 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline and Siri use one local journal. Shared storage and widget snapshots remain planned.
-CodeQL default setup covers actions, python and ruby. Swift: CI job
-`codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
-build of App and Core, read-only token; any finding fails job as annotation;
+CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
+on main push (`macos-26`, CodeQL manual mode traces the XcodeGen + `xcodebuild`
+simulator build of App and Core, read-only token; any finding fails job as annotation;
 no upload: code scanning rejects advanced CodeQL while default setup is on);
 default-setup autobuild saw only `Packages/Core` (#97). Old Swift shadow never uploaded
 ([#32](https://github.com/kivarsha/changelog/issues/32)).
@@ -251,10 +251,14 @@ Owner ideas still use gh-aw sanitized text.
 ### Builds
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
-completion wakes controller. 6-hourly schedule rebuilds both unsigned
+completion wakes controller. Main push reuses merge-group ci-ios by SHA
+(coordinator 2026-12-15): job `proof` finds a merge-group CI run on the same
+SHA whose `ci-ios` passed; only without it does `ci-ios` run on main.
+`testflight` uploads only with that proof or a passing `ci-ios`. Main push =
+2 macOS jobs (`build` + `testflight`). 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
-`ci-ios`, `main` push only, env `testflight`) archives unsigned, signs at
+tested-tree proof, `main` push only, env `testflight`) archives unsigned, signs at
 export with cloud-managed Apple Distribution via App Store Connect API key
 (no registered devices needed) and uploads an internal-only
 TestFlight build, build number = run number. Runner pinned `macos-26`

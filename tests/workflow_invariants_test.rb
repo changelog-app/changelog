@@ -107,14 +107,26 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(release, "ci-ios")
   end
 
-  def test_codeql_swift_holds_no_write_token
+  def test_codeql_swift_rides_main_push_build_without_write_token
     ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
       .transform_keys { |key| key == true ? "on" : key }
-    scan = ci["jobs"]["codeql-swift"]
-    check = ->(job) { policy(ci.merge("jobs" => ci["jobs"].merge("codeql-swift" => job)), I::CI) }
-    assert_empty check.call(scan)
-    assert_equal "never", scan["steps"].find { |step| step["uses"]&.include?("codeql-action/analyze") }.dig("with", "upload")
-    refute_empty check.call(scan.merge("permissions" => { "contents" => "read", "security-events" => "write" }))
+    build = ci["jobs"]["build"]
+    check = ->(job) { policy(ci.merge("jobs" => ci["jobs"].merge("build" => job)), I::CI) }
+    assert_empty check.call(build)
+    analyze = build["steps"].find { |step| step["uses"]&.include?("codeql-action/analyze") }
+    assert_equal ["never", "github.event_name == 'push'"], [analyze.dig("with", "upload"), analyze["if"]]
+    refute_empty check.call(build.merge("permissions" => { "contents" => "read", "security-events" => "write" }))
+    refute ci["jobs"].key?("codeql-swift")
+  end
+
+  def test_testflight_uploads_only_a_tested_tree
+    ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
+      .transform_keys { |key| key == true ? "on" : key }
+    release, ios = ci["jobs"]["testflight"], ci["jobs"]["ci-ios"]
+    assert_equal %w[proof ci-ios], release["needs"]
+    assert_includes release["if"], "(needs.proof.outputs.tested == 'true' || needs.ci-ios.result == 'success')"
+    assert_includes ios["if"], "needs.proof.outputs.tested != 'true'"
+    assert_equal ["actions"], ci["jobs"]["proof"]["permissions"].keys
   end
 
   def test_sparse_checkout_only_for_generated_gh_aw_runs
