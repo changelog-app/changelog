@@ -80,7 +80,8 @@ def approved(issue, entries, published):
 def eligible(read, issue, allowed):
     number = issue["number"]
     if ("pull_request" in issue or issue["state"] != "open" or "plan:posted" not in labels(issue)
-            or labels(issue) & STOP or not admitted_issue(issue["user"]["login"], issue, allowed)
+            or labels(issue) & STOP
+            or not admitted_issue(issue["user"]["login"], issue, allowed, lambda run: read(f"actions/runs/{int(run)}"))
             or any(not is_owner(a) for a in issue["assignees"])):
         return
     entries = read.comments(number)

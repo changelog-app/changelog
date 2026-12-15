@@ -110,6 +110,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
+      # actions: read = verify Agent QA judge runs behind factory:qa ideas.
+      actions: read
       contents: read
       issues: read
       pull-requests: read
@@ -767,7 +769,8 @@ jobs:
     timeout-minutes: 10
     concurrency: {group: factory-autonomy, cancel-in-progress: false}
     # checks: read = codeql-swift annotations → CodeQL finding ideas.
-    permissions: {actions: read, checks: read, contents: read, issues: write, pull-requests: read}
+    # actions: write = daily Agent QA dispatch on a sweep wake (ADR 0018).
+    permissions: {actions: write, checks: read, contents: read, issues: write, pull-requests: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}
