@@ -21,7 +21,7 @@ def phone(name, number, available=True):
 
 
 class CIIOSSimulatorTests(unittest.TestCase):
-    def run_build(self, *inventories, capture=False):
+    def run_build(self, *inventories, capture=False, tour=False):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
         build = next(step for step in steps if step.get("name") == "Build and test simulator")
         self.assertEqual(build["shell"], "bash")
@@ -65,8 +65,8 @@ else:
                 env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "INVENTORIES": json.dumps(inventories),
-                    "CAPTURE_QUICK_LOG": str(capture).lower(), "CAPTURE_QA_TOUR": "false",
-                    "RUNNER_TEMP": "/runner-temp",
+                    "CAPTURE_QUICK_LOG": str(capture).lower(), "CAPTURE_QA_TOUR": str(tour).lower(),
+                    "RUNNER_TEMP": "/runner-temp", "GITHUB_SHA": "synthetic",
                 },
             )
             delays = (root / "delays").read_text().splitlines() if (root / "delays").exists() else []
@@ -106,6 +106,21 @@ else:
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "build", "test",
             "appearance dark", *common, f"-only-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test",
+        ])
+
+    def test_main_tour_uses_fresh_simulator_without_enabling_legacy_pr_captures(self):
+        result, _, _, args = self.run_build(
+            {"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, tour=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        common = [
+            "appearance light", "-project", "Changelog.xcodeproj", "-scheme", "Changelog",
+            "-destination", "platform=iOS Simulator,id=FRESH-UDID", "CODE_SIGNING_ALLOWED=NO",
+        ]
+        self.assertEqual(args, [
+            *common, "build", "test",
+            *common, "-parallel-testing-enabled", "NO", "-only-testing:QuickLogUITests/QATourTests",
+            "-resultBundlePath", "/runner-temp/QATour.xcresult", "test",
         ])
 
     def test_retries_then_uses_first_available_ios_iphone(self):

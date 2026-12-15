@@ -21,6 +21,7 @@ final class QATourTests: XCTestCase {
       throw QATour.Gap(
         status: .notShipped, reason: "Two-caregiver sync is unchecked in PRODUCT.md.")
     }
+    quickLog(tour)
 
     for mode in ["light", "night"] {
       tour.launch(mode)
@@ -42,6 +43,60 @@ final class QATourTests: XCTestCase {
     shortcuts(tour)
     privacy(tour)
     try tour.finish()
+  }
+
+  @MainActor
+  private func quickLog(_ tour: QATour) {
+    let app = tour.app
+    tour.launch("light")
+    tour.step("bottle-sheet") {
+      try tour.press(app.buttons["logBottle"])
+      try tour.press(app.buttons["Formula"])
+      try tour.press(app.buttons["amountChip120"])
+      try tour.require(app.buttons["saveBottle"])
+    }
+    tour.step("bottle-saved") {
+      try tour.press(app.buttons["saveBottle"])
+      try tour.require(tour.banner("Bottle saved on this iPhone"))
+    }
+    tour.step("diaper-mixed-saved") {
+      try tour.press(app.buttons["logDiaper"])
+      try tour.press(app.buttons["Mixed"])
+      try tour.require(tour.banner("Mixed diaper saved on this iPhone"))
+    }
+    let feed = tour.element("runningFeed")
+    tour.step("nursing-no-side") {
+      try tour.press(app.buttons["logNursing"])
+      try tour.press(app.buttons["No side"])
+      try tour.require(feed)
+      try tour.check(feed.label == "Nursing", "Unexpected nursing side: \(feed.label)")
+    }
+    tour.step("nursing-switched") {
+      try tour.press(app.buttons["switchSide"])
+      try tour.require(tour.labeled("Nursing, left side"))
+    }
+    tour.step("concurrent-timers") {
+      try tour.press(app.buttons["logPump"])
+      try tour.press(app.buttons["Start pumping"])
+      try tour.require(tour.element("runningPump"))
+      try tour.require(feed)
+      try tour.require(app.buttons["stopPumping"])
+      try tour.require(app.buttons["stopNursing"])
+    }
+    tour.step("pump-stop-amount") {
+      try tour.press(app.buttons["stopPumping"])
+      try tour.require(app.buttons["skipPumpAmount"])
+      try tour.press(app.buttons["amountChip60"])
+      try tour.press(app.buttons["addPumpAmount"])
+      try tour.require(tour.banner("Pump amount saved on this iPhone"))
+    }
+    tour.step("past-pump") {
+      try tour.press(app.buttons["logPump"])
+      try tour.press(app.buttons["Log a past pump"])
+      try tour.press(app.buttons["amountChip90"])
+      try tour.press(app.buttons["savePump"])
+      try tour.require(tour.banner("Pump saved on this iPhone"))
+    }
   }
 
   @MainActor
