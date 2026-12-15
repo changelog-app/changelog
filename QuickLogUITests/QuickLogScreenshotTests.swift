@@ -36,19 +36,41 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(app.buttons["Dirty"].exists)
     app.buttons["Mixed"].tap()
     assertSaved("Mixed diaper saved on this iPhone", in: app)
-    (light + accessibility).forEach(add)
+    let axEstimate = try captureEstimate(
+      app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light)
+
+    app.terminate()
+    app.launchArguments.removeLast(2)
+    app.launch()
+    let lightEstimate = try captureEstimate(
+      app, named: "quick-log-light-\(light.count + 1)", palette: .light)
+    (light + [lightEstimate] + accessibility + [axEstimate]).forEach(add)
+
+    app.terminate()
+    app.launchArguments.removeLast(2)
+    app.launch()
+    let estimate = element("nextFeedEstimate", in: app)
+    XCTAssertTrue(estimate.waitForExistence(timeout: 10))
+    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate is off"))
+    XCTAssertTrue(estimate.label.contains("Feed interval"))
   }
 
   @MainActor
   func testSyntheticQuickLogDark() throws {
     let app = try launchWithSyntheticJournal(.dark)
-    try captureJournal(app, named: "quick-log-dark", palette: .dark).forEach(add)
+    let pages = try captureJournal(app, named: "quick-log-dark", palette: .dark)
+    let estimate = try captureEstimate(
+      app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
+    (pages + [estimate]).forEach(add)
   }
 
   @MainActor
   func testSyntheticQuickLogNight() throws {
     let app = try launchWithSyntheticJournal(.night)
-    try captureJournal(app, named: "quick-log-night", palette: .night).forEach(add)
+    let pages = try captureJournal(app, named: "quick-log-night", palette: .night)
+    let estimate = try captureEstimate(
+      app, named: "quick-log-night-\(pages.count + 1)", palette: .night)
+    (pages + [estimate]).forEach(add)
   }
 
   @MainActor
@@ -90,7 +112,9 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func launchOnFreshSimulator(_ palette: Palette) throws -> XCUIApplication {
+  private func launchOnFreshSimulator(
+    _ palette: Palette, estimateEnabled: Bool = false
+  ) throws -> XCUIApplication {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment["FRESH_QUICK_LOG_SIMULATOR"] == "1",
       "Capture only on a fresh synthetic simulator."
@@ -98,6 +122,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"]
+    if estimateEnabled { app.launchArguments += ["-nextFeedIntervalMinutes", "150"] }
     XCUIDevice.shared.appearance = palette == .dark ? .dark : .light
     app.launch()
     return app
@@ -105,7 +130,13 @@ final class QuickLogScreenshotTests: XCTestCase {
 
   @MainActor
   private func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
-    let app = try launchOnFreshSimulator(palette)
+    let app = try launchOnFreshSimulator(palette, estimateEnabled: true)
+    // Appearance runs and retries can reuse the journal; only a fresh journal has no feeds.
+    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
+    if app.staticTexts["Nothing here yet. Your first entry starts the day."].exists {
+      XCTAssertEqual(
+        element("nextFeedEstimate", in: app).label, "Next feed estimate: after the first feed")
+    }
     seedJournal(app)
     // Relaunch before capturing: the running session, switched side and records must survive.
     app.terminate()
@@ -170,6 +201,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let feed = element("runningFeed", in: app)
     XCTAssertEqual(feed.label, "Nursing, right side")
     XCTAssertFalse((feed.value as? String ?? "").isEmpty)
+    XCTAssertFalse(element("nextFeedEstimate", in: app).exists)
     let bottle = element("lastBottle", in: app)
     let diaper = element("lastDiaper", in: app)
 
@@ -178,7 +210,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let controls = ["logBottle", "stopNursing", "logDiaper", "switchSide"].map { app.buttons[$0] }
     var remaining = [feed, bottle, diaper, footer] + controls
     var attachments: [XCTAttachment] = []
-    for page in 1...8 {
+    for page in 1...7 {
       attachments.append(
         try capture(app, scroll: scroll, named: "\(name)-\(page)", palette: palette))
       remaining.removeAll { element in
@@ -202,6 +234,32 @@ final class QuickLogScreenshotTests: XCTestCase {
     }
     XCTFail("\(name) did not show: \(remaining.map(\.debugDescription))")
     return []
+  }
+
+  @MainActor
+  private func captureEstimate(
+    _ app: XCUIApplication, named name: String, palette: Palette
+  ) throws -> XCTAttachment {
+    let scroll = app.scrollViews.firstMatch
+    let stop = app.buttons["stopNursing"]
+    // After relaunch, wait for the journal before testing the idle state.
+    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
+    if stop.exists {
+      for _ in 0..<8 where !stop.isHittable { drag(scroll, from: 0.25, to: 0.75) }
+      stop.tap()
+    }
+    let estimate = element("nextFeedEstimate", in: app)
+    XCTAssertTrue(estimate.waitForExistence(timeout: 10))
+    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
+    XCTAssertTrue(estimate.label.contains("from your setting"))
+    for _ in 0..<8 {
+      if scroll.frame.intersection(app.frame).contains(estimate.frame), estimate.isHittable {
+        return try capture(app, scroll: scroll, named: name, palette: palette)
+      }
+      drag(scroll, from: 0.75, to: 0.25)
+    }
+    XCTFail("\(name) did not show the full estimate")
+    return try capture(app, scroll: scroll, named: name, palette: palette)
   }
 
   @MainActor

@@ -17,8 +17,8 @@ public struct Summary: Sendable {
   public private(set) var lastNursingEnd: Date?
 
   public func nextFeedEstimate(intervalMinutes: Int) -> NextFeedEstimate {
-    guard intervalMinutes > 0 else { return .off }
     guard openNursing == nil else { return .running }
+    guard intervalMinutes > 0 else { return .off }
     guard let start = [lastBottle?.date, lastNursing?.date].compactMap({ $0 }).max() else {
       return .noFeed
     }

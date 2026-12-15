@@ -16,7 +16,7 @@ beyond selected backend dependencies.
 - [ ] Control Center and Action-button log controls.
 - [ ] Home widget and opt-in Lock Screen widget showing times only.
 - [ ] Editable timeline.
-- [ ] Next-feed estimate using a parent-set interval.
+- [x] Next-feed estimate using a parent-set interval.
 - [ ] Raw growth entry and notes.
 - [ ] Two-caregiver sync.
 - [ ] Huckleberry CSV import.

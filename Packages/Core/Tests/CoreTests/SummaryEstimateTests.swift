@@ -41,5 +41,6 @@ struct SummaryEstimateTests {
       CareEvent(kind: .nursingStart(side: .right)),
     ])
     #expect(summary.nextFeedEstimate(intervalMinutes: 150) == .running)
+    #expect(summary.nextFeedEstimate(intervalMinutes: 0) == .running)
   }
 }

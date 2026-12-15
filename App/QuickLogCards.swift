@@ -1,6 +1,72 @@
 import Core
 import SwiftUI
 
+struct EstimateBox: View {
+  let estimate: NextFeedEstimate
+  let intervalMinutes: Int
+
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    switch estimate {
+    case .off:
+      card(
+        Text("Next feed estimate is off"),
+        detail: Text("Turn it on in Settings › Changelog › Feed interval.")
+      )
+    case .noFeed:
+      card(Text("Next feed estimate: after the first feed"))
+    case .running:
+      EmptyView()
+    case .around(let date):
+      let time = Text(date.formatted(date: .omitted, time: .shortened)).bold()
+      card(
+        Text("Next feed estimate: around \(time)"),
+        detail: formattedInterval.map { Text("Every \($0), from your setting") }
+      )
+    }
+  }
+
+  private var formattedInterval: String? {
+    let formatter = DateComponentsFormatter()
+    formatter.allowedUnits = [.hour, .minute]
+    formatter.unitsStyle = .abbreviated
+    return formatter.string(
+      from: DateComponents(hour: intervalMinutes / 60, minute: intervalMinutes % 60))
+  }
+
+  private func card(_ title: Text, detail: Text? = nil) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: Pebble.Spacing.estimateIconGap) {
+      Image(systemName: "clock")
+        .font(Pebble.TypeStyle.estimate)
+        .foregroundStyle(palette.textSecondary)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        title.font(Pebble.TypeStyle.estimate)
+        if let detail {
+          detail
+            .font(Pebble.TypeStyle.estimateFootnote)
+            .foregroundStyle(palette.textSecondary)
+        }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, Pebble.Spacing.estimatePaddingHorizontal)
+    .padding(.vertical, Pebble.Spacing.estimatePaddingVertical)
+    .overlay {
+      RoundedRectangle(cornerRadius: Pebble.Radius.estimateBox)
+        .strokeBorder(
+          palette.estimateOutline,
+          style: StrokeStyle(
+            lineWidth: Pebble.Stroke.estimateStroke, dash: Pebble.Stroke.estimateDash)
+        )
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("nextFeedEstimate")
+  }
+}
+
 struct FeedCard: View {
   let summary: Summary
   let switchSide: (UUID, Side) -> Void
