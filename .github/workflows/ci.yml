@@ -200,6 +200,15 @@ jobs:
           build_args=(-project Changelog.xcodeproj -scheme Changelog
                       -destination "platform=iOS Simulator,id=$sim_udid" CODE_SIGNING_ALLOWED=NO)
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
+            # One-off mutation run for #227, confined to the synthetic simulator checkout.
+            if [[ "$GITHUB_REF" == refs/pull/227/merge ]]; then
+              sed -i '' '/\.sheet(isPresented:/,/\.presentationDetents/s/if scenePhase == \.active {/if true {/' App/QuickLogView.swift
+              git diff --exit-code App/QuickLogView.swift && exit 1
+              xcodebuild "${build_args[@]}" -parallel-testing-enabled NO \
+                -only-testing:QuickLogUITests/QuickLogScreenshotTests/testBottleSheetHidesWhileInactive test
+              echo "::error::Sheet privacy mutation survived"
+              exit 1
+            fi
             xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" \
               -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" build test
             xcrun simctl ui "$sim_udid" appearance dark
