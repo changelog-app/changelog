@@ -1,0 +1,81 @@
+#if DEBUG && targetEnvironment(simulator)
+  import Core
+  import SwiftUI
+
+  @MainActor
+  enum QAHooks {
+    private static let defaults = UserDefaults.standard
+    private static let journal = defaults.string(forKey: "qaJournal").flatMap { name -> Journal? in
+      guard UUID(uuidString: name) != nil else { return nil }
+      return Journal(
+        url: FileManager.default.temporaryDirectory
+          .appending(path: "QATour").appending(path: name).appending(path: "events.jsonl"))
+    }
+    private static let publisher = SnapshotPublisher(write: { _ in }, reload: {})
+    private static let fixedDate: Date? = {
+      guard journal != nil, let text = defaults.string(forKey: "qaNow") else { return nil }
+      let formatter = DateFormatter()
+      formatter.locale = Locale(identifier: "en_US_POSIX")
+      formatter.calendar = Calendar(identifier: .gregorian)
+      formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+      return formatter.date(from: text)
+    }()
+
+    static var enabled: Bool { journal != nil }
+
+    static func makeStore() -> QuickLogStore {
+      guard let journal else { return QuickLogStore(journal: CareJournal.shared) }
+      let store = QuickLogStore(journal: journal, publisher: publisher)
+      store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
+      return store
+    }
+
+    static func date(_ live: Date) -> Date { fixedDate ?? live }
+
+    static func shortcutReply() async -> String? {
+      guard let journal, let shortcut = defaults.string(forKey: "qaShortcut") else { return nil }
+      let environment = ShortcutEnvironment(
+        journal: journal, defaults: defaults, publisher: publisher)
+      switch shortcut {
+      case "bottle":
+        var intent = LogBottleIntent()
+        intent.amount = 120
+        intent.milk = .formula
+        do {
+          return try await intent.reply(env: environment)
+        } catch {
+          return error.localizedDescription
+        }
+      case "start":
+        var intent = StartNursingIntent()
+        intent.side = .left
+        return await intent.reply(env: environment)
+      case "stop":
+        return await StopNursingIntent().reply(env: environment)
+      case "diaper":
+        var intent = LogDiaperIntent()
+        intent.kind = .wet
+        return await intent.reply(env: environment)
+      case "last-feed":
+        return await LastFeedIntent().reply(env: environment)
+      default:
+        return nil
+      }
+    }
+  }
+
+  struct QAProbe: View {
+    let reply: String?
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+      let flags = "contrast=\(contrast == .increased);motion=\(reduceMotion)"
+      Text("QA probe")
+        .font(.system(size: 1))
+        .foregroundStyle(.clear)
+        .accessibilityIdentifier("qaProbe")
+        .accessibilityValue("\(flags);reply=\(reply ?? "")")
+    }
+  }
+#endif

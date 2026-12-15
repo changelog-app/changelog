@@ -33,6 +33,9 @@ final class QuickLogStore {
   private(set) var banner: Banner?
   private(set) var savedCount = 0
   private(set) var failedCount = 0
+  #if DEBUG && targetEnvironment(simulator)
+    var qaFailNextStop = false
+  #endif
 
   var lastMilkType: MilkType? { summary?.lastMilkType }
 
@@ -136,8 +139,17 @@ final class QuickLogStore {
   }
 
   private func append(_ event: CareEvent) async -> Bool {
-    let result = await CareLog.commit(
-      event, expecting: expectedEntry, journal: journal, publisher: publisher)
+    #if DEBUG && targetEnvironment(simulator)
+      let result: CommitResult
+      if qaFailNextStop, case .nursingStop = event.kind {
+        qaFailNextStop = false
+        result = .notConfirmed
+      } else {
+        result = await commit(event)
+      }
+    #else
+      let result = await commit(event)
+    #endif
     switch result {
     case .invalidCorrection(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
@@ -181,6 +193,11 @@ final class QuickLogStore {
       failedCount += 1
       return false
     }
+  }
+
+  private func commit(_ event: CareEvent) async -> CommitResult {
+    await CareLog.commit(
+      event, expecting: expectedEntry, journal: journal, publisher: publisher)
   }
 
   private func load(recovering event: CareEvent?, publish: Bool = false) async -> Bool {

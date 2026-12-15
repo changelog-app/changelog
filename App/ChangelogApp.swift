@@ -3,7 +3,11 @@ import SwiftUI
 
 @main
 struct ChangelogApp: App {
-  @State private var store = QuickLogStore(journal: CareJournal.shared)
+  #if DEBUG && targetEnvironment(simulator)
+    @State private var store = QAHooks.makeStore()
+  #else
+    @State private var store = QuickLogStore(journal: CareJournal.shared)
+  #endif
 
   var body: some Scene {
     WindowGroup {
@@ -23,20 +27,28 @@ private struct PebbleRoot: View {
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
   @State private var lastFailureAnnouncement: String?
+  #if DEBUG && targetEnvironment(simulator)
+    @State private var qaReply: String?
+  #endif
 
   var body: some View {
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     TimelineView(.everyMinute) { context in
-      let hour = Calendar.current.component(.hour, from: context.date)
+      #if DEBUG && targetEnvironment(simulator)
+        let now = QAHooks.date(context.date)
+      #else
+        let now = context.date
+      #endif
+      let hour = Calendar.current.component(.hour, from: now)
       let mode = nightSetting.mode(system: colorScheme, hour: hour)
       let palette = Pebble.palette(for: mode)
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
-          navigation(palette) { QuickLogView(store: store, now: context.date) }
+          navigation(palette) { QuickLogView(store: store, now: now) }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           navigation(palette) {
-            TimelineScreen(store: store, now: context.date)
+            TimelineScreen(store: store, now: now)
               .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !useNativeAccessory, showsAccessory {
                   RunningFeedAccessory(store: store)
@@ -55,8 +67,17 @@ private struct PebbleRoot: View {
       .environment(\.pebblePalette, palette)
       .preferredColorScheme(mode == .night ? .dark : nil)
     }
+    #if DEBUG && targetEnvironment(simulator)
+      .overlay(alignment: .topLeading) {
+        if QAHooks.enabled { QAProbe(reply: qaReply) }
+      }
+    #endif
     .task(id: scenePhase) {
-      if scenePhase == .active { await store.refresh() }
+      guard scenePhase == .active else { return }
+      #if DEBUG && targetEnvironment(simulator)
+        if qaReply == nil { qaReply = await QAHooks.shortcutReply() }
+      #endif
+      await store.refresh()
     }
     .onReceive(openToday) { _ in
       page = .today
