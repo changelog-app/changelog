@@ -159,17 +159,18 @@ merge-group SHA against `main`; PR branches need no update. Holds cancel
 auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 `factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`,
 `factory:stalled`.
-Failed queue check → Factory status; head stays out. Required merge-group
-checks only success or cancelled (e.g. no runner acquired, #209) → one
-automatic re-enqueue per head (PR marker); next removal holds. Dequeue without a
+Failed queue check → Factory status; head stays out. Merge group removed
+only because required jobs never got a runner (cancelled, no runner, no
+steps; #209, #249) → re-enqueue up to 3× per head, 30 min apart (PR marker,
+#147 log), then hold; repair never nudges Copilot for it. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
-Repair: two red CI rounds → `factory:stalled` + owner notice. Run red only
-from failed or timed-out jobs; jobs cancelled before any runner = one
-automatic re-run per head (Actions token, logged on #147), never a round.
-Same for the newest `main` push CI run: one re-run on attempt 1; a later push
-carries a second starve. Owner-PAT
+Repair: two red CI rounds → `factory:stalled` + #147 row, no @mention
+(coordinator 2026-12-15: owner is pinged only through #79 cards). Run red only
+from failed or timed-out jobs; jobs cancelled before any runner = up to 3
+automatic re-runs per head, 30 min apart (Actions token, #147 log + PR note),
+never a round or stall. Same for the newest `main` push CI run. Owner-PAT
 nudge: one per head, two per PR (red CI, conflict, failed merge group),
 never during an active session; then PR parked, slot freed. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
@@ -212,7 +213,8 @@ proposals. Compare agent docs and README status with merged work; batch
 README updates in one PR with `humanizer`, manually: retro has no approved
 PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):
 one #79 card for the oldest eligible item after four hours without
-progress; a missed canary uses the same path.
+progress; ideas with an open native `blocked_by` are skipped. A missed canary
+uses the same path.
 
 ### Autonomy gate
 

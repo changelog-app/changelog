@@ -32,7 +32,8 @@ delivers another wake.
 Stall alert: after complete inventory, oldest eligible item with four hours
 of no observed progress (ties by number) gets one Decisions card per item
 and progress timestamp: number, UTC timestamp, what was checked. Exclude
-work awaiting owner decision, halted, parked, blocked or rejected. Keep
+work awaiting owner decision, halted, parked, blocked (label or open native
+`blocked_by`) or rejected. Keep
 repair attempts, safety alerts and weekly digest separate. Decisions holds
 only owner decisions and incident cards (stall; autonomy-gate failure and
 privacy hit added later).
@@ -57,9 +58,12 @@ once per head, max twice per PR. Next failing head → park PR
 (`factory:parked`, workflow token), slot frees, no owner ping. Unrelated red
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
-not a red round; `stop` re-runs failed jobs once per head (Actions token,
-logged on #147). Same once for the newest `main` push CI run (coordinator
-relay 2026-12-15). Two red rounds → `factory:stalled`, not `needs:decision`.
+not a red round; `stop` re-runs failed jobs up to 3 times per head, 30 min
+apart (Actions token, logged on #147). Same for the newest `main` push CI run
+and starved merge groups (re-queue); never a stall (coordinator relay
+2026-12-15, #249, #253). Two red rounds → `factory:stalled`, not
+`needs:decision`, and no @mention: owner is pinged only through #79 cards
+(coordinator 2026-12-15).
 
 Parked issues: verify one unedited bot notice bound to current parking
 event (format in `AGENTS.md`). Remove only the parked label, once
@@ -72,7 +76,7 @@ serializes runs. Verified plan, incomplete publish → controller finishes it
 (input marker, decision label, `plan:posted`).
 
 Recovery limits, not a promise a retry runs. Controller automates only
-missing-plan retries and one re-run of runner-starved PR CI; other reruns,
+missing-plan retries and up to 3 retries of runner-starved CI; other reruns,
 stuck-session restarts and date-based
 unparking are manual. Stuck Copilot assignment: check session timeline,
 linked PRs and pushes. Allow one reassignment after 30 minutes without

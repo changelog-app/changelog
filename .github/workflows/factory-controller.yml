@@ -586,7 +586,16 @@ jobs:
                   return "wait"
               if parents[1]["oid"] != head:
                   return "clear"
-              return "failed" if event["reason"].lower() == "failed_checks" else "wait"
+              if event["reason"].lower() != "failed_checks":
+                  return "wait"
+              group = [r for page in api_pages(f"repos/{repo}/commits/{event['beforeCommit']['oid']}/check-runs"
+                                               "?filter=latest&per_page=100")
+                       for r in page["check_runs"] if r["name"] in ("ci-core", "ci-ios") and r["app"]["id"] == 15368]
+              # Only cancelled (runner starvation): admission re-queues. Copilot cannot fix runners.
+              if group and {r["conclusion"] for r in group} <= {"success", "cancelled"} and any(
+                      r["conclusion"] == "cancelled" for r in group):
+                  return "wait"
+              return "failed"
 
 
           def problem(pr, runs, state):
