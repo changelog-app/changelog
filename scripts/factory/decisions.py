@@ -88,7 +88,8 @@ def card_body(repo, number, plan, plan_id):
     options = "\n".join(f"{letter_}. " + re.sub(rf"^{letter_}[.:)]\s+", "", text)
                         for letter_, text in zip("ABC", plan.options))
     return (f"@{owner_login()} {plan.question}\n\n{options}\nRecommendation: {letter}\n\n"
-            "Reply with the letter, 👍, or your own answer.\n\n"
+            "Reply with the letter or 👍. With several cards open, start each line with the idea number, "
+            "e.g. #231 A.\n\n"
             f"Source: https://github.com/{repo}/issues/{number}#issuecomment-{plan_id}\n\n{marker(plan_id)}")
 
 
@@ -128,6 +129,19 @@ def parse_answer(body):
     return (int(match[1]) if match[1] else None), kind
 
 
+def per_line(body):
+    """Lines of a multi-answer reply (every non-empty line `#N …`, at least two), else None."""
+    lines = [line.strip() for line in (body or "").strip().splitlines() if line.strip()]
+    return lines if len(lines) > 1 and all(TARGETED.fullmatch(line) for line in lines) else None
+
+
+def answer_text(body, number):
+    """The owner's own words for one source: its line in a multi-answer reply, else the whole reply."""
+    lines = per_line(body)
+    line = next((line for line in lines if parse_answer(line)[0] == number), None) if lines else body
+    return custom_text(line)
+
+
 def custom_text(body):
     """Owner's own answer without the `#N` prefix, or None when it can't be recorded safely."""
     text = (body or "").strip()
@@ -136,13 +150,13 @@ def custom_text(body):
 
 
 def pending(repo, cards, needed):
-    """([(source, created)] for unanswered (never edited) cards whose source still needs a decision,
-    time of the newest collapsed card). Replies at or before that collapse were already read."""
+    """([(source, created, option letters)] for unanswered (never edited) cards whose source still needs a
+    decision, time of the newest collapsed card). Replies at or before that collapse were already read."""
     source = re.compile(rf"\nSource: https://github\.com/{re.escape(repo)}/issues/([1-9]\d*)#issuecomment-[1-9]\d*\n\n"
                         r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
     decided = re.compile(r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
-    waiting = [(int(m[1]), timestamp(c["created_at"])) for c in cards if bot(c) and immutable(c)
-               and (m := source.search(c["body"])) and int(m[1]) in needed]
+    waiting = [(int(m[1]), timestamp(c["created_at"]), set(re.findall(r"(?m)^(?:[^\sA-Z]+ )?([ABC])\. ", c["body"])))
+               for c in cards if bot(c) and immutable(c) and (m := source.search(c["body"])) and int(m[1]) in needed]
     since = max((timestamp(c["updated_at"]) for c in cards if bot(c) and not immutable(c) and decided.search(c["body"])),
                 default=None)
     return waiting, since
@@ -150,7 +164,8 @@ def pending(repo, cards, needed):
 
 def replies(cards, waiting, since):
     """Owner replies on #79 as ({source: [(when, kind, comment id)]}, [(comment id, note kind, text)]).
-    A bare reply needs exactly one card waiting when it was written; otherwise `#<source> <answer>`."""
+    A bare reply needs exactly one card waiting when it was written; otherwise `#<source> <answer>`,
+    one per line to answer several at once."""
     answers, notes = {}, []
     for c in cards:
         parsed = owner(c) and parse_answer(c.get("body"))
@@ -159,8 +174,24 @@ def replies(cards, waiting, since):
                 bot(x) and x["body"].endswith(f"<!-- factory-note:v1:{c['id']}:ambiguous -->") for x in cards):
             continue
         target, kind = parsed
-        open_ = sorted({n for n, created in waiting if created <= when})
+        letters = {n: options for n, created, options in waiting if created <= when}
+        open_ = sorted(letters)
         if not open_:
+            continue
+        if lines := per_line(c.get("body")):
+            targets, bad = [parse_answer(line)[0] for line in lines], []
+            for line in lines:
+                target, kind = parse_answer(line)
+                if (target not in letters or targets.count(target) > 1 or kind == "custom" and custom_text(line) is None
+                        or len(kind) == 1 and kind not in letters[target]):
+                    bad.append(line)
+                else:
+                    answers.setdefault(target, []).append((when, kind, positive(c.get("id"))))
+            if bad:
+                notes.append((c["id"], "lines", f"I couldn't use {'this line' if len(bad) == 1 else 'these lines'}: "
+                                                f"{', '.join(f'`{line}`' for line in bad)}. Waiting: "
+                                                f"{', '.join(f'#{n}' for n in open_)}. Check the number and the letter, "
+                                                "then send just those lines again."))
             continue
         if target in open_ or target is None and len(open_) == 1:
             n = target or open_[0]
@@ -242,7 +273,7 @@ def reconcile(repo, issue, cards, answers=()):
         when, choice, kind, answer_id = latest
         stamp = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         if choice == "custom":
-            text = custom_text(next(c["body"] for c in cards if c["id"] == answer_id)).replace("\r\n", "\n")
+            text = answer_text(next(c["body"] for c in cards if c["id"] == answer_id), number).replace("\r\n", "\n")
             quote = "".join(f"> {line}\n" for line in text.split("\n"))
             receipt_body = (f"Recorded your answer ({stamp}):\n\n{quote}\n"
                             f"<!-- factory-answer:v1:{plan_id}:{card['id']}:inbox:{answer_id}:custom -->")

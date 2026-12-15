@@ -41,4 +41,6 @@ Extended 2026-12-15 (#228: free-text reply ignored): any other owner reply is
 a custom answer (≤300 chars, no HTML comments; `#<source> <text>` when
 several wait). Receipt `Recorded your answer` quotes it; card collapses; assign
 tells Copilot to follow it over the plan's options; build critic sees it. No
-re-plan: edits after a plan still need a new issue.
+re-plan: edits after a plan still need a new issue. One comment may answer
+several cards, one `#<source> <answer>` per line; each good line gets its own
+receipt, bad lines get one note.

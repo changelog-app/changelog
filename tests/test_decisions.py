@@ -56,7 +56,7 @@ class DecisionTests(unittest.TestCase):
         [(method, path, body)] = self.writes
         self.assertEqual((method, path), ("POST", "issues/79/comments"))
         self.assertEqual(body, "@fixture-owner Which option?\n\nA. One\nB. Two\nRecommendation: B\n\n"
-                               "Reply with the letter, 👍, or your own answer.\n\n"
+                               "Reply with the letter or 👍. With several cards open, start each line with the idea number, e.g. #231 A.\n\n"
                                f"Source: https://github.com/{REPO}/issues/2#issuecomment-10\n\n<!-- factory-decision:v2:10 -->")
         card = comment(20, 2, body, issue=79)
         self.cards.append(card)
@@ -173,6 +173,32 @@ class DecisionTests(unittest.TestCase):
         self.poll()
         self.assertEqual(self.writes[0][1:], ("issues/3/comments", "Recorded your answer (2026-01-04T00:00:00Z):\n\n"
                                               "> Use the bigger button\n\n<!-- factory-answer:v1:11:21:inbox:51:custom -->"))
+
+    def test_one_reply_answers_several_cards_line_by_line(self):
+        # Six cards open at once: one comment, one line per idea. Bad lines get one note; good lines still count.
+        third = {"number": 3, "user": OWNER, "labels": [{"name": "plan:posted"}, {"name": "needs:decision"}]}
+        self.extra[3] = (third, [comment(11, 1, PLAN, issue=3)])
+        self.card()
+        self.cards.append(comment(21, 2, next(b for m, p, b in self.writes if "/issues/3#" in b), issue=79))
+        self.reply(50, 3, "#2 a\n\n  #3 C\n#9 B\n")
+        self.poll()
+        self.assertEqual(self.writes[0], ("POST", "issues/79/comments",
+                                          "I couldn't use these lines: `#3 C`, `#9 B`. Waiting: #2, #3. Check the number "
+                                          "and the letter, then send just those lines again.\n\n<!-- factory-note:v1:50:lines -->"))
+        self.assertEqual(self.writes[1], ("POST", "issues/2/comments", RECEIPT.format("A", "2026-01-03T00:00:00Z", 50, "A")
+                                          .replace(":reaction:", ":inbox:")))
+        self.assertEqual([r[2] for r in self.runs], ["2"])
+        self.cards.append(comment(60, 3, self.writes[0][2], issue=79))
+        self.cards[0].update(body=self.writes[2][2], updated_at="2026-01-03T00:00:00Z")
+        self.issue["labels"] = [{"name": "plan:posted"}, {"name": "decision:made"}]
+        self.source.append(comment(30, 3, self.writes[1][2]))
+        self.poll()
+        self.assertEqual((self.writes, self.runs), ([], []))
+        self.reply(51, 4, "#3 Use the bigger button\n#9 A")
+        self.poll()
+        self.assertEqual(self.writes[1][1:], ("issues/3/comments", "Recorded your answer (2026-01-04T00:00:00Z):\n\n"
+                                              "> Use the bigger button\n\n<!-- factory-answer:v1:11:21:inbox:51:custom -->"))
+        self.assertIn("`#9 A`", self.writes[0][2])
 
     def test_answer_words_parse_case_insensitively(self):
         for text, expected in (("b", (None, "B")), (" OK ", (None, "recommendation")), ("Yes", (None, "recommendation")),

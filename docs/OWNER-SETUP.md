@@ -116,7 +116,10 @@ in up to 300 characters, and Copilot will follow it instead of the options.
 While a decision is waiting, anything else you write there counts as your
 answer, so keep other notes on the source issue. Your reply wakes the
 controller right away. If more than one decision is waiting, put the issue
-number first, like `#205 A` or `#205 run it on a locked phone`. Reply `no`
+number first, like `#205 A` or `#205 run it on a locked phone`. To answer
+several in one comment, put each on its own line (`#235 A`, then `#231 B`,
+then `#233 👍`). Lines that don't match get one reply listing just those;
+the rest still count. Reply `no`
 or 👎 to keep it on hold, or `?` to keep it paused while you ask on the
 source issue. Reactions on the comment that mentions you also
 work (👍 recommendation, 🚀 A, 🎉 B, ❤️ C), but the controller only reads them
