@@ -62,22 +62,22 @@ final class QATourTests: TourCase {
       assertSaved("Bottle saved on this iPhone")
       XCTAssertTrue(element("lastBottle").label.hasPrefix("Bottle, 120 mL"), element("lastBottle").label)
     }
-    step("bottle-invalid", flow: "bottle", restore: cancelSheet) {
+    step("bottle-invalid", flow: "bottle", restore: { self.cancelSheet() }, {
       press(app.buttons["logBottle"])
       XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
       replace(amount, with: "0")
       let hint = app.staticTexts["Enter an amount greater than zero, or leave it blank."]
       XCTAssertTrue(hint.waitForExistence(timeout: 5), "Invalid amount hint missing")
       XCTAssertFalse(app.buttons["saveBottle"].isEnabled, "Save enabled for zero amount")
-    }
-    step("bottle-cover", flow: "privacy", audit: false, restore: returnToSheet) {
+    })
+    step("bottle-cover", flow: "privacy", audit: false, restore: { self.returnToSheet() }, {
       press(app.buttons["logBottle"])
       XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
       replace(amount, with: "75")
       coverApp()
       XCTAssertTrue(amount.waitForNonExistence(timeout: 10), "Amount visible while inactive")
       XCTAssertFalse(app.navigationBars["Bottle"].exists, "Bottle title visible while inactive")
-    }
+    })
   }
 
   @MainActor
@@ -127,12 +127,12 @@ final class QATourTests: TourCase {
       assertSaved("Feed saved on this iPhone")
       XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10), "Start button missing after stop")
     }
-    step("nursing-no-side", flow: "nursing", restore: stopNursing) {
+    step("nursing-no-side", flow: "nursing", restore: { self.stopNursing() }, {
       press(app.buttons["logNursing"])
       app.buttons["No side"].tap()
       XCTAssertTrue(stop.waitForExistence(timeout: 10), "Stop button missing after start")
       XCTAssertEqual(feed.label, "Nursing")
-    }
+    })
   }
 
   @MainActor
@@ -150,12 +150,12 @@ final class QATourTests: TourCase {
 
   @MainActor
   private func privacy() {
-    step("privacy-cover", flow: "privacy", audit: false, restore: returnToApp) {
+    step("privacy-cover", flow: "privacy", audit: false, restore: { self.returnToApp() }, {
       XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
       coverApp()
       XCTAssertTrue(app.buttons["logBottle"].waitForNonExistence(timeout: 10), "Log visible while inactive")
       XCTAssertFalse(element("lastBottle").exists, "Records visible while inactive")
-    }
+    })
   }
 
   @MainActor
@@ -174,11 +174,11 @@ final class QATourTests: TourCase {
     for (flow, id) in flows {
       step(flow, flow: flow) { try probe(id) }
     }
-    step("milk-type", flow: "bottle", restore: cancelSheet) {
+    step("milk-type", flow: "bottle", restore: { self.cancelSheet() }, {
       press(app.buttons["logBottle"])
       XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
       try probe("milkType")
-    }
+    })
     step("siri", flow: "siri") {
       guard ProcessInfo.processInfo.environment["QA_APP_INTENTS"] == "1" else {
         throw Skip(reason: "Not shipped: app bundle has no App Intents metadata.")
