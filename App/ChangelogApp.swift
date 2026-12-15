@@ -92,6 +92,7 @@ private struct PebbleRoot: View {
 
   private var failureAnnouncement: String? {
     switch store.banner {
+    case .rejected(let reason): return "Change not saved. \(reason)"
     case .unreadable: return "Can't read your journal. Reload it to keep logging."
     case .failed(let event) where store.phase != .working:
       let action = store.phase == .unavailable ? "Reload journal" : "Retry"

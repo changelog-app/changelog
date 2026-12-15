@@ -51,7 +51,21 @@ private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent 
   #expect(Summary(events: events).lastNursingSide == .both)
 }
 
-@Test func validationUsesMinutePrecisionAndHalfOpenIntervals() {
+@Test func latestFinishedFeedUsesEndEvenWhenAnInstantFeedStartsLater() {
+  let long = CareEvent(date: time(0), kind: .nursingStart(side: .left))
+  let instant = CareEvent(date: time(120), kind: .nursingStart(side: .right))
+  let history = [
+    long, CareEvent(date: time(60), kind: .nursingStop(startID: long.id)),
+    instant, CareEvent(date: time(120), kind: .nursingStop(startID: instant.id)),
+    correct(long, .nursing(start: time(0), end: time(180), side: .left)),
+  ]
+  let summary = Summary(events: history)
+  #expect(summary.lastNursing == long)
+  #expect(summary.lastNursingSide == .left)
+  #expect(summary.lastNursingEnd == time(180))
+}
+
+@Test func validationUsesExactTimesAndHalfOpenIntervals() {
   let target = CareEvent(date: time(0), kind: .bottle(amount: nil))
   let feed = CareEvent(date: time(120), kind: .nursingStart(side: nil))
   let stop = CareEvent(date: time(240), kind: .nursingStop(startID: feed.id))
@@ -63,9 +77,11 @@ private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent 
   func feedEntry(_ start: Int, _ end: Int?) -> Entry {
     .nursing(start: time(start), end: end.map(time), side: nil)
   }
-  #expect(validate(.diaper(date: time(359), kind: .wet)) == nil)
+  #expect(validate(.diaper(date: time(300), kind: .wet)) == nil)
+  #expect(validate(.diaper(date: time(306), kind: .wet)) == .inFuture)
   #expect(validate(.bottle(date: time(360), amount: nil)) == .inFuture)
-  #expect(validate(feedEntry(300, 360)) == .inFuture)
+  #expect(validate(feedEntry(306, nil)) == .inFuture)
+  #expect(validate(feedEntry(300, 306)) == .inFuture)
   #expect(validate(feedEntry(119, 118)) == .endBeforeStart)
   #expect(validate(feedEntry(60, 120)) == nil)
   #expect(validate(feedEntry(60, 121)) == .overlapsNursing)

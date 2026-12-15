@@ -23,13 +23,14 @@ public struct Summary: Sendable {
       case .nursing(let start, let end, let side):
         let event = CareEvent(
           id: entry.id, date: start, kind: .nursingStart(side: timeline.startSide(for: entry.id)))
-        if end == nil {
-          openNursing = event
-          openSide = side
-        } else if lastNursing == nil {
+        if let end {
+          if let previous = lastNursingEnd, previous >= end { continue }
           lastNursing = event
           lastNursingSide = side
           lastNursingEnd = end
+        } else {
+          openNursing = event
+          openSide = side
         }
       default: break
       }

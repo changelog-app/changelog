@@ -48,6 +48,27 @@ struct JournalTests {
     }
   }
 
+  @Test func stopCannotPrecedeCorrectedStart() async throws {
+    try await withJournalFile { url in
+      let now = Date(timeIntervalSinceReferenceDate: 100)
+      let journal = Journal(url: url, now: { now })
+      let start = CareEvent(date: now.addingTimeInterval(-2), kind: .nursingStart(side: nil))
+      let stop = CareEvent(date: now.addingTimeInterval(-1), kind: .nursingStop(startID: start.id))
+      let edit = CareEvent(
+        kind: .correction(
+          entryID: start.id, replacement: .nursing(start: now, end: nil, side: nil)))
+      try await journal.append(start)
+      try await journal.append(edit)
+      await #expect(throws: JournalError.invalidNursingTransition) {
+        try await journal.append(stop)
+      }
+      #expect(try await journal.load(recovering: stop) == [start, edit])
+      let atStart = CareEvent(date: now, kind: .nursingStop(startID: start.id))
+      try await journal.append(atStart)
+      await #expect(throws: JournalError.duplicateEvent) { try await journal.append(atStart) }
+    }
+  }
+
   @Test func switchesPersistSideWithoutRestartingTimer() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)

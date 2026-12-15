@@ -5,6 +5,7 @@ struct EntryEditor: View {
   let store: QuickLogStore
   let entry: TimelineEntry
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.calendar) private var calendar
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
   @State private var draft: EntryDraft
@@ -62,7 +63,8 @@ struct EntryEditor: View {
           }
         }
         .accessibilityIdentifier("entryKind")
-        DatePicker(draft.kind == .nursing ? "Start" : "Time", selection: $draft.date)
+        DatePicker(
+          draft.kind == .nursing ? "Start" : "Time", selection: minuteSelection($draft.date))
         switch draft.kind {
         case .bottle: bottleFields
         case .diaper:
@@ -127,16 +129,29 @@ struct EntryEditor: View {
       }
     }
     Toggle("Feed has ended", isOn: $draft.hasEnd)
-    if draft.hasEnd { DatePicker("End", selection: $draft.end) }
+    if draft.hasEnd { DatePicker("End", selection: minuteSelection($draft.end)) }
+  }
+
+  private func minuteSelection(_ date: Binding<Date>) -> Binding<Date> {
+    Binding {
+      date.wrappedValue
+    } set: { selected in
+      guard !calendar.isDate(selected, equalTo: date.wrappedValue, toGranularity: .minute),
+        let minute = calendar.dateInterval(of: .minute, for: selected)
+      else { return }
+      date.wrappedValue = minute.start
+    }
   }
 
   private func submit(_ replacement: Entry?) {
     Task {
       if await store.correct(entry.id, replacement: replacement) {
         dismiss()
-      } else if case .failed = store.banner {
-        // Timeline keeps the failed correction and its Retry action visible.
-        dismiss()
+      } else {
+        switch store.banner {
+        case .failed, .rejected: dismiss()
+        default: break
+        }
       }
     }
   }

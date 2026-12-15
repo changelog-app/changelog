@@ -12,6 +12,7 @@ final class QuickLogStore {
   enum Banner: Equatable {
     case saved(CareEvent)
     case failed(CareEvent)
+    case rejected(String)
     case unreadable
   }
 
@@ -67,14 +68,17 @@ final class QuickLogStore {
   }
 
   func validation(for id: UUID, replacement: Entry?) -> String? {
-    let error = CorrectionValidator.validate(
-      entryID: id, replacement: replacement, events: events, now: Date())
-    return switch error {
+    CorrectionValidator.validate(
+      entryID: id, replacement: replacement, events: events, now: Date()
+    ).map(Self.message)
+  }
+
+  private static func message(for error: CorrectionError) -> String {
+    switch error {
     case .endBeforeStart: "The feed can't end before it starts."
     case .inFuture: "Choose a time that isn't in the future."
     case .overlapsNursing: "This feed overlaps another nursing session."
     case .unknownEntry: "This entry couldn't be found."
-    case nil: nil
     }
   }
 
@@ -112,6 +116,13 @@ final class QuickLogStore {
   private func append(_ event: CareEvent) async -> Bool {
     do {
       try await journal.append(event)
+    } catch JournalError.invalidCorrection(let error) {
+      // Validation runs before any bytes are written. Retrying cannot recover this change.
+      pendingRemoval = nil
+      banner = .rejected(Self.message(for: error))
+      phase = .ready
+      failedCount += 1
+      return false
     } catch {
       // Verification can fail after a write lands. Retry must check the same event.
       banner = .failed(event)

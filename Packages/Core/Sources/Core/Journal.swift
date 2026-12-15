@@ -57,7 +57,10 @@ public actor Journal {
         throw JournalError.invalidNursingTransition
       }
     case .nursingStop(let startID), .nursingSwitch(let startID, _):
-      guard Summary(events: events).openNursing?.id == startID else {
+      guard let open = Summary(events: events).openNursing, open.id == startID else {
+        throw JournalError.invalidNursingTransition
+      }
+      if case .nursingStop = event.kind, event.date < open.date {
         throw JournalError.invalidNursingTransition
       }
     default: break

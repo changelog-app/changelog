@@ -162,6 +162,9 @@ struct QuickLogBanner: View {
         }
       case .failed(let event):
         failure(title: event.failedTitle, detail: "Your entry is kept on this screen.")
+      case .rejected(let reason):
+        Label("Change not saved. \(reason)", systemImage: "exclamationmark.circle")
+          .font(Pebble.TypeStyle.bannerTitle)
       case .unreadable:
         failure(title: "Can't read your journal", detail: "Reload it to keep logging.")
       }
