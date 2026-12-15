@@ -366,18 +366,22 @@ extension QuickLogScreenshotTests {
     // After relaunch, wait for the journal before testing the idle state.
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
     if stop.exists {
+      // At AX sizes the saved banner and Stop share the scroll view. Let Stop settle before tapping.
+      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
       for _ in 0..<8 where !stop.isHittable { drag(scroll, from: 0.25, to: 0.75) }
       stop.tap()
+      XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
     }
     let estimate = element("nextFeedEstimate", in: app)
-    XCTAssertTrue(estimate.waitForExistence(timeout: 10))
-    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-    XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
-    for _ in 0..<8 {
-      if scroll.frame.intersection(app.frame).contains(estimate.frame), estimate.isHittable {
+    for attempt in 0...8 {
+      if estimate.exists, scroll.frame.intersection(app.frame).contains(estimate.frame),
+        estimate.isHittable
+      {
+        XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
+        XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
         return try capture(app, scroll: scroll, named: name, palette: palette)
       }
-      drag(scroll, from: 0.75, to: 0.25)
+      if attempt < 8 { drag(scroll, from: 0.75, to: 0.25) }
     }
     XCTFail("\(name) did not show the full estimate")
     return try capture(app, scroll: scroll, named: name, palette: palette)
