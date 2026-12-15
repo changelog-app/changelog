@@ -1,5 +1,6 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline and Siri use one app-private journal. Widgets read a local dates-only snapshot.
+Sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, read-only token; any finding fails job as annotation;
@@ -25,13 +26,19 @@ flowchart LR
     Core --> Journal[On-device JSON Lines journal]
     Save -->|Verified dates| Snapshot[App Group snapshot]
     Snapshot --> Widget[Home and Lock Screen widgets]
-    Journal -. future .-> Cloud[Firebase Auth and Firestore]
+    Journal -. future sync .-> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
+    Cloud -. future push .-> APNs[APNs]
+    APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
 
 App records bottles, nursing starts, side switches and stops, diapers and corrections.
 Core verifies appends. Its Timeline folds events by original ID into current entries.
 Summary reads that projection for last-logged times and open sessions.
 Keep cloud replaceable so another client stays possible.
+Planned sync: every phone keeps full journal; Supabase = replica + relay, never
+source of truth. Event insert → push job → APNs wakes other phone (background
+catch-up, Live Activity, widget push). Off by default; real entries upload only
+after owner's practice trial. Server deploys from `main` via env `supabase`.
 
 ## Invariants
 
