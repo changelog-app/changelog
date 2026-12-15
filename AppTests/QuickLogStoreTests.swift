@@ -5,6 +5,104 @@ import Testing
 
 @MainActor
 struct QuickLogStoreTests {
+  @Test func staleStopPreservesNewSessionAndOtherTimer() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let store = QuickLogStore(journal: journal)
+    await store.refresh()
+    #expect(await store.save(.nursingStart(side: .left)))
+    #expect(await store.save(.pumpStart))
+    let original = try #require(store.summary?.openPump)
+    let nursing = try #require(store.summary?.openNursing)
+    let replacement = CareEvent(kind: .pumpStart)
+    try await journal.append(CareEvent(kind: .pumpStop(startID: original.id)))
+    try await journal.append(replacement)
+
+    #expect(await !store.save(.pumpStop(startID: original.id)))
+    guard case .staleStop = store.banner else {
+      Issue.record("Expected a harmless stale stop")
+      return
+    }
+    #expect(store.savedCount == 2)
+    #expect(store.confirmedPumpStop == nil)
+    #expect(store.summary?.openPump == replacement)
+    #expect(store.summary?.openNursing == nursing)
+    #expect(try await journal.load().count == 4)
+  }
+
+  @Test func unconfirmedPumpStopOffersAmountAndUndoOnlyAfterRetry() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appending(path: "events.jsonl")
+    let pump = CareEvent(kind: .pumpStart)
+    let nursing = CareEvent(kind: .nursingStart(side: .both))
+    let writer = Journal(url: url)
+    try await writer.append(pump)
+    try await writer.append(nursing)
+    let journal = Journal(url: url) { _, _ in Data() }
+    let store = QuickLogStore(journal: journal)
+    await store.refresh()
+    #expect(store.summary?.openPump == pump)
+    #expect(store.summary?.openNursing == nursing)
+    #expect(await !store.save(.pumpStop(startID: pump.id)))
+    #expect(store.confirmedPumpStop == nil)
+    #expect(store.pumpAmountTarget(for: pump.id) == nil)
+    #expect(await store.retry())
+    let stop = try #require(store.confirmedPumpStop)
+    #expect(store.pumpAmountTarget(for: pump.id) == stop.id)
+    #expect(stop.kind == .pumpStop(startID: pump.id))
+    #expect(await !store.save(.stopUndone(stopID: stop.id)))
+    #expect(store.confirmedPumpStop == stop)
+    #expect(await store.retry())
+    #expect(store.confirmedPumpStop == nil)
+    #expect(store.summary?.openPump == pump)
+    #expect(store.summary?.openNursing == nursing)
+    #expect(!store.resumedNursing)
+    #expect(try await journal.load().count == 4)
+  }
+
+  @Test func bottleChoiceUsesLastEffectiveJournalBottle() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let store = QuickLogStore(journal: journal)
+    await store.refresh()
+    #expect(store.lastMilkType == nil)
+    #expect(await store.save(.bottle(amount: nil, milk: .formula)))
+    #expect(await CareLog.saveBottle(amount: nil, milk: nil, journal: journal) == .saved)
+    await store.refresh()
+    let bottle = try #require(store.summary?.lastBottle)
+    #expect(bottle.kind == .bottle(amount: nil, milk: .formula))
+    #expect(await store.correct(bottle.id, replacement: .bottle(date: bottle.date, amount: nil)))
+    #expect(store.lastMilkType == nil)
+    #expect(await store.correct(bottle.id, replacement: nil))
+    #expect(store.lastMilkType == .formula)
+  }
+
+  @Test func addingAmountUpdatesOnlyThePumpShownInTheSheet() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let store = QuickLogStore(journal: journal)
+    await store.refresh()
+    #expect(await store.save(.pumpStart))
+    let start = try #require(store.summary?.openPump)
+    #expect(await store.save(.pumpStop(startID: start.id)))
+    let stop = try #require(store.confirmedPumpStop)
+    let newer = CareEvent(kind: .pump(amount: nil, duration: nil))
+    try await journal.append(newer)
+    let amount = Volume(value: 3, unit: .fluidOunces)
+    #expect(await store.save(.pumpAmount(stopID: stop.id, amount: amount)))
+    #expect(store.confirmedPumpStop == nil)
+    #expect(store.summary?.lastPump?.id == newer.id)
+    #expect(store.summary?.lastPump?.value == .pump(end: newer.date, amount: nil, duration: nil))
+    #expect(
+      store.entries.first { $0.id == start.id }?.value
+        == .pump(end: stop.date, amount: amount, duration: stop.date.timeIntervalSince(start.date)))
+    #expect(try await journal.load().count == 4)
+  }
+
   @Test func retryAfterTargetDisappearsDoesNotBlockLogging() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

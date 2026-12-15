@@ -1,5 +1,6 @@
 import Core
 import Foundation
+
 #if canImport(UIKit)
   import UIKit
 #endif
@@ -21,12 +22,13 @@ enum CommitResult: Equatable, Sendable {
 }
 
 enum CareLog {
-  static func saveBottle(amount: Volume?, milk: MilkType?, journal: isolated Journal) async
-    -> CommitResult
-  {
+  static func saveBottle(
+    amount: Volume?, milk: MilkType?, journal: isolated Journal
+  ) async -> CommitResult {
     do {
       let choice = try milk ?? Summary(events: journal.load()).lastMilkType
-      return await commit(CareEvent(kind: .bottle(amount: amount, milk: choice)), journal: journal)
+      try journal.append(CareEvent(kind: .bottle(amount: amount, milk: choice)))
+      return .saved
     } catch {
       return await needsFirstUnlock(error) ? .needsFirstUnlock : .notConfirmed
     }

@@ -13,19 +13,30 @@ final class QuickLogStore {
     case saved(CareEvent)
     case failed(CareEvent)
     case rejected(String)
+    case staleStop(String)
     case unreadable
   }
 
   private let journal: Journal
   private var events: [CareEvent] = []
+  private var timeline = Timeline(events: [])
   private var pendingRemoval: TimelineEntry?
+  var confirmedPumpStop: CareEvent?
+  var timelinePastPumpPresented = false
+  private(set) var resumedNursing = false
   private(set) var undoEntry: TimelineEntry?
-  private(set) var entries: [TimelineEntry] = []
+  var entries: [TimelineEntry] { timeline.entries }
   private(set) var phase: Phase = .unloaded
   private(set) var summary: Summary?
   private(set) var banner: Banner?
   private(set) var savedCount = 0
   private(set) var failedCount = 0
+
+  var lastMilkType: MilkType? { summary?.lastMilkType }
+
+  func pumpAmountTarget(for entryID: UUID) -> UUID? {
+    timeline.pumpAmountTarget(for: entryID)
+  }
 
   init(journal: Journal) {
     self.journal = journal
@@ -53,18 +64,18 @@ final class QuickLogStore {
     }
   }
 
-  func save(_ kind: CareEvent.Kind) async -> Bool {
+  func save(_ kind: CareEvent.Kind, at date: Date = Date()) async -> Bool {
     guard phase == .ready, let summary else { return false }
     switch kind {
     case .nursingStart where summary.openNursing != nil: return false
-    case .nursingStop(let id) where summary.openNursing?.id != id: return false
     case .nursingSwitch(let id, _) where summary.openNursing?.id != id: return false
+    case .pumpStart where summary.openPump != nil: return false
     default: break
     }
 
     phase = .working
     banner = nil
-    return await append(CareEvent(kind: kind))
+    return await append(CareEvent(date: date, kind: kind))
   }
 
   func validation(for id: UUID, replacement: Entry?) -> String? {
@@ -75,9 +86,10 @@ final class QuickLogStore {
 
   private static func message(for error: CorrectionError) -> String {
     switch error {
-    case .endBeforeStart: "The feed can't end before it starts."
+    case .endBeforeStart: "The session can't end before it starts."
     case .inFuture: "Choose a time that isn't in the future."
     case .overlapsNursing: "This feed overlaps another nursing session."
+    case .overlapsPump: "This pump overlaps another pumping session."
     case .unknownEntry: "This entry couldn't be found."
     }
   }
@@ -132,8 +144,18 @@ final class QuickLogStore {
       }
       return true
     case .alreadyRunning, .notRunning, .feedChanged:
-      banner = nil
-      if await load(recovering: nil) { phase = .ready }
+      if await load(recovering: nil) {
+        phase = .ready
+        switch event.kind {
+        case .nursingStop(let id), .pumpStop(let id):
+          banner = .staleStop(staleStopMessage(for: id))
+        case .pumpAmount, .stopUndone:
+          banner = .rejected("This session changed. Check Timeline.")
+        case .pump:
+          banner = .rejected("Check the amount, duration and end time.")
+        default: banner = nil
+        }
+      }
       return false
     case .needsFirstUnlock, .notConfirmed:
       // Verification can fail after a write lands. Retry must check the same event.
@@ -163,16 +185,43 @@ final class QuickLogStore {
   }
 
   private func project() {
-    let timeline = Timeline(events: events)
-    entries = timeline.entries
+    timeline = Timeline(events: events)
     summary = Summary(timeline: timeline)
   }
 
   private func confirm(_ event: CareEvent) {
     updateUndo(for: event)
+    switch event.kind {
+    case .pumpStop(let startID) where pumpAmountTarget(for: startID) == event.id:
+      confirmedPumpStop = event
+    case .stopUndone(let id):
+      if case .nursingStop = events.first(where: { $0.id == id })?.kind {
+        resumedNursing = true
+      } else {
+        resumedNursing = false
+      }
+      if confirmedPumpStop?.id == id { confirmedPumpStop = nil }
+    case .pumpAmount(let id, _) where confirmedPumpStop?.id == id:
+      confirmedPumpStop = nil
+    default: break
+    }
     banner = .saved(event)
     phase = .ready
     savedCount += 1
+  }
+
+  private func staleStopMessage(for startID: UUID) -> String {
+    guard let value = entries.first(where: { $0.id == startID })?.value else {
+      return "This session is no longer running."
+    }
+    let end: Date?
+    switch value {
+    case .nursing(_, let date, _): end = date
+    case .pump(let date, _, _): end = date
+    default: end = nil
+    }
+    guard let end else { return "The running session changed. Check Timeline." }
+    return "Already stopped at \(end.formatted(date: .omitted, time: .shortened))."
   }
 
   private func updateUndo(for event: CareEvent) {
