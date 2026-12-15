@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -55,6 +56,24 @@ class RepairTests(unittest.TestCase):
         self.worker["api"] = Mock(side_effect=[[], [], PR, [], PR, [], [], PR | {"labels": [{"name": "factory:halt"}]}])
         self.worker["repair"](PR, REPO, [], 17, "synthetic")
         self.assertFalse(comments)
+
+    def test_dirty_after_queue_removal_gets_one_conflict_nudge_per_head(self):
+        # #240: a merge_conflict removal forms no merge group (beforeCommit null); repair raised and skipped 90 min.
+        event = {"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",
+                 "actor": {"login": "github-merge-queue", "databaseId": 1}, "beforeCommit": None}
+        removed = {"data": {"repository": {"pullRequest": {"headRefOid": HEAD, "mergeQueueEntry": None,
+                   "autoMergeRequest": None, "timelineItems": {"nodes": [event]}}}}}
+        comments = []
+        def api(path, **_):
+            return comments if "/comments?" in path else [] if "/timeline?" in path else PR
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        self.worker.update(api=api, run=lambda *_: json.dumps(removed), credential=post,
+                           api_pages=lambda _: [{"check_runs": []}])
+        for _ in range(2):
+            self.worker["repair"](PR, REPO, [], 17, "synthetic")
+        self.assertEqual([c["body"] for c in comments], [self.worker["message"](7, HEAD, self.worker["PROBLEM"])])
 
     def test_build_critic_must_fix_gets_one_linked_copilot_round(self):
         url = f"https://github.com/{REPO}/pull/7#issuecomment-55"
