@@ -52,8 +52,9 @@ struct CareShortcutsTests {
       var bottle = LogBottleIntent()
       bottle.amount = amount
       let reply = await bottle.reply(env: env)
-      #expect(!reply.localizedCaseInsensitiveContains("saved"))
-      #expect(try await env.journal.load().isEmpty)
+      #expect(reply == "Enter an amount greater than zero, or leave it blank.")
+      let events = try await env.journal.load()
+      #expect(events.isEmpty)
     }
   }
 
@@ -100,7 +101,8 @@ struct CareShortcutsTests {
       diaper.kind = .mixed
       let reply = await diaper.reply(env: env)
       #expect(reply == "Mixed diaper saved on this iPhone.")
-      #expect(try await env.journal.load().map(\.kind) == [.diaper(.mixed)])
+      let kinds = try await env.journal.load().map(\.kind)
+      #expect(kinds == [.diaper(.mixed)])
     }
   }
 
@@ -109,18 +111,16 @@ struct CareShortcutsTests {
     try await withEnvironment(readBack: mismatch) { env in
       let reply = await LogBottleIntent().reply(env: env)
       #expect(reply == "Couldn't save the bottle. Open Changelog to check.")
-      #expect(try await env.journal.load().map(\.kind) == [.bottle(amount: nil)])
+      let kinds = try await env.journal.load().map(\.kind)
+      #expect(kinds == [.bottle(amount: nil)])
     }
   }
 
-  @Test func protectedDataFailureAsksForFirstUnlock() async throws {
-    let denied: @Sendable (URL, UInt64) throws -> Data = { _, _ in
-      throw CocoaError(.fileReadNoPermission)
-    }
-    try await withEnvironment(readBack: denied) { env in
-      let reply = await LogBottleIntent().reply(env: env)
-      #expect(reply == "Unlock your iPhone once, then try again.")
-    }
+  @Test func onlyPermissionFailureWithProtectedDataUnavailableNeedsFirstUnlock() {
+    let denied = CocoaError(.fileReadNoPermission)
+    #expect(CareLog.needsFirstUnlock(denied, protectedDataAvailable: false))
+    #expect(!CareLog.needsFirstUnlock(denied, protectedDataAvailable: true))
+    #expect(!CareLog.needsFirstUnlock(JournalError.verificationFailed, protectedDataAvailable: false))
   }
 
   @Test func lastFeedReadsNewestBottleOrNursingWithoutWriting() async throws {
