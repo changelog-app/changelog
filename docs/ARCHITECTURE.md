@@ -191,7 +191,9 @@ from failed or timed-out jobs; jobs cancelled before any runner = one
 automatic re-run per head (Actions token, logged on #147), never a round.
 Same for the newest `main` push CI run: one re-run on attempt 1; a later push
 carries a second starve. Owner-PAT
-nudge: one per head, two per PR (red CI, conflict, failed merge group),
+nudge: one per head, two per PR (red CI, conflict, failed merge group);
+names failed jobs + first 5 failure annotations; round 2 adds "The previous
+attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
