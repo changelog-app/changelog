@@ -1,5 +1,6 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline and Siri use one app-private journal. Widgets read a local dates-only snapshot.
+Sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, read-only token; any finding fails job as annotation;
@@ -25,7 +26,9 @@ flowchart LR
     Core --> Journal[On-device JSON Lines journal]
     Save -->|Verified dates| Snapshot[App Group snapshot]
     Snapshot --> Widget[Home and Lock Screen widgets]
-    Journal -. future .-> Cloud[Firebase Auth and Firestore]
+    Journal -. future sync .-> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
+    Cloud -. future push .-> APNs[APNs]
+    APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
 
 App records bottles with optional milk type, nursing and pumping timers,
@@ -34,6 +37,10 @@ Core verifies appends. Its Timeline folds events by original ID into current ent
 Summary reads that projection for last-logged times and independent open
 sessions. Only bottles and nursing affect the next-feed estimate.
 Keep cloud replaceable so another client stays possible.
+Planned sync: every phone keeps full journal; Supabase = replica + relay, never
+source of truth. Event insert → push job → APNs wakes other phone (background
+catch-up, Live Activity, widget push). Off by default; real entries upload only
+after owner's practice trial. Server deploys from `main` via env `supabase`.
 
 ## Invariants
 
@@ -291,7 +298,8 @@ Owner ideas still use gh-aw sanitized text.
 ### Builds
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
-completion wakes controller. 6-hourly schedule rebuilds both unsigned
+completion wakes controller. Red PR `ci-ios` uploads XCTest failure
+screenshots as artifact `ci-ios-failure` (7 days). 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 `ci-ios`, `main` push only, env `testflight`) archives unsigned, signs at

@@ -19,6 +19,7 @@ beyond selected backend dependencies.
 - [x] Next-feed estimate using a parent-set interval.
 - [ ] Raw growth entry and notes.
 - [ ] Two-caregiver sync.
+- [ ] Live Activity: partner's running feed on both Lock Screens.
 - [x] Pumping (timer or past entry, amount) and bottle milk type (breast milk / formula).
 - [ ] Huckleberry CSV import.
 - [ ] JSON backup and restore.
