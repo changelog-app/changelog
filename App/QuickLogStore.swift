@@ -17,6 +17,9 @@ final class QuickLogStore {
 
   private let journal: Journal
   private var events: [CareEvent] = []
+  private var pendingRemoval: TimelineEntry?
+  private(set) var undoEntry: TimelineEntry?
+  private(set) var entries: [TimelineEntry] = []
   private(set) var phase: Phase = .unloaded
   private(set) var summary: Summary?
   private(set) var banner: Banner?
@@ -63,6 +66,34 @@ final class QuickLogStore {
     return await append(CareEvent(kind: kind))
   }
 
+  func validation(for id: UUID, replacement: Entry?) -> String? {
+    let error = CorrectionValidator.validate(
+      entryID: id, replacement: replacement, events: events, now: Date())
+    return switch error {
+    case .endBeforeStart: "The feed can't end before it starts."
+    case .inFuture: "Choose a time that isn't in the future."
+    case .overlapsNursing: "This feed overlaps another nursing session."
+    case .unknownEntry: "This entry couldn't be found."
+    case nil: nil
+    }
+  }
+
+  func correct(_ id: UUID, replacement: Entry?) async -> Bool {
+    guard phase == .ready, validation(for: id, replacement: replacement) == nil else {
+      return false
+    }
+    if replacement == nil {
+      guard let original = entries.first(where: { $0.id == id }) else { return false }
+      pendingRemoval = original
+    }
+    return await save(.correction(entryID: id, replacement: replacement))
+  }
+
+  func undo() async -> Bool {
+    guard let undoEntry else { return false }
+    return await correct(undoEntry.id, replacement: undoEntry.value)
+  }
+
   func retry() async -> Bool {
     guard phase == .retryable, case .failed(let event) = banner else { return false }
     phase = .working
@@ -89,7 +120,7 @@ final class QuickLogStore {
       return false
     }
     events.append(event)
-    self.summary = Summary(events: events)
+    project()
     confirm(event)
     return true
   }
@@ -97,7 +128,7 @@ final class QuickLogStore {
   private func load(recovering event: CareEvent?) async -> Bool {
     do {
       events = try await journal.load(recovering: event)
-      summary = Summary(events: events)
+      project()
       return true
     } catch {
       // Keep the last known summary (including the timer) behind disabled controls.
@@ -112,7 +143,21 @@ final class QuickLogStore {
     }
   }
 
+  private func project() {
+    let timeline = Timeline(events: events)
+    entries = timeline.entries
+    summary = Summary(timeline: timeline)
+  }
+
   private func confirm(_ event: CareEvent) {
+    if case .correction(let id, let replacement) = event.kind {
+      if replacement == nil {
+        undoEntry = pendingRemoval
+        pendingRemoval = nil
+      } else if undoEntry?.id == id {
+        undoEntry = nil
+      }
+    }
     banner = .saved(event)
     phase = .ready
     savedCount += 1
