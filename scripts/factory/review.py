@@ -165,7 +165,7 @@ def collect():
     plan, decision = "No linked plan found.", "none"
     if len(links) == 1:
         rows = api(f"repos/{repo}/issues/{links[0]}/comments?per_page=100", paginate=True)
-        plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)\n")]
+        plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)")]
         if len(plans) == 1:
             plan = plans[0][:20_000]
         # A written owner answer can go beyond the plan's options (#228); it is not scope drift.
@@ -203,9 +203,12 @@ def valid(body, head):
     """`Factory review (v1) <head>`, `Verdict:`, Must-fix and Nits; verdict agrees with must-fix bullets."""
     found = VERDICT.findall(body)
     # gh-aw re-renders markdown: blank line between each label and its bullets.
-    sections = re.match(rf"Factory review \(v1\) {head}\n+Verdict: (clean|must-fix)\n+Must-fix:\n+((?:- [^\n@]+\n)+)"
-                        r"\n*Nits:\n+((?:- [^\n@]+(?:\n|$))+)", body)
+    sections = re.match(rf"Factory review \(v1\) {head}\n+Verdict: (clean|must-fix)\n+Must-fix:\n+((?:- [^\n]+\n)+)"
+                        r"\n*Nits:\n+((?:- [^\n]+(?:\n|$))+)", body)
     if len(found) != 1 or not sections:
+        return False
+    # No mentions. `@` only inside code spans: Swift attributes like `@ScaledMetric` (#266 verdict dropped).
+    if "@" in re.sub(r"`[^`\n]*`", "", sections[2] + sections[3]):
         return False
     must = [line for line in sections[2].splitlines() if line.strip().lower() != "- none"]
     return bool(must) == (sections[1] == "must-fix")

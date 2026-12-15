@@ -146,7 +146,9 @@ digest grant no assign, repair or merge authority.
 ### Plan and decide
 
 Planner runs for allowlisted authors, the exact controller canary or a
-controller retry. Plan reviews architecture/simplicity,
+controller retry. Just in time (coordinator 2026-12-15): no plan while a
+native `blocked_by` is open; recovery plans it on the first wake after the
+last blocker closes. Existing plans stay. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays
 outside the gh-aw agent container. Verifier logs fixed reason codes, never
 rejected text, and deletes its own unverified plan. Max 2 retries per issue
@@ -173,12 +175,21 @@ as cards. Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
 reply wakes controller. Card
 emoji still count on next wake. Controller records one final `Recorded your
 choice: X` (or quoted `Recorded your answer`) receipt on the source issue and
-flips `needs:decision` → `decision:made`.
+flips `needs:decision` → `decision:made`. A reply answers any still-waiting card older
+than it; a `#N` reply that answers nothing gets a note unless #N is decided.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run.
 #79 also gets stall, autonomy and privacy cards. Labels show status, never
 authorization ([receipt checks](THREAT-MODEL.md#credentials-and-admission));
 kickoff names choice + receipt link. High risk and checked sensitive areas
-still require a decision pending #38. Parking rules: `AGENTS.md`.
+still require a decision pending #38. Owner 2026-12-15: cards only for owner
+classes (`decision_class`: product/design/UX, privacy or where data lives,
+money, health wording, irreversible data, lowering rigor, architecture = new
+or reversed ADR, new vendor/service/SDK, one-way door in server data model or
+sync protocol). Planner decides the rest from PRODUCT, ADRs, design docs and
+recorded owner answers (supplied by `deduplicate`), writes `Decided by
+factory: X (why, cites)`; plan-critic checks each; disagreement shows both
+cases, pick stands unless owner class. Other question → `planner_decides`
+retry. Parking rules: `AGENTS.md`.
 
 ### Assign and merge
 

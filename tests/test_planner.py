@@ -12,7 +12,8 @@ from unittest.mock import patch
 from scripts.factory import planner_followup as followup
 from scripts.factory import planner_recovery as recovery
 from scripts.factory.planner import (
-    InvalidPlan, PlanReason, admitted, form_requires_decision, parse_comment, parse_plan, recommendation_letter,
+    OWNER_DECISIONS, InvalidPlan, PlanReason, admitted, check_plan, form_requires_decision, parse_comment, parse_plan,
+    recommendation_letter,
 )
 from scripts.factory.decisions import card_body
 from scripts.factory.planner_followup import published_plan
@@ -141,6 +142,30 @@ class PlanTests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaises(InvalidPlan) as error:
                 parse_plan(json.dumps(item))
             self.assertIs(error.exception.reason, reason)
+
+    def test_only_owner_classes_become_cards_and_the_factory_decides_details(self):
+        # Owner 2026-12-15: 13 cards in one burst (#276–#289), 8 of them engineering detail or sequencing.
+        decision = example() | dict(decision_needed=True, question="Which?", options=["One", "Two"], recommendation="A")
+        examples = {"product": "Show the timer on the Lock Screen?", "privacy": "Keep entries on this phone only?",
+                    "money": "Pay for the Supabase Pro plan?", "health-wording": "Say 'feed' or 'meal'?",
+                    "irreversible-data": "Drop the old journal format?", "rigor": "Skip UI tests for widgets?",
+                    "architecture": "Add a second backend vendor?"}
+        self.assertEqual(set(examples), set(OWNER_DECISIONS))
+        for kind, question in examples.items():
+            with self.subTest(kind=kind):
+                plan = parse_plan(json.dumps(decision | {"decision_class": kind, "question": question}))
+                check_plan(plan, sensitive=False)
+                self.assertTrue(plan.decision_needed)
+        detail = decision | {"decision_class": "engineering", "question": "Retry the upload 3 or 5 times?"}
+        with self.assertRaises(InvalidPlan) as error:
+            parse_plan(json.dumps(detail))
+        self.assertIs(error.exception.reason, PlanReason.PLANNER_DECIDES)
+        with self.assertRaises(InvalidPlan) as error:  # New plans must name the class.
+            check_plan(parse_plan(json.dumps(decision)), sensitive=False)
+        self.assertIs(error.exception.reason, PlanReason.PLANNER_DECIDES)
+        decided = example() | {"decision_class": "", "architecture": "Decided by factory: 3 retries (ADR 0013, retry cap)."}
+        self.assertFalse(parse_plan(json.dumps(decided)).decision_needed)
+        self.assertIs(parse_plan(json.dumps(decision)).decision_needed, True)  # Published before the class existed.
 
     def test_prompt_word_limit_fits_the_published_brief(self):
         data = example()
@@ -335,10 +360,12 @@ class RecoveryTests(unittest.TestCase):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
         self.issue = FollowupTests.issue | {"labels": [], "assignees": [],
                                             "created_at": (self.now - timedelta(minutes=30)).isoformat()}
-        self.comments, self.writes = [], []
+        self.comments, self.writes, self.live = [], [], {}
         self.path = f"repos/{REPO}/issues/7"
 
     def api(self, path, *, paginate=False):
+        if path == self.path:
+            return self.live
         self.assertEqual((path, paginate), (self.path + "/comments?per_page=100", True))
         return self.comments.copy()
 
@@ -357,6 +384,13 @@ class RecoveryTests(unittest.TestCase):
         self.writes.clear()
         recovery.reconcile(REPO, self.issue, self.now, frozenset({"allowed"}), self.api, self.write)
         return [path for path, _ in self.writes]
+
+    def test_blocked_idea_is_planned_only_after_its_last_blocker_closes(self):
+        # Sync rollout 2026-12-15: 14 ideas with blocked_by planned at once → 13 cards in one burst.
+        self.live = {"issue_dependencies_summary": {"blocked_by": 1, "total_blocked_by": 2}}
+        self.assertEqual(self.reconcile(), [])
+        self.live = {"issue_dependencies_summary": {"blocked_by": 0, "total_blocked_by": 2}}
+        self.assertEqual(self.reconcile(), ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
 
     def test_missing_plan_retries_twice_per_revision_then_marks_failed(self):
         self.now -= timedelta(seconds=1)
@@ -388,7 +422,8 @@ class RecoveryTests(unittest.TestCase):
                 self.issue = saved
 
     def test_partial_publish_resumes_marker_and_labels_after_the_wait(self):
-        decision = example() | dict(decision_needed=True, risk="high", question="Which?", options=["One"], recommendation="A")
+        decision = example() | dict(decision_needed=True, risk="high", question="Which?", options=["One"], recommendation="A",
+                                    decision_class="privacy")
         marker = "<!-- factory-input:v2:" + ":".join(followup.revision(self.issue)) + " -->"
         self.comments = [self.comment(11, comment_body(json.dumps(decision)), timedelta(minutes=29))]
         self.assertEqual(self.reconcile(), [])
