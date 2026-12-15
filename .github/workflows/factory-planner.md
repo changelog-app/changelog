@@ -72,6 +72,8 @@ jobs:
       reason: ${{ steps.retry.outputs.reason }}
       canary: ${{ steps.canary.outputs.text }}
     permissions:
+      # actions: read = verify Agent QA judge runs behind factory:qa ideas.
+      actions: read
       contents: read
       issues: read
     steps:

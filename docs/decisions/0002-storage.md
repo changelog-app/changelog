@@ -43,10 +43,16 @@ data, including what happens to existing backups.
 ## Siri and Shortcuts
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/235#issuecomment-7732019657):
 run all five App Intents in the app target with direct journal access. No
-extension or snapshot. With Siri allowed while locked, anyone holding the
+separate Siri extension or snapshot. With Siri allowed while locked, anyone holding the
 iPhone can log care or hear last-feed details after the first unlock since
 restart. Before that unlock, iOS may prevent Siri from invoking the app;
 the app can give its unlock-once reply only if the intent runs.
+
+## Control Center and Action button
+[Recorded choice A](https://github.com/changelog-app/changelog/issues/229#issuecomment-7732027303):
+keep the journal in the app. A control may share the intent declaration,
+but only the app process may write entries. No migration. For the nursing
+control, the only approved App Group data is a Boolean: whether a feed is running.
 
 ## Consequences
 Design offline reconciliation and privacy before implementation. Phase 1A

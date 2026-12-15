@@ -71,7 +71,7 @@ for flow in report["flows"]:
     for step in flow["steps"]:
         text(step, 200)
     for key in ("expected", "actual", "notes"):
-        if key in flow:
+        if flow.get(key):
             text(flow[key], 400)
     for shot in flow.get("screenshots", []):
         assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.png", shot) and (out / shot).is_file(), shot

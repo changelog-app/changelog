@@ -11,6 +11,7 @@ from urllib.parse import quote
 from .canary import (APP_LOGIN, FILE, FINDING_LABEL, LABEL, MARKER, NOTE, RULE, body, canary_day, finding,
                      finding_body, finding_title, title)
 from .health_cards import card
+from . import qa_judge
 from .metrics import recent_human_dispatches
 from .owner_identity import is_owner
 from .watchdog import BOT_ID, api, run, timestamp, write_json
@@ -121,6 +122,23 @@ def open_findings(repo, limit=5):
             raise RuntimeError("CodeQL idea not verified")
         opened.append(issue["number"])
     return opened
+
+
+def dispatch_agent_qa(repo, now):
+    """Sweep wake, once per UTC day: run Agent QA when App/ or Packages/ changed on main since the last run.
+    Event-driven one-shot (ADR 0018), not polling; its run dispatches the judge."""
+    root = f"repos/{repo}"
+    runs = api(f"{root}/actions/workflows/agent-qa.yml/runs?branch=main&per_page=1")["workflow_runs"]
+    last = runs[0] if runs else None
+    if last and (last["created_at"][:10] == now.date().isoformat() or last["status"] != "completed"):
+        return None
+    head = api(f"{root}/commits/main")["sha"]
+    if last:
+        files = api(f"{root}/compare/{last['head_sha']}...{head}")["files"]
+        if not any(re.match(r"(?:App|Packages)/", f["filename"]) for f in files):
+            return None
+    write_json(f"{root}/actions/workflows/agent-qa.yml/dispatches", "POST", {"ref": "main"})
+    return head
 
 
 def drill_log(repo):
@@ -302,6 +320,13 @@ def main(argv):
         print(f"CodeQL ideas opened: {open_findings(repo)}")
     except ERRORS:
         print("::warning::CodeQL finding ideas skipped.")
+    try:
+        if os.environ.get("SWEEP") == "true":
+            print(f"Agent QA dispatched at: {dispatch_agent_qa(repo, now)}")
+        runs = lambda run: api(f"repos/{repo}/actions/runs/{int(run)}")  # noqa: E731
+        print(f"Agent QA redesign cards: {qa_judge.redesigns(repo, runs)}")
+    except ERRORS:
+        print("::warning::Agent QA dispatch or redesign cards skipped.")
     marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
     if os.environ.get("SWEEP") == "true" or not any(
             marker in c["body"] for c in bot_comments(repo, STATUS)):
