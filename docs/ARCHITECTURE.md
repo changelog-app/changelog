@@ -1,5 +1,6 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log uses a local journal. Shared storage and widget snapshots remain planned.
+Quick log uses a local journal. Sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md),
+[design](sync-design.md)) and widget snapshots remain planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, uploads `/language:swift`); default-setup autobuild
@@ -15,12 +16,18 @@ flowchart LR
     Core --> Journal[On-device JSON Lines journal]
     Journal -. future .-> Snapshot[App Group snapshot]
     Snapshot -. future .-> Widget[Widgets and shortcuts]
-    Journal -. future .-> Cloud[Firebase Auth and Firestore]
+    Journal -. future sync .-> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
+    Cloud -. future push .-> APNs[APNs]
+    APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
 
 App records bottles, nursing starts, side switches and stops, and diapers. Core verifies
 appends and rebuilds last-logged times and open sessions from the journal.
 Keep cloud replaceable so another client stays possible.
+Planned sync: every phone keeps full journal; Supabase = replica + relay, never
+source of truth. Event insert → push job → APNs wakes other phone (background
+catch-up, Live Activity, widget push). Off by default; real entries upload only
+after owner's practice trial. Server deploys from `main` via env `supabase`.
 
 ## Invariants
 

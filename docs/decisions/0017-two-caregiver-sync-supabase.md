@@ -1,0 +1,58 @@
+# Two-caregiver sync on Supabase
+
+Status: Accepted
+
+Supersedes [ADR 0002](0002-storage.md) phase 2 (Firestore, Firebase Auth, Sign
+in with Apple on the Spark plan). The ADR 0002 quick-log journal rules stay.
+
+## Context
+Two caregivers need the same log on both iPhones, fresh within seconds,
+including the Lock Screen timer, Dynamic Island and widgets. The owner wants it
+free with no card on file, low maintenance, Android possible and secrets held
+only by the owner. Firebase sends no server pushes on the free Spark plan: Cloud
+Functions need the Blaze plan and a card. CloudKit can't send Live Activity or
+widget pushes, so it would still need a server. A survey of free backends found
+Supabase Free the only single service with a database, realtime, native Sign in
+with Apple and a function runtime that can call APNs over HTTP/2.
+
+## Decision
+Owner decisions, 2026-12-15 (Project chat):
+
+- Backend: Supabase Free (Postgres with row-level security, Realtime, Auth, Edge
+  Functions). No card, no paid plan.
+- No app-level end-to-end encryption.
+- Accept the free plan's pause after a quiet week; no keep-awake job.
+- A partner's nursing session starts a Live Activity on the other phone
+  automatically (push-to-start, per-session broadcast channel).
+- Server deploys run automatically after merge to `main`, with no reviewer gate.
+  The post-merge privacy scan stays.
+- A joining partner's existing entries merge into the shared log after the app
+  shows how many.
+- Build the backend-independent groundwork now; run a two-phone trial with
+  made-up entries before any real entry leaves a phone.
+- Nursing and pumping may run at the same time.
+
+Every phone keeps the full append-only journal; the server is a replica and
+relay. "Saved" still means saved on this iPhone. Sync is off by default, and real
+entries upload only after the owner reports the trial passed. Design:
+[`docs/sync-design.md`](../sync-design.md).
+
+## Consequences
+- Supabase and its cloud host can read entries. A wrong access rule or a takeover
+  of the owner's Supabase or GitHub account exposes the log. RLS tests run in CI.
+- A merged pull request deploys functions and migrations without review and can
+  read all data with the secret key. Migrations must be additive; owner accepts
+  the residual risk.
+- A quiet week pauses sync and pushes until the owner resumes the project; phones
+  keep logging. The free plan has no server backups; each phone holds the whole
+  log.
+- New owner-held secrets: APNs key, Sign in with Apple key, push hook secret,
+  Supabase access token and database password
+  ([owner setup](../OWNER-SETUP.md#two-caregiver-sync)).
+- Supabase's function runtime is built on Deno, which is winding down; Supabase
+  has promised a migration path. The push code uses only web-standard APIs.
+- The free plan fits a few dozen families; more needs Supabase Pro ($25/month,
+  card) or a move. The data is plain Postgres and the client is open source, so
+  moving is possible.
+- An Android client would use Sign in with Apple through the web flow, which
+  needs a key rotated every six months.

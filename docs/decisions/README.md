@@ -7,7 +7,7 @@ See [AGENTS.md](../../AGENTS.md) for the rule.
 For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add one line to this index.
 
 - [0001](0001-native-ios.md): Native iPhone app
-- [0002](0002-storage.md): Shared storage and local journal
+- [0002](0002-storage.md): Shared storage and local journal (phase 2 superseded by 0017)
 - [0003](0003-public-privacy.md): Public repository privacy gate
 - [0004](0004-factory.md): Factory review and release
 - [0005](0005-reuse.md): Reuse existing tools
@@ -22,3 +22,4 @@ For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add
 - [0014](0014-decision-inbox.md): Decision inbox
 - [0015](0015-adversarial-review.md): Adversarial review
 - [0016](0016-design-language.md): Pebble design language and Daymark icon
+- [0017](0017-two-caregiver-sync-supabase.md): Two-caregiver sync on Supabase

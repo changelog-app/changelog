@@ -1,0 +1,632 @@
+# Two-caregiver sync: design
+
+Status: decided 2026-12-15 (owner). Implementer-facing and self-contained.
+Synthetic examples only ("Partner", "Caregiver 1"). Bundle ID
+`com.kivarsha.changelog`. iOS 26 deployment target. Facts marked (doc) were
+checked against official docs on 2026-12-15; sources at the end.
+
+## 0. Decisions this design implements
+
+| Topic | Decision (owner, 2026-12-15) |
+|---|---|
+| Backend | Supabase Free: Postgres + RLS, Realtime, Auth, Edge Functions. No card, no paid plan |
+| Encryption | No app-level end-to-end encryption |
+| Quiet-week pause | Accepted (no keep-awake job) |
+| Partner's nursing on your Lock Screen | Automatic (Live Activity push-to-start) |
+| Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
+| Partner's existing entries at join | Merge after showing a count |
+| Start | Groundwork now; two-phone trial with made-up entries before any real entry leaves a phone |
+| Pumping | Nursing and pumping may run at the same time; at most one of each per log in normal use (`docs/design/pump-addendum.md`) |
+
+## 1. Architecture
+
+```
+iPhone A  journal (source of truth) ──upload──▶ Supabase Postgres (events, RLS)
+   ▲  Realtime (postgres_changes) ◀──────────────┤
+   │                                             ├─ trigger → push_jobs → pg_net → Edge Function `push`
+iPhone B  journal (source of truth) ◀─ Realtime ─┘                         │
+   ▲  background / widget / Live Activity pushes ◀── APNs (HTTP/2, ES256) ─┘
+```
+
+- Every phone keeps the full journal. The server is a relay and a replica, never
+  the source of truth. "Saved" means saved on this iPhone (unchanged rule).
+- Core stays framework-free. Supabase SDK lives in the App target only.
+- Sync is off by default. Real-data sharing is compiled off until the owner
+  reports the practice trial passed (section 15).
+
+## 2. Event format v2
+
+One JSON object per journal line. Same shape in the journal, backups (#234),
+the `events.line` column and Realtime payloads. v1 lines stay readable.
+
+```json
+{"v":2,"id":"5f0c6a1e-2b7d-4c1a-9a51-0d9f1c2b3a40","type":"nursingStart","at":1767583560000,
+ "by":"c1a2b3c4-0000-4000-8000-000000000001","hlc":[1767583560123,0],"side":"left"}
+```
+
+Common fields: `v` (2), `id` (UUID, lowercase), `type`, `at` (Unix ms, when it
+happened, rounded to whole ms at creation), `by` (caregiver ID: random UUID per
+person per log; `null` for legacy entries), `hlc` (`[wallMs, counter]`).
+
+| `type` | Extra fields |
+|---|---|
+| `bottle` | `amountValue?`, `amountUnit?` (`ml`, `floz`), `milk?` (`breast`, `formula`) |
+| `nursingStart` | `side?` (`left`, `right`, `both`) |
+| `nursingSwitch` | `start` (start ID), `side` |
+| `nursingStop` | `start` |
+| `pumpStart` | none |
+| `pumpStop` | `start` |
+| `pump` | past pump: `at` = end, `durationSec?`, `amountValue?`, `amountUnit?` |
+| `diaper` | `diaper` (`wet`, `dirty`, `mixed`) |
+| `correction` | `entry` (entry ID), `replacement` (entry object or `null` = delete), `observed` (array of event IDs) |
+
+Entry objects (`replacement`), entry ID = original event ID (sessions: start ID):
+`{"kind":"bottle","at":..,"amountValue":..,"amountUnit":..,"milk":..}`,
+`{"kind":"nursing","start":..,"end":..|null,"side":..}`,
+`{"kind":"pump","start":..|null,"end":..|null,"durationSec":..,"amountValue":..,"amountUnit":..}`,
+`{"kind":"diaper","at":..,"diaper":..}`. Align with PR #240's `Entry`: whichever
+lands second maps to this wire shape.
+
+Rules:
+
+- Events are immutable. Equality is semantic (decoded values); never compare
+  bytes across devices. Each phone stores received lines verbatim and never
+  re-encodes another phone's event.
+- Valid JSON that doesn't decode (unknown `type` or enum value) is kept
+  verbatim, skipped by the projection and counted: "Update Changelog to see 1
+  entry". Malformed JSON before the last line is corruption; an incomplete last
+  line keeps today's truncate-on-next-append rule. Today `Journal.replay` throws
+  on both; fix in the format PR.
+- Maximum line length 4096 bytes.
+
+### 2.1 Upgrade of existing history
+
+At sync opt-in, rewrite the journal once with a staged atomic rewrite (verified
+temp file, `replaceItemAt`; same helper #234 needs). v1 events become v2 with the
+same `id` and `at`, `by: null`, `hlc: [at, 0]`. Identical v1 histories upgrade
+identically. Legacy entries show without attribution.
+
+## 3. Merge and conflict rules
+
+### 3.1 Merge
+
+`Journal.merge(_ lines: [String]) throws -> MergeResult`
+
+- New IDs: append verbatim in one batch, one `synchronize`, read-back verify.
+  No transition validation (remote events record what happened elsewhere).
+- Known ID, semantically equal: skip.
+- Known ID, different: keep local, count an integrity conflict, never overwrite.
+
+### 3.2 HLC
+
+- Local event: `w = max(lastW, nowMs)`; `c = lastC + 1` if `w == lastW`, else 0.
+- Receive: `w = max(lastW, remoteW, nowMs)`; `c = max(lastC, remoteC) + 1` if
+  `lastW == remoteW == w`; `lastC + 1` if only `lastW == w`; `remoteC + 1` if
+  only `remoteW == w`; else 0. Persist both.
+- Order: `(w, c, id)`.
+- Quarantine: remote `w` more than 24 h ahead of `nowMs` doesn't advance the
+  local clock and doesn't win correction ordering until local time reaches it.
+
+### 3.3 Projection
+
+Pure function of the event set. Property test: every permutation of the same
+events gives the same Timeline and Summary.
+
+- Display order and recency use `at`; HLC never drives display.
+- Sessions are grouped by start ID. Kinds: `nursing`, `pumping`.
+  - End = `max(start.at, earliest stop.at)`. If clamped, Timeline shows "Check
+    this feed's times". Equal stops: attribute to lower HLC, then lower ID.
+  - Nursing side: switches with `start.at <= switch.at <= end`; latest by `at`,
+    tie by HLC then ID.
+  - Stop or switch whose start hasn't arrived: held, invisible, counted.
+  - Concurrency: one nursing and one pumping session can be open together by
+    design. After an offline race, two sessions of the same kind can be open;
+    Summary exposes `openSessions` (all kinds, newest first). Today shows the
+    newest of each kind in its slot and "Another nursing timer is running,
+    started 3:04 AM by Partner" with its own Stop. Never auto-stop or merge.
+- Corrections are snapshots plus what the editor had seen:
+  - `observed` = IDs of that entry's raw events and corrections present on the
+    editor's phone.
+  - Correction X supersedes Y if Y ∈ X.observed. Concurrent corrections: higher
+    HLC wins, tie by ID.
+  - Raw stops and switches not in the winning correction's `observed` apply only
+    if its replacement is still open. A deleted entry stays deleted; a set end is
+    never reverted.
+  - Undo of a delete, and "Undo stop" (pump addendum section 4), are corrections
+    that observe what they reverse. Undo stop = replacement with `end: null`,
+    same start ID.
+- #240 validation (end before start, future, overlap) applies to local edits only.
+  Overlap is per kind: nursing may overlap pumping.
+- Pumps are not feeds: excluded from "last feed", the estimate and widgets.
+
+### 3.4 Local actions against merged state
+
+- `append` validates against the projection by session ID
+  (`openSessions.contains(startID)`), not against file order.
+- Stop or Switch on a session another phone already ended writes nothing and
+  shows "Already stopped by Partner at 3:10 AM" with no success haptic (pump
+  addendum section 4). Same when a retried stop finds the session closed.
+- Start is offered per kind only when no session of that kind is open.
+
+### 3.5 Clock skew
+
+At each successful upload compare the response's server time with the local
+clock when the response arrives. Two consecutive gaps over 120 s show "This
+iPhone's clock may be off. Check Date & Time in Settings." Remote `at` up to
+60 s ahead shows "just now"; never negative ages.
+
+### 3.6 Worked example
+
+Caregiver 1 starts nursing S at 3:06. Partner stops S at 3:20. Caregiver 1,
+offline, stops S at 3:21. After sync: "ended 3:20 AM by Partner" on Caregiver
+1's phone and "by you" on Partner's; the 3:21 stop stays, unused. Caregiver 1,
+offline, had also edited S to start at 3:00 (`observed` = [S]): the stop isn't
+observed and the replacement is open, so the stop applies: 3:00 to 3:20.
+
+## 4. Attribution
+
+`by` = caregiver ID from `members.caregiver_id`. "by you" when equal to this
+phone's caregiver ID; else that member's `display_name`; fallback "by Partner";
+legacy `null` shows no attribution. "By" means who logged it.
+
+## 5. Deletion semantics
+
+- Delete one entry: correction with `replacement: null`. Payload remains in
+  journals, device backups and the server (`events` is append-only).
+- Leave: stop syncing; delete this user's `devices` rows and membership. The
+  phone keeps its journal.
+- Remove a caregiver (owner): membership deleted; they keep what their phone
+  has. UI says so.
+- Delete shared log (owner): deletes the log row (cascades). Other phones show
+  "Sharing ended. Entries stay on this iPhone." Any caregiver can start a new log
+  from their copy.
+- Erase this iPhone: deletes journal, sync state, tokens, widget key.
+- Delete account: section 11.
+
+## 6. Schema (Postgres, `public`)
+
+Migrations in `supabase/migrations/`, additive only (section 13).
+
+```sql
+create table logs (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users on delete cascade,
+  practice boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create table members (
+  log_id uuid references logs on delete cascade,
+  user_id uuid references auth.users on delete cascade,
+  caregiver_id uuid not null,
+  display_name text not null check (length(display_name) between 1 and 40),
+  role text not null check (role in ('owner','member')),
+  status text not null check (status in ('pending','active')),
+  created_at timestamptz not null default now(),
+  primary key (log_id, user_id),
+  unique (log_id, caregiver_id)
+);
+create table invites (
+  id uuid primary key default gen_random_uuid(),
+  log_id uuid not null references logs on delete cascade,
+  code_hash bytea not null unique,
+  expires_at timestamptz not null,
+  consumed_by uuid references auth.users
+);
+create table events (
+  log_id uuid references logs on delete cascade,
+  id uuid,
+  line text not null check (octet_length(line) <= 4096),
+  type text not null, at_ms bigint not null, by_caregiver uuid,
+  hlc_w bigint not null, hlc_c int not null,
+  created_by uuid not null default auth.uid(),
+  created_at timestamptz not null default now(),
+  primary key (log_id, id)
+);
+create index events_log_created on events (log_id, created_at);
+create table devices (
+  id uuid primary key,                 -- random install ID
+  log_id uuid not null references logs on delete cascade,
+  user_id uuid not null references auth.users on delete cascade,
+  apns_token text, pts_token text, widget_token text,
+  widget_key_hash bytea unique,
+  last_bg_push_at timestamptz, bg_dirty boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+create table activity_tokens (
+  device_id uuid references devices on delete cascade,
+  session_id uuid, token text not null,
+  primary key (device_id, session_id)
+);
+create table summary (
+  log_id uuid primary key references logs on delete cascade,
+  last_feed_at_ms bigint, last_diaper_at_ms bigint,
+  nursing_since_ms bigint, nursing_by uuid,
+  hlc_w bigint not null, hlc_c int not null,
+  updated_at timestamptz not null default now()
+);
+-- function-only tables (RLS on, no client policies)
+create table push_jobs (
+  event_id uuid primary key, log_id uuid not null references logs on delete cascade,
+  state text not null default 'pending', attempts int not null default 0,
+  lease_until timestamptz, created_at timestamptz not null default now()
+);
+create table push_deliveries (
+  id bigserial primary key, event_id uuid not null, device_id uuid,
+  kind text not null check (kind in ('background','widget','la_start','la_update','la_end','channel_create','channel_delete')),
+  state text not null default 'pending', attempts int not null default 0,
+  last_status int, last_reason text,
+  created_at timestamptz not null default now(), sent_at timestamptz,
+  unique (event_id, device_id, kind)
+);
+create table la_sessions (
+  log_id uuid references logs on delete cascade, start_id uuid,
+  channel_id text, state text not null check (state in ('open','ended')),
+  started_at_ms bigint not null, started_by uuid,
+  created_at timestamptz not null default now(), ended_at timestamptz,
+  channel_deleted_at timestamptz,
+  primary key (log_id, start_id)
+);
+create table apns_token_cache (id int primary key check (id = 1), jwt text not null, issued_at timestamptz not null);
+```
+
+`events` BEFORE INSERT trigger (`security definer`): parse `line::jsonb`; require
+`v = 2`, `id` and `type` present; set `id`, `type`, `at_ms`, `by_caregiver`,
+`hlc_w`, `hlc_c` from it; reject if `by` isn't the caller's `caregiver_id` in an
+active membership of `log_id`. No UPDATE or DELETE on `events` for clients.
+
+## 7. Row-level security
+
+RLS enabled on every table. Helper `is_member(log uuid) returns boolean`
+(`security definer`, `stable`): caller has an `active` row in `members`.
+
+| Table | Select | Insert | Update | Delete |
+|---|---|---|---|---|
+| `logs` | `is_member(id)` | via RPC only | none | owner, via RPC |
+| `members` | `is_member(log_id)` or own row | via RPC only | own `display_name` | own row (leave); owner, via RPC |
+| `invites` | none | via RPC only | none | none |
+| `events` | `is_member(log_id)` | `is_member(log_id)` and `created_by = auth.uid()` | none | none |
+| `devices` | own rows | own rows, `is_member(log_id)` | own rows | own rows |
+| `activity_tokens` | own (via device) | own | own | own |
+| `summary` | `is_member(log_id)` | via RPC `put_summary` | via RPC | none |
+| `push_*`, `la_sessions`, `apns_token_cache` | none | none | none | none |
+
+RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
+
+- `create_log(display_name, caregiver_id, practice bool) returns uuid`: log +
+  owner membership (`active`).
+- `create_invite(log_id) returns text`: owner only; random 128-bit code, stores
+  `sha256(code)`, `expires_at = now() + 10 min`; returns code for an in-person QR.
+  Single use. No links.
+- `accept_invite(code, display_name, caregiver_id) returns uuid`: hash matches,
+  unexpired, unconsumed; inserts `pending` member; consumes.
+- `approve_member(log_id, user_id)`: owner only; `pending` → `active`.
+- `remove_member(log_id, user_id)`: owner only; not self.
+- `delete_log(log_id)`: owner only.
+- `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
+  `(hlc_w, hlc_c)` is greater than stored.
+- `register_widget_key(device_id, key_hash)`: own device.
+
+## 8. Realtime and transport
+
+- Publication: add `events` to `supabase_realtime`.
+- Subscribe `postgres_changes` INSERT on `public.events`, filter
+  `log_id=eq.<log>`; RLS applies (doc). Payload `new.line` → `Journal.merge`.
+- Realtime has no replay. On subscribe, foreground, reconnect and background
+  push: catch up with `select line, created_at from events where log_id = $1
+  and created_at > $cursor - interval '5 seconds' order by created_at limit 500`
+  (paginate), dedupe by ID, advance cursor to the max `created_at` seen.
+- Upload: pending = journal IDs minus the persisted set of server-confirmed IDs
+  (derived; crash-safe). Batch insert `{log_id, line}`; duplicate key = already
+  uploaded (treat as confirmed). After each successful upload also call
+  `put_summary` from the local projection.
+- Status (Pebble wording): "Waiting to sync", "Synced", "Couldn't sync. Tap to
+  retry.", "Sharing ended. Entries stay on this iPhone." Never claim the partner
+  has seen something.
+- Diagnostics screen: last sync, pending count, held events, integrity
+  conflicts, last error code. No entry data.
+
+## 9. Push pipeline
+
+### 9.1 Flow
+
+1. `events` AFTER INSERT trigger inserts `push_jobs(event_id)` (same
+   transaction, durable) and calls `net.http_post` to
+   `<project_url>/functions/v1/push` with body `{"job":"<event_id>"}`, header
+   `x-hook-secret` from Vault `push_hook_secret`, `timeout_milliseconds := 15000`.
+   `pg_net` queues in unlogged tables, defaults to a 2 s timeout and documents no
+   retries (doc), so step 4 is the safety net.
+2. `push` (`verify_jwt = false`, checks `x-hook-secret` = `PUSH_HOOK_SECRET`)
+   leases the job (`lease_until = now() + 30 s` where pending and lease expired),
+   plans deliveries, inserts them (`on conflict do nothing`), sends pending ones,
+   records `last_status`/`last_reason`, marks job done.
+3. Permanent token errors (`400 BadDeviceToken`, `410 Unregistered`) clear that
+   token in `devices` or `activity_tokens`.
+4. `pg_cron` job `push-sweep`, every minute: if any job or delivery is pending
+   with an expired lease and younger than 10 minutes, `net.http_post` body
+   `{"sweep":"pending"}`; if any device has `bg_dirty` and `last_bg_push_at <
+   now() - 20 min`, body `{"sweep":"dirty"}`; if any `la_sessions` row ended more
+   than 12 h ago with a live channel, `{"sweep":"channels"}`. Deletes jobs and
+   deliveries older than 1 day. Calls the function only when there is work.
+5. Older than 10 minutes: dropped, never sent late.
+
+### 9.2 Planning per event
+
+Destinations: devices of the log except the author's (`devices.user_id <>
+events.created_by`).
+
+- Every event: `background` to each destination, unless that device had one in
+  the last 20 minutes, in which case set `bg_dirty`. Session starts and ends
+  always send.
+- Feed or diaper events, and nursing session changes: `widget` to each
+  destination with a `widget_token` (same 20-minute rule). Pump events: no widget.
+- Nursing session state (TypeScript projection of that session, parity with
+  Swift via shared JSON fixtures in `fixtures/sync/` at the repo root, read by
+  both Core tests and Deno tests):
+  - no `la_sessions` row and now open → `channel_create`, row `open`, then
+    `la_start` to each destination with `pts_token`.
+  - `open` and `startedAt` changed by a correction → `la_update` (broadcast + the
+    starter's activity token).
+  - `open` and now closed or deleted → `la_end` (broadcast + starter's token),
+    row `ended`.
+  - `ended` and open again (undo stop) → new channel and `la_start`; old channel
+    deleted by the sweep.
+  - Side switches change nothing in Live Activity content.
+- Pumping sessions: no remote Live Activity (pumps aren't feeds). Background only.
+
+### 9.3 APNs requests
+
+Provider token: ES256 JWT, header `{alg: ES256, kid: APNS_KEY_ID}`, claims
+`{iss: APPLE_TEAM_ID, iat}`. Reuse up to 50 minutes and refresh no more often
+than every 20 minutes; share across isolates through `apns_token_cache` (doc).
+Production hosts only (TestFlight uses production).
+
+| Kind | Request | Headers | Payload |
+|---|---|---|---|
+| `background` | `POST https://api.push.apple.com/3/device/<apns_token>` | `apns-push-type: background`, `apns-topic: com.kivarsha.changelog`, `apns-priority: 5`, `apns-expiration: now+600` | `{"aps":{"content-available":1}}` |
+| `widget` | `POST .../3/device/<widget_token>` | `apns-push-type: widgets`, `apns-topic: com.kivarsha.changelog.push-type.widgets` | `{"aps":{"content-changed":true}}` |
+| `channel_create` | `POST https://api-manage-broadcast.push.apple.com:2196/1/apps/com.kivarsha.changelog/channels` | auth only | `{"message-storage-policy":1,"push-type":"LiveActivity"}`; 201 + `apns-channel-id` |
+| `channel_delete` | `DELETE` same path | `apns-channel-id` | none; 204 |
+| `la_start` | `POST .../3/device/<pts_token>` | `apns-push-type: liveactivity`, `apns-topic: com.kivarsha.changelog.push-type.liveactivity`, `apns-priority: 10`, `apns-expiration: now+600` | see below |
+| `la_update`, `la_end` (broadcast) | `POST https://api.push.apple.com/4/broadcasts/apps/com.kivarsha.changelog` | `apns-channel-id`, `apns-push-type: liveactivity`, `apns-priority: 10`, `apns-expiration: now+28800` | see below |
+| `la_update`, `la_end` (starter) | `POST .../3/device/<activity token>` | as `la_start` | see below |
+
+Live Activity payloads (`timestamp` = server now, seconds):
+
+```json
+{"aps":{"timestamp":1767583570,"event":"start",
+  "attributes-type":"FeedTimerAttributes",
+  "attributes":{"sessionID":"5f0c6a1e-...","byID":"c1a2b3c4-..."},
+  "content-state":{"startedAtMs":1767583560000,"endedAtMs":null},
+  "alert":{"title":"Changelog","body":"Timer started"},
+  "input-push-channel":"<channel_id>",
+  "stale-date":1767594360,"relevance-score":100}}
+{"aps":{"timestamp":1767584400,"event":"end",
+  "content-state":{"startedAtMs":1767583560000,"endedAtMs":1767584400000},
+  "dismissal-date":1767585300}}
+```
+
+- Push-to-start must include `alert` (doc); no `sound`. Channels can't start
+  activities (doc). Content state uses plain integers: the system decodes with
+  default `JSONDecoder` strategies (doc), so no `Date` fields.
+- Privacy (App Review 4.5.4, doc): payloads carry only times and random IDs. No
+  kind, side, amount, name or note. Deleted session: `dismissal-date` = now.
+
+## 10. Live Activities and widgets (app side)
+
+- `FeedTimerAttributes: ActivityAttributes { sessionID: String; byID: String }`,
+  `ContentState { startedAtMs: Int; endedAtMs: Int? }`. Lives in the widget
+  extension from #230. UI: "Feeding" or "Pumping" plus `Text(timerInterval:)`;
+  kind, side and name come from the App Group session cache written by the app
+  after each merge; if missing, label "Feeding" and "by Partner" (remote starts
+  are nursing only).
+- Info.plist: `NSSupportsLiveActivities = YES`.
+- Local start (this phone taps Start, nursing or pumping): app starts the
+  activity in the foreground with `pushType: .token`; uploads the activity token
+  to `activity_tokens` when it arrives (doc: token updates get background time).
+  Relevance: nursing 100, pumping 50.
+- Remote start: upload `pushToStartTokenUpdates` to `devices.pts_token`. The app
+  never starts activities for remote sessions itself.
+- On every launch and merge: end activities whose session is closed, and
+  duplicates for the same `sessionID`. `staleDate` = start + 3 h. Max 8 h active
+  (doc).
+- Widgets (#230 snapshot rule unchanged: times only, no pumps):
+  - After every merge the app writes the App Group snapshot and calls
+    `reloadTimelines` (free while foreground, doc).
+  - `WidgetPushHandler` (iOS 26, doc) uploads `widget_token`; widget extension
+    target gets the Push Notifications capability.
+  - Widget push only reloads (doc). On reload the provider calls the
+    `widget-summary` function with header `x-widget-key` (random 32 bytes per
+    device, stored in the App Group Keychain; `sha256` registered via
+    `register_widget_key`). Returns `summary` times for that device's log. Falls
+    back to the snapshot. No shared refresh token (avoids the refresh race in
+    supabase-swift #703).
+  - Widget shows "Updated 3:05 AM".
+
+## 11. Sign in with Apple and account deletion
+
+- Sign-in: `ASAuthorizationAppleIDProvider` with SHA-256 nonce, then
+  `supabase.auth.signInWithIdToken(provider: .apple, idToken:, nonce:)`. No name
+  or email scope used; display name is typed in the app. Supabase Apple provider
+  "Client IDs" = `com.kivarsha.changelog`; no secret key (iOS-only native flow,
+  no 6-month rotation) (doc).
+- Disable the Email provider in Supabase (no email sign-ups).
+- Delete account (App Review 5.1.1(v)): app asks for a fresh Apple authorization
+  (for `authorizationCode`) and calls `delete-account` (`verify_jwt = true`).
+  The function builds a `client_secret` JWT (ES256, `kid: SIWA_KEY_ID`, `iss:
+  APPLE_TEAM_ID`, `aud: https://appleid.apple.com`, `sub:
+  com.kivarsha.changelog`, `exp` = now + 5 min), exchanges the code at
+  `https://appleid.apple.com/auth/token`, revokes the refresh token at
+  `/auth/revoke` (doc), deletes owned logs, memberships and devices, then
+  `auth.admin.deleteUser`. The local journal stays unless the user also erases
+  this iPhone.
+
+## 12. Free plan behavior and limits
+
+| Item | Free limit (doc) | Our use |
+|---|---|---|
+| Database | 500 MB | about 15 MB per family per year; prune `push_*` after 1 day |
+| Edge Function invocations | 500,000 / month | about 1,200 per family per month + widget fetches |
+| Realtime | 200 concurrent, 2M messages / month | 2 connections per family |
+| Function limits | 256 MB, 2 s CPU, outbound ports 25 and 587 blocked | ES256 signing is milliseconds |
+| Backups | none | phones hold full journals; #234 JSON export |
+| Logs | 1 day | diagnostics on device |
+| Projects | 2 active | 1 |
+| Pausing | after 7 days without sufficient database activity; resume within 1 year | accepted |
+
+Pause behavior: requests fail. App keeps logging locally, shows "Couldn't sync.
+Tap to retry." and in Diagnostics "Sync server not responding (it may be
+paused)". Pushes stop. After the owner resumes the project, phones upload their
+pending entries and catch up; push jobs older than 10 minutes are skipped.
+
+## 13. Secrets, variables and environments (exact names)
+
+Owner sets every secret value directly in the provider or GitHub. Never in the
+repo, agents, logs or artifacts.
+
+| Where | Name | Kind | Value |
+|---|---|---|---|
+| Supabase Edge Function secrets | `APPLE_TEAM_ID` | secret | Apple Developer Team ID |
+| | `APNS_KEY_ID` | secret | APNs key ID |
+| | `APNS_PRIVATE_KEY` | secret | full `.p8` text of the APNs key |
+| | `SIWA_KEY_ID` | secret | Sign in with Apple key ID |
+| | `SIWA_PRIVATE_KEY` | secret | full `.p8` text of the Sign in with Apple key |
+| | `PUSH_HOOK_SECRET` | secret | 64 hex characters, random |
+| Supabase Vault | `project_url` | vault | `https://<project id>.supabase.co` |
+| | `push_hook_secret` | vault | same value as `PUSH_HOOK_SECRET` |
+| Supabase defaults (provided) | `SUPABASE_URL`, `SUPABASE_SECRET_KEYS`, `SUPABASE_DB_URL` | env | provided to functions |
+| GitHub environment `supabase` | `SUPABASE_ACCESS_TOKEN` | secret | Supabase personal access token |
+| | `SUPABASE_DB_PASSWORD` | secret | database password |
+| | `SUPABASE_PROJECT_ID` | variable | project reference ID |
+| GitHub environment `testflight` (exists) | `SUPABASE_URL` | variable | project URL |
+| | `SUPABASE_PUBLISHABLE_KEY` | variable | publishable key (ships in the app; RLS protects data) |
+
+Bundle ID and APNs hosts are constants in code. Function config in
+`supabase/config.toml`: `[functions.push] verify_jwt = false`,
+`[functions.widget-summary] verify_jwt = false`, `[functions.delete-account]
+verify_jwt = true`, `[functions.apns-selftest] verify_jwt = true`.
+
+## 14. CI and deploy
+
+PR and merge-group checks (inside required `ci-core`, Ubuntu; no new required
+check):
+
+- `supabase/setup-cli` pinned by SHA and CLI version.
+- `supabase start` (local stack), `supabase db reset`, `supabase test db`
+  (pgTAP in `supabase/tests/database/`): RLS allow and deny cases for every table
+  and RPC, invite expiry and single use, events append-only, function-only tables
+  unreadable.
+- `deno check` and `deno test` for `supabase/functions` (payload builders,
+  session parity fixtures, JWT shape with a key generated at test time).
+- `scripts/check-migrations.sh`: new migration files must not contain `drop`,
+  `truncate`, `alter ... drop`, `rename`, or `delete from` (case-insensitive);
+  existing migration files must not change.
+- Swift tests unchanged in `ci-core`/`ci-ios`; no secrets in PR jobs.
+
+Deploy: `.github/workflows/supabase-deploy.yml`
+
+- `on: push: branches: [main]`, `paths: ['supabase/**']`. No PR trigger, no
+  `workflow_run`.
+- One job `deploy`, `environment: supabase` (deployment branches: `main` only,
+  no reviewers), `runs-on: ubuntu-24.04`, `permissions: contents: read`,
+  `concurrency: { group: supabase-deploy, cancel-in-progress: false }`.
+- Steps: checkout; setup CLI (pinned); `supabase link --project-ref
+  "$SUPABASE_PROJECT_ID"`; `supabase db push`; `supabase functions deploy`;
+  self-test (section 16). Env vars from the `supabase` environment only.
+- Missing secrets: notice and green (like `testflight`).
+- Update `scripts/factory/workflow-invariants.rb` and its test to pin this shape
+  (main-only push, environment `supabase`, read-only contents, no PR trigger).
+- TestFlight build: `testflight` job writes `Config/Sync.xcconfig` from
+  `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; Info.plist keys
+  `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values: sync shows
+  "Sync isn't set up in this build".
+- Signing: today `scripts/testflight-upload.sh` archives with
+  `CODE_SIGNING_ALLOWED=NO`, which drops entitlements. The archive must embed
+  them (push, Sign in with Apple, App Groups) for the app and the widget
+  extension; after export, `codesign -d --entitlements -` must show
+  `aps-environment = production` and `com.apple.developer.applesignin`; fail
+  the upload otherwise.
+
+## 15. Practice trial gate
+
+- `SyncPolicy.realDataEnabled = false` (compile-time) until the owner reports the
+  trial passed; then a one-line follow-up PR flips it.
+- Practice mode: More > Caregivers > "Try sharing with practice entries" creates
+  a `practice = true` log and a separate local practice journal seeded with
+  made-up entries. Real journal never uploads while the flag is false (unit
+  test).
+- Two-phone checklist (owner): partner starts nursing while this phone is open,
+  locked, swiped closed, in Low Power Mode, in Sleep Focus, offline; switch side;
+  stop on either phone; both stop offline; start nursing and pumping together;
+  undo stop; delete and undo; leave; remove; delete shared log; delete account.
+  Record lag (median, slowest) and misses for Lock Screen, app and widgets.
+
+## 16. APNs self-test (spike, kept as a deploy check)
+
+Function `apns-selftest` (`verify_jwt = true`, callable only with the
+project's secret key). The
+deploy job reads the project's secret key with the access token, masks it
+(`::add-mask::`), and invokes the function. The function:
+
+1. Builds the provider token.
+2. `POST /3/device/<64 zero hex>` with `background`, `widgets` and
+   `liveactivity` headers: expects `400 BadDeviceToken` (proves HTTP/2, auth and
+   topics; `403` means a key or team problem; `TopicDisallowed` means a missing
+   capability).
+3. Creates a channel on 2196 (expects 201), broadcasts an `update` on it
+   (expects 200), deletes it (expects 204).
+4. Builds a Sign in with Apple `client_secret` and posts a dummy code to
+   `/auth/token`: expects `invalid_grant` (not `invalid_client`).
+
+Prints one line per check: name, HTTP status, APNs reason, milliseconds. No
+tokens, keys or IDs in output. Any failure fails the job.
+
+## 17. Threat model deltas
+
+- New data holder: Supabase and its cloud host can read entries (no app
+  encryption). A wrong RLS policy or a takeover of the owner's Supabase or GitHub
+  account exposes the log. RLS tests in CI; publishable key is public by design.
+- Automatic deploys without review (owner decision): a merged PR can deploy a
+  function or migration that reads or exports all data with the secret key.
+  Compensating: additive-only migration check, RLS tests, post-merge privacy
+  scan, deploy only from `main` via environment `supabase`, access token limited
+  to this project where Supabase allows. Accepted residual.
+- APNs key theft: attacker can push to our app's users (no data access); revoke
+  in Apple Developer and replace. Sign in with Apple key theft: can revoke
+  users' Apple tokens; revoke and replace.
+- Push content passes through Apple: times and random IDs only.
+- Invites: in-person QR, 10 minutes, single use, owner approval. No links.
+- Paused project = availability loss only; phones keep data.
+
+## 18. Why not the alternatives
+
+- Firebase: Cloud Functions need the paid Blaze plan with a card; without them,
+  no server pushes.
+- CloudKit: no live connection; Apple's subscription pushes can't be Live
+  Activity or widget pushes, so a server is needed anyway.
+- Azure (owner's credit): never pauses but more pieces and own auth code; ends
+  if the subscription lapses. Fallback if the self-test fails.
+- Cloudflare Workers: HTTP/2 to APNs and port 2196 unconfirmed.
+- Appwrite, Convex, OneSignal, PocketBase hosts: pause rules, no native Apple
+  sign-in, third-party data collection, or a card.
+
+## Sources (checked 2026-12-15)
+
+- Supabase pricing and limits: https://supabase.com/pricing , https://supabase.com/docs/guides/functions/limits , https://supabase.com/docs/guides/realtime/limits
+- Pausing: https://supabase.com/docs/guides/platform/free-project-pausing
+- Function secrets: https://supabase.com/docs/guides/functions/secrets
+- Scheduling functions with pg_cron and Vault: https://supabase.com/docs/guides/functions/schedule-functions
+- pg_net: https://supabase.com/docs/guides/database/extensions/pg_net ; webhooks: https://supabase.com/docs/guides/database/webhooks
+- Realtime Postgres Changes and RLS: https://supabase.com/docs/guides/realtime/postgres-changes
+- CI and deploy env vars: https://supabase.com/docs/guides/deployment/managing-environments
+- Apple sign-in on Supabase: https://supabase.com/docs/guides/auth/social-sign-in/auth-apple
+- Runtime status: https://github.com/orgs/supabase/discussions/51507 ; refresh race: https://github.com/supabase/supabase-swift/issues/703
+- APNs requests: https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns
+- APNs token auth: https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns
+- Channel management: https://developer.apple.com/documentation/usernotifications/sending-channel-management-requests-to-apns
+- Broadcast sends: https://developer.apple.com/documentation/usernotifications/sending-broadcast-push-notification-requests-to-apns
+- Live Activity pushes: https://developer.apple.com/documentation/activitykit/starting-and-updating-live-activities-with-activitykit-push-notifications
+- Live Activity limits: https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities
+- Background pushes: https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app
+- Widget budget and push: https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date , https://developer.apple.com/documentation/widgetkit/updating-widgets-with-widgetkit-push-notifications
+- Sign in with Apple revoke: https://developer.apple.com/documentation/signinwithapplerestapi/revoke-tokens
+- App Review 4.5.4 and 5.1.1(v): https://developer.apple.com/app-store/review/guidelines/

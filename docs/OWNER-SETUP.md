@@ -241,3 +241,163 @@ the export compliance question.
 
 The unsigned `Changelog-unsigned-device` artifact from CI still exists, but
 only as a compile check. Install through TestFlight.
+
+## Two-caregiver sync
+
+These are the steps only you can do for sync between two phones. Each step says
+which [rollout idea](sync-rollout.md) is waiting for it. Paste secret values
+only into Supabase, Apple or GitHub, never into chat, issues, pull requests or
+a file in the repository. Keep a copy of each secret in your password manager.
+
+Names in this guide match
+[section 13 of the sync design](sync-design.md#13-secrets-variables-and-environments-exact-names)
+exactly.
+
+### O1. Before idea 1: Supabase, Apple keys and the deploy environment
+
+#### Create the Supabase project (no card)
+
+1. Go to supabase.com, choose Start your project, and continue with GitHub.
+2. Create an organization on the Free plan.
+3. Choose New project. Name it `changelog-sync`.
+4. Under Database password choose Generate a password, then save it in your
+   password manager. You'll paste it into GitHub later as `SUPABASE_DB_PASSWORD`.
+5. Pick the region closest to you. It can't be changed later.
+6. Leave the other options as they are and choose Create new project.
+7. Open Project Settings > General and copy the Project ID. This is
+   `SUPABASE_PROJECT_ID`. Your project URL is `https://<Project ID>.supabase.co`.
+
+#### Turn on push and sign-in for the app at Apple
+
+1. Go to developer.apple.com/account and open Certificates, IDs & Profiles >
+   Identifiers.
+2. Open `com.kivarsha.changelog`.
+3. Tick Push Notifications. In its settings, tick Broadcast Capability.
+4. Tick Sign In with Apple, open its settings and choose Enable as a primary
+   App ID.
+5. Save and confirm.
+6. Open Membership details and copy your Team ID. This is `APPLE_TEAM_ID`.
+
+#### Create the two Apple keys
+
+Push key:
+
+1. Go to Keys and choose the plus button.
+2. Name it `Changelog push` and tick Apple Push Notifications service (APNs).
+3. Choose Configure. Set Environment to Production and Key Restriction to Team
+   Scoped (All Topics). Save.
+4. Continue, Register, then Download. Apple lets you download it only once.
+5. Copy the Key ID shown on the page. This is `APNS_KEY_ID`. The downloaded
+   `AuthKey_XXXXXXXXXX.p8` file is `APNS_PRIVATE_KEY`.
+
+Sign-in key:
+
+1. Go to Keys and choose the plus button.
+2. Name it `Changelog sign-in` and tick Sign in with Apple.
+3. Choose Configure, pick `com.kivarsha.changelog` as the primary App ID, Save.
+4. Continue, Register, then Download.
+5. Copy the Key ID. This is `SIWA_KEY_ID`. The file is `SIWA_PRIVATE_KEY`.
+
+#### Make the push hook secret
+
+On your Mac, open Terminal and run:
+
+```
+openssl rand -hex 32
+```
+
+Copy the 64 characters it prints. This is `PUSH_HOOK_SECRET`.
+
+#### Store the secrets in Supabase
+
+1. In the Supabase dashboard open Edge Functions > Secrets.
+2. Add these six secrets, one at a time, with exactly these names:
+   - `APPLE_TEAM_ID`
+   - `APNS_KEY_ID`
+   - `APNS_PRIVATE_KEY`: open the push `.p8` file in TextEdit and paste all of
+     it, including the BEGIN and END lines.
+   - `SIWA_KEY_ID`
+   - `SIWA_PRIVATE_KEY`: the whole sign-in `.p8` file, the same way.
+   - `PUSH_HOOK_SECRET`
+3. Open Vault (search for "Vault" in the dashboard) and add two secrets:
+   - name `project_url`, value `https://<Project ID>.supabase.co`
+   - name `push_hook_secret`, the same value as `PUSH_HOOK_SECRET`
+4. Move the two `.p8` files from Downloads into your password manager, then
+   delete them from Downloads.
+
+#### Let GitHub deploy to Supabase
+
+1. In Supabase, open your account menu > Access Tokens and choose Generate new
+   token. Name it `changelog-github-deploy`. If it offers to limit the token to
+   one project, choose `changelog-sync`. Copy the token. This is
+   `SUPABASE_ACCESS_TOKEN`.
+2. In GitHub, open the changelog repository > Settings > Environments >
+   `supabase`. It's already set up for `main` only with no required reviewers,
+   so deploys run on their own after a merge, as you decided.
+3. Under Environment secrets add:
+   - `SUPABASE_ACCESS_TOKEN`
+   - `SUPABASE_DB_PASSWORD`
+4. Under Environment variables add:
+   - `SUPABASE_PROJECT_ID`
+
+Idea 1 can start now. After it merges, open Actions > Supabase deploy and check
+that every self-test line says it passed. If one fails, tell the factory; ideas
+7 to 14 wait.
+
+### O2. Before idea 6: app capabilities and build settings
+
+1. In Supabase open Project Settings > API Keys. Copy the publishable key (it
+   starts with `sb_publishable_`). This key ships inside the app; the database
+   rules protect your data.
+2. In GitHub open Settings > Environments > `testflight` > Environment variables
+   and add:
+   - `SUPABASE_URL`: `https://<Project ID>.supabase.co`
+   - `SUPABASE_PUBLISHABLE_KEY`: the key from step 1
+3. At Apple, open Identifiers again. Check that `com.kivarsha.changelog` has App
+   Groups ticked. If the widget extension has its own identifier (it ends in
+   `.widgets`), tick Push Notifications and App Groups on it too. If it doesn't
+   exist yet, do this after the first TestFlight build with widgets.
+
+### O3. Before idea 8: sign-in settings in Supabase
+
+1. Open Authentication > Sign In / Providers > Apple and turn it on.
+2. In Client IDs enter `com.kivarsha.changelog`. Leave Secret Key empty: the app
+   signs in natively, so no key rotation is needed.
+3. Save.
+4. Open Email on the same page and turn it off, so nobody can sign up with an
+   email address.
+
+### The practice trial (after ideas 13 and 14)
+
+Real entries stay on the phones until you finish this.
+
+1. Install the latest TestFlight build on both phones.
+2. On one phone open More > Caregivers > Try sharing with practice entries,
+   then show the code. Scan it on the other phone and approve it.
+3. Work through the checklist with practice entries only: start nursing while
+   the other phone is open, locked, swiped closed, in Low Power Mode, in Sleep
+   Focus and offline; switch sides; stop on either phone; stop on both while
+   one is offline; run nursing and pumping together; undo a stop; delete an entry
+   and undo; leave; remove; delete the shared log; delete an account.
+4. Note roughly how long the Lock Screen timer took to appear each time, and
+   anything that never showed up.
+5. Tell the factory "trial passed" with your notes. That unlocks the small
+   change that turns on sharing for real entries.
+
+### If sync stops after a quiet week
+
+A free Supabase project pauses after about a week with no use. Logging keeps
+working on both phones. To restart sync, open the Supabase dashboard, open
+`changelog-sync` and choose Resume project. You can do this for up to a year
+after it pauses. The phones catch up on their own.
+
+### If a key leaks
+
+- Push key: at Apple, revoke `Changelog push`, create a new one as above, and
+  replace `APNS_KEY_ID` and `APNS_PRIVATE_KEY` in Supabase.
+- Sign-in key: the same for `Changelog sign-in`, `SIWA_KEY_ID` and
+  `SIWA_PRIVATE_KEY`.
+- Supabase access token: delete it in Access Tokens, make a new one, and
+  replace `SUPABASE_ACCESS_TOKEN` in GitHub.
+- Database password: reset it in Project Settings > Database and replace
+  `SUPABASE_DB_PASSWORD` in GitHub.

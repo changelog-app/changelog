@@ -35,6 +35,28 @@ proof of enforcement.
   uploads; App and Core). PRs get no Swift scan: PR code never holds a
   `security-events: write` token (it could dismiss alerts). Findings show
   after merge.
+- 2026-12-15: two-caregiver sync on Supabase Free
+  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), planned, not
+  active). Owner accepts: no app end-to-end encryption; automatic server
+  deploys after merge without review; quiet-week pause. Deltas below
+  ([design §17](sync-design.md#17-threat-model-deltas)).
+
+## Planned sync (not active)
+
+- New data holder: Supabase and its cloud host read entries. Wrong RLS policy
+  or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
+  CI; publishable key public by design.
+- Unreviewed deploys: merged PR can deploy function or migration that reads or
+  exports all data with secret key. Compensating: additive-only migration
+  check, RLS tests, post-merge privacy scan, deploy only from `main` via env
+  `supabase`, access token scoped to project where Supabase allows. Accepted
+  residual.
+- APNs key theft: attacker pushes to app users (no data access). Sign in with
+  Apple key theft: attacker revokes users' Apple tokens. Both: revoke at Apple,
+  replace.
+- Push content passes through Apple: times and random IDs only.
+- Invites: in-person QR, 10 min, single use, owner approval. No links.
+- Paused project: availability loss only; phones keep data.
 
 ## Credentials and admission
 
@@ -141,8 +163,8 @@ configured. Never include matched content in reports.
 - Run security-critical checks from trusted base code against the complete
   head tree, with an independent check issuer whose credentials PR code
   cannot access. Static checks cannot prove control-plane behavior safe.
-  Firestore rules require emulator tests; signing changes require a build
-  check.
+  Supabase RLS requires pgTAP tests on the local stack; signing changes
+  require a build check.
 - Evaluate the complete base-to-head change, never a paginated or truncated
   subset; check both ends of a rename. Architecture boundary changes require
   an architecture or ADR update. Policy and allowlists come from a trusted
