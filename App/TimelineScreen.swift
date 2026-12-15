@@ -280,11 +280,11 @@ struct TimelineRow: View {
     }
   }
 
-  private func quantity(_ raw: Double, _ unit: String, as value: Double, _ to: String) -> String {
-    if unit == to || value == 0 {
+  private func quantity(_ raw: Double, _ unit: String, as value: Double, _ dest: String) -> String {
+    if unit == dest || value == 0 {
       return "\(raw.formatted(.number.precision(.significantDigits(1...15)))) \(unit)"
     }
-    return "\(value.formatted(.number.precision(.significantDigits(1...4)))) \(to)"
+    return "\(value.formatted(.number.precision(.significantDigits(1...4)))) \(dest)"
   }
 
   private var chip: some View {
