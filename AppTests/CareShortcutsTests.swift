@@ -151,7 +151,8 @@ struct CareShortcutsTests {
       let reply = await StartNursingIntent().reply(env: env)
       #expect(error?.errorDescription == "Unlock your iPhone once, then try again.")
       #expect(reply == error?.errorDescription)
-      #expect(try await env.journal.load().isEmpty)
+      let events = try await env.journal.load()
+      #expect(events.isEmpty)
     }
   }
 
