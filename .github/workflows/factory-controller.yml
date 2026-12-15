@@ -376,7 +376,8 @@ jobs:
     permissions:
       contents: read
       issues: write
-      actions: read
+      # Re-run PR CI jobs that never got a runner, once per head (#241).
+      actions: write
       # Red-round markers are PR comments; without this every red PR was skipped and never repaired (#213).
       pull-requests: write
     steps:
@@ -492,7 +493,7 @@ jobs:
 
           SHA = re.compile(r"[a-f0-9]{40}")
           STOPS = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending",
-                   "factory:rejected", "factory:blocked", "blocked"}
+                   "factory:rejected", "factory:blocked", "blocked", "factory:stalled"}
           FAILED = {"failure", "timed_out", "action_required"}
           PROBLEM = "merge conflict or failed required checks"
           QUEUE = "failed merge-group checks"
