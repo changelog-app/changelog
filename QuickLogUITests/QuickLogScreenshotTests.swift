@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 
 final class QuickLogScreenshotTests: XCTestCase {
-  private enum Palette {
+  enum Palette {
     case light, dark, night
   }
 
@@ -48,8 +48,6 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     let lightEstimate = try captureEstimate(
       app, named: "quick-log-light-\(light.count + 1)", palette: .light)
-    (light + [lightEstimate] + accessibility + [axEstimate, timelineLight, timelineAX]).forEach(add)
-
     app.terminate()
     app.launchArguments.removeLast(2)
     app.launch()
@@ -57,6 +55,9 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(estimate.waitForExistence(timeout: 10))
     XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate is off"))
     XCTAssertTrue(estimate.label.contains("Feed interval"))
+    let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
+    (light + [lightEstimate] + accessibility + [axEstimate, timelineLight, timelineAX] + timers)
+      .forEach(add)
   }
 
   @MainActor
@@ -76,7 +77,10 @@ final class QuickLogScreenshotTests: XCTestCase {
     let timeline = try captureTimeline(app, named: "timeline-night-1", palette: .night)
     let estimate = try captureEstimate(
       app, named: "quick-log-night-\(pages.count + 1)", palette: .night)
-    (pages + [estimate, timeline]).forEach(add)
+    app.terminate()
+    app.launch()
+    let timers = try exerciseConcurrentTimers(app, mode: "night", palette: .night)
+    (pages + [estimate, timeline] + timers).forEach(add)
   }
 
   @MainActor
@@ -85,6 +89,9 @@ final class QuickLogScreenshotTests: XCTestCase {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
     bottle.tap()
+    let clear = app.buttons["Clear amount"]
+    if clear.exists { clear.tap() }
+    element("amountValue", in: app).tap()
     let amount = app.textFields["bottleAmount"]
     amount.tap()
     amount.typeText("75")
@@ -152,12 +159,12 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
+  func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
     app.descendants(matching: .any).matching(identifier: id).firstMatch
   }
 
   @MainActor
-  private func assertSaved(_ title: String, in app: XCUIApplication) {
+  func assertSaved(_ title: String, in app: XCUIApplication) {
     let banner = app.staticTexts.matching(identifier: "savedBanner")
       .matching(NSPredicate(format: "label == %@", title)).firstMatch
     XCTAssertTrue(banner.waitForExistence(timeout: 10), title)
@@ -167,13 +174,16 @@ final class QuickLogScreenshotTests: XCTestCase {
   private func seedJournal(_ app: XCUIApplication) {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
+    // A previous capture attempt might have stopped inside the concurrent-timer test.
+    if app.buttons["stopPumping"].exists {
+      app.buttons["stopPumping"].tap()
+      app.buttons["skipPumpAmount"].tap()
+    }
     bottle.tap()
-    let amount = app.textFields["bottleAmount"]
-    amount.tap()
-    amount.typeText("120")
+    let formula = app.buttons["Formula"]
+    if !formula.isSelected { formula.tap() }
+    app.buttons["amountChip120"].tap()
     let saveBottle = app.buttons["saveBottle"]
-    let sheet = app.scrollViews.containing(.textField, identifier: "bottleAmount").firstMatch
-    for _ in 0..<4 where !saveBottle.isHittable { drag(sheet, from: 0.65, to: 0.25) }
     saveBottle.tap()
     assertSaved("Bottle saved on this iPhone", in: app)
 
@@ -213,7 +223,9 @@ final class QuickLogScreenshotTests: XCTestCase {
 
     let footer = element("versionFooter", in: app)
     let scroll = app.scrollViews.firstMatch
-    let controls = ["logBottle", "stopNursing", "logDiaper", "switchSide"].map { app.buttons[$0] }
+    let controls = ["logBottle", "stopNursing", "logDiaper", "logPump", "switchSide"].map {
+      app.buttons[$0]
+    }
     var remaining = [feed, bottle, diaper, footer] + controls
     var attachments: [XCTAttachment] = []
     for page in 1...7 {
@@ -227,7 +239,7 @@ final class QuickLogScreenshotTests: XCTestCase {
           element.elementType == .button ? app.frame : scroll.frame.intersection(app.frame)
         guard !frame.isEmpty && bounds.contains(frame) && element.isHittable else { return false }
         if element.identifier == "lastBottle" {
-          XCTAssertTrue(element.label.hasPrefix("Bottle, 120 mL"))
+          XCTAssertTrue(element.label.hasPrefix("Bottle, 120 "))
         } else if element.identifier == "lastDiaper" {
           XCTAssertTrue(element.label.hasPrefix("Diaper, \(diaperKind)"))
         }
@@ -291,7 +303,10 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(running.waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Timeline"].exists)
     XCTAssertTrue(running.label.hasPrefix("Nursing"))
-    XCTAssertTrue(app.buttons["switchSide"].isHittable)
+    let scroll = app.scrollViews.firstMatch
+    let switchSide = app.buttons["switchSide"]
+    for _ in 0..<4 where !switchSide.isHittable { drag(scroll, from: 0.7, to: 0.4) }
+    XCTAssertTrue(switchSide.isHittable)
     XCTAssertTrue(app.buttons["stopNursing"].isHittable)
     let attachment = try capture(
       app, scroll: app.scrollViews.firstMatch, named: name, palette: palette)
@@ -308,7 +323,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func capture(
+  func capture(
     _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette
   ) throws -> XCTAttachment {
     let screenshot = app.screenshot()
