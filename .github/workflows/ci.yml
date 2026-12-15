@@ -192,8 +192,9 @@ jobs:
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
             sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
             trap 'xcrun simctl delete "$sim_udid"' EXIT
-            xcrun simctl bootstatus "$sim_udid" -b
-            xcrun simctl ui "$sim_udid" appearance light
+            # A fresh simulator's first boot spends ~6 min in data migration (run 49653330748): build meanwhile.
+            xcrun simctl bootstatus "$sim_udid" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
+            boot=$!
             export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
             # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
             # PR runs only; merge group and main push stay single-shot.
@@ -203,11 +204,15 @@ jobs:
           build_args=(-project Changelog.xcodeproj -scheme Changelog
                       -destination "platform=iOS Simulator,id=$sim_udid" CODE_SIGNING_ALLOWED=NO)
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
+            xcodebuild "${build_args[@]}" build-for-testing
+            wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
+            tail -n 1 "$RUNNER_TEMP/boot.log"
+            xcrun simctl ui "$sim_udid" appearance light
             xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" \
-              -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" build test
+              -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
             xcrun simctl ui "$sim_udid" appearance dark
             xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
-              -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test
+              -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
           else
             xcodebuild "${build_args[@]}" build test
           fi
