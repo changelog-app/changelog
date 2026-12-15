@@ -1,7 +1,10 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log and Siri use one local journal. Shared storage and widget snapshots remain planned.
-CodeQL default setup stays active. Swift CodeQL shadow (removed below)
-never uploaded ([#32](https://github.com/kivarsha/changelog/issues/32)).
+CodeQL default setup covers actions, python and ruby. Swift: CI job
+`codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
+build of App and Core, uploads `/language:swift`); default-setup autobuild
+saw only `Packages/Core` (#97). Old Swift shadow never uploaded
+([#32](https://github.com/kivarsha/changelog/issues/32)).
 
 ## App containers
 
