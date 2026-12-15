@@ -144,7 +144,9 @@ digest grant no assign, repair or merge authority.
 ### Plan and decide
 
 Planner runs for allowlisted authors, the exact controller canary or a
-controller retry. Plan reviews architecture/simplicity,
+controller retry. Just in time (coordinator 2026-12-15): no plan while a
+native `blocked_by` is open; recovery plans it on the first wake after the
+last blocker closes. Existing plans stay. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays
 outside the gh-aw agent container. Verifier logs fixed reason codes, never
 rejected text, and deletes its own unverified plan. Max 2 retries per issue

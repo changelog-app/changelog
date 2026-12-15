@@ -85,8 +85,10 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
         run: |
           [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          # Just-in-time planning: wait while a native blocked_by is open; recovery plans it once the last closes.
           gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER" |
-            jq -e 'all(.labels[]; .name != "factory:plan-failed")' >/dev/null
+            jq -e 'all(.labels[]; .name != "factory:plan-failed") and
+              ((.issue_dependencies_summary.blocked_by // 0) == 0)' >/dev/null
           gh api --paginate --slurp "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100" |
             jq -e '[.[][] | select(.user.id == 41898282 and
               ((.body | contains("Factory plan (v1)")) or

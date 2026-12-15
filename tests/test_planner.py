@@ -360,10 +360,12 @@ class RecoveryTests(unittest.TestCase):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
         self.issue = FollowupTests.issue | {"labels": [], "assignees": [],
                                             "created_at": (self.now - timedelta(minutes=30)).isoformat()}
-        self.comments, self.writes = [], []
+        self.comments, self.writes, self.live = [], [], {}
         self.path = f"repos/{REPO}/issues/7"
 
     def api(self, path, *, paginate=False):
+        if path == self.path:
+            return self.live
         self.assertEqual((path, paginate), (self.path + "/comments?per_page=100", True))
         return self.comments.copy()
 
@@ -382,6 +384,13 @@ class RecoveryTests(unittest.TestCase):
         self.writes.clear()
         recovery.reconcile(REPO, self.issue, self.now, frozenset({"allowed"}), self.api, self.write)
         return [path for path, _ in self.writes]
+
+    def test_blocked_idea_is_planned_only_after_its_last_blocker_closes(self):
+        # Sync rollout 2026-12-15: 14 ideas with blocked_by planned at once → 13 cards in one burst.
+        self.live = {"issue_dependencies_summary": {"blocked_by": 1, "total_blocked_by": 2}}
+        self.assertEqual(self.reconcile(), [])
+        self.live = {"issue_dependencies_summary": {"blocked_by": 0, "total_blocked_by": 2}}
+        self.assertEqual(self.reconcile(), ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
 
     def test_missing_plan_retries_twice_per_revision_then_marks_failed(self):
         self.now -= timedelta(seconds=1)

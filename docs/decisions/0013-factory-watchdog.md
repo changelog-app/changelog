@@ -67,7 +67,9 @@ dependency completed or named decision answered. Skip halted issues; only
 the owner clears a halt.
 
 Planner: after 30 minutes without a plan, max two retries per issue
-revision, shared with invalid-output retries. Per-issue planner concurrency
+revision, shared with invalid-output retries. Ideas with an open native
+`blocked_by` wait unplanned and spend no retry; recovery plans them once the
+last blocker closes (coordinator 2026-12-15, just-in-time planning). Per-issue planner concurrency
 serializes runs. Verified plan, incomplete publish → controller finishes it
 (input marker, decision label, `plan:posted`).
 
