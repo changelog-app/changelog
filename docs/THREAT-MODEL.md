@@ -40,6 +40,11 @@ proof of enforcement.
   rejects advanced CodeQL while default setup is on. Any finding fails the
   job as annotation. PRs get no Swift scan (macOS capacity); findings show
   after merge.
+- 2026-12-15: Agent QA ([ADR 0018](decisions/0018-agent-qa.md)). Owner
+  request; job `qa` in `agent-qa.yml` holds `COPILOT_GITHUB_TOKEN` (Copilot
+  Requests, read-only) on a macOS runner while an agent drives the
+  simulator. Shell tool denied, so the agent cannot read its environment;
+  dispatch on `main` only; no write token. Residual: Copilot request spend.
 
 ## Credentials and admission
 
