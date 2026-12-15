@@ -52,7 +52,45 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
+  func testBottleSheetHidesWhileInactive() throws {
+    let app = try launchOnFreshSimulator(.light)
+    let bottle = app.buttons["logBottle"]
+    XCTAssertTrue(bottle.waitForExistence(timeout: 10))
+    bottle.tap()
+    let amount = app.textFields["bottleAmount"]
+    amount.tap()
+    amount.typeText("75")
+    let save = app.buttons["saveBottle"]
+    let title = app.navigationBars["Bottle"]
+    XCTAssertEqual(amount.value as? String, "75")
+    XCTAssertTrue(save.exists)
+    XCTAssertTrue(title.exists)
+
+    // Pull down Notification Center from the left edge of the status bar.
+    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
+    let down = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9))
+    top.press(forDuration: 0.1, thenDragTo: down)
+    XCTAssertTrue(amount.waitForNonExistence(timeout: 10))
+    XCTAssertEqual(app.state, .runningForeground)
+    XCTAssertTrue(app.windows.firstMatch.exists)
+    XCTAssertFalse(save.exists)
+    XCTAssertFalse(title.exists)
+
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
+    let up = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+    bottom.press(forDuration: 0.1, thenDragTo: up)
+    XCTAssertTrue(amount.waitForExistence(timeout: 10))
+    XCTAssertEqual(amount.value as? String, "75")
+
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    XCTAssertTrue(amount.waitForExistence(timeout: 10))
+    XCTAssertEqual(amount.value as? String, "75")
+  }
+
+  @MainActor
+  private func launchOnFreshSimulator(_ palette: Palette) throws -> XCUIApplication {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment["FRESH_QUICK_LOG_SIMULATOR"] == "1",
       "Capture only on a fresh synthetic simulator."
@@ -62,6 +100,12 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"]
     XCUIDevice.shared.appearance = palette == .dark ? .dark : .light
     app.launch()
+    return app
+  }
+
+  @MainActor
+  private func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
+    let app = try launchOnFreshSimulator(palette)
     seedJournal(app)
     // Relaunch before capturing: the running session, switched side and records must survive.
     app.terminate()
