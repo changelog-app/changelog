@@ -95,10 +95,10 @@ struct JournalTests {
         await #expect(throws: JournalError.invalidCorrection(.kindMismatch)) {
           try await journal.append(correction(id, value))
         }
-        for stale in [nil, Entry.note(date: date, text: "Second draft")] {
-          await #expect(throws: JournalError.invalidCorrection(.unknownEntry)) {
-            try await journal.append(correction(note.id, stale))
-          }
+      }
+      for stale in [nil, Entry.note(date: date, text: "Second draft")] {
+        await #expect(throws: JournalError.invalidCorrection(.unknownEntry)) {
+          try await journal.append(correction(note.id, stale))
         }
       }
       try await journal.append(correction(note.id, finalNote))
@@ -132,6 +132,9 @@ struct JournalTests {
     }
   }
 
+}
+
+extension JournalTests {
   @Test func correctionsAppendWithoutRewritingHistoryAndRestoreDeletedIDs() async throws {
     try await withJournalFile { url in
       let now = Date(timeIntervalSinceReferenceDate: 60)

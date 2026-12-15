@@ -128,12 +128,12 @@ else:
 
 
 class QuickLogScreenshotExportTests(unittest.TestCase):
-    shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline")
+    shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
              for mode in ("light", "dark", "night", "ax")]
 
     def export(self, names):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
-        export = next(step for step in steps if step.get("name") == "Extract synthetic Today and Timeline screenshots")
+        export = next(step for step in steps if step.get("name") == "Extract synthetic Today, Timeline and Growth screenshots")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             stub = root / "xcrun"
@@ -153,12 +153,12 @@ esac
                 attachments = root / ("quick-log-attachments-dark" if dark else "quick-log-attachments")
                 attachments.mkdir()
                 by_test = {}
-                selected = [name for name in names if name.startswith(("quick-log-dark-", "timeline-dark-")) == dark]
+                selected = [name for name in names if ("-dark-" in name) == dark]
                 for index, name in enumerate(selected):
                     filename = f"{index}.png"
                     (attachments / filename).write_bytes(png)
                     test = "testSyntheticQuickLogDark" if dark else "testSyntheticQuickLog"
-                    if name.startswith(("quick-log-night-", "timeline-night-")):
+                    if "-night-" in name:
                         test = "testSyntheticQuickLogNight"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",

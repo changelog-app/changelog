@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 
 final class QuickLogScreenshotTests: XCTestCase {
-  private enum Palette {
+  enum Palette {
     case light, dark, night
   }
 
@@ -14,7 +14,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let standardButtonWidth = app.buttons["logBottle"].frame.width
     let light = try captureJournal(app, named: "quick-log-light", palette: .light)
     exerciseCorrections(app)
-    let timelineLight = try captureTimeline(app, named: "timeline-light-1", palette: .light)
+    let entriesLight = try captureEntries(app, mode: "light", palette: .light)
 
     app.terminate()
     app.launchArguments += [
@@ -26,7 +26,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertGreaterThan(feed.frame.height, standardFeedHeight)
     let accessibility = try captureJournal(
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty")
-    let timelineAX = try captureTimeline(app, named: "timeline-ax-1", palette: .light)
+    let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
     let diaper = app.buttons["logDiaper"]
     let stop = app.buttons["stopNursing"]
     let scroll = app.scrollViews.firstMatch
@@ -48,8 +48,6 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     let lightEstimate = try captureEstimate(
       app, named: "quick-log-light-\(light.count + 1)", palette: .light)
-    (light + [lightEstimate] + accessibility + [axEstimate, timelineLight, timelineAX]).forEach(add)
-
     app.terminate()
     app.launchArguments.removeLast(2)
     app.launch()
@@ -57,26 +55,33 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(estimate.waitForExistence(timeout: 10))
     XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate is off"))
     XCTAssertTrue(estimate.label.contains("Feed interval"))
+    (light + [lightEstimate] + accessibility + [axEstimate] + entriesLight + entriesAX).forEach(add)
   }
 
   @MainActor
   func testSyntheticQuickLogDark() throws {
     let app = try launchWithSyntheticJournal(.dark)
     let pages = try captureJournal(app, named: "quick-log-dark", palette: .dark)
-    let timeline = try captureTimeline(app, named: "timeline-dark-1", palette: .dark)
+    let entries = try captureEntries(app, mode: "dark", palette: .dark)
     let estimate = try captureEstimate(
       app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
-    (pages + [estimate, timeline]).forEach(add)
+    (pages + [estimate] + entries).forEach(add)
   }
 
   @MainActor
   func testSyntheticQuickLogNight() throws {
     let app = try launchWithSyntheticJournal(.night)
     let pages = try captureJournal(app, named: "quick-log-night", palette: .night)
-    let timeline = try captureTimeline(app, named: "timeline-night-1", palette: .night)
+    let entries = try captureEntries(app, mode: "night", palette: .night)
     let estimate = try captureEstimate(
       app, named: "quick-log-night-\(pages.count + 1)", palette: .night)
-    (pages + [estimate, timeline]).forEach(add)
+    (pages + [estimate] + entries).forEach(add)
+  }
+
+  @MainActor
+  func testTimelineNoteCanBeEditedAndRemoved() throws {
+    let app = try launchOnFreshSimulator(.light)
+    exerciseTimelineNote(app)
   }
 
   @MainActor
@@ -144,6 +149,7 @@ final class QuickLogScreenshotTests: XCTestCase {
         element("nextFeedEstimate", in: app).label, "Next feed estimate: after the first feed")
     }
     seedJournal(app)
+    seedEntries(app)
     // Relaunch before capturing: the running session, switched side and records must survive.
     app.terminate()
     app.launch()
@@ -157,7 +163,7 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func assertSaved(_ title: String, in app: XCUIApplication) {
+  func assertSaved(_ title: String, in app: XCUIApplication) {
     let banner = app.staticTexts.matching(identifier: "savedBanner")
       .matching(NSPredicate(format: "label == %@", title)).firstMatch
     XCTAssertTrue(banner.waitForExistence(timeout: 10), title)
@@ -283,24 +289,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureTimeline(
-    _ app: XCUIApplication, named name: String, palette: Palette
-  ) throws -> XCTAttachment {
-    app.tabBars.buttons["Timeline"].tap()
-    let running = app.buttons.matching(identifier: "timelineRow").firstMatch
-    XCTAssertTrue(running.waitForExistence(timeout: 10))
-    XCTAssertTrue(app.navigationBars["Timeline"].exists)
-    XCTAssertTrue(running.label.hasPrefix("Nursing"))
-    XCTAssertTrue(app.buttons["switchSide"].isHittable)
-    XCTAssertTrue(app.buttons["stopNursing"].isHittable)
-    let attachment = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: name, palette: palette)
-    app.tabBars.buttons["Today"].tap()
-    return attachment
-  }
-
-  @MainActor
-  private func drag(_ scroll: XCUIElement, from startY: CGFloat, to endY: CGFloat) {
+  func drag(_ scroll: XCUIElement, from startY: CGFloat, to endY: CGFloat) {
     let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
     let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
     // Hold at the end of the drag to prevent momentum before measuring or capturing.
@@ -308,7 +297,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func capture(
+  func capture(
     _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette
   ) throws -> XCTAttachment {
     let screenshot = app.screenshot()

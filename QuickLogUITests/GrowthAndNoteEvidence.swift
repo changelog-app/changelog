@@ -1,0 +1,137 @@
+import UIKit
+import XCTest
+
+extension QuickLogScreenshotTests {
+  private static let note = "Quiet afternoon."
+  private static let measurement = "Weight 4 kg, Length 52 cm"
+
+  @MainActor
+  private func row(_ id: String, labeled label: String, in app: XCUIApplication) -> XCUIElement {
+    app.buttons.matching(identifier: id).matching(NSPredicate(format: "label == %@", label))
+      .firstMatch
+  }
+
+  @MainActor
+  func seedEntries(_ app: XCUIApplication) {
+    let tabs = app.tabBars.buttons
+    tabs["Growth"].tap()
+    let measurement = row("growthRow", labeled: Self.measurement, in: app)
+    if !measurement.exists {
+      app.buttons["addMeasurement"].tap()
+      let save = app.buttons["entrySave"]
+      XCTAssertFalse(save.isEnabled)
+      let weight = app.textFields["measurementWeight"]
+      weight.tap()
+      weight.typeText("4")
+      let length = app.textFields["measurementLength"]
+      length.tap()
+      length.typeText("52")
+      save.tap()
+      assertSaved("Measurement saved on this iPhone", in: app)
+      XCTAssertTrue(measurement.waitForExistence(timeout: 10))
+    }
+
+    tabs["Timeline"].tap()
+    XCTAssertTrue(app.buttons["addEntry"].waitForExistence(timeout: 10))
+    let note = row("timelineRow", labeled: "Note: \(Self.note)", in: app)
+    // Appearance runs and retries share this simulator. Reuse an existing fixture, even offscreen.
+    if !findRow(note, in: app) && !note.exists {
+      tabs["Today"].tap()
+      app.buttons["addNote"].tap()
+      let save = app.buttons["entrySave"]
+      XCTAssertFalse(save.isEnabled)
+      let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
+      text.tap()
+      text.typeText(Self.note)
+      save.tap()
+      assertSaved("Note saved on this iPhone", in: app)
+      tabs["Timeline"].tap()
+      XCTAssertTrue(note.waitForExistence(timeout: 10))
+    }
+    tabs["Today"].tap()
+  }
+
+  @MainActor
+  func exerciseTimelineNote(_ app: XCUIApplication) {
+    app.tabBars.buttons["Timeline"].tap()
+    app.buttons["addEntry"].tap()
+    app.buttons["Add note"].tap()
+    let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
+    text.tap()
+    text.typeText("Morning walk")
+    let save = app.buttons["entrySave"]
+    save.tap()
+    assertSaved("Note saved on this iPhone", in: app)
+    let original = row("timelineRow", labeled: "Note: Morning walk", in: app)
+    XCTAssertTrue(original.waitForExistence(timeout: 10))
+    original.tap()
+    // The field wraps at larger sizes; read the edited text instead of assuming caret placement.
+    text.tap()
+    text.typeText("!")
+    let updated = text.value as? String ?? ""
+    XCTAssertEqual(updated.replacingOccurrences(of: "!", with: ""), "Morning walk")
+    XCTAssertNotEqual(updated, "Morning walk")
+    save.tap()
+    assertSaved("Changes saved on this iPhone", in: app)
+    let edited = row("timelineRow", labeled: "Note: \(updated)", in: app)
+    XCTAssertTrue(edited.waitForExistence(timeout: 10))
+    edited.tap()
+    app.buttons["entryDelete"].tap()
+    app.buttons["Remove from timeline"].tap()
+    assertSaved("Entry removed from Timeline", in: app)
+    XCTAssertTrue(edited.waitForNonExistence(timeout: 10))
+  }
+
+  @MainActor
+  private func visible(_ row: XCUIElement, in scroll: XCUIElement, app: XCUIApplication) -> Bool {
+    row.exists && row.isHittable && scroll.frame.intersection(app.frame).contains(row.frame)
+  }
+
+  @MainActor
+  private func findRow(_ row: XCUIElement, in app: XCUIApplication) -> Bool {
+    let scroll = app.scrollViews.firstMatch
+    let rows = app.buttons.matching(identifier: "timelineRow")
+    for _ in 0..<24 {
+      if visible(row, in: scroll, app: app) { return true }
+      let anchor = rows.allElementsBoundByIndex.first(where: \.isHittable)
+      let previous = anchor?.frame
+      drag(scroll, from: 0.7, to: 0.35)
+      if let anchor, anchor.exists, previous == anchor.frame { break }
+    }
+    return visible(row, in: scroll, app: app)
+  }
+
+  @MainActor
+  func captureEntries(
+    _ app: XCUIApplication, mode: String, palette: Palette
+  ) throws -> [XCTAttachment] {
+    let tabs = app.tabBars.buttons
+    tabs["Timeline"].tap()
+    let running = app.buttons.matching(identifier: "timelineRow").firstMatch
+    XCTAssertTrue(running.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.navigationBars["Timeline"].exists)
+    XCTAssertTrue(running.label.hasPrefix("Nursing"))
+    XCTAssertTrue(app.buttons["switchSide"].isHittable)
+    XCTAssertTrue(app.buttons["stopNursing"].isHittable)
+    let scroll = app.scrollViews.firstMatch
+    var shots = [try capture(app, scroll: scroll, named: "timeline-\(mode)-1", palette: palette)]
+    for label in ["Note: \(Self.note)", Self.measurement] {
+      let entry = row("timelineRow", labeled: label, in: app)
+      if !visible(entry, in: scroll, app: app) {
+        XCTAssertTrue(findRow(entry, in: app), label)
+        let name = "timeline-\(mode)-\(shots.count + 1)"
+        shots.append(try capture(app, scroll: scroll, named: name, palette: palette))
+      }
+    }
+
+    tabs["Growth"].tap()
+    XCTAssertTrue(app.navigationBars["Growth"].exists)
+    let measurement = row("growthRow", labeled: Self.measurement, in: app)
+    XCTAssertTrue(measurement.waitForExistence(timeout: 10))
+    XCTAssertTrue(measurement.isHittable)
+    let growth = try capture(
+      app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-1", palette: palette)
+    tabs["Today"].tap()
+    return shots + [growth]
+  }
+}
