@@ -71,9 +71,12 @@ heartbeat (14:00 UTC) editing one owner comment on #147
 (`<!-- factory-heartbeat:v1 -->`). Actions cron lines stay as free fallback;
 scheduled runs currently unreliable. `wake` job defines sweep once
 (`autonomy.backup`): cron, heartbeat (owner author, #147, marker, created or
-edited) or manual dispatch. Sweep adds Dependabot triage, repair health and
+edited) or dispatch. Sweep adds Dependabot triage, repair health and
 repair, decisions, status report and daily gate report. Pushes to `main` run
-only the privacy scan. No self-dispatch.
+only the privacy scan. No self-dispatch. Actions-token runs emit no
+`workflow_run`, so Factory Review (every run) and planner retries end with
+one controller dispatch (#213 stall); autonomy logs it as `bot_dispatch`,
+never a human dispatch.
 [Owner chose GitHub-only recovery](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651497829):
 heartbeat is a GitHub-hosted Copilot Automation. If events, heartbeat and
 cron all stop, no in-repository job can detect the wedge or send a card.

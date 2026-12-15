@@ -180,6 +180,13 @@ jobs:
           gh issue comment "$ISSUE_NUMBER" --body "<!-- factory-input:v2:$TITLE_HASH:$INPUT_HASH -->"
           gh label create plan:posted --color 146b3a --force
           gh issue edit "$ISSUE_NUMBER" --add-label plan:posted
+      # A retry is dispatched by the Actions token, so its completion emits no workflow_run: wake the controller once.
+      - name: Wake the controller after a retry
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run factory-controller.yml --ref main
 ---
 
 Plan issue. Use only supplied issue text + repo files.

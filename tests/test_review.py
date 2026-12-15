@@ -108,6 +108,18 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("x" * 8_000, text)
         self.assertIn("```diff\n+ diff\n```", text)
 
+    def test_bot_dispatched_review_and_planner_retry_wake_the_controller(self):
+        # #213 stall: verdict must-fix at 21:47Z, no controller run for 80 min (no workflow_run from Actions-token runs).
+        from tests.test_assignment_isolation import WORKFLOWS, load_workflow
+        for name, guard in (("factory-review.lock.yml", "${{ !cancelled() }}"),
+                            ("factory-planner.lock.yml", "${{ !cancelled() && github.event_name == 'workflow_dispatch' }}")):
+            with self.subTest(name=name):
+                route = load_workflow(WORKFLOWS / name)["jobs"]["route"]
+                wake = route["steps"][-1]
+                self.assertEqual((wake["if"], wake["run"]), (guard, "gh workflow run factory-controller.yml --ref main"))
+                self.assertEqual(wake["env"]["GH_TOKEN"], "${{ github.token }}")
+                self.assertEqual(route["permissions"]["actions"], "write")
+
     def test_plan_critic_line_present_once_and_not_unavailable(self):
         self.assertTrue(critic_ran("Factory plan (v1)\nCritic (plan-critic): no must-fix\n"))
         for text in ("Factory plan (v1)\n", "Critic (plan-critic): unavailable\n",

@@ -101,7 +101,9 @@ def wake(repo, event, run_id, now, payload=None):
     """Skip one event-triggered run per ISO week; a backup wake must recover the sweep."""
     key = week(now)
     spare = backup(event, payload or {})
-    event = "heartbeat" if heartbeat(event, payload or {}) else event
+    # Review and planner-retry runs wake the controller with the Actions token: automatic, not a manual restart.
+    bot = event == "workflow_dispatch" and ((payload or {}).get("sender") or {}).get("id") == BOT_ID
+    event = "heartbeat" if heartbeat(event, payload or {}) else "bot_dispatch" if bot else event
     log = drill_log(repo).get(key, {})
 
     def note(stage, text, extra=""):
