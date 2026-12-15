@@ -1,0 +1,191 @@
+# Two-caregiver sync: rollout
+
+14 factory ideas, one PR each, in order. Section numbers (§) refer to
+[`docs/sync-design.md`](sync-design.md). Owner setup steps (O1 to O3) are in
+[`docs/OWNER-SETUP.md`, "Two-caregiver sync"](OWNER-SETUP.md#two-caregiver-sync).
+
+- Owner setup needed before assignment: ideas 1 (O1), 6 (O2), 8 (O3).
+- Run in parallel: ideas 2 to 5 (groundwork, no backend) alongside 1 and 6.
+- Every idea: synthetic data only; "Saved" only after the verified local write;
+  no new third-party SDK except `supabase-swift` (idea 6); Core stays
+  framework-free.
+- After ideas 13 and 14: the owner runs the two-phone practice trial (§15). Then
+  a one-line follow-up idea, "Turn on sharing for real entries", flips
+  `SyncPolicy.realDataEnabled`. It is blocked by the owner's "trial passed" note.
+
+## 1. Prove Supabase can send Apple pushes
+
+Owner setup: O1. blocked_by: none.
+
+- Adds `supabase/config.toml` (§13), migration `apns_token_cache`, shared
+  `supabase/functions/_shared/apns.ts` (provider token, cache, HTTP/2 `fetch`;
+  no third-party runtime dependencies) and function `apns-selftest` (§16).
+- Adds `.github/workflows/supabase-deploy.yml` (§14) and pins its shape in
+  `scripts/factory/workflow-invariants.rb` and its test. Missing secrets: notice
+  and green.
+- `ci-core` runs `deno check`, `deno test` and `scripts/check-migrations.sh`.
+- Done when the first deploy run after merge shows every self-test line passing.
+  If any fails, the run is red and ideas 7 to 14 wait for an owner decision.
+
+## 2. Use event format v2 for journal lines
+
+Owner setup: none. blocked_by: none. Coordinate with open PR #240.
+
+- `CareEvent` encodes v2 (§2) with all kinds, including `pumpStart`, `pumpStop`,
+  `pump` and bottle `milk`; decodes v1 and v2.
+- `at` is Unix milliseconds, rounded at creation; own-write read-back stays
+  byte-exact.
+- Valid but unknown lines are kept verbatim, skipped and counted; malformed
+  middle lines are corruption; incomplete last line rule unchanged.
+- If #240 merged first, its correction maps to v2 `correction` with `observed`;
+  otherwise #240 adopts it. Lands before #234.
+- Tests: round trip of every kind, v1 fixtures, unknown type and enum value.
+
+## 3. Merge entries from another phone and upgrade history
+
+Owner setup: none. blocked_by: 2.
+
+- Persisted HLC with quarantine (§3.2).
+- `Journal.merge` with semantic equality and counted integrity conflicts (§3.1).
+- Staged atomic rewrite helper; deterministic v1 to v2 upgrade (§2.1); a crash
+  leaves the old file or the full new one.
+- Persisted set of server-confirmed IDs; pending = journal minus confirmed.
+- Tests: identical histories upgrade identically; merge is idempotent; conflicts
+  never overwrite.
+
+## 4. Build the timeline from any arrival order, with concurrent timers
+
+Owner setup: none. blocked_by: 3, #240.
+
+- Projection per §3.3: sessions by start ID, clamped earliest stop, held
+  events, `openSessions` across nursing and pumping.
+- Causal corrections with `observed`; undo stop reopens the same start ID; a
+  deleted entry stays deleted.
+- `append` validates by session ID; a stop on a closed session writes nothing
+  and returns "already stopped by X at T" (§3.4).
+- Permutation property test; §3.6 as a test; pumps excluded from feeds, the
+  estimate and the widget snapshot.
+- Adds `fixtures/sync/*.json` session cases, read by Core tests.
+
+## 5. Show who logged each entry and its sync status
+
+Owner setup: none. blocked_by: 4.
+
+- `SyncTransport` protocol and an in-memory two-phone fake; `QuickLogStore`
+  merges through it.
+- Attribution (§4) and status lines (§8) on Today and Timeline, hidden while
+  sync is off; "Already stopped by Partner at 3:10 AM" banner without success
+  haptic.
+- `SyncPolicy.realDataEnabled = false`; practice journal (separate file, seeded
+  with made-up entries); test that the real journal never reaches the transport
+  while false (§15).
+- Synthetic screenshots in light, dark and night.
+
+## 6. Sign the app for push and Sign in with Apple
+
+Owner setup: O2. blocked_by: none.
+
+- Adds `supabase-swift` (pinned) to the App target only; Core boundary check
+  passes.
+- `testflight` job writes `Config/Sync.xcconfig` from `SUPABASE_URL` and
+  `SUPABASE_PUBLISHABLE_KEY`; PR builds show "Sync isn't set up in this build".
+- Entitlements for app and widget extension: push (production), Sign in with
+  Apple, App Groups; archive embeds them; post-export `codesign` check fails the
+  upload if missing (§14).
+- Updates the `testflight` invariants and `docs/OWNER-SETUP.md`.
+- App Privacy notes: health and fitness data plus user ID, linked, app
+  functionality only.
+
+## 7. Create the shared-log database and its access rules
+
+Owner setup: none (uses O1). blocked_by: 1.
+
+- Migrations for every table, trigger and RPC in §6 and §7; `events` in the
+  Realtime publication.
+- pgTAP tests in `ci-core` on the local stack (§14): allow and deny cases per
+  table and RPC, invite expiry and single use, no client update or delete on
+  `events`, function-only tables unreadable.
+- `scripts/check-migrations.sh` passes; existing migrations unchanged.
+- Done when the deploy run after merge applies the migrations.
+
+## 8. Sign in with Apple and delete your account
+
+Owner setup: O3. blocked_by: 6, 7.
+
+- Native Sign in with Apple with nonce, then `signInWithIdToken` (§11).
+- `delete-account` function (§11) with Apple calls stubbed in Deno tests.
+- In-app "Delete account" with confirmation and fresh Apple authorization;
+  journal kept unless "Erase this iPhone" is also chosen.
+- Signing out keeps the journal; Diagnostics shows account state.
+- Synthetic screenshots.
+
+## 9. Invite your partner in person
+
+Owner setup: none. blocked_by: 5, 8.
+
+- More > Caregivers: create a log (practice while the flag is off), choose a
+  display name, show a QR holding only the invite code (10 minutes, single use).
+- Partner scans, signs in, accepts; owner approves the pending member.
+- Join prompt: "This iPhone has 132 entries from Jan 3 to Jan 5. Add them to the
+  shared log?" Add merges by ID; Archive keeps them on that phone.
+- First opt-in runs the history upgrade (§2.1).
+- UI tests with the fake transport; synthetic screenshots.
+
+## 10. Sync entries live between phones
+
+Owner setup: none. blocked_by: 9.
+
+- Supabase transport: upload pending lines, `put_summary`, Realtime subscribe
+  plus catch-up with the 5-second rewind (§8).
+- Status and Diagnostics screen, including the paused-server message (§12).
+- Clock-skew warning (§3.5).
+- Practice log syncs between two TestFlight phones; real journal blocked by the
+  flag.
+- Tests with recorded fixtures for upload, catch-up, duplicate key and outage.
+
+## 11. Leave, remove a caregiver, delete the shared log, erase this iPhone
+
+Owner setup: none. blocked_by: 10.
+
+- Flows and copy per §5; each says what stays where.
+- Leaving or removal deletes that user's `devices` and `activity_tokens` rows.
+- "Sharing ended. Entries stay on this iPhone." on other phones.
+- pgTAP: a removed member can't read the log.
+- Synthetic screenshots.
+
+## 12. Push updates to the other phone
+
+Owner setup: none (uses O1). blocked_by: 10, 1.
+
+- Registers the APNs token in `devices`; remote-notification background mode;
+  background push triggers catch-up and the widget snapshot.
+- `push_jobs` trigger with the `pg_net` hook, `push` function planning and
+  delivery with leasing, token cleanup, `push-sweep` cron (§9.1, §9.2).
+- 20-minute background limit with `bg_dirty` catch-up.
+- Deno tests: planning per event type, payload builders, replaying a job sends
+  nothing twice; parity with `fixtures/sync/` cases.
+- pgTAP: an event insert creates exactly one job.
+
+## 13. Show the feed timer on both phones' Lock Screens
+
+Owner setup: none (uses O1, O2). blocked_by: 12, #230.
+
+- `FeedTimerAttributes` in the widget extension (§10); local start with
+  `.token` for nursing and pumping; uploads activity and push-to-start tokens.
+- `push` creates a channel per nursing session and sends `la_start`,
+  `la_update`, `la_end` (§9.2, §9.3); undo stop restarts; sweep deletes
+  channels after 12 hours.
+- App ends closed and duplicate activities; relevance nursing 100, pumping 50.
+- Test: Live Activity payloads contain only the allowed keys (§9.3).
+- Synthetic Lock Screen and Dynamic Island screenshots.
+
+## 14. Keep widgets fresh when the other phone logs
+
+Owner setup: none (uses O1, O2). blocked_by: 12, #230.
+
+- `WidgetPushHandler` token upload; `push` sends widget pushes (§9.2).
+- Widget key, `register_widget_key`, `widget-summary` function; provider fetches
+  with snapshot fallback (§10).
+- "Updated 3:05 AM" on widgets; pumps never shown.
+- Tests: `widget-summary` returns only times for the key's log; an unknown key
+  gets 401.
