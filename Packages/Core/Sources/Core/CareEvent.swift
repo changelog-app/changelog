@@ -22,12 +22,21 @@ public enum DiaperKind: String, Codable, CaseIterable, Sendable {
   case wet, dirty, mixed
 }
 
+public enum MilkType: String, Codable, CaseIterable, Sendable {
+  case breastMilk, formula
+}
+
 public struct CareEvent: Codable, Equatable, Identifiable, Sendable {
   public enum Kind: Codable, Equatable, Sendable {
-    case bottle(amount: Volume?)
+    case bottle(amount: Volume?, milk: MilkType? = nil)
     case nursingStart(side: Side?)
     case nursingSwitch(startID: UUID, side: Side)
     case nursingStop(startID: UUID)
+    case pumpStart
+    case pumpStop(startID: UUID)
+    case pumpAmount(stopID: UUID, amount: Volume)
+    case pump(amount: Volume?, duration: TimeInterval?)
+    case stopUndone(stopID: UUID)
     case diaper(DiaperKind)
     case correction(entryID: UUID, replacement: Entry?)
   }

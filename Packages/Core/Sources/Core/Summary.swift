@@ -15,6 +15,15 @@ public struct Summary: Sendable {
   public private(set) var lastNursing: CareEvent?
   public private(set) var lastNursingSide: Side?
   public private(set) var lastNursingEnd: Date?
+  public private(set) var openPump: CareEvent?
+  public private(set) var lastPump: TimelineEntry?
+
+  public private(set) var lastPumpAmount: Volume?
+
+  public var lastMilkType: MilkType? {
+    guard case .bottle(_, let milk) = lastBottle?.kind else { return nil }
+    return milk
+  }
 
   public func nextFeedEstimate(intervalMinutes: Int) -> NextFeedEstimate {
     guard openNursing == nil else { return .running }
@@ -30,10 +39,20 @@ public struct Summary: Sendable {
   }
 
   public init(timeline: Timeline) {
+    var lastAmountEnd: Date?
     for entry in timeline.entries {
       switch entry.value {
-      case .bottle(let date, let amount) where lastBottle == nil:
-        lastBottle = CareEvent(id: entry.id, date: date, kind: .bottle(amount: amount))
+      case .bottle(let date, let amount, let milk) where lastBottle == nil:
+        lastBottle = CareEvent(id: entry.id, date: date, kind: .bottle(amount: amount, milk: milk))
+      case .pumping(let start):
+        openPump = CareEvent(id: entry.id, date: start, kind: .pumpStart)
+      case .pump(let end, let amount, _):
+        if let amount, lastAmountEnd.map({ $0 < end }) ?? true {
+          lastPumpAmount = amount
+          lastAmountEnd = end
+        }
+        if case .pump(let previous, _, _) = lastPump?.value, previous >= end { continue }
+        lastPump = entry
       case .diaper(let date, let kind) where lastDiaper == nil:
         lastDiaper = CareEvent(id: entry.id, date: date, kind: .diaper(kind))
       case .nursing(let start, let end, let side):
