@@ -17,7 +17,7 @@ beyond selected backend dependencies.
 - [ ] Home widget and opt-in Lock Screen widget showing times only.
 - [x] Editable timeline with confirmed delete and undo.
 - [x] Next-feed estimate using a parent-set interval.
-- [ ] Raw growth entry and notes.
+- [x] Raw growth measurements in metric or imperial units. Free-text notes in Timeline.
 - [ ] Two-caregiver sync.
 - [ ] Pumping (timer or past entry, amount) and bottle milk type (breast milk / formula).
 - [ ] Huckleberry CSV import.

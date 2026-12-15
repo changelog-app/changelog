@@ -6,6 +6,10 @@ proof of enforcement.
 
 ## Owner decisions and evidence
 
+- Free-text notes stay in the local journal and its device backups. The app
+  shows them in Timeline and the editor; keep them out of save feedback,
+  Siri replies, widgets and Lock Screen content
+  ([recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835)).
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up

@@ -304,6 +304,18 @@ Section rules:
 - Morning is 5:00 to 11:59, Afternoon 12:00 to 4:59 PM, Evening 5:00 to 11:59 PM, and After midnight 12:00 to 4:59 AM.
 - A section from the previous calendar day gets the weekday in front, for example "SUNDAY EVENING".
 
+### Growth and notes
+
+[Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
+Growth lists measurements newest first. Show only the recorded weight, length
+and head circumference. Use kg/cm or lb/in according to the caregiver's
+choice. No charts, percentiles or judgments. Use the `plus` button to add
+a measurement; tap a row to edit or remove it.
+
+Today and Timeline can add a note. Timeline shows the text inline and wraps
+it at larger text sizes. Notes allow up to 500 characters. Never repeat
+the text in a banner, save announcement or Lock Screen surface.
+
 ## 11. Components
 
 ### Running-feed card
@@ -375,7 +387,7 @@ Section rules:
 - Label "Caregivers" on Today and "Add entry" on Timeline.
 
 ### Tab bar
-- Native `TabView` with the `Tab` API: Today and Timeline. Add Growth and More only when implemented.
+- Native `TabView` with the `Tab` API: Today, Timeline and Growth. Add More only when implemented.
 - `.tint(palette.tabSelected)`. Don't restyle the glass bar.
 
 ### Home Screen widget (systemSmall)
