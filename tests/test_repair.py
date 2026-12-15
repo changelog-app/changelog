@@ -1,4 +1,5 @@
 import contextlib
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import os
@@ -126,6 +127,25 @@ class RepairTests(unittest.TestCase):
             comments[:] = [verdict | forged]
             self.assertIsNone(self.worker["review_fix"](comments, REPO, 7, HEAD, 17))
 
+    def test_starved_merge_group_is_never_a_copilot_failure(self):
+        # #249, #252: merge groups starved twice ("not acquired by Runner"); Copilot cannot fix runners.
+        group = "c" * 40
+        event = {"__typename": "RemovedFromMergeQueueEvent", "reason": "FAILED_CHECKS",
+                 "actor": {"login": "github-merge-queue", "databaseId": 1},
+                 "beforeCommit": {"oid": group, "parents": {"nodes": [{"oid": BASE}, {"oid": HEAD}]}}}
+        removed = {"data": {"repository": {"pullRequest": {"headRefOid": HEAD, "mergeQueueEntry": None,
+                   "autoMergeRequest": None, "timelineItems": {"nodes": [event]}}}}}
+        def check(name, conclusion):
+            return {"name": name, "conclusion": conclusion, "app": {"id": 15368}}
+        paths = []
+        for runs, state in (([check("ci-core", "success"), check("ci-ios", "cancelled")], "wait"),
+                            ([check("ci-core", "success"), check("ci-ios", "failure")], "failed"),
+                            ([check("ci-core", "success"), check("ci-ios", "cancelled") | {"app": {"id": 9}}], "failed")):
+            self.worker.update(run=lambda *_: json.dumps(removed),
+                               api_pages=lambda path, runs=runs: paths.append(path) or [{"check_runs": runs}])
+            self.assertEqual(self.worker["queue"](REPO, 7, HEAD), state)
+        self.assertTrue(all(f"/commits/{group}/check-runs" in path for path in paths))
+
     def test_only_red_required_ci_queue_failure_or_conflict_authorizes_nudge(self):
         problem = self.worker["problem"]
         clean = PR | {"mergeable_state": "clean"}
@@ -166,8 +186,8 @@ class StopTests(unittest.TestCase):
                 return {"workflow_runs": runs}
             if "/jobs?" in path:
                 return {"total_count": len(jobs), "jobs": jobs}
-            if path.endswith("/actions/runs/5/attempts/1"):
-                return self.RED
+            if "/actions/runs/5/attempts/" in path:
+                return self.RED | {"run_attempt": int(path.rsplit("/", 1)[1])}
             if "/issues/7/comments?" in path:
                 return []
             if path.endswith("/pulls/7"):
@@ -195,20 +215,27 @@ class StopTests(unittest.TestCase):
         self.assertEqual(stop["permissions"]["pull-requests"], "write")
         self.assertEqual(stop["permissions"]["actions"], "write")
 
-    def test_runner_starved_ci_reruns_once_per_head_and_is_never_a_round(self):
+    def test_runner_starved_ci_reruns_three_times_30_min_apart_and_is_never_a_round(self):
+        # #253: PR CI 49582008126 starved on attempts 1 and 2; one re-run per head left it red for hours.
         posts = []
         out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=self.STARVED)
         self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/5/rerun-failed-jobs", {}))
         self.assertEqual(posts[1][0], f"repos/{REPO}/issues/147/comments")
-        self.assertIn(f"<!-- factory-ci-rerun:v1:7:{HEAD} -->", posts[1][1]["body"])
-        self.assertEqual(len(posts), 2)
+        self.assertIn("(1/3)", posts[1][1]["body"])
+        self.assertIn(f"<!-- factory-ci-rerun:v1:7:{HEAD}:1 -->", posts[1][1]["body"])
+        self.assertEqual(posts[2][0], f"repos/{REPO}/issues/7/comments")  # PR note restarts the 4 h stall clock.
+        self.assertEqual(len(posts), 3)
         self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
-        posts.clear()
-        again = self.RED | {"run_attempt": 2}
-        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[again], jobs=self.STARVED)
-        self.assertEqual(posts, [])
+        now = datetime.now(timezone.utc)
+        for attempt, started, reruns in ((2, now - timedelta(minutes=5), 0), (2, now - timedelta(minutes=31), 1),
+                                         (3, now - timedelta(minutes=40), 1), (4, now - timedelta(hours=2), 0)):
+            posts.clear()
+            again = self.RED | {"run_attempt": attempt, "run_started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[again], jobs=self.STARVED)
+            self.assertEqual(len([p for p in posts if p[0].endswith("/rerun-failed-jobs")]), reruns, attempt)
+            self.assertFalse([p for p in posts if "factory-ci-round" in str(p)])
 
-    def test_starved_main_push_reruns_once_and_never_a_real_failure(self):
+    def test_starved_main_push_reruns_up_to_three_times_and_never_a_real_failure(self):
         # Main runs 49552932325, 49555048635: macOS jobs never acquired a runner, testflight skipped.
         main = self.RED | {"id": 9, "event": "push", "head_branch": "main", "pull_requests": []}
         green = self.RED | {"conclusion": "success"}
@@ -216,8 +243,15 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[main])
         self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/9/rerun-failed-jobs", {}))
         self.assertEqual(posts[1][0], f"repos/{REPO}/issues/147/comments")
-        self.assertIn(f"<!-- factory-ci-rerun:v1:main:{HEAD} -->", posts[1][1]["body"])
-        for later, jobs in ((main | {"run_attempt": 2}, self.STARVED), (main, self.FAILED)):
+        self.assertIn(f"<!-- factory-ci-rerun:v1:main:{HEAD}:1 -->", posts[1][1]["body"])
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        posts.clear()
+        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED,
+                      main=[main | {"run_attempt": 3, "run_started_at": "2026-01-01T00:00:00Z"}])
+        self.assertIn(f"<!-- factory-ci-rerun:v1:main:{HEAD}:3 -->", posts[1][1]["body"])
+        for later, jobs in ((main | {"run_attempt": 2, "run_started_at": recent}, self.STARVED),
+                            (main | {"run_attempt": 4, "run_started_at": "2026-01-01T00:00:00Z"}, self.STARVED),
+                            (main, self.FAILED)):
             posts.clear()
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=jobs, main=[later])
             self.assertFalse([p for p in posts if "rerun" in p[0] or "/147/" in p[0]])
@@ -228,4 +262,7 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[self.RED, older])
         self.assertIn((f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
         self.assertNotIn("needs:decision", str(posts))
+        # Owner is pinged only through #79 cards: the stall notice mentions nobody.
+        [notice] = [body["body"] for path, body in posts if "factory-ci-stall" in str(body)]
+        self.assertNotIn("@", notice)
         self.assertIn("stopped after two red CI rounds", posts[-1][1]["body"])

@@ -1,5 +1,6 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log, Timeline and Siri use one local journal. Shared storage and widget snapshots remain planned.
+Quick log, Timeline and Siri use one app-private journal. Widgets read a local dates-only snapshot.
+Sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, read-only token; any finding fails job as annotation;
@@ -23,15 +24,21 @@ flowchart LR
     Save --> Core[Core package]
     Intent -->|Last feed| Core
     Core --> Journal[On-device JSON Lines journal]
-    Journal -. future .-> Snapshot[App Group snapshot]
-    Snapshot -. future .-> Widget[Widgets]
-    Journal -. future .-> Cloud[Firebase Auth and Firestore]
+    Save -->|Verified dates| Snapshot[App Group snapshot]
+    Snapshot --> Widget[Home and Lock Screen widgets]
+    Journal -. future sync .-> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
+    Cloud -. future push .-> APNs[APNs]
+    APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
 
 App records bottles, nursing starts, side switches and stops, diapers and corrections.
 Core verifies appends. Its Timeline folds events by original ID into current entries.
 Summary reads that projection for last-logged times and open sessions.
 Keep cloud replaceable so another client stays possible.
+Planned sync: every phone keeps full journal; Supabase = replica + relay, never
+source of truth. Event insert → push job → APNs wakes other phone (background
+catch-up, Live Activity, widget push). Off by default; real entries upload only
+after owner's practice trial. Server deploys from `main` via env `supabase`.
 
 ## Invariants
 
@@ -44,6 +51,16 @@ Keep cloud replaceable so another client stays possible.
   permits only a feed-running Boolean for the planned nursing control.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
+
+### Widget acceptance check
+
+Use a clean iPhone simulator with the App Group available. Add **Care times**
+to the Home Screen. Check for “No entries yet.” Start a synthetic nursing
+session and log a diaper through Siri. Check that both times appear without
+reopening Changelog. The Lock Screen should still have no Changelog widget.
+Add **Care times** below the clock. Capture each widget on its own screen in
+system light and dark appearance. Check that VoiceOver reads both times and
+that hiding locked-screen data redacts them.
 
 ### Locked-device check for the bottle control
 
@@ -180,17 +197,18 @@ merge-group SHA against `main`; PR branches need no update. Holds cancel
 auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 `factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`,
 `factory:stalled`.
-Failed queue check → Factory status; head stays out. Required merge-group
-checks only success or cancelled (e.g. no runner acquired, #209) → one
-automatic re-enqueue per head (PR marker); next removal holds. Dequeue without a
+Failed queue check → Factory status; head stays out. Merge group removed
+only because required jobs never got a runner (cancelled, no runner, no
+steps; #209, #249) → re-enqueue up to 3× per head, 30 min apart (PR marker,
+#147 log), then hold; repair never nudges Copilot for it. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
-Repair: two red CI rounds → `factory:stalled` + owner notice. Run red only
-from failed or timed-out jobs; jobs cancelled before any runner = one
-automatic re-run per head (Actions token, logged on #147), never a round.
-Same for the newest `main` push CI run: one re-run on attempt 1; a later push
-carries a second starve. Owner-PAT
+Repair: two red CI rounds → `factory:stalled` + #147 row, no @mention
+(coordinator 2026-12-15: owner is pinged only through #79 cards). Run red only
+from failed or timed-out jobs; jobs cancelled before any runner = up to 3
+automatic re-runs per head, 30 min apart (Actions token, #147 log + PR note),
+never a round or stall. Same for the newest `main` push CI run. Owner-PAT
 nudge: one per head, two per PR (red CI, conflict, failed merge group);
 names failed jobs + first 5 failure annotations; round 2 adds "The previous
 attempt did not fix this failure.";
@@ -235,7 +253,8 @@ proposals. Compare agent docs and README status with merged work; batch
 README updates in one PR with `humanizer`, manually: retro has no approved
 PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):
 one #79 card for the oldest eligible item after four hours without
-progress; a missed canary uses the same path.
+progress; ideas with an open native `blocked_by` are skipped. A missed canary
+uses the same path.
 
 ### Autonomy gate
 
@@ -279,12 +298,15 @@ Owner ideas still use gh-aw sanitized text.
 ### Builds
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
-completion wakes controller. 6-hourly schedule rebuilds both unsigned
+completion wakes controller. Red PR `ci-ios` uploads XCTest failure
+screenshots as artifact `ci-ios-failure` (7 days). 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
-`ci-ios`, `main` push only, env `testflight`) archives unsigned, signs at
+`ci-ios`, `main` push only, env `testflight`) archives unsigned, ad-hoc signs
+each bundle with its target entitlements (App Group), signs at
 export with cloud-managed Apple Distribution via App Store Connect API key
-(no registered devices needed) and uploads an internal-only
+(no registered devices needed), stops if the exported app or widget lacks the
+App Group, and uploads an internal-only
 TestFlight build, build number = run number. Runner pinned `macos-26`
 (not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
 green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).

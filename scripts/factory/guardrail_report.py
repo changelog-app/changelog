@@ -1,11 +1,11 @@
 """Collect guardrail changes and enforce the two-red-round stop."""
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import fnmatch
 import re
 from urllib.parse import urlencode
 
-from .owner_identity import LOGIN_PATTERN, owner_login
+from .owner_identity import LOGIN_PATTERN
 
 
 BOT = 41898282
@@ -14,6 +14,9 @@ ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d
 STALL = "<!-- factory-ci-stall:v1 -->"
 STALLED = "factory:stalled"
 STATUS = 147
+# Runner starvation (#241, #249, #253): up to 3 retries per head, each 30 min after the previous one.
+RETRIES = 3
+GAP = timedelta(minutes=30)
 ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-controller.yml"}
 # Paths whose change alters factory guardrails. Lowercased fnmatch patterns.
 CONTROL = (".github/*", "config/factory/*", "factory.json", "*/factory.json", "factory.y*ml", "*/factory.y*ml",
@@ -80,24 +83,35 @@ def starved(request, run):
     return bool(bad) and all(j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"] for j in bad)
 
 
-def rerun_main(request):
-    """Newest main push CI run starved on attempt 1 → re-run failed jobs once, log on #147. A later push carries
-    a second starve."""
+def due(run, now):
+    """Starved attempt n (1..RETRIES) earns retry n; a retry waits GAP after the previous one started."""
+    attempt = run["run_attempt"]
+    return attempt <= RETRIES and (attempt == 1 or now - _time(run["run_started_at"]) >= GAP)
+
+
+def rerun(request, run, where, marker):
+    attempt = run["run_attempt"]
+    request("POST", f"actions/runs/{run['id']}/rerun-failed-jobs", {})
+    request("POST", f"issues/{STATUS}/comments", {"body": (
+        f"Re-ran {where} CI at {run['head_sha'][:7]} ({attempt}/{RETRIES}): a required job never got a runner."
+        f"\n\n<!-- factory-ci-rerun:v1:{marker}:{run['head_sha']}:{attempt} -->")})
+
+
+def rerun_main(request, now=None):
+    """Newest main push CI run starved → re-run failed jobs, up to RETRIES times, GAP apart; log on #147."""
     runs = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1")["workflow_runs"]
     run = runs[0] if runs else None
     if (not run or (run["path"], run["head_branch"], run["event"]) != (CI, "main", "push")
-            or run["status"] != "completed" or run["conclusion"] != "failure" or run["run_attempt"] != 1
-            or not re.fullmatch("[a-f0-9]{40}", run["head_sha"]) or not starved(request, run)):
+            or run["status"] != "completed" or run["conclusion"] != "failure"
+            or not re.fullmatch("[a-f0-9]{40}", run["head_sha"]) or not due(run, now or datetime.now(timezone.utc))
+            or not starved(request, run)):
         return None
-    request("POST", f"actions/runs/{run['id']}/rerun-failed-jobs", {})
-    request("POST", f"issues/{STATUS}/comments", {"body": (
-        f"Re-ran main CI once at {run['head_sha'][:7]}: a job was cancelled before any runner picked it up.\n\n"
-        f"<!-- factory-ci-rerun:v1:main:{run['head_sha']} -->")})
+    rerun(request, run, "main", "main")
     return run["id"]
 
 
-def red_history(request, pr, repo):
-    """Return (red rounds, run id to re-run once). Runner-starved attempts never count as red."""
+def red_history(request, pr, repo, now=None):
+    """Return (red rounds, starved run to re-run). Runner-starved attempts never count as red."""
     # One branch page, newest runs first. Look behind reruns only until two rounds are proven.
     head, branch = pr["head"]["sha"], pr["head"]["ref"]
     query = urlencode({"event": "pull_request", "branch": branch, "per_page": 100})
@@ -142,19 +156,19 @@ def red_history(request, pr, repo):
         if run["run_attempt"] > 1:
             reruns.append(run)
 
-    # One automatic re-run per head: only a first attempt can qualify.
-    rerun = newest["id"] if newest and newest["run_attempt"] == 1 and (newest["id"], 1) in hungry else None
+    retry = (newest if newest and (newest["id"], newest["run_attempt"]) in hungry
+             and due(newest, now or datetime.now(timezone.utc)) else None)
     budget = 6
     for run in sorted(reruns, key=lambda r: r["head_sha"] != head):
         for attempt in range(run["run_attempt"] - 1, 0, -1):
             if not budget or (len(red) >= 2 and any(sha == head for sha, _ in red)):
-                return red, rerun
+                return red, retry
             old = request("GET", f"actions/runs/{run['id']}/attempts/{attempt}")
             budget -= 1
             if (old["id"], old["head_sha"], old["run_attempt"]) != (run["id"], run["head_sha"], attempt):
                 raise ValueError("Inconsistent CI attempt")
             observe(old)
-    return red, rerun
+    return red, retry
 
 
 def reconcile_red(request, pr, repo, allowed):
@@ -165,21 +179,22 @@ def reconcile_red(request, pr, repo, allowed):
     if type(n) is not int or n < 1:
         raise ValueError("Invalid PR number")
     head = pr["head"]["sha"]
-    red, rerun = red_history(request, pr, repo)
-    if rerun is not None:
+    red, retry = red_history(request, pr, repo)
+    if retry is not None:
         live = request("GET", f"pulls/{n}")
         if eligible(live, repo, allowed) and live["head"]["sha"] == head:
-            request("POST", f"actions/runs/{rerun}/rerun-failed-jobs", {})
-            request("POST", f"issues/{STATUS}/comments", {"body": (
-                f"Re-ran CI once on #{n}: a required job was cancelled before any runner picked it up.\n\n"
-                f"<!-- factory-ci-rerun:v1:{n}:{head} -->")})
+            rerun(request, retry, f"#{n}", n)
+            # PR note too: a retry is progress, so the 4 h stall card restarts its clock.
+            request("POST", f"issues/{n}/comments", {"body": (
+                f"CI never got a runner. Re-ran failed jobs ({retry['run_attempt']}/{RETRIES}).")})
     keys = sorted(red, key=lambda key: (key[0] != head, key))
     if not keys or keys[0][0] != head:
         return
     path = f"issues/{n}/comments"
     comments = [c["body"] for c in pages(request, path) if _owned(c)]
     seen = {m.groups()[1:] for c in comments if (m := ROUND.fullmatch(c)) and m[1] == str(n)}
-    stalled = f"{STALL}\n@{owner_login()} #{n} stopped after two red CI rounds. Please review the failed checks."
+    # No @mention: the owner is pinged only through #79 cards (coordinator 2026-12-15).
+    stalled = f"{STALL}\n#{n} stopped after two red CI rounds. Please review the failed checks."
     if any((match := stalled_notice(c)) and match[1] == str(n) for c in comments):
         return
     if len(seen) < 2 and seen.issuperset(keys):
@@ -208,7 +223,7 @@ def reconcile_red(request, pr, repo, allowed):
 
 
 def stalled_notice(body):
-    return re.fullmatch(re.escape(STALL) + rf"\n@{LOGIN_PATTERN} #([1-9]\d*) stopped after two red CI rounds"
+    return re.fullmatch(re.escape(STALL) + rf"\n(?:@{LOGIN_PATTERN} )?#([1-9]\d*) stopped after two red CI rounds"
                         r"\. Please review the failed checks\.", body)
 
 
