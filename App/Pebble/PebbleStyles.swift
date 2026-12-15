@@ -1,0 +1,133 @@
+import SwiftUI
+
+struct PebbleBackground: View {
+  @Environment(\.pebbleMode) private var mode
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.colorSchemeContrast) private var contrast
+
+  var body: some View {
+    palette.background
+      .overlay {
+        if mode == .light && !reduceTransparency && contrast != .increased {
+          Image(decorative: "PebbleGrain").resizable(resizingMode: .tile)
+        }
+      }
+      .ignoresSafeArea()
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+  }
+}
+
+extension View {
+  func pebbleRaised(radius: CGFloat, fill: Color? = nil) -> some View {
+    background {
+      RaisedSurface(
+        shape: RoundedRectangle(cornerRadius: radius, style: .continuous), fill: fill)
+    }
+  }
+
+  func pebbleRecessed(radius: CGFloat) -> some View {
+    background { RecessedSurface(radius: radius) }
+  }
+}
+
+private struct RaisedSurface<Surface: InsettableShape>: View {
+  @Environment(\.pebbleMode) private var mode
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.colorSchemeContrast) private var contrast
+  let shape: Surface
+  let fill: Color?
+  var pressed = false
+
+  var body: some View {
+    let surface = shape.fill(fill ?? palette.surfaceRaised)
+    switch mode {
+    case .light where pressed:
+      surface.shadow(color: Pebble.warmShadow.opacity(0.12), radius: 2, y: 2)
+    case .light:
+      surface
+        .shadow(color: Pebble.warmShadow.opacity(0.14), radius: 7, y: 6)
+        .shadow(color: Pebble.warmShadow.opacity(0.10), radius: 1, y: 1)
+        .overlay { topHighlight(opacity: 0.85) }
+    case .dark where pressed:
+      surface.shadow(color: .black.opacity(0.35), radius: 2, y: 2)
+    case .dark:
+      surface
+        .shadow(color: .black.opacity(0.45), radius: 9, y: 8)
+        .overlay { topHighlight(opacity: 0.07) }
+    case .night:
+      surface.overlay {
+        if let outline = palette.controlOutline {
+          shape.strokeBorder(
+            outline, lineWidth: contrast == .increased ? 2 : Pebble.Size.nightOutline)
+        }
+      }
+    }
+  }
+
+  private func topHighlight(opacity: Double) -> some View {
+    shape.strokeBorder(
+      LinearGradient(
+        colors: [.white.opacity(opacity), .clear], startPoint: .top,
+        endPoint: UnitPoint(x: 0.5, y: 0.15)),
+      lineWidth: 1)
+  }
+}
+
+private struct RecessedSurface: View {
+  @Environment(\.pebbleMode) private var mode
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.colorSchemeContrast) private var contrast
+  let radius: CGFloat
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    switch mode {
+    case .light:
+      shape.fill(
+        palette.surfaceRecessed
+          .shadow(.inner(color: Pebble.warmShadow.opacity(0.14), radius: 2.5, y: 2))
+          .shadow(.inner(color: .white.opacity(0.60), radius: 0, y: -1))
+      )
+      .overlay {
+        if contrast == .increased {
+          shape.strokeBorder(palette.separator, lineWidth: Pebble.Size.separator)
+        }
+      }
+    case .dark:
+      shape.fill(
+        palette.surfaceRecessed.shadow(.inner(color: .black.opacity(0.5), radius: 3, y: 2)))
+    case .night:
+      shape.fill(palette.surfaceRecessed)
+    }
+  }
+}
+
+struct PebbleButtonStyle: ButtonStyle {
+  @Environment(\.pebbleMode) private var mode
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  var radius: CGFloat?
+  var fill: Color?
+
+  func makeBody(configuration: Configuration) -> some View {
+    let opacityOnly = mode == .night || reduceMotion
+    let pressed = configuration.isPressed
+    configuration.label
+      .background {
+        if let radius {
+          RaisedSurface(
+            shape: RoundedRectangle(cornerRadius: radius, style: .continuous),
+            fill: fill, pressed: pressed && !opacityOnly)
+        } else {
+          RaisedSurface(shape: Capsule(), fill: fill, pressed: pressed && !opacityOnly)
+        }
+      }
+      .contentShape(Rectangle())
+      .scaleEffect(pressed && !opacityOnly ? 0.97 : 1)
+      .opacity(pressed && opacityOnly ? 0.7 : 1)
+      .animation(
+        opacityOnly ? .easeOut(duration: 0.12) : .spring(response: 0.4, dampingFraction: 0.85),
+        value: pressed)
+  }
+}
