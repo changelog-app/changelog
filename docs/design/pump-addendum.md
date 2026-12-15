@@ -45,7 +45,7 @@ Behavior:
 - **Each Stop** ends only its own session at the tap time (§16 rule, unchanged). There is no "stop both" button in the app.
 - **Slot swap:** in light and dark, `.animation(.spring(response: 0.35, dampingFraction: 0.9), value: runningSet)` with an opacity transition per slot. At night or with Reduce Motion, swap without animation.
 - **VoiceOver order:** Bottle, Diaper, then the left slot, then the right slot. After a start is saved, move focus to that session's Stop with `@AccessibilityFocusState`. The Stops are labelled "Stop nursing" and "Stop pumping", never just "Stop".
-- **AX sizes** (§15): use the vertical stack. Stops come first in slot order, then Bottle and Diaper, then any session that can still start.
+- **AX sizes** (§15): pin running Stops in slot order and the nursing Switch above the tab bar. Stack them when they do not fit side by side. Bottle, Diaper and available starts stay in the scroll view.
 - **Large non-AX sizes** (xLarge to xxxLarge): labels may wrap to 2 lines. The height grows from 60 to fit, and both slots in a row share the height.
 
 ## 3. Today running cards and tray
@@ -84,7 +84,7 @@ Behavior:
 ## 5. Timeline
 
 - **Running rows:** one per running session, in the same fixed order as Today. Each row is the §10 running row: chip, title, "14m 10s elapsed", status.
-- **Switch** always lives in the nursing running row on Timeline, as a full-width raised capsule, 44 tall, under the status line, inset 46 from the leading edge to align with the text. It is no longer in the accessory (change to §11 "Bottom accessory"). Today keeps the Switch pill in the nursing card.
+- **Switch** always lives in the nursing running row on Timeline, as a full-width raised capsule, 44 tall, under the status line, inset 46 from the leading edge to align with the text. It is no longer in the Timeline accessory (change to §11 "Bottom accessory"). Today keeps Switch in the nursing card except at AX sizes, where it stays pinned with Stop.
 - **Bottom accessory** (`.tabViewBottomAccessory`, 60 tall, inner padding 7, gap 8) mirrors Today's low row: the left half is the nursing slot and the right half is the pump slot, whatever is running. A second session starting never moves a Stop under the thumb.
 
 | Running | Left half | Right half |
@@ -157,7 +157,7 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
   - Recessed capsule, height 56, inner padding 4, gap 4.
   - The selected option is a raised capsule with `checkmark` 18 and `textPrimary`. Unselected options are `textSecondary`.
   - Build it custom. Wrap it in `.accessibilityRepresentation { Picker("Milk", selection: $milk) { ... }.pickerStyle(.segmented) }`.
-  - Selection is optional: none on first use. After that, it remembers the last choice in `@AppStorage("bottleMilkType")`.
+  - Selection is optional: none on first use. Read the last bottle's milk type from the protected journal ([owner choice B](https://github.com/changelog-app/changelog/issues/243#issuecomment-7734191079)). Do not copy it to `UserDefaults`.
 - **Amount control** (section 9):
   - **Prefilled** with the last bottle amount, because a bottle is a prepared quantity and usually repeats.
   - Caption "Same as the last bottle" when either value came from memory.
@@ -262,7 +262,7 @@ case pump(amount: Volume?, duration: TimeInterval?)   // "Log a past pump"; even
 - **Open sessions:** derive them per kind (an open nursing start, an open pump start), not as one "current session". At most one open session per kind; starting a kind that is already open is refused. A "Both" stop writes both stops in one transaction.
 - **Amounts** attach to the saved pump's ID, never to "the latest pump".
 - **Huckleberry import:** pump rows with left and right amounts are summed into the total, and duration is kept when present. Bottle rows map to Breast milk or Formula only when the CSV says so; otherwise there is no milk type.
-- **Local journal version (current app):** same as §10. No attribution, estimate or tab bar, so the Stops live only on Today and the summary line isn't shown. The Pump sheets work the same way.
+- **Local journal version:** omit caregiver attribution and sync status. Today and Timeline share the same open sessions. Show the next-feed estimate on Today when enabled.
 
 ## Files
 

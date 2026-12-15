@@ -31,9 +31,11 @@ flowchart LR
     APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
 
-App records bottles, nursing starts, side switches and stops, diapers and corrections.
+App records bottles with optional milk type, nursing and pumping timers,
+side switches, past pumps, pump amounts, diapers and corrections.
 Core verifies appends. Its Timeline folds events by original ID into current entries.
-Summary reads that projection for last-logged times and open sessions.
+Summary reads that projection for last-logged times and independent open
+sessions. Only bottles and nursing affect the next-feed estimate.
 Keep cloud replaceable so another client stays possible.
 Planned sync: every phone keeps full journal; Supabase = replica + relay, never
 source of truth. Event insert → push job → APNs wakes other phone (background

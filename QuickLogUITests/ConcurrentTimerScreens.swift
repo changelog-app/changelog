@@ -1,0 +1,120 @@
+import XCTest
+
+extension QuickLogScreenshotTests {
+  @MainActor
+  func exerciseConcurrentTimers(
+    _ app: XCUIApplication, mode: String, palette: Palette
+  ) throws -> [XCTAttachment] {
+    var attachments: [XCTAttachment] = []
+    func captureState(_ state: String) throws {
+      attachments.append(
+        try capture(
+          app, scroll: app.scrollViews.firstMatch, named: "quick-log-\(mode)-\(state)",
+          palette: palette))
+    }
+
+    XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["logPump"].isHittable)
+    try captureState("idle")
+    try exerciseEntrySheets(app, capture: captureState)
+
+    let feed = element("runningFeed", in: app)
+    let pump = element("runningPump", in: app)
+    app.buttons["logNursing"].tap()
+    app.buttons["Left"].tap()
+    XCTAssertTrue(feed.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["logPump"].isHittable)
+    XCTAssertFalse(pump.exists)
+    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+    try captureState("nursing")
+
+    app.buttons["logPump"].tap()
+    app.buttons["Start pumping"].tap()
+    XCTAssertTrue(pump.waitForExistence(timeout: 10))
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(pump.waitForExistence(timeout: 10))
+    XCTAssertTrue(feed.exists)
+    XCTAssertLessThan(feed.frame.minY, pump.frame.minY)
+    XCTAssertEqual(app.buttons["stopNursing"].label, "Stop nursing")
+    XCTAssertEqual(app.buttons["stopPumping"].label, "Stop pumping")
+    try captureState("both")
+    try exerciseIndependentStops(app, capture: captureState)
+    exerciseDeferredPumpAmount(app)
+    return attachments
+  }
+
+  @MainActor
+  private func exerciseEntrySheets(
+    _ app: XCUIApplication, capture: (String) throws -> Void
+  ) throws {
+    app.buttons["logBottle"].tap()
+    XCTAssertTrue(app.buttons["Formula"].isSelected)
+    XCTAssertFalse(app.buttons["Mixed"].exists)
+    try capture("bottle-sheet")
+    app.buttons["Cancel"].tap()
+
+    app.buttons["logPump"].tap()
+    app.buttons["Log a past pump"].tap()
+    app.buttons["amountChip90"].tap()
+    try capture("pump-sheet")
+    app.buttons["savePump"].tap()
+    assertSaved("Pump saved on this iPhone", in: app)
+  }
+
+  @MainActor
+  private func exerciseIndependentStops(
+    _ app: XCUIApplication, capture: (String) throws -> Void
+  ) throws {
+    let stopNursing = app.buttons["stopNursing"]
+    let stopPump = app.buttons["stopPumping"]
+    app.tabBars.buttons["Timeline"].tap()
+    let rows = app.buttons.matching(identifier: "timelineRow")
+    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Nursing"))
+    XCTAssertTrue(rows.element(boundBy: 1).label.hasPrefix("Pump"))
+    XCTAssertTrue(stopNursing.isHittable)
+    XCTAssertTrue(stopPump.isHittable)
+    app.tabBars.buttons["Today"].tap()
+
+    let pump = element("runningPump", in: app)
+    let feed = element("runningFeed", in: app)
+    stopPump.tap()
+    let skip = app.buttons["skipPumpAmount"]
+    XCTAssertTrue(skip.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["addPumpAmount"].isEnabled)
+    try capture("pump-after-stop")
+    app.buttons["undoStop"].tap()
+    XCTAssertTrue(pump.waitForExistence(timeout: 10))
+    XCTAssertTrue(feed.exists)
+
+    stopNursing.tap()
+    XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10))
+    XCTAssertTrue(pump.exists)
+    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+    try capture("pumping")
+    stopPump.tap()
+    XCTAssertTrue(skip.waitForExistence(timeout: 10))
+    skip.tap()
+    XCTAssertTrue(app.buttons["logPump"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["logNursing"].isHittable)
+    XCTAssertFalse(pump.exists)
+    XCTAssertFalse(feed.exists)
+  }
+
+  @MainActor
+  private func exerciseDeferredPumpAmount(_ app: XCUIApplication) {
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.buttons["logPump"].waitForExistence(timeout: 10))
+    let row = app.buttons["lastPump"]
+    let scroll = app.scrollViews.firstMatch
+    for _ in 0..<4 where !row.isHittable { scroll.swipeUp() }
+    XCTAssertTrue(row.isHittable)
+    row.tap()
+    app.buttons["amountChip60"].tap()
+    app.buttons["addPumpAmount"].tap()
+    assertSaved("Pump amount saved on this iPhone", in: app)
+    XCTAssertTrue(element("lastPump", in: app).label.contains("60 milliliters"))
+  }
+}

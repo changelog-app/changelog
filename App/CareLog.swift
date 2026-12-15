@@ -1,6 +1,7 @@
 import Core
 import Foundation
 import WidgetKit
+
 #if canImport(UIKit)
   import UIKit
 #endif
@@ -41,6 +42,29 @@ struct SnapshotPublisher: Sendable {
 }
 
 enum CareLog {
+  static func saveBottle(
+    amount: Volume?, milk: MilkType?, journal: isolated Journal,
+    publisher: SnapshotPublisher = .live
+  ) async -> CommitResult {
+    do {
+      let choice = try milk ?? Core.Summary(events: journal.load()).lastMilkType
+      try journal.append(CareEvent(kind: .bottle(amount: amount, milk: choice)))
+      _ = try? load(journal: journal, publisher: publisher)
+      return .saved
+    } catch {
+      return await needsFirstUnlock(error) ? .needsFirstUnlock : .notConfirmed
+    }
+  }
+
+  static func stopObserved(
+    nursingID: UUID?, pumpID: UUID?, at date: Date, journal: isolated Journal,
+    publisher: SnapshotPublisher
+  ) throws -> [CareEvent] {
+    let stops = try journal.stopObserved(nursingID: nursingID, pumpID: pumpID, at: date)
+    if !stops.isEmpty { _ = try? load(journal: journal, publisher: publisher) }
+    return stops
+  }
+
   // Keep the read, snapshot write and reload in one journal actor turn. A later
   // shortcut save cannot publish first and then be overwritten by this snapshot.
   static func load(
@@ -52,11 +76,12 @@ enum CareLog {
   }
 
   static func commit(
-    _ event: CareEvent, journal: isolated Journal, publisher: SnapshotPublisher = .live
+    _ event: CareEvent, expecting value: Entry? = nil, journal: isolated Journal,
+    publisher: SnapshotPublisher = .live
   ) async -> CommitResult {
     do {
       do {
-        try journal.append(event)
+        try journal.append(event, expecting: value)
         _ = try? load(journal: journal, publisher: publisher)
         return .saved
       } catch JournalError.invalidCorrection(let reason) {
@@ -67,6 +92,14 @@ enum CareLog {
           return .notRunning
         }
         if case .nursingStart = event.kind { return .alreadyRunning(open) }
+        return .feedChanged
+      } catch JournalError.invalidPumpTransition {
+        guard let open = try Core.Summary(events: journal.load()).openPump else {
+          return .notRunning
+        }
+        if case .pumpStart = event.kind { return .alreadyRunning(open) }
+        return .feedChanged
+      } catch JournalError.invalidStopUndo {
         return .feedChanged
       }
     } catch {

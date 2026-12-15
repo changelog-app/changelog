@@ -5,12 +5,29 @@ public enum JournalError: Error, Equatable {
   case protectionUnavailable
   case duplicateEvent
   case invalidNursingTransition
+  case invalidPumpTransition
+  case invalidStopUndo
   case invalidCorrection(CorrectionError)
   case verificationFailed
 }
 
 /// Share one journal per file. Its parent directory must be dedicated to the journal.
 public actor Journal {
+  private struct TimersStopped: Codable {
+    let date: Date
+    let nursingStartID: UUID
+    let pumpStartID: UUID
+    let nursingStopID: UUID
+    let pumpStopID: UUID
+
+    var stops: [CareEvent] {
+      [
+        CareEvent(id: nursingStopID, date: date, kind: .nursingStop(startID: nursingStartID)),
+        CareEvent(id: pumpStopID, date: date, kind: .pumpStop(startID: pumpStartID)),
+      ]
+    }
+  }
+
   private let url: URL
   private let now: @Sendable () -> Date
   private let readBack: @Sendable (URL, UInt64) throws -> Data
@@ -42,35 +59,93 @@ public actor Journal {
     return events
   }
 
-  public func append(_ event: CareEvent) throws {
+  public func append(_ event: CareEvent, expecting value: Entry? = nil) throws {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
     let (events, offset) = try Self.replay(bytes)
     guard !events.contains(where: { $0.id == event.id }) else { throw JournalError.duplicateEvent }
+    lazy var timeline = Timeline(events: events)
+    lazy var summary = Summary(timeline: timeline)
     switch event.kind {
     case .correction(let id, let replacement):
+      if let value, timeline.entries.first(where: { $0.id == id })?.value != value {
+        throw JournalError.invalidCorrection(.entryChanged)
+      }
       let error = CorrectionValidator.validate(
-        entryID: id, replacement: replacement, events: events, now: now())
+        entryID: id, replacement: replacement, timeline: timeline, now: now())
       if let error { throw JournalError.invalidCorrection(error) }
     case .nursingStart:
-      guard Summary(events: events).openNursing == nil else {
+      guard summary.openNursing == nil else {
         throw JournalError.invalidNursingTransition
       }
     case .nursingStop(let startID), .nursingSwitch(let startID, _):
-      guard let open = Summary(events: events).openNursing, open.id == startID else {
+      guard let open = summary.openNursing, open.id == startID else {
         throw JournalError.invalidNursingTransition
       }
       if case .nursingStop = event.kind, event.date < open.date {
         throw JournalError.invalidNursingTransition
       }
+    case .pumpStart:
+      guard summary.openPump == nil else { throw JournalError.invalidPumpTransition }
+    case .pumpStop(let startID):
+      guard let open = summary.openPump, open.id == startID, event.date >= open.date else {
+        throw JournalError.invalidPumpTransition
+      }
+    case .pumpAmount(let target, let amount):
+      guard timeline.acceptsPumpAmount(target: target), amount.value > 0 else {
+        throw JournalError.invalidPumpTransition
+      }
+    case .pump(let amount, let duration):
+      if let amount, amount.value <= 0 { throw JournalError.invalidPumpTransition }
+      let error = CorrectionValidator.validateTimes(
+        .pump(end: event.date, amount: amount, duration: duration),
+        excluding: event.id, timeline: timeline, now: now())
+      if let error { throw JournalError.invalidCorrection(error) }
+    case .stopUndone(let id):
+      guard let open = timeline.undoReplacement(stopID: id),
+        CorrectionValidator.validate(
+          entryID: open.id, replacement: open.value, timeline: timeline, now: now()) == nil
+      else { throw JournalError.invalidStopUndo }
     default: break
     }
 
-    var line = try JSONEncoder().encode(event)
+    try write(event, projecting: [event], at: offset, repairingTail: offset < bytes.count)
+  }
+
+  /// Stops only the sessions observed by the caller. A torn final line never commits half a pair.
+  public func stopObserved(nursingID: UUID?, pumpID: UUID?, at date: Date) throws -> [CareEvent] {
+    try prepareFile()
+    let bytes = try Data(contentsOf: url)
+    let (events, offset) = try Self.replay(bytes)
+    let summary = Summary(events: events)
+    var stops: [CareEvent] = []
+    if let open = summary.openNursing, open.id == nursingID {
+      guard date >= open.date else { throw JournalError.invalidNursingTransition }
+      stops.append(CareEvent(date: date, kind: .nursingStop(startID: open.id)))
+    }
+    if let open = summary.openPump, open.id == pumpID {
+      guard date >= open.date else { throw JournalError.invalidPumpTransition }
+      stops.append(CareEvent(date: date, kind: .pumpStop(startID: open.id)))
+    }
+    if stops.count == 2, let nursingID, let pumpID {
+      let pair = TimersStopped(
+        date: date, nursingStartID: nursingID, pumpStartID: pumpID,
+        nursingStopID: stops[0].id, pumpStopID: stops[1].id)
+      try write(pair, projecting: stops, at: offset, repairingTail: offset < bytes.count)
+    } else if let stop = stops.first {
+      try write(stop, projecting: stops, at: offset, repairingTail: offset < bytes.count)
+    }
+    return stops
+  }
+
+  private func write(
+    _ record: some Encodable, projecting events: [CareEvent], at offset: Int, repairingTail: Bool
+  ) throws {
+    var line = try JSONEncoder().encode(record)
     line.append(0x0A)
     let writer = try FileHandle(forWritingTo: url)
     defer { try? writer.close() }
-    if offset < bytes.count {
+    if repairingTail {
       try writer.truncate(atOffset: UInt64(offset))
     }
     try writer.seek(toOffset: UInt64(offset))
@@ -78,7 +153,7 @@ public actor Journal {
     try writer.synchronize()
 
     let stored = try readBack(url, UInt64(offset))
-    guard stored == line, (try? JSONDecoder().decode(CareEvent.self, from: stored)) == event else {
+    guard stored == line, (try? Self.replay(stored).events) == events else {
       throw JournalError.verificationFailed
     }
   }
@@ -95,7 +170,12 @@ public actor Journal {
     var events: [CareEvent] = []
     var start = data.startIndex
     for end in data.indices where data[end] == 0x0A {
-      events.append(try decoder.decode(CareEvent.self, from: data[start..<end]))
+      let line = data[start..<end]
+      if let event = try? decoder.decode(CareEvent.self, from: line) {
+        events.append(event)
+      } else {
+        events += try decoder.decode(TimersStopped.self, from: line).stops
+      }
       start = end + 1
     }
     return (events, start)

@@ -130,6 +130,8 @@ else:
 class QuickLogScreenshotExportTests(unittest.TestCase):
     shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline")
              for mode in ("light", "dark", "night", "ax")]
+    shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
+              ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
 
     def export(self, names):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
@@ -186,7 +188,7 @@ esac
             with self.subTest(missing=missing):
                 result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
-        for invalid in ("quick-log-night-3", "timeline-night-1"):
+        for invalid in ("quick-log-night-3", "timeline-night-1", "quick-log-light-both"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
