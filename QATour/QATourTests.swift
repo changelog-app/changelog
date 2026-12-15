@@ -187,13 +187,15 @@ final class QATourTests: TourCase {
   @MainActor
   private func siri() {
     step("siri-diaper", flow: "siri") {
-      XCTAssertTrue(element("lastDiaper").label.hasPrefix("Diaper, mixed"), "Expected mixed before Siri")
-      XCUIDevice.shared.siriService.activate(voiceRecognitionText: "Log a wet diaper in Changelog")
+      // Timeline steps edit the newest diaper; ask for a kind that differs from it.
+      let kind = element("lastDiaper").label.hasPrefix("Diaper, wet") ? "dirty" : "wet"
+      XCUIDevice.shared.siriService.activate(voiceRecognitionText: "Log a \(kind) diaper in Changelog")
       sleep(8)
       app.activate()
-      let wet = NSPredicate(format: "label BEGINSWITH %@", "Diaper, wet")
-      let logged = XCTNSPredicateExpectation(predicate: wet, object: element("lastDiaper"))
-      XCTAssertEqual(XCTWaiter.wait(for: [logged], timeout: 15), .completed, "Siri did not log the wet diaper")
+      let target = NSPredicate(format: "label BEGINSWITH %@", "Diaper, \(kind)")
+      let logged = XCTNSPredicateExpectation(predicate: target, object: element("lastDiaper"))
+      XCTAssertEqual(
+        XCTWaiter.wait(for: [logged], timeout: 15), .completed, "Siri did not log the \(kind) diaper")
     }
   }
 
