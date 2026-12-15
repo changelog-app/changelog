@@ -9,8 +9,26 @@ struct ShortcutEnvironment {
 
   static var live: Self { Self(journal: CareJournal.shared, defaults: .standard) }
 
-  fileprivate func save(_ kind: CareEvent.Kind, label: String, noun: String) async -> String {
-    switch await CareLog.commit(CareEvent(kind: kind), journal: journal) {
+  func volume(_ amount: Double) -> Volume {
+    let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
+    return Volume(value: amount, unit: unit ?? .milliliters)
+  }
+
+  func save(
+    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now
+  ) async -> String {
+    let result = await CareLog.commit(CareEvent(date: date, kind: kind), journal: journal)
+    switch (kind, result) {
+    case (.pumpStart, .alreadyRunning): return "Pumping is already running."
+    case (.pumpStart, .saved), (.pump, .saved), (_, .needsFirstUnlock): break
+    case (.pumpStart, _), (.pump, _): return Self.saveFailed
+    default: break
+    }
+    return reply(to: result, label: label, noun: noun)
+  }
+
+  fileprivate func reply(to result: CommitResult, label: String, noun: String) -> String {
+    switch result {
     case .saved: "\(label) saved on this iPhone."
     case .alreadyRunning(let start):
       "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
@@ -22,6 +40,18 @@ struct ShortcutEnvironment {
   }
 
   fileprivate static let unlockReply = "Unlock your iPhone once, then try again."
+  fileprivate static let saveFailed = "Couldn't save. Open Changelog to try again."
+}
+
+enum MilkTypeOption: String, AppEnum {
+  case breastMilk, formula
+
+  static let typeDisplayRepresentation: TypeDisplayRepresentation = "Milk type"
+  static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+    .breastMilk: "Breast milk", .formula: "Formula",
+  ]
+
+  fileprivate var milk: MilkType { self == .breastMilk ? .breastMilk : .formula }
 }
 
 enum NursingSideOption: String, AppEnum {
@@ -64,6 +94,7 @@ struct LogBottleIntent: AppIntent {
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   @Parameter(title: "Amount") var amount: Double?
+  @Parameter(title: "Milk type") var milk: MilkTypeOption?
 
   @MainActor
   func reply(env: ShortcutEnvironment) async -> String {
@@ -72,10 +103,10 @@ struct LogBottleIntent: AppIntent {
       guard amount.isFinite, amount > 0 else {
         return "Enter an amount greater than zero, or leave it blank."
       }
-      let unit = env.defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
-      volume = Volume(value: amount, unit: unit ?? .milliliters)
+      volume = env.volume(amount)
     }
-    return await env.save(.bottle(amount: volume), label: "Bottle", noun: "bottle")
+    let saved = await CareLog.saveBottle(amount: volume, milk: milk?.milk, journal: env.journal)
+    return env.reply(to: saved, label: "Bottle", noun: "bottle")
   }
 
   @MainActor
@@ -111,21 +142,133 @@ struct StopNursingIntent: AppIntent {
 
   @MainActor
   func reply(env: ShortcutEnvironment) async -> String {
-    do {
-      guard let start = Core.Summary(events: try await env.journal.load()).openNursing else {
-        return "No feed is running."
-      }
-      return await env.save(.nursingStop(startID: start.id), label: "Feed", noun: "feed")
-    } catch {
-      return CareLog.needsFirstUnlock(error)
-        ? ShortcutEnvironment.unlockReply : "Couldn't save the feed. Open Changelog to check."
-    }
+    await TimerStops.named(.nursing, env: env)
   }
 
   @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {
     let text = await reply(env: .live)
     return .result(dialog: "\(text)")
+  }
+}
+
+enum TimerChoice: Sendable { case nursing, pumping, both }
+
+@MainActor
+struct TimerStops {
+  let nursing: CareEvent?
+  let pump: CareEvent?
+
+  init(env: ShortcutEnvironment) async throws {
+    let summary = Core.Summary(events: try await env.journal.load())
+    nursing = summary.openNursing
+    pump = summary.openPump
+  }
+
+  static func named(_ choice: TimerChoice, env: ShortcutEnvironment) async -> String {
+    do {
+      let stops = try await Self(env: env)
+      return await stops.stop(choice, env: env)
+    } catch {
+      return failure(error)
+    }
+  }
+
+  static func failure(_ error: any Error) -> String {
+    CareLog.needsFirstUnlock(error)
+      ? ShortcutEnvironment.unlockReply : ShortcutEnvironment.saveFailed
+  }
+
+  func stop(_ choice: TimerChoice, env: ShortcutEnvironment) async -> String {
+    let observedNursing = choice == .pumping ? nil : nursing
+    let observedPump = choice == .nursing ? nil : pump
+    do {
+      let stops = try await env.journal.stopObserved(
+        nursingID: observedNursing?.id, pumpID: observedPump?.id, at: .now)
+      if stops.count == 2 { return "Both stopped and saved on this iPhone." }
+      if let stop = stops.first {
+        switch (stop.kind, observedNursing, observedPump) {
+        case (.nursingStop, let start?, _):
+          let minutes = Int(stop.date.timeIntervalSince(start.date) / 60)
+          return "Nursing stopped. \(max(0, minutes)) min, saved on this iPhone."
+        case (.pumpStop, _, let start?):
+          let minutes = Int(stop.date.timeIntervalSince(start.date) / 60)
+          return
+            "Pumping stopped. \(max(0, minutes)) min, saved on this iPhone. Add the amount in Changelog."
+        default: return ShortcutEnvironment.saveFailed
+        }
+      }
+      if observedNursing != nil || observedPump != nil {
+        return "The timers changed. Open Changelog to check."
+      }
+      switch choice {
+      case .nursing: return "Nursing isn't running."
+      case .pumping: return "Pumping isn't running."
+      case .both: return "Nothing is running."
+      }
+    } catch {
+      return Self.failure(error)
+    }
+  }
+}
+
+struct StopTimerIntent: AppIntent {
+  static let title: LocalizedStringResource = "Stop timer"
+  static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+  private func chooseTimers() async throws -> TimerChoice {
+    let nursing = IntentChoiceOption(title: "Nursing")
+    let pump = IntentChoiceOption(title: "Pumping")
+    let both = IntentChoiceOption(title: "Both")
+    let selected = try await requestChoice(
+      between: [nursing, pump, both, .cancel], dialog: "Stop nursing, pumping, or both?")
+    if selected == nursing { return .nursing }
+    if selected == pump { return .pumping }
+    if selected == both { return .both }
+    throw CancellationError()
+  }
+
+  @MainActor
+  func reply(
+    env: ShortcutEnvironment, choose: @MainActor () async throws -> TimerChoice
+  ) async throws -> String {
+    let stops: TimerStops
+    do {
+      stops = try await TimerStops(env: env)
+    } catch {
+      return TimerStops.failure(error)
+    }
+    let choice: TimerChoice
+    switch (stops.nursing, stops.pump) {
+    case (nil, nil): return "Nothing is running."
+    case (_, nil): choice = .nursing
+    case (nil, _): choice = .pumping
+    default: choice = try await choose()
+    }
+    try Task.checkCancellation()
+    return await stops.stop(choice, env: env)
+  }
+
+  @MainActor
+  func perform() async throws -> some IntentResult & ProvidesDialog & OpensIntent {
+    do {
+      let text = try await reply(env: .live) { try await chooseTimers() }
+      return .result(dialog: "\(text)")
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch let error as CocoaError where error.code == .userCancelled {
+      throw error
+    } catch {
+      try Task.checkCancellation()
+      let dialog: IntentDialog = "Open Changelog to choose which timer to stop."
+      if systemContext.currentMode.canContinueInForeground {
+        let result: IntentResultContainer<Never, Never, Never, IntentDialog> =
+          .result(opensIntent: OpenTodayForTimerIntent(), dialog: dialog)
+        return result
+      }
+      return .result(dialog: dialog)
+    }
   }
 }
 
@@ -168,7 +311,7 @@ struct LastFeedIntent: AppIntent {
       if let end, end >= (bottle?.date ?? .distantPast) {
         return "\(nursingTitle(summary.lastNursingSide)), ended \(relativeTime(end))."
       }
-      if let bottle, case .bottle(let volume) = bottle.kind {
+      if let bottle, case .bottle(let volume, _) = bottle.kind {
         let amount =
           volume.map {
             ", \($0.value.formatted()) \($0.unit == .milliliters ? "mL" : "fl oz")"
@@ -233,5 +376,18 @@ struct ChangelogShortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: LastFeedIntent(), phrases: ["When was the last feed in \(.applicationName)"],
       shortTitle: "Last feed", systemImageName: "clock")
+    AppShortcut(
+      intent: StartPumpingIntent(), phrases: ["Start pumping in \(.applicationName)"],
+      shortTitle: "Start pumping", systemImageName: "timer")
+    AppShortcut(
+      intent: StopPumpingIntent(), phrases: ["Stop pumping in \(.applicationName)"],
+      shortTitle: "Stop pumping", systemImageName: "stop.circle")
+    AppShortcut(
+      intent: LogPumpIntent(), phrases: ["Log a pump in \(.applicationName)"],
+      shortTitle: "Log a pump", systemImageName: "drop")
+    AppShortcut(
+      intent: StopTimerIntent(),
+      phrases: ["Stop timer in \(.applicationName)", "Stop in \(.applicationName)"],
+      shortTitle: "Stop timer", systemImageName: "stop.circle")
   }
 }
