@@ -65,7 +65,7 @@ def finding_body(rule, path, line, note):
     """Rule, file and line only: no code excerpt. Fix lands through the normal idea path."""
     return "\n\n".join([
         "### Problem", f"CodeQL Swift scan of `main` flags `{rule}` at `{path}` line {line}: {note}",
-        "### Desired outcome", f"`codeql-swift` on `main` reports no `{rule}` finding in `{path}`.",
+        "### Desired outcome", f"Swift CodeQL on `main` reports no `{rule}` finding in `{path}`.",
         "### Acceptance criteria",
         f"- Fix the flagged code in `{path}`; no suppression comment or query exclusion.\n"
         "- A test covers the fixed behavior.",
