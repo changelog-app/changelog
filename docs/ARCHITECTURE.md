@@ -23,6 +23,7 @@ Keep cloud replaceable so another client stays possible.
 
 - Core imports no UI, storage or backend frameworks; zero dependencies.
 - UI reports a save only after a locally verified write.
+- UI follows [Pebble spec](design/pebble-spec.md) ([ADR 0016](decisions/0016-design-language.md)).
 - Widget and shortcut shared state = local App Group snapshot.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.

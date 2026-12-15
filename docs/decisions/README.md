@@ -21,3 +21,4 @@ For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add
 - [0013](0013-factory-watchdog.md): Factory reconciliation and bounded repair
 - [0014](0014-decision-inbox.md): Decision inbox
 - [0015](0015-adversarial-review.md): Adversarial review
+- [0016](0016-design-language.md): Pebble design language and Daymark icon
