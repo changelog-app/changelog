@@ -5,6 +5,7 @@ from unittest.mock import patch
 from scripts.factory import admission as a
 
 REVIEW_GATE = a.review_gate
+REQUEST_MARK = "<!-- factory-review-requested:v1:" + "a" * 40 + " -->"
 
 
 class AdmissionTests(unittest.TestCase):
@@ -140,6 +141,14 @@ class AdmissionTests(unittest.TestCase):
             self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
             comments[-2:] = [{"user": bot, "body": verdict("clean"), "created_at": stamp(5), "updated_at": stamp(5)}]
             self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
+            comments.clear()
+            now = now.replace(minute=1)  # #223: run ended without a verdict → admit now, not after 30 min.
+            comments.append({"user": bot, "body": REQUEST_MARK, "created_at": stamp(0), "updated_at": stamp(0)})
+            comments.append({"user": bot, "body": "Build critic gave no usable verdict (no comment); admitting without "
+                             f"review.\n\n<!-- factory-review-failed:v1:{self.head} -->", "created_at": stamp(1), "updated_at": stamp(1)})
+            writes.clear()
+            self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
+            self.assertIn("labels[]=factory:critic-skipped", writes[-1])
             comments.clear()
             def broken(*args, issue=False):
                 raise RuntimeError("Resource not accessible by integration")

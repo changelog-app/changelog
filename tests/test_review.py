@@ -1,3 +1,6 @@
+import contextlib
+import io
+import json
 import os
 import tempfile
 import unittest
@@ -73,7 +76,8 @@ class ReviewTests(unittest.TestCase):
             run.reset_mock()
             api.return_value["body"] = body(head="b" * 40)
             self.assertEqual(review.verify(), 1)
-            run.assert_called_once_with("api", "--method", "DELETE", "repos/o/r/issues/comments/99")
+            self.assertEqual(run.call_args_list[0].args, ("api", "--method", "DELETE", "repos/o/r/issues/comments/99"))
+            self.assertIn("factory-review-failed:v1:", run.call_args_list[1].kwargs["input_data"])
 
     def test_verdict_marker_must_agree_with_must_fix_bullets_and_head(self):
         self.assertTrue(review.valid(body(), HEAD))
@@ -119,6 +123,28 @@ class ReviewTests(unittest.TestCase):
                 self.assertEqual((wake["if"], wake["run"]), (guard, "gh workflow run factory-controller.yml --ref main"))
                 self.assertEqual(wake["env"]["GH_TOKEN"], "${{ github.token }}")
                 self.assertEqual(route["permissions"]["actions"], "write")
+
+    def test_no_usable_verdict_marks_failed_so_admission_fails_open_now(self):
+        # #223 run 49440169410: agent printed its verdict as text, never called add_comment → no comment id.
+        posted, deleted = [], []
+        def run(*args, input_data=None):
+            (posted if args[2] == "POST" else deleted).append(input_data and json.loads(input_data)["body"])
+            return "{}"
+        bot = {"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t",
+               "issue_url": "https://api.github.com/repos/o/r/issues/5"}
+        with patch.object(review, "run", run), patch.object(review, "api", return_value=bot | {"body": "Verdict: clean"}), \
+                patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, COMMENT_ID=""), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(review.verify(), 1)
+            with patch.dict(os.environ, COMMENT_ID="9"):
+                self.assertEqual(review.verify(), 1)
+        self.assertEqual(len(deleted), 1)
+        self.assertEqual([p.split("(")[1].split(")")[0] for p in posted], ["no comment", "malformed, deleted"])
+        marker = bot | {"body": posted[0]}
+        self.assertEqual(review.state([marker]), ("failed", None))
+        good = bot | {"body": body()}
+        self.assertEqual(review.state([marker, good]), ("clean", None))
+        self.assertEqual(review.state([marker | {"updated_at": "edited"}])[0], "none")
 
     def test_plan_critic_line_present_once_and_not_unavailable(self):
         self.assertTrue(critic_ran("Factory plan (v1)\nCritic (plan-critic): no must-fix\n"))
