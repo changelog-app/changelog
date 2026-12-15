@@ -65,47 +65,67 @@ struct QuickLogStoreTests {
       probe.calls == [.write(feed: nil, diaper: nil), .write(feed: nil, diaper: diaper.date)])
   }
 
-  @Test func rejectedStaleStartClearsBannerAndReloadsRunningFeed() async throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let journal = Journal(url: directory.appending(path: "events.jsonl"))
-    let store = QuickLogStore(journal: journal, publisher: .discarding)
-    await store.refresh()
-    #expect(await store.save(.diaper(.wet)))
-    let diaper = try #require(store.summary?.lastDiaper)
-    #expect(store.banner == .saved(diaper))
-
-    let env = ShortcutEnvironment(journal: journal, defaults: .standard) {
-      await CareLog.commit($0, journal: $1, publisher: .discarding)
-    }
-    #expect(await StartNursingIntent().reply(env: env) == "Feed saved on this iPhone.")
-    let events = try await journal.load()
-    let start = try #require(Summary(events: events).openNursing)
-    #expect(store.summary?.openNursing == nil)
-    #expect(await !store.save(.nursingStart(side: nil)))
-    #expect(store.summary?.openNursing == start)
-    #expect(store.banner == nil)
-    #expect(store.phase == .ready)
-    #expect(store.savedCount == 1)
-    #expect(store.failedCount == 0)
-    #expect(try await journal.load() == events)
+  enum StaleTransition: CaseIterable {
+    case alreadyRunning, notRunning, feedChanged
   }
 
-  @Test func verifiedSaveReloadsExternalJournalEntry() async throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let journal = Journal(url: directory.appending(path: "events.jsonl"))
-    let store = QuickLogStore(journal: journal, publisher: .discarding)
-    await store.refresh()
-    let bottle = CareEvent(kind: .bottle(amount: nil))
-    #expect(await CareLog.commit(bottle, journal: journal, publisher: .discarding) == .saved)
-    #expect(store.summary?.lastBottle == nil)
+  @Test(arguments: StaleTransition.allCases)
+  func staleTransitionReloadsAndClearsBanner(transition: StaleTransition) async throws {
+    try await CareShortcutsTests.withEnvironment { env, _ in
+      let store = QuickLogStore(journal: env.journal, publisher: .discarding)
+      await store.refresh()
+      let staleKind: CareEvent.Kind
+      let saved: CareEvent
+      switch transition {
+      case .alreadyRunning:
+        try #require(await store.save(.diaper(.wet)))
+        saved = try #require(store.summary?.lastDiaper)
+        staleKind = .nursingStart(side: nil)
+      case .notRunning, .feedChanged:
+        try #require(await store.save(.nursingStart(side: nil)))
+        saved = try #require(store.summary?.openNursing)
+        staleKind = .nursingStop(startID: saved.id)
+      }
+      #expect(store.banner == .saved(saved))
+      let staleFeed = store.summary?.openNursing
+      if transition != .alreadyRunning {
+        let stopped = await StopNursingIntent().reply(env: env)
+        try #require(stopped == "Feed saved on this iPhone.")
+      }
+      if transition != .notRunning {
+        let started = await StartNursingIntent().reply(env: env)
+        try #require(started == "Feed saved on this iPhone.")
+      }
+      let events = try await env.journal.load()
+      let currentFeed = Summary(events: events).openNursing
+      #expect(store.summary?.openNursing == staleFeed)
+      #expect(staleFeed != currentFeed)
 
-    #expect(await store.save(.diaper(.wet)))
-    let diaper = try #require(store.summary?.lastDiaper)
-    #expect(store.banner == .saved(diaper))
-    #expect(store.summary?.lastBottle == bottle)
-    #expect(try await journal.load() == [bottle, diaper])
+      #expect(await !store.save(staleKind))
+      #expect(store.summary?.openNursing == currentFeed)
+      #expect(store.banner == nil)
+      #expect(store.phase == .ready)
+      #expect(store.savedCount == 1)
+      #expect(store.failedCount == 0)
+      #expect(try await env.journal.load() == events)
+    }
+  }
+
+  @Test func verifiedSaveReloadsJournal() async throws {
+    try await CareShortcutsTests.withEnvironment { env, _ in
+      let store = QuickLogStore(journal: env.journal, publisher: .discarding)
+      await store.refresh()
+      let reply = try await LogBottleIntent().reply(env: env)
+      try #require(reply == "Bottle saved on this iPhone.")
+      #expect(store.summary?.lastBottle == nil)
+
+      #expect(await store.save(.diaper(.wet)))
+      let diaper = try #require(store.summary?.lastDiaper)
+      let bottle = try #require(store.summary?.lastBottle)
+      #expect(store.banner == .saved(diaper))
+      #expect(store.entries.count == 2)
+      #expect(try await env.journal.load() == [bottle, diaper])
+    }
   }
 
   @Test func retryAfterTargetDisappearsDoesNotBlockLogging() async throws {

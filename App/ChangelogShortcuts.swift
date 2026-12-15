@@ -6,16 +6,18 @@ import Foundation
 struct ShortcutEnvironment {
   let journal: Journal
   let defaults: UserDefaults
-  var commit: @MainActor (CareEvent, Journal) async -> CommitResult = {
-    await CareLog.commit($0, journal: $1)
-  }
+  var publisher: SnapshotPublisher = .live
+  var protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
 
   static var live: Self { Self(journal: CareJournal.shared, defaults: .standard) }
 
   fileprivate func saveVerified(
     _ kind: CareEvent.Kind, label: String, noun: String
   ) async throws -> String {
-    switch await commit(CareEvent(kind: kind), journal) {
+    let result = await CareLog.commit(
+      CareEvent(kind: kind), journal: journal, publisher: publisher,
+      protectedDataAvailable: protectedDataAvailable)
+    return switch result {
     case .saved: "\(label) saved on this iPhone."
     case .alreadyRunning(let start):
       "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
@@ -119,7 +121,7 @@ struct StopNursingIntent: AppIntent {
       }
       return await env.save(.nursingStop(startID: start.id), label: "Feed", noun: "feed")
     } catch {
-      return CareLog.needsFirstUnlock(error)
+      return CareLog.needsFirstUnlock(error, protectedDataAvailable: env.protectedDataAvailable())
         ? ShortcutEnvironment.unlockReply : "Couldn't save the feed. Open Changelog to check."
     }
   }
@@ -179,7 +181,7 @@ struct LastFeedIntent: AppIntent {
       }
       return "No feeds yet."
     } catch {
-      return CareLog.needsFirstUnlock(error)
+      return CareLog.needsFirstUnlock(error, protectedDataAvailable: env.protectedDataAvailable())
         ? ShortcutEnvironment.unlockReply : "Couldn't read the last feed. Open Changelog to check."
     }
   }
