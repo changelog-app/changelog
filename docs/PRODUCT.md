@@ -12,7 +12,7 @@ beyond selected backend dependencies.
 ## MVP checklist
 
 - [x] Quick log: bottle, nursing timer with optional side and mid-feed side switching, wet/dirty/mixed diaper.
-- [x] Five Siri App Shortcuts: log a bottle, start or stop nursing, log a diaper, ask when the last feed was.
+- [x] Siri App Shortcuts: log a bottle, diaper or pump; start or stop nursing or pumping; ask when the last feed was.
 - [ ] Control Center and Action-button log controls.
 - [x] Home widget and opt-in Lock Screen widget showing times only.
 - [x] Editable timeline with confirmed delete and undo.
@@ -20,7 +20,7 @@ beyond selected backend dependencies.
 - [x] Raw growth measurements in metric or imperial units. Free-text notes in Timeline.
 - [ ] Two-caregiver sync.
 - [ ] Live Activity: partner's running feed on both Lock Screens.
-- [ ] Pumping (timer or past entry, amount) and bottle milk type (breast milk / formula).
+- [x] Pumping (timer or past entry, amount) and bottle milk type (breast milk / formula).
 - [ ] Huckleberry CSV import.
 - [ ] JSON backup and restore.
 

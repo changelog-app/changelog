@@ -67,17 +67,20 @@ struct EstimateBox: View {
 struct FeedCard: View {
   let summary: Summary
   let journalIsEmpty: Bool
+  var pumping = false
   let switchSide: (UUID, Side) -> Void
 
   @Environment(\.pebblePalette) private var palette
+  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .largeTitle) private var timerSize = Pebble.TypeStyle.timerBaseSize
   @ScaledMetric(relativeTo: .title) private var lastValueSize: CGFloat = 40
 
   var body: some View {
     VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
-      if let open = summary.openNursing {
+      if let open = pumping ? summary.openPump : summary.openNursing {
         running(open)
       } else {
         lastFeed
@@ -98,17 +101,19 @@ struct FeedCard: View {
 
   @ViewBuilder private func running(_ open: CareEvent) -> some View {
     let side = summary.openSide
-    let title = nursingTitle(side)
+    let title = pumping ? "Pumping" : nursingTitle(side)
     let started = "Started \(open.date.formatted(date: .omitted, time: .shortened))."
     TimelineView(.periodic(from: open.date, by: 1)) { context in
       let seconds = max(0, Int(context.date.timeIntervalSince(open.date)))
       let duration = Duration.seconds(seconds).formatted(
         .units(allowed: [.hours, .minutes, .seconds], width: .wide))
       VStack(alignment: .leading, spacing: Pebble.Spacing.timerTopGap) {
-        header(title, image: nursingGlyph(side))
+        header(title, image: pumping ? Image("glyph-pump") : nursingGlyph(side))
         let digits = timerDigits(seconds)
-          .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
-          .animation(reduceMotion ? nil : .default, value: seconds)
+          .contentTransition(
+            reduceMotion || mode == .night ? .identity : .numericText(countsDown: false)
+          )
+          .animation(reduceMotion || mode == .night ? nil : .default, value: seconds)
         let elapsed = Text("elapsed")
           .font(Pebble.TypeStyle.timerElapsedLabel)
           .foregroundStyle(palette.textSecondary)
@@ -127,35 +132,29 @@ struct FeedCard: View {
       .accessibilityLabel(title)
       .accessibilityValue("\(duration) elapsed. \(started)")
       .accessibilityAddTraits(.updatesFrequently)
-      .accessibilityIdentifier("runningFeed")
+      .accessibilityIdentifier(pumping ? "runningPump" : "runningFeed")
     }
-    runningFooter(open, started: started)
+    if pumping || typeSize.isAccessibilitySize {
+      Text(started)
+        .font(Pebble.TypeStyle.rowSubtitle)
+        .foregroundStyle(palette.textSecondary)
+        .accessibilityHidden(true)
+    } else {
+      runningFooter(open, started: started)
+    }
   }
 
   private func runningFooter(_ open: CareEvent, started: String) -> some View {
-    let vertical = typeSize.isAccessibilitySize
-    let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-    return layout {
+    HStack {
       Text(started)
         .font(Pebble.TypeStyle.rowSubtitle)
         .foregroundStyle(palette.textSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityHidden(true)
       let destination: Side = summary.openSide == .left ? .right : .left
-      Button {
+      NursingSwitchButton(destination: destination) {
         switchSide(open.id, destination)
-      } label: {
-        HStack(spacing: 7) {
-          Image(systemName: "arrow.left.arrow.right")
-            .font(.system(size: Pebble.Size.pillGlyph))
-            .accessibilityHidden(true)
-          Text("Switch to \(destination.rawValue)").font(Pebble.TypeStyle.pillLabel)
-        }
-        .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-        .frame(maxWidth: vertical ? .infinity : nil, minHeight: Pebble.Size.pillHeight)
       }
-      .buttonStyle(PebbleButtonStyle())
-      .accessibilityIdentifier("switchSide")
     }
   }
 
@@ -188,13 +187,19 @@ struct FeedCard: View {
         : quantity(minutes.formatted(), unit: "min")
       lastValue(value, detail: nursingTitle(summary.lastNursingSide).lowercased())
       status("Ended", date: end)
-    } else if let bottle = summary.lastBottle, case .bottle(let amount) = bottle.kind {
+    } else if let bottle = summary.lastBottle, case .bottle(let amount, let milk) = bottle.kind {
+      let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
       header("Last feed", image: Image("glyph-bottle"))
       if let amount {
         lastValue(
-          quantity(amount.value.formatted(), unit: amount.unit.displayName), detail: "bottle")
+          quantity(amount.formattedValue(in: unit), unit: unit.displayName),
+          detail: milk.map { "\($0.displayName.lowercased()) bottle" } ?? "bottle"
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(entry.logTitle(in: unit, spoken: true))
       } else {
-        Text("Bottle").font(Pebble.TypeStyle.cardTitle)
+        Text(entry.logTitle(in: unit))
+          .font(Pebble.TypeStyle.cardTitle)
       }
       status("Logged", date: bottle.date)
     } else {
@@ -267,38 +272,91 @@ struct FeedCard: View {
 struct RecordTray: View {
   let summary: Summary
   let now: Date
+  let addAmount: (TimelineEntry) -> Void
   @Environment(\.pebblePalette) private var palette
+  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
 
   var body: some View {
-    VStack(spacing: 0) {
-      row(bottleTitle, image: Image("glyph-bottle"), date: summary.lastBottle?.date)
-        .accessibilityIdentifier("lastBottle")
-      Rectangle().fill(palette.separator).frame(height: Pebble.Size.separator)
-        .padding(.leading, Pebble.Spacing.separatorLeadingInset)
-        .accessibilityHidden(true)
-      row(diaperTitle, image: Image("glyph-diaper"), date: summary.lastDiaper?.date)
-        .accessibilityIdentifier("lastDiaper")
+    let records = rows
+    if !records.isEmpty {
+      VStack(spacing: 0) {
+        ForEach(records, id: \.id) { record in
+          if record.id != records.first?.id {
+            Rectangle().fill(palette.separator).frame(height: Pebble.Size.separator)
+              .padding(.leading, Pebble.Spacing.separatorLeadingInset)
+              .accessibilityHidden(true)
+          }
+          if case .pump(_, nil, _) = record.entry, let pump = summary.lastPump {
+            Button {
+              addAmount(pump)
+            } label: {
+              row(record)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Add the pump amount")
+            .accessibilityIdentifier(record.id)
+          } else {
+            row(record).accessibilityIdentifier(record.id)
+          }
+        }
+      }
+      .padding(.vertical, Pebble.Spacing.trayPaddingVertical)
+      .pebbleRecessed(radius: Pebble.Radius.tray)
     }
-    .padding(.vertical, Pebble.Spacing.trayPaddingVertical)
-    .pebbleRecessed(radius: Pebble.Radius.tray)
   }
 
-  private var bottleTitle: String {
-    guard case .bottle(let volume?) = summary.lastBottle?.kind else { return "Bottle" }
-    return "Bottle, \(volume.value.formatted()) \(volume.unit.displayName)"
+  private struct Record {
+    let id: String
+    let entry: Entry
+    let glyph: String
+    let date: Date
   }
 
-  private var diaperTitle: String {
-    guard case .diaper(let kind) = summary.lastDiaper?.kind else { return "Diaper" }
-    return "Diaper, \(kind.rawValue)"
+  private var rows: [Record] {
+    let idle = summary.openNursing == nil && summary.openPump == nil
+    let nursingWasLast =
+      (summary.lastNursingEnd ?? .distantPast) >= (summary.lastBottle?.date ?? .distantPast)
+    return [
+      summary.openNursing == nil && !(idle && nursingWasLast) ? nursingRecord : nil,
+      idle && !nursingWasLast ? nil : bottleRecord,
+      summary.openPump == nil ? pumpRecord : nil,
+      diaperRecord,
+    ].compactMap { $0 }
   }
 
-  private func row(_ title: String, image: Image, date: Date?) -> some View {
+  private var nursingRecord: Record? {
+    guard let feed = summary.lastNursing, let end = summary.lastNursingEnd else { return nil }
+    let entry = Entry.nursing(start: feed.date, end: end, side: summary.lastNursingSide)
+    return Record(
+      id: "lastNursing", entry: entry,
+      glyph: summary.lastNursingSide == .right ? "glyph-nurseR" : "glyph-nurse", date: end)
+  }
+
+  private var bottleRecord: Record? {
+    guard let bottle = summary.lastBottle, case .bottle(let amount, let milk) = bottle.kind
+    else { return nil }
+    let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
+    return Record(id: "lastBottle", entry: entry, glyph: "glyph-bottle", date: bottle.date)
+  }
+
+  private var pumpRecord: Record? {
+    guard let pump = summary.lastPump, case .pump(let end, _, _) = pump.value else { return nil }
+    return Record(id: "lastPump", entry: pump.value, glyph: "glyph-pump", date: end)
+  }
+
+  private var diaperRecord: Record? {
+    guard let diaper = summary.lastDiaper, case .diaper(let kind) = diaper.kind else { return nil }
+    return Record(
+      id: "lastDiaper", entry: .diaper(date: diaper.date, kind: kind),
+      glyph: "glyph-diaper", date: diaper.date)
+  }
+
+  private func row(_ record: Record) -> some View {
     HStack(spacing: Pebble.Spacing.rowChipToText) {
-      GlyphChip(image: image)
+      GlyphChip(image: Image(record.glyph))
       VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(Pebble.TypeStyle.rowTitle)
-        Text(date.map(relativeTime) ?? "None yet")
+        Text(record.entry.logTitle(in: unit)).font(Pebble.TypeStyle.rowTitle)
+        Text(relativeTime(record.date))
           .font(Pebble.TypeStyle.rowSubtitle)
           .foregroundStyle(palette.textSecondary)
       }
@@ -308,6 +366,8 @@ struct RecordTray: View {
     .frame(maxWidth: .infinity, minHeight: Pebble.Size.rowMinHeightToday, alignment: .leading)
     .padding(.horizontal, Pebble.Spacing.rowPaddingHorizontal)
     .accessibilityElement(children: .combine)
+    .accessibilityLabel(
+      "\(record.entry.logTitle(in: unit, spoken: true)), \(relativeTime(record.date))")
   }
 
   private func relativeTime(_ date: Date) -> String {
@@ -323,19 +383,5 @@ struct RecordTray: View {
     let parts = [hours > 0 ? "\(hours) h" : nil, remainder > 0 ? "\(remainder) min" : nil]
     let value = parts.compactMap { $0 }.joined(separator: " ")
     return interval >= 0 ? "\(value) ago" : "in \(value)"
-  }
-}
-
-private struct GlyphChip: View {
-  let image: Image
-  @Environment(\.pebblePalette) private var palette
-
-  var body: some View {
-    image.resizable().scaledToFit()
-      .frame(width: Pebble.Size.chipGlyphToday, height: Pebble.Size.chipGlyphToday)
-      .foregroundStyle(palette.chipGlyph)
-      .frame(width: Pebble.Size.chipToday, height: Pebble.Size.chipToday)
-      .background(palette.chipFill, in: Circle())
-      .accessibilityHidden(true)
   }
 }

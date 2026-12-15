@@ -19,10 +19,7 @@ struct CareShortcutsTests {
     }
     let url = directory.appending(path: "events.jsonl")
     let journal = readBack.map { Journal(url: url, readBack: $0) } ?? Journal(url: url)
-    try await test(
-      ShortcutEnvironment(journal: journal, defaults: defaults) {
-        await CareLog.commit($0, journal: $1, publisher: publisher)
-      })
+    try await test(ShortcutEnvironment(journal: journal, defaults: defaults, publisher: publisher))
   }
 
   @Test(arguments: VolumeUnit.allCases)
@@ -72,7 +69,7 @@ struct CareShortcutsTests {
     try await withEnvironment(publisher: probe.publisher()) { env in
       let stop = StopNursingIntent()
       let none = await stop.reply(env: env)
-      #expect(none == "No feed is running.")
+      #expect(none == "Nursing isn't running.")
       var start = StartNursingIntent()
       start.side = .right
       let started = await start.reply(env: env)
@@ -87,7 +84,7 @@ struct CareShortcutsTests {
       let first = try #require(running.first)
       #expect(running.map(\.kind) == [.nursingStart(side: .right)])
       let stopped = await stop.reply(env: env)
-      #expect(stopped == "Feed saved on this iPhone.")
+      #expect(stopped == "Nursing stopped. 0 min, saved on this iPhone.")
       let kinds = try await env.journal.load().map(\.kind)
       #expect(kinds == [first.kind, .nursingStop(startID: first.id)])
     }
@@ -120,6 +117,92 @@ struct CareShortcutsTests {
     }
   }
 
+  @Test func bottleRemembersJournalMilkWithoutAnAmount() async throws {
+    try await withEnvironment { env in
+      var first = LogBottleIntent()
+      first.milk = .formula
+      _ = try await first.reply(env: env)
+      _ = try await LogBottleIntent().reply(env: env)
+      let kinds = try await env.journal.load().map(\.kind)
+      #expect(
+        kinds == [.bottle(amount: nil, milk: .formula), .bottle(amount: nil, milk: .formula)])
+    }
+  }
+
+  @Test func logAPastPumpUsesUnitWithoutChangingLastFeed() async throws {
+    try await withEnvironment { env in
+      env.defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
+      let now = Date()
+      var past = LogPumpIntent()
+      past.amount = 2.5
+      past.minutes = 18
+      past.ended = now.addingTimeInterval(-3600)
+      #expect(await past.reply(env: env, now: now) == "Pump saved on this iPhone.")
+      let events = try await env.journal.load()
+      #expect(events.first?.date == past.ended)
+      #expect(
+        events.map(\.kind) == [
+          .pump(amount: Volume(value: 2.5, unit: .fluidOunces), duration: 1080)
+        ])
+      #expect(await LastFeedIntent().reply(env: env) == "No feeds yet.")
+    }
+  }
+
+  @Test func stopNeverChoosesForTwoRunningTimers() async throws {
+    try await withEnvironment { env in
+      let timer = StopTimerIntent()
+      let empty = try await timer.reply(env: env) { throw CancellationError() }
+      #expect(empty == "Nothing is running.")
+      _ = await StartNursingIntent().reply(env: env)
+      #expect(await StopPumpingIntent().reply(env: env) == "Pumping isn't running.")
+      _ = await StartPumpingIntent().reply(env: env)
+      #expect(await StartPumpingIntent().reply(env: env) == "Pumping is already running.")
+      let running = try await env.journal.load()
+      try #require(running.count == 2)
+      do {
+        _ = try await timer.reply(env: env) { throw CancellationError() }
+        Issue.record("Cancel should end the intent.")
+      } catch is CancellationError {}
+      #expect(try await env.journal.load() == running)
+      let both = try await timer.reply(env: env) { .both }
+      #expect(both == "Both stopped and saved on this iPhone.")
+      let stopped = try await env.journal.load()
+      #expect(
+        stopped.suffix(2).map(\.kind) == [
+          .nursingStop(startID: running[0].id), .pumpStop(startID: running[1].id),
+        ])
+    }
+  }
+
+  @Test func bothSkipsTimerReplacedDuringChoice() async throws {
+    try await withEnvironment { env in
+      _ = await StartNursingIntent().reply(env: env)
+      _ = await StartPumpingIntent().reply(env: env)
+      let text = try await StopTimerIntent().reply(env: env) {
+        _ = await StopPumpingIntent().reply(env: env)
+        _ = await StartPumpingIntent().reply(env: env)
+        return .both
+      }
+      #expect(text.hasPrefix("Nursing stopped."))
+      let summary = Summary(events: try await env.journal.load())
+      #expect(summary.openNursing == nil)
+      #expect(summary.openPump != nil)
+      let single = try await StopTimerIntent().reply(env: env) { throw CancellationError() }
+      #expect(single.hasPrefix("Pumping stopped."))
+    }
+  }
+
+  @Test func failedPumpVerificationGetsNoSuccessReply() async throws {
+    let mismatch: @Sendable (URL, UInt64) throws -> Data = { _, _ in Data() }
+    try await withEnvironment(readBack: mismatch) { env in
+      let text = await StartPumpingIntent().reply(env: env)
+      #expect(text == "Couldn't save. Open Changelog to try again.")
+    }
+  }
+
+}
+
+extension CareShortcutsTests {
   @Test func unverifiedBottleGetsFailureReplyEvenWhenBytesLanded() async throws {
     let mismatch: @Sendable (URL, UInt64) throws -> Data = { _, _ in Data() }
     try await withEnvironment(readBack: mismatch) { env in

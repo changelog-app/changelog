@@ -30,6 +30,43 @@ private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent 
   #expect(Summary(events: events + [correct(bottle, nil)]).lastBottle == second)
 }
 
+@Test func pumpTimelineUsesStartButTrayUsesEndAfterCorrectionsAndDeletion() {
+  let long = CareEvent(date: time(300), kind: .pump(amount: nil, duration: 200))
+  let recent = CareEvent(date: time(240), kind: .pump(amount: nil, duration: nil))
+  let bottle = CareEvent(date: time(200), kind: .bottle(amount: nil, milk: .formula))
+  var events = [long, recent, bottle]
+  let timeline = Timeline(events: events)
+  #expect(timeline.entries.map(\.id) == [recent.id, bottle.id, long.id])
+  #expect(timeline.entries.last?.value.date == time(100))
+  #expect(Summary(timeline: timeline).lastPump?.id == long.id)
+  let volume = Volume(value: 3, unit: .fluidOunces)
+  let revised = Entry.pump(end: time(150), amount: volume, duration: 20)
+  events.append(correct(long, revised))
+  #expect(Summary(events: events).lastPump?.id == recent.id)
+  #expect(Timeline(events: events).entries.last?.value == revised)
+  events.append(correct(long, nil))
+  #expect(Summary(events: events).lastPumpAmount == nil)
+  events.append(correct(long, revised))
+  #expect(Summary(events: events).lastPumpAmount == volume)
+}
+
+@Test func pumpCorrectionsAllowConcurrentNursingButRejectPumpOverlaps() {
+  let target = CareEvent(date: time(0), kind: .pump(amount: nil, duration: nil))
+  let nursing = CareEvent(date: time(60), kind: .nursingStart(side: nil))
+  let pumping = CareEvent(date: time(120), kind: .pumpStart)
+  let history = [target, nursing, pumping]
+  func validate(end: Int, duration: Double?) -> CorrectionError? {
+    CorrectionValidator.validate(
+      entryID: target.id, replacement: .pump(end: time(end), amount: nil, duration: duration),
+      events: history, now: time(200))
+  }
+  #expect(validate(end: 120, duration: 60) == nil)
+  #expect(validate(end: 121, duration: 60) == .overlapsPump)
+  #expect(validate(end: 201, duration: 60) == .inFuture)
+  #expect(validate(end: 120, duration: -1) == .endBeforeStart)
+  #expect(validate(end: 180, duration: nil) == nil)
+}
+
 @Test func timeEditsKeepSwitchesAndSideEditsReplaceThem() {
   let start = CareEvent(date: time(0), kind: .nursingStart(side: .left))
   let change = CareEvent(date: time(60), kind: .nursingSwitch(startID: start.id, side: .right))

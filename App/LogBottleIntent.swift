@@ -6,6 +6,15 @@ struct CareIntentError: LocalizedError {
   var errorDescription: String? { message }
 }
 
+enum MilkTypeOption: String, AppEnum {
+  case breastMilk, formula
+
+  static let typeDisplayRepresentation: TypeDisplayRepresentation = "Milk type"
+  static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+    .breastMilk: "Breast milk", .formula: "Formula",
+  ]
+}
+
 struct LogBottleIntent: AppIntent {
   static let title: LocalizedStringResource = "Log a bottle"
   static let supportedModes: IntentModes = .background
@@ -17,6 +26,7 @@ struct LogBottleIntent: AppIntent {
   #endif
 
   @Parameter(title: "Amount") var amount: Double?
+  @Parameter(title: "Milk type") var milk: MilkTypeOption?
 
   @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {

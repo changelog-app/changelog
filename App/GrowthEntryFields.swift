@@ -1,13 +1,6 @@
 import Core
 import SwiftUI
 
-enum GrowthUnits: String {
-  case metric, imperial
-
-  var weightUnit: WeightUnit { self == .metric ? .kilograms : .pounds }
-  var lengthUnit: LengthUnit { self == .metric ? .centimeters : .inches }
-}
-
 struct GrowthDraft {
   var weight: GrowthField
   var length: GrowthField

@@ -93,7 +93,9 @@ targets:
       - Packages/Core/Tests/CoreTests
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
+      - App/EntryLogTitle.swift
       - App/LogBottleIntent.swift
+      - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
       - Shared/CareWidgetFile.swift
       - Widgets/CareWidgetProvider.swift

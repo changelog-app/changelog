@@ -47,9 +47,15 @@ struct TimelineScreen: View {
     ScrollView {
       VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
         if let summary = store.summary {
-          if let first = store.entries.first, first.id == summary.openNursing?.id {
-            entryButton(first, running: true)
-              .pebbleRecessed(radius: Pebble.Radius.runningRowTimeline)
+          let openIDs = [summary.openNursing?.id, summary.openPump?.id].compactMap { $0 }
+          ForEach(store.entries.filter { openIDs.contains($0.id) }) { entry in
+            VStack(alignment: .leading, spacing: 0) {
+              entryButton(entry, running: true)
+              if entry.id == summary.openNursing?.id {
+                switchButton(id: entry.id, current: summary.openSide)
+              }
+            }
+            .pebbleRecessed(radius: Pebble.Radius.runningRowTimeline)
           }
           if store.entries.isEmpty {
             Text("No entries yet.").font(Pebble.TypeStyle.meta)
@@ -57,7 +63,7 @@ struct TimelineScreen: View {
             Text(daySummary)
               .font(Pebble.TypeStyle.meta)
               .foregroundStyle(palette.textSecondary)
-            let finished = store.entries.filter { $0.id != summary.openNursing?.id }
+            let finished = store.entries.filter { !openIDs.contains($0.id) }
             if !finished.isEmpty {
               tray(finished)
             }
@@ -87,17 +93,38 @@ struct TimelineScreen: View {
       prefix = "Since \(evening.formatted(date: .omitted, time: .shortened)):"
     }
     var feeds = 0
+    var pumps = 0
     var diapers = 0
     for entry in store.entries where entry.value.date >= since {
       switch entry.value {
       case .bottle, .nursing: feeds += 1
+      case .pump, .pumping: pumps += 1
       case .diaper: diapers += 1
       case .growth, .note: break
       }
     }
-    let progress = store.summary?.openNursing == nil ? "" : ", 1 in progress"
+    let count = [store.summary?.openNursing, store.summary?.openPump].compactMap { $0 }.count
+    let progress = count == 0 ? "" : ", \(count) in progress"
+    let pumpCount = pumps == 0 ? "" : "\(pumps) \(pumps == 1 ? "pump" : "pumps"), "
     return "\(prefix) \(feeds) \(feeds == 1 ? "feed" : "feeds"), "
-      + "\(diapers) \(diapers == 1 ? "diaper" : "diapers")\(progress)."
+      + pumpCount + "\(diapers) \(diapers == 1 ? "diaper" : "diapers")\(progress)."
+  }
+
+  private func switchButton(id: UUID, current: Side?) -> some View {
+    let side: Side = current == .left ? .right : .left
+    return Button {
+      Task { _ = await store.save(.nursingSwitch(startID: id, side: side)) }
+    } label: {
+      Label("Switch to \(side.rawValue)", systemImage: "arrow.left.arrow.right")
+        .font(Pebble.TypeStyle.pillLabel)
+        .frame(maxWidth: .infinity, minHeight: Pebble.Size.TimelineSwitchInRow.height)
+    }
+    .buttonStyle(PebbleButtonStyle())
+    .padding(.leading, Pebble.Size.TimelineSwitchInRow.leadingInset)
+    .padding(.trailing, 12)
+    .padding(.bottom, 8)
+    .accessibilityIdentifier("switchSide")
+    .disabled(store.phase != .ready)
   }
 
   private func tray(_ entries: [TimelineEntry]) -> some View {
@@ -151,7 +178,7 @@ struct JournalFeedback: View {
     if store.banner != nil || store.undoEntry != nil {
       VStack(spacing: 4) {
         if let banner = store.banner {
-          QuickLogBanner(banner: banner, phase: store.phase) {
+          QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
             Task {
               if store.phase == .unavailable {
                 await store.refresh()
@@ -178,6 +205,11 @@ struct JournalFeedback: View {
       .background(palette.background)
     }
   }
+
+  private var undoNursingStop: (() -> Void)? {
+    guard case .saved(let event) = store.banner, case .nursingStop = event.kind else { return nil }
+    return { Task { _ = await store.save(.stopUndone(stopID: event.id)) } }
+  }
 }
 
 struct TimelineRow: View {
@@ -185,6 +217,7 @@ struct TimelineRow: View {
   let running: Bool
   var showsDate = false
   @AppStorage("growthUnits") private var growthUnits: GrowthUnits = .metric
+  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -197,7 +230,7 @@ struct TimelineRow: View {
         HStack(spacing: Pebble.Spacing.rowChipToText) {
           chip
           VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(Pebble.TypeStyle.cardTitle)
+            Text(title()).font(Pebble.TypeStyle.cardTitle)
             Text("\(elapsed(seconds)) elapsed").font(Pebble.TypeStyle.timelineElapsed)
               .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
             Text("Started \(time)").font(Pebble.TypeStyle.rowSubtitleTimeline)
@@ -212,7 +245,7 @@ struct TimelineRow: View {
         )
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(title)
+        .accessibilityLabel(title(spoken: true))
         .accessibilityValue(
           "\(Duration.seconds(seconds).formatted(.units(width: .wide))) elapsed. Started \(time)."
         )
@@ -225,7 +258,7 @@ struct TimelineRow: View {
       HStack(spacing: Pebble.Spacing.rowChipToText) {
         chip
         layout {
-          Text(title)
+          Text(title())
             .font(Pebble.TypeStyle.rowTitleTimeline)
             .frame(maxWidth: .infinity, alignment: .leading)
           Text(time).font(Pebble.TypeStyle.rowTrailingTime).foregroundStyle(palette.textSecondary)
@@ -236,7 +269,7 @@ struct TimelineRow: View {
       .frame(maxWidth: .infinity, minHeight: Pebble.Size.rowMinHeightTimeline)
       .contentShape(Rectangle())
       .accessibilityElement(children: .combine)
-      .accessibilityLabel(title)
+      .accessibilityLabel(title(spoken: true))
       .accessibilityValue(time)
     }
   }
@@ -246,45 +279,8 @@ struct TimelineRow: View {
     return "\(seconds / 3600)h \(String(format: "%02d", seconds / 60 % 60))m"
   }
 
-  private var title: String {
-    switch entry {
-    case .bottle(_, let volume):
-      return volume.map { "Bottle, \($0.value.formatted()) \($0.unit.displayName)" } ?? "Bottle"
-    case .diaper(_, let kind): return "Diaper, \(kind.rawValue)"
-    case .note(_, let text): return "Note: \(text)"
-    case .growth(_, let measurement):
-      let weightUnit = growthUnits.weightUnit
-      let lengthUnit = growthUnits.lengthUnit
-      return [
-        measurement.weight.map {
-          "Weight \(quantity($0.value, $0.unit.symbol, as: $0.value(in: weightUnit), weightUnit.symbol))"
-        },
-        measurement.length.map {
-          "Length \(quantity($0.value, $0.unit.symbol, as: $0.value(in: lengthUnit), lengthUnit.symbol))"
-        },
-        measurement.headCircumference.map {
-          "Head circumference \(quantity($0.value, $0.unit.symbol, as: $0.value(in: lengthUnit), lengthUnit.symbol))"
-        },
-      ].compactMap { $0 }.joined(separator: ", ")
-    case .nursing(let start, let end, let side):
-      var text = "Nursing"
-      if let side {
-        text += ", \(side.rawValue)"
-        if running { text += side == .both ? " sides" : " side" }
-      }
-      if let end {
-        let minutes = max(0, Int(end.timeIntervalSince(start)) / 60)
-        text += minutes >= 60 ? ", \(minutes / 60) h \(minutes % 60) min" : ", \(minutes) min"
-      }
-      return text
-    }
-  }
-
-  private func quantity(_ raw: Double, _ unit: String, as value: Double, _ dest: String) -> String {
-    if unit == dest || value == 0 {
-      return "\(raw.formatted(.number.precision(.significantDigits(1...15)))) \(unit)"
-    }
-    return "\(value.formatted(.number.precision(.significantDigits(1...4)))) \(dest)"
+  private func title(spoken: Bool = false) -> String {
+    entry.logTitle(in: unit, growthUnits: growthUnits, spoken: spoken)
   }
 
   private var chip: some View {
@@ -294,6 +290,7 @@ struct TimelineRow: View {
       case .diaper: Image("glyph-diaper")
       case .note: Image(systemName: "note.text")
       case .growth: Image(systemName: "ruler")
+      case .pump, .pumping: Image("glyph-pump")
       case .nursing(_, _, .right): Image("glyph-nurseR")
       case .nursing(_, _, .left): Image("glyph-nurse")
       case .nursing(_, _, .both): Image(systemName: "circle.fill")
@@ -310,46 +307,41 @@ struct TimelineRow: View {
 
 struct RunningFeedAccessory: View {
   let store: QuickLogStore
+  var includesSwitch = false
   @Environment(\.dynamicTypeSize) private var typeSize
-  @Environment(\.pebblePalette) private var palette
 
   var body: some View {
-    if let open = store.summary?.openNursing {
+    if let summary = store.summary {
       let gap = Pebble.Spacing.accessoryButtonGap
-      let layout =
-        typeSize.isAccessibilitySize
-        ? AnyLayout(VStackLayout(spacing: gap)) : AnyLayout(HStackLayout(spacing: gap))
-      let side: Side = store.summary?.openSide == .left ? .right : .left
-      layout {
-        Button {
-          Task { _ = await store.save(.nursingSwitch(startID: open.id, side: side)) }
-        } label: {
-          face("Switch to \(side.rawValue)", symbol: "arrow.left.arrow.right")
-            .foregroundStyle(palette.textPrimary)
-            .overlay { Capsule().strokeBorder(palette.estimateOutline, lineWidth: 1.5) }
+      Group {
+        if typeSize.isAccessibilitySize {
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: gap) { slots(summary) }.fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: gap) { slots(summary) }
+          }
+        } else {
+          HStack(spacing: gap) { slots(summary) }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("switchSide")
-        Button {
-          Task { _ = await store.save(.nursingStop(startID: open.id)) }
-        } label: {
-          face("Stop nursing", symbol: "stop.fill").foregroundStyle(palette.stopLabel)
-        }
-        .buttonStyle(PebbleButtonStyle(fill: palette.stopFill))
-        .accessibilityHint("Ends and saves the feed")
-        .accessibilityIdentifier("stopNursing")
       }
       .padding(Pebble.Spacing.accessoryInnerPadding)
       .disabled(store.phase != .ready)
     }
   }
 
-  private func face(_ title: String, symbol: String) -> some View {
-    Label(title, systemImage: symbol)
-      .font(Pebble.TypeStyle.pillLabel)
-      .fixedSize(horizontal: false, vertical: true)
-      .padding(.horizontal, 4)
-      .frame(maxWidth: .infinity, minHeight: Pebble.Size.accessoryButtonHeight)
-      .contentShape(Capsule())
+  @ViewBuilder private func slots(_ summary: Summary) -> some View {
+    if !typeSize.isAccessibilitySize || summary.openNursing != nil {
+      SessionSlot(kind: .nursing, store: store, accessory: true, showPastPump: {})
+    }
+    if !typeSize.isAccessibilitySize || summary.openPump != nil {
+      SessionSlot(kind: .pump, store: store, accessory: true) {
+        store.timelinePastPumpPresented = true
+      }
+    }
+    if includesSwitch, let open = summary.openNursing {
+      let destination: Side = summary.openSide == .left ? .right : .left
+      NursingSwitchButton(destination: destination) {
+        Task { _ = await store.save(.nursingSwitch(startID: open.id, side: destination)) }
+      }
+    }
   }
 }

@@ -236,8 +236,8 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 
 Local journal version: show "Add note" instead of the Caregivers button. Show
 the start time and record ages without attribution or sync status. Records
-stay read-only: no chevron or edit hint. Bottle opens a sheet for the optional
-amount and unit. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
+stay read-only except a pump missing its amount: tap it to add the amount.
+Bottle opens a sheet for volume and milk type. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
 side. Keep the existing version footer at the end of the scroll content.
 
 Top to bottom inside a `ScrollView`, 16 pt side margins:

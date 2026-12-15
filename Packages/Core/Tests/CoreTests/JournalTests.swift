@@ -3,14 +3,14 @@ import Testing
 
 @testable import Core
 
-struct JournalTests {
-  private func withJournalFile(_ body: (URL) async throws -> Void) async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
-      UUID().uuidString, isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    try await body(directory.appendingPathComponent("events.jsonl"))
-  }
+func withJournalFile(_ body: (URL) async throws -> Void) async throws {
+  let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+    UUID().uuidString, isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  try await body(directory.appendingPathComponent("events.jsonl"))
+}
 
+struct JournalTests {
   @Test func invalidGrowthAndNotesNeverAppend() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)

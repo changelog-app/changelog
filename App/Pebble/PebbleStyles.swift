@@ -1,5 +1,19 @@
 import SwiftUI
 
+struct GlyphChip: View {
+  let image: Image
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    image.resizable().scaledToFit()
+      .frame(width: Pebble.Size.chipGlyphToday, height: Pebble.Size.chipGlyphToday)
+      .foregroundStyle(palette.chipGlyph)
+      .frame(width: Pebble.Size.chipToday, height: Pebble.Size.chipToday)
+      .background(palette.chipFill, in: Circle())
+      .accessibilityHidden(true)
+  }
+}
+
 struct PebbleBackground: View {
   @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
@@ -106,9 +120,11 @@ private struct RecessedSurface: View {
 
 struct PebbleButtonStyle: ButtonStyle {
   @Environment(\.pebbleMode) private var mode
+  @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var radius: CGFloat?
   var fill: Color?
+  var stop = false
 
   func makeBody(configuration: Configuration) -> some View {
     let opacityOnly = mode == .night || reduceMotion
@@ -120,7 +136,14 @@ struct PebbleButtonStyle: ButtonStyle {
             shape: RoundedRectangle(cornerRadius: radius, style: .continuous),
             fill: fill, pressed: pressed && !opacityOnly)
         } else {
-          RaisedSurface(shape: Capsule(), fill: fill, pressed: pressed && !opacityOnly)
+          RaisedSurface(
+            shape: Capsule(), fill: stop ? palette.stopFill : fill, pressed: pressed && !opacityOnly
+          )
+          .overlay {
+            if stop, let outline = palette.nightStopOutline {
+              Capsule().strokeBorder(outline, lineWidth: 2)
+            }
+          }
         }
       }
       .contentShape(Rectangle())

@@ -112,9 +112,11 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(running.waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Timeline"].exists)
     XCTAssertTrue(running.label.hasPrefix("Nursing"))
-    XCTAssertTrue(app.buttons["switchSide"].isHittable)
-    XCTAssertTrue(app.buttons["stopNursing"].isHittable)
     let scroll = app.scrollViews.firstMatch
+    let switchSide = app.buttons["switchSide"]
+    for _ in 0..<4 where !switchSide.isHittable { drag(scroll, from: 0.7, to: 0.4) }
+    XCTAssertTrue(switchSide.isHittable)
+    XCTAssertTrue(app.buttons["stopNursing"].isHittable)
     var shots = [try capture(app, scroll: scroll, named: "timeline-\(mode)-1", palette: palette)]
     for label in ["Note: \(Self.note)", Self.measurement] {
       let entry = row("timelineRow", labeled: label, in: app)

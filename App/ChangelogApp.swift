@@ -25,6 +25,8 @@ private struct PebbleRoot: View {
   @State private var lastFailureAnnouncement: String?
 
   var body: some View {
+    @Bindable var store = store
+    let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     TimelineView(.everyMinute) { context in
       let hour = Calendar.current.component(.hour, from: context.date)
       let mode = nightSetting.mode(system: colorScheme, hour: hour)
@@ -44,6 +46,10 @@ private struct PebbleRoot: View {
       }
       .tabBarMinimizeBehavior(.never)
       .modifier(FeedAccessory(store: store, enabled: useNativeAccessory && showsAccessory))
+      .pumpStopSheet(store: store)
+      .sheet(isPresented: $store.timelinePastPumpPresented) {
+        PumpEntrySheet(mode: .past, store: store)
+      }
       .fontDesign(.rounded)
       .tint(palette.tabSelected)
       .environment(\.pebbleMode, mode)
@@ -53,15 +59,19 @@ private struct PebbleRoot: View {
     .task(id: scenePhase) {
       if scenePhase == .active { await store.refresh() }
     }
+    .onReceive(openToday) { _ in
+      page = .today
+    }
     .sensoryFeedback(.success, trigger: store.savedCount)
     .sensoryFeedback(.warning, trigger: store.failedCount)
     .task(id: store.savedCount) {
       guard case .saved(let event) = store.banner else { return }
       if scenePhase == .active {
-        AccessibilityNotification.Announcement(event.savedTitle).post()
+        AccessibilityNotification.Announcement(announcement(for: event)).post()
       }
       do {
-        try await Task.sleep(for: .seconds(4))
+        let delay: Duration = if case .nursingStop = event.kind { .seconds(8) } else { .seconds(4) }
+        try await Task.sleep(for: delay)
         store.dismissSaved(event.id)
       } catch {}
     }
@@ -76,7 +86,8 @@ private struct PebbleRoot: View {
   }
 
   private var showsAccessory: Bool {
-    page != .today && scenePhase == .active && store.summary?.openNursing != nil
+    page != .today && scenePhase == .active
+      && (store.summary?.openNursing != nil || store.summary?.openPump != nil)
   }
 
   private func journalNavigation<Content: View>(
@@ -92,6 +103,15 @@ private struct PebbleRoot: View {
     }
   }
 
+  private func announcement(for event: CareEvent) -> String {
+    switch event.kind {
+    case .pumpStop where store.summary?.openNursing != nil: "Pumping stopped. Nursing continues."
+    case .nursingStop where store.summary?.openPump != nil: "Nursing stopped. Pumping continues."
+    case .stopUndone: store.resumedNursing ? "Nursing resumed" : "Pumping resumed"
+    default: event.savedTitle
+    }
+  }
+
   private var useNativeAccessory: Bool {
     if #available(iOS 26.1, *) { return !typeSize.isAccessibilitySize }
     return false
@@ -99,6 +119,7 @@ private struct PebbleRoot: View {
 
   private var failureAnnouncement: String? {
     switch store.banner {
+    case .staleStop(let message): return message
     case .rejected(let reason): return "Change not saved. \(reason)"
     case .unreadable: return "Can't read your journal. Reload it to keep logging."
     case .failed(let event) where store.phase != .working:
@@ -111,10 +132,13 @@ private struct PebbleRoot: View {
   private struct FeedAccessory: ViewModifier {
     let store: QuickLogStore
     let enabled: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     func body(content: Content) -> some View {
-      if #available(iOS 26.1, *) {
-        content.tabViewBottomAccessory(isEnabled: enabled) { RunningFeedAccessory(store: store) }
+      if #available(iOS 26.1, *), !typeSize.isAccessibilitySize {
+        content.tabViewBottomAccessory(isEnabled: enabled) {
+          if enabled { RunningFeedAccessory(store: store) }
+        }
       } else {
         content
       }

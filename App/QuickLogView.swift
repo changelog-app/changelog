@@ -6,12 +6,24 @@ struct QuickLogView: View {
   let now: Date
 
   @Environment(\.pebblePalette) private var palette
+  @Environment(\.pebbleMode) private var mode
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage("nextFeedIntervalMinutes") private var intervalMinutes = 0
-  @State private var bottlePresented = false
-  @State private var amount = ""
+  private enum Sheet: Identifiable {
+    case bottle, pump
+    case addAmount(UUID, TimelineEntry)
+
+    var id: String {
+      switch self {
+      case .bottle: "bottle"
+      case .pump: "pastPump"
+      case .addAmount(let target, _): target.uuidString
+      }
+    }
+  }
+  @State private var sheet: Sheet?
 
   var body: some View {
     Group {
@@ -26,24 +38,12 @@ struct QuickLogView: View {
       }
     }
     .modifier(AddNoteAction(store: store))
-    .sheet(isPresented: $bottlePresented) {
-      Group {
-        if scenePhase == .active {
-          BottleEntrySheet(amount: $amount, canSave: store.phase == .ready) { volume in
-            bottlePresented = false
-            save(.bottle(amount: volume))
-          }
-        } else {
-          privacyCover
-        }
-      }
-      .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-      .presentationDragIndicator(.visible)
-      .presentationBackground(palette.background)
-    }
-    .onChange(of: store.savedCount) {
-      if case .saved(let event) = store.banner {
-        if case .bottle = event.kind { amount = "" }
+    .sheet(item: $sheet) { sheet in
+      switch sheet {
+      case .bottle: BottleEntrySheet(store: store)
+      case .pump: PumpEntrySheet(mode: .past, store: store)
+      case .addAmount(let target, let entry):
+        PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
       }
     }
   }
@@ -56,16 +56,18 @@ struct QuickLogView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapToday) {
         if let summary = store.summary {
-          FeedCard(summary: summary, journalIsEmpty: store.entries.isEmpty) { startID, side in
-            save(.nursingSwitch(startID: startID, side: side))
-          }
-          .disabled(store.phase != .ready)
+          cards(summary)
         } else if store.phase != .unavailable {
           ProgressView("Opening journal")
         }
         if typeSize.isAccessibilitySize { actions }
         if let summary = store.summary {
-          RecordTray(summary: summary, now: now)
+          RecordTray(summary: summary, now: now) { entry in
+            if let target = store.pumpAmountTarget(for: entry.id) {
+              sheet = .addAmount(target, entry)
+            }
+          }
+          .disabled(store.phase != .ready)
           EstimateBox(
             estimate: summary.nextFeedEstimate(intervalMinutes: intervalMinutes),
             intervalMinutes: intervalMinutes
@@ -90,16 +92,45 @@ struct QuickLogView: View {
       if !typeSize.isAccessibilitySize {
         actions
           .padding(.horizontal, Pebble.Spacing.screenMargin)
-          .padding(.bottom, Pebble.Spacing.logButtonsAboveTabBar)
+          .padding(.bottom, Pebble.Size.LogButtonGrid.aboveTabBar)
+      } else if let summary = store.summary, summary.openNursing != nil || summary.openPump != nil {
+        RunningFeedAccessory(store: store, includesSwitch: true)
+          .frame(maxWidth: .infinity)
+          .background(.bar)
       }
     }
+    .scrollEdgeEffectStyle(.soft, for: .bottom)
     .foregroundStyle(palette.textPrimary)
+  }
+
+  private func cards(_ summary: Summary) -> some View {
+    let animated = !reduceMotion && mode != .night
+    let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
+    return VStack(spacing: Pebble.Size.runningCardGap) {
+      if summary.openNursing != nil || summary.openPump == nil {
+        FeedCard(summary: summary, journalIsEmpty: store.entries.isEmpty) { startID, side in
+          save(.nursingSwitch(startID: startID, side: side))
+        }
+        .id(summary.openNursing?.id)
+        .transition(insertion)
+      }
+      if let pump = summary.openPump {
+        FeedCard(summary: summary, journalIsEmpty: store.entries.isEmpty, pumping: true) { _, _ in }
+          .id(pump.id)
+          .transition(insertion)
+      }
+    }
+    .animation(
+      animated ? .spring(response: 0.35, dampingFraction: 0.9) : nil,
+      value: [summary.openNursing?.id, summary.openPump?.id]
+    )
+    .disabled(store.phase != .ready)
   }
 
   private var actions: some View {
     VStack(spacing: Pebble.Spacing.bannerAboveButtons) {
       if let banner = store.banner {
-        QuickLogBanner(banner: banner, phase: store.phase) {
+        QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
           Task {
             if store.phase == .unavailable {
               await store.refresh()
@@ -110,16 +141,21 @@ struct QuickLogView: View {
         }
         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
       }
-      if let summary = store.summary {
+      if store.summary != nil {
         QuickLogActions(
-          open: summary.openNursing, showBottle: { bottlePresented = true }, save: save
+          store: store, showBottle: { sheet = .bottle }, showPastPump: { sheet = .pump }
         )
         .disabled(store.phase != .ready)
       }
     }
     .animation(
-      reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.4, dampingFraction: 0.9),
+      reduceMotion || mode == .night ? nil : .spring(response: 0.4, dampingFraction: 0.9),
       value: store.banner != nil)
+  }
+
+  private var undoNursingStop: (() -> Void)? {
+    guard case .saved(let event) = store.banner, case .nursingStop = event.kind else { return nil }
+    return { save(.stopUndone(stopID: event.id)) }
   }
 
   private func save(_ kind: CareEvent.Kind) {
@@ -135,6 +171,9 @@ extension CareEvent {
     case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved on this iPhone"
     case .growth: "Measurement saved on this iPhone"
     case .note: "Note saved on this iPhone"
+    case .pumpStart, .pumpStop, .pump: "Pump saved on this iPhone"
+    case .pumpAmount: "Pump amount saved on this iPhone"
+    case .stopUndone: "Session resumed"
     case .correction(_, nil): "Entry removed from Timeline"
     case .correction: "Changes saved on this iPhone"
     }
@@ -147,6 +186,8 @@ extension CareEvent {
     case .nursingStart, .nursingSwitch, .nursingStop: "Couldn't save the feed"
     case .growth: "Couldn't save the measurement"
     case .note: "Couldn't save the note"
+    case .pumpStart, .pumpStop, .pumpAmount, .pump: "Couldn't save the pump"
+    case .stopUndone: "Couldn't resume the session"
     case .correction: "Couldn't save your change"
     }
   }
@@ -155,12 +196,21 @@ extension CareEvent {
 struct QuickLogBanner: View {
   let banner: QuickLogStore.Banner
   let phase: QuickLogStore.Phase
+  var undoStop: (() -> Void)?
   let retry: () -> Void
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
+    if case .saved(let event) = banner, case .stopUndone = event.kind {
+      EmptyView()
+    } else {
+      bannerContent
+    }
+  }
+
+  private var bannerContent: some View {
     Group {
       switch banner {
       case .saved(let event):
@@ -169,12 +219,26 @@ struct QuickLogBanner: View {
           Text(event.savedTitle)
             .font(Pebble.TypeStyle.bannerTitle)
             .accessibilityIdentifier("savedBanner")
+          if case .nursingStop = event.kind, let undoStop {
+            Spacer(minLength: 0)
+            Button(action: undoStop) {
+              Label("Undo", systemImage: "arrow.uturn.backward")
+                .font(Pebble.TypeStyle.pillLabel)
+                .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+                .frame(minHeight: Pebble.Size.pillHeight)
+            }
+            .buttonStyle(PebbleButtonStyle())
+            .disabled(phase != .ready)
+            .accessibilityIdentifier("undoStop")
+          }
         }
       case .failed(let event):
         failure(title: event.failedTitle, detail: "Your entry is kept on this screen.")
       case .rejected(let reason):
         Label("Change not saved. \(reason)", systemImage: "exclamationmark.circle")
           .font(Pebble.TypeStyle.bannerTitle)
+      case .staleStop(let message):
+        Text(message).font(Pebble.TypeStyle.bannerTitle)
       case .unreadable:
         failure(title: "Can't read your journal", detail: "Reload it to keep logging.")
       }

@@ -32,10 +32,12 @@ flowchart LR
     APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
 
-App records bottles, nursing starts, side switches and stops, diapers, measurements, notes and corrections.
+App records bottles with optional milk type, nursing and pumping timers,
+side switches, past pumps, pump amounts, diapers, measurements, notes and corrections.
 Core verifies appends. Its Timeline folds events by original ID into current entries.
-Growth filters that projection for measurements. Summary selects only bottle, diaper and nursing data;
-notes never enter Siri replies or widget snapshots.
+Summary reads that projection for last-logged times and independent open
+sessions. Only bottles and nursing affect the next-feed estimate.
+Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.
 Keep cloud replaceable so another client stays possible.
 Planned sync: every phone keeps full journal; Supabase = replica + relay, never
 source of truth. Event insert → push job → APNs wakes other phone (background

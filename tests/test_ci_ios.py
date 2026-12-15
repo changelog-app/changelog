@@ -130,6 +130,8 @@ else:
 class QuickLogScreenshotExportTests(unittest.TestCase):
     shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
              for mode in ("light", "dark", "night", "ax")]
+    shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
+              ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
 
     def export(self, names):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
@@ -176,8 +178,10 @@ esac
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
-        names = [*self.shots, "quick-log-dark-2"]
-        result, exported = self.export([*reversed(names), "Screenshot", "quick-log-dark-10", "timeline-night-19"])
+        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-2"]
+        result, exported = self.export([
+            *reversed(names), "Screenshot", "quick-log-dark-10", "timeline-night-19", "growth-light-idle",
+        ])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(exported, sorted(f"{name}.png" for name in names))
 
@@ -186,7 +190,8 @@ esac
             with self.subTest(missing=missing):
                 result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
-        for invalid in ("quick-log-night-3", "timeline-night-1"):
+        for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
+                        "quick-log-light-both", "quick-log-dark-pumping"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
