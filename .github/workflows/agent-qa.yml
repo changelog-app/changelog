@@ -1,0 +1,57 @@
+name: Agent QA
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency: {group: agent-qa, cancel-in-progress: false}
+
+jobs:
+  qa:
+    # Owner request 2026-12-15: a Copilot agent clicks through the app on a simulator like a tired parent.
+    # Evidence only (artifact agent-qa); never blocks. Copilot Requests token, no write token, no shell tool.
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    environment: factory
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Build app and boot a fresh simulator
+        run: bash scripts/agent-qa.sh prepare
+      - name: Explore the app
+        timeout-minutes: 30
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: bash scripts/agent-qa.sh run
+      - name: Check report
+        if: always()
+        run: bash scripts/agent-qa.sh check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: agent-qa
+          path: ${{ runner.temp }}/agent-qa
+          if-no-files-found: warn
+          retention-days: 14
+
+  judge:
+    # Actions-token dispatched runs emit no workflow_run: hand this run to the judge once (ADR 0018).
+    needs: qa
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the QA judge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          QA_RUN_ID: ${{ github.run_id }}
+        run: gh workflow run factory-qa-judge.lock.yml --ref main -f qa_run_id="$QA_RUN_ID"

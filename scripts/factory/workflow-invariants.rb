@@ -8,7 +8,9 @@ module FactoryWorkflowInvariants
   CONTROLLER = ".github/workflows/factory-controller.yml"
   PLANNER = ".github/workflows/factory-planner.lock.yml"
   REVIEW = ".github/workflows/factory-review.lock.yml"
-  GH_AW = [PLANNER, REVIEW].freeze
+  AGENT_QA = ".github/workflows/agent-qa.yml"
+  JUDGE = ".github/workflows/factory-qa-judge.lock.yml"
+  GH_AW = [PLANNER, REVIEW, JUDGE].freeze
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
   MAIN = "github.ref == 'refs/heads/main'"
@@ -23,6 +25,7 @@ module FactoryWorkflowInvariants
   # Names only. A matching environment does not grant another job access.
   SECRET_JOBS = {
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
+    "agent-qa.yml" => { "qa" => %w[factory COPILOT_GITHUB_TOKEN] },
     "factory-controller.yml" => {
       "assign" => %w[factory-assign GH_AW_AGENT_TOKEN], "repair" => %w[factory-assign GH_AW_AGENT_TOKEN],
       "enable" => %w[factory-write FACTORY_APP_PRIVATE_KEY], "autonomy" => %w[factory-write FACTORY_APP_PRIVATE_KEY],
@@ -36,6 +39,12 @@ module FactoryWorkflowInvariants
       "agent" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN]
     },
     "factory-review.lock.yml" => {
+      "pre_activation" => %w[factory GITHUB_TOKEN], "detection" => %w[factory COPILOT_GITHUB_TOKEN],
+      "conclusion" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN], "safe_outputs" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN],
+      "activation" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN],
+      "agent" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN]
+    },
+    "factory-qa-judge.lock.yml" => {
       "pre_activation" => %w[factory GITHUB_TOKEN], "detection" => %w[factory COPILOT_GITHUB_TOKEN],
       "conclusion" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN], "safe_outputs" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN],
       "activation" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN],
@@ -115,7 +124,7 @@ module FactoryWorkflowInvariants
     end
     planner = GH_AW.include?(path)
     raise ArgumentError, "untrusted planner run" if planner && !(events.keys - %w[issues workflow_dispatch]).empty?
-    raise ArgumentError, "untrusted review run" if path == REVIEW && events.keys != ["workflow_dispatch"]
+    raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE].include?(path) && events.keys != ["workflow_dispatch"]
     jobs.each do |id, job|
       mapping(job)
       perm = mapping(job.fetch("permissions", {}))
@@ -145,6 +154,9 @@ module FactoryWorkflowInvariants
         RELEASE_RUNNERS.include?(job["runs-on"])
       # Owner decision 2026-12-14: one main-push TestFlight job may hold App Store Connect secrets on the iOS runner.
       release = main_push && id == "testflight" && env == "testflight" && writes.empty?
+      # Agent QA (owner request 2026-12-15): Copilot Requests token on the iOS runner; dispatch on main only, no writes.
+      release ||= path == AGENT_QA && id == "qa" && env == "factory" && writes.empty? && main_only?(job) &&
+        events.keys == ["workflow_dispatch"] && job["runs-on"] == "macos-26"
       if privileged
         raise ArgumentError, "untrusted execution environment" unless
           (release || job["runs-on"].to_s.match?(/\Aubuntu-(?:slim|latest|[0-9]{2}\.04)\z/)) &&
@@ -180,6 +192,7 @@ module FactoryWorkflowInvariants
         if uses
           trusted_actions = ["actions/checkout"]
           trusted_actions << APP_TOKEN if scope == "factory-write"
+          trusted_actions << "actions/upload-artifact" if path == AGENT_QA
           trusted_actions += %w[github/gh-aw/actions/setup actions/download-artifact actions/upload-artifact actions/setup-node actions/github-script] if planner
           raise ArgumentError, "action with credentials" unless scope != "factory-assign" && trusted_actions.include?(uses)
         end

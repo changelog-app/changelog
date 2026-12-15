@@ -4,7 +4,10 @@ CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, read-only token; any finding fails job as annotation;
 no upload: code scanning rejects advanced CodeQL while default setup is on);
-default-setup autobuild saw only `Packages/Core` (#97). Old Swift shadow never uploaded
+default-setup autobuild saw only `Packages/Core` (#97). Findings → controller
+(`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
+(rule, file:line, short message; exact text verified like the canary) →
+planner → Copilot. Old Swift shadow never uploaded
 ([#32](https://github.com/kivarsha/changelog/issues/32)).
 
 ## App containers
@@ -14,6 +17,7 @@ flowchart LR
     Person[Caregiver] --> App[SwiftUI app]
     Person --> Siri[Siri and Shortcuts]
     Siri --> Intent[App Intents in app target]
+    Bottle[Bottle control device spike] -. LogBottleIntent .-> Intent
     App --> Save[CareLog commit]
     Intent --> Save
     Save --> Core[Core package]
@@ -37,9 +41,29 @@ Keep cloud replaceable so another client stays possible.
 - UI reports a save only after a locally verified write.
 - `App/Pebble` owns shared [Pebble tokens and styles](design/pebble-spec.md).
   The root resolves the palette ([ADR 0016](decisions/0016-design-language.md)).
-- Quick log and App Intents share one `Journal` actor. Only future widgets use an App Group snapshot.
+- Quick log and App Intents share one `Journal` actor. The bottle control extension has no journal.
+  [Choice A](https://github.com/changelog-app/changelog/issues/229#issuecomment-7732027303)
+  permits only a feed-running Boolean for the planned nursing control.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
+
+### Locked-device check for the bottle control
+
+The default app does not embed the control. For the device check, generate
+`ChangelogControlSpike.xcodeproj` with `xcodegen generate --spec project-control-spike.yml`.
+Build and install its Changelog scheme in Debug. Use synthetic entries on an Action-button iPhone.
+Add **Log bottle** to Control
+Center and select the same control in Settings > Action Button > Controls.
+Allow Control Center access while locked. Restart, unlock once, then lock again
+without launching Changelog. Press the control. Check that the phone stays
+locked and Changelog does not appear. Unlock and check Quick log for one new
+bottle without an amount. Repeat from a cold start using the Action button.
+Test on iOS 26.0 and iOS 27 with the iOS 27 SDK. Only iOS 27 has an explicit
+main-process execution target. On iOS 26, [control intents normally run in the
+extension](https://developer.apple.com/documentation/appintents/configuring-the-runtime-behavior-of-your-app-intents),
+where this intent must refuse the write. Record the OS build and result for
+each surface. A missing entry, unlock prompt or foreground launch fails the check. Simulator tests cannot
+establish this behavior.
 
 ## Factory
 
@@ -166,8 +190,12 @@ merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:
 
 Repair: two red CI rounds → `factory:stalled` + owner notice. Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = one
-automatic re-run per head (Actions token, logged on #147), never a round. Owner-PAT
-nudge: one per head, two per PR (red CI, conflict, failed merge group),
+automatic re-run per head (Actions token, logged on #147), never a round.
+Same for the newest `main` push CI run: one re-run on attempt 1; a later push
+carries a second starve. Owner-PAT
+nudge: one per head, two per PR (red CI, conflict, failed merge group);
+names failed jobs + first 5 failure annotations; round 2 adds "The previous
+attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
@@ -262,3 +290,14 @@ export with cloud-managed Apple Distribution via App Store Connect API key
 TestFlight build, build number = run number. Runner pinned `macos-26`
 (not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
 green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
+
+Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
+`main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session
+with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
+partner, every shipped flow and edge case. Artifact `agent-qa` (14 days):
+`report.json` verdict per flow, `report.md`, PNGs. Shell tool denied.
+Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
+(structured fields), one #147 summary. Planner admits them only after API
+verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
+cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
+when `App/` or `Packages/` changed since the last run.

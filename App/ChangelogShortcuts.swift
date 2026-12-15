@@ -6,6 +6,12 @@ import Foundation
 struct ShortcutEnvironment {
   let journal: Journal
   let defaults: UserDefaults
+  var commit: @MainActor (CareEvent, Journal) async -> CommitResult = { event, journal in
+    if case .bottle(let amount, let milk) = event.kind {
+      return await CareLog.saveBottle(amount: amount, milk: milk, journal: journal)
+    }
+    return await CareLog.commit(event, journal: journal)
+  }
 
   static var live: Self { Self(journal: CareJournal.shared, defaults: .standard) }
 
@@ -14,28 +20,31 @@ struct ShortcutEnvironment {
     return Volume(value: amount, unit: unit ?? .milliliters)
   }
 
+  fileprivate func saveVerified(
+    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now
+  ) async throws -> String {
+    let result = await commit(CareEvent(date: date, kind: kind), journal)
+    return switch (kind, result) {
+    case (_, .saved): "\(label) saved on this iPhone."
+    case (_, .needsFirstUnlock): throw CareIntentError(message: Self.unlockReply)
+    case (.pumpStart, .alreadyRunning): "Pumping is already running."
+    case (.pumpStart, _), (.pump, _): throw CareIntentError(message: Self.saveFailed)
+    case (_, .alreadyRunning(let start)):
+      "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
+    case (_, .notRunning): "No feed is running."
+    case (_, .feedChanged): "The running feed changed. Open Changelog to check."
+    case (_, .invalidCorrection), (_, .notConfirmed):
+      throw CareIntentError(message: "Couldn't save the \(noun). Open Changelog to check.")
+    }
+  }
+
   func save(
     _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now
   ) async -> String {
-    let result = await CareLog.commit(CareEvent(date: date, kind: kind), journal: journal)
-    switch (kind, result) {
-    case (.pumpStart, .alreadyRunning): return "Pumping is already running."
-    case (.pumpStart, .saved), (.pump, .saved), (_, .needsFirstUnlock): break
-    case (.pumpStart, _), (.pump, _): return Self.saveFailed
-    default: break
-    }
-    return reply(to: result, label: label, noun: noun)
-  }
-
-  fileprivate func reply(to result: CommitResult, label: String, noun: String) -> String {
-    switch result {
-    case .saved: "\(label) saved on this iPhone."
-    case .alreadyRunning(let start):
-      "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
-    case .notRunning: "No feed is running."
-    case .feedChanged: "The running feed changed. Open Changelog to check."
-    case .needsFirstUnlock: Self.unlockReply
-    case .invalidCorrection, .notConfirmed: "Couldn't save the \(noun). Open Changelog to check."
+    do {
+      return try await saveVerified(kind, label: label, noun: noun, at: date)
+    } catch {
+      return error.localizedDescription
     }
   }
 
@@ -43,14 +52,7 @@ struct ShortcutEnvironment {
   fileprivate static let saveFailed = "Couldn't save. Open Changelog to try again."
 }
 
-enum MilkTypeOption: String, AppEnum {
-  case breastMilk, formula
-
-  static let typeDisplayRepresentation: TypeDisplayRepresentation = "Milk type"
-  static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-    .breastMilk: "Breast milk", .formula: "Formula",
-  ]
-
+extension MilkTypeOption {
   fileprivate var milk: MilkType { self == .breastMilk ? .breastMilk : .formula }
 }
 
@@ -88,31 +90,18 @@ enum DiaperKindOption: String, AppEnum {
   }
 }
 
-struct LogBottleIntent: AppIntent {
-  static let title: LocalizedStringResource = "Log a bottle"
-  static let openAppWhenRun = false
-  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
-
-  @Parameter(title: "Amount") var amount: Double?
-  @Parameter(title: "Milk type") var milk: MilkTypeOption?
-
+extension LogBottleIntent {
   @MainActor
-  func reply(env: ShortcutEnvironment) async -> String {
+  func reply(env: ShortcutEnvironment) async throws -> String {
     var volume: Volume?
     if let amount {
       guard amount.isFinite, amount > 0 else {
-        return "Enter an amount greater than zero, or leave it blank."
+        throw CareIntentError(message: "Enter an amount greater than zero, or leave it blank.")
       }
       volume = env.volume(amount)
     }
-    let saved = await CareLog.saveBottle(amount: volume, milk: milk?.milk, journal: env.journal)
-    return env.reply(to: saved, label: "Bottle", noun: "bottle")
-  }
-
-  @MainActor
-  func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .live)
-    return .result(dialog: "\(text)")
+    return try await env.saveVerified(
+      .bottle(amount: volume, milk: milk?.milk), label: "Bottle", noun: "bottle")
   }
 }
 

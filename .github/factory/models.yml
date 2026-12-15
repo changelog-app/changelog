@@ -7,3 +7,5 @@ roles:
   implementer_sensitive: gpt-6.2-astra
   build_critic: claude-sonnet-5.5
   dependabot: gpt-6.2-sol
+  qa_agent: claude-sonnet-5.5
+  qa_judge: gpt-6.2-astra

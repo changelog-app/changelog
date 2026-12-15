@@ -1,0 +1,50 @@
+# Agent QA
+
+Status: Accepted (owner request 2026-12-15, coordinator relay)
+
+## Context
+Owner wants QA of all shipped functionality on GitHub, no laptop step.
+Deterministic `QATour` proves scripted flows; nobody explores like a tired
+parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
+
+## Decision
+- Eyes and hands: workflow `agent-qa.yml`, job `qa`. `main` only,
+  `workflow_dispatch` only, `macos-26`, env `factory`, `contents: read`.
+  One Copilot CLI session (`--model` = `qa_agent` in
+  `.github/factory/models.yml`) drives a fresh simulator through pinned
+  `ios-simulator-mcp` + idb. Tools: simulator + file write; shell denied, so
+  the agent never reads `COPILOT_GITHUB_TOKEN` from its environment. Agent
+  changes dark mode, text size, night palette and feed interval through the
+  Settings app, like a parent.
+- Output: artifact `agent-qa` (14 days): `report.json` (verdict per flow:
+  works, needs improvement, needs redesign, broken, not covered),
+  `report.md`, PNGs. `check` validates the schema; never blocks merges.
+- Invariants pin the shape: only this job may hold a secret on a macOS
+  runner besides `testflight`; only `COPILOT_GITHUB_TOKEN`; only checkout +
+  upload-artifact.
+- Judge: gh-aw `factory-qa-judge` (Linux, env `factory`, model `qa_judge`,
+  threat detection). Each Agent QA run dispatches it once: Actions-token runs
+  emit no `workflow_run`. Reads the report as data; files at most 5
+  `factory:qa` ideas (structured fields only: flow, persona, verdict, steps,
+  expected, actual, QA run, screenshot in artifact) and one #147 summary.
+- Coordinator 2026-12-15, following the owner's ask for fully-GitHub QA:
+  findings are auto-planned; redesigns go to #79. Planner admits an
+  Actions-bot `factory:qa` idea only with exact shape, one gh-aw run marker,
+  judge run (`factory-qa-judge`, `main`, dispatch) and QA run (`agent-qa`,
+  `main`) verified through the API, issue created during the judge run.
+  Ideas enter through planner recovery (30 min), normal FIFO queue.
+  `needs redesign` never reaches the planner: controller posts one #79 card
+  per redesign line of a verified judge comment.
+- Trigger: controller sweep wake (heartbeat, cron or dispatch) once per UTC
+  day dispatches Agent QA when `App/` or `Packages/` changed on `main` since
+  the last run; manual dispatch too. Event-driven one-shot of another
+  workflow, not polling; controller no-self-dispatch (ADR 0010, 0013) holds.
+
+## Consequences
+- Copilot Requests token on a macOS runner next to an agent with simulator
+  tools. Blast radius: Copilot request spend. App input is our own synthetic
+  app.
+- One macOS job per run; free-org macOS capacity is shared with `ci-ios`.
+- Simulator UI automation can be flaky; a failed run is evidence, not a gate.
+- Model-written finding fields reach planner and Copilot. Threat detection
+  on judge and planner; plan and build critics unchanged.
