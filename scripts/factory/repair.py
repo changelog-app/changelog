@@ -57,6 +57,10 @@ def main(mode):
             if SHA.fullmatch(head):
                 checked.append([n, head])
     inspect(api(root + "/pulls?state=open&base=main&per_page=100", paginate=True), stop)
+    try:
+        guardrail_report.rerun_main(request)
+    except (KeyError, ValueError, TypeError, RuntimeError, OSError) as error:
+        print(f"::warning::Main CI re-run check skipped ({type(error).__name__}).")
     if checked and os.environ.get("CHECK_REPAIR_HEALTH") == "true":
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print("checked=" + json.dumps(checked, separators=(",", ":")), file=output)

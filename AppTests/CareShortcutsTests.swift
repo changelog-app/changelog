@@ -27,7 +27,7 @@ struct CareShortcutsTests {
       env.defaults.set(unit.rawValue, forKey: "bottleVolumeUnit")
       var bottle = LogBottleIntent()
       bottle.amount = 2.5
-      let reply = await bottle.reply(env: env)
+      let reply = try await bottle.reply(env: env)
       #expect(reply == "Bottle saved on this iPhone.")
       let kinds = try await env.journal.load().map(\.kind)
       #expect(kinds == [.bottle(amount: Volume(value: 2.5, unit: unit))])
@@ -36,13 +36,18 @@ struct CareShortcutsTests {
 
   @Test func omittedAmountAppearsAfterQuickLogRefresh() async throws {
     try await withEnvironment { env in
+      let existing = CareEvent(kind: .diaper(.wet))
+      try await env.journal.append(existing)
       let store = QuickLogStore(journal: env.journal)
       await store.refresh()
       #expect(store.summary?.lastBottle == nil)
-      let reply = await LogBottleIntent().reply(env: env)
+      let reply = try await LogBottleIntent().reply(env: env)
       #expect(reply == "Bottle saved on this iPhone.")
       await store.refresh()
       #expect(store.summary?.lastBottle?.kind == .bottle(amount: nil))
+      let events = try await env.journal.load()
+      #expect(events.count == 2)
+      #expect(events.first == existing)
     }
   }
 
@@ -51,8 +56,8 @@ struct CareShortcutsTests {
     try await withEnvironment { env in
       var bottle = LogBottleIntent()
       bottle.amount = amount
-      let reply = await bottle.reply(env: env)
-      #expect(reply == "Enter an amount greater than zero, or leave it blank.")
+      let error = await #expect(throws: CareIntentError.self) { try await bottle.reply(env: env) }
+      #expect(error?.message == "Enter an amount greater than zero, or leave it blank.")
       let events = try await env.journal.load()
       #expect(events.isEmpty)
     }
@@ -109,8 +114,10 @@ struct CareShortcutsTests {
   @Test func unverifiedBottleGetsFailureReplyEvenWhenBytesLanded() async throws {
     let mismatch: @Sendable (URL, UInt64) throws -> Data = { _, _ in Data() }
     try await withEnvironment(readBack: mismatch) { env in
-      let reply = await LogBottleIntent().reply(env: env)
-      #expect(reply == "Couldn't save the bottle. Open Changelog to check.")
+      let error = await #expect(throws: CareIntentError.self) {
+        try await LogBottleIntent().reply(env: env)
+      }
+      #expect(error?.message == "Couldn't save the bottle. Open Changelog to check.")
       let kinds = try await env.journal.load().map(\.kind)
       #expect(kinds == [.bottle(amount: nil)])
     }
@@ -134,6 +141,31 @@ struct CareShortcutsTests {
       try await env.journal.append(
         CareEvent(kind: .correction(entryID: note.id, replacement: replacement)))
       #expect(await question.reply(env: env) == "No feeds yet.")
+    }
+  }
+
+  @Test func unverifiedDiaperReturnsFailureDialog() async throws {
+    let mismatch: @Sendable (URL, UInt64) throws -> Data = { _, _ in Data() }
+    try await withEnvironment(readBack: mismatch) { env in
+      var diaper = LogDiaperIntent()
+      diaper.kind = .wet
+      let reply = await diaper.reply(env: env)
+      #expect(reply == "Couldn't save the diaper. Open Changelog to check.")
+    }
+  }
+
+  @Test func firstUnlockUsesSameWordingForThrownErrorAndSiriDialog() async throws {
+    try await withEnvironment { environment in
+      var env = environment
+      env.commit = { _, _ in .needsFirstUnlock }
+      let error = await #expect(throws: CareIntentError.self) {
+        try await LogBottleIntent().reply(env: env)
+      }
+      let reply = await StartNursingIntent().reply(env: env)
+      #expect(error?.errorDescription == "Unlock your iPhone once, then try again.")
+      #expect(reply == error?.errorDescription)
+      let events = try await env.journal.load()
+      #expect(events.isEmpty)
     }
   }
 

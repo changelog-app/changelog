@@ -6,18 +6,32 @@ import Foundation
 struct ShortcutEnvironment {
   let journal: Journal
   let defaults: UserDefaults
+  var commit: @MainActor (CareEvent, Journal) async -> CommitResult = {
+    await CareLog.commit($0, journal: $1)
+  }
 
   static var live: Self { Self(journal: CareJournal.shared, defaults: .standard) }
 
-  fileprivate func save(_ kind: CareEvent.Kind, label: String, noun: String) async -> String {
-    switch await CareLog.commit(CareEvent(kind: kind), journal: journal) {
+  fileprivate func saveVerified(
+    _ kind: CareEvent.Kind, label: String, noun: String
+  ) async throws -> String {
+    switch await commit(CareEvent(kind: kind), journal) {
     case .saved: "\(label) saved on this iPhone."
     case .alreadyRunning(let start):
       "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
     case .notRunning: "No feed is running."
     case .feedChanged: "The running feed changed. Open Changelog to check."
-    case .needsFirstUnlock: Self.unlockReply
-    case .invalidEntry, .notConfirmed: "Couldn't save the \(noun). Open Changelog to check."
+    case .needsFirstUnlock: throw CareIntentError(message: Self.unlockReply)
+    case .invalidEntry, .notConfirmed:
+      throw CareIntentError(message: "Couldn't save the \(noun). Open Changelog to check.")
+    }
+  }
+
+  fileprivate func save(_ kind: CareEvent.Kind, label: String, noun: String) async -> String {
+    do {
+      return try await saveVerified(kind, label: label, noun: noun)
+    } catch {
+      return error.localizedDescription
     }
   }
 
@@ -58,30 +72,18 @@ enum DiaperKindOption: String, AppEnum {
   }
 }
 
-struct LogBottleIntent: AppIntent {
-  static let title: LocalizedStringResource = "Log a bottle"
-  static let openAppWhenRun = false
-  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
-
-  @Parameter(title: "Amount") var amount: Double?
-
+extension LogBottleIntent {
   @MainActor
-  func reply(env: ShortcutEnvironment) async -> String {
+  func reply(env: ShortcutEnvironment) async throws -> String {
     var volume: Volume?
     if let amount {
       guard amount.isFinite, amount > 0 else {
-        return "Enter an amount greater than zero, or leave it blank."
+        throw CareIntentError(message: "Enter an amount greater than zero, or leave it blank.")
       }
       let unit = env.defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
       volume = Volume(value: amount, unit: unit ?? .milliliters)
     }
-    return await env.save(.bottle(amount: volume), label: "Bottle", noun: "bottle")
-  }
-
-  @MainActor
-  func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .live)
-    return .result(dialog: "\(text)")
+    return try await env.saveVerified(.bottle(amount: volume), label: "Bottle", noun: "bottle")
   }
 }
 
