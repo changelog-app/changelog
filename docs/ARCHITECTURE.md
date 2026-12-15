@@ -1,5 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log uses a local journal. Shared storage and widget snapshots remain planned.
+Quick log and Siri use one local journal. Shared storage and widget snapshots remain planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, uploads `/language:swift`); default-setup autobuild
@@ -11,10 +11,15 @@ saw only `Packages/Core` (#97). Old Swift shadow never uploaded
 ```mermaid
 flowchart LR
     Person[Caregiver] --> App[SwiftUI app]
-    App --> Core[Core package]
+    Person --> Siri[Siri and Shortcuts]
+    Siri --> Intent[App Intents in app target]
+    App --> Save[CareLog commit]
+    Intent --> Save
+    Save --> Core[Core package]
+    Intent -->|Last feed| Core
     Core --> Journal[On-device JSON Lines journal]
     Journal -. future .-> Snapshot[App Group snapshot]
-    Snapshot -. future .-> Widget[Widgets and shortcuts]
+    Snapshot -. future .-> Widget[Widgets]
     Journal -. future .-> Cloud[Firebase Auth and Firestore]
 ```
 
@@ -28,7 +33,7 @@ Keep cloud replaceable so another client stays possible.
 - UI reports a save only after a locally verified write.
 - `App/Pebble` owns shared [Pebble tokens and styles](design/pebble-spec.md).
   The root resolves the palette ([ADR 0016](decisions/0016-design-language.md)).
-- Widget and shortcut shared state = local App Group snapshot.
+- Quick log and App Intents share one `Journal` actor. Only future widgets use an App Group snapshot.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
 

@@ -79,19 +79,25 @@ final class QuickLogStore {
   }
 
   private func append(_ event: CareEvent) async -> Bool {
-    do {
-      try await journal.append(event)
-    } catch {
+    switch await CareLog.commit(event, journal: journal) {
+    case .saved:
+      if await load(recovering: nil) {
+        confirm(event)
+      } else {
+        savedCount += 1
+      }
+      return true
+    case .alreadyRunning, .notRunning, .feedChanged:
+      banner = nil
+      if await load(recovering: nil) { phase = .ready }
+      return false
+    case .needsFirstUnlock, .notConfirmed:
       // Verification can fail after a write lands. Retry must check the same event.
       banner = .failed(event)
       phase = .retryable
       failedCount += 1
       return false
     }
-    events.append(event)
-    self.summary = Summary(events: events)
-    confirm(event)
-    return true
   }
 
   private func load(recovering event: CareEvent?) async -> Bool {

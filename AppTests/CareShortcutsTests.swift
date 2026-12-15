@@ -1,0 +1,157 @@
+import Foundation
+import Testing
+
+@testable import Core
+
+@MainActor
+struct CareShortcutsTests {
+  private func withEnvironment(
+    readBack: (@Sendable (URL, UInt64) throws -> Data)? = nil,
+    _ test: @MainActor (ShortcutEnvironment) async throws -> Void
+  ) async throws {
+    let suite = UUID().uuidString
+    let directory = FileManager.default.temporaryDirectory.appending(path: suite)
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer {
+      try? FileManager.default.removeItem(at: directory)
+      defaults.removePersistentDomain(forName: suite)
+    }
+    let url = directory.appending(path: "events.jsonl")
+    let journal = readBack.map { Journal(url: url, readBack: $0) } ?? Journal(url: url)
+    try await test(ShortcutEnvironment(journal: journal, defaults: defaults))
+  }
+
+  @Test(arguments: VolumeUnit.allCases)
+  func bottleUsesStoredUnit(unit: VolumeUnit) async throws {
+    try await withEnvironment { env in
+      env.defaults.set(unit.rawValue, forKey: "bottleVolumeUnit")
+      var bottle = LogBottleIntent()
+      bottle.amount = 2.5
+      let reply = await bottle.reply(env: env)
+      #expect(reply == "Bottle saved on this iPhone.")
+      let kinds = try await env.journal.load().map(\.kind)
+      #expect(kinds == [.bottle(amount: Volume(value: 2.5, unit: unit))])
+    }
+  }
+
+  @Test func omittedAmountAppearsAfterQuickLogRefresh() async throws {
+    try await withEnvironment { env in
+      let store = QuickLogStore(journal: env.journal)
+      await store.refresh()
+      #expect(store.summary?.lastBottle == nil)
+      let reply = await LogBottleIntent().reply(env: env)
+      #expect(reply == "Bottle saved on this iPhone.")
+      await store.refresh()
+      #expect(store.summary?.lastBottle?.kind == .bottle(amount: nil))
+    }
+  }
+
+  @Test(arguments: [0.0, -1.0, Double.infinity, Double.nan])
+  func invalidBottleAmountDoesNotWrite(amount: Double) async throws {
+    try await withEnvironment { env in
+      var bottle = LogBottleIntent()
+      bottle.amount = amount
+      let reply = await bottle.reply(env: env)
+      #expect(reply == "Enter an amount greater than zero, or leave it blank.")
+      let events = try await env.journal.load()
+      #expect(events.isEmpty)
+    }
+  }
+
+  @Test func runningFeedGuardsPreserveStartID() async throws {
+    try await withEnvironment { env in
+      let stop = StopNursingIntent()
+      let none = await stop.reply(env: env)
+      #expect(none == "No feed is running.")
+      var start = StartNursingIntent()
+      start.side = .right
+      let started = await start.reply(env: env)
+      #expect(started == "Feed saved on this iPhone.")
+      let duplicate = await StartNursingIntent().reply(env: env)
+      #expect(duplicate.contains("already running"))
+      let running = try await env.journal.load()
+      let first = try #require(running.first)
+      #expect(running.map(\.kind) == [.nursingStart(side: .right)])
+      let stopped = await stop.reply(env: env)
+      #expect(stopped == "Feed saved on this iPhone.")
+      let kinds = try await env.journal.load().map(\.kind)
+      #expect(kinds == [first.kind, .nursingStop(startID: first.id)])
+    }
+  }
+
+  @Test func staleStopLeavesReplacementFeedRunning() async throws {
+    try await withEnvironment { env in
+      let first = CareEvent(kind: .nursingStart(side: nil))
+      try await env.journal.append(first)
+      let staleStop = CareEvent(kind: .nursingStop(startID: first.id))
+      _ = await StopNursingIntent().reply(env: env)
+      _ = await StartNursingIntent().reply(env: env)
+      let before = try await env.journal.load()
+      let replacement = try #require(Summary(events: before).openNursing)
+      #expect(replacement.id != first.id)
+      let result = await CareLog.commit(staleStop, journal: env.journal)
+      #expect(result == .feedChanged)
+      #expect(try await env.journal.load() == before)
+    }
+  }
+
+  @Test func logsMixedDiaper() async throws {
+    try await withEnvironment { env in
+      var diaper = LogDiaperIntent()
+      diaper.kind = .mixed
+      let reply = await diaper.reply(env: env)
+      #expect(reply == "Mixed diaper saved on this iPhone.")
+      let kinds = try await env.journal.load().map(\.kind)
+      #expect(kinds == [.diaper(.mixed)])
+    }
+  }
+
+  @Test func unverifiedBottleGetsFailureReplyEvenWhenBytesLanded() async throws {
+    let mismatch: @Sendable (URL, UInt64) throws -> Data = { _, _ in Data() }
+    try await withEnvironment(readBack: mismatch) { env in
+      let reply = await LogBottleIntent().reply(env: env)
+      #expect(reply == "Couldn't save the bottle. Open Changelog to check.")
+      let kinds = try await env.journal.load().map(\.kind)
+      #expect(kinds == [.bottle(amount: nil)])
+    }
+  }
+
+  @Test func onlyPermissionFailureWithProtectedDataUnavailableNeedsFirstUnlock() {
+    let denied = CocoaError(.fileReadNoPermission)
+    #expect(CareLog.needsFirstUnlock(denied, protectedDataAvailable: false))
+    #expect(!CareLog.needsFirstUnlock(denied, protectedDataAvailable: true))
+    let mismatch = JournalError.verificationFailed
+    #expect(!CareLog.needsFirstUnlock(mismatch, protectedDataAvailable: false))
+  }
+
+  @Test func lastFeedReadsNewestBottleOrNursingWithoutWriting() async throws {
+    try await withEnvironment { env in
+      let now = Date()
+      let start = CareEvent(date: now.addingTimeInterval(-3600), kind: .nursingStart(side: .left))
+      let bottle = CareEvent(
+        date: now.addingTimeInterval(-2700),
+        kind: .bottle(amount: Volume(value: 120, unit: .milliliters)))
+      let stop = CareEvent(
+        date: now.addingTimeInterval(-1800), kind: .nursingStop(startID: start.id))
+      let next = CareEvent(date: now.addingTimeInterval(-900), kind: .nursingStart(side: .right))
+      let question = LastFeedIntent()
+      let emptyAnswer = await question.reply(env: env)
+      #expect(emptyAnswer == "No feeds yet.")
+      try await env.journal.append(start)
+      try await env.journal.append(bottle)
+      let bottleAnswer = await question.reply(env: env)
+      #expect(bottleAnswer.localizedCaseInsensitiveContains("bottle"))
+      #expect(bottleAnswer.contains("120 mL"))
+      try await env.journal.append(stop)
+      let endedAnswer = await question.reply(env: env)
+      #expect(endedAnswer.localizedCaseInsensitiveContains("nursing"))
+      #expect(endedAnswer.contains("left"))
+      #expect(endedAnswer.contains("ended"))
+      try await env.journal.append(next)
+      let runningAnswer = await question.reply(env: env)
+      #expect(runningAnswer.contains("right"))
+      #expect(runningAnswer.contains("still running"))
+      #expect(try await env.journal.load() == [start, bottle, stop, next])
+    }
+  }
+}
