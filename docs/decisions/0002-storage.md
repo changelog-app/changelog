@@ -31,6 +31,8 @@ data in the journal. Prefill milk type from the last bottle in the journal
 ([recorded choice B](https://github.com/changelog-app/changelog/issues/243#issuecomment-7734191079)).
 Replay pumping independently of nursing. Match stops, added amounts and
 stop undos by ID. No App Group or backend for quick log.
+Older bottles decode without a milk type. Builds predating pumping cannot
+read journals containing pump events.
 
 ## Timeline corrections
 Append corrections against the original entry ID (start ID for timed sessions).
