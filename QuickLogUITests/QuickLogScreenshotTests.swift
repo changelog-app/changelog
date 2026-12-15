@@ -237,32 +237,6 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func captureEstimate(
-    _ app: XCUIApplication, named name: String, palette: Palette
-  ) throws -> XCTAttachment {
-    let scroll = app.scrollViews.firstMatch
-    let stop = app.buttons["stopNursing"]
-    // After relaunch, wait for the journal before testing the idle state.
-    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
-    if stop.exists {
-      for _ in 0..<8 where !stop.isHittable { drag(scroll, from: 0.25, to: 0.75) }
-      stop.tap()
-    }
-    let estimate = element("nextFeedEstimate", in: app)
-    XCTAssertTrue(estimate.waitForExistence(timeout: 10))
-    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-    XCTAssertTrue(estimate.label.contains("from your setting"))
-    for _ in 0..<8 {
-      if scroll.frame.intersection(app.frame).contains(estimate.frame), estimate.isHittable {
-        return try capture(app, scroll: scroll, named: name, palette: palette)
-      }
-      drag(scroll, from: 0.75, to: 0.25)
-    }
-    XCTFail("\(name) did not show the full estimate")
-    return try capture(app, scroll: scroll, named: name, palette: palette)
-  }
-
-  @MainActor
   private func drag(_ scroll: XCUIElement, from startY: CGFloat, to endY: CGFloat) {
     let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
     let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
@@ -301,5 +275,33 @@ final class QuickLogScreenshotTests: XCTestCase {
     attachment.name = name
     attachment.lifetime = .keepAlways
     return attachment
+  }
+}
+
+extension QuickLogScreenshotTests {
+  @MainActor
+  private func captureEstimate(
+    _ app: XCUIApplication, named name: String, palette: Palette
+  ) throws -> XCTAttachment {
+    let scroll = app.scrollViews.firstMatch
+    let stop = app.buttons["stopNursing"]
+    // After relaunch, wait for the journal before testing the idle state.
+    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
+    if stop.exists {
+      for _ in 0..<8 where !stop.isHittable { drag(scroll, from: 0.25, to: 0.75) }
+      stop.tap()
+    }
+    let estimate = element("nextFeedEstimate", in: app)
+    XCTAssertTrue(estimate.waitForExistence(timeout: 10))
+    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
+    XCTAssertTrue(estimate.label.contains("from your setting"))
+    for _ in 0..<8 {
+      if scroll.frame.intersection(app.frame).contains(estimate.frame), estimate.isHittable {
+        return try capture(app, scroll: scroll, named: name, palette: palette)
+      }
+      drag(scroll, from: 0.75, to: 0.25)
+    }
+    XCTFail("\(name) did not show the full estimate")
+    return try capture(app, scroll: scroll, named: name, palette: palette)
   }
 }
