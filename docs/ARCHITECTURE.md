@@ -4,7 +4,10 @@ CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, read-only token; any finding fails job as annotation;
 no upload: code scanning rejects advanced CodeQL while default setup is on);
-default-setup autobuild saw only `Packages/Core` (#97). Old Swift shadow never uploaded
+default-setup autobuild saw only `Packages/Core` (#97). Findings → controller
+(`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
+(rule, file:line, short message; exact text verified like the canary) →
+planner → Copilot. Old Swift shadow never uploaded
 ([#32](https://github.com/kivarsha/changelog/issues/32)).
 
 ## App containers

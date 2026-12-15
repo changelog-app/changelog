@@ -26,7 +26,8 @@ if: >-
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.actor) &&
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.event.issue.user.login)) ||
    (github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.id == 368122559 &&
-    github.event.issue.user.id == 368122559 && contains(github.event.issue.labels.*.name, 'factory:canary')) ||
+    github.event.issue.user.id == 368122559 && (contains(github.event.issue.labels.*.name, 'factory:canary') ||
+    contains(github.event.issue.labels.*.name, 'factory:codeql'))) ||
    (github.event_name == 'workflow_dispatch' && inputs.issue_number != '' &&
     inputs.reason != '' && inputs.title_hash != '' && inputs.input_hash != '' &&
     github.event.sender.id == 41898282 && github.run_attempt == 1))
@@ -93,7 +94,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Verify and supply the exact controller canary idea
+      - name: Verify and supply the exact controller idea (canary or CodeQL finding)
         id: canary
         if: github.event_name == 'workflow_dispatch' || github.event.issue.user.id == 368122559
         env:
