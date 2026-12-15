@@ -19,10 +19,12 @@ beyond selected backend dependencies.
 - [ ] Next-feed estimate using a parent-set interval.
 - [ ] Raw growth entry and notes.
 - [ ] Two-caregiver sync.
+- [ ] Pumping (timer or past entry, amount) and bottle milk type (breast milk / formula).
 - [ ] Huckleberry CSV import.
 - [ ] JSON backup and restore.
 
 ## Non-goals
 
-Sleep tracking out of scope. Estimates not medical advice or alarms.
+Sleep tracking out of scope. Diaper size, color and consistency out of scope.
+Estimates not medical advice or alarms.
 No advertising or unrelated third-party analytics SDKs.

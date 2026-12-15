@@ -22,4 +22,8 @@ scaled up).
 
 ## Consequences
 UI changes cite spec sections; deviations amend the spec in the same PR.
+Owner decisions 2026-12-15 (Project chat): Quick log layout B "Two by two,
+Stop row"; milk type Breast milk / Formula only (no Mixed); nursing and
+pumping timers may run concurrently →
+[`docs/design/pump-addendum.md`](../design/pump-addendum.md).
 Mockups and previews use synthetic data only ("Partner" placeholder).
