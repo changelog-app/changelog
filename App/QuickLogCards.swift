@@ -59,7 +59,7 @@ struct EstimateBox: View {
         .strokeBorder(
           palette.estimateOutline,
           style: StrokeStyle(
-            lineWidth: Pebble.Stroke.estimateStroke, dash: Pebble.Stroke.estimateDash)
+            lineWidth: Pebble.Size.estimateStroke, dash: Pebble.Size.estimateDash)
         )
     }
     .accessibilityElement(children: .combine)
