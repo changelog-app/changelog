@@ -22,7 +22,7 @@ struct ShortcutEnvironment {
     case .notRunning: "No feed is running."
     case .feedChanged: "The running feed changed. Open Changelog to check."
     case .needsFirstUnlock: throw CareIntentError(message: Self.unlockReply)
-    case .notConfirmed:
+    case .invalidCorrection, .notConfirmed:
       throw CareIntentError(message: "Couldn't save the \(noun). Open Changelog to check.")
     }
   }

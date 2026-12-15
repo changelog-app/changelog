@@ -55,7 +55,10 @@ expected head before posting; never nudge an active session. Triggers:
 conflict, failed required check, failed dequeue. Shared budget: fixed text
 once per head, max twice per PR. Next failing head → park PR
 (`factory:parked`, workflow token), slot frees, no owner ping. Unrelated red
-runs do not veto repair; never rerun failed runners.
+runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
+2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
+not a red round; `stop` re-runs failed jobs once per head (Actions token,
+logged on #147). Two red rounds → `factory:stalled`, not `needs:decision`.
 
 Parked issues: verify one unedited bot notice bound to current parking
 event (format in `AGENTS.md`). Remove only the parked label, once
@@ -68,7 +71,8 @@ serializes runs. Verified plan, incomplete publish → controller finishes it
 (input marker, decision label, `plan:posted`).
 
 Recovery limits, not a promise a retry runs. Controller automates only
-missing-plan retries; runner reruns, stuck-session restarts and date-based
+missing-plan retries and one re-run of runner-starved PR CI; other reruns,
+stuck-session restarts and date-based
 unparking are manual. Stuck Copilot assignment: check session timeline,
 linked PRs and pushes. Allow one reassignment after 30 minutes without
 start, over 60 minutes running, or completion without output. Still stuck →

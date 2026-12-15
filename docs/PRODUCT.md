@@ -15,7 +15,7 @@ beyond selected backend dependencies.
 - [x] Five Siri App Shortcuts: log a bottle, start or stop nursing, log a diaper, ask when the last feed was.
 - [ ] Control Center and Action-button log controls.
 - [ ] Home widget and opt-in Lock Screen widget showing times only.
-- [ ] Editable timeline.
+- [x] Editable timeline with confirmed delete and undo.
 - [x] Next-feed estimate using a parent-set interval.
 - [ ] Raw growth entry and notes.
 - [ ] Two-caregiver sync.

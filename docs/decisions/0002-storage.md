@@ -29,6 +29,17 @@ A switch adds an event without changing the start time
 Store the bottle unit and display preference in `UserDefaults`; keep event
 data in the journal. No App Group or backend for quick log.
 
+## Timeline corrections
+Append corrections against the original entry ID (start ID for nursing).
+Edits carry a replacement. Delete hides the entry; Undo appends its prior
+value. Replay corrections before computing the timeline or summary.
+Earlier builds cannot read journals containing corrections.
+
+[Recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307):
+retain deleted payloads in the journal and device backups for now. Tell
+caregivers this before deletion. Follow-up: design a purge for deleted
+data, including what happens to existing backups.
+
 ## Siri and Shortcuts
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/235#issuecomment-7732019657):
 run all five App Intents in the app target with direct journal access. No

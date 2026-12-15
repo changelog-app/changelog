@@ -145,7 +145,7 @@ def major(read, pull, now=None):
             and pull["state"] == "open" and pull["draft"] is False
             and pull["base"]["ref"] == "main" and re.fullmatch("[a-f0-9]{40}", sha)
             and all(pull[k]["repo"]["full_name"] == read.repo for k in ("head", "base"))
-            and not labels(pull) & (STOP | {"needs:decision", "factory:dependabot-ready"})
+            and not labels(pull) & (STOP | {"needs:decision", "factory:stalled", "factory:dependabot-ready"})
             and all(is_owner(a) or a["id"] == COPILOT for a in pull["assignees"])):
         return
     tag = f"<!-- factory-dependabot-launch:v1:{sha}:"

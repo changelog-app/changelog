@@ -16,7 +16,7 @@ MARKER = "<!-- factory-status:v1 -->"
 HOLDS = (("factory:halt", "Halted"), ("factory:privacy", "Privacy check failed"), ("factory:parked", "Parked"),
          ("factory:blocked", "Blocked"), ("blocked", "Blocked"), ("factory:rejected", "Rejected"),
          ("factory:plan-failed", "Planning failed"), ("needs:decision", "Needs decision"),
-         ("factory:major-pending", "Major update pending"))
+         ("factory:major-pending", "Major update pending"), ("factory:stalled", "Stopped after two red CI rounds"))
 RULESET = "Main's required checks differ from ci-core and ci-ios. Review the ruleset."
 UNREADABLE = "Could not read main's required checks."
 ADMISSION = "Admission did not finish on the latest controller run, so CI results are missing below."
