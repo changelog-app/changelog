@@ -331,8 +331,16 @@ Copy the 64 characters it prints. This is `PUSH_HOOK_SECRET`.
 #### Let GitHub deploy to Supabase
 
 1. In Supabase, open your account menu > Access Tokens and choose Generate new
-   token. Name it `changelog-github-deploy`. If it offers to limit the token to
-   one project, choose `changelog-sync`. Copy the token. This is
+   token. Name it `changelog-github-deploy` and limit it to the project
+   `changelog-sync`. Give it only these permissions and leave the rest off:
+   - Project settings: Read only
+   - API keys: Read only
+   - API key secrets: Read only
+   - Edge Functions: Read and write
+
+   `supabase link` needs the first three, and deploying functions needs Edge
+   Functions. Database changes sign in with `SUPABASE_DB_PASSWORD`, which these
+   permissions don't limit. Copy the token (it starts with `sbp_fc`). This is
    `SUPABASE_ACCESS_TOKEN`.
 2. In GitHub, open the changelog repository > Settings > Environments >
    `supabase`. It's already set up for `main` only with no required reviewers,
@@ -400,7 +408,7 @@ after it pauses. The phones catch up on their own.
   replace `APNS_KEY_ID` and `APNS_PRIVATE_KEY` in Supabase.
 - Sign-in key: the same for `Changelog sign-in`, `SIWA_KEY_ID` and
   `SIWA_PRIVATE_KEY`.
-- Supabase access token: delete it in Access Tokens, make a new one, and
-  replace `SUPABASE_ACCESS_TOKEN` in GitHub.
+- Supabase access token: delete it in Access Tokens, make a new one with the
+  same project and permissions, and replace `SUPABASE_ACCESS_TOKEN` in GitHub.
 - Database password: reset it in Project Settings > Database and replace
   `SUPABASE_DB_PASSWORD` in GitHub.

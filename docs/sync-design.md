@@ -588,8 +588,10 @@ tokens, keys or IDs in output. Any failure fails the job.
 - Automatic deploys without review (owner decision): a merged PR can deploy a
   function or migration that reads or exports all data with the secret key.
   Compensating: additive-only migration check, RLS tests, post-merge privacy
-  scan, deploy only from `main` via environment `supabase`, access token limited
-  to this project where Supabase allows. Accepted residual.
+  scan, deploy only from `main` via environment `supabase`, access token scoped
+  to project `changelog-sync`: Project settings, API keys, API key secrets read
+  only; Edge Functions read-write; nothing else. `db push` uses
+  `SUPABASE_DB_PASSWORD`, not limited by token scope. Accepted residual.
 - APNs key theft: attacker can push to our app's users (no data access); revoke
   in Apple Developer and replace. Sign in with Apple key theft: can revoke
   users' Apple tokens; revoke and replace.
