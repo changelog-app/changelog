@@ -34,6 +34,8 @@ targets:
       - Packages/Core/Tests/CoreTests
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
+      - App/EntryLogTitle.swift
+      - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
       - AppTests
     dependencies:

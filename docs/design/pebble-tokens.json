@@ -6,6 +6,8 @@
   "color": {
     "light": {
       "background": "#F6EBD9",
+      "sheetBackground": "#F6EBD9",
+      "sheetTopEdge": null,
       "surfaceRaised": "#FFF8EC",
       "surfaceRecessed": "#EEDFC6",
       "textPrimary": "#2E2418",
@@ -34,6 +36,8 @@
     },
     "dark": {
       "background": "#1A150F",
+      "sheetBackground": "#211B14",
+      "sheetTopEdge": null,
       "surfaceRaised": "#272018",
       "surfaceRecessed": "#120E09",
       "textPrimary": "#F5EADB",
@@ -62,6 +66,9 @@
     },
     "night": {
       "background": "#000000",
+      "sheetBackground": "#000000",
+      "sheetTopEdge": "#7F5227",
+      "nightStopOutline": "#F0AC68",
       "surfaceRaised": "#000000",
       "surfaceRecessed": "#140D06",
       "textPrimary": "#E8A15E",
@@ -237,7 +244,7 @@
   "radius": {
     "card": 34,
     "tray": 34,
-    "logButton": 34,
+    "logButton": "capsule",
     "runningRowTimeline": 30,
     "estimateBox": 22,
     "banner": 22,
@@ -282,9 +289,17 @@
     "chipTimeline": 34,
     "chipGlyphToday": 21,
     "chipGlyphTimeline": 18,
-    "logButtonHeight": 106,
-    "logButtonGlyph": 30,
-    "stopGlyph": 26,
+    "logButtonGrid": { "height": 60, "columnGap": 12, "rowGap": 12, "glyph": 26, "glyphGap": 10, "stopGlyph": 24, "aboveTabBar": 24 },
+    "runningCardGap": 12,
+    "timelineSwitchInRow": { "height": 44, "leadingInset": 46 },
+    "amountStepper": { "height": 84, "radius": 34, "padding": 14, "stepButton": 56, "value": 44, "unit": 20, "empty": 26 },
+    "amountChip": { "height": 44, "gap": 10, "suggestionWidthFactor": 1.8, "selectedStroke": 1.5 },
+    "milkToggle": { "height": 56, "padding": 4, "gap": 4, "check": 18 },
+    "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54 },
+    "sheetRow": { "minHeight": 68, "radius": 30, "stepButton": 44 },
+    "sheetPrimary": { "height": 60, "aboveSafeArea": 40, "disabledOpacity": 0.42 },
+    "sheetSecondary": { "height": 48 },
+    "sheetNote": { "radius": 26 },
     "pillHeight": 44,
     "pillPaddingHorizontal": 16,
     "pillGlyph": 17,
@@ -451,6 +466,7 @@
         "dampingFraction": 0.9
       },
       "savedAutoDismissSeconds": 4,
+      "undoAutoDismissSeconds": 8,
       "failedAutoDismiss": false
     },
     "timerDigits": "contentTransition(.numericText(countsDown: false)); off when Reduce Motion is on",
