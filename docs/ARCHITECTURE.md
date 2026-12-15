@@ -164,7 +164,8 @@ as cards. Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
 reply wakes controller. Card
 emoji still count on next wake. Controller records one final `Recorded your
 choice: X` (or quoted `Recorded your answer`) receipt on the source issue and
-flips `needs:decision` → `decision:made`.
+flips `needs:decision` → `decision:made`. A reply answers any still-waiting card older
+than it; a `#N` reply that answers nothing gets a note unless #N is decided.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run.
 #79 also gets stall, autonomy and privacy cards. Labels show status, never
 authorization ([receipt checks](THREAT-MODEL.md#credentials-and-admission));
