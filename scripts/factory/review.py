@@ -203,9 +203,12 @@ def valid(body, head):
     """`Factory review (v1) <head>`, `Verdict:`, Must-fix and Nits; verdict agrees with must-fix bullets."""
     found = VERDICT.findall(body)
     # gh-aw re-renders markdown: blank line between each label and its bullets.
-    sections = re.match(rf"Factory review \(v1\) {head}\n+Verdict: (clean|must-fix)\n+Must-fix:\n+((?:- [^\n@]+\n)+)"
-                        r"\n*Nits:\n+((?:- [^\n@]+(?:\n|$))+)", body)
+    sections = re.match(rf"Factory review \(v1\) {head}\n+Verdict: (clean|must-fix)\n+Must-fix:\n+((?:- [^\n]+\n)+)"
+                        r"\n*Nits:\n+((?:- [^\n]+(?:\n|$))+)", body)
     if len(found) != 1 or not sections:
+        return False
+    # No mentions. `@` only inside code spans: Swift attributes like `@ScaledMetric` (#266 verdict dropped).
+    if "@" in re.sub(r"`[^`\n]*`", "", sections[2] + sections[3]):
         return False
     must = [line for line in sections[2].splitlines() if line.strip().lower() != "- none"]
     return bool(must) == (sections[1] == "must-fix")
