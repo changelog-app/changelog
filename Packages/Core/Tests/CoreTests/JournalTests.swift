@@ -11,6 +11,127 @@ struct JournalTests {
     try await body(directory.appendingPathComponent("events.jsonl"))
   }
 
+  @Test func invalidGrowthAndNotesNeverAppend() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let weight = Weight(value: 9, unit: .pounds)
+      let growth = CareEvent(kind: .growth(GrowthMeasurement(weight: weight)))
+      let limit = String(repeating: "🌤️", count: 500)
+      let note = CareEvent(kind: .note("\n \(limit) \t"))
+      try await journal.append(note)
+      try await journal.append(growth)
+      for invalid in [
+        GrowthMeasurement(),
+        GrowthMeasurement(weight: Weight(value: 0, unit: .kilograms)),
+        GrowthMeasurement(weight: weight, length: Length(value: -.infinity, unit: .inches)),
+        GrowthMeasurement(headCircumference: Length(value: .nan, unit: .centimeters)),
+        GrowthMeasurement(length: Length(value: -1, unit: .centimeters)),
+        GrowthMeasurement(weight: Weight(value: .greatestFiniteMagnitude, unit: .kilograms)),
+        GrowthMeasurement(length: Length(value: .greatestFiniteMagnitude, unit: .inches)),
+      ] {
+        await #expect(throws: JournalError.invalidGrowth) {
+          try await journal.append(CareEvent(kind: .growth(invalid)))
+        }
+        await #expect(throws: JournalError.invalidCorrection(.invalidGrowth)) {
+          try await journal.append(
+            CareEvent(
+              kind: .correction(
+                entryID: growth.id, replacement: .growth(date: growth.date, measurement: invalid))))
+        }
+      }
+      for text in [" \n\t ", limit + "a"] {
+        await #expect(throws: JournalError.invalidNote) {
+          try await journal.append(CareEvent(kind: .note(text)))
+        }
+        await #expect(throws: JournalError.invalidCorrection(.invalidNote)) {
+          try await journal.append(
+            CareEvent(
+              kind: .correction(entryID: note.id, replacement: .note(date: note.date, text: text))))
+        }
+      }
+      let events = try await journal.load()
+      #expect(events == [note, growth])
+      #expect(events[0].kind == .note(limit))
+      let earlierClock = Journal(url: url, now: { note.date.addingTimeInterval(-60) })
+      for kind in [note.kind, growth.kind] {
+        await #expect(throws: JournalError.invalidCorrection(.inFuture)) {
+          try await earlierClock.append(CareEvent(date: note.date, kind: kind))
+        }
+      }
+      #expect(try await earlierClock.load() == events)
+    }
+  }
+
+  @Test func growthAndNoteCorrectionsReplayWithLegacyJournal() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      _ = try await journal.load()
+      let legacy =
+        #"{"id":"00000000-0000-0000-0000-000000000001","date":0,"kind":{"diaper":{"_0":"wet"}}}"#
+      let originalBytes = Data((legacy + "\n").utf8)
+      try originalBytes.write(to: url)
+      let date = Date(timeIntervalSinceReferenceDate: 60)
+      let original = GrowthMeasurement(length: Length(value: 20.25, unit: .inches))
+      let revised = GrowthMeasurement(headCircumference: Length(value: 36.5, unit: .centimeters))
+      let growth = CareEvent(date: date, kind: .growth(original))
+      let note = CareEvent(date: date, kind: .note("First draft"))
+      let finalNote = Entry.note(date: date, text: "Revised draft")
+      func correction(_ id: UUID, _ value: Entry?) -> CareEvent {
+        CareEvent(kind: .correction(entryID: id, replacement: value))
+      }
+      for event in [
+        growth, note, correction(note.id, .note(date: date, text: "Second draft")),
+        correction(note.id, .note(date: date, text: "\nRevised draft  ")),
+        correction(growth.id, .growth(date: date, measurement: revised)), correction(note.id, nil),
+      ] { try await journal.append(event) }
+
+      let hidden = try await Journal(url: url).load()
+      let legacyID = try #require(hidden.first?.id)
+      #expect(Timeline(events: hidden).entries.map(\.id) == [growth.id, legacyID])
+      for (id, value) in [
+        (growth.id, Entry.diaper(date: date, kind: .wet)), (growth.id, finalNote),
+        (legacyID, .growth(date: date, measurement: revised)),
+      ] {
+        await #expect(throws: JournalError.invalidCorrection(.kindMismatch)) {
+          try await journal.append(correction(id, value))
+        }
+        for stale in [nil, Entry.note(date: date, text: "Second draft")] {
+          await #expect(throws: JournalError.invalidCorrection(.unknownEntry)) {
+            try await journal.append(correction(note.id, stale))
+          }
+        }
+      }
+      try await journal.append(correction(note.id, finalNote))
+      let timeline = try await Timeline(events: Journal(url: url).load())
+      #expect(timeline.entries.map(\.id) == [note.id, growth.id, legacyID])
+      #expect(timeline.entries[0].value == finalNote)
+      #expect(timeline.entries[1].value == .growth(date: date, measurement: revised))
+      let sections = TimelineSections.group(timeline.entries, now: date, calendar: .current)
+      #expect(sections.flatMap(\.entries) == timeline.entries)
+      let summary = Summary(timeline: timeline)
+      #expect(summary.lastDiaper?.kind == .diaper(.wet))
+      #expect(summary.lastBottle == nil && summary.openNursing == nil && summary.lastNursing == nil)
+      #expect(try Data(contentsOf: url).starts(with: originalBytes))
+    }
+  }
+
+  @Test func unverifiedNoteEditsAndDeletionRecoverByOriginalEventID() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url) { _, _ in Data() }
+      let note = CareEvent(kind: .note("Synthetic note"))
+      let edit = CareEvent(
+        kind: .correction(entryID: note.id, replacement: .note(date: note.date, text: "Edited")))
+      let deletion = CareEvent(kind: .correction(entryID: note.id, replacement: nil))
+      for event in [note, edit, deletion] {
+        await #expect(throws: JournalError.verificationFailed) { try await journal.append(event) }
+        let recovered = try await journal.load(recovering: event)
+        #expect(recovered.last == event)
+      }
+      let replay = try await journal.load()
+      #expect(Timeline(events: replay).entries.isEmpty)
+    }
+  }
+
   @Test func correctionsAppendWithoutRewritingHistoryAndRestoreDeletedIDs() async throws {
     try await withJournalFile { url in
       let now = Date(timeIntervalSinceReferenceDate: 60)

@@ -5,6 +5,7 @@ public enum JournalError: Error, Equatable {
   case protectionUnavailable
   case duplicateEvent
   case invalidNursingTransition
+  case invalidGrowth, invalidNote
   case invalidCorrection(CorrectionError)
   case verificationFailed
 }
@@ -48,6 +49,12 @@ public actor Journal {
     let (events, offset) = try Self.replay(bytes)
     guard !events.contains(where: { $0.id == event.id }) else { throw JournalError.duplicateEvent }
     switch event.kind {
+    case .growth(let measurement):
+      guard measurement.isValid else { throw JournalError.invalidGrowth }
+      guard event.date <= now() else { throw JournalError.invalidCorrection(.inFuture) }
+    case .note(let text):
+      guard NoteText.normalized(text) == text else { throw JournalError.invalidNote }
+      guard event.date <= now() else { throw JournalError.invalidCorrection(.inFuture) }
     case .correction(let id, let replacement):
       let error = CorrectionValidator.validate(
         entryID: id, replacement: replacement, events: events, now: now())
