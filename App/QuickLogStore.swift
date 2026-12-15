@@ -136,9 +136,9 @@ final class QuickLogStore {
   }
 
   private func append(_ event: CareEvent) async -> Bool {
-    switch await CareLog.commit(
+    let result = await CareLog.commit(
       event, expecting: expectedEntry, journal: journal, publisher: publisher)
-    {
+    switch result {
     case .invalidCorrection(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
       pendingRemoval = nil
