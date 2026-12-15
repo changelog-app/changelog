@@ -86,8 +86,10 @@ class AdmissionTests(unittest.TestCase):
         posted = []
         self.enterContext(patch.object(a, "queue_rules", lambda: rules))
         self.enterContext(patch.object(a, "required", lambda _: [{"state": "SUCCESS", "name": c["context"]} for c in rules]))
-        self.enterContext(patch.object(a, "issue_write", lambda path, method, body: posted.append(body["body"]) or
-                                       self.comments.append({"user": {"id": 41898282}, "body": body["body"]})))
+        # #251: a bare `issues/N/comments` path hit api.github.com/issues → 404 → merge_error every wake.
+        self.enterContext(patch.object(a, "issue_write", lambda path, method, body: self.assertEqual(
+            path, f"repos/{a.repo}/issues/7/comments") or posted.append(body["body"]) or
+            self.comments.append({"user": {"id": 41898282}, "body": body["body"]})))
         for runs in ([run("ci-core", "success"), run("ci-ios", "failure")], [run("ci-core", "success"), run("ci-ios", "timed_out")],
                      [run("ci-core", "success")], [run("ci-core", "success"), run("ci-ios", "success")]):
             with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
