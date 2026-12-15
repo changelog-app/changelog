@@ -75,6 +75,36 @@ class RepairTests(unittest.TestCase):
             self.worker["repair"](PR, REPO, [], 17, "synthetic")
         self.assertEqual([c["body"] for c in comments], [self.worker["message"](7, HEAD, self.worker["PROBLEM"])])
 
+    def test_nudge_names_failed_jobs_and_first_failure_annotations(self):
+        # #253: two rounds on one XCTest assertion; the bare nudge let Copilot chase SwiftLint instead.
+        comments = []
+        notes = [{"annotation_level": "notice", "path": ".github", "start_line": 1, "message": "Runner capacity"},
+                 {"annotation_level": "failure", "path": "QuickLogUITests/QuickLogScreenshotTests.swift",
+                  "start_line": 373, "message": "XCTAssertTrue failed @copilot `x`\nnext"}]
+        def api(path, **_):
+            if "/annotations" in path:
+                return notes
+            return comments if "/comments?" in path else [] if "/timeline?" in path else latest
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        def runs(head):
+            return [{"check_runs": [{"id": 5, "name": "ci-ios", "app": {"id": 15368}, "head_sha": head,
+                                     "status": "completed", "conclusion": "failure"}]}]
+        latest = PR | {"mergeable_state": "clean"}
+        self.worker.update(api=api, queue=lambda *_: "clear", credential=post,
+                           api_pages=lambda path: runs(path.split("/commits/")[1].split("/")[0]))
+        self.worker["repair"](latest, REPO, [], 17, "synthetic")
+        first = comments[0]["body"]
+        self.assertIn("\n\nFailed: ci-ios.\n- ci-ios QuickLogUITests/QuickLogScreenshotTests.swift:373: "
+                      "XCTAssertTrue failed copilot x next\n\n<!-- factory-watchdog:nudge:", first)
+        self.assertNotIn("Runner capacity", first)
+        self.assertNotIn("previous attempt", first)
+        latest = PR | {"mergeable_state": "clean", "head": PR["head"] | {"sha": "c" * 40}}
+        self.worker["repair"](latest, REPO, [], 17, "synthetic")
+        self.assertEqual(len(comments), 2)
+        self.assertIn("The previous attempt did not fix this failure.", comments[1]["body"])
+
     def test_build_critic_must_fix_gets_one_linked_copilot_round(self):
         url = f"https://github.com/{REPO}/pull/7#issuecomment-55"
         verdict = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t", "html_url": url,
@@ -120,7 +150,7 @@ class StopTests(unittest.TestCase):
                {"conclusion": "cancelled", "runner_name": "", "steps": []},
                {"conclusion": "skipped", "runner_name": None, "steps": []}]
 
-    def run_stop(self, post, runs=None, jobs=None):
+    def run_stop(self, post, runs=None, jobs=None, main=()):
         from scripts.factory import repair
         pr = PR | {"labels": [], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
                    "head": {"sha": HEAD, "ref": "copilot/x", "repo": REPOSITORY},
@@ -130,6 +160,8 @@ class StopTests(unittest.TestCase):
         def api(path, paginate=False):
             if "/pulls?state=open" in path:
                 return [pr]
+            if "/actions/workflows/ci.yml/runs?" in path:
+                return {"workflow_runs": list(main)}
             if "/actions/runs?" in path:
                 return {"workflow_runs": runs}
             if "/jobs?" in path:
@@ -175,6 +207,20 @@ class StopTests(unittest.TestCase):
         again = self.RED | {"run_attempt": 2}
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[again], jobs=self.STARVED)
         self.assertEqual(posts, [])
+
+    def test_starved_main_push_reruns_once_and_never_a_real_failure(self):
+        # Main runs 49552932325, 49555048635: macOS jobs never acquired a runner, testflight skipped.
+        main = self.RED | {"id": 9, "event": "push", "head_branch": "main", "pull_requests": []}
+        green = self.RED | {"conclusion": "success"}
+        posts = []
+        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[main])
+        self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/9/rerun-failed-jobs", {}))
+        self.assertEqual(posts[1][0], f"repos/{REPO}/issues/147/comments")
+        self.assertIn(f"<!-- factory-ci-rerun:v1:main:{HEAD} -->", posts[1][1]["body"])
+        for later, jobs in ((main | {"run_attempt": 2}, self.STARVED), (main, self.FAILED)):
+            posts.clear()
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=jobs, main=[later])
+            self.assertFalse([p for p in posts if "rerun" in p[0] or "/147/" in p[0]])
 
     def test_two_red_rounds_label_stalled_not_needs_decision(self):
         posts = []

@@ -8,8 +8,10 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-from .canary import APP_LOGIN, LABEL, MARKER, body, canary_day, title
+from .canary import (APP_LOGIN, FILE, FINDING_LABEL, LABEL, MARKER, NOTE, RULE, body, canary_day, finding,
+                     finding_body, finding_title, title)
 from .health_cards import card
+from . import qa_judge
 from .metrics import recent_human_dispatches
 from .owner_identity import is_owner
 from .watchdog import BOT_ID, api, run, timestamp, write_json
@@ -73,6 +75,70 @@ def open_canary(repo, now, weekly=False):
     if canary_day(issue) != day:
         raise RuntimeError("Canary idea not verified")
     return issue["number"]
+
+
+def scan_findings(repo):
+    """[(rule, path, line, note)] from `codeql-swift` annotations on the latest completed main push CI run."""
+    root = f"repos/{repo}"
+    runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1")
+    if not runs["workflow_runs"]:
+        return []
+    run = runs["workflow_runs"][0]
+    if (run["path"], run["head_branch"], run["event"]) != (".github/workflows/ci.yml", "main", "push"):
+        raise ValueError("Unexpected CI run")
+    jobs = api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
+    scan = [job for job in jobs if job["name"] == "codeql-swift"]
+    if len(scan) != 1 or scan[0]["conclusion"] != "failure":
+        return []
+    found = {}
+    for note in api(f"{root}/check-runs/{scan[0]['id']}/annotations?per_page=100"):
+        match = re.fullmatch(rf"({RULE}): (.+)", note.get("message") or "", re.S)
+        line, path = note.get("start_line"), note.get("path") or ""
+        if note.get("annotation_level") != "failure" or not match or not re.fullmatch(FILE, path) or (
+                type(line) is not int or line < 1):
+            continue
+        text = " ".join(re.sub(r"[^A-Za-z0-9 .,:;'()/_-]", " ", match[2]).split())[:200].strip()
+        found.setdefault((match[1], path), (line, text if NOTE.fullmatch(text) else "see the codeql-swift job"))
+    return [(rule, path, line, text) for (rule, path), (line, text) in sorted(found.items())]
+
+
+def open_findings(repo, limit=5):
+    """One App-opened idea per Swift CodeQL rule and file on main, so the planner and Copilot fix it."""
+    found = scan_findings(repo)
+    if not found or api(f"repos/{repo}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+        return []
+    rows = api(f"repos/{repo}/issues?labels={quote(FINDING_LABEL)}&state=open&per_page=100", paginate=True)
+    known, opened = {f for f in map(finding, rows) if f}, []
+    if {key[:2] for key in found} - known and not any(
+            label["name"] == FINDING_LABEL for label in api(f"repos/{repo}/labels?per_page=100", paginate=True)):
+        app_write("POST", f"repos/{repo}/labels", {"name": FINDING_LABEL, "color": "d73a4a",
+                                                    "description": "Swift CodeQL finding on main"})
+    for rule, path, line, text in found:
+        if (rule, path) in known or len(opened) >= limit:
+            continue
+        issue = app_write("POST", f"repos/{repo}/issues", {
+            "title": finding_title(rule, path), "body": finding_body(rule, path, line, text), "labels": [FINDING_LABEL]})
+        if finding(issue) != (rule, path):
+            raise RuntimeError("CodeQL idea not verified")
+        opened.append(issue["number"])
+    return opened
+
+
+def dispatch_agent_qa(repo, now):
+    """Sweep wake, once per UTC day: run Agent QA when App/ or Packages/ changed on main since the last run.
+    Event-driven one-shot (ADR 0018), not polling; its run dispatches the judge."""
+    root = f"repos/{repo}"
+    runs = api(f"{root}/actions/workflows/agent-qa.yml/runs?branch=main&per_page=1")["workflow_runs"]
+    last = runs[0] if runs else None
+    if last and (last["created_at"][:10] == now.date().isoformat() or last["status"] != "completed"):
+        return None
+    head = api(f"{root}/commits/main")["sha"]
+    if last:
+        files = api(f"{root}/compare/{last['head_sha']}...{head}")["files"]
+        if not any(re.match(r"(?:App|Packages)/", f["filename"]) for f in files):
+            return None
+    write_json(f"{root}/actions/workflows/agent-qa.yml/dispatches", "POST", {"ref": "main"})
+    return head
 
 
 def drill_log(repo):
@@ -250,6 +316,17 @@ def main(argv):
     # Any wake opens today's canary; a dead cron must not silence the daily proof.
     cadence = weekly(repo)
     open_canary(repo, now, cadence)
+    try:
+        print(f"CodeQL ideas opened: {open_findings(repo)}")
+    except ERRORS:
+        print("::warning::CodeQL finding ideas skipped.")
+    try:
+        if os.environ.get("SWEEP") == "true":
+            print(f"Agent QA dispatched at: {dispatch_agent_qa(repo, now)}")
+        runs = lambda run: api(f"repos/{repo}/actions/runs/{int(run)}")  # noqa: E731
+        print(f"Agent QA redesign cards: {qa_judge.redesigns(repo, runs)}")
+    except ERRORS:
+        print("::warning::Agent QA dispatch or redesign cards skipped.")
     marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
     if os.environ.get("SWEEP") == "true" or not any(
             marker in c["body"] for c in bot_comments(repo, STATUS)):
