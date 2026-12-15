@@ -20,19 +20,16 @@ struct EstimateBox: View {
       EmptyView()
     case .around(let date):
       let time = Text(date.formatted(date: .omitted, time: .shortened)).bold()
-      card(
-        Text("Next feed estimate: around \(time)"),
-        detail: formattedInterval.map { Text("Every \($0), from your setting") }
-      )
+      card(Text("Next feed estimate: around \(time)"), detail: intervalFootnote)
     }
   }
 
-  private var formattedInterval: String? {
-    let formatter = DateComponentsFormatter()
-    formatter.allowedUnits = [.hour, .minute]
-    formatter.unitsStyle = .abbreviated
-    return formatter.string(
-      from: DateComponents(hour: intervalMinutes / 60, minute: intervalMinutes % 60))
+  private var intervalFootnote: Text {
+    let hours = intervalMinutes / 60
+    let minutes = intervalMinutes % 60
+    if hours == 0 { return Text("Every \(minutes) min, from your setting") }
+    if minutes == 0 { return Text("Every \(hours) h, from your setting") }
+    return Text("Every \(hours) h \(minutes) min, from your setting")
   }
 
   private func card(_ title: Text, detail: Text? = nil) -> some View {

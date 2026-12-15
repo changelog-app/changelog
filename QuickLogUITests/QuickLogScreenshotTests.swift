@@ -294,7 +294,7 @@ extension QuickLogScreenshotTests {
     let estimate = element("nextFeedEstimate", in: app)
     XCTAssertTrue(estimate.waitForExistence(timeout: 10))
     XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-    XCTAssertTrue(estimate.label.contains("from your setting"))
+    XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
     for _ in 0..<8 {
       if scroll.frame.intersection(app.frame).contains(estimate.frame), estimate.isHittable {
         return try capture(app, scroll: scroll, named: name, palette: palette)
