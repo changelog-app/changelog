@@ -24,6 +24,7 @@ final class QATourTests: TourCase {
     nursing()
     diapers()
     privacy()
+    timeline()
     if mode == .light {
       ounces()
       nightAuto()
@@ -198,7 +199,7 @@ final class QATourTests: TourCase {
 
   @MainActor
   private func planned() {
-    let flows = [("timeline", "timelineTab"), ("pumping", "logPumping")]
+    let flows = [("pumping", "logPumping")]
     for (flow, id) in flows {
       step(flow, flow: flow) { try probe(id) }
     }
@@ -207,6 +208,54 @@ final class QATourTests: TourCase {
       XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
       try probe("milkType")
     })
+  }
+
+  /// Partner the next morning: fix the newest mixed diaper, remove an entry, undo.
+  @MainActor
+  private func timeline() {
+    let rows = app.descendants(matching: .any).matching(identifier: "timelineRow")
+    let mixed = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", "mixed"))
+    step("timeline-open", flow: "timeline") {
+      app.tabBars.buttons["Timeline"].tap()
+      XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10), "Timeline shows no entries")
+    }
+    step("timeline-edit", flow: "timeline", restore: { self.closeEditor() }, {
+      let before = mixed.count
+      press(mixed.firstMatch)
+      XCTAssertTrue(app.navigationBars["Edit entry"].waitForExistence(timeout: 10), "Editor did not open")
+      element("entryDiaperKind").tap()
+      app.buttons["Dirty"].tap()
+      app.buttons["entrySave"].tap()
+      wait(for: mixed, count: before - 1, "Mixed diaper not changed to dirty")
+    })
+    step("timeline-delete", flow: "timeline", restore: { self.closeEditor() }, {
+      let before = rows.count
+      press(rows.firstMatch)
+      XCTAssertTrue(app.buttons["entryDelete"].waitForExistence(timeout: 10), "Delete missing")
+      app.buttons["entryDelete"].tap()
+      app.buttons["Remove from timeline"].tap()
+      wait(for: rows, count: before - 1, "Entry not removed")
+      XCTAssertTrue(app.buttons["entryUndo"].waitForExistence(timeout: 10), "Undo missing after removal")
+    })
+    step("timeline-undo", flow: "timeline") {
+      let before = rows.count
+      app.buttons["entryUndo"].tap()
+      wait(for: rows, count: before + 1, "Undo did not restore the entry")
+    }
+    app.tabBars.buttons["Today"].tap()
+  }
+}
+
+extension QATourTests {
+  @MainActor
+  private func wait(for query: XCUIElementQuery, count: Int, _ message: String) {
+    let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", count), object: query)
+    XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 10), .completed, message)
+  }
+
+  @MainActor
+  private func closeEditor() {
+    if app.navigationBars["Edit entry"].exists { app.buttons["Cancel"].firstMatch.tap() }
   }
 
   @MainActor
