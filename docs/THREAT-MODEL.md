@@ -45,6 +45,11 @@ proof of enforcement.
   active). Owner accepts: no app end-to-end encryption; automatic server
   deploys after merge without review; quiet-week pause. Deltas below
   ([design §17](sync-design.md#17-threat-model-deltas)).
+- 2026-12-15: Agent QA ([ADR 0018](decisions/0018-agent-qa.md)). Owner
+  request; job `qa` in `agent-qa.yml` holds `COPILOT_GITHUB_TOKEN` (Copilot
+  Requests, read-only) on a macOS runner while an agent drives the
+  simulator. Shell tool denied, so the agent cannot read its environment;
+  dispatch on `main` only; no write token. Residual: Copilot request spend.
 
 ## Planned sync (not active)
 

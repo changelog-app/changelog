@@ -4,7 +4,7 @@ require "yaml"
 
 # One pinned model per factory role; workflows must match the policy file.
 module FactoryModels
-  ROLES = %w[planner plan_critic threat_detection implementer implementer_sensitive build_critic dependabot].freeze
+  ROLES = %w[planner plan_critic threat_detection implementer implementer_sensitive build_critic dependabot qa_agent].freeze
   MODEL = /\A[a-z0-9][a-z0-9.-]{0,63}(?:\?effort=(?:low|medium|high))?\z/
   # Workflow file => role => where the model is pinned.
   PINS = {
