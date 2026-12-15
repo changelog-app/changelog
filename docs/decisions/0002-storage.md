@@ -23,20 +23,19 @@ phone again does not block access.
 
 Sync each append to disk and read it back before confirming a save. Replay
 complete lines on launch; discard an incomplete final line before the next
-append. Match nursing stops to starts by event ID. Store only the bottle
-unit preference in `UserDefaults`; keep event data in the journal. No App
-Group or backend for quick log.
+append. Match nursing stops and side switches to the open start by event ID.
+A switch adds an event without changing the start time
+([recorded choice A](https://github.com/changelog-app/changelog/issues/222#issuecomment-7719489826)).
+Store the bottle unit and display preference in `UserDefaults`; keep event
+data in the journal. No App Group or backend for quick log.
 
 ## Consequences
 Design offline reconciliation and privacy before implementation. Phase 1A
 shipped no backend.
 
 ## Prototype display preferences
-Use SwiftUI `@AppStorage` with standard app `UserDefaults` for synthetic
-appearance. Default to `system` on clean install. `light` and `dark` overrides
-survive relaunch without a new dependency or backend. Decision only:
-`App/ChangelogApp.swift` has no appearance preference on merged `main`.
-
-Store only `system`, `light`, or `dark`; never store personal or production
-data in this preference. Keep it in the SwiftUI app, outside Core and the
-Phase 2 shared-storage path. Do not sync it or send it as telemetry.
+[ADR 0016](0016-design-language.md) replaces the proposed synthetic
+appearance override with Pebble. Follow system light/dark unless night is
+active. Store only `off`, `on` or `automatic` (default) in
+`@AppStorage("nightPalette")`. Keep this preference local to the app.
+Do not sync it or send it as telemetry.

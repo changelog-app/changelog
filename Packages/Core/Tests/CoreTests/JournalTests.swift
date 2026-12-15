@@ -11,6 +11,38 @@ struct JournalTests {
     try await body(directory.appendingPathComponent("events.jsonl"))
   }
 
+  @Test func switchesPersistSideWithoutRestartingTimer() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let start = CareEvent(kind: .nursingStart(side: nil))
+      let change = CareEvent(kind: .nursingSwitch(startID: start.id, side: .right))
+      let stop = CareEvent(kind: .nursingStop(startID: start.id))
+      await #expect(throws: JournalError.invalidNursingTransition) {
+        try await journal.append(change)
+      }
+      try await journal.append(start)
+      await #expect(throws: JournalError.invalidNursingTransition) {
+        try await journal.append(CareEvent(kind: .nursingSwitch(startID: UUID(), side: .left)))
+      }
+      try await journal.append(change)
+      let relaunched = Journal(url: url)
+      let running = try await Summary(events: relaunched.load())
+      #expect(running.openNursing == start)
+      #expect(running.openSide == .right)
+      try await relaunched.append(stop)
+      await #expect(throws: JournalError.invalidNursingTransition) {
+        try await relaunched.append(CareEvent(kind: .nursingSwitch(startID: start.id, side: .left)))
+      }
+      let events = try await journal.load()
+      #expect(events == [start, change, stop])
+      let finished = Summary(events: events)
+      #expect(finished.openNursing == nil)
+      #expect(finished.openSide == nil)
+      #expect(finished.lastNursing == start)
+      #expect(finished.lastNursingSide == .right)
+    }
+  }
+
   @Test func openAndFinishedSessionsSurviveRelaunch() async throws {
     try await withJournalFile { url in
       let first = Journal(url: url)
@@ -53,7 +85,7 @@ struct JournalTests {
       try handle.seekToEnd()
       try handle.write(contentsOf: Data("{\"id\":".utf8))
       try handle.close()
-      #expect(try await journal.load() == expected)
+      #expect(try await journal.load(recovering: later) == expected)
       try await journal.append(later)
       #expect(try await Journal(url: url).load() == expected + [later])
     }
@@ -86,6 +118,7 @@ struct JournalTests {
       #expect(reloaded == [event])
       #expect(Summary(events: reloaded).openNursing == event)
       await #expect(throws: JournalError.duplicateEvent) { try await journal.append(event) }
+      #expect(try await journal.load() == [event])
     }
   }
 

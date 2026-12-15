@@ -3,225 +3,231 @@ import SwiftUI
 
 struct QuickLogView: View {
   let store: QuickLogStore
+  let now: Date
 
-  @Environment(\.locale) private var locale
+  @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
-  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var bottlePresented = false
   @State private var amount = ""
-  @State private var side: Side?
-  @FocusState private var editingAmount: Bool
+  @State private var lastFailureAnnouncement: String?
 
   var body: some View {
     Group {
       if scenePhase == .active {
         journalContent
+          .navigationTitle(
+            (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
+          )
+          .navigationBarTitleDisplayMode(.large)
       } else {
-        Color(.systemBackground).ignoresSafeArea().accessibilityHidden(true)
+        privacyCover.toolbar(.hidden, for: .navigationBar)
       }
+    }
+    .sheet(isPresented: $bottlePresented) {
+      Group {
+        if scenePhase == .active {
+          BottleEntrySheet(amount: $amount, canSave: store.phase == .ready) { volume in
+            bottlePresented = false
+            save(.bottle(amount: volume))
+          }
+        } else {
+          privacyCover
+        }
+      }
+      .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+      .presentationDragIndicator(.visible)
+      .presentationBackground(palette.background)
     }
     .task(id: scenePhase) {
       if scenePhase == .active { await store.refresh() }
+    }
+    .sensoryFeedback(.success, trigger: store.savedCount)
+    .sensoryFeedback(.warning, trigger: store.failedCount)
+    .onChange(of: store.savedCount) {
+      if case .saved(let event) = store.banner {
+        lastFailureAnnouncement = nil
+        if case .bottle = event.kind { amount = "" }
+        if scenePhase == .active {
+          AccessibilityNotification.Announcement(event.savedTitle).post()
+        }
+      }
+    }
+    .onChange(of: failureAnnouncement) {
+      if store.phase == .ready { lastFailureAnnouncement = nil }
+      guard scenePhase == .active, let failureAnnouncement,
+        lastFailureAnnouncement != failureAnnouncement
+      else { return }
+      lastFailureAnnouncement = failureAnnouncement
+      AccessibilityNotification.Announcement(failureAnnouncement).post()
+    }
+    .task(id: store.savedCount) {
+      guard case .saved(let event) = store.banner else { return }
+      do {
+        try await Task.sleep(for: .seconds(4))
+        store.dismissSaved(event.id)
+      } catch {}
+    }
+  }
+
+  private var privacyCover: some View {
+    palette.background.ignoresSafeArea().accessibilityHidden(true)
+  }
+
+  private var failureAnnouncement: String? {
+    switch store.banner {
+    case .unreadable: return "Can't read your journal. Reload it to keep logging."
+    case .failed(let event) where store.phase != .working:
+      let action = store.phase == .unavailable ? "Reload journal" : "Retry"
+      return "\(event.failedTitle). Your entry is kept on this screen. \(action)."
+    default: return nil
     }
   }
 
   private var journalContent: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
-        Text("Quick log")
-          .font(.largeTitle.bold())
-          .accessibilityAddTraits(.isHeader)
+      VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapToday) {
         if let summary = store.summary {
-          bottleSection(summary)
-          Divider()
-          nursingSection(summary)
-          Divider()
-          diaperSection(summary)
+          FeedCard(summary: summary) { startID, side in
+            save(.nursingSwitch(startID: startID, side: side))
+          }
+          .disabled(store.phase != .ready)
         } else if store.phase != .unavailable {
           ProgressView("Opening journal")
         }
-      }
-      .padding()
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .disabled(store.phase != .ready)
-    }
-    .scrollDismissesKeyboard(.interactively)
-    .safeAreaInset(edge: .top) {
-      if let notice = store.notice {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(notice)
-          if store.phase == .unavailable {
-            Button("Reload journal") { Task { await store.refresh() } }
-              .frame(minHeight: 44)
-          }
+        if typeSize.isAccessibilitySize { actions }
+        if let summary = store.summary {
+          RecordTray(summary: summary, now: now)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.regularMaterial)
+        let version =
+          Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        if let version, let build {
+          Text("Version \(version) (\(build))")
+            .font(.footnote)
+            .foregroundStyle(palette.textSecondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("versionFooter")
+        }
+      }
+      .padding(.horizontal, Pebble.Spacing.screenMargin)
+      .padding(.vertical, Pebble.Spacing.sectionGapToday)
+    }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if !typeSize.isAccessibilitySize {
+        actions
+          .padding(.horizontal, Pebble.Spacing.screenMargin)
+          .padding(.bottom, Pebble.Spacing.logButtonsAboveTabBar)
       }
     }
+    .foregroundStyle(palette.textPrimary)
   }
 
-  private func bottleSection(_ summary: Summary) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
-      heading("Bottle")
-      lastLogged(
-        "Last bottle", date: summary.lastBottle?.date, detail: bottleDetail(summary.lastBottle)
-      )
-      .accessibilityIdentifier("lastBottle")
-      logButton("Log bottle", symbol: "drop.fill", id: "logBottle") {
-        let volume = parsedAmount.map { Volume(value: $0, unit: unit) }
-        editingAmount = false
-        Task {
-          if await store.save(.bottle(amount: volume)) { amount = "" }
-        }
-      }
-      .disabled(!amount.isEmpty && parsedAmount == nil)
-      DisclosureGroup {
-        VStack(alignment: .leading, spacing: 8) {
-          TextField("Amount", text: $amount)
-            .keyboardType(.decimalPad)
-            .textFieldStyle(.roundedBorder)
-            .focused($editingAmount)
-          if !amount.isEmpty && parsedAmount == nil {
-            Text("Enter an amount greater than zero, or leave it blank.")
-          }
-          Picker("Unit", selection: $unit) {
-            ForEach(VolumeUnit.allCases, id: \.self) { unit in
-              Text(unitName(unit))
-                .accessibilityLabel(unit == .milliliters ? "Milliliters" : "Fluid ounces")
-                .tag(unit)
+  private var actions: some View {
+    VStack(spacing: Pebble.Spacing.bannerAboveButtons) {
+      if let banner = store.banner {
+        QuickLogBanner(banner: banner, phase: store.phase) {
+          Task {
+            if store.phase == .unavailable {
+              await store.refresh()
+            } else {
+              _ = await store.retry()
             }
           }
-          .pickerStyle(.segmented)
         }
-        .padding(.vertical, 4)
-      } label: {
-        Text(
-          amount.isEmpty ? "Bottle amount (optional)" : "Bottle amount: \(amount) \(unitName(unit))"
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+      }
+      if let summary = store.summary {
+        QuickLogActions(
+          open: summary.openNursing, showBottle: { bottlePresented = true }, save: save
         )
+        .disabled(store.phase != .ready)
       }
     }
+    .animation(
+      reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.4, dampingFraction: 0.9),
+      value: store.banner != nil)
   }
 
-  private func nursingSection(_ summary: Summary) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
-      heading("Nursing")
-      lastLogged(
-        "Last nursing session", date: summary.lastNursingEnd, detail: sideName(summary.lastNursing))
-      if let open = summary.openNursing {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-          let elapsed = Duration.seconds(max(0, context.date.timeIntervalSince(open.date)))
-          let label = sideName(open).map { "Nursing (\($0))" } ?? "Nursing"
-          Text("\(label): \(elapsed.formatted(.time(pattern: .hourMinuteSecond)))")
-            .monospacedDigit()
-            .accessibilityLabel("\(label), elapsed time")
-            .accessibilityValue(
-              elapsed.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))
+  private func save(_ kind: CareEvent.Kind) {
+    Task { _ = await store.save(kind) }
+  }
+}
+
+extension CareEvent {
+  fileprivate var savedTitle: String {
+    switch kind {
+    case .bottle: "Bottle saved on this iPhone"
+    case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved on this iPhone"
+    case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved on this iPhone"
+    }
+  }
+
+  fileprivate var failedTitle: String {
+    switch kind {
+    case .bottle: "Couldn't save the bottle"
+    case .diaper: "Couldn't save the diaper"
+    case .nursingStart, .nursingSwitch, .nursingStop: "Couldn't save the feed"
+    }
+  }
+}
+
+private struct QuickLogBanner: View {
+  let banner: QuickLogStore.Banner
+  let phase: QuickLogStore.Phase
+  let retry: () -> Void
+
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    Group {
+      switch banner {
+      case .saved(let event):
+        HStack {
+          Image(systemName: "checkmark.circle").accessibilityHidden(true)
+          Text(event.savedTitle)
+            .font(Pebble.TypeStyle.bannerTitle)
+            .accessibilityIdentifier("savedBanner")
         }
-        logButton("Stop nursing", symbol: "stop.fill", id: "stopNursing") {
-          Task { _ = await store.save(.nursingStop(startID: open.id)) }
-        }
-      } else {
-        Picker("Nursing side", selection: $side) {
-          Text("No side selected").tag(nil as Side?)
-          ForEach(Side.allCases, id: \.self) { side in
-            Text(side.rawValue.capitalized).tag(Optional(side))
-          }
-        }
-        .pickerStyle(.menu)
-        logButton("Start nursing", symbol: "play.fill", id: "startNursing") {
-          Task {
-            if await store.save(.nursingStart(side: side)) { side = nil }
-          }
-        }
+      case .failed(let event):
+        failure(title: event.failedTitle, detail: "Your entry is kept on this screen.")
+      case .unreadable:
+        failure(title: "Can't read your journal", detail: "Reload it to keep logging.")
       }
     }
+    .padding(.leading, Pebble.Spacing.bannerPaddingLeading)
+    .padding(.trailing, Pebble.Spacing.bannerPaddingTrailing)
+    .padding(.vertical, Pebble.Spacing.bannerPaddingVertical)
+    .frame(maxWidth: .infinity, minHeight: Pebble.Size.bannerMinHeight, alignment: .leading)
+    .pebbleRaised(radius: Pebble.Radius.banner)
   }
 
-  private func diaperSection(_ summary: Summary) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
-      heading("Diaper")
-      lastLogged(
-        "Last diaper", date: summary.lastDiaper?.date, detail: diaperDetail(summary.lastDiaper))
-      ForEach(DiaperKind.allCases, id: \.self) { kind in
-        let name = kind.rawValue.capitalized
-        logButton("\(name) diaper", symbol: "plus", id: "log\(name)") {
-          Task { _ = await store.save(.diaper(kind)) }
+  private func failure(title: String, detail: String) -> some View {
+    let vertical = typeSize.isAccessibilitySize
+    let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+    return layout {
+      HStack {
+        Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
+        VStack(alignment: .leading) {
+          Text(title).font(Pebble.TypeStyle.bannerTitle)
+          Text(detail).font(Pebble.TypeStyle.bannerSubtitle).foregroundStyle(palette.textSecondary)
         }
+        .accessibilityElement(children: .combine)
       }
-    }
-  }
-
-  private var parsedAmount: Double? {
-    let separator = locale.decimalSeparator ?? "."
-    let parts = amount.components(separatedBy: separator)
-    guard parts.count <= 2,
-      parts.allSatisfy({ $0.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains) })
-    else { return nil }
-    let formatter = NumberFormatter()
-    formatter.locale = locale
-    formatter.numberStyle = .decimal
-    guard let value = formatter.number(from: amount)?.doubleValue, value.isFinite, value > 0 else {
-      return nil
-    }
-    return value
-  }
-
-  private func unitName(_ unit: VolumeUnit) -> String {
-    switch unit {
-    case .milliliters: "mL"
-    case .fluidOunces: "fl oz"
-    }
-  }
-
-  private func bottleDetail(_ event: CareEvent?) -> String? {
-    guard case .bottle(let volume?) = event?.kind else { return nil }
-    return "\(volume.value.formatted()) \(unitName(volume.unit))"
-  }
-
-  private func sideName(_ event: CareEvent?) -> String? {
-    guard case .nursingStart(let side?) = event?.kind else { return nil }
-    return side.rawValue.capitalized
-  }
-
-  private func diaperDetail(_ event: CareEvent?) -> String? {
-    guard case .diaper(let kind) = event?.kind else { return nil }
-    return kind.rawValue.capitalized
-  }
-
-  private func heading(_ title: String) -> some View {
-    Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-  }
-
-  private func lastLogged(_ label: String, date: Date?, detail: String?) -> some View {
-    TimelineView(.periodic(from: .now, by: 30)) { context in
-      let text = date.map { date in
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = locale
-        formatter.unitsStyle = .short
-        let relative =
-          abs(date.timeIntervalSince(context.date)) < 60
-          ? "just now" : formatter.localizedString(for: date, relativeTo: context.date)
-        return [relative, detail].compactMap { $0 }.joined(separator: ", ")
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Button(action: retry) {
+        Label(
+          phase == .unavailable ? "Reload journal" : "Retry", systemImage: "arrow.counterclockwise"
+        )
+        .font(Pebble.TypeStyle.pillLabel)
+        .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+        .frame(minHeight: Pebble.Size.pillHeight)
       }
-      Text("\(label): \(text ?? "none yet")")
-        .foregroundStyle(.secondary)
+      .buttonStyle(PebbleButtonStyle())
+      .disabled(phase == .working)
     }
-  }
-
-  private func logButton(
-    _ title: String,
-    symbol: String,
-    id: String,
-    action: @escaping () -> Void
-  ) -> some View {
-    Button(action: action) {
-      Label(title, systemImage: symbol)
-        .font(.headline)
-        .frame(maxWidth: .infinity, minHeight: 60)
-    }
-    .buttonStyle(.borderedProminent)
-    .accessibilityIdentifier(id)
   }
 }

@@ -2,165 +2,175 @@ import UIKit
 import XCTest
 
 final class QuickLogScreenshotTests: XCTestCase {
+  private enum Palette {
+    case light, dark, night
+  }
+
   @MainActor
   func testSyntheticQuickLog() throws {
-    let app = try launchWithSyntheticJournal(appearance: .light)
-    app.terminate()
-    XCUIDevice.shared.appearance = .light
-    app.launch()
-    let heading = app.staticTexts["Quick log"]
-    XCTAssertTrue(heading.waitForExistence(timeout: 10))
-    let standardHeight = heading.frame.height
-    let light = try captureJournal(app, named: "quick-log-light", dark: false)
+    let app = try launchWithSyntheticJournal(.light)
+    let feed = element("runningFeed", in: app)
+    let standardFeedHeight = feed.frame.height
+    let standardButtonWidth = app.buttons["logBottle"].frame.width
+    let light = try captureJournal(app, named: "quick-log-light", palette: .light)
 
     app.terminate()
-    app.launchArguments = [
+    app.launchArguments += [
       "-UIPreferredContentSizeCategoryName",
       UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
     ]
-    XCUIDevice.shared.appearance = .light
     app.launch()
-    XCTAssertTrue(heading.waitForExistence(timeout: 10))
-    XCTAssertGreaterThan(heading.frame.height, standardHeight)
-    let accessibility = try captureJournal(app, named: "quick-log-ax", dark: false)
-    app.buttons["logMixed"].tap()
-    XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 10))
+    XCTAssertTrue(feed.waitForExistence(timeout: 10))
+    XCTAssertGreaterThan(feed.frame.height, standardFeedHeight)
+    let accessibility = try captureJournal(app, named: "quick-log-ax", palette: .light)
+    let diaper = app.buttons["logDiaper"]
+    let stop = app.buttons["stopNursing"]
+    let scroll = app.scrollViews.firstMatch
+    // At AX sizes the log controls scroll above the records and version footer.
+    for _ in 0..<8 where !stop.isHittable { drag(scroll, from: 0.25, to: 0.65) }
+    let bottle = app.buttons["logBottle"]
+    XCTAssertGreaterThan(bottle.frame.width, standardButtonWidth)
+    XCTAssertLessThanOrEqual(stop.frame.maxY, bottle.frame.minY)
+    for _ in 0..<8 where !diaper.isHittable { drag(scroll, from: 0.65, to: 0.25) }
+    diaper.tap()
+    XCTAssertTrue(app.buttons["Dirty"].exists)
+    app.buttons["Mixed"].tap()
+    assertSaved("Mixed diaper saved on this iPhone", in: app)
     (light + accessibility).forEach(add)
   }
 
   @MainActor
   func testSyntheticQuickLogDark() throws {
-    let app = try launchWithSyntheticJournal(appearance: .dark)
-    app.terminate()
-    XCUIDevice.shared.appearance = .dark
-    app.launch()
-    try captureJournal(app, named: "quick-log-dark", dark: true).forEach(add)
+    let app = try launchWithSyntheticJournal(.dark)
+    try captureJournal(app, named: "quick-log-dark", palette: .dark).forEach(add)
   }
 
   @MainActor
-  private func launchWithSyntheticJournal(
-    appearance: XCUIDevice.Appearance
-  ) throws -> XCUIApplication {
+  func testSyntheticQuickLogNight() throws {
+    let app = try launchWithSyntheticJournal(.night)
+    try captureJournal(app, named: "quick-log-night", palette: .night).forEach(add)
+  }
+
+  @MainActor
+  private func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment["FRESH_QUICK_LOG_SIMULATOR"] == "1",
       "Capture only on a fresh synthetic simulator."
     )
     continueAfterFailure = false
     let app = XCUIApplication()
-    XCUIDevice.shared.appearance = appearance
+    app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"]
+    XCUIDevice.shared.appearance = palette == .dark ? .dark : .light
     app.launch()
     seedJournal(app)
+    // Relaunch before capturing: the running session, switched side and records must survive.
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
     return app
   }
 
   @MainActor
+  private func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any).matching(identifier: id).firstMatch
+  }
+
+  @MainActor
+  private func assertSaved(_ title: String, in app: XCUIApplication) {
+    let banner = app.staticTexts.matching(identifier: "savedBanner")
+      .matching(NSPredicate(format: "label == %@", title)).firstMatch
+    XCTAssertTrue(banner.waitForExistence(timeout: 10), title)
+  }
+
+  @MainActor
   private func seedJournal(_ app: XCUIApplication) {
+    let bottle = app.buttons["logBottle"]
+    XCTAssertTrue(bottle.waitForExistence(timeout: 10))
+    bottle.tap()
+    let amount = app.textFields["bottleAmount"]
+    amount.tap()
+    amount.typeText("120")
+    let saveBottle = app.buttons["saveBottle"]
+    let sheet = app.scrollViews.containing(.textField, identifier: "bottleAmount").firstMatch
+    for _ in 0..<4 where !saveBottle.isHittable { drag(sheet, from: 0.65, to: 0.25) }
+    saveBottle.tap()
+    assertSaved("Bottle saved on this iPhone", in: app)
+
+    // Appearance runs and Xcode retries share the disposable synthetic journal.
+    let stop = app.buttons["stopNursing"]
+    if stop.exists { stop.tap() }
+    let start = app.buttons["logNursing"]
+    XCTAssertTrue(start.waitForExistence(timeout: 10))
+    start.tap()
+    app.buttons["Left"].tap()
+    XCTAssertTrue(stop.waitForExistence(timeout: 10))
+    let feed = element("runningFeed", in: app)
+    XCTAssertEqual(feed.label, "Nursing, left side")
+    let switchSide = app.buttons["switchSide"]
+    switchSide.tap()
+    let switched = NSPredicate(format: "label == %@", "Nursing, right side")
+    expectation(for: switched, evaluatedWith: feed)
+    waitForExpectations(timeout: 10)
+
+    app.buttons["logDiaper"].tap()
+    app.buttons["Wet"].tap()
+    assertSaved("Wet diaper saved on this iPhone", in: app)
+  }
+
+  @MainActor
+  private func captureJournal(
+    _ app: XCUIApplication, named name: String, palette: Palette
+  ) throws -> [XCTAttachment] {
+    XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.navigationBars["Today"].exists || app.navigationBars["Tonight"].exists)
+    let feed = element("runningFeed", in: app)
+    XCTAssertEqual(feed.label, "Nursing, right side")
+    XCTAssertFalse((feed.value as? String ?? "").isEmpty)
+    let bottle = element("lastBottle", in: app)
+    let diaper = element("lastDiaper", in: app)
+
+    let footer = element("versionFooter", in: app)
     let scroll = app.scrollViews.firstMatch
-    let logBottle = app.buttons["logBottle"]
-    XCTAssertTrue(logBottle.waitForExistence(timeout: 10))
-    // Both appearance runs and Xcode retries share the disposable synthetic simulator.
-    if app.staticTexts["lastBottle"].label == "Last bottle: none yet" {
-      logBottle.tap()
-      XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 10))
+    let controls = ["logBottle", "stopNursing", "logDiaper", "switchSide"].map { app.buttons[$0] }
+    var remaining = [feed, bottle, diaper, footer] + controls
+    var attachments: [XCTAttachment] = []
+    for page in 1...8 {
+      attachments.append(
+        try capture(app, scroll: scroll, named: "\(name)-\(page)", palette: palette))
+      remaining.removeAll { element in
+        guard element.exists else { return false }
+        let frame = element.frame
+        // A pinned dock sits outside the scrolling content. Check it against the window instead.
+        let bounds =
+          element.elementType == .button ? app.frame : scroll.frame.intersection(app.frame)
+        guard !frame.isEmpty && bounds.contains(frame) && element.isHittable else { return false }
+        if element.identifier == "lastBottle" {
+          XCTAssertTrue(element.label.hasPrefix("Bottle, 120 mL"))
+        } else if element.identifier == "lastDiaper" {
+          XCTAssertTrue(element.label.hasPrefix("Diaper, wet"))
+        }
+        return true
+      }
+      if remaining.isEmpty {
+        return attachments
+      }
+      drag(scroll, from: 0.75, to: 0.25)
     }
-
-    let stopNursing = app.buttons["stopNursing"]
-    if !stopNursing.exists {
-      let startNursing = app.buttons["startNursing"]
-      reveal(startNursing, in: scroll)
-      startNursing.tap()
-      XCTAssertTrue(stopNursing.waitForExistence(timeout: 10))
-    }
-
-    let lastWet = lastWetDiaper(in: app)
-    if !lastWet.exists {
-      let wetDiaper = app.buttons["logWet"]
-      reveal(wetDiaper, in: scroll)
-      wetDiaper.tap()
-      XCTAssertTrue(lastWet.waitForExistence(timeout: 10))
-    }
+    XCTFail("\(name) did not show: \(remaining.map(\.debugDescription))")
+    return []
   }
 
   @MainActor
-  private func lastWetDiaper(in app: XCUIApplication) -> XCUIElement {
-    app.staticTexts.matching(
-      NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Last diaper:", ", Wet")
-    ).firstMatch
-  }
-
-  @MainActor
-  private func reveal(_ element: XCUIElement, in scroll: XCUIElement) {
-    for _ in 0..<8 where !visible(element, in: scroll) { scrollDown(scroll) }
-    XCTAssertTrue(visible(element, in: scroll) && element.isHittable)
-  }
-
-  @MainActor
-  private func visible(_ element: XCUIElement, in scroll: XCUIElement) -> Bool {
-    guard element.exists else { return false }
-    let frame = element.frame
-    return !frame.isEmpty && scroll.frame.contains(frame)
-  }
-
-  @MainActor
-  private func scrollDown(_ scroll: XCUIElement) {
-    let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-    let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+  private func drag(_ scroll: XCUIElement, from startY: CGFloat, to endY: CGFloat) {
+    let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
+    let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
     // Hold at the end of the drag to prevent momentum before measuring or capturing.
     start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
   }
 
   @MainActor
-  private func captureJournal(
-    _ app: XCUIApplication, named name: String, dark: Bool
-  ) throws -> [XCTAttachment] {
-    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
-    let scroll = app.scrollViews.firstMatch
-    let texts = app.staticTexts
-    let lastBottle = texts["lastBottle"].label
-    XCTAssertTrue(lastBottle.hasPrefix("Last bottle:"))
-    XCTAssertNotEqual(lastBottle, "Last bottle: none yet")
-    XCTAssertTrue(app.buttons["stopNursing"].exists)
-    XCTAssertTrue(lastWetDiaper(in: app).exists)
-    let bottom = app.buttons["logMixed"]
-    var remaining =
-      [
-        texts["Quick log"], texts["Bottle"], texts["lastBottle"], texts["Nursing"],
-        texts["Nursing, elapsed time"], texts["Diaper"], lastWetDiaper(in: app),
-      ] + ["logBottle", "stopNursing", "logWet", "logDirty", "logMixed"].map { app.buttons[$0] }
-
-    var attachments: [XCTAttachment] = []
-    for page in 1...8 {
-      attachments.append(try capture(app, scroll: scroll, named: "\(name)-\(page)", dark: dark))
-      remaining.removeAll { visible($0, in: scroll) }
-      let frame = bottom.frame
-      scrollDown(scroll)
-      let settledFrame = settledFrame(of: bottom)
-      if visible(bottom, in: scroll) && settledFrame == frame {
-        XCTAssertTrue(
-          remaining.isEmpty, "\(name) did not show: \(remaining.map(\.debugDescription))")
-        return attachments
-      }
-    }
-    XCTFail("\(name) did not reach the bottom in eight parts")
-    return []
-  }
-
-  @MainActor
-  private func settledFrame(of element: XCUIElement) -> CGRect {
-    var previous = element.frame
-    for _ in 0..<5 {
-      RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
-      let current = element.frame
-      if current == previous { return current }
-      previous = current
-    }
-    XCTFail("Quick Log scroll did not settle")
-    return previous
-  }
-
-  @MainActor
   private func capture(
-    _ app: XCUIApplication, scroll: XCUIElement, named name: String, dark: Bool
+    _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette
   ) throws -> XCTAttachment {
     let screenshot = app.screenshot()
     let image = try XCTUnwrap(screenshot.image.cgImage)
@@ -168,36 +178,26 @@ final class QuickLogScreenshotTests: XCTestCase {
     let viewport = scroll.frame.intersection(window)
     let scaleX = CGFloat(image.width) / window.width
     let scaleY = CGFloat(image.height) / window.height
-    // Sample x=2–10 pt, below the top safe area and above the version footer.
+    // Gutter at x=2–10 pt excludes cards. Its sRGB red channel distinguishes all three backgrounds.
     let strip = CGRect(
-      x: 2 * scaleX, y: (viewport.minY - window.minY) * scaleY,
-      width: 8 * scaleX, height: viewport.height * scaleY)
+      x: 2 * scaleX, y: (viewport.midY - window.minY) * scaleY,
+      width: 8 * scaleX, height: 8 * scaleY)
     let gutter = try XCTUnwrap(image.cropping(to: strip.integral))
-    let width = gutter.width
-    let height = gutter.height
+    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
     let pixels = try XCTUnwrap(
       CGContext(
-        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
-    pixels.draw(gutter, in: CGRect(x: 0, y: 0, width: width, height: height))
-    let gray = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
-    let stride = pixels.bytesPerRow
-    var sum = 0
-    for row in 0..<height {
-      for column in 0..<width {
-        sum += Int(gray[row * stride + column])
-      }
+        data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+        bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
+    pixels.draw(gutter, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    let red = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self).pointee
+    switch palette {
+    case .light: XCTAssertGreaterThan(red, 180, "\(name) missing light background")
+    case .dark: XCTAssertTrue((12...60).contains(red), "\(name) missing dark background")
+    case .night: XCTAssertLessThan(red, 8, "\(name) missing black night background")
     }
-    let average = Double(sum) / (255 * Double(width * height))
-
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
     attachment.lifetime = .keepAlways
-    if dark {
-      XCTAssertLessThan(average, 0.3, "\(name) has a light background")
-    } else {
-      XCTAssertGreaterThan(average, 0.7, "\(name) has a dark background")
-    }
     return attachment
   }
 }

@@ -11,7 +11,7 @@ beyond selected backend dependencies.
 
 ## MVP checklist
 
-- [x] Quick log: bottle, nursing timer with optional side, wet/dirty/mixed diaper.
+- [x] Quick log: bottle, nursing timer with optional side and mid-feed side switching, wet/dirty/mixed diaper.
 - [ ] Three to five Siri App Shortcuts.
 - [ ] Control Center and Action-button log controls.
 - [ ] Home widget and opt-in Lock Screen widget showing times only.

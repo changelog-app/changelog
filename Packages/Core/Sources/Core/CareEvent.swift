@@ -26,6 +26,7 @@ public struct CareEvent: Codable, Equatable, Identifiable, Sendable {
   public enum Kind: Codable, Equatable, Sendable {
     case bottle(amount: Volume?)
     case nursingStart(side: Side?)
+    case nursingSwitch(startID: UUID, side: Side)
     case nursingStop(startID: UUID)
     case diaper(DiaperKind)
   }

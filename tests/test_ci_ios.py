@@ -149,17 +149,21 @@ esac
             for dark in (False, True):
                 attachments = root / ("quick-log-attachments-dark" if dark else "quick-log-attachments")
                 attachments.mkdir()
-                manifest = []
+                by_test = {}
                 selected = [name for name in names if name.startswith("quick-log-dark-") == dark]
                 for index, name in enumerate(selected):
                     filename = f"{index}.png"
                     (attachments / filename).write_bytes(png)
-                    manifest.append({"exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png"})
-                test = "testSyntheticQuickLogDark" if dark else "testSyntheticQuickLog"
-                (attachments / "manifest.json").write_text(json.dumps([{
-                    "testIdentifier": f"QuickLogScreenshotTests/{test}()",
-                    "attachments": manifest,
-                }]))
+                    test = "testSyntheticQuickLogDark" if dark else "testSyntheticQuickLog"
+                    if name.startswith("quick-log-night-"):
+                        test = "testSyntheticQuickLogNight"
+                    by_test.setdefault(test, []).append({
+                        "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
+                    })
+                (attachments / "manifest.json").write_text(json.dumps([
+                    {"testIdentifier": f"QuickLogScreenshotTests/{test}()", "attachments": entries}
+                    for test, entries in by_test.items()
+                ]))
             result = subprocess.run(
                 ["bash", "-eo", "pipefail", "-c", export["run"]],
                 capture_output=True, text=True, env=os.environ | {
@@ -169,13 +173,18 @@ esac
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
-        names = ["quick-log-light-1", "quick-log-dark-1", "quick-log-dark-2", "quick-log-ax-1"]
+        names = ["quick-log-light-1", "quick-log-dark-1", "quick-log-dark-2", "quick-log-night-1", "quick-log-ax-1"]
         result, exported = self.export([*reversed(names), "Screenshot", "quick-log-dark-10"])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(exported, sorted(f"{name}.png" for name in names))
 
     def test_rejects_missing_or_duplicate_pages(self):
-        for dark_pages in ([], ["quick-log-dark-2"], ["quick-log-dark-1"] * 2):
-            with self.subTest(dark_pages=dark_pages):
-                result, _ = self.export(["quick-log-light-1", "quick-log-ax-1", *dark_pages])
+        modes = ("light", "dark", "night", "ax")
+        for missing in modes:
+            with self.subTest(missing=missing):
+                result, _ = self.export([f"quick-log-{mode}-1" for mode in modes if mode != missing])
+                self.assertNotEqual(result.returncode, 0)
+        for night_pages in (["quick-log-night-2"], ["quick-log-night-1"] * 2):
+            with self.subTest(night_pages=night_pages):
+                result, _ = self.export(["quick-log-light-1", "quick-log-dark-1", "quick-log-ax-1", *night_pages])
                 self.assertNotEqual(result.returncode, 0)

@@ -27,6 +27,7 @@ There are three palettes:
 | `night` | Night palette active | App-owned. Flat, warm amber on black |
 
 Night setting: Settings > Display > Night palette, with **Off**, **On** and **Automatic** (default). Automatic is active from 10:00 PM to 6:00 AM local time. Store it in `@AppStorage("nightPalette")`.
+Until Changelog has a Settings screen, use iOS Settings > Apps > Changelog > Display > Night palette.
 
 Resolve the mode once at the root and pass it down:
 
@@ -230,6 +231,12 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 
 ### Today (Quick log), with a feed running
 
+Local journal version: omit the Caregivers button, estimate and tab bar. Show
+the start time and record ages without attribution or sync status. Records
+stay read-only: no chevron or edit hint. Bottle opens a sheet for the optional
+amount and unit. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
+side. Keep the existing version footer at the end of the scroll content.
+
 Top to bottom inside a `ScrollView`, 16 pt side margins:
 
 1. **Nav bar.** Large title "Today" (or "Tonight" from 8 PM to 6 AM), plus a top-trailing glass button with `person.2` (label "Caregivers"). For the rounded large title, use `UINavigationBarAppearance` with a bold 34 pt `UIFont` whose descriptor is `.withDesign(.rounded)`.
@@ -326,6 +333,8 @@ Section rules:
 - On Today: a raised capsule, 44 tall, with `arrow.left.arrow.right` and "Switch to right" or "Switch to left" (`pillLabel`, `textPrimary`).
 - In the accessory: an outlined capsule, 46 tall, with a 1.5 pt `estimateOutline` stroke, no fill, and the same label.
 - Switching records the side change at the tap time. The timer keeps running.
+  Link each side change to the open start ID
+  ([recorded choice A](https://github.com/changelog-app/changelog/issues/222#issuecomment-7719489826)).
 
 ### Estimate box
 - Dashed outline only. Not tappable on Today; a tap may open an explanation sheet later, but it must never set an alarm or reminder.
@@ -342,6 +351,7 @@ Section rules:
 ### Saved banner
 - A raised rounded rectangle (radius 22, min height 56), 16 above the log buttons.
 - Leading icon `icloud.and.arrow.up` (waiting) or `checkmark.icloud` (synced).
+- Before sync ships, use `checkmark.circle` and omit the sync subtitle.
 - Title, for example "Feed saved on this iPhone" (`bannerTitle`); subtitle "Waiting to sync with Partner" (`bannerSubtitle`).
 - Shown only after the local write commits. It dismisses after 4 seconds.
 - Post `AccessibilityNotification.Announcement("Feed saved on this iPhone").post()`.
@@ -392,11 +402,9 @@ Read Reduce Motion with `@Environment(\.accessibilityReduceMotion)`.
 
 | Event | SwiftUI | UIKit equivalent |
 |---|---|---|
-| Press a log button, Switch or Stop (light and dark only) | `.sensoryFeedback(.impact(flexibility: .soft), trigger: pressCount)` | `UIImpactFeedbackGenerator(style: .soft).impactOccurred()` |
-| Press at night | None | None |
+| Press a log button, Switch or Stop | None | None |
 | Save committed (any entry, also at night) | `.sensoryFeedback(.success, trigger: savedCount)` | `UINotificationFeedbackGenerator().notificationOccurred(.success)` |
 | Save failed | `.sensoryFeedback(.warning, trigger: failedCount)` | `UINotificationFeedbackGenerator().notificationOccurred(.warning)` |
-| Feed started (after the start is saved) | `.sensoryFeedback(.impact(flexibility: .soft), trigger: startCount)` | `UIImpactFeedbackGenerator(style: .soft)` |
 | Partner's entry synced in | None | None |
 
 Trigger `savedCount` only from the persistence layer's success callback, never from the button action.
@@ -517,7 +525,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
   - Never say the partner has seen something.
 - **One running feed at a time.** If the partner stops it on their phone, this phone's card changes to the idle Last feed card on the next sync.
 - **Estimate:** the average interval of the last 3 feeds, added to the last feed's start. It is always labelled as an estimate, with no countdown and no notifications.
-- **Night palette:** see section 2. It never changes data or behavior, only colors, depth and press haptics.
+- **Night palette:** see section 2. It changes colors, depth and press motion, never journal data.
 
 ## 17. Mockups
 
