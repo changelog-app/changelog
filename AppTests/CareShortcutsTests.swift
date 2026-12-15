@@ -131,6 +131,30 @@ struct CareShortcutsTests {
     #expect(!CareLog.needsFirstUnlock(mismatch, protectedDataAvailable: false))
   }
 
+  @Test func unverifiedDiaperReturnsFailureDialog() async throws {
+    let mismatch: @Sendable (URL, UInt64) throws -> Data = { _, _ in Data() }
+    try await withEnvironment(readBack: mismatch) { env in
+      var diaper = LogDiaperIntent()
+      diaper.kind = .wet
+      let reply = await diaper.reply(env: env)
+      #expect(reply == "Couldn't save the diaper. Open Changelog to check.")
+    }
+  }
+
+  @Test func firstUnlockUsesSameWordingForThrownErrorAndSiriDialog() async throws {
+    try await withEnvironment { environment in
+      var env = environment
+      env.commit = { _, _ in .needsFirstUnlock }
+      let error = await #expect(throws: CareIntentError.self) {
+        try await LogBottleIntent().reply(env: env)
+      }
+      let reply = await StartNursingIntent().reply(env: env)
+      #expect(error?.errorDescription == "Unlock your iPhone once, then try again.")
+      #expect(reply == error?.errorDescription)
+      #expect(try await env.journal.load().isEmpty)
+    }
+  }
+
   @Test func lastFeedReadsNewestBottleOrNursingWithoutWriting() async throws {
     try await withEnvironment { env in
       let now = Date()

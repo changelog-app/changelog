@@ -8,7 +8,7 @@ struct CareIntentError: LocalizedError {
 
 struct LogBottleIntent: AppIntent {
   static let title: LocalizedStringResource = "Log a bottle"
-  static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+  static let supportedModes: IntentModes = .background
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   #if compiler(>=6.4)

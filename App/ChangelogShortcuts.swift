@@ -6,13 +6,16 @@ import Foundation
 struct ShortcutEnvironment {
   let journal: Journal
   let defaults: UserDefaults
+  var commit: @MainActor (CareEvent, Journal) async -> CommitResult = {
+    await CareLog.commit($0, journal: $1)
+  }
 
   static var live: Self { Self(journal: CareJournal.shared, defaults: .standard) }
 
   fileprivate func saveVerified(
     _ kind: CareEvent.Kind, label: String, noun: String
   ) async throws -> String {
-    switch await CareLog.commit(CareEvent(kind: kind), journal: journal) {
+    switch await commit(CareEvent(kind: kind), journal) {
     case .saved: "\(label) saved on this iPhone."
     case .alreadyRunning(let start):
       "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."

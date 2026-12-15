@@ -14,7 +14,7 @@ flowchart LR
     Person[Caregiver] --> App[SwiftUI app]
     Person --> Siri[Siri and Shortcuts]
     Siri --> Intent[App Intents in app target]
-    Bottle[Bottle control] -->|LogBottleIntent| Intent
+    Bottle[Bottle control device spike] -. LogBottleIntent .-> Intent
     App --> Save[CareLog commit]
     Intent --> Save
     Save --> Core[Core package]
@@ -43,14 +43,20 @@ Keep cloud replaceable so another client stays possible.
 
 ### Locked-device check for the bottle control
 
-Use synthetic entries on an Action-button iPhone. Add **Log bottle** to Control
+The default app does not embed the control. For the device check, generate
+`ChangelogControlSpike.xcodeproj` with `xcodegen generate --spec project-control-spike.yml`.
+Build and install its Changelog scheme in Debug. Use synthetic entries on an Action-button iPhone.
+Add **Log bottle** to Control
 Center and select the same control in Settings > Action Button > Controls.
 Allow Control Center access while locked. Restart, unlock once, then lock again
 without launching Changelog. Press the control. Check that the phone stays
 locked and Changelog does not appear. Unlock and check Quick log for one new
 bottle without an amount. Repeat from a cold start using the Action button.
-Test on the minimum supported iOS and the current release. A missing entry,
-unlock prompt or foreground launch fails the check. Simulator tests cannot
+Test on iOS 26.0 and iOS 27 with the iOS 27 SDK. Only iOS 27 has an explicit
+main-process execution target. On iOS 26, [control intents normally run in the
+extension](https://developer.apple.com/documentation/appintents/configuring-the-runtime-behavior-of-your-app-intents),
+where this intent must refuse the write. Record the OS build and result for
+each surface. A missing entry, unlock prompt or foreground launch fails the check. Simulator tests cannot
 establish this behavior.
 
 ## Factory

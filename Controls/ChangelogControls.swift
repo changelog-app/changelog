@@ -12,7 +12,7 @@ private struct LogBottleControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
     StaticControlConfiguration(kind: "com.kivarsha.changelog.log-bottle") {
       ControlWidgetButton(action: LogBottleIntent()) {
-        Label("Log bottle", systemImage: "waterbottle")
+        Label("Log bottle", image: "glyph-bottle")
       }
     }
     .displayName("Log bottle")
