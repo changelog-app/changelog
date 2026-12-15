@@ -256,7 +256,8 @@ Owner ideas still use gh-aw sanitized text.
 ### Builds
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
-completion wakes controller. 6-hourly schedule rebuilds both unsigned
+completion wakes controller. Red PR `ci-ios` uploads XCTest failure
+screenshots as artifact `ci-ios-failure` (7 days). 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 `ci-ios`, `main` push only, env `testflight`) archives unsigned, signs at
