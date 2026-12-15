@@ -1,5 +1,6 @@
 import Core
 import Foundation
+import WidgetKit
 #if canImport(UIKit)
   import UIKit
 #endif
@@ -20,11 +21,43 @@ enum CommitResult: Equatable, Sendable {
   case notConfirmed
 }
 
+struct SnapshotPublisher: Sendable {
+  let write: @Sendable (WidgetSnapshot) throws -> Void
+  let reload: @Sendable () -> Void
+
+  static let live = Self(
+    write: { try CareWidgetFile.write($0) },
+    reload: { WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind) })
+
+  func publish(_ events: [CareEvent]) {
+    let snapshot = WidgetSnapshot(summary: Core.Summary(events: events), generatedAt: .now)
+    do {
+      try write(snapshot)
+      reload()
+    } catch {
+      // The widget is derived data. A failed write must not change the journal result.
+    }
+  }
+}
+
 enum CareLog {
-  static func commit(_ event: CareEvent, journal: isolated Journal) async -> CommitResult {
+  // Keep the read, snapshot write and reload in one journal actor turn. A later
+  // shortcut save cannot publish first and then be overwritten by this snapshot.
+  static func load(
+    journal: isolated Journal, recovering event: CareEvent? = nil, publisher: SnapshotPublisher?
+  ) throws -> [CareEvent] {
+    let events = try journal.load(recovering: event)
+    if event.map(events.contains) ?? true { publisher?.publish(events) }
+    return events
+  }
+
+  static func commit(
+    _ event: CareEvent, journal: isolated Journal, publisher: SnapshotPublisher = .live
+  ) async -> CommitResult {
     do {
       do {
         try journal.append(event)
+        _ = try? load(journal: journal, publisher: publisher)
         return .saved
       } catch JournalError.invalidCorrection(let reason) {
         return .invalidEntry(reason)
@@ -34,7 +67,9 @@ enum CareLog {
         return .invalidEntry(.invalidNote)
       } catch JournalError.invalidNursingTransition {
         // Stay on the journal actor so another entry cannot change the reason for rejection.
-        guard let open = try Summary(events: journal.load()).openNursing else { return .notRunning }
+        guard let open = try Core.Summary(events: journal.load()).openNursing else {
+          return .notRunning
+        }
         if case .nursingStart = event.kind { return .alreadyRunning(open) }
         return .feedChanged
       }

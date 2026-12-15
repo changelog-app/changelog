@@ -1,4 +1,4 @@
-"""Controller-opened ideas the planner accepts: the daily canary and Swift CodeQL findings. Exact text only."""
+"""Factory-opened ideas the planner accepts: daily canary, Swift CodeQL findings, Agent QA findings. Exact shape only."""
 
 import re
 
@@ -10,6 +10,22 @@ FINDING_LABEL = "factory:codeql"
 RULE, FILE = r"swift/[a-z0-9-]{1,60}", r"(?:App|Packages)/[A-Za-z0-9/_.-]{1,150}\.swift"
 NOTE = re.compile(r"[A-Za-z0-9 .,:;'()/_-]{1,200}")
 FINDING = re.compile(rf"<!-- factory-codeql:v1:({RULE}):({FILE}) -->\Z")
+# Agent QA judge ideas (coordinator 2026-12-15, following the owner's ask for fully-GitHub QA: findings are
+# auto-planned; redesigns go to #79). Structured fields only; the run is verified through the API.
+ACTIONS_ID, ACTIONS_LOGIN, QA_LABEL = 41898282, "github-actions[bot]", "factory:qa"
+JUDGE, QA = ".github/workflows/factory-qa-judge.lock.yml", ".github/workflows/agent-qa.yml"
+QA_BODY = re.compile(
+    r"\A### Problem\n\nFlow: (?P<flow>[^\n`<>@]{1,80})\nPersona: (?:parent|partner)\nVerdict: (?:broken|needs improvement)\n"
+    r"Steps:\n(?:[1-9]\d?\. [^\n`<>@]{1,200}\n){1,20}Expected: [^\n`<>@]{1,400}\nActual: [^\n`<>@]{1,400}\n"
+    r"QA run: (?P<run>[1-9]\d{0,15})\n"
+    r"Screenshot: (?:none|[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.png in https://github\.com/(?P<repo>[\w.-]+/[\w.-]+)"
+    r"/actions/runs/(?P=run)/artifacts/[1-9]\d{0,15})\n\n"
+    r"### Desired outcome\n\n(?P=flow) works for a tired parent: the expected result above\.\n\n"
+    r"### Acceptance criteria\n\n- The expected result above holds\.\n- A `QATour` step covers this flow\.\n\n"
+    r"### Sensitive areas\n\n- \[ \] Data or privacy\n- \[ \] Money or billing\n- \[ \] Authentication or authorization\n"
+    r"(?:\n|>[^\n]*\n|<!-- gh-aw-[a-z-]+: [^\n]* -->\n)*\Z")
+JUDGE_MARK = re.compile(r"<!-- gh-aw-agentic-workflow: [^,\n]+, engine: [a-z]+, id: ([1-9]\d{0,15}), "
+                        r"workflow_id: factory-qa-judge, run: https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/\1 -->")
 PROBLEM = re.compile(rf"\A### Problem\n\nCodeQL Swift scan of `main` flags `({RULE})` at `({FILE})` line ([1-9]\d{{0,5}}): (.*?)\n\n###")
 
 
@@ -74,15 +90,38 @@ def finding(issue):
     return rule, path
 
 
-def verified(issue):
-    return canary_day(issue) is not None or finding(issue) is not None
+def qa_finding(issue, runs):
+    """Flow of a judge-filed QA idea whose judge and QA runs verify on main, else None. `runs(id)` reads a run."""
+    user = issue.get("user") or {} if isinstance(issue, dict) else {}
+    body = (issue.get("body") or "").replace("\r\n", "\n") + "\n" if user else ""
+    shape, marks = QA_BODY.match(body), JUDGE_MARK.findall(body)
+    if ((user.get("id"), user.get("login"), user.get("type")) != (ACTIONS_ID, ACTIONS_LOGIN, "Bot")
+            or "pull_request" in issue or QA_LABEL not in {label.get("name") for label in issue.get("labels") or []}
+            or not shape or len(marks) != 1 or issue.get("title") != f"QA: {shape['flow']}"):
+        return None
+    judge_id, repo = marks[0]
+    if not str(issue.get("repository_url") or "").endswith(f"/repos/{repo}") or shape["repo"] not in (None, repo):
+        return None
+    judge, qa = runs(judge_id), runs(shape["run"])
+    created = str(issue.get("created_at") or "")
+    if ((judge.get("path"), judge.get("head_branch"), judge.get("event")) != (JUDGE, "main", "workflow_dispatch")
+            or (qa.get("path"), qa.get("head_branch")) != (QA, "main")
+            or not str(judge.get("run_started_at")) <= created <= str(judge.get("updated_at"))):
+        return None
+    return shape["flow"]
 
 
-def planner_output(issue, output):
-    """gh-aw drops text of App-authored issues (bot role = none). Supply only verified controller idea text."""
-    if (issue.get("user") or {}).get("id") != APP_ID:
+def verified(issue, runs=None):
+    if canary_day(issue) is not None or finding(issue) is not None:
+        return True
+    return runs is not None and qa_finding(issue, runs) is not None
+
+
+def planner_output(issue, output, runs=None):
+    """gh-aw drops text of bot-authored issues (bot role = none). Supply only verified factory idea text."""
+    if (issue.get("user") or {}).get("id") not in (APP_ID, ACTIONS_ID):
         return 0
-    if not verified(issue):
+    if not verified(issue, runs):
         return 1
     output.write(f"text<<EOF_CANARY\n{issue['title']}\n\n{issue['body']}\nEOF_CANARY\n")
     return 0
@@ -93,5 +132,12 @@ if __name__ == "__main__":
     import os
     import sys
 
+    import subprocess
+
+    def runs(run_id):
+        result = subprocess.run(["gh", "api", f"repos/{os.environ['GH_REPO']}/actions/runs/{int(run_id)}"],
+                                capture_output=True, text=True, timeout=60)
+        return json.loads(result.stdout) if result.returncode == 0 else {}
+
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        sys.exit(planner_output(json.load(sys.stdin), out))
+        sys.exit(planner_output(json.load(sys.stdin), out, runs))

@@ -7,6 +7,7 @@ import Testing
 struct CareShortcutsTests {
   private func withEnvironment(
     readBack: (@Sendable (URL, UInt64) throws -> Data)? = nil,
+    publisher: SnapshotPublisher = .discarding,
     _ test: @MainActor (ShortcutEnvironment) async throws -> Void
   ) async throws {
     let suite = UUID().uuidString
@@ -18,7 +19,10 @@ struct CareShortcutsTests {
     }
     let url = directory.appending(path: "events.jsonl")
     let journal = readBack.map { Journal(url: url, readBack: $0) } ?? Journal(url: url)
-    try await test(ShortcutEnvironment(journal: journal, defaults: defaults))
+    try await test(
+      ShortcutEnvironment(journal: journal, defaults: defaults) {
+        await CareLog.commit($0, journal: $1, publisher: publisher)
+      })
   }
 
   @Test(arguments: VolumeUnit.allCases)
@@ -38,7 +42,7 @@ struct CareShortcutsTests {
     try await withEnvironment { env in
       let existing = CareEvent(kind: .diaper(.wet))
       try await env.journal.append(existing)
-      let store = QuickLogStore(journal: env.journal)
+      let store = QuickLogStore(journal: env.journal, publisher: .discarding)
       await store.refresh()
       #expect(store.summary?.lastBottle == nil)
       let reply = try await LogBottleIntent().reply(env: env)
@@ -64,7 +68,8 @@ struct CareShortcutsTests {
   }
 
   @Test func runningFeedGuardsPreserveStartID() async throws {
-    try await withEnvironment { env in
+    let probe = SnapshotProbe()
+    try await withEnvironment(publisher: probe.publisher()) { env in
       let stop = StopNursingIntent()
       let none = await stop.reply(env: env)
       #expect(none == "No feed is running.")
@@ -72,8 +77,12 @@ struct CareShortcutsTests {
       start.side = .right
       let started = await start.reply(env: env)
       #expect(started == "Feed saved on this iPhone.")
+      let beforeDuplicate = probe.calls
+      #expect(beforeDuplicate.count == 2)
+      #expect(beforeDuplicate.last == .reload)
       let duplicate = await StartNursingIntent().reply(env: env)
       #expect(duplicate.contains("already running"))
+      #expect(probe.calls == beforeDuplicate)
       let running = try await env.journal.load()
       let first = try #require(running.first)
       #expect(running.map(\.kind) == [.nursingStart(side: .right)])
@@ -94,7 +103,7 @@ struct CareShortcutsTests {
       let before = try await env.journal.load()
       let replacement = try #require(Summary(events: before).openNursing)
       #expect(replacement.id != first.id)
-      let result = await CareLog.commit(staleStop, journal: env.journal)
+      let result = await CareLog.commit(staleStop, journal: env.journal, publisher: .discarding)
       #expect(result == .feedChanged)
       #expect(try await env.journal.load() == before)
     }

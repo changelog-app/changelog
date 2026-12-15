@@ -10,6 +10,12 @@ proof of enforcement.
   shows them in Timeline and the editor; keep them out of save feedback,
   Siri replies, widgets and Lock Screen content
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835)).
+- Adding the Lock Screen widget can reveal feed and diaper times to anyone
+  holding the iPhone. Values use system privacy redaction. Gallery previews
+  use synthetic times. The widget extension has no access to the private
+  journal. Its App Group snapshot contains dates only, stays unreadable until
+  the first unlock after restart, and is excluded from backup
+  ([recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823)).
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up
@@ -51,6 +57,8 @@ proof of enforcement.
   Requests, read-only) on a macOS runner while an agent drives the
   simulator. Shell tool denied, so the agent cannot read its environment;
   dispatch on `main` only; no write token. Residual: Copilot request spend.
+  Judge ideas (`factory:qa`, coordinator decision) are auto-planned after API
+  verification of the judge and QA runs; their fields are model-written.
 
 ## Credentials and admission
 
@@ -124,7 +132,7 @@ larger blast radius; must be revocable.
 
 | Threat | Active control on `main` | Gap |
 | --- | --- | --- |
-| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller canary and CodeQL finding ideas and a bounded retry path. Planner disables GitHub and bash tools. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
+| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller canary, CodeQL finding and Agent QA judge ideas and a bounded retry path. Planner disables GitHub and bash tools. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
 | Spoofed checks and agent-edited workflows | [Controller](../.github/workflows/factory-controller.yml) runs privileged jobs on `main` without executing PR code or consuming upstream artifacts. [CI](../.github/workflows/ci.yml) runs workflow syntax and invariant checks and rejects `pull_request_target`. The weekly digest lists merged guardrail changes. | PR code can weaken its own CI checks or emit a same-name Actions check. Actions App identity does not identify the workflow. Restricting environments to `main` would not protect secrets from a malicious workflow already merged there. |
 | Secrets and untrusted PRs | `ci-core` runs redacted Gitleaks. PR CI jobs use read-only permissions and do not reference secrets. Controller separates credentials as described above. | These are properties of the checked-in workflows, not guarantees about GitHub settings or future PR changes. Gitleaks does not replace a privacy or scope gate. |
 | PII leaks | On pushes to `main`, the [controller](../.github/workflows/factory-controller.yml) runs the [privacy scan](../scripts/factory/privacy_scan.py). It checks added lines, touched paths and pushed commit messages against the denylist and checks author and committer emails for GitHub noreply addresses. It returns a hit flag without printing matches. | The privacy scan does not cover agent branches, PR diffs, issues or comments. No general PII detection. Content is public before the scan; a scan error does not trigger a revert. A revert restores the tree, not history, and cannot retract copies. |

@@ -39,3 +39,19 @@ jobs:
           path: ${{ runner.temp }}/agent-qa
           if-no-files-found: warn
           retention-days: 14
+
+  judge:
+    # Actions-token dispatched runs emit no workflow_run: hand this run to the judge once (ADR 0018).
+    needs: qa
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the QA judge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          QA_RUN_ID: ${{ github.run_id }}
+        run: gh workflow run factory-qa-judge.lock.yml --ref main -f qa_run_id="$QA_RUN_ID"

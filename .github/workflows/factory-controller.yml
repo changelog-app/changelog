@@ -110,6 +110,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
+      # actions: read = verify Agent QA judge runs behind factory:qa ideas.
+      actions: read
       contents: read
       issues: read
       pull-requests: read
@@ -521,8 +523,36 @@ jobs:
                       and not pr["title"].startswith("Blocked:") and not STOPS.intersection(l["name"] for l in pr["labels"]))
 
 
-          def message(n, head, reason):
-              return f"@copilot Repair the {reason} on PR #{n} at {head}.\n\n<!-- factory-watchdog:nudge:v1:{head} -->"
+          def message(n, head, reason, extra=""):
+              return f"@copilot Repair the {reason} on PR #{n} at {head}.{extra}\n\n<!-- factory-watchdog:nudge:v1:{head} -->"
+
+
+          def nudged(text, n, head, reason):
+              """Our nudge for this head and reason, with or without the failure detail block."""
+              first, tail = message(n, head, reason).split("\n\n", 1)
+              if not text.startswith(first) or not text.endswith("\n\n" + tail):
+                  return False
+              extra = text[len(first):len(text) - len(tail) - 2]
+              return extra == "" or (extra.startswith("\n\n") and "<!--" not in extra and "@" not in extra)
+
+
+          def detail(repo, head, sent):
+              """Failed required jobs and their first failure annotations, so Copilot starts from the real error (#253)."""
+              runs = [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
+                      for r in page["check_runs"]]
+              failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios")
+                               and r["status"] == "completed" and r["conclusion"] in FAILED), key=lambda r: r["name"])
+              lines = [f"Failed: {', '.join(r['name'] for r in failed)}."] if failed else []
+              for r in failed:
+                  for note in api(f"repos/{repo}/check-runs/{positive(r['id'])}/annotations?per_page=50"):
+                      if note.get("annotation_level") != "failure" or len(lines) > 5:
+                          continue
+                      path = re.sub(r"[^A-Za-z0-9/._-]", "", str(note.get("path") or ""))[:150]
+                      text = " ".join(re.sub(r"[@`<>]", " ", str(note.get("message") or "")).split())[:200]
+                      lines.append(f"- {r['name']} {path}:{int(note.get('start_line') or 0)}: {text}")
+              if sent:
+                  lines.append("The previous attempt did not fix this failure.")
+              return "\n\n" + "\n".join(lines) if lines else ""
 
 
           def budget(comments, n, head, owner):
@@ -537,7 +567,7 @@ jobs:
                       continue
                   match = re.search(r"<!-- factory-watchdog:nudge:v1:([a-f0-9]{40}) -->\Z", text)
                   if (not match or comment["created_at"] != comment["updated_at"] or
-                          not any(text == message(n, match[1], r) for r in reasons)):
+                          not any(nudged(text, n, match[1], r) for r in reasons)):
                       return None
                   sent.add(match[1])
               return None if head in sent else sent
@@ -680,7 +710,11 @@ jobs:
                   park(issue, head)
                   print(f"Parked #{n}.")
                   return
-              text = message(n, head, reason)
+              try:
+                  extra = detail(repo, head, sent)
+              except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
+                  extra = "\n\nThe previous attempt did not fix this failure." if sent else ""
+              text = message(n, head, reason, extra)
               posted = credential(issue + "/comments", token, text)
               if posted["user"]["id"] != owner or posted["body"] != text:
                   raise ValueError("Repair receipt not verified")
@@ -767,7 +801,8 @@ jobs:
     timeout-minutes: 10
     concurrency: {group: factory-autonomy, cancel-in-progress: false}
     # checks: read = codeql-swift annotations → CodeQL finding ideas.
-    permissions: {actions: read, checks: read, contents: read, issues: write, pull-requests: read}
+    # actions: write = daily Agent QA dispatch on a sweep wake (ADR 0018).
+    permissions: {actions: write, checks: read, contents: read, issues: write, pull-requests: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}

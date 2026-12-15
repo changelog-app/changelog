@@ -1,5 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log, Timeline, Growth and Siri use one local journal. Shared storage and widget snapshots remain planned.
+Quick log, Timeline, Growth and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, read-only token; any finding fails job as annotation;
@@ -23,8 +23,8 @@ flowchart LR
     Save --> Core[Core package]
     Intent -->|Last feed| Core
     Core --> Journal[On-device JSON Lines journal]
-    Journal -. future .-> Snapshot[App Group snapshot]
-    Snapshot -. future .-> Widget[Widgets]
+    Save -->|Verified dates| Snapshot[App Group snapshot]
+    Snapshot --> Widget[Home and Lock Screen widgets]
     Journal -. future .-> Cloud[Firebase Auth and Firestore]
 ```
 
@@ -45,6 +45,16 @@ Keep cloud replaceable so another client stays possible.
   permits only a feed-running Boolean for the planned nursing control.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
+
+### Widget acceptance check
+
+Use a clean iPhone simulator with the App Group available. Add **Care times**
+to the Home Screen. Check for “No entries yet.” Start a synthetic nursing
+session and log a diaper through Siri. Check that both times appear without
+reopening Changelog. The Lock Screen should still have no Changelog widget.
+Add **Care times** below the clock. Capture each widget on its own screen in
+system light and dark appearance. Check that VoiceOver reads both times and
+that hiding locked-screen data redacts them.
 
 ### Locked-device check for the bottle control
 
@@ -192,7 +202,9 @@ from failed or timed-out jobs; jobs cancelled before any runner = one
 automatic re-run per head (Actions token, logged on #147), never a round.
 Same for the newest `main` push CI run: one re-run on attempt 1; a later push
 carries a second starve. Owner-PAT
-nudge: one per head, two per PR (red CI, conflict, failed merge group),
+nudge: one per head, two per PR (red CI, conflict, failed merge group);
+names failed jobs + first 5 failure annotations; round 2 adds "The previous
+attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
@@ -293,3 +305,8 @@ Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
 partner, every shipped flow and edge case. Artifact `agent-qa` (14 days):
 `report.json` verdict per flow, `report.md`, PNGs. Shell tool denied.
+Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
+(structured fields), one #147 summary. Planner admits them only after API
+verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
+cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
+when `App/` or `Packages/` changed since the last run.
