@@ -9,8 +9,8 @@ Two caregivers need shared data and fast local interactions.
 ## Decision
 Phase 2 (Firestore, Firebase Auth, Sign in with Apple, Spark plan):
 superseded by [ADR 0017](0017-two-caregiver-sync-supabase.md), Supabase Free.
-Keep a thin on-device journal and App Group snapshot for
-widgets and shortcuts. Say "Saved" only after a locally verified write. Keep
+Keep a thin on-device journal. Plan an App Group snapshot
+for widgets. Say "Saved" only after a locally verified write. Keep
 Android possible.
 
 ## Quick-log journal
@@ -30,6 +30,25 @@ A switch adds an event without changing the start time
 ([recorded choice A](https://github.com/changelog-app/changelog/issues/222#issuecomment-7719489826)).
 Store the bottle unit and display preference in `UserDefaults`; keep event
 data in the journal. No App Group or backend for quick log.
+
+## Timeline corrections
+Append corrections against the original entry ID (start ID for nursing).
+Edits carry a replacement. Delete hides the entry; Undo appends its prior
+value. Replay corrections before computing the timeline or summary.
+Earlier builds cannot read journals containing corrections.
+
+[Recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307):
+retain deleted payloads in the journal and device backups for now. Tell
+caregivers this before deletion. Follow-up: design a purge for deleted
+data, including what happens to existing backups.
+
+## Siri and Shortcuts
+[Recorded choice A](https://github.com/changelog-app/changelog/issues/235#issuecomment-7732019657):
+run all five App Intents in the app target with direct journal access. No
+extension or snapshot. With Siri allowed while locked, anyone holding the
+iPhone can log care or hear last-feed details after the first unlock since
+restart. Before that unlock, iOS may prevent Siri from invoking the app;
+the app can give its unlock-once reply only if the intent runs.
 
 ## Consequences
 Offline reconciliation and privacy: [sync design](../sync-design.md).

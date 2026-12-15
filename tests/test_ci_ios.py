@@ -128,9 +128,12 @@ else:
 
 
 class QuickLogScreenshotExportTests(unittest.TestCase):
+    shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline")
+             for mode in ("light", "dark", "night", "ax")]
+
     def export(self, names):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
-        export = next(step for step in steps if step.get("name") == "Extract synthetic quick-log screenshots")
+        export = next(step for step in steps if step.get("name") == "Extract synthetic Today and Timeline screenshots")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             stub = root / "xcrun"
@@ -150,12 +153,12 @@ esac
                 attachments = root / ("quick-log-attachments-dark" if dark else "quick-log-attachments")
                 attachments.mkdir()
                 by_test = {}
-                selected = [name for name in names if name.startswith("quick-log-dark-") == dark]
+                selected = [name for name in names if name.startswith(("quick-log-dark-", "timeline-dark-")) == dark]
                 for index, name in enumerate(selected):
                     filename = f"{index}.png"
                     (attachments / filename).write_bytes(png)
                     test = "testSyntheticQuickLogDark" if dark else "testSyntheticQuickLog"
-                    if name.startswith("quick-log-night-"):
+                    if name.startswith(("quick-log-night-", "timeline-night-")):
                         test = "testSyntheticQuickLogNight"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
@@ -173,18 +176,17 @@ esac
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
-        names = ["quick-log-light-1", "quick-log-dark-1", "quick-log-dark-2", "quick-log-night-1", "quick-log-ax-1"]
-        result, exported = self.export([*reversed(names), "Screenshot", "quick-log-dark-10"])
+        names = [*self.shots, "quick-log-dark-2"]
+        result, exported = self.export([*reversed(names), "Screenshot", "quick-log-dark-10", "timeline-night-19"])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(exported, sorted(f"{name}.png" for name in names))
 
     def test_rejects_missing_or_duplicate_pages(self):
-        modes = ("light", "dark", "night", "ax")
-        for missing in modes:
+        for missing in self.shots:
             with self.subTest(missing=missing):
-                result, _ = self.export([f"quick-log-{mode}-1" for mode in modes if mode != missing])
+                result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
-        for night_pages in (["quick-log-night-2"], ["quick-log-night-1"] * 2):
-            with self.subTest(night_pages=night_pages):
-                result, _ = self.export(["quick-log-light-1", "quick-log-dark-1", "quick-log-ax-1", *night_pages])
+        for invalid in ("quick-log-night-3", "timeline-night-1"):
+            with self.subTest(invalid=invalid):
+                result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)

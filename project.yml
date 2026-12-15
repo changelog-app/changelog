@@ -32,6 +32,8 @@ targets:
     platform: iOS
     sources:
       - Packages/Core/Tests/CoreTests
+      - App/CareLog.swift
+      - App/ChangelogShortcuts.swift
       - App/QuickLogStore.swift
       - AppTests
     dependencies:

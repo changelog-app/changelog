@@ -9,9 +9,9 @@ struct QuickLogView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @AppStorage("nextFeedIntervalMinutes") private var intervalMinutes = 0
   @State private var bottlePresented = false
   @State private var amount = ""
-  @State private var lastFailureAnnouncement: String?
 
   var body: some View {
     Group {
@@ -40,49 +40,15 @@ struct QuickLogView: View {
       .presentationDragIndicator(.visible)
       .presentationBackground(palette.background)
     }
-    .task(id: scenePhase) {
-      if scenePhase == .active { await store.refresh() }
-    }
-    .sensoryFeedback(.success, trigger: store.savedCount)
-    .sensoryFeedback(.warning, trigger: store.failedCount)
     .onChange(of: store.savedCount) {
       if case .saved(let event) = store.banner {
-        lastFailureAnnouncement = nil
         if case .bottle = event.kind { amount = "" }
-        if scenePhase == .active {
-          AccessibilityNotification.Announcement(event.savedTitle).post()
-        }
       }
-    }
-    .onChange(of: failureAnnouncement) {
-      if store.phase == .ready { lastFailureAnnouncement = nil }
-      guard scenePhase == .active, let failureAnnouncement,
-        lastFailureAnnouncement != failureAnnouncement
-      else { return }
-      lastFailureAnnouncement = failureAnnouncement
-      AccessibilityNotification.Announcement(failureAnnouncement).post()
-    }
-    .task(id: store.savedCount) {
-      guard case .saved(let event) = store.banner else { return }
-      do {
-        try await Task.sleep(for: .seconds(4))
-        store.dismissSaved(event.id)
-      } catch {}
     }
   }
 
   private var privacyCover: some View {
     palette.background.ignoresSafeArea().accessibilityHidden(true)
-  }
-
-  private var failureAnnouncement: String? {
-    switch store.banner {
-    case .unreadable: return "Can't read your journal. Reload it to keep logging."
-    case .failed(let event) where store.phase != .working:
-      let action = store.phase == .unavailable ? "Reload journal" : "Retry"
-      return "\(event.failedTitle). Your entry is kept on this screen. \(action)."
-    default: return nil
-    }
   }
 
   private var journalContent: some View {
@@ -99,6 +65,10 @@ struct QuickLogView: View {
         if typeSize.isAccessibilitySize { actions }
         if let summary = store.summary {
           RecordTray(summary: summary, now: now)
+          EstimateBox(
+            estimate: summary.nextFeedEstimate(intervalMinutes: intervalMinutes),
+            intervalMinutes: intervalMinutes
+          )
         }
         let version =
           Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
@@ -157,24 +127,27 @@ struct QuickLogView: View {
 }
 
 extension CareEvent {
-  fileprivate var savedTitle: String {
+  var savedTitle: String {
     switch kind {
     case .bottle: "Bottle saved on this iPhone"
     case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved on this iPhone"
     case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved on this iPhone"
+    case .correction(_, nil): "Entry removed from Timeline"
+    case .correction: "Changes saved on this iPhone"
     }
   }
 
-  fileprivate var failedTitle: String {
+  var failedTitle: String {
     switch kind {
     case .bottle: "Couldn't save the bottle"
     case .diaper: "Couldn't save the diaper"
     case .nursingStart, .nursingSwitch, .nursingStop: "Couldn't save the feed"
+    case .correction: "Couldn't save your change"
     }
   }
 }
 
-private struct QuickLogBanner: View {
+struct QuickLogBanner: View {
   let banner: QuickLogStore.Banner
   let phase: QuickLogStore.Phase
   let retry: () -> Void
@@ -194,6 +167,9 @@ private struct QuickLogBanner: View {
         }
       case .failed(let event):
         failure(title: event.failedTitle, detail: "Your entry is kept on this screen.")
+      case .rejected(let reason):
+        Label("Change not saved. \(reason)", systemImage: "exclamationmark.circle")
+          .font(Pebble.TypeStyle.bannerTitle)
       case .unreadable:
         failure(title: "Can't read your journal", detail: "Reload it to keep logging.")
       }

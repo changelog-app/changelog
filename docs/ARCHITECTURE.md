@@ -1,10 +1,12 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log uses a local journal. Sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md),
-[design](sync-design.md)) and widget snapshots remain planned.
+Quick log, Timeline and Siri use one local journal. Sync
+([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md))
+and widget snapshots remain planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
-build of App and Core, uploads `/language:swift`); default-setup autobuild
-saw only `Packages/Core` (#97). Old Swift shadow never uploaded
+build of App and Core, read-only token; any finding fails job as annotation;
+no upload: code scanning rejects advanced CodeQL while default setup is on);
+default-setup autobuild saw only `Packages/Core` (#97). Old Swift shadow never uploaded
 ([#32](https://github.com/kivarsha/changelog/issues/32)).
 
 ## App containers
@@ -12,17 +14,23 @@ saw only `Packages/Core` (#97). Old Swift shadow never uploaded
 ```mermaid
 flowchart LR
     Person[Caregiver] --> App[SwiftUI app]
-    App --> Core[Core package]
+    Person --> Siri[Siri and Shortcuts]
+    Siri --> Intent[App Intents in app target]
+    App --> Save[CareLog commit]
+    Intent --> Save
+    Save --> Core[Core package]
+    Intent -->|Last feed| Core
     Core --> Journal[On-device JSON Lines journal]
     Journal -. future .-> Snapshot[App Group snapshot]
-    Snapshot -. future .-> Widget[Widgets and shortcuts]
+    Snapshot -. future .-> Widget[Widgets]
     Journal -. future sync .-> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. future push .-> APNs[APNs]
     APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
 
-App records bottles, nursing starts, side switches and stops, and diapers. Core verifies
-appends and rebuilds last-logged times and open sessions from the journal.
+App records bottles, nursing starts, side switches and stops, diapers and corrections.
+Core verifies appends. Its Timeline folds events by original ID into current entries.
+Summary reads that projection for last-logged times and open sessions.
 Keep cloud replaceable so another client stays possible.
 Planned sync: every phone keeps full journal; Supabase = replica + relay, never
 source of truth. Event insert → push job → APNs wakes other phone (background
@@ -35,7 +43,7 @@ after owner's practice trial. Server deploys from `main` via env `supabase`.
 - UI reports a save only after a locally verified write.
 - `App/Pebble` owns shared [Pebble tokens and styles](design/pebble-spec.md).
   The root resolves the palette ([ADR 0016](decisions/0016-design-language.md)).
-- Widget and shortcut shared state = local App Group snapshot.
+- Quick log and App Intents share one `Journal` actor. Only future widgets use an App Group snapshot.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
 
@@ -154,16 +162,19 @@ Copilot-managed or ready Dependabot. Native merge queue
 ([#143](https://github.com/changelog-app/changelog/issues/143)) tests the
 merge-group SHA against `main`; PR branches need no update. Holds cancel
 auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
-`factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`.
+`factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`,
+`factory:stalled`.
 Failed queue check → Factory status; head stays out. Required merge-group
 checks only success or cancelled (e.g. no runner acquired, #209) → one
 automatic re-enqueue per head (PR marker); next removal holds. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
-Repair: two red CI rounds → `needs:decision` + owner notice. Owner-PAT
+Repair: two red CI rounds → `factory:stalled` + owner notice. Run red only
+from failed or timed-out jobs; jobs cancelled before any runner = one
+automatic re-run per head (Actions token, logged on #147), never a round. Owner-PAT
 nudge: one per head, two per PR (red CI, conflict, failed merge group),
-never during an active session; then PR parked, slot freed. No runner
+never during an active session; then PR parked, slot freed. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
 ### Privacy scan

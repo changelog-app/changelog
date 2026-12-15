@@ -3,10 +3,7 @@ import SwiftUI
 
 @main
 struct ChangelogApp: App {
-  @State private var store = QuickLogStore(
-    journal: Journal(
-      url: URL.applicationSupportDirectory.appending(path: "CareJournal/events.jsonl"))
-  )
+  @State private var store = QuickLogStore(journal: CareJournal.shared)
 
   var body: some Scene {
     WindowGroup {
@@ -17,29 +14,114 @@ struct ChangelogApp: App {
 }
 
 private struct PebbleRoot: View {
+  private enum Page { case today, timeline }
+
   let store: QuickLogStore
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dynamicTypeSize) private var typeSize
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
+  @State private var page: Page = .today
+  @State private var lastFailureAnnouncement: String?
 
   var body: some View {
     TimelineView(.everyMinute) { context in
       let hour = Calendar.current.component(.hour, from: context.date)
       let mode = nightSetting.mode(system: colorScheme, hour: hour)
       let palette = Pebble.palette(for: mode)
-      NavigationStack {
-        QuickLogView(store: store, now: context.date)
-          .background {
-            PebbleBackground()
-            NavigationTitleStyle(color: UIColor(palette.textPrimary))
-              .frame(width: 0, height: 0)
-              .accessibilityHidden(true)
+      TabView(selection: $page) {
+        Tab("Today", systemImage: "clock", value: Page.today) {
+          navigation(palette) { QuickLogView(store: store, now: context.date) }
+        }
+        Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
+          navigation(palette) {
+            TimelineScreen(store: store, now: context.date)
+              .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !useNativeAccessory, showsAccessory {
+                  RunningFeedAccessory(store: store)
+                    .background(.bar)
+                }
+              }
           }
+        }
       }
+      .tabBarMinimizeBehavior(.never)
+      .modifier(FeedAccessory(store: store, enabled: useNativeAccessory && showsAccessory))
       .fontDesign(.rounded)
-      .tint(palette.textPrimary)
+      .tint(palette.tabSelected)
       .environment(\.pebbleMode, mode)
       .environment(\.pebblePalette, palette)
       .preferredColorScheme(mode == .night ? .dark : nil)
+    }
+    .task(id: scenePhase) {
+      if scenePhase == .active { await store.refresh() }
+    }
+    .sensoryFeedback(.success, trigger: store.savedCount)
+    .sensoryFeedback(.warning, trigger: store.failedCount)
+    .task(id: store.savedCount) {
+      guard case .saved(let event) = store.banner else { return }
+      if scenePhase == .active {
+        AccessibilityNotification.Announcement(event.savedTitle).post()
+      }
+      do {
+        try await Task.sleep(for: .seconds(4))
+        store.dismissSaved(event.id)
+      } catch {}
+    }
+    .onChange(of: failureAnnouncement) {
+      if store.phase == .ready { lastFailureAnnouncement = nil }
+      guard scenePhase == .active, let failureAnnouncement,
+        lastFailureAnnouncement != failureAnnouncement
+      else { return }
+      lastFailureAnnouncement = failureAnnouncement
+      AccessibilityNotification.Announcement(failureAnnouncement).post()
+    }
+  }
+
+  private var showsAccessory: Bool {
+    page == .timeline && scenePhase == .active && store.summary?.openNursing != nil
+  }
+
+  private var useNativeAccessory: Bool {
+    if #available(iOS 26.1, *) { return !typeSize.isAccessibilitySize }
+    return false
+  }
+
+  private var failureAnnouncement: String? {
+    switch store.banner {
+    case .rejected(let reason): return "Change not saved. \(reason)"
+    case .unreadable: return "Can't read your journal. Reload it to keep logging."
+    case .failed(let event) where store.phase != .working:
+      let action = store.phase == .unavailable ? "Reload journal" : "Retry"
+      return "\(event.failedTitle). Your entry is kept on this screen. \(action)."
+    default: return nil
+    }
+  }
+
+  private struct FeedAccessory: ViewModifier {
+    let store: QuickLogStore
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+      if #available(iOS 26.1, *) {
+        content.tabViewBottomAccessory(isEnabled: enabled) { RunningFeedAccessory(store: store) }
+      } else {
+        content
+      }
+    }
+  }
+
+  private func navigation<Content: View>(
+    _ palette: PebblePalette, @ViewBuilder content: () -> Content
+  ) -> some View {
+    NavigationStack {
+      content()
+        .background {
+          PebbleBackground()
+          NavigationTitleStyle(color: UIColor(palette.textPrimary))
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+        }
     }
   }
 }

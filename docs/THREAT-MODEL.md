@@ -6,6 +6,10 @@ proof of enforcement.
 
 ## Owner decisions and evidence
 
+- Timeline deletion hides an entry from app reads. Original values remain
+  recoverable from the local journal and device backups. The confirmation
+  dialog discloses retention. Purging deleted values is a follow-up
+  ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
 - 2026-12-11: owner authorized publication before hardening after a scan of
   all refs, commits, issues and PRs (15 commits, no personal-term hits, only
   noreply author emails). Scan did not cover artifacts, logs, attachments or
@@ -32,8 +36,9 @@ proof of enforcement.
   dedicated post-merge smoke or auto-revert for non-privacy regressions.
   No Swift CodeQL shadow run to surface findings outside normal CI.
 - 2026-12-15: Swift CodeQL returns as CI job `codeql-swift` (main push,
-  uploads; App and Core). PRs get no Swift scan: PR code never holds a
-  `security-events: write` token (it could dismiss alerts). Findings show
+  App and Core, read-only token). No Security tab upload: code scanning
+  rejects advanced CodeQL while default setup is on. Any finding fails the
+  job as annotation. PRs get no Swift scan (macOS capacity); findings show
   after merge.
 - 2026-12-15: two-caregiver sync on Supabase Free
   ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), planned, not
