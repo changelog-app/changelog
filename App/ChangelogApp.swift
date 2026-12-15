@@ -14,15 +14,6 @@ struct ChangelogApp: App {
     }
   }
 
-  init() {
-    let appearance = UINavigationBarAppearance()
-    appearance.configureWithTransparentBackground()
-    let title = UIFont.systemFont(ofSize: 34, weight: .bold)
-    if let rounded = title.fontDescriptor.withDesign(.rounded) {
-      appearance.largeTitleTextAttributes = [.font: UIFont(descriptor: rounded, size: 0)]
-    }
-    UINavigationBar.appearance().scrollEdgeAppearance = appearance
-  }
 }
 
 private struct PebbleRoot: View {
@@ -37,14 +28,52 @@ private struct PebbleRoot: View {
       let palette = Pebble.palette(for: mode)
       NavigationStack {
         QuickLogView(store: store, now: context.date)
-          .background { PebbleBackground().ignoresSafeArea() }
-          .toolbarForegroundStyle(palette.textPrimary, for: .navigationBar)
+          .background {
+            PebbleBackground()
+            NavigationTitleStyle(color: UIColor(palette.textPrimary))
+              .frame(width: 0, height: 0)
+              .accessibilityHidden(true)
+          }
       }
       .fontDesign(.rounded)
       .tint(palette.textPrimary)
       .environment(\.pebbleMode, mode)
       .environment(\.pebblePalette, palette)
       .preferredColorScheme(mode == .night ? .dark : nil)
+    }
+  }
+}
+
+private struct NavigationTitleStyle: UIViewControllerRepresentable {
+  let color: UIColor
+
+  func makeUIViewController(context: Context) -> Controller { Controller() }
+
+  func updateUIViewController(_ controller: Controller, context: Context) {
+    controller.titleColor = color
+    controller.apply()
+  }
+
+  final class Controller: UIViewController {
+    var titleColor = UIColor.label
+
+    override func viewWillAppear(_ animated: Bool) {
+      super.viewWillAppear(animated)
+      apply()
+    }
+
+    func apply() {
+      guard let item = navigationController?.topViewController?.navigationItem else { return }
+      let appearance = UINavigationBarAppearance()
+      appearance.configureWithTransparentBackground()
+      let title = UIFont.systemFont(ofSize: 34, weight: .bold)
+      let descriptor = title.fontDescriptor.withDesign(.rounded) ?? title.fontDescriptor
+      appearance.largeTitleTextAttributes = [
+        .font: UIFont(descriptor: descriptor, size: 0), .foregroundColor: titleColor,
+      ]
+      appearance.titleTextAttributes = [.foregroundColor: titleColor]
+      item.scrollEdgeAppearance = appearance
+      item.standardAppearance = appearance
     }
   }
 }
