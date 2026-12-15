@@ -58,7 +58,8 @@ once per head, max twice per PR. Next failing head → park PR
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
 not a red round; `stop` re-runs failed jobs once per head (Actions token,
-logged on #147). Two red rounds → `factory:stalled`, not `needs:decision`.
+logged on #147). Same once for the newest `main` push CI run (coordinator
+relay 2026-12-15). Two red rounds → `factory:stalled`, not `needs:decision`.
 
 Parked issues: verify one unedited bot notice bound to current parking
 event (format in `AGENTS.md`). Remove only the parked label, once
