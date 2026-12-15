@@ -12,6 +12,8 @@ BOT = 41898282
 CI = ".github/workflows/ci.yml"
 ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->")
 STALL = "<!-- factory-ci-stall:v1 -->"
+STALLED = "factory:stalled"
+STATUS = 147
 ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-controller.yml"}
 # Paths whose change alters factory guardrails. Lowercased fnmatch patterns.
 CONTROL = (".github/*", "config/factory/*", "factory.json", "*/factory.json", "factory.y*ml", "*/factory.y*ml",
@@ -68,16 +70,31 @@ def eligible(pr, repo, allowed):
             (pr["user"]["id"] in {198982749, 49699333} or pr["user"]["login"] in allowed))
 
 
+def starved(request, run):
+    """Red only because jobs never got a runner: each non-success job cancelled with no runner and no steps (#241)."""
+    page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+    jobs = page["jobs"]
+    if page["total_count"] != len(jobs):
+        raise ValueError("Incomplete CI jobs")
+    bad = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}]
+    return bool(bad) and all(j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"] for j in bad)
+
+
 def red_history(request, pr, repo):
+    """Return (red rounds, run id to re-run once). Runner-starved attempts never count as red."""
     # One branch page, newest runs first. Look behind reruns only until two rounds are proven.
     head, branch = pr["head"]["sha"], pr["head"]["ref"]
     query = urlencode({"event": "pull_request", "branch": branch, "per_page": 100})
     runs = request("GET", "actions/runs?" + query)["workflow_runs"]
-    red, reruns = set(), []
-    unique = None
+    red, reruns, hungry = set(), [], set()
+    unique = newest = None
 
     def observe(run):
-        if run["status"] == "completed" and run["conclusion"] in {"failure", "timed_out", "action_required"}:
+        if run["status"] != "completed" or run["conclusion"] not in {"failure", "timed_out", "action_required"}:
+            return
+        if run["conclusion"] == "failure" and starved(request, run):
+            hungry.add((run["id"], run["run_attempt"]))
+        else:
             red.add((run["head_sha"], str(run["run_attempt"])))
 
     for run in runs:
@@ -104,20 +121,24 @@ def red_history(request, pr, repo):
             if not unique:
                 continue
         observe(run)
+        if run["head_sha"] == head and (newest is None or run["id"] > newest["id"]):
+            newest = run
         if run["run_attempt"] > 1:
             reruns.append(run)
 
+    # One automatic re-run per head: only a first attempt can qualify.
+    rerun = newest["id"] if newest and newest["run_attempt"] == 1 and (newest["id"], 1) in hungry else None
     budget = 6
     for run in sorted(reruns, key=lambda r: r["head_sha"] != head):
         for attempt in range(run["run_attempt"] - 1, 0, -1):
             if not budget or (len(red) >= 2 and any(sha == head for sha, _ in red)):
-                return red
+                return red, rerun
             old = request("GET", f"actions/runs/{run['id']}/attempts/{attempt}")
             budget -= 1
             if (old["id"], old["head_sha"], old["run_attempt"]) != (run["id"], run["head_sha"], attempt):
                 raise ValueError("Inconsistent CI attempt")
             observe(old)
-    return red
+    return red, rerun
 
 
 def reconcile_red(request, pr, repo, allowed):
@@ -128,7 +149,15 @@ def reconcile_red(request, pr, repo, allowed):
     if type(n) is not int or n < 1:
         raise ValueError("Invalid PR number")
     head = pr["head"]["sha"]
-    keys = sorted(red_history(request, pr, repo), key=lambda key: (key[0] != head, key))
+    red, rerun = red_history(request, pr, repo)
+    if rerun is not None:
+        live = request("GET", f"pulls/{n}")
+        if eligible(live, repo, allowed) and live["head"]["sha"] == head:
+            request("POST", f"actions/runs/{rerun}/rerun-failed-jobs", {})
+            request("POST", f"issues/{STATUS}/comments", {"body": (
+                f"Re-ran CI once on #{n}: a required job was cancelled before any runner picked it up.\n\n"
+                f"<!-- factory-ci-rerun:v1:{n}:{head} -->")})
+    keys = sorted(red, key=lambda key: (key[0] != head, key))
     if not keys or keys[0][0] != head:
         return
     path = f"issues/{n}/comments"
@@ -143,7 +172,7 @@ def reconcile_red(request, pr, repo, allowed):
         live = request("GET", f"pulls/{n}")
         return (eligible(live, repo, allowed) and live["head"]["sha"] == head and
                 live["head"]["ref"] == pr["head"]["ref"] and
-                (finish or not any(label["name"] == "needs:decision" for label in live["labels"])))
+                (finish or not any(label["name"] == STALLED for label in live["labels"])))
 
     for sha, attempt in keys:
         if len(seen) < 2 and (sha, attempt) not in seen:
@@ -154,8 +183,9 @@ def reconcile_red(request, pr, repo, allowed):
     if len(seen) >= 2:
         if not current(finish=True):
             return
-        if not any(label["name"] == "needs:decision" for label in pr["labels"]):
-            request("POST", f"issues/{n}/labels", {"labels": ["needs:decision"]})
+        # Not needs:decision: that label means a #79 card.
+        if not any(label["name"] == STALLED for label in pr["labels"]):
+            request("POST", f"issues/{n}/labels", {"labels": [STALLED]})
         if not current(finish=True):
             return
         request("POST", path, {"body": stalled})

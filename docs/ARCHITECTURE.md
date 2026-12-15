@@ -147,16 +147,19 @@ Copilot-managed or ready Dependabot. Native merge queue
 ([#143](https://github.com/changelog-app/changelog/issues/143)) tests the
 merge-group SHA against `main`; PR branches need no update. Holds cancel
 auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
-`factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`.
+`factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`,
+`factory:stalled`.
 Failed queue check → Factory status; head stays out. Required merge-group
 checks only success or cancelled (e.g. no runner acquired, #209) → one
 automatic re-enqueue per head (PR marker); next removal holds. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
-Repair: two red CI rounds → `needs:decision` + owner notice. Owner-PAT
+Repair: two red CI rounds → `factory:stalled` + owner notice. Run red only
+from failed or timed-out jobs; jobs cancelled before any runner = one
+automatic re-run per head (Actions token, logged on #147), never a round. Owner-PAT
 nudge: one per head, two per PR (red CI, conflict, failed merge group),
-never during an active session; then PR parked, slot freed. No runner
+never during an active session; then PR parked, slot freed. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
 ### Privacy scan

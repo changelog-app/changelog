@@ -11,7 +11,7 @@ from . import review
 
 
 holds = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected",
-         "blocked", "factory:blocked"}
+         "blocked", "factory:blocked", "factory:stalled"}
 errors = (ValueError, KeyError, TypeError, RuntimeError, AttributeError, IndexError, OSError)
 
 def gh(*args, issue=False, codes=(0,)):
