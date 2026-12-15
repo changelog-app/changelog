@@ -118,10 +118,13 @@ private struct PebbleRoot: View {
   private struct FeedAccessory: ViewModifier {
     let store: QuickLogStore
     let enabled: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     func body(content: Content) -> some View {
-      if #available(iOS 26.1, *) {
-        content.tabViewBottomAccessory(isEnabled: enabled) { RunningFeedAccessory(store: store) }
+      if #available(iOS 26.1, *), !typeSize.isAccessibilitySize {
+        content.tabViewBottomAccessory(isEnabled: enabled) {
+          if enabled { RunningFeedAccessory(store: store) }
+        }
       } else {
         content
       }

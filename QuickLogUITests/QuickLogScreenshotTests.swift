@@ -32,6 +32,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let scroll = app.scrollViews.firstMatch
     // At AX sizes the log controls scroll above the records and version footer.
     for _ in 0..<8 where !stop.isHittable { drag(scroll, from: 0.25, to: 0.65) }
+    XCTAssertEqual(app.buttons.matching(identifier: "stopNursing").count, 1)
     let bottle = app.buttons["logBottle"]
     XCTAssertGreaterThan(bottle.frame.width, standardButtonWidth)
     XCTAssertLessThanOrEqual(stop.frame.maxY, bottle.frame.minY)

@@ -11,6 +11,7 @@ struct EntryEditor: View {
   @State private var draft: EntryDraft
   @State private var amountTarget: UUID?
   @State private var confirmingRemoval = false
+  @State private var choosingDiaperKind = false
 
   init(store: QuickLogStore, entry: TimelineEntry) {
     self.store = store
@@ -78,12 +79,7 @@ struct EntryEditor: View {
           MilkTypeControl(milk: $draft.milk, showsClearButton: true)
           amountFields
         case .diaper:
-          Picker("Diaper kind", selection: $draft.diaper) {
-            ForEach(DiaperKind.allCases, id: \.self) { kind in
-              Text(kind.rawValue.capitalized).tag(kind)
-            }
-          }
-          .accessibilityIdentifier("entryDiaperKind")
+          diaperFields
         case .nursing: nursingFields
         case .pump: pumpFields
         }
@@ -117,6 +113,34 @@ struct EntryEditor: View {
     .scrollContentBackground(.hidden)
     .background(palette.background)
     .foregroundStyle(palette.textPrimary)
+  }
+
+  @ViewBuilder private var diaperFields: some View {
+    Button {
+      choosingDiaperKind.toggle()
+    } label: {
+      LabeledContent("Diaper kind", value: draft.diaper.rawValue.capitalized)
+        .frame(minHeight: Pebble.Size.minTapTarget)
+        .contentShape(Rectangle())
+    }
+    .accessibilityIdentifier("entryDiaperKind")
+    if choosingDiaperKind {
+      ForEach(DiaperKind.allCases, id: \.self) { kind in
+        Button {
+          draft.diaper = kind
+          choosingDiaperKind = false
+        } label: {
+          HStack {
+            Text(kind.rawValue.capitalized)
+            Spacer()
+            if draft.diaper == kind { Image(systemName: "checkmark").accessibilityHidden(true) }
+          }
+          .frame(minHeight: Pebble.Size.minTapTarget)
+          .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(draft.diaper == kind ? .isSelected : [])
+      }
+    }
   }
 
   private var amountFields: some View {

@@ -161,10 +161,12 @@ private struct SlotFace: View {
   var stop = false
   var accessory = false
   @Environment(\.pebblePalette) private var palette
+  @Environment(\.dynamicTypeSize) private var typeSize
   private typealias GridSize = Pebble.Size.LogButtonGrid
 
   var body: some View {
     let size = accessory ? Pebble.Size.pillGlyph : (stop ? GridSize.stopGlyph : GridSize.glyph)
+    let vertical = !accessory && typeSize.isAccessibilitySize
     HStack(spacing: accessory ? 7 : GridSize.glyphGap) {
       Image(glyph).resizable().scaledToFit()
         .frame(width: size, height: size)
@@ -179,9 +181,10 @@ private struct SlotFace: View {
     .padding(.vertical, 4)
     .frame(
       maxWidth: .infinity,
-      minHeight: accessory ? Pebble.Size.accessoryButtonHeight : GridSize.height,
-      maxHeight: .infinity
+      minHeight: accessory ? Pebble.Size.accessoryButtonHeight : (vertical ? 64 : GridSize.height),
+      maxHeight: typeSize.isAccessibilitySize ? nil : .infinity,
+      alignment: vertical ? .leading : .center
     )
-    .contentShape(Capsule())
+    .contentShape(Rectangle())
   }
 }
