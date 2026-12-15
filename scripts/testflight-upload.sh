@@ -25,8 +25,9 @@ xcodebuild -project Changelog.xcodeproj -scheme Changelog -configuration Release
 
 # Unsigned archives carry no entitlements, and export re-signs with only what the archived signature
 # requests (sync-design §14). Ad-hoc sign each bundle with its target's entitlements (App Group, #266).
-settings="$(xcodebuild -project Changelog.xcodeproj -scheme Changelog -configuration Release \
-  -destination 'generic/platform=iOS' -showBuildSettings -json)"
+# -alltargets: a -scheme listing names only the app; the embedded widget came back with no entitlements (run 49663261222).
+settings="$(xcodebuild -project Changelog.xcodeproj -alltargets -configuration Release -sdk iphoneos \
+  -showBuildSettings -json)"
 app="$archive/Products/Applications/Changelog.app"
 for bundle in "$app"/Frameworks/* "$app"/PlugIns/*.appex "$app"; do
   [[ -e "$bundle" ]] || continue

@@ -16,10 +16,12 @@ if "archive" in args:
     app = pathlib.Path(args[args.index("-archivePath") + 1], "Products/Applications/Changelog.app")
     (app / "PlugIns/ChangelogWidgets.appex").mkdir(parents=True)
 elif "-showBuildSettings" in args:
-    print(json.dumps([{"target": t, "buildSettings": {"FULL_PRODUCT_NAME": n, **e}} for t, n, e in (
-        ("Changelog", "Changelog.app", {"CODE_SIGN_ENTITLEMENTS": "Shared/CareWidgets.entitlements"}),
-        ("ChangelogWidgets", "ChangelogWidgets.appex", {"CODE_SIGN_ENTITLEMENTS": "Shared/CareWidgets.entitlements"}),
-        ("ChangelogControls", "ChangelogControls.appex", {}))]))
+    targets = (("Changelog", "Changelog.app", {"CODE_SIGN_ENTITLEMENTS": "Shared/CareWidgets.entitlements"}),
+               ("ChangelogWidgets", "ChangelogWidgets.appex", {"CODE_SIGN_ENTITLEMENTS": "Shared/CareWidgets.entitlements"}),
+               ("ChangelogControls", "ChangelogControls.appex", {}))
+    # Like Xcode: a scheme lists only its own target; embedded extensions need -alltargets (run 49663261222).
+    print(json.dumps([{"target": t, "buildSettings": {"FULL_PRODUCT_NAME": n, **e}}
+                      for t, n, e in (targets if "-alltargets" in args else targets[:1])]))
 elif "-exportArchive" in args:
     out = pathlib.Path(args[args.index("-exportPath") + 1]); out.mkdir(parents=True)
     with zipfile.ZipFile(out / "Changelog.ipa", "w") as z:
