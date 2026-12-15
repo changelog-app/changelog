@@ -1,13 +1,15 @@
 # Shared storage and local journal
 
-Status: Accepted
+Status: Accepted. Phase 2 superseded by
+[ADR 0017](0017-two-caregiver-sync-supabase.md).
 
 ## Context
 Two caregivers need shared data and fast local interactions.
 
 ## Decision
-Phase 2: use Firestore and Firebase Auth with Sign in with Apple on the
-Spark free plan. Keep a thin on-device journal. Use an App Group snapshot
+Phase 2 (Firestore, Firebase Auth, Sign in with Apple, Spark plan):
+superseded by [ADR 0017](0017-two-caregiver-sync-supabase.md), Supabase Free.
+Keep a thin on-device journal. Use an App Group snapshot
 for widgets. Say "Saved" only after a locally verified write. Keep
 Android possible.
 
@@ -26,8 +28,14 @@ complete lines on launch; discard an incomplete final line before the next
 append. Match nursing stops and side switches to the open start by event ID.
 A switch adds an event without changing the start time
 ([recorded choice A](https://github.com/changelog-app/changelog/issues/222#issuecomment-7719489826)).
-Store the bottle unit and display preference in `UserDefaults`; keep event
-data in the app-private journal. Quick log does not need the App Group or a backend to save.
+Store the volume unit and display preference in `UserDefaults`; keep event
+data in the journal. Prefill milk type from the last bottle in the journal
+([recorded choice B](https://github.com/changelog-app/changelog/issues/243#issuecomment-7734191079)).
+Replay pumping independently of nursing. Match stops, added amounts and
+stop undos by ID. Quick log saves to the app-private journal without an
+App Group or backend.
+Older bottles decode without a milk type. Builds predating pumping cannot
+read journals containing pump events.
 
 ## Widget snapshot
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823):
@@ -39,7 +47,7 @@ file with `completeUntilFirstUserAuthentication`. A snapshot failure does not
 undo a journal save. Widgets follow system appearance. Defer the estimate row.
 
 ## Timeline corrections
-Append corrections against the original entry ID (start ID for nursing).
+Append corrections against the original entry ID (start ID for timed sessions).
 Edits carry a replacement. Delete hides the entry; Undo appends its prior
 value. Replay corrections before computing the timeline or summary.
 Earlier builds cannot read journals containing corrections.
@@ -51,7 +59,7 @@ data, including what happens to existing backups.
 
 ## Siri and Shortcuts
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/235#issuecomment-7732019657):
-run all five App Intents in the app target with direct journal access. No
+run care App Intents in the app target with direct journal access. No
 separate Siri extension or snapshot. With Siri allowed while locked, anyone holding the
 iPhone can log care or hear last-feed details after the first unlock since
 restart. Before that unlock, iOS may prevent Siri from invoking the app;
@@ -64,8 +72,8 @@ but only the app process may write entries. No migration. For the nursing
 control, the only approved App Group data is a Boolean: whether a feed is running.
 
 ## Consequences
-Design offline reconciliation and privacy before implementation. Phase 1A
-shipped no backend.
+Offline reconciliation and privacy: [sync design](../sync-design.md).
+Phase 1A shipped no backend.
 
 ## Prototype display preferences
 [ADR 0016](0016-design-language.md) replaces the proposed synthetic

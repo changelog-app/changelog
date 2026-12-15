@@ -231,12 +231,17 @@ jobs:
             pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
               [.[] | select(.testIdentifier | endswith($test_id))
                | .attachments[]
-               | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline)-" + $mode + "-[1-8])(?:_[^/]+\\.png|\\.png)?$")) as $shot
-               | {name: $shot.name, screen: $shot.screen, file: .exportedFileName}]
-              | group_by(.screen)
-              | select(map(.[0].screen) == ["quick-log", "timeline"])
-              | select(all(.[]; sort_by(.name) | map(.name[-1:] | tonumber) == [range(1; length + 1)]))
-              | .[]
+               | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+               | $shot + {file: .exportedFileName}]
+              | map(select(.page | test("^[1-8]$"))) as $pages
+              | ($pages | group_by(.screen)) as $groups
+              | select(($groups | map(.[0].screen)) == ["quick-log", "timeline"])
+              | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
+              | (. - $pages | map(select(.screen == "quick-log") | .page) | sort) as $states
+              | select($states == (if $mode == "light" or $mode == "night" then
+                    ["both", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping"]
+                  else [] end))
+              | map(select(.screen == "quick-log" or (.page | test("^[1-8]$"))))
               | .[] | [.name, .file] | @tsv
             ' "$source/manifest.json")"
             while IFS=$'\t' read -r name filename; do
@@ -251,6 +256,26 @@ jobs:
           name: quick-log-screenshots
           path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
+          retention-days: 7
+      # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
+      - name: Export failure screenshots
+        if: failure() && github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          for bundle in QuickLog QuickLogDark; do
+            if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
+              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
+                --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && github.event_name == 'pull_request'
+        with:
+          name: ci-ios-failure
+          path: |
+            ${{ runner.temp }}/ci-ios-failure/*/*.png
+            ${{ runner.temp }}/ci-ios-failure/*/manifest.json
+          if-no-files-found: ignore
           retention-days: 7
 
   resolve:
