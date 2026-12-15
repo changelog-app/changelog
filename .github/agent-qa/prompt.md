@@ -25,13 +25,20 @@ cases:
 - Next-feed estimate: Settings app > Changelog > Feed interval 3 h, check the
   estimate in Changelog, then set it back to Off.
 - Night palette: Settings app > Changelog > Night palette On, Off, Automatic.
-- Dark mode: Settings app > Display & Brightness > Dark; back to Light after.
+- Dark mode: Settings app > Developer > Dark Appearance on (simulator); off
+  after.
 - Largest text: Settings app > Accessibility > Display & Text Size > Larger
   Text, maximum; back to default after.
-- App switcher privacy: swipe up from the bottom edge and hold until the app
-  switcher shows; the Changelog card must hide entries. Repeat with the bottle
-  sheet open and an amount typed.
+- App switcher privacy: `ui_swipe` from the bottom edge centre (2 points above
+  the bottom) to mid-screen with `duration` 0.8, then `ui_view`; the Changelog
+  card must hide entries. Tap the card to return. Repeat with the bottle sheet
+  open and an amount typed.
 - Siri can't be spoken here: record the Siri flow as `not covered`.
+
+Budget about 25 minutes: parent flows first, then partner flows, then the
+Settings checks. Judge results from `ui_describe_all` (labels and values) and
+`ui_view`; screenshots are evidence for people. Record `not covered` only when
+the tools could not reach the state, and say why.
 
 Look before and after every action (`ui_describe_all` or `ui_view`). Take a
 `screenshot` at each meaningful state with a relative `output_path` like
