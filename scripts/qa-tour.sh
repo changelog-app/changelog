@@ -19,6 +19,8 @@ IFS=$'\t' read -r sim_type runtime sim_name sim_os < <(xcrun simctl list devices
 udid="$(xcrun simctl create QATour "$sim_type" "$runtime")"
 trap 'xcrun simctl delete "$udid" >/dev/null 2>&1 || true' EXIT
 xcrun simctl bootstatus "$udid" -b >/dev/null
+# Siri step: enable the assistant on the fresh simulator; the step records a failure if Siri still can't answer.
+xcrun simctl spawn "$udid" defaults write com.apple.assistant.support "Assistant Enabled" -bool true || true
 echo "QA tour on $sim_name, iOS $sim_os ($udid)"
 
 args=(-project Changelog.xcodeproj -scheme Changelog -destination "platform=iOS Simulator,id=$udid"
@@ -26,12 +28,13 @@ args=(-project Changelog.xcodeproj -scheme Changelog -destination "platform=iOS 
 xcodebuild "${args[@]}" -quiet build-for-testing
 export TEST_RUNNER_QA_TOUR_DIR="$out" TEST_RUNNER_QA_TOUR_COMMIT="${GITHUB_SHA:-local}"
 export TEST_RUNNER_QA_TOUR_DEVICE="$sim_name, iOS $sim_os"
-if [ -d "$RUNNER_TEMP/qa-derived/Build/Products/Debug-iphonesimulator/Changelog.app/Metadata.appintents" ]; then
-  export TEST_RUNNER_QA_APP_INTENTS=1
-fi
 status=0
-xcodebuild "${args[@]}" -only-testing:QATour -resultBundlePath "$RUNNER_TEMP/QATour.xcresult" \
-  test-without-building || status=$?
+# One run per mode: XCUIDevice appearance alone leaves the app light (#211), so set it on the simulator first.
+for mode in light dark night ax5; do
+  xcrun simctl ui "$udid" appearance "$([ "$mode" = dark ] && echo dark || echo light)"
+  TEST_RUNNER_QA_TOUR_MODE="$mode" xcodebuild "${args[@]}" -only-testing:QATour \
+    -resultBundlePath "$RUNNER_TEMP/QATour-$mode.xcresult" test-without-building || status=$?
+done
 
 manifest="$out/manifest.json"
 if ! jq -e '.steps | length > 0' "$manifest" >/dev/null 2>&1; then

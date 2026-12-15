@@ -1,33 +1,36 @@
 import XCTest
 
 /// QA tour: every shipped flow on a fresh simulator with synthetic entries, as a tired
-/// one-handed parent would use it. Light, dark and night run every step; AX5 runs the main
-/// screens. Planned flows probe for their element and record `skipped` until it ships, then
-/// `uncovered` until the feature PR adds steps here (AGENTS.md).
+/// one-handed parent would use it. `scripts/qa-tour.sh` runs it once per mode: light, dark and
+/// night run every flow; AX5 runs the main screens. Planned flows probe for their element and
+/// record `skipped` until it ships, then `uncovered` until the feature PR adds steps here (AGENTS.md).
 final class QATourTests: TourCase {
   @MainActor
   func testTour() throws {
-    try startTour()
-    for mode in [Mode.light, .dark, .night] {
-      launch(mode)
+    let mode = try startTour()
+    launch(mode)
+    if mode == .ax5 {
       home()
-      bottle()
-      nursing()
-      diapers()
-      privacy()
+      nursingStart()
+      step("nursing-stop", flow: "nursing") {
+        press(app.buttons["stopNursing"])
+        assertSaved("Feed saved on this iPhone")
+      }
+      bottleSheet()
+      return finishTour()
     }
-    launch(.light)
-    ounces()
-    nightAuto()
-    planned()
-    launch(.ax5)
     home()
-    nursingStart()
-    step("nursing-stop", flow: "nursing") {
-      press(app.buttons["stopNursing"])
-      assertSaved("Feed saved on this iPhone")
+    bottle()
+    nursing()
+    diapers()
+    privacy()
+    if mode == .light {
+      ounces()
+      nightAuto()
+      estimate()
+      planned()
+      siri()
     }
-    bottleSheet()
     finishTour()
   }
 
@@ -74,8 +77,7 @@ final class QATourTests: TourCase {
       press(app.buttons["logBottle"])
       XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
       replace(amount, with: "75")
-      coverApp()
-      XCTAssertTrue(amount.waitForNonExistence(timeout: 10), "Amount visible while inactive")
+      coverApp(hiding: amount)
       XCTAssertFalse(app.navigationBars["Bottle"].exists, "Bottle title visible while inactive")
     })
   }
@@ -152,8 +154,7 @@ final class QATourTests: TourCase {
   private func privacy() {
     step("privacy-cover", flow: "privacy", audit: false, restore: { self.returnToApp() }, {
       XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
-      coverApp()
-      XCTAssertTrue(app.buttons["logBottle"].waitForNonExistence(timeout: 10), "Log visible while inactive")
+      coverApp(hiding: app.buttons["logBottle"])
       XCTAssertFalse(element("lastBottle").exists, "Records visible while inactive")
     })
   }
@@ -169,8 +170,35 @@ final class QATourTests: TourCase {
   }
 
   @MainActor
+  private func estimate() {
+    step("estimate-off", flow: "estimate") {
+      XCTAssertTrue(text(startingWith: "Next feed estimate is off").waitForExistence(timeout: 10), "Off card missing")
+    }
+    step("estimate-on", flow: "estimate") {
+      launch(.light, arguments: ["-nextFeedIntervalMinutes", "180"])
+      let around = text(startingWith: "Next feed estimate: around")
+      XCTAssertTrue(around.waitForExistence(timeout: 15), "Estimate missing with a 3 h interval")
+    }
+    launch(.light)
+  }
+
+  /// Last step of the light run: Siri on a CI simulator may not answer.
+  @MainActor
+  private func siri() {
+    step("siri-diaper", flow: "siri") {
+      XCTAssertTrue(element("lastDiaper").label.hasPrefix("Diaper, mixed"), "Expected mixed before Siri")
+      XCUIDevice.shared.siriService.activate(voiceRecognitionText: "Log a wet diaper in Changelog")
+      sleep(8)
+      app.activate()
+      let wet = NSPredicate(format: "label BEGINSWITH %@", "Diaper, wet")
+      let logged = XCTNSPredicateExpectation(predicate: wet, object: element("lastDiaper"))
+      XCTAssertEqual(XCTWaiter.wait(for: [logged], timeout: 15), .completed, "Siri did not log the wet diaper")
+    }
+  }
+
+  @MainActor
   private func planned() {
-    let flows = [("timeline", "timelineTab"), ("estimate", "feedEstimate"), ("pumping", "logPumping")]
+    let flows = [("timeline", "timelineTab"), ("pumping", "logPumping")]
     for (flow, id) in flows {
       step(flow, flow: flow) { try probe(id) }
     }
@@ -179,12 +207,6 @@ final class QATourTests: TourCase {
       XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet did not open")
       try probe("milkType")
     })
-    step("siri", flow: "siri") {
-      guard ProcessInfo.processInfo.environment["QA_APP_INTENTS"] == "1" else {
-        throw Skip(reason: "Not shipped: app bundle has no App Intents metadata.")
-      }
-      throw Uncovered(reason: "App Intents ship; add intent calls to the QA tour.")
-    }
   }
 
   @MainActor

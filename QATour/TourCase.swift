@@ -8,7 +8,7 @@ class TourCase: XCTestCase {
     case light, dark, night, ax5
   }
 
-  struct Step: Encodable {
+  struct Step: Codable {
     let id: String
     let flow: String
     let mode: String
@@ -30,7 +30,7 @@ class TourCase: XCTestCase {
     let reason: String
   }
 
-  private struct Manifest: Encodable {
+  private struct Manifest: Codable {
     var version = 1
     var commit = ""
     var device = ""
@@ -50,17 +50,25 @@ class TourCase: XCTestCase {
     manifest.steps[current].failures.append(issue.compactDescription)
   }
 
+  /// One run per mode (the script sets simulator appearance first); steps append to one manifest.
   @MainActor
-  func startTour() throws {
+  func startTour() throws -> Mode {
     let env = ProcessInfo.processInfo.environment
     let directory = env["QA_TOUR_DIR"] ?? ""
     try XCTSkipIf(directory.isEmpty, "QA tour runs only in the qa-tour CI job.")
     let output = URL(fileURLWithPath: directory, isDirectory: true)
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     self.output = output
-    manifest = Manifest(commit: env["QA_TOUR_COMMIT"] ?? "", device: env["QA_TOUR_DEVICE"] ?? "")
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    if let data = try? Data(contentsOf: output.appending(path: "manifest.json")) {
+      manifest = try decoder.decode(Manifest.self, from: data)
+    } else {
+      manifest = Manifest(commit: env["QA_TOUR_COMMIT"] ?? "", device: env["QA_TOUR_DEVICE"] ?? "")
+    }
     continueAfterFailure = true
     app = XCUIApplication()
+    return Mode(rawValue: env["QA_TOUR_MODE"] ?? "") ?? .light
   }
 
   @MainActor
@@ -69,10 +77,10 @@ class TourCase: XCTestCase {
   }
 
   @MainActor
-  func launch(_ mode: Mode, night: String? = nil) {
+  func launch(_ mode: Mode, night: String? = nil, arguments: [String] = []) {
     self.mode = mode
     app.terminate()
-    app.launchArguments = ["-nightPalette", night ?? (mode == .night ? "on" : "off")]
+    app.launchArguments = ["-nightPalette", night ?? (mode == .night ? "on" : "off")] + arguments
     if mode == .ax5 {
       app.launchArguments += [
         "-UIPreferredContentSizeCategoryName",
@@ -171,14 +179,23 @@ class TourCase: XCTestCase {
     start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
   }
 
+  /// Simulator typing can drop a keystroke while the keyboard animates: wait for it, retry once.
   @MainActor
   func replace(_ field: XCUIElement, with text: String) {
-    field.tap()
-    let value = field.value as? String ?? ""
-    if !value.isEmpty && value != field.placeholderValue {
-      field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+    for _ in 0..<2 where field.value as? String != text {
+      field.tap()
+      _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+      let value = field.value as? String ?? ""
+      if !value.isEmpty && value != field.placeholderValue {
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+      }
+      field.typeText(text)
     }
-    field.typeText(text)
+  }
+
+  @MainActor
+  func text(startingWith prefix: String) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
   }
 
   @MainActor
@@ -188,11 +205,18 @@ class TourCase: XCTestCase {
     XCTAssertTrue(banner.waitForExistence(timeout: 10), "Missing banner: \(title)")
   }
 
-  /// Pulls down Notification Center: the app goes inactive, as in the app switcher.
+  /// Makes the app inactive: app switcher (swipe up and hold), else Notification Center. `target` must vanish.
   @MainActor
-  func coverApp() {
-    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
-    top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)))
+  func coverApp(hiding target: XCUIElement) {
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.998))
+    let middle = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+    bottom.press(forDuration: 0.05, thenDragTo: middle, withVelocity: .slow, thenHoldForDuration: 1)
+    if target.waitForNonExistence(timeout: 5) { return }
+    returnToApp()
+    let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
+    top.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)))
+    XCTAssertTrue(target.waitForNonExistence(timeout: 10), "Content visible while inactive")
   }
 
   @MainActor
