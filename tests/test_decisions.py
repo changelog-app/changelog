@@ -218,6 +218,37 @@ class DecisionTests(unittest.TestCase):
             text = d.prior_answers(REPO)
         self.assertEqual(text, "- #2: Which option? → B. Two\n- #3: Which option? → own words: Keep it local")
 
+    def test_reply_written_before_another_cards_collapse_is_still_read(self):
+        # #79, 2026-12-15: "#243 B" (12:00:51) was recorded and its card collapsed at 12:01:29, after
+        # "#244 A but also …" (12:01:27) was written. The next run read only replies after the newest collapse.
+        third = {"number": 3, "user": OWNER, "labels": [{"name": "plan:posted"}, {"name": "needs:decision"}]}
+        self.extra[3] = (third, [comment(11, 1, PLAN, issue=3)])
+        self.card()
+        self.cards.append(comment(21, 2, next(b for m, p, b in self.writes if "/issues/3#" in b), issue=79))
+        self.reply(52, 3, "#3 b")
+        self.poll()
+        self.assertEqual(self.writes[0][1], "issues/3/comments")
+        self.cards[1].update(body=self.writes[1][2], updated_at="2026-01-04T00:00:00Z")
+        third["labels"] = [{"name": "plan:posted"}, {"name": "decision:made"}]
+        self.extra[3][1].append(comment(31, 4, self.writes[0][2], issue=3))
+        self.reply(53, 3, "#2 A but also convert to growth later")
+        self.poll()
+        self.assertEqual(self.writes[0][1:], ("issues/2/comments", "Recorded your answer (2026-01-03T00:00:00Z):\n\n"
+                                              "> A but also convert to growth later\n\n"
+                                              "<!-- factory-answer:v1:10:20:inbox:53:custom -->"))
+        self.cards[0].update(body=self.writes[1][2], updated_at="2026-01-05T00:00:00Z")
+        self.issue["labels"] = [{"name": "plan:posted"}, {"name": "decision:made"}]
+        self.source.append(comment(30, 5, self.writes[0][2]))
+        # Nothing waiting: a late answer to a decided card stays quiet; an unknown `#N` gets a note, never silence.
+        # Old history (before the newest collapse) is not re-noted.
+        self.reply(54, 6, "#2 C")
+        self.reply(55, 6, "#9 A")
+        self.reply(56, 1, "#8 A")
+        self.poll()
+        self.assertEqual(self.writes, [("POST", "issues/79/comments", "No decision is waiting for #9. Check the number "
+                                        "on the card.\n\n<!-- factory-note:v1:55:none -->")])
+        self.assertEqual(self.runs, [])
+
     def test_answer_words_parse_case_insensitively(self):
         for text, expected in (("b", (None, "B")), (" OK ", (None, "recommendation")), ("Yes", (None, "recommendation")),
                                ("👎", (None, "hold")), ("#205 e", (205, "E")), ("?", (None, "question")),
