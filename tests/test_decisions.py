@@ -200,6 +200,24 @@ class DecisionTests(unittest.TestCase):
                                               "> Use the bigger button\n\n<!-- factory-answer:v1:11:21:inbox:51:custom -->"))
         self.assertIn("`#9 A`", self.writes[0][2])
 
+    def test_plan_header_may_carry_a_title(self):
+        # #284: "Factory plan (v1): QR invite, …" passed publishing but every decisions run skipped it (no card).
+        self.source[0]["body"] = PLAN.replace("Factory plan (v1)\n", "Factory plan (v1): QR invite\n", 1)
+        self.poll()
+        self.assertEqual([p for _, p, _ in self.writes], ["issues/79/comments"])
+
+    def test_prior_answers_list_recorded_choices_and_own_words_for_the_planner(self):
+        self.source.append(comment(30, 3, RECEIPT.format("B", "2026-01-03T00:00:00Z", 6, "B")))
+        third = {"number": 3, "user": OWNER, "labels": [{"name": "decision:made"}]}
+        self.extra[3] = (third, [comment(11, 1, PLAN, issue=3), comment(31, 4, "Recorded your answer "
+                                 "(2026-01-04T00:00:00Z):\n\n> Keep it local\n\n<!-- factory-answer:v1:11:21:inbox:9:custom -->",
+                                 issue=3)])
+        listed = f"repos/{REPO}/issues?state=all&labels=decision%3Amade&sort=updated&direction=desc&per_page=100"
+        with patch.object(d, "api", side_effect=lambda path, paginate=False: [self.issue, third] if path == listed
+                          else self.api(path, paginate)):
+            text = d.prior_answers(REPO)
+        self.assertEqual(text, "- #2: Which option? → B. Two\n- #3: Which option? → own words: Keep it local")
+
     def test_answer_words_parse_case_insensitively(self):
         for text, expected in (("b", (None, "B")), (" OK ", (None, "recommendation")), ("Yes", (None, "recommendation")),
                                ("👎", (None, "hold")), ("#205 e", (205, "E")), ("?", (None, "question")),

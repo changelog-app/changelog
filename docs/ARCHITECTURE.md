@@ -176,7 +176,15 @@ flips `needs:decision` → `decision:made`.
 #79 also gets stall, autonomy and privacy cards. Labels show status, never
 authorization ([receipt checks](THREAT-MODEL.md#credentials-and-admission));
 kickoff names choice + receipt link. High risk and checked sensitive areas
-still require a decision pending #38. Parking rules: `AGENTS.md`.
+still require a decision pending #38. Owner 2026-12-15: cards only for owner
+classes (`decision_class`: product/design/UX, privacy or where data lives,
+money, health wording, irreversible data, lowering rigor, architecture = new
+or reversed ADR, new vendor/service/SDK, one-way door in server data model or
+sync protocol). Planner decides the rest from PRODUCT, ADRs, design docs and
+recorded owner answers (supplied by `deduplicate`), writes `Decided by
+factory: X (why, cites)`; plan-critic checks each; disagreement shows both
+cases, pick stands unless owner class. Other question → `planner_decides`
+retry. Parking rules: `AGENTS.md`.
 
 ### Assign and merge
 

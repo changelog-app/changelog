@@ -8,11 +8,12 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import secrets
 import sys
 
 from scripts.factory import parking
 from scripts.factory.owner_identity import is_owner, owner_login
-from scripts.factory.planner import parse_comment, recommendation_letter
+from scripts.factory.planner import PLAN_HEADER, parse_comment, recommendation_letter
 from scripts.factory.watchdog import BOT_ID, api, run, write_json
 
 
@@ -71,7 +72,7 @@ def verified_plan(repo, number, entries):
         raise ValueError("ambiguous plan")
     entry = plans[0]
     if (not immutable(entry) or entry["issue_url"] != f"https://api.github.com/repos/{repo}/issues/{number}"
-            or entry["body"].splitlines()[0] != "Factory plan (v1)"):
+            or not entry["body"].startswith(PLAN_HEADER)):
         raise ValueError("invalid source plan")
     positive(entry.get("id"))
     return parse_comment(entry["body"]), entry
@@ -290,7 +291,44 @@ def reconcile(repo, issue, cards, answers=()):
     set_labels(repo, number, labels, True)
 
 
+def prior_answers(repo, limit=30):
+    """Recorded owner answers, newest first, one line each: what the planner must stay consistent with."""
+    lines = []
+    rows = api(f"repos/{repo}/issues?state=all&labels=decision%3Amade&sort=updated&direction=desc&per_page=100")
+    for issue in rows[:limit]:
+        if "pull_request" in issue:
+            continue
+        try:
+            entries = comments(repo, issue["number"])
+            plan, published = verified_plan(repo, issue["number"], entries)
+            found = receipt(entries, published["id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not found or not plan.decision_needed:
+            continue
+        choice, _, receipt_id, _ = found
+        if choice == "custom":
+            body = next(c["body"] for c in entries if c["id"] == receipt_id)
+            answer = "own words: " + " ".join(line[2:] for line in body.splitlines() if line.startswith("> "))
+        else:
+            index = "ABC".index(choice)
+            answer = f"{choice}. {plan.options[index]}" if index < len(plan.options) else choice
+        lines.append(f"- #{issue['number']}: {plan.question} → {answer}"[:400])
+    return "\n".join(lines) or "None recorded yet."
+
+
 def main():
+    if sys.argv[1:] == ["answers"]:
+        # Planner input only; never block planning on it.
+        try:
+            text = prior_answers(os.environ["GH_REPO"])
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+            print("::warning::Prior owner answers unavailable.")
+            text = "Unavailable this run."
+        fence = "EOF_" + secrets.token_hex(16)
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"text<<{fence}\n{text}\n{fence}\n")
+        return
     if sys.argv[1:] != ["reconcile"]:
         raise ValueError("invalid operation")
     repo = os.environ["GH_REPO"]

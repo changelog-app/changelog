@@ -44,3 +44,15 @@ tells Copilot to follow it over the plan's options; build critic sees it. No
 re-plan: edits after a plan still need a new issue. One comment may answer
 several cards, one `#<source> <answer>` per line; each good line gets its own
 receipt, bad lines get one note.
+
+Owner 2026-12-15 (coordinator relay): cards only for owner classes: product
+direction, design or UX; privacy or where data lives; money; health wording;
+irreversible data changes; anything lowering rigor; architecture (new or
+reversed ADR, new vendor, service or SDK, one-way door in the server data
+model or sync protocol). The factory decides engineering detail, sequencing
+and test strategy, informed by PRODUCT, ADRs, design docs and recorded owner
+answers, and writes `Decided by factory: X (why, cites)`. The plan critic
+checks each; a disagreement shows both cases and the factory's pick stands
+unless the question is an owner class. High-risk and sensitive-area guards
+above stay; their card asks an owner-class question. No override machinery:
+the owner asks the coordinator for follow-ups.

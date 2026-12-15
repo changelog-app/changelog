@@ -21,6 +21,10 @@ def repository():
     return os.environ["GITHUB_REPOSITORY"]
 
 
+# First line of a published plan; a title may follow (#284: "Factory plan (v1): QR invite, …").
+PLAN_HEADER = "Factory plan (v1)"
+
+
 class PlanReason(StrEnum):
     BAD_FORM = "bad_form"
     BAD_JSON = "bad_json"
@@ -39,6 +43,7 @@ class PlanReason(StrEnum):
     ISSUE_CHANGED = "issue_changed"
     SENSITIVE_NO_DECISION = "sensitive_no_decision"
     RECOMMENDATION_LETTER = "recommendation_letter"
+    PLANNER_DECIDES = "planner_decides"
     VERIFICATION_ERROR = "verification_error"
 
 
@@ -111,6 +116,10 @@ def admitted_issue(actor: str, issue: dict, allowed_logins: frozenset[str], runs
     return admitted(actor, author, allowed_logins)
 
 
+# Owner 2026-12-15: cards only for owner classes. The factory decides everything else ("Decided by factory").
+OWNER_DECISIONS = ("product", "privacy", "money", "health-wording", "irreversible-data", "rigor", "architecture")
+
+
 @dataclass(frozen=True)
 class Plan:
     architecture: str
@@ -122,6 +131,7 @@ class Plan:
     question: str
     options: tuple[str, ...]
     recommendation: str
+    decision_class: str = ""
 
 
 def recommendation_letter(plan):
@@ -168,8 +178,12 @@ def parse_plan(raw: str) -> Plan:
     except (ValueError, RecursionError):
         raise InvalidPlan(PlanReason.BAD_JSON) from None
     keys = {*_LENSES, "risk", "decision_needed", "question", "options", "recommendation"}
-    if not isinstance(data, dict) or set(data) != keys:
+    # `decision_class` is optional so plans published before it still parse; check_plan requires it for new plans.
+    if not isinstance(data, dict) or not keys <= set(data) <= keys | {"decision_class"}:
         raise InvalidPlan(PlanReason.BAD_KEYS)
+    kind = data.get("decision_class", "")
+    if type(kind) is not str or len(kind) > 40:
+        raise InvalidPlan(PlanReason.BAD_FIELD)
     lenses = {name: _text(data[name]) for name in _LENSES}
     risk = data["risk"]
     needed = data["decision_needed"]
@@ -183,6 +197,8 @@ def parse_plan(raw: str) -> Plan:
     options = tuple(_text(option) for option in options)
     recommendation = _text(data["recommendation"], allow_empty=True)
     question = _text(data["question"], allow_empty=True)
+    if needed and kind and kind not in OWNER_DECISIONS:
+        raise InvalidPlan(PlanReason.PLANNER_DECIDES)
     if needed:
         if not question.endswith("?") or question.count("?") != 1 or not options or not recommendation:
             raise InvalidPlan(PlanReason.BAD_DECISION)
@@ -196,14 +212,15 @@ def parse_plan(raw: str) -> Plan:
                 raise InvalidPlan(PlanReason.OPTION_LABEL)
         if len(" ".join((question, *options, recommendation)).split()) + 2 * len(options) + 18 > 60:
             raise InvalidPlan(PlanReason.DECISION_TOO_LONG)
-    elif question or options or recommendation:
+    elif question or options or recommendation or kind:
         raise InvalidPlan(PlanReason.BAD_DECISION)
-    return Plan(**lenses, risk=risk, decision_needed=needed, question=question, options=options, recommendation=recommendation)
+    return Plan(**lenses, risk=risk, decision_needed=needed, question=question, options=options,
+                recommendation=recommendation, decision_class=kind)
 
 
 def parse_comment(body: str) -> Plan:
     """Extract the one machine-readable plan from a published comment."""
-    if not isinstance(body, str) or body.count("Factory plan (v1)") != 1:
+    if not isinstance(body, str) or body.count(PLAN_HEADER) != 1 or not body.startswith(PLAN_HEADER):
         raise InvalidPlan(PlanReason.BAD_COMMENT)
     for label in ("Architecture/simplicity", "Design/accessibility", "Security/privacy", "Test"):
         if len(re.findall(rf"(?m)^- \[ \] {re.escape(label)}:", body)) != 1:
@@ -219,3 +236,5 @@ def check_plan(plan, sensitive):
         raise InvalidPlan(PlanReason.SENSITIVE_NO_DECISION)
     if plan.decision_needed and plan.recommendation not in tuple("ABC"[:len(plan.options)]):
         raise InvalidPlan(PlanReason.RECOMMENDATION_LETTER)
+    if plan.decision_needed and plan.decision_class not in OWNER_DECISIONS:
+        raise InvalidPlan(PlanReason.PLANNER_DECIDES)

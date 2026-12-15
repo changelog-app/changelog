@@ -165,7 +165,7 @@ def collect():
     plan, decision = "No linked plan found.", "none"
     if len(links) == 1:
         rows = api(f"repos/{repo}/issues/{links[0]}/comments?per_page=100", paginate=True)
-        plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)\n")]
+        plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)")]
         if len(plans) == 1:
             plan = plans[0][:20_000]
         # A written owner answer can go beyond the plan's options (#228); it is not scope drift.
