@@ -231,7 +231,7 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 
 ### Today (Quick log), with a feed running
 
-Local journal version: omit the Caregivers button, estimate and tab bar. Show
+Local journal version: omit the Caregivers button and estimate. Show
 the start time and record ages without attribution or sync status. Records
 stay read-only: no chevron or edit hint. Bottle opens a sheet for the optional
 amount and unit. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
@@ -272,6 +272,11 @@ The content scrolls under the log buttons. There are no other bottom controls on
 - The middle log button becomes **Nursing** (`circle.lefthalf.filled` glyph, normal log button style). Tapping it asks for the side (Left, Right, Both) in a small menu, then starts the timer.
 
 ### Timeline, with a feed running
+
+Local journal version: log from Today. Omit Add entry, estimate, attribution
+and sync status. Tap any entry, including the running feed, to edit it.
+Confirm removal before hiding an entry; explain that the journal and backups
+keep it. Offer Undo after the write succeeds.
 
 Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
 
@@ -367,7 +372,7 @@ Section rules:
 - Label "Caregivers" on Today and "Add entry" on Timeline.
 
 ### Tab bar
-- Native `TabView` with the `Tab` API: Today, Timeline, Growth, More.
+- Native `TabView` with the `Tab` API: Today and Timeline. Add Growth and More only when implemented.
 - `.tint(palette.tabSelected)`. Don't restyle the glass bar.
 
 ### Home Screen widget (systemSmall)
@@ -435,6 +440,8 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Timeline**
 - "Timeline"
+- Saved edit: "Changes saved on this iPhone". Saved deletion: "Entry removed from Timeline", with "Undo removal".
+- Show the validation message beside the fields before saving: future time, end before start, or overlapping feeds.
 - "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
 - "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
 - "All entries synced, 1 min ago"
@@ -494,7 +501,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
   - Show the controls as a vertical stack of full-width raised rows (min height 64, glyph leading, label trailing), placed in the scroll content directly after the running card, Stop first.
   - Then show records and the estimate.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
-- **Bottom accessory:** shows only "Stop nursing". Switch moves into the Timeline running row as a full-width capsule.
+- **Bottom accessory:** stack Switch and Stop in a bottom safe-area inset so both controls can grow with the text.
 - **Tab bar:** native, with Large Content Viewer.
 - Test at AX5 and on the smallest supported iPhone.
 

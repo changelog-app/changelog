@@ -15,7 +15,7 @@ beyond selected backend dependencies.
 - [ ] Three to five Siri App Shortcuts.
 - [ ] Control Center and Action-button log controls.
 - [ ] Home widget and opt-in Lock Screen widget showing times only.
-- [ ] Editable timeline.
+- [x] Editable timeline with confirmed delete and undo.
 - [ ] Next-feed estimate using a parent-set interval.
 - [ ] Raw growth entry and notes.
 - [ ] Two-caregiver sync.
