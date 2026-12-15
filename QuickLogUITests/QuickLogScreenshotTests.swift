@@ -78,8 +78,8 @@ final class QuickLogScreenshotTests: XCTestCase {
 
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
-    let up = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
-    bottom.press(forDuration: 0.1, thenDragTo: up)
+    let swipeEnd = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+    bottom.press(forDuration: 0.1, thenDragTo: swipeEnd)
     XCTAssertTrue(amount.waitForExistence(timeout: 10))
     XCTAssertEqual(amount.value as? String, "75")
 
