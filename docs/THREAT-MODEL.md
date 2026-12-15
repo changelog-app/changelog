@@ -6,6 +6,10 @@ proof of enforcement.
 
 ## Owner decisions and evidence
 
+- Timeline deletion hides an entry from app reads. Original values remain
+  recoverable from the local journal and device backups. The confirmation
+  dialog discloses retention. Purging deleted values is a follow-up
+  ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
 - 2026-12-11: owner authorized publication before hardening after a scan of
   all refs, commits, issues and PRs (15 commits, no personal-term hits, only
   noreply author emails). Scan did not cover artifacts, logs, attachments or
@@ -38,6 +42,11 @@ proof of enforcement.
   after merge. Controller opens one App-authored `factory:codeql` idea per
   rule + file; planner accepts only exact template text (rule, path, line,
   message limited to plain characters, 200 max; no code excerpt).
+- 2026-12-15: Agent QA ([ADR 0018](decisions/0018-agent-qa.md)). Owner
+  request; job `qa` in `agent-qa.yml` holds `COPILOT_GITHUB_TOKEN` (Copilot
+  Requests, read-only) on a macOS runner while an agent drives the
+  simulator. Shell tool denied, so the agent cannot read its environment;
+  dispatch on `main` only; no write token. Residual: Copilot request spend.
 
 ## Credentials and admission
 

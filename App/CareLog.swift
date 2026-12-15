@@ -15,6 +15,7 @@ enum CommitResult: Equatable, Sendable {
   case alreadyRunning(CareEvent)
   case notRunning
   case feedChanged
+  case invalidCorrection(CorrectionError)
   case needsFirstUnlock
   case notConfirmed
 }
@@ -25,6 +26,8 @@ enum CareLog {
       do {
         try journal.append(event)
         return .saved
+      } catch JournalError.invalidCorrection(let reason) {
+        return .invalidCorrection(reason)
       } catch JournalError.invalidNursingTransition {
         // Stay on the journal actor so another entry cannot change the reason for rejection.
         guard let open = try Summary(events: journal.load()).openNursing else { return .notRunning }

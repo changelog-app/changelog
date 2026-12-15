@@ -1,5 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log and Siri use one local journal. Shared storage and widget snapshots remain planned.
+Quick log, Timeline and Siri use one local journal. Shared storage and widget snapshots remain planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, read-only token; any finding fails job as annotation;
@@ -27,8 +27,9 @@ flowchart LR
     Journal -. future .-> Cloud[Firebase Auth and Firestore]
 ```
 
-App records bottles, nursing starts, side switches and stops, and diapers. Core verifies
-appends and rebuilds last-logged times and open sessions from the journal.
+App records bottles, nursing starts, side switches and stops, diapers and corrections.
+Core verifies appends. Its Timeline folds events by original ID into current entries.
+Summary reads that projection for last-logged times and open sessions.
 Keep cloud replaceable so another client stays possible.
 
 ## Invariants
@@ -262,3 +263,9 @@ export with cloud-managed Apple Distribution via App Store Connect API key
 TestFlight build, build number = run number. Runner pinned `macos-26`
 (not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
 green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
+
+Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
+`main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session
+with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
+partner, every shipped flow and edge case. Artifact `agent-qa` (14 days):
+`report.json` verdict per flow, `report.md`, PNGs. Shell tool denied.

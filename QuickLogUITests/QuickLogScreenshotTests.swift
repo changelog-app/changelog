@@ -13,6 +13,8 @@ final class QuickLogScreenshotTests: XCTestCase {
     let standardFeedHeight = feed.frame.height
     let standardButtonWidth = app.buttons["logBottle"].frame.width
     let light = try captureJournal(app, named: "quick-log-light", palette: .light)
+    exerciseCorrections(app)
+    let timelineLight = try captureTimeline(app, named: "timeline-light-1", palette: .light)
 
     app.terminate()
     app.launchArguments += [
@@ -22,7 +24,9 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(feed.frame.height, standardFeedHeight)
-    let accessibility = try captureJournal(app, named: "quick-log-ax", palette: .light)
+    let accessibility = try captureJournal(
+      app, named: "quick-log-ax", palette: .light, diaperKind: "dirty")
+    let timelineAX = try captureTimeline(app, named: "timeline-ax-1", palette: .light)
     let diaper = app.buttons["logDiaper"]
     let stop = app.buttons["stopNursing"]
     let scroll = app.scrollViews.firstMatch
@@ -44,7 +48,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     let lightEstimate = try captureEstimate(
       app, named: "quick-log-light-\(light.count + 1)", palette: .light)
-    (light + [lightEstimate] + accessibility + [axEstimate]).forEach(add)
+    (light + [lightEstimate] + accessibility + [axEstimate, timelineLight, timelineAX]).forEach(add)
 
     app.terminate()
     app.launchArguments.removeLast(2)
@@ -59,18 +63,20 @@ final class QuickLogScreenshotTests: XCTestCase {
   func testSyntheticQuickLogDark() throws {
     let app = try launchWithSyntheticJournal(.dark)
     let pages = try captureJournal(app, named: "quick-log-dark", palette: .dark)
+    let timeline = try captureTimeline(app, named: "timeline-dark-1", palette: .dark)
     let estimate = try captureEstimate(
       app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
-    (pages + [estimate]).forEach(add)
+    (pages + [estimate, timeline]).forEach(add)
   }
 
   @MainActor
   func testSyntheticQuickLogNight() throws {
     let app = try launchWithSyntheticJournal(.night)
     let pages = try captureJournal(app, named: "quick-log-night", palette: .night)
+    let timeline = try captureTimeline(app, named: "timeline-night-1", palette: .night)
     let estimate = try captureEstimate(
       app, named: "quick-log-night-\(pages.count + 1)", palette: .night)
-    (pages + [estimate]).forEach(add)
+    (pages + [estimate, timeline]).forEach(add)
   }
 
   @MainActor
@@ -194,7 +200,7 @@ final class QuickLogScreenshotTests: XCTestCase {
 
   @MainActor
   private func captureJournal(
-    _ app: XCUIApplication, named name: String, palette: Palette
+    _ app: XCUIApplication, named name: String, palette: Palette, diaperKind: String = "wet"
   ) throws -> [XCTAttachment] {
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Today"].exists || app.navigationBars["Tonight"].exists)
@@ -223,7 +229,7 @@ final class QuickLogScreenshotTests: XCTestCase {
         if element.identifier == "lastBottle" {
           XCTAssertTrue(element.label.hasPrefix("Bottle, 120 mL"))
         } else if element.identifier == "lastDiaper" {
-          XCTAssertTrue(element.label.hasPrefix("Diaper, wet"))
+          XCTAssertTrue(element.label.hasPrefix("Diaper, \(diaperKind)"))
         }
         return true
       }
@@ -234,6 +240,63 @@ final class QuickLogScreenshotTests: XCTestCase {
     }
     XCTFail("\(name) did not show: \(remaining.map(\.debugDescription))")
     return []
+  }
+}
+
+extension QuickLogScreenshotTests {
+  @MainActor
+  private func exerciseCorrections(_ app: XCUIApplication) {
+    let tabs = app.tabBars.buttons
+    let rows = app.buttons.matching(identifier: "timelineRow")
+    tabs["Timeline"].tap()
+    let wet = rows.matching(NSPredicate(format: "label == %@", "Diaper, wet")).firstMatch
+    XCTAssertTrue(wet.waitForExistence(timeout: 10))
+    wet.tap()
+    app.buttons["entryDiaperKind"].tap()
+    app.buttons["Dirty"].tap()
+    let save = app.buttons["entrySave"]
+    save.tap()
+    XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+    let dirty = rows.matching(NSPredicate(format: "label == %@", "Diaper, dirty")).firstMatch
+    XCTAssertTrue(dirty.waitForExistence(timeout: 10))
+    tabs["Today"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any).matching(identifier: "lastDiaper")
+        .matching(NSPredicate(format: "label BEGINSWITH %@", "Diaper, dirty")).firstMatch
+        .waitForExistence(timeout: 10))
+
+    tabs["Timeline"].tap()
+    let running = rows.firstMatch
+    XCTAssertTrue(running.label.hasPrefix("Nursing"))
+    running.tap()
+    app.buttons["entryDelete"].tap()
+    app.buttons["Remove from timeline"].tap()
+    let undo = app.buttons["entryUndo"]
+    XCTAssertTrue(undo.waitForExistence(timeout: 10))
+    let stop = app.buttons["stopNursing"]
+    XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
+    undo.tap()
+    XCTAssertTrue(stop.waitForExistence(timeout: 10))
+    XCTAssertTrue(rows.firstMatch.label.hasPrefix("Nursing"))
+    tabs["Today"].tap()
+    XCTAssertEqual(element("runningFeed", in: app).label, "Nursing, right side")
+  }
+
+  @MainActor
+  private func captureTimeline(
+    _ app: XCUIApplication, named name: String, palette: Palette
+  ) throws -> XCTAttachment {
+    app.tabBars.buttons["Timeline"].tap()
+    let running = app.buttons.matching(identifier: "timelineRow").firstMatch
+    XCTAssertTrue(running.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.navigationBars["Timeline"].exists)
+    XCTAssertTrue(running.label.hasPrefix("Nursing"))
+    XCTAssertTrue(app.buttons["switchSide"].isHittable)
+    XCTAssertTrue(app.buttons["stopNursing"].isHittable)
+    let attachment = try capture(
+      app, scroll: app.scrollViews.firstMatch, named: name, palette: palette)
+    app.tabBars.buttons["Today"].tap()
+    return attachment
   }
 
   @MainActor
