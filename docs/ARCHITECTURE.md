@@ -165,7 +165,9 @@ merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:
 Repair: two red CI rounds → `factory:stalled` + owner notice. Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = one
 automatic re-run per head (Actions token, logged on #147), never a round. Owner-PAT
-nudge: one per head, two per PR (red CI, conflict, failed merge group),
+nudge: one per head, two per PR (red CI, conflict, failed merge group);
+names failed jobs + first 5 failure annotations; round 2 adds "The previous
+attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
