@@ -304,9 +304,11 @@ merge-group CI run on the same SHA whose `ci-ios` passed; only without it does
 `ci-ios`. Main push = 2 macOS jobs (`build` + `testflight`). 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
-tested-tree proof, `main` push only, env `testflight`) archives unsigned, signs at
+tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs
+each bundle with its target entitlements (App Group), signs at
 export with cloud-managed Apple Distribution via App Store Connect API key
-(no registered devices needed) and uploads an internal-only
+(no registered devices needed), stops if the exported app or widget lacks the
+App Group, and uploads an internal-only
 TestFlight build, build number = run number. Runner pinned `macos-26`
 (not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
 green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
