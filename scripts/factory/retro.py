@@ -49,6 +49,7 @@ def notes(item, pull, reasons):
             raise ValueError("Invalid revision")
         for code, text in ((f"{n}:checks_failed:{head}:{base}", "Required CI failed"),
                            (f"{n}:queue_failed:{head}", "Merge-group checks failed on this head"),
+                           (f"{n}:queue_starved:{head}", "Merge group never got a runner; re-queue waits 30 min"),
                            (f"{n}:merge_error", "Cannot verify admission"),
                            (f"{n}:queue_unverified", "Removed from the merge queue; waiting for a new push")):
             if code in reasons:

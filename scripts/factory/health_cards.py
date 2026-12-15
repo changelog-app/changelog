@@ -24,13 +24,19 @@ def card(repo, key, headline, tried, details=()):
 
 
 def publish(repo, candidates, now):
-    if not candidates:
+    for stamp, n, kind in sorted(candidates):
+        if now - stamp < timedelta(hours=4):
+            return
+        since = stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
+        live = api(f"repos/{repo}/issues/{n}")
+        # Waiting on an open native blocked_by is planned, not a stall (#234). Check the next oldest.
+        if (live.get("issue_dependencies_summary") or {}).get("blocked_by"):
+            continue
+        stall(repo, n, kind, since, live)
         return
-    stamp, n, kind = min(candidates)
-    if now - stamp < timedelta(hours=4):
-        return
-    since = stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
-    live = api(f"repos/{repo}/issues/{n}")
+
+
+def stall(repo, n, kind, since, live):
     if live["state"] != "open" or live["updated_at"] != since or any(
         label["name"] in {"factory:halt", "factory:parked", "needs:decision", "factory:rejected",
                           "factory:blocked", "factory:major-pending", "blocked", "factory:stalled"}
