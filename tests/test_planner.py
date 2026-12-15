@@ -57,7 +57,8 @@ class AdmissionTests(unittest.TestCase):
         dedupe = jobs["deduplicate"]
         self.assertIn("needs.pre_activation.outputs.activated == 'true'", dedupe["if"])
         self.assertEqual(dedupe["environment"], "factory")
-        self.assertEqual(dedupe["permissions"], {"contents": "read", "issues": "read"})
+        # actions: read verifies Agent QA judge runs behind factory:qa ideas (ADR 0018).
+        self.assertEqual(dedupe["permissions"], {"actions": "read", "contents": "read", "issues": "read"})
         self.assertNotIn("COPILOT_GITHUB_TOKEN", json.dumps(dedupe))
 
     def test_both_identities_must_be_explicitly_allowed(self):
