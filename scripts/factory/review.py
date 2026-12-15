@@ -15,6 +15,8 @@ WORKFLOW = "actions/workflows/factory-review.lock.yml"
 WAIT = timedelta(minutes=30)
 SKIPPED = "factory:critic-skipped"
 REQUEST = "<!-- factory-review-requested:v1:{} -->"
+# Route posts this when the run ends without a usable verdict: admission fails open now, not after WAIT (#223).
+FAILED = re.compile(r"<!-- factory-review-failed:v1:[a-f0-9]{40} -->\Z")
 FIX = "<!-- factory-review-fix:v1:"
 # gh-aw strips HTML comments from agent output and appends a footer: the verdict is a visible, line-anchored line.
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
@@ -36,12 +38,14 @@ def verdict(c):
 
 
 def state(comments):
-    """(none|pending|clean|must_fix|fixed, requested time). One review per PR; a fix round ends it."""
+    """(none|pending|failed|clean|must_fix|fixed, requested time). One review per PR; a fix round ends it."""
     if any(is_owner(c.get("user") or {}) and FIX in c["body"] for c in comments):
         return "fixed", None
     verdicts = [v[1] for c in comments if (v := verdict(c))]
     if verdicts:
         return ("must_fix" if verdicts[-1] == "must-fix" else "clean"), None
+    if any(bot(c) and FAILED.search(c["body"]) for c in comments):
+        return "failed", None
     asked = [timestamp(c["created_at"]) for c in comments
              if bot(c) and re.fullmatch(r"<!-- factory-review-requested:v1:[a-f0-9]{40} -->", c["body"])]
     return ("pending", min(asked)) if asked else ("none", None)
@@ -141,12 +145,21 @@ def valid(body, head):
     return bool(must) == (sections[1] == "must-fix")
 
 
+def give_up(repo, n, head, why):
+    run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-", input_data=json.dumps({
+        "body": f"Build critic gave no usable verdict ({why}); admitting without review.\n\n"
+                f"<!-- factory-review-failed:v1:{head} -->"}))
+    print(f"Build critic: {why}; admission fails open now.", file=sys.stderr)
+    return 1
+
+
 def verify():
     repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
     comment_id = os.environ.get("COMMENT_ID", "")
+    if not SHA.fullmatch(head) or n <= 0:
+        raise ValueError("Invalid review input")
     if not re.fullmatch(r"[1-9]\d*", comment_id):
-        print("Build critic posted no verdict; admission fails open after the wait.", file=sys.stderr)
-        return 1
+        return give_up(repo, n, head, "no comment")
     path = f"repos/{repo}/issues/comments/{comment_id}"
     comment = api(path)
     if (not bot(comment) or comment.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{n}"
@@ -162,8 +175,7 @@ def verify():
                 input_data=json.dumps({"body": f"Factory review screenshots (v1) {head}: {url}"}))
         return 0
     run("api", "--method", "DELETE", path)
-    print("Build critic verdict malformed; deleted. Admission fails open after the wait.", file=sys.stderr)
-    return 1
+    return give_up(repo, n, head, "malformed, deleted")
 
 
 if __name__ == "__main__":

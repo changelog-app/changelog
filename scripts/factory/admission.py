@@ -233,7 +233,7 @@ def issue_write(path, method, body):
 
 def review_gate(n, head, p):
     """Build critic for managed PRs: request once, admit clean or fixed, hold must-fix for one repair round,
-    fail open (label) 30 min after the request. Never blocks forever."""
+    fail open (label) when the run gave no usable verdict, or 30 min after the request. Never blocks forever."""
     status, since = review.state(api(f"issues/{n}/comments?per_page=100", pages=True))
     if status in ("clean", "fixed"):
         return None
@@ -246,7 +246,7 @@ def review_gate(n, head, p):
             print(f"::warning::Build critic request failed on #{n}; admitting without review (fail open).")
             return None
         return "review_waiting"
-    if datetime.now(timezone.utc) - since < review.WAIT:
+    if status == "pending" and datetime.now(timezone.utc) - since < review.WAIT:
         return "review_waiting"
     if review.SKIPPED not in labels(p):
         try:
