@@ -4,6 +4,29 @@ import Testing
 @testable import Core
 
 struct SummaryEstimateTests {
+  @Test func pumpEventsNeverChangeFeedEstimateEvenAfterReopen() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let previousAmount = Volume(value: 90, unit: .milliliters)
+      try await journal.append(CareEvent(kind: .pump(amount: previousAmount, duration: 60)))
+      #expect(
+        try await Summary(events: journal.load()).nextFeedEstimate(intervalMinutes: 150) == .noFeed)
+      let bottle = CareEvent(kind: .bottle(amount: nil, milk: .breastMilk))
+      let pump = CareEvent(kind: .pumpStart)
+      let stop = CareEvent(kind: .pumpStop(startID: pump.id))
+      let amount = CareEvent(
+        kind: .pumpAmount(stopID: stop.id, amount: Volume(value: 75, unit: .milliliters)))
+      let expected = NextFeedEstimate.around(bottle.date.addingTimeInterval(150 * 60))
+      for event in [bottle, pump, stop, amount, CareEvent(kind: .stopUndone(stopID: stop.id))] {
+        try await journal.append(event)
+        let summary = try await Summary(events: Journal(url: url).load())
+        #expect(summary.nextFeedEstimate(intervalMinutes: 150) == expected)
+        #expect(summary.lastBottle == bottle && summary.lastNursing == nil)
+        if event == stop { #expect(summary.lastPumpAmount == previousAmount) }
+      }
+    }
+  }
+
   @Test(arguments: [
     ("2026-01-01T14:45:00Z", "2026-01-01T17:15:00Z"),
     ("2026-01-01T23:00:00Z", "2026-01-02T01:30:00Z"),
