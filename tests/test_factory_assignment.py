@@ -14,6 +14,8 @@ OWNER = {"login": "fixture-owner", "id": 123}
 SHA = "a" * 40
 FORM = "\n".join(f"### {h}" for h in ("Problem", "Desired outcome", "Acceptance criteria", "Sensitive areas"))
 RECEIPT = "Recorded your choice: A (2026-01-05T00:00:00Z).\n\n<!-- factory-answer:v1:11:13:reaction:15:A -->"
+CUSTOM = ("Recorded your answer (2026-01-05T00:00:00Z):\n\n> All shortcuts run on a locked phone.\n> Including last feed.\n\n"
+          "<!-- factory-answer:v1:11:13:inbox:15:custom -->")
 FORM += "\n- [ ] Data or privacy\n- [ ] Money or billing\n- [ ] Authentication or authorization"
 
 
@@ -190,9 +192,16 @@ class AssignmentTests(unittest.TestCase):
             read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": []})
             sensitive = a.select(REPO, frozenset([OWNER["login"]]), 1)
             self.assertTrue(verify(sensitive))
-            for bad in ({"card": 12}, {"choice": "B"}, {"receipt": 12}):
+            for bad in ({"card": 12}, {"choice": "B"}, {"receipt": 12}, {"choice": "custom"}):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     verify(sensitive | bad)
+            # #228: a written answer binds the same way; its receipt is never valid as a letter.
+            entries[-1] = comment(16, 6, CUSTOM)
+            written = a.select(REPO, frozenset([OWNER["login"]]), 1)
+            self.assertEqual(written["choice"], "custom")
+            self.assertTrue(verify(written))
+            with self.assertRaises(ValueError):
+                verify(written | {"choice": "A"})
             pull = issue(8, "factory:major-pending") | {"user": {"id": 49699333, "login": "dependabot[bot]"},
                 "draft": False, "base": {"ref": "main", "repo": {"full_name": REPO}}, "head": {"sha": SHA, "ref": "dependabot/pkg", "repo": {"full_name": REPO}}}
             item = pull | {"pull_request": {}}
@@ -215,3 +224,9 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(payload["assignees"], ["copilot-swe-agent[bot]"])
         self.assertEqual(payload["agent_assignment"], {"base_branch": "main", "model": "fixture-model",
                          "custom_instructions": f"Owner choice: B. See https://github.com/{REPO}/issues/7#issuecomment-123."})
+        with patch.dict(os.environ, GRANT=json.dumps(grant | {"choice": "custom"}), GITHUB_REPOSITORY=REPO), \
+                patch("subprocess.check_output", return_value=b'{"assignees":[{"id":198982749}]}') as api:
+            exec(code, {})
+        self.assertEqual(json.loads(api.call_args.kwargs["input"])["agent_assignment"]["custom_instructions"],
+                         "Owner answered in writing instead of picking an option. Follow that answer over the plan's "
+                         f"options: https://github.com/{REPO}/issues/7#issuecomment-123.")

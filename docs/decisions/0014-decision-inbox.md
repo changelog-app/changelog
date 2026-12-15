@@ -36,3 +36,9 @@ Owner decision 2026-12-14, Project chat: answer decision cards by comment
 `ok`/`yes`/👍 recommendation, `no`/👎 hold, `?` question; `#<source> <letter>`
 when several cards wait; ambiguous → one bot note, no receipt. Card emoji
 still count on next wake. Same receipt format.
+
+Extended 2026-12-15 (#228: free-text reply ignored): any other owner reply is
+a custom answer (≤300 chars, no HTML comments; `#<source> <text>` when
+several wait). Receipt `Recorded your answer` quotes it; card collapses; assign
+tells Copilot to follow it over the plan's options; build critic sees it. No
+re-plan: edits after a plan still need a new issue.

@@ -56,7 +56,7 @@ class DecisionTests(unittest.TestCase):
         [(method, path, body)] = self.writes
         self.assertEqual((method, path), ("POST", "issues/79/comments"))
         self.assertEqual(body, "@fixture-owner Which option?\n\nA. One\nB. Two\nRecommendation: B\n\n"
-                               "Reply with the letter (or 👍 for the recommendation).\n\n"
+                               "Reply with the letter, 👍, or your own answer.\n\n"
                                f"Source: https://github.com/{REPO}/issues/2#issuecomment-10\n\n<!-- factory-decision:v2:10 -->")
         card = comment(20, 2, body, issue=79)
         self.cards.append(card)
@@ -121,8 +121,8 @@ class DecisionTests(unittest.TestCase):
                 self.reply(n, 3, text)
                 self.poll()
                 [(method, path, body)] = self.writes
-                self.assertEqual(body, "More than one decision is waiting (#2, #3). Reply with the issue and the letter, "
-                                       f"like `#2 A`.\n\n<!-- factory-note:v1:{n}:ambiguous -->")
+                self.assertEqual(body, "More than one decision is waiting (#2, #3). Start your reply with the issue, "
+                                       f"like `#2 A` or `#2 your answer`.\n\n<!-- factory-note:v1:{n}:ambiguous -->")
                 self.cards.append(comment(60 + n, 3, body, issue=79))
         self.reply(52, 4, "#3 a")
         self.poll()
@@ -140,10 +140,45 @@ class DecisionTests(unittest.TestCase):
                                               .replace(":reaction:", ":inbox:")))
         self.assertEqual(self.runs, [FLIP])
 
+    def test_written_answer_is_recorded_verbatim_and_collapses_the_card(self):
+        # #228: owner replied "All shortcuts should run on locked phone"; it fit no option and was ignored.
+        self.card()
+        self.reply(50, 3, "x" * (d.CUSTOM_MAX + 1))
+        self.reply(51, 3, "thanks <!-- sneaky -->")
+        self.poll()
+        self.assertEqual([b.split("\n\n")[-1] for _, _, b in self.writes],
+                         ["<!-- factory-note:v1:50:long -->", "<!-- factory-note:v1:51:long -->"])
+        self.cards += [comment(60 + i, 3, b, issue=79) for i, (_, _, b) in enumerate(self.writes)]
+        self.reply(52, 4, "  All shortcuts should run on locked phone.\r\nIncluding the last-feed query.  ")
+        self.poll()
+        receipt = ("Recorded your answer (2026-01-04T00:00:00Z):\n\n> All shortcuts should run on locked phone.\n"
+                   "> Including the last-feed query.\n\n<!-- factory-answer:v1:10:20:inbox:52:custom -->")
+        self.assertEqual(self.writes, [("POST", "issues/2/comments", receipt),
+                                       ("PATCH", "issues/comments/20",
+                                        "✅ Decided: your own answer (2026-01-04)\n\n<!-- factory-decision:v2:10 -->")])
+        self.assertEqual(self.runs, [FLIP])
+        self.assertEqual(d.receipt([comment(70, 5, receipt)], 10), ("custom", d.timestamp("2026-01-04T00:00:00Z"), 70, 20))
+
+    def test_written_answer_with_several_cards_needs_the_issue_number(self):
+        third = {"number": 3, "user": OWNER, "labels": [{"name": "plan:posted"}, {"name": "needs:decision"}]}
+        self.extra[3] = (third, [comment(11, 1, PLAN, issue=3)])
+        self.card()
+        self.cards.append(comment(21, 2, next(b for m, p, b in self.writes if "/issues/3#" in b), issue=79))
+        self.reply(50, 3, "Use the bigger button")
+        self.poll()
+        [(_, _, note)] = self.writes
+        self.assertTrue(note.endswith("<!-- factory-note:v1:50:ambiguous -->"))
+        self.cards.append(comment(61, 3, note, issue=79))
+        self.reply(51, 4, "#3 Use the bigger button")
+        self.poll()
+        self.assertEqual(self.writes[0][1:], ("issues/3/comments", "Recorded your answer (2026-01-04T00:00:00Z):\n\n"
+                                              "> Use the bigger button\n\n<!-- factory-answer:v1:11:21:inbox:51:custom -->"))
+
     def test_answer_words_parse_case_insensitively(self):
         for text, expected in (("b", (None, "B")), (" OK ", (None, "recommendation")), ("Yes", (None, "recommendation")),
                                ("👎", (None, "hold")), ("#205 e", (205, "E")), ("?", (None, "question")),
-                               ("A please", None), ("f", None), ("#0 A", None), ("", None)):
+                               ("A please", (None, "custom")), ("f", (None, "custom")), ("#228 Run it locked", (228, "custom")),
+                               ("#0 A", (None, "custom")), ("", None), ("  ", None)):
             self.assertEqual(d.parse_answer(text), expected, text)
 
     def test_existing_receipt_migrates_without_rewrites_and_unparks_only_a_decision_park(self):
