@@ -4,6 +4,8 @@ Pebble is the UI design for Changelog, an iPhone baby-care tracker for two careg
 
 The tokens in `pebble-tokens.json` are the source of truth for values; this file explains how to use them. Mockups for checking by eye are in `mockups/`.
 
+Pumping, concurrent nursing and pumping timers, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
+
 Target: iPhone only, iOS 26 or later, SwiftUI, Liquid Glass system bars. All sizes are in points.
 
 ## 1. Principles
