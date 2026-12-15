@@ -6,6 +6,12 @@ proof of enforcement.
 
 ## Owner decisions and evidence
 
+- Adding the Lock Screen widget can reveal feed and diaper times to anyone
+  holding the iPhone. Values use system privacy redaction. Gallery previews
+  use synthetic times. The widget extension has no access to the private
+  journal. Its App Group snapshot contains dates only, stays unreadable until
+  the first unlock after restart, and is excluded from backup
+  ([recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823)).
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up

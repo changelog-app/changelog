@@ -1,7 +1,6 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log, Timeline and Siri use one local journal. Sync
-([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md))
-and widget snapshots remain planned.
+Quick log, Timeline and Siri use one app-private journal. Widgets read a local dates-only snapshot.
+Sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job
 `codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
 build of App and Core, read-only token; any finding fails job as annotation;
@@ -25,8 +24,8 @@ flowchart LR
     Save --> Core[Core package]
     Intent -->|Last feed| Core
     Core --> Journal[On-device JSON Lines journal]
-    Journal -. future .-> Snapshot[App Group snapshot]
-    Snapshot -. future .-> Widget[Widgets]
+    Save -->|Verified dates| Snapshot[App Group snapshot]
+    Snapshot --> Widget[Home and Lock Screen widgets]
     Journal -. future sync .-> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. future push .-> APNs[APNs]
     APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
@@ -52,6 +51,16 @@ after owner's practice trial. Server deploys from `main` via env `supabase`.
   permits only a feed-running Boolean for the planned nursing control.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
+
+### Widget acceptance check
+
+Use a clean iPhone simulator with the App Group available. Add **Care times**
+to the Home Screen. Check for “No entries yet.” Start a synthetic nursing
+session and log a diaper through Siri. Check that both times appear without
+reopening Changelog. The Lock Screen should still have no Changelog widget.
+Add **Care times** below the clock. Capture each widget on its own screen in
+system light and dark appearance. Check that VoiceOver reads both times and
+that hiding locked-screen data redacts them.
 
 ### Locked-device check for the bottle control
 

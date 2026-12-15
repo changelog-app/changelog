@@ -9,7 +9,7 @@ Two caregivers need shared data and fast local interactions.
 ## Decision
 Phase 2 (Firestore, Firebase Auth, Sign in with Apple, Spark plan):
 superseded by [ADR 0017](0017-two-caregiver-sync-supabase.md), Supabase Free.
-Keep a thin on-device journal. Plan an App Group snapshot
+Keep a thin on-device journal. Use an App Group snapshot
 for widgets. Say "Saved" only after a locally verified write. Keep
 Android possible.
 
@@ -29,7 +29,16 @@ append. Match nursing stops and side switches to the open start by event ID.
 A switch adds an event without changing the start time
 ([recorded choice A](https://github.com/changelog-app/changelog/issues/222#issuecomment-7719489826)).
 Store the bottle unit and display preference in `UserDefaults`; keep event
-data in the journal. No App Group or backend for quick log.
+data in the app-private journal. Quick log does not need the App Group or a backend to save.
+
+## Widget snapshot
+[Recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823):
+share dates only: running nursing start, latest feed start, latest diaper and
+snapshot generation time. After journal verification, atomically replace
+`Library/Application Support/WidgetSnapshot/snapshot.json` in the App Group
+and request a widget reload. Exclude the directory from backups. Protect the
+file with `completeUntilFirstUserAuthentication`. A snapshot failure does not
+undo a journal save. Widgets follow system appearance. Defer the estimate row.
 
 ## Timeline corrections
 Append corrections against the original entry ID (start ID for nursing).

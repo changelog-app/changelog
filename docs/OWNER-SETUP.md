@@ -214,7 +214,10 @@ with a one-line notice and CI stays green.
 2. In App Store Connect, create the app: **Apps > + > New App**, platform
    iOS, bundle ID `com.kivarsha.changelog`, name Changelog, any SKU. If the
    bundle ID isn't offered, register it first under **Certificates,
-   Identifiers & Profiles > Identifiers**.
+   Identifiers & Profiles > Identifiers**. In the same place, register the
+   widget bundle ID `com.kivarsha.changelog.widgets` and the App Group
+   `group.com.kivarsha.changelog`. Enable **App Groups** on both the app and
+   widget identifiers and assign that group to both.
 3. Create the signing key under **Users and Access > Integrations > App
    Store Connect API > Team Keys** with the **Admin** role. Apple only lets
    Account Holder or Admin use
