@@ -112,7 +112,7 @@ struct StopNursingIntent: AppIntent {
   @MainActor
   func reply(env: ShortcutEnvironment) async -> String {
     do {
-      guard let start = Summary(events: try await env.journal.load()).openNursing else {
+      guard let start = Core.Summary(events: try await env.journal.load()).openNursing else {
         return "No feed is running."
       }
       return await env.save(.nursingStop(startID: start.id), label: "Feed", noun: "feed")
@@ -157,7 +157,7 @@ struct LastFeedIntent: AppIntent {
   @MainActor
   func reply(env: ShortcutEnvironment) async -> String {
     do {
-      let summary = Summary(events: try await env.journal.load())
+      let summary = Core.Summary(events: try await env.journal.load())
       let bottle = summary.lastBottle
       let end = summary.lastNursingEnd
       let priorDate = max(bottle?.date ?? .distantPast, end ?? .distantPast)
