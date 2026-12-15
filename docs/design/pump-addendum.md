@@ -157,7 +157,7 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
   - Recessed capsule, height 56, inner padding 4, gap 4.
   - The selected option is a raised capsule with `checkmark` 18 and `textPrimary`. Unselected options are `textSecondary`.
   - Build it custom. Wrap it in `.accessibilityRepresentation { Picker("Milk", selection: $milk) { ... }.pickerStyle(.segmented) }`.
-  - Selection is optional: none on first use. After that, it remembers the last choice in `@AppStorage("bottleMilkType")`.
+  - Selection is optional: none on first use. Read the last bottle's milk type from the protected journal ([owner choice B](https://github.com/changelog-app/changelog/issues/243#issuecomment-7734191079)). Do not copy it to `UserDefaults`.
 - **Amount control** (section 9):
   - **Prefilled** with the last bottle amount, because a bottle is a prepared quantity and usually repeats.
   - Caption "Same as the last bottle" when either value came from memory.
@@ -262,7 +262,7 @@ case pump(amount: Volume?, duration: TimeInterval?)   // "Log a past pump"; even
 - **Open sessions:** derive them per kind (an open nursing start, an open pump start), not as one "current session". At most one open session per kind; starting a kind that is already open is refused. A "Both" stop writes both stops in one transaction.
 - **Amounts** attach to the saved pump's ID, never to "the latest pump".
 - **Huckleberry import:** pump rows with left and right amounts are summed into the total, and duration is kept when present. Bottle rows map to Breast milk or Formula only when the CSV says so; otherwise there is no milk type.
-- **Local journal version (current app):** same as §10. No attribution, estimate or tab bar, so the Stops live only on Today and the summary line isn't shown. The Pump sheets work the same way.
+- **Local journal version:** omit caregiver attribution and sync status. Today and Timeline share the same open sessions. Show the next-feed estimate on Today when enabled.
 
 ## Files
 
