@@ -76,6 +76,36 @@ class RepairTests(unittest.TestCase):
             self.worker["repair"](PR, REPO, [], 17, "synthetic")
         self.assertEqual([c["body"] for c in comments], [self.worker["message"](7, HEAD, self.worker["PROBLEM"])])
 
+    def test_nudge_names_failed_jobs_and_first_failure_annotations(self):
+        # #253: two rounds on one XCTest assertion; the bare nudge let Copilot chase SwiftLint instead.
+        comments = []
+        notes = [{"annotation_level": "notice", "path": ".github", "start_line": 1, "message": "Runner capacity"},
+                 {"annotation_level": "failure", "path": "QuickLogUITests/QuickLogScreenshotTests.swift",
+                  "start_line": 373, "message": "XCTAssertTrue failed @copilot `x`\nnext"}]
+        def api(path, **_):
+            if "/annotations" in path:
+                return notes
+            return comments if "/comments?" in path else [] if "/timeline?" in path else latest
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        def runs(head):
+            return [{"check_runs": [{"id": 5, "name": "ci-ios", "app": {"id": 15368}, "head_sha": head,
+                                     "status": "completed", "conclusion": "failure"}]}]
+        latest = PR | {"mergeable_state": "clean"}
+        self.worker.update(api=api, queue=lambda *_: "clear", credential=post,
+                           api_pages=lambda path: runs(path.split("/commits/")[1].split("/")[0]))
+        self.worker["repair"](latest, REPO, [], 17, "synthetic")
+        first = comments[0]["body"]
+        self.assertIn("\n\nFailed: ci-ios.\n- ci-ios QuickLogUITests/QuickLogScreenshotTests.swift:373: "
+                      "XCTAssertTrue failed copilot x next\n\n<!-- factory-watchdog:nudge:", first)
+        self.assertNotIn("Runner capacity", first)
+        self.assertNotIn("previous attempt", first)
+        latest = PR | {"mergeable_state": "clean", "head": PR["head"] | {"sha": "c" * 40}}
+        self.worker["repair"](latest, REPO, [], 17, "synthetic")
+        self.assertEqual(len(comments), 2)
+        self.assertIn("The previous attempt did not fix this failure.", comments[1]["body"])
+
     def test_build_critic_must_fix_gets_one_linked_copilot_round(self):
         url = f"https://github.com/{REPO}/pull/7#issuecomment-55"
         verdict = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t", "html_url": url,

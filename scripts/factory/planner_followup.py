@@ -55,7 +55,8 @@ def check_retry():
     issue = live_issue(issue_number)
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if (issue_number <= 0 or not isinstance(allowed, list)
-            or not admitted_issue(actor, issue, frozenset(allowed))):
+            or not admitted_issue(actor, issue, frozenset(allowed),
+                                  lambda run: api(f"repos/{repository()}/actions/runs/{int(run)}"))):
         raise ValueError("Invalid retry admission.")
     verify_revision(issue, (inputs["title_hash"], inputs["input_hash"]))
     output(reason="" if inputs["reason"] == "missing_plan" else PlanReason(inputs["reason"]).value)
