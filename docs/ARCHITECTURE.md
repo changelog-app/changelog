@@ -15,7 +15,7 @@ flowchart LR
     Journal -. future .-> Cloud[Firebase Auth and Firestore]
 ```
 
-App records bottles, nursing starts and stops, and diapers. Core verifies
+App records bottles, nursing starts, side switches and stops, and diapers. Core verifies
 appends and rebuilds last-logged times and open sessions from the journal.
 Keep cloud replaceable so another client stays possible.
 
@@ -23,7 +23,8 @@ Keep cloud replaceable so another client stays possible.
 
 - Core imports no UI, storage or backend frameworks; zero dependencies.
 - UI reports a save only after a locally verified write.
-- UI follows [Pebble spec](design/pebble-spec.md) ([ADR 0016](decisions/0016-design-language.md)).
+- `App/Pebble` owns shared [Pebble tokens and styles](design/pebble-spec.md).
+  The root resolves the palette ([ADR 0016](decisions/0016-design-language.md)).
 - Widget and shortcut shared state = local App Group snapshot.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
