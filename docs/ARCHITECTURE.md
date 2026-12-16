@@ -315,10 +315,10 @@ Owner ideas still use gh-aw sanitized text.
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. Red PR `ci-ios` uploads XCTest failure
-screenshots as artifact `ci-ios-failure` (7 days). PR capture reuses the
-runner image iPhone (fresh simulator cost 4.5–7.8 min boot+migrate); app
-uninstalled before each capture run, same synthetic launch args (coordinator
-2026-12-15). Owner 2026-12-15:
+screenshots as artifact `ci-ios-failure` (7 days). First boot of any runner
+simulator spends 4.5–7.8 min in data migration; reusing the image phone or a
+clone migrates too (runs 49682719243, 49693207978), so PR ci-ios builds while
+it boots. Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
