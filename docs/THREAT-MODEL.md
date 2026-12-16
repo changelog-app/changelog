@@ -16,6 +16,10 @@ proof of enforcement.
   protects the temporary file and does not upload it. Files imports are
   untrusted. Validate the format and IDs before merging; never log file contents
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/234#issuecomment-7732021160)).
+- Huckleberry CSV imports stay on device. Bound the Files read and row count;
+  reject the whole file if a row is malformed. Show counts and dates before
+  confirmation. Never log file names, row contents or notes. Use only synthetic
+  exports for tests and screenshots.
 - Adding the Lock Screen widget can reveal feed and diaper times to anyone
   holding the iPhone. Values use system privacy redaction. Gallery previews
   use synthetic times. The widget extension has no access to the private

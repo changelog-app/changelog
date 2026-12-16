@@ -1,6 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log, Timeline, Growth and Siri use one app-private journal. Widgets read a local dates-only snapshot.
-Quick log, Timeline and Siri use one app-private journal. Widgets read a local dates-only snapshot.
+Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned. The server self-test uses no journal data.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 on main push (`macos-26`, CodeQL manual mode traces the XcodeGen + `xcodebuild`
@@ -42,6 +41,18 @@ timers atomically replaces the file with its complete prefix and two v2 stop lin
 Manual [backup and restore](backup-format.md) uses the same event codec. Core
 validates the file and merges IDs in the journal actor. The app handles the
 share sheet, Files picker, preview and local unit preferences.
+
+Huckleberry CSV import uses the existing pump, growth, note and milk type entries
+([owner answer on #244](https://github.com/changelog-app/changelog/issues/244#issuecomment-7750073629)).
+A finished nursing session has a start and a matching stop. Core counts the pair
+once. IDs depend on the nine decoded fields and record role, not row order or
+file name. Preview excludes IDs already in the journal, including hidden entries.
+Confirm rechecks the IDs before writing; Cancel writes nothing.
+
+CSV timestamps have no zone. Read them in the device time zone at import.
+If the clock repeats a minute, use its earlier occurrence. Reject a minute
+that never occurred when the clock moved forward.
+
 Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
