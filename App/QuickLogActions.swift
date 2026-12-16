@@ -88,24 +88,44 @@ struct QuickLogActions: View {
 }
 
 struct NursingSwitchButton: View {
-  let destination: Side
-  let action: () -> Void
+  let current: Side?
+  var fillsWidth = false
+  let action: (Side) -> Void
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    Button(action: action) {
-      HStack(spacing: 7) {
-        Image(systemName: "arrow.left.arrow.right")
-          .font(.system(size: Pebble.Size.pillGlyph))
-          .accessibilityHidden(true)
-        Text("Switch to \(destination.rawValue)").font(Pebble.TypeStyle.pillLabel)
+    if let current {
+      let destination: Side = current == .left ? .right : .left
+      Button {
+        action(destination)
+      } label: {
+        face(Text("Switch to \(destination.rawValue)"))
       }
-      .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-      .frame(
-        maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, minHeight: Pebble.Size.pillHeight)
+      .buttonStyle(PebbleButtonStyle())
+      .accessibilityIdentifier("switchSide")
+    } else {
+      Menu {
+        Button("Left") { action(.left) }
+        Button("Right") { action(.right) }
+      } label: {
+        face(Text("Set side"))
+      }
+      .buttonStyle(PebbleButtonStyle())
+      .accessibilityIdentifier("setSide")
     }
-    .buttonStyle(PebbleButtonStyle())
-    .accessibilityIdentifier("switchSide")
+  }
+
+  private func face(_ title: Text) -> some View {
+    HStack(spacing: 7) {
+      Image(systemName: "arrow.left.arrow.right")
+        .font(.system(size: Pebble.Size.pillGlyph))
+        .accessibilityHidden(true)
+      title.font(Pebble.TypeStyle.pillLabel)
+    }
+    .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+    .frame(
+      maxWidth: fillsWidth || typeSize.isAccessibilitySize ? .infinity : nil,
+      minHeight: fillsWidth ? Pebble.Size.TimelineSwitchInRow.height : Pebble.Size.pillHeight)
   }
 }
 

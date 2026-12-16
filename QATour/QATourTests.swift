@@ -67,7 +67,8 @@ final class QATourTests: TourCase {
     step("bottle-save", flow: "bottle") {
       saveBottle()
       assertSaved("Bottle saved on this iPhone")
-      XCTAssertTrue(element("lastBottle").label.hasPrefix("Bottle, 120 "), element("lastBottle").label)
+      let label = element("lastFeed").label
+      XCTAssertNotNil(label.range(of: #"Logged .*Bottle, 120 "#, options: .regularExpression), label)
     }
     step("bottle-invalid", flow: "bottle", restore: { self.cancelSheet() }, {
       openBottle()
@@ -118,12 +119,41 @@ final class QATourTests: TourCase {
       assertSaved("Feed saved on this iPhone")
       XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10), "Start button missing after stop")
     }
-    step("nursing-no-side", flow: "nursing", restore: { self.stopNursing() }, {
+    let setSide = app.buttons["setSide"]
+    step("nursing-no-side", flow: "nursing") {
       press(app.buttons["logNursing"])
       app.buttons["No side"].tap()
       XCTAssertTrue(stop.waitForExistence(timeout: 10), "Stop button missing after start")
       XCTAssertEqual(feed.label, "Nursing")
-    })
+      XCTAssertEqual(setSide.label, "Set side")
+      XCTAssertFalse(app.buttons["switchSide"].exists)
+    }
+    step("nursing-side-menu", flow: "nursing", audit: false) {
+      press(setSide)
+      XCTAssertTrue(app.buttons["Left"].exists)
+      XCTAssertTrue(app.buttons["Right"].exists)
+    }
+    step("nursing-set-side", flow: "nursing", restore: { self.stopNursing() }) {
+      let side = mode == .night ? "Right" : "Left"
+      app.buttons[side].tap()
+      let switchSide = app.buttons["switchSide"]
+      XCTAssertTrue(switchSide.waitForExistence(timeout: 10))
+      XCTAssertEqual(feed.label, "Nursing, \(side.lowercased()) side")
+      XCTAssertEqual(switchSide.label, mode == .night ? "Switch to left" : "Switch to right")
+    }
+    step("nursing-last-feed-short", flow: "nursing") {
+      press(app.buttons["logNursing"])
+      app.buttons["Left"].tap()
+      XCTAssertTrue(stop.waitForExistence(timeout: 10))
+      stopNursing()
+      assertSaved("Feed saved on this iPhone")
+      let lastFeed = element("lastFeed")
+      XCTAssertTrue(lastFeed.waitForExistence(timeout: 10))
+      let label = lastFeed.label
+      XCTAssertNotNil(
+        label.range(of: #"^Last feed.*Ended (just now|\d+ min ago).*under 1 min"#, options: .regularExpression),
+        label)
+    }
   }
 
   @MainActor
@@ -144,7 +174,7 @@ final class QATourTests: TourCase {
     step("privacy-cover", flow: "privacy", audit: false, restore: { self.returnToApp() }, {
       XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
       coverApp(hiding: app.buttons["logBottle"])
-      XCTAssertFalse(element("lastBottle").exists, "Records visible while inactive")
+      XCTAssertFalse(element("lastFeed").exists, "Last feed visible while inactive")
     })
   }
 
@@ -317,7 +347,8 @@ extension QATourTests {
       typeAmount("4")
       saveBottle()
       assertSaved("Bottle saved on this iPhone")
-      XCTAssertTrue(element("lastBottle").label.hasPrefix("Bottle, 4 "), element("lastBottle").label)
+      let label = element("lastFeed").label
+      XCTAssertTrue(label.contains("Bottle, 4 "), label)
     })
     step("milk-type", flow: "bottle", restore: { self.cancelSheet() }, {
       openBottle()
@@ -327,7 +358,8 @@ extension QATourTests {
       app.buttons["amountChip90"].tap()
       saveBottle()
       assertSaved("Bottle saved on this iPhone")
-      XCTAssertTrue(element("lastBottle").label.lowercased().contains("breast milk"), element("lastBottle").label)
+      let label = element("lastFeed").label
+      XCTAssertTrue(label.lowercased().contains("breast milk"), label)
       openBottle()
       XCTAssertTrue(app.buttons["Breast milk"].isSelected, "Milk type not remembered")
       cancelSheet()
