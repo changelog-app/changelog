@@ -78,6 +78,9 @@ proof of enforcement.
 - `supabase-deploy.yml` deploys migrations and Edge Functions on `main`
   pushes touching `supabase/**`. The `supabase` environment holds deploy
   credentials. The deploy job masks the project secret key before use.
+  CLI output reaches the log only on a failed step: last 20 lines through
+  `scripts/supabase_redact.py` (token, DB password raw and URL-encoded,
+  project ref, key and JWT shapes, URL credentials → `***`).
 - Gateway JWT verification is off for `apns-selftest`. The function checks
   the project secret key before signing or sending requests
   ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).
