@@ -44,10 +44,11 @@ public struct Summary: Sendable {
     for entry in timeline.entries {
       switch entry.value {
       case .bottle(let date, let amount, let milk) where lastBottle == nil:
-        lastBottle = CareEvent(id: entry.id, date: date, kind: .bottle(amount: amount, milk: milk))
+        lastBottle = CareEvent(
+          legacyID: entry.id, date: date, kind: .bottle(amount: amount, milk: milk))
         lastFeedStart = max(lastFeedStart ?? date, date)
       case .pumping(let start):
-        openPump = CareEvent(id: entry.id, date: start, kind: .pumpStart)
+        openPump = CareEvent(legacyID: entry.id, date: start, kind: .pumpStart)
       case .pump(let end, let amount, _):
         if let amount, lastAmountEnd.map({ $0 < end }) ?? true {
           lastPumpAmount = amount
@@ -56,11 +57,12 @@ public struct Summary: Sendable {
         if case .pump(let previous, _, _) = lastPump?.value, previous >= end { continue }
         lastPump = entry
       case .diaper(let date, let kind) where lastDiaper == nil:
-        lastDiaper = CareEvent(id: entry.id, date: date, kind: .diaper(kind))
+        lastDiaper = CareEvent(legacyID: entry.id, date: date, kind: .diaper(kind))
       case .nursing(let start, let end, let side):
         lastFeedStart = max(lastFeedStart ?? start, start)
         let event = CareEvent(
-          id: entry.id, date: start, kind: .nursingStart(side: timeline.startSide(for: entry.id)))
+          legacyID: entry.id, date: start,
+          kind: .nursingStart(side: timeline.startSide(for: entry.id)))
         if let end {
           if let previous = lastNursingEnd, previous >= end { continue }
           lastNursing = event

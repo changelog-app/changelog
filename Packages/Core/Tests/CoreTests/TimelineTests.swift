@@ -11,6 +11,29 @@ private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent 
   CareEvent(kind: .correction(entryID: original.id, replacement: replacement))
 }
 
+@Test func observationsIncludeOnlyTheTargetHistoryEvenAfterDeletionOrUndo() {
+  let nursing = CareEvent(kind: .nursingStart(side: .left))
+  let pump = CareEvent(kind: .pumpStart)
+  let pastPump = CareEvent(kind: .pump(amount: nil, duration: nil))
+  let change = CareEvent(kind: .nursingSwitch(startID: nursing.id, side: .right))
+  let stopFeed = CareEvent(kind: .nursingStop(startID: nursing.id))
+  let stopPump = CareEvent(kind: .pumpStop(startID: pump.id))
+  let volume = Volume(value: 2, unit: .fluidOunces)
+  let amount = CareEvent(kind: .pumpAmount(stopID: stopPump.id, amount: volume))
+  let pastAmount = CareEvent(kind: .pumpAmount(stopID: pastPump.id, amount: volume))
+  let undo = CareEvent(kind: .stopUndone(stopID: stopPump.id))
+  let delete = correct(nursing, nil)
+  let events = [
+    nursing, pump, pastPump, change, stopFeed, stopPump, amount, pastAmount, undo, delete,
+  ]
+  #expect(
+    Timeline.observedIDs(for: nursing.id, in: events)
+      == [nursing, change, stopFeed, delete].map(\.id))
+  #expect(
+    Timeline.observedIDs(for: pump.id, in: events) == [pump, stopPump, amount, undo].map(\.id))
+  #expect(Timeline.observedIDs(for: pastPump.id, in: events) == [pastPump.id, pastAmount.id])
+}
+
 @Test func projectionUsesEffectiveDatesAndOriginalIDs() {
   let start = CareEvent(date: time(0), kind: .nursingStart(side: nil))
   let bottle = CareEvent(date: time(60), kind: .bottle(amount: nil))

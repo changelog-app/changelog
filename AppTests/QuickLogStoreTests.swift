@@ -71,6 +71,16 @@ struct QuickLogStoreTests {
     #expect(store.undoEntry == finished)
     #expect(await store.undo())
     #expect(store.entries == [finished])
+    let history = try await journal.load()
+    try #require(history.count == 4)
+    #expect(
+      history[2].kind
+        == .correction(entryID: finished.id, replacement: nil, observed: [finished.id, stop.id]))
+    #expect(
+      history[3].kind
+        == .correction(
+          entryID: finished.id, replacement: finished.value,
+          observed: [finished.id, stop.id, history[2].id]))
   }
 
   @Test func staleStopPreservesNewSessionAndOtherTimer() async throws {

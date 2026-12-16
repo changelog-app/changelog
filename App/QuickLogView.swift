@@ -169,7 +169,7 @@ extension CareEvent {
     case .pumpStart, .pumpStop, .pump: "Pump saved on this iPhone"
     case .pumpAmount: "Pump amount saved on this iPhone"
     case .stopUndone: "Session resumed"
-    case .correction(_, nil): "Entry removed from Timeline"
+    case .correction(_, nil, _): "Entry removed from Timeline"
     case .correction: "Changes saved on this iPhone"
     }
   }
@@ -207,8 +207,8 @@ extension CareEvent {
       case .pump(let amount, let duration):
         Entry.pump(end: date, amount: amount, duration: duration).logTitle(in: unit, spoken: true)
       case .stopUndone: "Resume session"
-      case .correction(_, .note): "Edit note"
-      case .correction(_, let replacement):
+      case .correction(_, .note, _): "Edit note"
+      case .correction(_, let replacement, _):
         replacement.map { "Edit: \($0.logTitle(in: unit, spoken: true))" } ?? "Remove entry"
       }
     return "\(operation), \(date.formatted(date: .abbreviated, time: .shortened))"
