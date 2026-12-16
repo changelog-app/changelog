@@ -43,9 +43,11 @@ the tools could not reach the state, and say why.
 Right after `launch_app` or leaving Settings, a tool can answer `no frontmost
 application` or `Could not determine valid screen`. That is the simulator
 settling, not an app bug: call `ui_describe_all`, then retry the same call (at
-most 3 times) before you judge anything.
+most 3 times) before you judge anything. `ui_swipe` takes whole-number
+coordinates only: round them.
 
-Look before and after every action (`ui_describe_all` or `ui_view`). Take a
+Look before and after every action with `ui_describe_all`. Use `ui_view` only
+when layout is the question: viewed images run out partway through a run. Take a
 `screenshot` at each meaningful state with a relative `output_path` like
 `07-bottle-sheet.png`, at most 60 in total.
 

@@ -40,6 +40,10 @@ Fail open: missing critic line, or review run ended without a usable
 verdict (route posts `factory-review-failed` marker, #223) → proceed now;
 run still going or crashed 30 min after request → proceed. Both label
 `factory:critic-skipped`, shown on #147. Bounded: one plan round, one
-review and one fix round per PR. Critics are quality gates, not security
+review, one re-review and one fix round per PR. Re-review: after a clean
+verdict, commits that change `ci_paths.TRIGGERS` paths beyond a clean merge
+(merge commit: files differing from both parents; rebase or caps = doubt) get
+one request on the new head before admission; same fail-open rules
+(coordinator relay 2026-12-15, #252 hand-merge into 6 App files). Critics are quality gates, not security
 gates; required CI and admission controls stay authoritative. Plan critic
 use is self-reported by the planner (line, not proof).
