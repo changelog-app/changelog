@@ -45,33 +45,56 @@ extension QuickLogScreenshotTests {
   func assertEstimateOutline(
     _ estimate: XCUIElement, scale: CGFloat, rgb: UInt32, named name: String
   ) throws {
-    let image = try XCTUnwrap(estimate.screenshot().image.cgImage)
-    // Sample the top dashes between the rounded corners, clear of the estimate text.
-    let strip = CGRect(
-      x: (CGFloat(image.width) - 80 * scale) / 2, y: 0,
-      width: 80 * scale, height: 6 * scale)
-    let cropped = try XCTUnwrap(image.cropping(to: strip.integral))
-    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-    let pixels = try XCTUnwrap(
-      CGContext(
-        data: nil, width: cropped.width, height: cropped.height, bitsPerComponent: 8,
-        bytesPerRow: cropped.width * 4, space: space,
-        bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
-    pixels.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
-    let data = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
+    // #296: the frame's top 6 pt held only surfaceRaised in three runs, so the accessibility frame isn't
+    // the dashed box. Scan rows 24 pt above to 16 pt below its top for a dashed run of the stroke colour.
+    let frame = estimate.frame
+    let band = CGRect(
+      x: (frame.midX - 40) * scale, y: (frame.minY - 24) * scale,
+      width: 80 * scale, height: 40 * scale)
+    let pixels = try rgbRows(of: XCUIScreen.main.screenshot(), in: band)
     let expected = [16, 8, 0].map { Int((rgb >> $0) & 0xFF) }
-    let offsets = stride(from: 0, to: pixels.bytesPerRow * pixels.height, by: 4)
-    let matchingPixels = offsets.count { offset in
-      expected.indices.allSatisfy { abs(Int(data[offset + $0]) - expected[$0]) <= 8 }
+    var bestRow = -1
+    var bestCount = 0
+    for (index, row) in pixels.enumerated() {
+      let mask = row.map { color in
+        expected.indices.allSatisfy { abs((color >> (16 - 8 * $0) & 0xFF) - expected[$0]) <= 8 }
+      }
+      let dashes = zip([false] + mask, mask).count { pair in !pair.0 && pair.1 }
+      let count = mask.count { $0 }
+      if dashes >= 4, count > bestCount {
+        bestRow = index
+        bestCount = count
+      }
     }
-    // #296: 0 matches twice. Name the colours the strip does hold (standard outline 957F62 = contrast not applied).
-    let colors = Dictionary(grouping: offsets) { offset in
-      (0..<3).reduce(0) { $0 << 8 | Int(data[offset + $1]) }
-    }.mapValues(\.count).sorted { $0.value > $1.value }.prefix(4)
+    // Standard outline 957F62 here means Increase Contrast was not applied.
+    let colors = Dictionary(grouping: pixels.joined()) { $0 }.mapValues(\.count)
+      .filter { ![0xFFF8EC, 0xF6EBD9, 0x000000].contains($0.key) }
+      .sorted { $0.value > $1.value }.prefix(4)
       .map { String(format: "%06lX×%ld", $0.key, $0.value) }.joined(separator: ", ")
     XCTAssertGreaterThan(
-      matchingPixels, 8,
-      "\(name) missing the textSecondary stroke \(String(format: "%06X", rgb)); strip holds \(colors)"
+      bestCount, Int(20 * scale),
+      "\(name) missing the dashed \(String(format: "%06X", rgb)) stroke near frame \(frame); "
+        + "best row \(bestRow) of \(pixels.count); band also holds \(colors)"
     )
+  }
+
+  /// Rows of 0xRRGGBB sRGB pixels inside `rect` (pixels) of a screenshot.
+  @MainActor
+  func rgbRows(of screenshot: XCUIScreenshot, in rect: CGRect) throws -> [[Int]] {
+    let image = try XCTUnwrap(screenshot.image.cgImage?.cropping(to: rect.integral))
+    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try XCTUnwrap(
+      CGContext(
+        data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+        bytesPerRow: image.width * 4, space: space,
+        bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    let data = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+    return (0..<image.height).map { row in
+      (0..<image.width).map { column in
+        let offset = row * context.bytesPerRow + column * 4
+        return (0..<3).reduce(0) { $0 << 8 | Int(data[offset + $1]) }
+      }
+    }
   }
 }
