@@ -255,6 +255,77 @@ extension QuickLogStoreTests {
       probe.calls == [.write(feed: nil, diaper: nil), .write(feed: nil, diaper: diaper.date)])
   }
 
+  enum StaleTransition: CaseIterable {
+    case alreadyRunning, notRunning, feedChanged
+  }
+
+  @Test(arguments: StaleTransition.allCases)
+  func staleTransitionReloadsAndReplacesSavedBanner(transition: StaleTransition) async throws {
+    try await CareShortcutsTests.withEnvironment { env, _ in
+      let store = QuickLogStore(journal: env.journal, publisher: .discarding)
+      await store.refresh()
+      let staleKind: CareEvent.Kind
+      let saved: CareEvent
+      switch transition {
+      case .alreadyRunning:
+        try #require(await store.save(.diaper(.wet)))
+        saved = try #require(store.summary?.lastDiaper)
+        staleKind = .nursingStart(side: nil)
+      case .notRunning, .feedChanged:
+        try #require(await store.save(.nursingStart(side: nil)))
+        saved = try #require(store.summary?.openNursing)
+        staleKind = .nursingStop(startID: saved.id)
+      }
+      #expect(store.banner == .saved(saved))
+      let staleFeed = store.summary?.openNursing
+      if transition != .alreadyRunning {
+        let stopped = await StopNursingIntent().reply(env: env)
+        try #require(stopped == "Nursing stopped. 0 min, saved on this iPhone.")
+      }
+      if transition != .notRunning {
+        let started = await StartNursingIntent().reply(env: env)
+        try #require(started == "Feed saved on this iPhone.")
+      }
+      let events = try await env.journal.load()
+      let currentFeed = Summary(events: events).openNursing
+      #expect(store.summary?.openNursing == staleFeed)
+      #expect(staleFeed != currentFeed)
+
+      #expect(await !store.save(staleKind))
+      #expect(store.summary?.openNursing == currentFeed)
+      switch transition {
+      case .alreadyRunning:
+        #expect(store.banner == nil)
+      case .notRunning, .feedChanged:
+        guard case .staleStop = store.banner else {
+          Issue.record("Expected a harmless stale stop")
+          return
+        }
+      }
+      #expect(store.phase == .ready)
+      #expect(store.savedCount == 1)
+      #expect(store.failedCount == 0)
+      #expect(try await env.journal.load() == events)
+    }
+  }
+
+  @Test func verifiedSaveReloadsJournal() async throws {
+    try await CareShortcutsTests.withEnvironment { env, _ in
+      let store = QuickLogStore(journal: env.journal, publisher: .discarding)
+      await store.refresh()
+      let reply = try await LogBottleIntent().reply(env: env)
+      try #require(reply == "Bottle saved on this iPhone.")
+      #expect(store.summary?.lastBottle == nil)
+
+      #expect(await store.save(.diaper(.wet)))
+      let diaper = try #require(store.summary?.lastDiaper)
+      let bottle = try #require(store.summary?.lastBottle)
+      #expect(store.banner == .saved(diaper))
+      #expect(store.entries.count == 2)
+      #expect(try await env.journal.load() == [bottle, diaper])
+    }
+  }
+
   @Test func retryAfterTargetDisappearsDoesNotBlockLogging() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

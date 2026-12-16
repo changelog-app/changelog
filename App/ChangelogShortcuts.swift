@@ -7,22 +7,9 @@ struct ShortcutEnvironment {
   let journal: Journal
   let defaults: UserDefaults
   let publisher: SnapshotPublisher
-  var commit: @MainActor (CareEvent, Journal) async -> CommitResult
+  var protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
 
-  init(journal: Journal, defaults: UserDefaults, publisher: SnapshotPublisher = .live) {
-    self.journal = journal
-    self.defaults = defaults
-    self.publisher = publisher
-    self.commit = { event, journal in
-      if case .bottle(let amount, let milk) = event.kind {
-        return await CareLog.saveBottle(
-          amount: amount, milk: milk, journal: journal, publisher: publisher)
-      }
-      return await CareLog.commit(event, journal: journal, publisher: publisher)
-    }
-  }
-
-  static var live: Self { Self(journal: CareJournal.shared, defaults: .standard) }
+  static var live: Self { Self(journal: CareJournal.shared, defaults: .standard, publisher: .live) }
 
   func volume(_ amount: Double) -> Volume {
     let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
@@ -32,7 +19,16 @@ struct ShortcutEnvironment {
   fileprivate func saveVerified(
     _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now
   ) async throws -> String {
-    let result = await commit(CareEvent(date: date, kind: kind), journal)
+    let result: CommitResult
+    if case .bottle(let amount, let milk) = kind {
+      result = await CareLog.saveBottle(
+        amount: amount, milk: milk, journal: journal, publisher: publisher,
+        protectedDataAvailable: protectedDataAvailable)
+    } else {
+      result = await CareLog.commit(
+        CareEvent(date: date, kind: kind), journal: journal, publisher: publisher,
+        protectedDataAvailable: protectedDataAvailable)
+    }
     return switch (kind, result) {
     case (_, .saved): "\(label) saved on this iPhone."
     case (_, .needsFirstUnlock): throw CareIntentError(message: Self.unlockReply)
@@ -168,12 +164,12 @@ struct TimerStops {
       let stops = try await Self(env: env)
       return await stops.stop(choice, env: env)
     } catch {
-      return failure(error)
+      return failure(error, env: env)
     }
   }
 
-  static func failure(_ error: any Error) -> String {
-    CareLog.needsFirstUnlock(error)
+  static func failure(_ error: any Error, env: ShortcutEnvironment) -> String {
+    CareLog.needsFirstUnlock(error, protectedDataAvailable: env.protectedDataAvailable())
       ? ShortcutEnvironment.unlockReply : ShortcutEnvironment.saveFailed
   }
 
@@ -206,7 +202,7 @@ struct TimerStops {
       case .both: return "Nothing is running."
       }
     } catch {
-      return Self.failure(error)
+      return Self.failure(error, env: env)
     }
   }
 }
@@ -236,7 +232,7 @@ struct StopTimerIntent: AppIntent {
     do {
       stops = try await TimerStops(env: env)
     } catch {
-      return TimerStops.failure(error)
+      return TimerStops.failure(error, env: env)
     }
     let choice: TimerChoice
     switch (stops.nursing, stops.pump) {
@@ -319,7 +315,7 @@ struct LastFeedIntent: AppIntent {
       }
       return "No feeds yet."
     } catch {
-      return CareLog.needsFirstUnlock(error)
+      return CareLog.needsFirstUnlock(error, protectedDataAvailable: env.protectedDataAvailable())
         ? ShortcutEnvironment.unlockReply : "Couldn't read the last feed. Open Changelog to check."
     }
   }

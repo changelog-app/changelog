@@ -99,7 +99,7 @@ def finding_idea(**change):
 
 
 class CodeQLFindingTests(unittest.TestCase):
-    """Red codeql-swift on main was seen by nobody: each finding becomes one verified idea for the factory."""
+    """Red Swift CodeQL on main was seen by nobody: each finding becomes one verified idea for the factory."""
 
     def test_only_exact_app_finding_idea_qualifies_and_reaches_planner(self):
         import io
@@ -132,7 +132,7 @@ class CodeQLFindingTests(unittest.TestCase):
                                            "head_branch": "main", "event": "push"}]}
             if "/jobs?" in path:
                 return {"jobs": [{"name": "ci-core", "id": 4, "conclusion": "success"},
-                                 {"name": "codeql-swift", "id": 5, "conclusion": conclusion}]}
+                                 {"name": "build", "id": 5, "conclusion": conclusion}]}
             if "/check-runs/5/annotations" in path:
                 return notes
             if "factory%3Ahalt" in path or "/labels?" in path:

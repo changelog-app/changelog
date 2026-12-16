@@ -40,6 +40,11 @@ Settings checks. Judge results from `ui_describe_all` (labels and values) and
 `ui_view`; screenshots are evidence for people. Record `not covered` only when
 the tools could not reach the state, and say why.
 
+Right after `launch_app` or leaving Settings, a tool can answer `no frontmost
+application` or `Could not determine valid screen`. That is the simulator
+settling, not an app bug: call `ui_describe_all`, then retry the same call (at
+most 3 times) before you judge anything.
+
 Look before and after every action (`ui_describe_all` or `ui_view`). Take a
 `screenshot` at each meaningful state with a relative `output_path` like
 `07-bottle-sheet.png`, at most 60 in total.
