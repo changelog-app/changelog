@@ -34,7 +34,7 @@ final class WidgetScreenshotTests: XCTestCase {
     try capture(on: springboard, row: "Diaper", family: "home", mode: "dark", since: seedStart)
   }
 
-  /// Let SpringBoard redraw widgets after an appearance or screen change before the screenshot.
+  /// Let SpringBoard finish redrawing after an editor, appearance, or screen change.
   @MainActor
   private func settle() {
     _ = XCTWaiter.wait(for: [XCTestExpectation(description: "redraw")], timeout: 2)
@@ -51,8 +51,10 @@ final class WidgetScreenshotTests: XCTestCase {
   private func addHomeWidget(on springboard: XCUIApplication) throws {
     springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
       .press(forDuration: 1.5)
-    try tap("Edit", on: springboard, family: "home")
-    try tap("Add Widget", on: springboard, family: "home")
+    let done = label("Done", on: springboard)
+    _ = done.wait(for: \.isHittable, toEqual: true, timeout: 10)
+    try requireVisible(done, "Done", on: springboard, family: "home", wait: false)
+    try openMenu("Edit", revealing: "Add Widget", on: springboard, family: "home")
     let search = springboard.searchFields.firstMatch
     try requireVisible(search, "widget gallery search", on: springboard, family: "home")
     search.tap()
@@ -75,8 +77,7 @@ final class WidgetScreenshotTests: XCTestCase {
     showCoverSheet(on: springboard)
     let center = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
     center.press(forDuration: 1.5)
-    try tap("Customize", on: springboard, family: "lock")
-    try tap("Lock Screen", on: springboard, family: "lock")
+    try openMenu("Customize", revealing: "Lock Screen", on: springboard, family: "lock")
     try tap("Add Widgets", on: springboard, family: "lock")
     try tapGalleryResult(on: springboard, family: "lock")
     let preview = springboard.descendants(matching: .any)
@@ -161,6 +162,24 @@ final class WidgetScreenshotTests: XCTestCase {
       visible, "Changelog / Care times gallery result", on: springboard, family: family, wait: false
     )
     visible.tap()
+  }
+
+  @MainActor
+  private func openMenu(
+    _ name: String, revealing item: String, on springboard: XCUIApplication, family: String
+  ) throws {
+    let trigger = label(name, on: springboard)
+    let destination = label(item, on: springboard)
+    _ = trigger.wait(for: \.isHittable, toEqual: true, timeout: 10)
+    try requireVisible(trigger, name, on: springboard, family: family, wait: false)
+    settle()
+    for _ in 0..<3 {
+      if destination.exists { break }
+      trigger.tap()
+      if destination.waitForExistence(timeout: 5) { break }
+    }
+    try requireVisible(destination, item, on: springboard, family: family, wait: false)
+    destination.tap()
   }
 
   @MainActor
