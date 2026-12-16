@@ -101,6 +101,7 @@ targets:
       - App/CareControlIntents.swift
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
+      - App/FeedText.swift
       - App/LogBottleIntent.swift
       - App/PumpShortcuts.swift
       - Shared/CareWidgetFile.swift
