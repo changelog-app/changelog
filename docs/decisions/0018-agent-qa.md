@@ -41,7 +41,8 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   workflow, not polling; controller no-self-dispatch (ADR 0010, 0013) holds.
 
 ## Consequences
-- CI publishes deterministic `qa-tour` evidence on PRs and pushes to `main`.
+- CI publishes deterministic `qa-tour` evidence when iOS tests run on PRs,
+  merge groups, or main pushes. Main reuses evidence for the tested SHA.
   Flow failures stay in the manifest; missing evidence fails validation.
 - Copilot Requests token on a macOS runner next to an agent with simulator
   tools. Blast radius: Copilot request spend. App input is our own synthetic

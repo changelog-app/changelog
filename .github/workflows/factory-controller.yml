@@ -427,7 +427,8 @@ jobs:
     permissions:
       checks: read
       issues: write
-      pull-requests: read
+      # Park labels a PR: issues API on a PR needs pull-requests: write (#252 park got 403, skipped silently).
+      pull-requests: write
     steps:
       - shell: python3 -I {0}
         env:
@@ -809,7 +810,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: {group: factory-autonomy, cancel-in-progress: false}
-    # checks: read = codeql-swift annotations → CodeQL finding ideas.
+    # checks: read = Swift CodeQL annotations of main push `build` → CodeQL finding ideas.
     # actions: write = daily Agent QA dispatch on a sweep wake (ADR 0018).
     permissions: {actions: write, checks: read, contents: read, issues: write, pull-requests: read}
     steps:

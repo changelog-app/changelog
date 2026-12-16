@@ -78,7 +78,7 @@ def open_canary(repo, now, weekly=False):
 
 
 def scan_findings(repo):
-    """[(rule, path, line, note)] from `codeql-swift` annotations on the latest completed main push CI run."""
+    """[(rule, path, line, note)] from Swift CodeQL annotations of `build` on the latest completed main push CI run."""
     root = f"repos/{repo}"
     runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1")
     if not runs["workflow_runs"]:
@@ -87,7 +87,7 @@ def scan_findings(repo):
     if (run["path"], run["head_branch"], run["event"]) != (".github/workflows/ci.yml", "main", "push"):
         raise ValueError("Unexpected CI run")
     jobs = api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
-    scan = [job for job in jobs if job["name"] == "codeql-swift"]
+    scan = [job for job in jobs if job["name"] == "build"]
     if len(scan) != 1 or scan[0]["conclusion"] != "failure":
         return []
     found = {}
@@ -98,7 +98,7 @@ def scan_findings(repo):
                 type(line) is not int or line < 1):
             continue
         text = " ".join(re.sub(r"[^A-Za-z0-9 .,:;'()/_-]", " ", match[2]).split())[:200].strip()
-        found.setdefault((match[1], path), (line, text if NOTE.fullmatch(text) else "see the codeql-swift job"))
+        found.setdefault((match[1], path), (line, text if NOTE.fullmatch(text) else "see the main push build job"))
     return [(rule, path, line, text) for (rule, path), (line, text) in sorted(found.items())]
 
 

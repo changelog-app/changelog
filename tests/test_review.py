@@ -85,7 +85,10 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(review.verdict({"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t",
                                          "body": body("- add a test", "must-fix")}), (HEAD, "must-fix"))
         self.assertTrue(review.valid(body("- add a test", "must-fix"), HEAD))
+        # #266: a nit naming `@ScaledMetric` made the verdict "malformed, deleted"; code spans are not mentions.
+        self.assertTrue(review.valid(body("- mark it `@MainActor`", "must-fix").replace("- tidy", "- use `@ScaledMetric`"), HEAD))
         for bad in (body("- add a test"), body(verdict="must-fix"), body(head="b" * 40), body("- ping @someone", "must-fix"),
+                    body().replace("- tidy", "- ask @someone, not `@ScaledMetric`"),
                     body() + "\nVerdict: clean", "Factory review (v1) " + HEAD,
                     # Run 49234599646: gh-aw stripped the HTML-comment marker, leaving bare "clean".
                     f"Factory review (v1) {HEAD}\n\nMust-fix:\n- none\n\nNits:\n- link\n\nclean"):
