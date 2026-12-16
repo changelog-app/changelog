@@ -3,10 +3,12 @@ import SwiftUI
 struct GlyphChip: View {
   let image: Image
   @Environment(\.pebblePalette) private var palette
+  @ScaledMetric(relativeTo: .body) private var glyphSize = Pebble.Size.chipGlyphToday
 
   var body: some View {
+    let size = min(glyphSize, Pebble.Size.chipToday * 0.75)
     image.resizable().scaledToFit()
-      .frame(width: Pebble.Size.chipGlyphToday, height: Pebble.Size.chipGlyphToday)
+      .frame(width: size, height: size)
       .foregroundStyle(palette.chipGlyph)
       .frame(width: Pebble.Size.chipToday, height: Pebble.Size.chipToday)
       .background(palette.chipFill, in: Circle())

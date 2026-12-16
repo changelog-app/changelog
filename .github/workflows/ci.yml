@@ -248,6 +248,7 @@ jobs:
               | (. - $pages | map(select(.screen == "quick-log") | .page) | sort) as $states
               | select($states == (if $mode == "light" or $mode == "night" then
                     ["both", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping"]
+                  elif $mode == "ax" then ["nursing"]
                   else [] end))
               | map(select(.screen == "quick-log" or (.page | test("^[1-8]$"))))
               | .[] | [.name, .file] | @tsv

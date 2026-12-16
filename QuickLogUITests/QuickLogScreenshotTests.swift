@@ -25,9 +25,14 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(feed.frame.height, standardFeedHeight)
     let stop = app.buttons["stopNursing"]
-    XCTAssertEqual(app.buttons.matching(identifier: "stopNursing").count, 1)
-    XCTAssertLessThanOrEqual(stop.frame.maxY, app.tabBars.firstMatch.frame.minY)
-    XCTAssertTrue(stop.isHittable)
+    for id in ["stopNursing", "switchSide"] {
+      let buttons = app.buttons.matching(identifier: id)
+      XCTAssertEqual(buttons.count, 1)
+      XCTAssertTrue(buttons.firstMatch.isHittable, id)
+      XCTAssertLessThanOrEqual(buttons.firstMatch.frame.maxY, app.tabBars.firstMatch.frame.minY, id)
+    }
+    let axNursing = try capture(
+      app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light)
     XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standardButtonWidth)
     let accessibility = try captureJournal(
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
@@ -50,7 +55,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(estimate.label.contains("Feed interval"))
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
     (light + [lightEstimate] + entriesLight).forEach(add)
-    (accessibility + [axEstimate] + entriesAX).forEach(add)
+    (accessibility + [axEstimate, axNursing] + entriesAX).forEach(add)
     timers.forEach(add)
   }
 
@@ -369,6 +374,11 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(stop.isHittable)
       stop.tap()
       XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
+      if palette == .night {
+        let banner = app.staticTexts["savedBanner"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(scroll.frame.maxY, banner.frame.minY)
+      }
     }
     let estimate = element("nextFeedEstimate", in: app)
     for attempt in 0...8 {

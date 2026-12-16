@@ -144,6 +144,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
              for mode in ("light", "dark", "night", "ax")]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
               ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
+    shots += ["quick-log-ax-nursing"]
 
     def export(self, names):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]

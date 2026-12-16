@@ -152,7 +152,7 @@ private struct PebbleRoot: View {
       content()
         .background {
           PebbleBackground()
-          NavigationTitleStyle(color: UIColor(palette.textPrimary))
+          NavigationTitleStyle(palette: palette)
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
         }
@@ -161,17 +161,20 @@ private struct PebbleRoot: View {
 }
 
 private struct NavigationTitleStyle: UIViewControllerRepresentable {
-  let color: UIColor
+  let palette: PebblePalette
+  @Environment(\.pebbleMode) private var mode
 
   func makeUIViewController(context: Context) -> Controller { Controller() }
 
   func updateUIViewController(_ controller: Controller, context: Context) {
-    controller.titleColor = color
+    controller.titleColor = UIColor(palette.textPrimary)
+    controller.inactiveTabColor = mode == .night ? UIColor(palette.tabInactive) : nil
     controller.apply()
   }
 
   final class Controller: UIViewController {
     var titleColor = UIColor.label
+    var inactiveTabColor: UIColor?
 
     override func viewWillAppear(_ animated: Bool) {
       super.viewWillAppear(animated)
@@ -179,6 +182,7 @@ private struct NavigationTitleStyle: UIViewControllerRepresentable {
     }
 
     func apply() {
+      tabBarController?.tabBar.unselectedItemTintColor = inactiveTabColor
       guard let item = navigationController?.topViewController?.navigationItem else { return }
       let appearance = UINavigationBarAppearance()
       appearance.configureWithTransparentBackground()

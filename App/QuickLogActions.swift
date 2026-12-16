@@ -91,12 +91,13 @@ struct NursingSwitchButton: View {
   let destination: Side
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .subheadline) private var glyphSize = Pebble.Size.pillGlyph
 
   var body: some View {
     Button(action: action) {
       HStack(spacing: 7) {
         Image(systemName: "arrow.left.arrow.right")
-          .font(.system(size: Pebble.Size.pillGlyph))
+          .font(.system(size: min(glyphSize, 24)))
           .accessibilityHidden(true)
         Text("Switch to \(destination.rawValue)").font(Pebble.TypeStyle.pillLabel)
       }
@@ -206,10 +207,14 @@ private struct SlotFace: View {
   var accessory = false
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .body) private var logGlyphSize = Pebble.Size.LogButtonGrid.glyph
+  @ScaledMetric(relativeTo: .body) private var stopGlyphSize = Pebble.Size.LogButtonGrid.stopGlyph
+  @ScaledMetric(relativeTo: .subheadline) private var accessoryGlyphSize = Pebble.Size.pillGlyph
   private typealias GridSize = Pebble.Size.LogButtonGrid
 
   var body: some View {
-    let size = accessory ? Pebble.Size.pillGlyph : (stop ? GridSize.stopGlyph : GridSize.glyph)
+    let size =
+      accessory ? min(accessoryGlyphSize, 24) : min(stop ? stopGlyphSize : logGlyphSize, 32)
     let vertical = !accessory && typeSize.isAccessibilitySize
     HStack(spacing: accessory ? 7 : GridSize.glyphGap) {
       Image(glyph).resizable().scaledToFit()

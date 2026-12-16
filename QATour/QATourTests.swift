@@ -13,8 +13,29 @@ final class QATourTests: TourCase {
     if mode == .ax5 {
       home()
       nursingStart()
+      step("pinned-timer-controls", flow: "nursing") {
+        assertPinned("switchSide", "stopNursing")
+        app.buttons["switchSide"].tap()
+        let switched = XCTNSPredicateExpectation(
+          predicate: NSPredicate(format: "label == %@", "Nursing, right side"),
+          object: element("runningFeed"))
+        XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 10), .completed)
+      }
+      step(
+        "pinned-pump-stop", flow: "pumping", restore: { self.stopPumping() },
+        {
+          press(app.buttons["logPump"])
+          app.buttons["Start pumping"].tap()
+          XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10))
+          assertPinned("switchSide", "stopNursing", "stopPumping")
+          app.buttons["stopPumping"].tap()
+          let skip = app.buttons["skipPumpAmount"]
+          XCTAssertTrue(skip.waitForExistence(timeout: 10))
+          skip.tap()
+        })
       step("nursing-stop", flow: "nursing") {
-        press(app.buttons["stopNursing"])
+        assertPinned("stopNursing")
+        app.buttons["stopNursing"].tap()
         assertSaved("Feed saved on this iPhone")
       }
       bottleSheet()
@@ -35,6 +56,16 @@ final class QATourTests: TourCase {
       siri()
     }
     finishTour()
+  }
+
+  @MainActor
+  private func assertPinned(_ ids: String...) {
+    let tabBar = app.tabBars.firstMatch
+    for id in ids {
+      let control = app.buttons[id]
+      XCTAssertTrue(control.isHittable, id)
+      XCTAssertLessThanOrEqual(control.frame.maxY, tabBar.frame.minY, id)
+    }
   }
 
   @MainActor

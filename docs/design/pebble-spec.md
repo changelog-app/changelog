@@ -412,8 +412,8 @@ the text in a banner, save announcement or Lock Screen surface.
 |---|---|
 | Press (light, dark) | `.scaleEffect(isPressed ? 0.97 : 1)` and pressed shadows, `.animation(.spring(response: 0.4, dampingFraction: 0.85), value: isPressed)` |
 | Press (night, or Reduce Motion on) | No scale. `.opacity(isPressed ? 0.7 : 1)`, `.easeOut(duration: 0.12)` |
-| Timer digits | `.contentTransition(.numericText(countsDown: false))` with `.animation(.default, value: seconds)`; `.identity` when Reduce Motion is on |
-| Banner in and out | `.transition(.move(edge: .bottom).combined(with: .opacity))`, `.spring(response: 0.4, dampingFraction: 0.9)`; opacity only with Reduce Motion |
+| Timer digits | `.contentTransition(.numericText(countsDown: false))` with `.animation(.default, value: seconds)`; no animation at night or with Reduce Motion |
+| Banner in and out | `.transition(.move(edge: .bottom).combined(with: .opacity))`, `.spring(response: 0.4, dampingFraction: 0.9)`; no animation at night or with Reduce Motion. At night, keep the dock banner outside the scrolling viewport so it cannot cover the estimate. |
 | New Timeline row | `.transition(.opacity.combined(with: .move(edge: .top)))`, 0.25 s |
 | Partner's entry arriving | Same as a new row, with no other highlight |
 
@@ -503,7 +503,7 @@ Measured with the WCAG 2.x formula on the token colors. Targets are this product
 | Inactive tab label on mock glass bar | 4.5:1 | 7.2 | 7.7 | 4.9 |
 | Night control outline on background | 3:1 | n/a | n/a | 3.1 |
 
-The night tab-label value uses the mockup's glass. With the native bar, check it on device.
+Use `tabInactive` for unselected glyphs and labels at night. Check contrast and glare on the native bar.
 
 These are ratios, not a glare test. Check the night palette on a real phone at low brightness, including a cold launch.
 
@@ -514,13 +514,13 @@ These are ratios, not a glare test. Check the night palette on a real phone at l
 
 ### Dynamic Type
 All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibilitySize`):
-- **Running card:** stack header, timer, status, then a full-width Switch below. The timer caps at 76 pt and may wrap the units to the next line.
+- **Running card:** stack header, timer and status. The timer caps at 76 pt and may wrap the units to the next line.
 - **Log buttons:**
-  - Stop the bottom inset.
-  - Show the controls as a vertical stack of full-width raised rows (min height 64, glyph leading, label trailing), placed in the scroll content directly after the running card, Stop first.
+  - Show idle log controls after the cards as a vertical stack of full-width raised rows (min height 64, glyph leading, label trailing).
   - Then show records and the estimate.
+- **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
-- **Bottom accessory:** stack Switch and Stop in a bottom safe-area inset so both controls can grow with the text.
+- **Bottom accessory:** pin Switch and the active Stop controls above the tab bar. Stack them when they do not fit side by side. Keep them tappable without scrolling, including when nursing and pumping run together.
 - **Tab bar:** native, with Large Content Viewer.
 - Test at AX5 and on the smallest supported iPhone.
 
