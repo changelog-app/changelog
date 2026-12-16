@@ -20,6 +20,10 @@ struct BackupExport: Identifiable, Sendable {
 }
 
 actor BackupFiles {
+  private final class CoordinatedRead: Sendable {
+    let result = Mutex<Result<BackupPreview, any Error>?>(nil)
+  }
+
   static let shared = BackupFiles()
   private let directory: URL
   private var active: Set<UUID> = []
@@ -72,14 +76,14 @@ actor BackupFiles {
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
     var error: NSError?
-    let contents = Mutex<Result<BackupPreview, any Error>?>(nil)
+    let read = CoordinatedRead()
     let coordinator = NSFileCoordinator(filePresenter: nil)
     coordinator.coordinate(readingItemAt: url, options: [], error: &error) { @Sendable file in
       let result = Result { try BackupPreview(Backup.decode(Data(contentsOf: file))) }
-      contents.withLock { $0 = result }
+      read.result.withLock { $0 = result }
     }
     if let error { throw error }
-    guard let result = contents.withLock({ $0 }) else { throw CocoaError(.fileReadUnknown) }
+    guard let result = read.result.withLock({ $0 }) else { throw CocoaError(.fileReadUnknown) }
     return try result.get()
   }
 
