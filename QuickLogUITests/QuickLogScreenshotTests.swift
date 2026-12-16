@@ -334,7 +334,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   func capture(
     _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette,
-    outline: (frame: CGRect, rgb: UInt32)? = nil
+    outline: (element: XCUIElement, rgb: UInt32)? = nil
   ) throws -> XCTAttachment {
     let screenshot = app.screenshot()
     let image = try XCTUnwrap(screenshot.image.cgImage)
@@ -363,7 +363,7 @@ extension QuickLogScreenshotTests {
     attachment.name = name
     attachment.lifetime = .keepAlways
     if let outline {
-      try assertEstimateOutline(in: image, window: window, outline: outline, named: name)
+      try assertEstimateOutline(outline.element, scale: scaleX, rgb: outline.rgb, named: name)
     }
     return attachment
   }

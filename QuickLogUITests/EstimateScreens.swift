@@ -33,7 +33,7 @@ extension QuickLogScreenshotTests {
         XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
         return try capture(
           app, scroll: scroll, named: name, palette: palette,
-          outline: outlineRGB.map { (estimate.frame, $0) })
+          outline: outlineRGB.map { (estimate, $0) })
       }
       if attempt < 8 { drag(scroll, from: 0.75, to: 0.25) }
     }
@@ -41,17 +41,15 @@ extension QuickLogScreenshotTests {
     return try capture(app, scroll: scroll, named: name, palette: palette)
   }
 
+  @MainActor
   func assertEstimateOutline(
-    in image: CGImage, window: CGRect, outline: (frame: CGRect, rgb: UInt32), named name: String
+    _ estimate: XCUIElement, scale: CGFloat, rgb: UInt32, named name: String
   ) throws {
-    let scaleX = CGFloat(image.width) / window.width
-    let scaleY = CGFloat(image.height) / window.height
-    let frame = outline.frame
+    let image = try XCTUnwrap(estimate.screenshot().image.cgImage)
     // Sample the top dashes between the rounded corners, clear of the estimate text.
     let strip = CGRect(
-      x: (frame.midX - 40 - window.minX) * scaleX,
-      y: (frame.minY - 2 - window.minY) * scaleY,
-      width: 80 * scaleX, height: 6 * scaleY)
+      x: (CGFloat(image.width) - 80 * scale) / 2, y: 0,
+      width: 80 * scale, height: 6 * scale)
     let cropped = try XCTUnwrap(image.cropping(to: strip.integral))
     let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
     let pixels = try XCTUnwrap(
@@ -61,7 +59,7 @@ extension QuickLogScreenshotTests {
         bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
     pixels.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
     let data = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
-    let expected = [16, 8, 0].map { Int((outline.rgb >> $0) & 0xFF) }
+    let expected = [16, 8, 0].map { Int((rgb >> $0) & 0xFF) }
     let offsets = stride(from: 0, to: pixels.bytesPerRow * pixels.height, by: 4)
     let matchingPixels = offsets.count { offset in
       expected.indices.allSatisfy { abs(Int(data[offset + $0]) - expected[$0]) <= 8 }
@@ -73,6 +71,7 @@ extension QuickLogScreenshotTests {
       .map { String(format: "%06lX×%ld", $0.key, $0.value) }.joined(separator: ", ")
     XCTAssertGreaterThan(
       matchingPixels, 8,
-      "\(name) missing the textSecondary stroke \(String(format: "%06X", outline.rgb)); strip holds \(colors)")
+      "\(name) missing the textSecondary stroke \(String(format: "%06X", rgb)); strip holds \(colors)"
+    )
   }
 }
