@@ -95,7 +95,8 @@ Rules:
 ### 2.1 Upgrade of existing history
 
 At sync opt-in, rewrite the journal once with a staged atomic rewrite (verified
-temp file, `replaceItemAt`; same helper #234 needs). v1 events become v2 with the
+temp file, then `rename(2)` over the old file; same helper #234 needs). Not
+`replaceItemAt`: Linux Foundation 6.2 (CI) renames the wrong way. v1 events become v2 with the
 same `id` and `at`, `by: null`, `hlc: [at, 0]`. Identical v1 histories upgrade
 identically. Legacy entries show without attribution.
 

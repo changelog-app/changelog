@@ -1,6 +1,6 @@
 import Foundation
 
-/// Whole-file replace: verified temp beside the destination, then one atomic swap.
+/// Whole-file replace: verified temp beside the destination, then one atomic rename.
 /// Crash leaves the old file or the full new one. Shared with backups (#234).
 struct StagedWrite: Sendable {
   enum Stage: CaseIterable, Sendable { case write, synchronize, readBack, swap }
@@ -32,11 +32,17 @@ struct StagedWrite: Sendable {
     guard try Data(contentsOf: temp) == data else { throw JournalError.verificationFailed }
     try fault(.swap)
     if manager.fileExists(atPath: url.path) {
-      _ = try manager.replaceItemAt(
-        url, withItemAt: temp, backupItemName: backup,
-        options: backup == nil ? [] : .withoutDeletingBackupItem)
+      if let backup {
+        // A hard link keeps the old file (same inode, same protection) under the backup name.
+        try manager.linkItem(
+          at: url, to: url.deletingLastPathComponent().appendingPathComponent(backup))
+      }
+      // rename(2) replaces atomically. Linux Foundation 6.2 replaceItemAt renames the wrong way.
+      guard rename(temp.path, url.path) == 0 else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+      }
     } else {
-      // rename(2): atomic, and fails rather than clobbering a file created meanwhile.
+      // First create: fails rather than clobbering a file created meanwhile.
       try manager.moveItem(at: temp, to: url)
     }
   }
