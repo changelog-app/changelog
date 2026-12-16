@@ -583,15 +583,16 @@ jobs:
 
 
           def conflicts(comments, n, owner):
-              """Main SHAs already nudged for a conflict on this PR. Own budget (coordinator 2026-12-16): one per new
-              main SHA, at most 3 per PR; never spends the red-CI budget, never parks."""
+              """(head, main) pairs already nudged for a conflict on this PR. Own budget (coordinator 2026-12-16): one
+              per new main SHA, at most 3 per head; never spends the red-CI budget, never parks. Per head, not per
+              PR: #328 resolved 3 nudges, then sat DIRTY 74 min unnudged (14:42Z)."""
               sent = set()
               for comment in comments:
                   match = re.search(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):([a-f0-9]{40}) -->\Z", comment["body"])
                   if (match and comment["user"]["id"] == owner and is_owner(comment["user"])
                           and comment["created_at"] == comment["updated_at"]
                           and comment["body"] == conflict_text(n, match[1], match[2])):
-                      sent.add(match[2])
+                      sent.add((match[1], match[2]))
               return sent
 
 
@@ -817,7 +818,7 @@ jobs:
                   if not SHA.fullmatch(main):
                       raise ValueError("Invalid main revision")
                   done = conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner)
-                  if main in done or len(done) >= 3:
+                  if main in {m for _, m in done} or sum(h == head for h, _ in done) >= 3:
                       return
                   def unchanged():
                       return conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner) == done

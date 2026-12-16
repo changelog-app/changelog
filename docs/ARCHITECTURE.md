@@ -311,7 +311,7 @@ attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed, #147 row only;
 green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake; green = REST `clean`,
 or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
-per new `main` SHA, 3 per PR, never parks. No other
+per new `main` SHA, 3 per head (#328: 3 resolved, then silent), never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
 ### Privacy scan
