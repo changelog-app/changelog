@@ -88,6 +88,15 @@ class DiagnoseTests(unittest.TestCase):
         self.assertIn("--- App/QuickLogStore.swift (numbered)\n1: let result = await commit(", out)
         self.assertIn("+extension QuickLogStore {}", out)
 
+    def test_excerpt_keeps_a_long_assertion_line_whole(self):
+        # #296 run 49744149074: the colour list sat past character 300 of the XCTest failure line.
+        line = ("/Users/runner/work/changelog/changelog/QuickLogUITests/EstimateScreens.swift:74: error: -[QuickLogUITests."
+                "QuickLogScreenshotTests testSyntheticQuickLogIncreasedContrast] : XCTAssertGreaterThan failed: (\"0\") is "
+                "not greater than (\"8\") - quick-log-contrast-light-1 missing the textSecondary stroke 62513C; strip holds "
+                "FFF8EC×4579")
+        self.assertGreater(len(line), 300)
+        self.assertIn("strip holds FFF8EC×4579", d.excerpt("2026-12-16T08:09:00.0000000Z " + line))
+
     def test_verify_keeps_a_valid_diagnosis_and_deletes_a_malformed_one(self):
         calls = []
         def run(*args, **kwargs):

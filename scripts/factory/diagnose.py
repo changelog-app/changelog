@@ -29,7 +29,8 @@ STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 PATH = re.compile(r"(?<![\w/.-])((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests"
                   r"|QATour|scripts|tests|docs)/[\w+./-]+\.(?:swift|py|rb|sh|yml|json|md))")
-LOG_CAP, FILE_CAP, FILES = 16_000, 40_000, 8
+# #296: a 300-char line cap cut the decisive `strip holds FFF8EC×4579`; the agent answered `unknown`.
+LOG_CAP, LINE_CAP, FILE_CAP, FILES = 16_000, 1_000, 40_000, 8
 
 
 def requested(comments):
@@ -83,7 +84,7 @@ def failures(repo, head):
 
 def excerpt(log):
     """Error lines with one line of context, timestamps and colour stripped, capped."""
-    lines = [ANSI.sub("", STAMP.sub("", line)).rstrip()[:300] for line in log.splitlines()]
+    lines = [ANSI.sub("", STAMP.sub("", line)).rstrip()[:LINE_CAP] for line in log.splitlines()]
     keep, seen = [], set()
     for i, line in enumerate(lines):
         if ERROR.search(line) and not line.lstrip().startswith(("+", "echo ", "if ", "#")):
@@ -122,7 +123,7 @@ def collect():
     evidence, named = [], ["project.yml"]
     for r, notes in failed:
         log = read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{r['id']}/logs")
-        lines = [f"- {n.get('path')}:{n.get('start_line')}: {' '.join(str(n.get('message') or '').split())[:300]}"
+        lines = [f"- {n.get('path')}:{n.get('start_line')}: {' '.join(str(n.get('message') or '').split())[:LINE_CAP]}"
                  for n in notes[:20]]
         evidence.append(f"Job {r['name']}: {r['conclusion']}\nAnnotations:\n" + ("\n".join(lines) or "none")
                         + f"\nLog excerpt:\n{excerpt(log)}")
