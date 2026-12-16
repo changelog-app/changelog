@@ -145,29 +145,30 @@ printf '%s\\n' "$@" >> build-args
         self.assertEqual(args[:len(head)], head)
         return common, args[len(head):]
 
-    def test_pull_request_test_shard_captures_light_and_leaves_night_dark_and_contrast_to_screens(self):
+    def test_pull_request_test_shard_captures_light_and_night_and_leaves_night_ax_dark_and_contrast_to_screens(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
         common, args = self.capture_args("test")
-        night = [f"QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLog{m}" for m in ("Night", "NightAX")]
+        night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         self.assertEqual(args, [
-            "appearance light", *common, *(f"-skip-testing:{t}" for t in night),
+            "appearance light", *common, f"-skip-testing:{night_ax}",
             f"-skip-testing:{test}", f"-skip-testing:{contrast}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
         ])
 
-    def test_pull_request_screens_shard_captures_widgets_then_night_then_dark_then_increased_contrast(self):
+    def test_pull_request_screens_shard_captures_night_ax_then_widgets_then_dark_then_increased_contrast(self):
         common, args = self.capture_args("screens")
-        night = [f"QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLog{m}" for m in ("Night", "NightAX")]
+        night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
-        # Widgets once, on the untouched phone, never retried (a retry finds them placed).
+        # Night-AX first: its retry absorbs a fresh-simulator launch timeout (#214). Widgets once, never retried
+        # (a retry finds them placed).
         self.assertEqual(args, [
-            "appearance light", "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests",
+            "appearance light", *common, f"-only-testing:{night_ax}",
+            "-resultBundlePath", "/runner-temp/QuickLogNightAX.xcresult", "test-without-building",
+            "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests",
             "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
-            "appearance light", *common, *(f"-only-testing:{t}" for t in night),
-            "-resultBundlePath", "/runner-temp/QuickLogNight.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
             "increase_contrast enabled", "capture increased contrast", *common, f"-only-testing:{contrast}",
@@ -263,7 +264,7 @@ case "$5:$7" in
     "$RUNNER_TEMP/QuickLog.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLog"|\
 "$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogDark"|\
 "$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogContrast"|\
-"$RUNNER_TEMP/QuickLogNight.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogNight"|\
+"$RUNNER_TEMP/QuickLogNightAX.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogNightAX"|\
 "$RUNNER_TEMP/Widget.xcresult:$RUNNER_TEMP/quick-log-attachments-Widget") exit 0 ;;
     *) exit 1 ;;
 esac
@@ -278,13 +279,13 @@ esac
                     return "-Widget"
                 if name.startswith(("quick-log-contrast-", "timeline-contrast-")):
                     return "-QuickLogContrast"
-                if "-night-" in name:
-                    return "-QuickLogNight"
+                if "-night-ax-" in name:
+                    return "-QuickLogNightAX"
                 if "-dark-" in name:
                     return "-QuickLogDark"
                 return "-QuickLog"
 
-            for suffix in ("-QuickLog", "-QuickLogNight", "-QuickLogDark", "-QuickLogContrast", "-Widget"):
+            for suffix in ("-QuickLog", "-QuickLogNightAX", "-QuickLogDark", "-QuickLogContrast", "-Widget"):
                 attachments = root / f"quick-log-attachments{suffix}"
                 attachments.mkdir()
                 by_test = {}
@@ -296,11 +297,11 @@ esac
                         "-QuickLogDark": "testSyntheticQuickLogDark",
                         "-QuickLogContrast": "testSyntheticQuickLogIncreasedContrast",
                         "-QuickLog": "testSyntheticQuickLog",
-                        "-QuickLogNight": "testSyntheticQuickLogNight",
+                        "-QuickLogNightAX": "testSyntheticQuickLogNightAX",
                         "-Widget": "testSyntheticWidgets",
                     }[suffix]
-                    if "-night-ax-" in name:
-                        test = "testSyntheticQuickLogNightAX"
+                    if suffix == "-QuickLog" and "-night-" in name:
+                        test = "testSyntheticQuickLogNight"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
                     })

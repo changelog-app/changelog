@@ -87,7 +87,8 @@ Add **Care times** below the clock. Check that VoiceOver reads both times and
 that hiding locked-screen data redacts them. These checks stay manual.
 
 PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
-first, on its untouched image phone, once and without retry. The shard signs
+once and without retry, after night-AX (whose retry absorbs the #214 first
+launch timeout). Widgets are never placed before it. The shard signs
 the app and widget ad hoc and checks both App Group entitlements before any
 test. The test places each widget through SpringBoard once, checks for fresh
 synthetic times, and captures the real Home and Lock surfaces in light, then
@@ -416,11 +417,11 @@ Owner ideas still use gh-aw sanitized text.
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
-job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX
+job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
-`ci-ios-screens` (PR only: Home/Lock widgets, night/night-AX, dark, Increase
-Contrast capture; skipped elsewhere). Night moved to screens: test shard ran
-36.7 min with it vs screens 20.1 min (run on e9ff12c).
+`ci-ios-screens` (PR only: night-AX, Home/Lock widgets, dark, Increase
+Contrast capture; skipped elsewhere). Balance: with both night tests in
+screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5.
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
