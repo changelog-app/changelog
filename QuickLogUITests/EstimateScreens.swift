@@ -25,6 +25,10 @@ extension QuickLogScreenshotTests {
       stop.tap()
       XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
     }
+    if outlineRGB != nil {
+      // #296: the saved banner covers the estimate's top edge until it dismisses.
+      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+    }
     let estimate = element("nextFeedEstimate", in: app)
     for attempt in 0...8 {
       let viewport = scroll.frame.intersection(app.frame)
@@ -45,12 +49,12 @@ extension QuickLogScreenshotTests {
   func assertEstimateOutline(
     _ estimate: XCUIElement, scale: CGFloat, rgb: UInt32, named name: String
   ) throws {
-    // #296: the frame's top 6 pt held only surfaceRaised in three runs, so the accessibility frame isn't
-    // the dashed box. Scan rows 24 pt above to 16 pt below its top for a dashed run of the stroke colour.
+    // Rows at the frame's top edge, middle 80 pt: the stroke row holds ~9 dashes (126 px at 3x in run
+    // 49750324412). Footnote text in the same colour peaks at 72 px a row, 40 pt lower.
     let frame = estimate.frame
     let band = CGRect(
-      x: (frame.midX - 40) * scale, y: (frame.minY - 24) * scale,
-      width: 80 * scale, height: 40 * scale)
+      x: (frame.midX - 40) * scale, y: (frame.minY - 4) * scale,
+      width: 80 * scale, height: 12 * scale)
     let pixels = try rgbRows(of: XCUIScreen.main.screenshot(), in: band)
     let expected = [16, 8, 0].map { Int((rgb >> $0) & 0xFF) }
     var bestRow = -1
@@ -72,7 +76,7 @@ extension QuickLogScreenshotTests {
       .sorted { $0.value > $1.value }.prefix(4)
       .map { String(format: "%06lX×%ld", $0.key, $0.value) }.joined(separator: ", ")
     XCTAssertGreaterThan(
-      bestCount, Int(20 * scale),
+      bestCount, Int(30 * scale),
       "\(name) missing the dashed \(String(format: "%06X", rgb)) stroke near frame \(frame); "
         + "best row \(bestRow) of \(pixels.count); band also holds \(colors)"
     )
