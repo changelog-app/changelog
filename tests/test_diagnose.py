@@ -63,7 +63,8 @@ class DiagnoseTests(unittest.TestCase):
             "error: cannot find 'commit' in scope",
             "2026-12-16T06:01:03.0000000Z ** BUILD FAILED **"])
         runs = [{"check_runs": [
-            {"id": 11, "name": "ci-ios", "app": {"id": 15368}, "status": "completed", "conclusion": "failure"},
+            {"id": 11, "name": "ci-ios-test", "app": {"id": 15368}, "status": "completed", "conclusion": "failure"},
+            {"id": 14, "name": "ci-ios", "app": {"id": 15368}, "status": "completed", "conclusion": "failure"},  # Gate.
             {"id": 12, "name": "ci-core", "app": {"id": 15368}, "status": "completed", "conclusion": "success"},
             {"id": 13, "name": "ci-ios", "app": {"id": 99}, "status": "completed", "conclusion": "failure"}]}]
         files = {"project.yml": "targets:\n  CoreAppTests:\n    sources:\n      - App/QuickLogStore.swift\n",
@@ -95,7 +96,8 @@ class DiagnoseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 d.collect()
         self.assertIn(f"Head SHA: {HEAD}", out)
-        self.assertIn("Job ci-ios: failure\nAnnotations:\n- App/QuickLogStore.swift:197: cannot find 'commit' in scope", out)
+        self.assertNotIn("Job ci-ios: ", out)  # The gate mirrors its shard; its log has no error.
+        self.assertIn("Job ci-ios-test: failure\nAnnotations:\n- App/QuickLogStore.swift:197: cannot find 'commit' in scope", out)
         self.assertIn("App/QuickLogStore.swift:197:24: error: cannot find 'commit' in scope", out)
         self.assertNotIn("not a real one", out)
         self.assertNotIn("\x1b", out)

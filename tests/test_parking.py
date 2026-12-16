@@ -88,6 +88,8 @@ class ParkingTests(unittest.TestCase):
             ([event], [notice], pr | {"mergeable_state": "dirty"}, True, False),  # #291: parked 03:16Z while only DIRTY.
             ([event], [notice, *nudges[:2]], pr | {"mergeable_state": "dirty"}, True, False),
             ([event], [notice, *nudges], pr | {"mergeable_state": "dirty"}, False, False),  # Conflict budget spent.
+            ([event], [notice, *(c | {"body": c["body"].replace(head, "f" * 40)} for c in nudges)],
+             pr | {"mergeable_state": "dirty"}, True, False),  # #328: spent on older heads; Copilot resolved those.
             ([event], [notice], pr | {"draft": True}, True, False),  # #296: Copilot PRs are drafts until admission.
             ([event], [notice], pr | {"labels": item["labels"] + [{"name": "factory:halt"}]}, False, False),
             ([event, owner | {"created_at": ago(1), "id": 41}], [notice], pr, False, False),  # Owner re-parked: stays.

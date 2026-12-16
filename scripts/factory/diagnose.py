@@ -23,6 +23,8 @@ REQUESTED = re.compile(r"<!-- factory-diagnose-requested:v1:([a-f0-9]{40}) -->")
 FAILED = re.compile(r"<!-- factory-diagnose-failed:v1:[a-f0-9]{40} -->\Z")
 SHA = re.compile(r"[a-f0-9]{40}")
 CI_APP, REQUIRED = 15368, ("ci-core", "ci-ios")
+# The required ci-ios gate mirrors two macOS shards; failures and logs live in the shards (coordinator 2026-12-16).
+FAILING = ("ci-core", "ci-ios-test", "ci-ios-screens")
 TIMEOUT = "has exceeded the maximum execution time"
 ERROR = re.compile(r"error|fail|assert|exceeded|cannot find|undefined|violation", re.I)
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
@@ -81,7 +83,7 @@ def green(repo, head):
 def failures(repo, head):
     """Failed required check runs on `head`: failure, or cancelled by its timeout."""
     runs = [r for page in json.loads(read("--paginate", "--slurp", f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100"))
-            for r in page["check_runs"] if r["app"]["id"] == CI_APP and r["name"] in REQUIRED and r["status"] == "completed"]
+            for r in page["check_runs"] if r["app"]["id"] == CI_APP and r["name"] in FAILING and r["status"] == "completed"]
     out = []
     for r in sorted(runs, key=lambda r: r["name"]):
         notes = [n for n in api(f"repos/{repo}/check-runs/{r['id']}/annotations?per_page=50")

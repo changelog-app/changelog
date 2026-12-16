@@ -81,8 +81,9 @@ Owner setup: none. blocked_by: 4.
 - `SyncPolicy.realDataEnabled = false`; practice journal (separate file, seeded
   with made-up entries); test that the real journal never reaches the transport
   while false (§15).
-- The PR's `quick-log-screenshots` artifact contains `quick-log-<mode>-practice.png`
-  and `timeline-<mode>-practice.png` for `light`, `dark`, `night` and `ax` (AX5).
+- Practice captures: `quick-log-<mode>-practice.png` and `timeline-<mode>-practice.png`.
+  PR artifact `quick-log-screenshots` contains `light` and `ax` (AX5);
+  `quick-log-screenshots-screens` contains `dark` and `night`.
 
 ## 6. Sign the app for push and Sign in with Apple
 

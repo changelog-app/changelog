@@ -82,15 +82,28 @@ def starved(request, run):
     jobs = page["jobs"]
     if page["total_count"] != len(jobs):
         raise ValueError("Incomplete CI jobs")
-    bad = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}]
+    # The ci-ios gate fails whenever a shard does, starved or not: judge the shards (coordinator 2026-12-16).
+    bad = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}
+           and not (j["name"] == "ci-ios" and j["conclusion"] == "failure")]
     return bool(bad) and all(j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"] for j in bad)
+
+
+# Main-push-only macOS jobs: a starved one blocks TestFlight or the tour even when another job really failed.
+RELEASE = {"testflight", "qa-tour", "build"}
+
+
+def release_starved(request, run):
+    """A main release job never got a runner (cancelled, no runner, no steps; run 49810863355 testflight)."""
+    page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+    return any(j.get("name") in RELEASE and j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"]
+               for j in page["jobs"])
 
 
 def timed_out(request, run):
     """Cancelled run whose required job ran steps and hit its timeout: a red failure, never a supersede."""
     page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
     for job in page["jobs"]:
-        if job["name"] in ("ci-core", "ci-ios") and job["conclusion"] == "cancelled" and job["steps"]:
+        if job["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens") and job["conclusion"] == "cancelled" and job["steps"]:
             notes = request("GET", f"check-runs/{job['id']}/annotations?per_page=50")
             if any(n.get("annotation_level") == "failure" and TIMEOUT in str(n.get("message") or "") for n in notes):
                 return True
@@ -112,13 +125,14 @@ def rerun(request, run, where, marker):
 
 
 def rerun_main(request, now=None):
-    """Newest main push CI run starved → re-run failed jobs, up to RETRIES times, GAP apart; log on #147."""
+    """Newest main push CI run starved, or a release job of it did (coordinator 2026-12-16: TestFlight sat
+    behind a red qa-tour) → re-run failed jobs, up to RETRIES times, GAP apart; log on #147."""
     runs = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1")["workflow_runs"]
     run = runs[0] if runs else None
     if (not run or (run["path"], run["head_branch"], run["event"]) != (CI, "main", "push")
-            or run["status"] != "completed" or run["conclusion"] != "failure"
+            or run["status"] != "completed" or run["conclusion"] not in ("failure", "cancelled")
             or not re.fullmatch("[a-f0-9]{40}", run["head_sha"]) or not due(run, now or datetime.now(timezone.utc))
-            or not starved(request, run)):
+            or not (starved(request, run) or release_starved(request, run))):
         return None
     rerun(request, run, "main", "main")
     return run["id"]

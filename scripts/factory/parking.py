@@ -10,7 +10,7 @@ PARKED = "factory:parked"
 BOTS = {BOT_ID, COPILOT_ID}
 REPAIR_PARK = re.compile(r"Parked: two repair requests did not fix this PR\.(?: Owner review needed\.)?\n\n"
                          r"<!-- factory-repair:parked:v1:([a-f0-9]{40}) -->")
-CONFLICT_NUDGE = re.compile(r"<!-- factory-watchdog:conflict:v1:[a-f0-9]{40}:([a-f0-9]{40}) -->\Z")
+CONFLICT_NUDGE = re.compile(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):([a-f0-9]{40}) -->\Z")
 
 
 def _record(repo, number, comments):
@@ -103,13 +103,13 @@ def resume_pr(repo, item):
         return None
     pr = api(f"repos/{repo}/pulls/{number}")
     live, state = {label["name"] for label in pr["labels"]}, pr["mergeable_state"]
-    # Any conflict marker counts toward the 3 (a forged one only makes this stricter).
-    spent = {m[1] for c in comments if (m := CONFLICT_NUDGE.search(c["body"] or ""))}
     # Drafts too: Copilot PRs stay drafts until admission readies them (#296 parked as a draft).
     if (pr["state"] != "open" or pr["base"]["ref"] != "main"
             or (pr["head"]["repo"] or {}).get("full_name") != repo or PARKED not in live or "factory:halt" in live):
         return None
     head = pr["head"]["sha"]
+    # Any conflict marker on this head counts toward the 3 (a forged one only makes this stricter).
+    spent = {m[2] for c in comments if (m := CONFLICT_NUDGE.search(c["body"] or "")) and m[1] == head}
     phase = diagnose.state(comments)
     answered = any("<!-- factory-diagnose-fix:v1:" in c["body"] for c in comments)
     # #296 stayed parked 11:35-11:44Z on a green draft: REST mergeable_state was not "clean" yet. Not dirty,
