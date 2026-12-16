@@ -147,7 +147,7 @@ struct QuickLogView: View {
 
   private var actions: some View {
     let reservesBannerSlot = !typeSize.isAccessibilitySize && store.summary != nil
-    VStack(spacing: Pebble.Spacing.bannerAboveButtons) {
+    return VStack(spacing: Pebble.Spacing.bannerAboveButtons) {
       if reservesBannerSlot || store.banner != nil {
         ZStack {
           if reservesBannerSlot {
