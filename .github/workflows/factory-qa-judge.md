@@ -121,7 +121,7 @@ Screenshot: <file.png> in <Artifact URL above>
 Never file `needs redesign` flows or findings that question product direction:
 list them under `Needs redesign:` in the comment; the owner decides those.
 
-Then call `add_comment` exactly once, at most 300 words, no `@`:
+Then call `add_comment` exactly once, at most 450 words, no `@`:
 
 ```text
 Agent QA judge (v1) run <QA run ID above>
@@ -132,6 +132,9 @@ Agent QA judge (v1) run <QA run ID above>
 
 Needs redesign:
 - <flow>: <one-line reason, at most 200 characters>
+
+Last covered:
+<the Last covered table above, verbatim>
 ```
 
 Write `- none` under `Needs redesign:` when there are none. No HTML comments.

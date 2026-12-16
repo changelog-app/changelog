@@ -498,7 +498,10 @@ jobs:
           STOPS = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending",
                    "factory:rejected", "factory:blocked", "blocked", "factory:stalled"}
           FAILED = {"failure", "timed_out", "action_required"}
-          PROBLEM = "merge conflict or failed required checks"
+          TIMEOUT = "has exceeded the maximum execution time"
+          PROBLEM = "merge conflict or failed required checks"  # Pre-2026-12-16 nudges; still counted.
+          CHECKS = "failed required checks"
+          CONFLICT = "merge conflict"
           QUEUE = "failed merge-group checks"
           QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
            pullRequest(number:$number){headRefOid mergeQueueEntry{id} autoMergeRequest{enabledAt}
@@ -528,6 +531,25 @@ jobs:
               return f"@copilot Repair the {reason} on PR #{n} at {head}.{extra}\n\n<!-- factory-watchdog:nudge:v1:{head} -->"
 
 
+          def conflict_text(n, head, main):
+              return (f"@copilot `main` moved to {main} and PR #{n} now conflicts at {head}. Merge `main` into this "
+                      "branch, resolve the conflicts keeping both sides' behavior, and push."
+                      f"\n\n<!-- factory-watchdog:conflict:v1:{head}:{main} -->")
+
+
+          def conflicts(comments, n, owner):
+              """Main SHAs already nudged for a conflict on this PR. Own budget (coordinator 2026-12-16): one per new
+              main SHA, at most 3 per PR; never spends the red-CI budget, never parks."""
+              sent = set()
+              for comment in comments:
+                  match = re.search(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):([a-f0-9]{40}) -->\Z", comment["body"])
+                  if (match and comment["user"]["id"] == owner and is_owner(comment["user"])
+                          and comment["created_at"] == comment["updated_at"]
+                          and comment["body"] == conflict_text(n, match[1], match[2])):
+                      sent.add(match[2])
+              return sent
+
+
           def nudged(text, n, head, reason):
               """Our nudge for this head and reason, with or without the failure detail block."""
               first, tail = message(n, head, reason).split("\n\n", 1)
@@ -537,10 +559,22 @@ jobs:
               return extra == "" or (extra.startswith("\n\n") and "<!--" not in extra and "@" not in extra)
 
 
+          def timeouts(repo, runs):
+              """Required job cancelled by its timeout (failure annotation) counts as failed (#301, #296, #300)."""
+              def mark(r):
+                  if (r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios") and r["status"] == "completed"
+                          and r["conclusion"] == "cancelled" and any(
+                              n.get("annotation_level") == "failure" and TIMEOUT in str(n.get("message") or "")
+                              for n in api(f"repos/{repo}/check-runs/{positive(r['id'])}/annotations?per_page=50"))):
+                      return r | {"conclusion": "timed_out"}
+                  return r
+              return [mark(r) for r in runs]
+
+
           def detail(repo, head, sent):
               """Failed required jobs and their first failure annotations, so Copilot starts from the real error (#253)."""
-              runs = [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
-                      for r in page["check_runs"]]
+              runs = timeouts(repo, [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
+                                     for r in page["check_runs"]])
               failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios")
                                and r["status"] == "completed" and r["conclusion"] in FAILED), key=lambda r: r["name"])
               lines = [f"Failed: {', '.join(r['name'] for r in failed)}."] if failed else []
@@ -557,7 +591,7 @@ jobs:
 
 
           def budget(comments, n, head, owner):
-              reasons = {PROBLEM, QUEUE}
+              reasons = {PROBLEM, CHECKS, QUEUE}
               reasons.update(f"{QUEUE} ({names})" for names in ("ci-core", "ci-ios", "ci-core, ci-ios"))
               sent = set()
               for comment in comments:
@@ -575,10 +609,10 @@ jobs:
 
 
           def park(issue, head):
-              # Two nudges spent: park so the slot frees; owner decides what happens next.
+              # Two red-CI nudges spent: park so the slot frees. #147 row only; unparks when green and clean.
               run("api", "--method", "POST", issue + "/labels", "-f", "labels[]=factory:parked")
               run("api", "--method", "POST", issue + "/comments", "-f",
-                  f"body=Parked: two repair requests did not fix this PR. Owner review needed.\n\n"
+                  f"body=Parked: two repair requests did not fix this PR.\n\n"
                   f"<!-- factory-repair:parked:v1:{head} -->")
 
 
@@ -639,13 +673,15 @@ jobs:
                       key = (r["name"], r["app"]["id"])
                       if key not in latest or positive(r["id"]) > positive(latest[key]["id"]):
                           latest[key] = r
+              if pr["mergeable_state"] == "dirty":
+                  return CONFLICT
               if state == "failed":
                   return QUEUE
-              if state == "clear" and (pr["mergeable_state"] == "dirty" or any(
+              if state == "clear" and any(
                   (r := latest.get((name, 15368))) and r["status"] == "completed" and r["conclusion"] in FAILED
                   for name in ("ci-core", "ci-ios")
-              )):
-                  return PROBLEM
+              ):
+                  return CHECKS
               return None
 
 
@@ -693,42 +729,54 @@ jobs:
                       print(f"Review fix requested on #{n}.")
                   return
               sent = budget(api(issue + "/comments?per_page=100", paginate=True), n, head, owner)
-              if sent is None:
-                  return
               def evidence():
                   p = api(f"{root}/pulls/{n}")
                   if (not eligible(p, repo, allowed) or p["number"] != n or p["head"]["sha"] != head
                           or p["base"]["sha"] != base or p["labels"] != pr["labels"]):
                       return None
-                  runs = [r for page in api_pages(f"{root}/commits/{head}/check-runs?filter=latest&per_page=100")
-                          for r in page["check_runs"]]
+                  runs = timeouts(repo, [r for page in api_pages(f"{root}/commits/{head}/check-runs?filter=latest&per_page=100")
+                                         for r in page["check_runs"]])
                   return problem(p, runs, queue(repo, n, head))
               reason = evidence()
-              if not reason or not idle(api(issue + "/timeline?per_page=100", paginate=True)):
+              if not reason or (reason != CONFLICT and sent is None):
                   return
-              if evidence() != reason:
+              if not idle(api(issue + "/timeline?per_page=100", paginate=True)) or evidence() != reason:
                   return
-              if not idle(api(issue + "/timeline?per_page=100", paginate=True)) or budget(
-                      api(issue + "/comments?per_page=100", paginate=True), n, head, owner) != sent:
+              if reason == CONFLICT:
+                  main = api(f"{root}/commits/main")["sha"]
+                  if not SHA.fullmatch(main):
+                      raise ValueError("Invalid main revision")
+                  done = conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner)
+                  if main in done or len(done) >= 3:
+                      return
+                  def unchanged():
+                      return conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner) == done
+              else:
+                  def unchanged():
+                      return budget(api(issue + "/comments?per_page=100", paginate=True), n, head, owner) == sent
+              if not idle(api(issue + "/timeline?per_page=100", paginate=True)) or not unchanged():
                   return
               live = api(f"{root}/pulls/{n}")
               if (not eligible(live, repo, allowed) or live["mergeable_state"] != pr["mergeable_state"]
                       or (live["number"], live["head"]["sha"], live["base"]["sha"], live["labels"])
                       != (n, head, base, pr["labels"])):
                   return
-              if len(sent) >= 2:
+              if reason == CONFLICT:
+                  text = conflict_text(n, head, main)
+              elif len(sent) >= 2:
                   park(issue, head)
                   print(f"Parked #{n}.")
                   return
-              try:
-                  extra = detail(repo, head, sent)
-              except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
-                  extra = "\n\nThe previous attempt did not fix this failure." if sent else ""
-              text = message(n, head, reason, extra)
+              else:
+                  try:
+                      extra = detail(repo, head, sent)
+                  except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
+                      extra = "\n\nThe previous attempt did not fix this failure." if sent else ""
+                  text = message(n, head, reason, extra)
               posted = credential(issue + "/comments", token, text)
               if posted["user"]["id"] != owner or posted["body"] != text:
                   raise ValueError("Repair receipt not verified")
-              print(f"Repair requested on #{n}.")
+              print(f"{'Conflict nudge' if reason == CONFLICT else 'Repair requested'} on #{n}.")
 
 
 
@@ -798,6 +846,7 @@ jobs:
           ASSIGNMENT_EXPIRY: ${{ vars.FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON || '2027-01-11' }}
           ADMISSION_REASONS: ${{ needs.enable.outputs.reasons }}
           ADMISSION_RESULT: ${{ needs.enable.result }}
+          ASSIGN_LIMIT: ${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}
         run: python3 -m scripts.factory.retro
 
   autonomy:

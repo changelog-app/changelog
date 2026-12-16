@@ -2,11 +2,14 @@
 
 import re
 
-from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run
+from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 
 PARKED = "factory:parked"
 BOTS = {BOT_ID, COPILOT_ID}
+REPAIR_PARK = re.compile(r"Parked: two repair requests did not fix this PR\.(?: Owner review needed\.)?\n\n"
+                         r"<!-- factory-repair:parked:v1:[a-f0-9]{40} -->")
+CONFLICT_NUDGE = re.compile(r"<!-- factory-watchdog:conflict:v1:[a-f0-9]{40}:([a-f0-9]{40}) -->\Z")
 
 
 def _record(repo, number, comments):
@@ -75,3 +78,36 @@ def resume(repo, issue, allowed):
             PARKED in live_labels and "factory:halt" not in live_labels):
         run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
         return "unparked"
+
+
+def resume_pr(repo, item):
+    """Coordinator 2026-12-16: a repair-parked PR resumes itself when its head is green and CLEAN, or DIRTY with
+    conflict budget left (pre-#305 parks: #291 parked 03:16Z while only DIRTY). Owner parks stay."""
+    labels = {label["name"] for label in item["labels"]}
+    if "pull_request" not in item or PARKED not in labels or "factory:halt" in labels:
+        return None
+    number = item["number"]
+    path = f"repos/{repo}/issues/{number}"
+    changes = [e for e in api(f"{path}/events?per_page=100", paginate=True)
+               if e["event"] in {"labeled", "unlabeled"} and e["label"]["name"] == PARKED]
+    latest = max(changes, key=lambda e: (e["created_at"], e["id"])) if changes else None
+    if not latest or latest["event"] != "labeled" or (latest.get("actor") or {}).get("id") != BOT_ID:
+        return None
+    comments = api(f"{path}/comments?per_page=100", paginate=True)
+    if not any(c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"] and REPAIR_PARK.fullmatch(c["body"])
+               for c in comments):
+        return None
+    pr = api(f"repos/{repo}/pulls/{number}")
+    live, state = {label["name"] for label in pr["labels"]}, pr["mergeable_state"]
+    # Any conflict marker counts toward the 3 (a forged one only makes this stricter).
+    spent = {m[1] for c in comments if (m := CONFLICT_NUDGE.search(c["body"] or ""))}
+    if (pr["state"] != "open" or pr["draft"] or pr["base"]["ref"] != "main"
+            or (pr["head"]["repo"] or {}).get("full_name") != repo or PARKED not in live or "factory:halt" in live
+            or not (state == "clean" or state == "dirty" and len(spent) < 3)):
+        return None
+    head = pr["head"]["sha"]
+    why = "is green and clean" if state == "clean" else "only conflicts with `main`; conflict repair applies"
+    run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
+    write_json(f"{path}/comments", "POST", {"body": f"Unparked: head {head} {why}.\n\n"
+                                                    f"<!-- factory-repair:unparked:v1:{head} -->"})
+    return "unparked"

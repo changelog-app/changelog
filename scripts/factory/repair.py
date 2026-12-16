@@ -49,6 +49,8 @@ def main(mode):
     if os.environ.get("GITHUB_EVENT_NAME") in {"schedule", "workflow_dispatch", "issues"}:
         inspect(api(root + "/issues?state=open&labels=factory%3Aparked&per_page=100", paginate=True),
                 lambda issue: parking.resume(repo, issue, {s.casefold() for s in allowed}))
+    inspect(api(root + "/issues?state=open&labels=factory%3Aparked&per_page=100", paginate=True),
+            lambda item: parking.resume_pr(repo, item))
     checked = []
     def stop(pr):
         if guardrail_report.eligible(pr, repo, allowed):

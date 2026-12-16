@@ -9,6 +9,7 @@ final class QATourTests: TourCase {
   @MainActor
   func testTour() throws {
     let mode = try startTour()
+    discardFailures(at: mode)
     launch(mode)
     if mode == .ax5 {
       home()

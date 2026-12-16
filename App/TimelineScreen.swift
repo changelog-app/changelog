@@ -46,17 +46,20 @@ struct TimelineScreen: View {
   private var journalContent: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
-        if let summary = store.summary {
-          let openIDs = [summary.openNursing?.id, summary.openPump?.id].compactMap { $0 }
-          ForEach(store.entries.filter { openIDs.contains($0.id) }) { entry in
-            VStack(alignment: .leading, spacing: 0) {
-              entryButton(entry, running: true)
-              if entry.id == summary.openNursing?.id {
-                switchButton(id: entry.id, current: summary.openSide)
-              }
+        let openIDs = [store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap {
+          $0
+        }
+        ForEach(store.entries.filter { openIDs.contains($0.id) }) { entry in
+          VStack(alignment: .leading, spacing: 0) {
+            entryButton(entry, running: true)
+            if entry.id == store.summary?.openNursing?.id {
+              switchButton(id: entry.id, current: store.summary?.openSide)
             }
-            .pebbleRecessed(radius: Pebble.Radius.runningRowTimeline)
           }
+          .pebbleRecessed(radius: Pebble.Radius.runningRowTimeline)
+        }
+        FailedEntryBanners(store: store)
+        if store.summary != nil {
           if store.entries.isEmpty {
             Text("No entries yet.").font(Pebble.TypeStyle.meta)
           } else {
@@ -172,13 +175,7 @@ struct JournalFeedback: View {
       VStack(spacing: 4) {
         if let banner = store.banner {
           QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
-            Task {
-              if store.phase == .unavailable {
-                await store.refresh()
-              } else {
-                _ = await store.retry()
-              }
-            }
+            Task { await store.refresh() }
           }
         }
         if let entry = store.undoEntry {
