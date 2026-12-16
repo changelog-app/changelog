@@ -38,7 +38,8 @@ public actor Journal {
 
     /// Fault injection never accepts a live journal URL.
     public init(simulating fault: SyntheticFault) {
-      self.url = URL.cachesDirectory.appending(path: "QuickLogUITests/\(UUID())/events.jsonl")
+      self.url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appending(path: "QuickLogUITests/\(UUID())/events.jsonl")
       self.now = Date.init
       self.readBack = Self.readSuffix
       self.syntheticFault = fault

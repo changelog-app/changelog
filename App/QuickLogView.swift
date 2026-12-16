@@ -185,6 +185,26 @@ extension CareEvent {
     case .stopUndone, .correction: "your change"
     }
   }
+
+  fileprivate func failureDetail(in unit: VolumeUnit) -> String {
+    let operation =
+      switch kind {
+      case .bottle(let amount, let milk):
+        Entry.bottle(date: date, amount: amount, milk: milk).logTitle(in: unit, spoken: true)
+      case .diaper(let kind): "\(kind.rawValue.capitalized) diaper"
+      case .nursingStart(let side): side.map { "Start nursing, \($0.rawValue)" } ?? "Start nursing"
+      case .nursingSwitch(_, let side): "Switch to \(side.rawValue)"
+      case .nursingStop, .pumpStop: "Stop \(failureSubject)"
+      case .pumpStart: "Start pumping"
+      case .pumpAmount(_, let amount): "Add \(amount.formattedValue(in: unit)) \(unit.displayName)"
+      case .pump(let amount, let duration):
+        Entry.pump(end: date, amount: amount, duration: duration).logTitle(in: unit, spoken: true)
+      case .stopUndone: "Resume session"
+      case .correction(_, let replacement):
+        replacement.map { "Edit: \($0.logTitle(in: unit, spoken: true))" } ?? "Remove entry"
+      }
+    return "\(operation), \(date.formatted(date: .abbreviated, time: .shortened))"
+  }
 }
 
 struct FailedEntryBanners: View {
@@ -206,6 +226,7 @@ struct QuickLogBanner: View {
   var undoStop: (() -> Void)?
   var discard: (() -> Void)?
   let retry: () -> Void
+  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -241,12 +262,13 @@ struct QuickLogBanner: View {
           }
         }
       case .failed(let event):
+        let detail = event.failureDetail(in: unit)
         VStack(alignment: .leading) {
-          warning(title: event.failedTitle, detail: "Your entry is kept on this screen.")
+          warning(title: event.failedTitle, detail: "\(detail). Your entry is kept on this screen.")
           actionLayout {
             retryButton("Retry")
               .accessibilityLabel("Retry saving \(event.failureSubject)")
-              .accessibilityValue(event.date.formatted(date: .abbreviated, time: .shortened))
+              .accessibilityValue(detail)
             if let discard {
               Button(action: discard) {
                 Text("Discard").font(Pebble.TypeStyle.pillLabel)
@@ -257,7 +279,7 @@ struct QuickLogBanner: View {
               .buttonStyle(.plain)
               .foregroundStyle(palette.textSecondary)
               .accessibilityLabel("Discard \(event.failureSubject)")
-              .accessibilityValue(event.date.formatted(date: .abbreviated, time: .shortened))
+              .accessibilityValue(detail)
             }
           }
           .disabled(phase == .working)

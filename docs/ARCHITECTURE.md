@@ -46,7 +46,8 @@ after owner's practice trial. Server deploys from `main` via env `supabase`.
 
 - Core imports no UI, storage or backend frameworks; zero dependencies.
 - UI reports a save only after a locally verified write. Unconfirmed entries stay in memory by event ID.
-  Other entries can still save. Retry checks the journal before appending; Discard never appends or undoes a write.
+  Other entries can still save. Retry checks the journal before appending.
+  [Discard](https://github.com/changelog-app/changelog/issues/262#issuecomment-7750072097) drops the retry immediately; it never appends or undoes a journal entry.
 - `App/Pebble` owns shared [Pebble tokens and styles](design/pebble-spec.md).
   The root resolves the palette ([ADR 0016](decisions/0016-design-language.md)).
 - Quick log and App Intents share one `Journal` actor. The bottle control extension has no journal.

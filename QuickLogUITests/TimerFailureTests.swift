@@ -62,7 +62,8 @@ import XCTest
         let above = button.exists ? button.frame.midY < scroll.frame.midY : towardTop
         let from = scroll.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: above ? 0.2 : 0.5))
         let end = scroll.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: above ? 0.5 : 0.2))
-        from.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        from.press(
+          forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
       }
       assertActionable(button)
     }

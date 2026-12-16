@@ -367,6 +367,7 @@ Section rules:
 ### Failed banner
 - Same shape, with leading `exclamationmark.circle`.
 - Title "Couldn't save the feed"; subtitle "Your entry is kept on this screen."
+- Show the entry's time and details so two failed entries can be told apart.
 - Each failed entry has its own banner. Retry is primary; Discard drops the pending entry without confirmation or a write.
 - Both buttons have 44 pt targets and entry-specific VoiceOver labels. Stack them at accessibility text sizes.
 - Keep other log controls enabled while the journal is readable, including Stop and Switch. No success haptic for a failed save.
