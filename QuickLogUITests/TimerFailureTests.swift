@@ -6,7 +6,7 @@ import XCTest
     func testTimerControlsPreserveFailedDiaperUntilRetry() {
       continueAfterFailure = false
       let app = XCUIApplication()
-      app.launchArguments = ["-syntheticFirstDiaperFailure"]
+      app.launchArguments = ["-syntheticJournal", "-syntheticSaveFailure", "diaper"]
       app.launch()
 
       let stopNursing = app.buttons["stopNursing"]

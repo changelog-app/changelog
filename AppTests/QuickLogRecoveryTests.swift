@@ -25,6 +25,25 @@ struct QuickLogRecoveryTests {
     }
   }
 
+  @Test(arguments: [CareEvent.Kind.diaper(.wet), .bottle(amount: nil)])
+  func retryOfMissingEntryAppendsOriginalExactlyOnce(kind: CareEvent.Kind) async throws {
+    try await CareShortcutsTests.withEnvironment { env, url in
+      let store = QuickLogStore(journal: journal(at: url, dropping: 1), publisher: .discarding)
+      await store.refresh()
+      let event = CareEvent(kind: kind)
+      #expect(await !store.save(event))
+      #expect(try await env.journal.load().isEmpty)
+      #expect(store.failures == [event])
+
+      #expect(await store.retry(event.id))
+      #expect(store.banner == .saved(event))
+      #expect(store.failures.isEmpty)
+      #expect(await !store.retry(event.id))
+      #expect(try await env.journal.load() == [event])
+      #expect(store.savedCount == 1)
+    }
+  }
+
   @Test func stopWhileTwoEntriesPendingThenRetryAndDiscardOutOfOrder() async throws {
     try await CareShortcutsTests.withEnvironment { env, url in
       let start = CareEvent(kind: .nursingStart(side: .left))

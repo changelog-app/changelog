@@ -6,6 +6,40 @@ import WidgetKit
   import UIKit
 #endif
 
+#if DEBUG && targetEnvironment(simulator)
+  import Synchronization
+
+  final class SyntheticSaveScenario: Sendable {
+    enum Fault { case beforeAppend, afterAppend }
+
+    static let current = SyntheticSaveScenario(arguments: ProcessInfo.processInfo.arguments)
+    let journal: Journal
+    private let fault: Mutex<Fault?>
+
+    private init?(arguments: [String]) {
+      guard arguments.contains("-syntheticJournal") else { return nil }
+      journal = Journal(
+        url: FileManager.default.temporaryDirectory.appending(path: "\(UUID())/events.jsonl"))
+      let options = zip(arguments, arguments.dropFirst())
+      if options.contains(where: { $0 == ("-syntheticSaveFailure", "diaper") }) {
+        fault = Mutex(.beforeAppend)
+      } else if options.contains(where: { $0 == ("-syntheticUnconfirmedWrite", "diaper") }) {
+        fault = Mutex(.afterAppend)
+      } else {
+        fault = Mutex(nil)
+      }
+    }
+
+    func takeFault(for event: CareEvent, in target: Journal) -> Fault? {
+      guard target === journal, case .diaper = event.kind else { return nil }
+      return fault.withLock { pending in
+        defer { pending = nil }
+        return pending
+      }
+    }
+  }
+#endif
+
 enum CareJournal {
   static let shared = Journal(
     url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -85,7 +119,14 @@ enum CareLog {
   ) async -> CommitResult {
     do {
       do {
+        #if DEBUG && targetEnvironment(simulator)
+          let fault = SyntheticSaveScenario.current?.takeFault(for: event, in: journal)
+          if fault == .beforeAppend { return .notConfirmed }
+        #endif
         try journal.append(event, expecting: value)
+        #if DEBUG && targetEnvironment(simulator)
+          if fault == .afterAppend { return .notConfirmed }
+        #endif
         _ = try? load(journal: journal, publisher: publisher)
         return .saved
       } catch JournalError.invalidCorrection(let reason) {

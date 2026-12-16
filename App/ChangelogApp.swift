@@ -5,9 +5,9 @@ import SwiftUI
 struct ChangelogApp: App {
   @State private var store: QuickLogStore = {
     #if DEBUG && targetEnvironment(simulator)
-      if ProcessInfo.processInfo.arguments.contains("-syntheticFirstDiaperFailure") {
+      if let scenario = SyntheticSaveScenario.current {
         return QuickLogStore(
-          journal: Journal(simulating: .firstDiaper),
+          journal: scenario.journal,
           publisher: SnapshotPublisher(write: { _ in }, reload: {}))
       }
     #endif
@@ -102,7 +102,7 @@ private struct PebbleRoot: View {
   }
 
   private var showsAccessory: Bool {
-    page == .timeline && scenePhase == .active && store.phase != .unavailable
+    page == .timeline && scenePhase == .active
       && (store.summary?.openNursing != nil || store.summary?.openPump != nil)
   }
 

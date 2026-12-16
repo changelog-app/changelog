@@ -32,20 +32,6 @@ public actor Journal {
   private let now: @Sendable () -> Date
   private let readBack: @Sendable (URL, UInt64) throws -> Data
 
-  #if DEBUG && targetEnvironment(simulator)
-    public enum SyntheticFault { case firstDiaper }
-    private var syntheticFault: SyntheticFault?
-
-    /// Fault injection never accepts a live journal URL.
-    public init(simulating fault: SyntheticFault) {
-      self.url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        .appending(path: "QuickLogUITests/\(UUID())/events.jsonl")
-      self.now = Date.init
-      self.readBack = Self.readSuffix
-      self.syntheticFault = fault
-    }
-  #endif
-
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
     self.url = url
     self.now = now
@@ -155,12 +141,6 @@ public actor Journal {
   private func write(
     _ record: some Encodable, projecting events: [CareEvent], at offset: Int, repairingTail: Bool
   ) throws {
-    #if DEBUG && targetEnvironment(simulator)
-      if syntheticFault == .firstDiaper, case .diaper? = events.first?.kind {
-        syntheticFault = nil
-        throw CocoaError(.fileWriteOutOfSpace)
-      }
-    #endif
     var line = try JSONEncoder().encode(record)
     line.append(0x0A)
     let writer = try FileHandle(forWritingTo: url)
