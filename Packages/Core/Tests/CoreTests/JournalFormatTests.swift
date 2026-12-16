@@ -20,7 +20,8 @@ struct JournalFormatTests {
           line(#""at":11,"type":"future""#), line(#""at":12,"type":"diaper","diaper":"future""#),
           #"{"v":3,"id":"ace00000-0000-4000-8000-000000000003"}"#,
         ].joined(separator: "\n") + "\n"
-      let journal = Journal(url: url)
+      // Clock at the event time: the stamp is [at, 0]; the legacy line is quarantined.
+      let journal = Journal(url: url, now: { Date(timeIntervalSince1970: 1) })
       _ = try await journal.load()
       try Data((history + "partial").utf8).write(to: url)
       let localID = try #require(UUID(uuidString: "ace00000-0000-4000-8000-000000000004"))

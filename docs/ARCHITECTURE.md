@@ -39,6 +39,9 @@ side switches, past pumps, pump amounts, diapers, measurements, notes and correc
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
 It verifies both bytes and decoded events before confirming a save. Stopping both
 timers atomically replaces the file with its complete prefix and two v2 stop lines.
+Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
+merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
+confirmed IDs. State files sit beside the journal.
 Timeline folds events by original ID into current entries.
 Summary reads that projection for last-logged times and independent open
 sessions. Only bottles and nursing affect the next-feed estimate.

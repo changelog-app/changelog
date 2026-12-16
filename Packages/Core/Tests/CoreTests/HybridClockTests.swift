@@ -3,6 +3,8 @@ import Testing
 
 @testable import Core
 
+typealias HLC = CareEvent.HLC
+
 struct HybridClockTests {
   @Test func localTicksNeverMoveBackward() {
     var clock = HybridClock(last: HLC(wall: 1_000, counter: 4))

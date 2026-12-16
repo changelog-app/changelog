@@ -1,22 +1,15 @@
 import Foundation
 
-/// Hybrid logical clock stamp `[wallMs, counter]` (sync-design §3.2).
-public struct HLC: Comparable, Hashable, Sendable {
-  public let wall: Int64
-  public let counter: Int64
-
-  public init(wall: Int64, counter: Int64) {
-    self.wall = wall
-    self.counter = counter
-  }
-
-  public static func < (lhs: HLC, rhs: HLC) -> Bool {
+extension CareEvent.HLC: Comparable {
+  public static func < (lhs: Self, rhs: Self) -> Bool {
     (lhs.wall, lhs.counter) < (rhs.wall, rhs.counter)
   }
 }
 
 /// Pure §3.2 clock. Remote stamps over 24 h ahead are quarantined: kept, never advance the clock.
 public struct HybridClock: Equatable, Sendable {
+  public typealias HLC = CareEvent.HLC
+
   public static let quarantineMs: Int64 = 24 * 60 * 60 * 1000
 
   public private(set) var last: HLC

@@ -11,11 +11,9 @@ struct StagedWrite: Sendable {
   var fault: @Sendable (Stage) throws -> Void = { _ in }
 
   /// `keepingOriginalAs` leaves the replaced file under that name in the same directory.
-  func replace(_ destination: URL, with data: Data, keepingOriginalAs backup: String? = nil)
-    throws
-  {
+  func replace(_ url: URL, with data: Data, keepingOriginalAs backup: String? = nil) throws {
     let manager = FileManager.default
-    let temp = destination.deletingLastPathComponent()
+    let temp = url.deletingLastPathComponent()
       .appendingPathComponent(Self.tempPrefix + UUID().uuidString)
     defer { try? manager.removeItem(at: temp) }
     try fault(.write)
@@ -33,13 +31,13 @@ struct StagedWrite: Sendable {
     try fault(.readBack)
     guard try Data(contentsOf: temp) == data else { throw JournalError.verificationFailed }
     try fault(.swap)
-    if manager.fileExists(atPath: destination.path) {
+    if manager.fileExists(atPath: url.path) {
       _ = try manager.replaceItemAt(
-        destination, withItemAt: temp, backupItemName: backup,
+        url, withItemAt: temp, backupItemName: backup,
         options: backup == nil ? [] : .withoutDeletingBackupItem)
     } else {
       // rename(2): atomic, and fails rather than clobbering a file created meanwhile.
-      try manager.moveItem(at: temp, to: destination)
+      try manager.moveItem(at: temp, to: url)
     }
   }
 
