@@ -1,7 +1,7 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Quick log, Timeline and Siri use one app-private journal. Widgets read a local dates-only snapshot.
-Sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned.
+Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned. The server self-test uses no journal data.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 on main push (`macos-26`, CodeQL manual mode traces the XcodeGen + `xcodebuild`
 simulator build of App and Core, read-only token; any finding fails job as annotation;
@@ -43,6 +43,11 @@ Planned sync: every phone keeps full journal; Supabase = replica + relay, never
 source of truth. Event insert → push job → APNs wakes other phone (background
 catch-up, Live Activity, widget push). Off by default; real entries upload only
 after owner's practice trial. Server deploys from `main` via env `supabase`.
+
+`supabase/functions/apns-selftest` probes Apple with a zero device token,
+a temporary broadcast channel and a dummy authorization code.
+`supabase/functions/_shared/apns.ts` signs APNs requests. Isolates share one
+provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
 ## Invariants
 
