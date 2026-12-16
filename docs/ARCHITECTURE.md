@@ -64,9 +64,15 @@ Use a clean iPhone simulator with the App Group available. Add **Care times**
 to the Home Screen. Check for “No entries yet.” Start a synthetic nursing
 session and log a diaper through Siri. Check that both times appear without
 reopening Changelog. The Lock Screen should still have no Changelog widget.
-Add **Care times** below the clock. Capture each widget on its own screen in
-system light and dark appearance. Check that VoiceOver reads both times and
-that hiding locked-screen data redacts them.
+Add **Care times** below the clock. Check that VoiceOver reads both times and
+that hiding locked-screen data redacts them. These checks stay manual.
+
+PR CI runs `WidgetScreenshotTests/testSyntheticWidgets` on a fresh simulator
+per appearance. It signs the app and widget ad hoc and checks both App Group
+entitlements. The test places each widget through SpringBoard, checks for
+fresh synthetic times, and captures the real Home and Lock surfaces. The
+`widget-screenshots` artifact requires four PNGs. See `ci-ios-failure` and
+the job log if placement fails. Preview renders do not count.
 
 ### Locked-device check for the bottle control
 

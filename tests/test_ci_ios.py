@@ -2,6 +2,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import tempfile
 import unittest
@@ -68,6 +69,7 @@ else:
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "INVENTORIES": json.dumps(inventories),
                     "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": directory,
+                    "GITHUB_OUTPUT": str(root / "output"),
                     **({"BOOT_FAILS": "1"} if boot_fails else {}),
                 },
             )
@@ -95,7 +97,7 @@ else:
         self.assert_build(args, preferred)
         self.assertIn(f"iPhone 17, iOS 26.10 ({preferred['udid']})", result.stdout)
 
-    def test_pull_request_runs_app_and_widget_capture_on_fresh_simulator(self):
+    def test_pull_request_sets_simulator_appearance_before_each_capture_run(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -104,16 +106,13 @@ else:
             "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
         ]
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
-        widget = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticWidgets"
         # Build while the fresh simulator's first boot migrates data (~6 min, run 49653330748); test after boot.
         self.assertEqual(args, [
             *common[:7], "build-for-testing",
-            "appearance light", *common, f"-skip-testing:{test}", f"-skip-testing:{widget}", "-skip-testing:QATour",
+            "appearance light", *common, f"-skip-testing:{test}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
-            *common[:9], f"-only-testing:{widget}",
-            "-resultBundlePath", "/runner-temp/WidgetEvidence.xcresult", "test-without-building",
         ])
 
     def test_failed_background_boot_stops_before_any_test(self):
@@ -212,62 +211,133 @@ esac
                 self.assertNotEqual(result.returncode, 0)
 
 
-class WidgetScreenshotExportTests(unittest.TestCase):
-    shots = [f"widget-{family}-{mode}" for family in ("home-small", "lock-rectangular") for mode in ("light", "dark")]
-
-    def export(self, names):
+class WidgetSimulatorTests(unittest.TestCase):
+    def run_widgets(self, groups):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
-        export = next(step for step in steps if step.get("id") == "widget-shots")
-        artifact = next(step for step in steps if step.get("with", {}).get("name") == "widget-screenshots")
-        self.assertEqual(artifact["if"], "steps.widget-shots.outputs.complete == 'true'")
+        build = next(step for step in steps if step.get("id") == "widget-tests")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            attachments = root / "widget-attachments"
-            attachments.mkdir()
-            stub = root / "xcrun"
-            stub.write_text(
-                '#!/bin/sh\n[ "$5:$7" = "$RUNNER_TEMP/WidgetEvidence.xcresult:$RUNNER_TEMP/widget-attachments" ]\n'
+            for command, script in {
+                "xcrun": """#!/bin/sh
+case "$2" in
+    create) printf '%s\\n' "$3" ;;
+    bootstatus) ;;
+    ui|delete) printf '%s\\n' "$*" >> calls ;;
+    *) exit 1 ;;
+esac
+""",
+                "xcodebuild": '#!/bin/sh\nprintf "%s %s\\n" "$TEST_RUNNER_WIDGET_APPEARANCE" "$*" >> calls\n',
+                "codesign": """#!/bin/sh
+printf '%s\\n' "$*" >> calls
+case "$5" in
+    *.appex) cat widget.plist ;;
+    *.app) cat app.plist ;;
+    *) exit 1 ;;
+esac
+""",
+            }.items():
+                stub = root / command
+                stub.write_text(script)
+                stub.chmod(0o755)
+            for bundle, entitlements in zip(("app", "widget"), groups):
+                (root / f"{bundle}.plist").write_bytes(plistlib.dumps({
+                    "com.apple.security.application-groups": entitlements,
+                }))
+            result = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", build["run"]],
+                cwd=root, capture_output=True, text=True, env=os.environ | {
+                    "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
+                    "SIM_TYPE": "fixture-phone", "SIM_RUNTIME": IOS + "26-10",
+                    "GITHUB_STEP_SUMMARY": str(root / "summary"),
+                },
             )
+            return result, (root / "calls").read_text().splitlines()
+
+    def test_builds_signed_once_and_uses_a_fresh_device_and_bundle_per_mode(self):
+        self.assertEqual(
+            next(step for step in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
+                 if step.get("id") == "widget-tests")["env"]["TEST_RUNNER_FRESH_WIDGET_SIMULATOR"], "1"
+        )
+        group = ["group.com.kivarsha.changelog"]
+        result, calls = self.run_widgets([group, group])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=", calls[0])
+        self.assertTrue(calls[0].endswith("build-for-testing"))
+        self.assertTrue(calls[1].endswith("Changelog.app"))
+        self.assertTrue(calls[2].endswith("Changelog.app/PlugIns/ChangelogWidgets.appex"))
+        for i, (mode, title) in enumerate((("light", "Light"), ("dark", "Dark"))):
+            self.assertEqual(calls[3 + i * 2], f"simctl ui WidgetEvidence{title} appearance {mode}")
+            test = calls[4 + i * 2]
+            self.assertTrue(test.startswith(f"{mode} "))
+            self.assertIn(f"id=WidgetEvidence{title}", test)
+            self.assertIn("-only-testing:QuickLogUITests/WidgetScreenshotTests", test)
+            self.assertTrue(test.endswith(f"/Widget{title}.xcresult test-without-building"))
+        self.assertEqual(calls[-2:], ["simctl delete WidgetEvidenceLight", "simctl delete WidgetEvidenceDark"])
+
+    def test_missing_app_group_stops_before_capture_and_deletes_both_devices(self):
+        result, calls = self.run_widgets([["group.com.kivarsha.changelog"], []])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ChangelogWidgets.appex is signed without the widget App Group", result.stdout)
+        self.assertFalse(any("test-without-building" in call for call in calls))
+        self.assertEqual(calls[-2:], ["simctl delete WidgetEvidenceLight", "simctl delete WidgetEvidenceDark"])
+
+
+class WidgetScreenshotExportTests(unittest.TestCase):
+    shots = {mode: [f"widget-home-{mode}", f"widget-lock-{mode}"] for mode in ("light", "dark")}
+
+    def export(self, light, dark):
+        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
+        export = next(step for step in steps if step.get("name") == "Extract synthetic Home and Lock Screen widget screenshots")
+        artifact = next(step for step in steps if step.get("with", {}).get("name") == "widget-screenshots")
+        self.assertEqual(artifact["with"]["if-no-files-found"], "error")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stub = root / "xcrun"
+            stub.write_text("""#!/bin/sh
+case "$5:$7" in
+    "$RUNNER_TEMP/WidgetLight.xcresult:$RUNNER_TEMP/widget-attachments-light"|\
+"$RUNNER_TEMP/WidgetDark.xcresult:$RUNNER_TEMP/widget-attachments-dark") exit 0 ;;
+    *) exit 1 ;;
+esac
+""")
             stub.chmod(0o755)
             png = base64.b64decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
                 "ScLbtAAAAABJRU5ErkJggg=="
             )
-            rows = []
-            if names is not None:
+            for mode, names in (("light", light), ("dark", dark)):
+                if names is None:
+                    continue
+                attachments = root / f"widget-attachments-{mode}"
+                attachments.mkdir()
+                rows = []
                 for index, name in enumerate(names):
                     filename = f"{index}.png"
                     (attachments / filename).write_bytes(png)
                     rows.append({"exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png"})
                 (attachments / "manifest.json").write_text(json.dumps([
-                    {"testIdentifier": "QuickLogScreenshotTests/testSyntheticWidgets()", "attachments": rows},
+                    {"testIdentifier": "WidgetScreenshotTests/testSyntheticWidgets()", "attachments": rows},
                 ]))
-            summary, output = root / "summary", root / "output"
             result = subprocess.run(
                 ["bash", "-eo", "pipefail", "-c", export["run"]],
                 capture_output=True, text=True, env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
-                    "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(output),
                 },
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            return (sorted(path.name for path in (root / "widget-shots").glob("*.png")),
-                    summary.read_text() if summary.exists() else "",
-                    output.read_text() if output.exists() else "")
+            return result, sorted(path.name for path in (root / "widget-shots").glob("*.png"))
 
     def test_exports_only_four_named_pngs(self):
-        exported, summary, output = self.export(["Screenshot", *reversed(self.shots)])
-        self.assertEqual(exported, sorted(f"{name}.png" for name in self.shots))
-        self.assertEqual(summary, "")
-        self.assertEqual(output, "complete=true\n")
+        result, exported = self.export(["Screenshot", *self.shots["light"]], self.shots["dark"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exported, sorted(f"{name}.png" for names in self.shots.values() for name in names))
 
-    def test_reports_blocker_without_publishing_incomplete_evidence(self):
-        for names in (None, [], self.shots[:-1], [*self.shots, self.shots[0]]):
+    def test_rejects_missing_duplicate_or_wrong_appearance(self):
+        dark = self.shots["dark"]
+        for names in (None, [], dark[:-1], [*dark, dark[0]], [*dark, self.shots["light"][0]]):
             with self.subTest(names=names):
-                exported, summary, output = self.export(names)
-                self.assertEqual(exported, [])
-                self.assertIn("Widget evidence blocked: SpringBoard", summary)
-                self.assertEqual(output, "")
+                result, _ = self.export(self.shots["light"], names)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Widget evidence blocked: WidgetDark", result.stdout)
 
 
 class QATourManifestTests(unittest.TestCase):

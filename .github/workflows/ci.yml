@@ -158,6 +158,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: bash scripts/build-unsigned-device.sh -showBuildSettings
       - name: Build and test simulator
+        id: simulator
         shell: bash
         env:
           CAPTURE_QUICK_LOG: ${{ github.event_name == 'pull_request' }}
@@ -190,8 +191,9 @@ jobs:
           IFS=$'\t' read -r sim_udid sim_name sim_os sim_type <<< "$simulator"
           result_args=()
           dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
-          widget_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticWidgets
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
+            echo "type=$sim_type" >> "$GITHUB_OUTPUT"
+            echo "runtime=com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}" >> "$GITHUB_OUTPUT"
             sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
             trap 'xcrun simctl delete "$sim_udid"' EXIT
             # A fresh simulator's first boot spends ~6 min in data migration (run 49653330748): build meanwhile.
@@ -210,14 +212,11 @@ jobs:
             wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
             tail -n 1 "$RUNNER_TEMP/boot.log"
             xcrun simctl ui "$sim_udid" appearance light
-            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" \
-              "-skip-testing:$widget_test" -skip-testing:QATour \
+            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" -skip-testing:QATour \
               -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
             xcrun simctl ui "$sim_udid" appearance dark
             xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
               -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
-            xcodebuild "${build_args[@]}" -parallel-testing-enabled NO "-only-testing:$widget_test" \
-              -resultBundlePath "$RUNNER_TEMP/WidgetEvidence.xcresult" test-without-building
           else
             xcodebuild "${build_args[@]}" -skip-testing:QATour build test
           fi
@@ -270,40 +269,101 @@ jobs:
           path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
           retention-days: 7
+      - name: Build and test signed widgets on fresh simulators
+        id: widget-tests
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          SIM_TYPE: ${{ steps.simulator.outputs.type }}
+          SIM_RUNTIME: ${{ steps.simulator.outputs.runtime }}
+          TEST_RUNNER_FRESH_WIDGET_SIMULATOR: "1"
+        run: |
+          light=
+          dark=
+          trap '
+            for udid in "$light" "$dark"; do
+              if [[ -n "$udid" ]]; then xcrun simctl delete "$udid" || true; fi
+            done
+          ' EXIT
+          light="$(xcrun simctl create WidgetEvidenceLight "$SIM_TYPE" "$SIM_RUNTIME")"
+          dark="$(xcrun simctl create WidgetEvidenceDark "$SIM_TYPE" "$SIM_RUNTIME")"
+          xcrun simctl bootstatus "$light" -b > "$RUNNER_TEMP/widget-light-boot.log" 2>&1 &
+          light_boot=$!
+          xcrun simctl bootstatus "$dark" -b > "$RUNNER_TEMP/widget-dark-boot.log" 2>&1 &
+          dark_boot=$!
+
+          derived="$RUNNER_TEMP/widget-build"
+          args=(-project Changelog.xcodeproj -scheme Changelog -configuration Debug -derivedDataPath "$derived"
+                CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)
+          xcodebuild "${args[@]}" -destination 'generic/platform=iOS Simulator' build-for-testing
+          app="$derived/Build/Products/Debug-iphonesimulator/Changelog.app"
+          for bundle in "$app" "$app/PlugIns/ChangelogWidgets.appex"; do
+            if ! codesign -d --entitlements - --xml "$bundle" | python3 -I -c '
+          import plistlib, sys
+          data = sys.stdin.buffer.read()
+          groups = plistlib.loads(data).get("com.apple.security.application-groups", []) if data else []
+          sys.exit("group.com.kivarsha.changelog" not in groups)
+          '; then
+              echo "::error::${bundle##*/} is signed without the widget App Group."
+              exit 1
+            fi
+          done
+
+          status=0
+          for mode in light dark; do
+            if [[ "$mode" == light ]]; then
+              udid="$light" boot="$light_boot" bundle=WidgetLight
+            else
+              udid="$dark" boot="$dark_boot" bundle=WidgetDark
+            fi
+            wait "$boot" || { tail -n 20 "$RUNNER_TEMP/widget-$mode-boot.log"; exit 1; }
+            xcrun simctl ui "$udid" appearance "$mode"
+            TEST_RUNNER_WIDGET_APPEARANCE="$mode" xcodebuild "${args[@]}" \
+              -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
+              -only-testing:QuickLogUITests/WidgetScreenshotTests \
+              -resultBundlePath "$RUNNER_TEMP/$bundle.xcresult" test-without-building || status=$?
+          done
+          if [[ "$status" != 0 ]]; then
+            echo "Widget evidence blocked. See WidgetScreenshotTests in the job log and the ci-ios-failure artifact." \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
       - name: Extract synthetic Home and Lock Screen widget screenshots
-        id: widget-shots
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
-          source="$RUNNER_TEMP/widget-attachments"
           screenshots="$RUNNER_TEMP/widget-shots"
-          if ! xcrun xcresulttool export attachments --path "$RUNNER_TEMP/WidgetEvidence.xcresult" \
-            --output-path "$source" >/dev/null || ! shots="$(jq -er '
-            [.[] | select(.testIdentifier | endswith("QuickLogScreenshotTests/testSyntheticWidgets()"))
-             | .attachments[]
-             | (.suggestedHumanReadableName | capture(
-                "^(?<name>widget-(home-small|lock-rectangular)-(light|dark))(?:_[^/]+\\.png|\\.png)?$"
-               )) as $shot
-             | $shot + {file: .exportedFileName}]
-            | sort_by(.name)
-            | select(map(.name) == ["widget-home-small-dark", "widget-home-small-light",
-                                    "widget-lock-rectangular-dark", "widget-lock-rectangular-light"])
-            | .[] | [.name, .file] | @tsv
-          ' "$source/manifest.json")"; then
-            message="Widget evidence blocked: SpringBoard did not yield all four real-family captures. See testSyntheticWidgets in the ci-ios log."
-            echo "::warning::$message"
-            echo "$message" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           mkdir -p "$screenshots"
-          while IFS=$'\t' read -r name filename; do
-            [[ "$filename" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
-            [[ "$(file -b --mime-type "$source/$filename")" == image/png ]]
-            cp "$source/$filename" "$screenshots/$name.png"
-          done <<< "$shots"
-          echo "complete=true" >> "$GITHUB_OUTPUT"
+          for mode in light dark; do
+            bundle=WidgetLight
+            if [[ "$mode" == dark ]]; then bundle=WidgetDark; fi
+            source="$RUNNER_TEMP/widget-attachments-$mode"
+            if ! xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
+              --output-path "$source" >/dev/null || ! shots="$(jq -er --arg mode "$mode" '
+              [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testSyntheticWidgets()"))
+               | .attachments[]
+               | (.suggestedHumanReadableName | capture(
+                  "^(?<name>widget-(home|lock)-(light|dark))(?:_[^/]+\\.png|\\.png)?$"
+                 )) as $shot
+               | $shot + {file: .exportedFileName}]
+              | sort_by(.name)
+              | select(map(.name) == ["widget-home-" + $mode, "widget-lock-" + $mode])
+              | .[] | [.name, .file] | @tsv
+            ' "$source/manifest.json")"; then
+              echo "::error::Widget evidence blocked: $bundle must contain one Home and one Lock PNG for $mode."
+              exit 1
+            fi
+            while IFS=$'\t' read -r name filename; do
+              [[ "$filename" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
+              [[ "$(file -b --mime-type "$source/$filename")" == image/png ]]
+              cp "$source/$filename" "$screenshots/$name.png"
+            done <<< "$shots"
+          done
+          shopt -s nullglob
+          pngs=("$screenshots"/*.png)
+          [[ "${#pngs[@]}" == 4 ]]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.widget-shots.outputs.complete == 'true'
+        if: github.event_name == 'pull_request'
         with:
           name: widget-screenshots
           path: ${{ runner.temp }}/widget-shots/*.png
@@ -314,7 +374,7 @@ jobs:
         if: failure() && github.event_name == 'pull_request'
         shell: bash
         run: |
-          for bundle in QuickLog QuickLogDark; do
+          for bundle in QuickLog QuickLogDark WidgetLight WidgetDark; do
             if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
                 --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures
