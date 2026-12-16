@@ -1,0 +1,131 @@
+import Foundation
+
+public enum SyncPolicy {
+  public static let realDataEnabled = false
+}
+
+public enum SyncSessionError: Error, Equatable { case realDataBlocked }
+
+public actor SyncSession {
+  public static let youID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
+  public static let partnerID = UUID(uuidString: "00000000-0000-4000-8000-000000000002")!
+  public nonisolated let journal: Journal
+  public nonisolated let caregiverID: UUID
+  private let transport: any SyncTransport
+  private let isPractice: Bool
+  private var cursor: SyncCursor?
+  private var failed: Set<UUID> = []
+  private var catchUpFailed = false
+  private var prepared = false
+  private var tail: Task<SyncStateSnapshot, Error>?
+
+  private static let seeds = [
+    CareEvent(
+      id: UUID(uuidString: "00000000-0000-4000-8000-000000000011")!,
+      date: Date(timeIntervalSince1970: 1_767_582_000), kind: .bottle(amount: nil), by: partnerID),
+    CareEvent(
+      id: UUID(uuidString: "00000000-0000-4000-8000-000000000012")!,
+      date: Date(timeIntervalSince1970: 1_767_582_600), kind: .diaper(.wet), by: partnerID),
+  ]
+
+  private init(
+    directory: URL, transport: any SyncTransport, caregiverID: UUID, isPractice: Bool,
+    readBack: (@Sendable (URL, UInt64) throws -> Data)? = nil
+  ) throws {
+    guard directory.isFileURL else { throw JournalError.invalidLocation }
+    if isPractice {
+      self.journal = Journal(
+        practiceURL: directory.appendingPathComponent("PracticeJournal/events.jsonl"),
+        readBack: readBack)
+    } else {
+      guard SyncPolicy.realDataEnabled else { throw SyncSessionError.realDataBlocked }
+      self.journal = Journal(url: directory.appendingPathComponent("CareJournal/events.jsonl"))
+    }
+    self.isPractice = isPractice
+    self.transport = transport
+    self.caregiverID = caregiverID
+  }
+
+  public static func practice(
+    directory: URL, transport: any SyncTransport, caregiverID: UUID = youID
+  ) throws -> SyncSession {
+    try SyncSession(
+      directory: directory, transport: transport, caregiverID: caregiverID, isPractice: true)
+  }
+
+  static func practice(
+    directory: URL, transport: any SyncTransport, caregiverID: UUID = youID,
+    readBack: @escaping @Sendable (URL, UInt64) throws -> Data
+  ) throws -> SyncSession {
+    try SyncSession(
+      directory: directory, transport: transport, caregiverID: caregiverID, isPractice: true,
+      readBack: readBack)
+  }
+
+  public static func real(
+    directory: URL, transport: any SyncTransport, caregiverID: UUID = youID
+  ) throws -> SyncSession {
+    try SyncSession(
+      directory: directory, transport: transport, caregiverID: caregiverID, isPractice: false)
+  }
+
+  public nonisolated func attribution(for author: UUID?) -> String? {
+    Attribution.name(for: author, caregiverID: caregiverID, names: [Self.partnerID: "Partner"])
+  }
+
+  public func prepare() async throws {
+    guard !prepared else { return }
+    if isPractice {
+      let lines = try Self.seeds.map {
+        guard let line = String(data: try Journal.line(for: $0), encoding: .utf8) else {
+          throw JournalError.corrupted
+        }
+        return line
+      }
+      try await journal.seedPracticeIfEmpty(lines)
+    }
+    prepared = true
+  }
+
+  public func snapshot() async throws -> SyncStateSnapshot {
+    try await journal.syncSnapshot(failed: failed, catchUpFailed: catchUpFailed)
+  }
+
+  /// Run each caller's verified batch after the preceding pass, even across actor suspension.
+  @discardableResult
+  public func synchronize(only verified: Set<UUID>? = nil) async throws -> SyncStateSnapshot {
+    let previous = tail
+    let task = Task {
+      _ = await previous?.result
+      return try await runPass(only: verified)
+    }
+    tail = task
+    defer { if tail == task { tail = nil } }
+    return try await task.value
+  }
+
+  private func runPass(only verified: Set<UUID>?) async throws -> SyncStateSnapshot {
+    try await prepare()
+    let outgoing = try await journal.pendingLines(only: verified)
+    let attempted = Set(outgoing.map(\.id))
+    if !outgoing.isEmpty {
+      do {
+        let ack = try await transport.upload(outgoing.map(\.line))
+        try await journal.markConfirmed(Array(ack.intersection(attempted)))
+        failed.subtract(attempted)
+      } catch {
+        failed.formUnion(attempted)
+      }
+    }
+    do {
+      let batch = try await transport.catchUp(after: cursor)
+      let received = try await journal.mergeConfirmed(batch.lines)
+      failed.subtract(received)
+      cursor = batch.cursor
+      catchUpFailed = false
+    } catch {
+      catchUpFailed = true
+    }
+    return try await snapshot()
+  }
+}

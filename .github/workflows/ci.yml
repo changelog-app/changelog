@@ -523,7 +523,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/qa-release" CODE_SIGNING_ALLOWED=NO build
           strings "$RUNNER_TEMP/qa-release/Build/Products/Release-iphonesimulator/Changelog.app/Changelog" \
             > "$RUNNER_TEMP/qa-release-strings.txt"
-          if grep -Eq 'qa(Journal|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
+          if grep -Eq 'syncPractice|qa(Journal|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
             echo "::error::QA hooks present in Release app"
             exit 1
           fi

@@ -253,6 +253,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
     shots += [f"widget-{family}-{mode}" for family in ("home", "lock") for mode in ("light", "dark")]
+    shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
+              for mode in ("light", "dark", "night", "ax")]
 
     def export(self, names):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]

@@ -23,6 +23,10 @@
     "light:nursing-no-side",
     "light:nursing-switched",
     "light:past-pump",
+    "light:practice-already-stopped",
+    "light:practice-save",
+    "light:practice-timeline",
+    "light:practice-today",
     "light:privacy-bottle",
     "light:privacy-today",
     "light:pump-stop-amount",
@@ -36,8 +40,7 @@
     "light:timeline-editor",
     "light:timeline-remove-confirmation",
     "light:timeline-removed",
-    "light:timeline-restored",
-    "light:two-caregiver-sync"
+    "light:timeline-restored"
   ],
   [
     "night:automatic-night",

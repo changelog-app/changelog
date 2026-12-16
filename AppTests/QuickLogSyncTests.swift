@@ -1,0 +1,205 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import Core
+
+private actor PracticeSpy: SyncTransport {
+  let endpoint: any SyncTransport
+  private(set) var uploads: [[UUID]] = []
+  private var onUpload: (@MainActor @Sendable () async -> Void)?
+
+  init(hub: InMemorySyncHub) { endpoint = hub.endpoint(phone: SyncSession.youID) }
+
+  func observeNextUpload(_ inspect: @escaping @MainActor @Sendable () async -> Void) {
+    onUpload = inspect
+  }
+
+  func upload(_ lines: [String]) async throws -> Set<UUID> {
+    uploads.append(
+      try lines.map { try JSONDecoder().decode(CareEvent.self, from: Data($0.utf8)).id })
+    let inspect = onUpload
+    onUpload = nil
+    await inspect?()
+    return try await endpoint.upload(lines)
+  }
+
+  func catchUp(after cursor: SyncCursor?) async throws -> SyncBatch {
+    try await endpoint.catchUp(after: cursor)
+  }
+}
+
+@MainActor
+struct QuickLogSyncTests {
+  private func directory() -> URL {
+    FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  }
+
+  @Test func verifiedSavePrecedesUploadAndRetryChangesOnlySyncState() async throws {
+    let directory = directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let hub = InMemorySyncHub()
+    let spy = PracticeSpy(hub: hub)
+    let session = try SyncSession.practice(directory: directory, transport: spy)
+    let widgetCalls = Mutex(0)
+    let widget = SnapshotPublisher(
+      write: { _ in widgetCalls.withLock { $0 += 1 } },
+      reload: { widgetCalls.withLock { $0 += 1 } },
+      publishNursingRunning: { _ in widgetCalls.withLock { $0 += 1 } })
+    let store = QuickLogStore(source: .practice(session), widgetPublisher: widget)
+    #expect(store.aggregateSyncStatus == nil)
+    await store.refresh()
+    let partner = try #require(store.entries.first?.id)
+    let draft = CareEvent(kind: .diaper(.mixed))
+    let saved = CareEvent(id: draft.id, date: draft.date, kind: draft.kind, by: session.caregiverID)
+    await spy.observeNextUpload {
+      #expect(store.banner == .saved(saved))
+      #expect(store.syncStatus(for: saved.id) == .waiting)
+    }
+    await hub.failNextUpload()
+    #expect(await store.save(draft))
+    await store.syncTask?.value
+    #expect(await spy.uploads.last == [saved.id])
+    #expect(store.banner == .saved(saved))
+    #expect(store.syncStatus(for: partner) == .synced)
+    #expect(store.attribution(for: partner) == "Partner")
+    #expect(store.syncStatus(for: saved.id) == .failed)
+    #expect(store.attribution(for: saved.id) == "you")
+    #expect(store.pendingSyncCount == 1)
+    #expect(store.aggregateSyncStatus == .failed)
+
+    await hub.failNextCatchUp()
+    await store.retrySync()
+    #expect(store.catchUpFailed)
+    #expect(store.aggregateSyncStatus == .synced)
+    #expect(store.syncStatus(for: saved.id) == .synced)
+    #expect(store.pendingSyncCount == 0)
+    #expect(store.savedCount == 1)
+    #expect(store.failedCount == 0)
+    #expect(store.banner == .saved(saved))
+    #expect(widgetCalls.withLock { $0 } == 0)
+  }
+
+  @Test func relaunchResendsOnlyPendingOnRefresh() async throws {
+    let directory = directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let hub = InMemorySyncHub()
+    let spy = PracticeSpy(hub: hub)
+    let draft = CareEvent(kind: .bottle(amount: nil))
+    do {
+      let session = try SyncSession.practice(directory: directory, transport: spy)
+      let store = QuickLogStore(session: session)
+      await store.refresh()
+      await hub.failNextUpload()
+      #expect(await store.save(draft))
+      await store.syncTask?.value
+      #expect(store.syncStatus(for: draft.id) == .failed)
+    }
+    let uploads = await spy.uploads.count
+    let session = try SyncSession.practice(directory: directory, transport: spy)
+    let store = QuickLogStore(session: session)
+    await store.refresh()
+    #expect(await spy.uploads.dropFirst(uploads) == [[draft.id]])
+    #expect(store.syncStatus(for: draft.id) == .synced)
+    #expect(store.savedCount == 0)
+    #expect(store.banner == nil)
+  }
+
+  @Test func secondSaveCanFinishWhileFirstUploadIsInFlight() async throws {
+    let directory = directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let spy = PracticeSpy(hub: InMemorySyncHub())
+    let session = try SyncSession.practice(directory: directory, transport: spy)
+    let store = QuickLogStore(session: session)
+    await store.refresh()
+    let uploads = await spy.uploads.count
+    let first = CareEvent(kind: .diaper(.mixed))
+    let second = CareEvent(kind: .bottle(amount: nil))
+    await spy.observeNextUpload {
+      #expect(await store.save(second))
+      #expect(store.pendingSyncCount == 2)
+    }
+    #expect(await store.save(first))
+    await store.syncTask?.value
+    await store.retrySync()
+    #expect(await spy.uploads.dropFirst(uploads) == [[first.id], [second.id]])
+    #expect(store.savedCount == 2)
+    #expect(store.aggregateSyncStatus == .synced)
+    #expect(store.entries.contains { $0.id == second.id })
+  }
+
+  @Test func failedReadBackNeverUploadsUntilLocallyConfirmed() async throws {
+    let directory = directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let spy = PracticeSpy(hub: InMemorySyncHub())
+    let armed = Mutex(false)
+    let session = try SyncSession.practice(directory: directory, transport: spy) { url, offset in
+      if armed.withLock({ $0 }) { return Data() }
+      let reader = try FileHandle(forReadingFrom: url)
+      defer { try? reader.close() }
+      try reader.seek(toOffset: offset)
+      return try reader.readToEnd() ?? Data()
+    }
+    let store = QuickLogStore(session: session)
+    await store.refresh()
+    let uploads = await spy.uploads
+    armed.withLock { $0 = true }
+    let draft = CareEvent(kind: .diaper(.wet))
+    #expect(await !store.save(draft))
+    await store.retrySync()
+    #expect(await spy.uploads == uploads)
+    #expect(store.savedCount == 0)
+    #expect(store.banner == nil)
+    #expect(store.failures.map(\.id) == [draft.id])
+    #expect(await store.retry(draft.id))
+    await store.syncTask?.value
+    #expect(await spy.uploads.dropFirst(uploads.count) == [[draft.id]])
+    #expect(store.syncStatus(for: draft.id) == .synced)
+  }
+
+  @Test func partnerStopWritesNothingOnStalePhone() async throws {
+    let directory = directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let hub = InMemorySyncHub()
+    let first = try SyncSession.practice(
+      directory: directory.appending(path: "a"), transport: hub.endpoint(phone: SyncSession.youID))
+    let second = try SyncSession.practice(
+      directory: directory.appending(path: "b"),
+      transport: hub.endpoint(phone: SyncSession.partnerID),
+      caregiverID: SyncSession.partnerID)
+    let store = QuickLogStore(session: first)
+    let partner = QuickLogStore(session: second)
+    await store.refresh()
+    #expect(await store.save(.nursingStart(side: .left)))
+    await store.syncTask?.value
+    await partner.refresh()
+    let start = try #require(partner.summary?.openNursing)
+    let stop = CareEvent(kind: .nursingStop(startID: start.id))
+    #expect(await partner.save(stop))
+    await partner.syncTask?.value
+    await store.refresh()
+    #expect(store.summary?.openNursing == nil)
+    #expect(store.attribution(for: start.id) == "you")
+    #expect(store.endedAttribution(for: start.id) == "Partner")
+    let history = try await first.journal.load()
+    #expect(await !store.save(.nursingStop(startID: start.id)))
+    #expect(store.banner == .alreadyStopped(by: "Partner", at: stop.date))
+    #expect(store.savedCount == 1)
+    #expect(store.failedCount == 0)
+    #expect(try await first.journal.load() == history)
+  }
+
+  @Test func localJournalHasNoSyncMetadata() async throws {
+    let directory = directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let event = CareEvent(kind: .diaper(.dirty), by: SyncSession.partnerID)
+    try await journal.append(event)
+    let store = QuickLogStore(
+      journal: journal, publisher: SnapshotPublisher(write: { _ in }, reload: {}))
+    await store.refresh()
+    #expect(store.attribution(for: event.id) == nil)
+    #expect(store.syncStatus(for: event.id) == nil)
+    #expect(store.aggregateSyncStatus == nil)
+  }
+}

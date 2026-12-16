@@ -16,6 +16,26 @@ struct RestoredSnapshot: Sendable {
 }
 
 extension QuickLogStore {
+  func validation(for id: UUID, replacement: Entry?) -> String? {
+    CorrectionValidator.validate(
+      entryID: id, replacement: replacement, events: events, now: Date()
+    ).map(Self.message)
+  }
+
+  static func message(for error: CorrectionError) -> String {
+    switch error {
+    case .endBeforeStart: "The session can't end before it starts."
+    case .inFuture: "Choose a time that isn't in the future."
+    case .overlapsNursing: "This feed overlaps another nursing session."
+    case .overlapsPump: "This pump overlaps another pumping session."
+    case .unknownEntry: "This entry couldn't be found."
+    case .kindMismatch: "This entry can't change to that kind."
+    case .invalidGrowth: "Enter at least one measurement. Each value must be greater than zero."
+    case .invalidNote: "Enter a note of 1 to \(NoteText.maxLength) characters."
+    case .entryChanged: "This entry changed. Reopen it to see the latest details."
+    }
+  }
+
   static func readBackup(
     journal: isolated Journal, volumeUnit: VolumeUnit, growthUnits: GrowthUnits
   ) throws -> Backup {
@@ -46,7 +66,151 @@ extension QuickLogStore {
     return events
   }
 
-  nonisolated static func overtakes(
+  convenience init(journal: Journal, publisher: SnapshotPublisher = .live) {
+    self.init(source: .local(journal), widgetPublisher: publisher)
+  }
+
+  convenience init(session: SyncSession) {
+    self.init(source: .practice(session), widgetPublisher: .live)
+  }
+
+  var syncEnabled: Bool { session != nil }
+
+  func attribution(for entryID: UUID) -> String? {
+    session?.attribution(for: events.first { $0.id == entryID }?.by)
+  }
+
+  func endedAttribution(for entryID: UUID) -> String? {
+    session?.attribution(for: timeline.session(entryID)?.endedBy)
+  }
+
+  func closedSessionBanner(_ result: CommitResult) -> Banner? {
+    guard case .alreadyStopped(let author, let end) = result else { return nil }
+    return session?.attribution(for: author).map { .alreadyStopped(by: $0, at: end) }
+  }
+
+  func syncStatus(for entryID: UUID) -> SyncStatus? {
+    guard syncEnabled else { return nil }
+    let related = Timeline.observedIDs(for: entryID, in: events)
+    return outboundStatus(for: related.isEmpty ? [entryID] : related)
+  }
+
+  private var pendingForDisplay: Set<UUID> {
+    let known = verifiedForSync.filter { syncState?.status(for: $0) != .synced }
+    return known.union(syncState?.pendingIDs ?? [])
+  }
+
+  var pendingSyncCount: Int { pendingForDisplay.count }
+
+  var aggregateSyncStatus: SyncStatus? {
+    guard syncEnabled, syncState != nil || catchUpFailed else { return nil }
+    return outboundStatus(for: pendingForDisplay)
+  }
+
+  private func outboundStatus(for ids: some Sequence<UUID>) -> SyncStatus {
+    var status = SyncStatus.synced
+    for id in ids {
+      switch syncState?.status(for: id) ?? .waiting {
+      case .failed: return .failed
+      case .waiting: status = .waiting
+      case .synced: break
+      }
+    }
+    return status
+  }
+
+  func retrySync() async {
+    queueSync()
+    await syncTask?.value
+  }
+
+  func queueSync() {
+    guard let session else { return }
+    // Freeze eligibility before yielding. A later append may land but fail its read-back.
+    let eligible = verifiedForSync
+    let previous = syncTask
+    syncTask = Task {
+      await previous?.value
+      do {
+        let state = try await session.synchronize(only: eligible)
+        syncState = state
+        verifiedForSync = verifiedForSync.filter { state.status(for: $0) != .synced }
+        catchUpFailed = state.catchUpFailed
+        project(try await session.journal.load())
+      } catch {
+        catchUpFailed = true
+      }
+    }
+  }
+
+  func commit(
+    _ event: CareEvent, expecting entry: Entry?, journal: Journal, publisher: SnapshotPublisher
+  ) async -> CommitResult {
+    #if DEBUG && targetEnvironment(simulator)
+      if let qaBeforeNursingStop, case .nursingStop(let startID) = event.kind {
+        self.qaBeforeNursingStop = nil
+        do {
+          try await qaBeforeNursingStop(startID)
+        } catch {
+          return .notConfirmed
+        }
+      }
+      if qaFailNextStop, case .nursingStop = event.kind {
+        qaFailNextStop = false
+        return .notConfirmed
+      }
+    #endif
+    return await CareLog.commit(event, expecting: entry, journal: journal, publisher: publisher)
+  }
+
+  static func recover(
+    _ event: CareEvent, after anchor: UUID?, expecting value: Entry?, journal: isolated Journal,
+    publisher: SnapshotPublisher
+  ) async throws -> ([CareEvent], CommitResult?) {
+    let events = try CareLog.load(journal: journal, recovering: event, publisher: publisher)
+    if events.contains(event) { return (events, nil) }
+    let next = anchor.flatMap { id in events.lastIndex { $0.id == id } }.map { $0 + 1 } ?? 0
+    let amountOwner: UUID?
+    if case .pumpAmount(let target, _) = event.kind {
+      if case .pumpStop(let startID) = events.first(where: { $0.id == target })?.kind {
+        amountOwner = startID
+      } else {
+        amountOwner = target
+      }
+    } else {
+      amountOwner = nil
+    }
+    if events[next...].contains(where: {
+      overtakes($0.kind, pending: event.kind, amountOwner: amountOwner)
+    }) {
+      if case .correction = event.kind { return (events, .invalidEntry(.entryChanged)) }
+      switch event.kind {
+      case .nursingStop(let id), .pumpStop(let id):
+        if let session = Timeline(events: events).session(id), let end = session.end {
+          return (events, .alreadyStopped(by: session.endedBy, at: end))
+        }
+      default: break
+      }
+      return (events, .feedChanged)
+    }
+    let start: Entry? =
+      switch event.kind {
+      case .nursingStart(let side): .nursing(start: event.date, end: nil, side: side)
+      case .pumpStart: .pumping(start: event.date)
+      default: nil
+      }
+    if let start {
+      let error = CorrectionValidator.validateTimes(
+        start, excluding: event.id, timeline: Timeline(events: events), now: .now)
+      if let error { return (events, .invalidEntry(error)) }
+    }
+    // Keep stale checks and append on the journal actor, including Shortcut writes.
+    return (
+      events, await CareLog.commit(event, expecting: value, journal: journal, publisher: publisher)
+    )
+  }
+
+  private nonisolated static func overtakes(
     _ newer: CareEvent.Kind, pending: CareEvent.Kind, amountOwner: UUID?
   ) -> Bool {
     switch (pending, newer) {
@@ -65,17 +229,5 @@ extension QuickLogStore {
       id == other
     default: false
     }
-  }
-
-  func commit(
-    _ event: CareEvent, expecting entry: Entry?, journal: Journal, publisher: SnapshotPublisher
-  ) async -> CommitResult {
-    #if DEBUG && targetEnvironment(simulator)
-      if qaFailNextStop, case .nursingStop = event.kind {
-        qaFailNextStop = false
-        return .notConfirmed
-      }
-    #endif
-    return await CareLog.commit(event, expecting: entry, journal: journal, publisher: publisher)
   }
 }
