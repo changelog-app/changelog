@@ -223,26 +223,34 @@ case "$2" in
     create) printf '%s\\n' "$3" ;;
     bootstatus) ;;
     ui|delete) printf '%s\\n' "$*" >> calls ;;
+    --macho)
+        [ "$1" = llvm-objdump ] && [ "$3" = "--arch=$(uname -m)" ] &&
+            [ "$4 $5" = "--no-leading-headers --section=__TEXT,__entitlements" ] || exit 1
+        printf '%s\\n' "$*" >> calls
+        case "$6" in
+            *.appex/ChangelogWidgets) cat widget.hex ;;
+            *.app/Changelog) cat app.hex ;;
+            *) exit 1 ;;
+        esac ;;
     *) exit 1 ;;
 esac
 """,
                 "xcodebuild": '#!/bin/sh\nprintf "%s %s\\n" "$TEST_RUNNER_WIDGET_APPEARANCE" "$*" >> calls\n',
-                "codesign": """#!/bin/sh
-printf '%s\\n' "$*" >> calls
-case "$5" in
-    *.appex) cat widget.plist ;;
-    *.app) cat app.plist ;;
-    *) exit 1 ;;
-esac
-""",
+                "codesign": '#!/bin/sh\n[ "$1" = --verify ] && printf "verify %s\\n" "$2" >> calls\n',
             }.items():
                 stub = root / command
                 stub.write_text(script)
                 stub.chmod(0o755)
             for bundle, entitlements in zip(("app", "widget"), groups):
-                (root / f"{bundle}.plist").write_bytes(plistlib.dumps({
+                plist = plistlib.dumps({
                     "com.apple.security.application-groups": entitlements,
-                }))
+                })
+                rows = []
+                for i in range(0, len(plist), 16):
+                    words = [plist[j:j + 4] for j in range(i, min(i + 16, len(plist)), 4)]
+                    hex_words = [word[::-1].hex() if len(word) == 4 else word.hex(" ") for word in words]
+                    rows.append(f"{i:016x}\t{' '.join(hex_words)}\n")
+                (root / f"{bundle}.hex").write_text("".join(rows))
             result = subprocess.run(
                 ["bash", "-eo", "pipefail", "-c", build["run"]],
                 cwd=root, capture_output=True, text=True, env=os.environ | {
@@ -263,11 +271,14 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=", calls[0])
         self.assertTrue(calls[0].endswith("build-for-testing"))
-        self.assertTrue(calls[1].endswith("Changelog.app"))
-        self.assertTrue(calls[2].endswith("Changelog.app/PlugIns/ChangelogWidgets.appex"))
+        for i, bundle in enumerate(("Changelog.app", "Changelog.app/PlugIns/ChangelogWidgets.appex")):
+            verify, embedded = calls[1 + i * 2:3 + i * 2]
+            self.assertTrue(verify.startswith("verify "))
+            self.assertTrue(verify.endswith(bundle))
+            self.assertTrue(embedded.endswith(f"{bundle}/{Path(bundle).stem}"))
         for i, (mode, title) in enumerate((("light", "Light"), ("dark", "Dark"))):
-            self.assertEqual(calls[3 + i * 2], f"simctl ui WidgetEvidence{title} appearance {mode}")
-            test = calls[4 + i * 2]
+            self.assertEqual(calls[5 + i * 2], f"simctl ui WidgetEvidence{title} appearance {mode}")
+            test = calls[6 + i * 2]
             self.assertTrue(test.startswith(f"{mode} "))
             self.assertIn(f"id=WidgetEvidence{title}", test)
             self.assertIn("-only-testing:QuickLogUITests/WidgetScreenshotTests", test)
@@ -277,7 +288,7 @@ esac
     def test_missing_app_group_stops_before_capture_and_deletes_both_devices(self):
         result, calls = self.run_widgets([["group.com.kivarsha.changelog"], []])
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("ChangelogWidgets.appex is signed without the widget App Group", result.stdout)
+        self.assertIn("ChangelogWidgets.appex lacks the widget App Group in its simulator entitlements", result.stdout)
         self.assertFalse(any("test-without-building" in call for call in calls))
         self.assertEqual(calls[-2:], ["simctl delete WidgetEvidenceLight", "simctl delete WidgetEvidenceDark"])
 

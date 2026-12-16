@@ -297,14 +297,23 @@ jobs:
                 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)
           xcodebuild "${args[@]}" -destination 'generic/platform=iOS Simulator' build-for-testing
           app="$derived/Build/Products/Debug-iphonesimulator/Changelog.app"
+          # Xcode links simulator entitlements into the executable, not the ad-hoc signature.
+          arch="$(uname -m)"
           for bundle in "$app" "$app/PlugIns/ChangelogWidgets.appex"; do
-            if ! codesign -d --entitlements - --xml "$bundle" | python3 -I -c '
+            codesign --verify "$bundle"
+            executable="${bundle##*/}"
+            if ! xcrun llvm-objdump --macho --arch="$arch" --no-leading-headers \
+              --section=__TEXT,__entitlements "$bundle/${executable%.*}" | python3 -I -c '
           import plistlib, sys
-          data = sys.stdin.buffer.read()
+          # Mach-O dumps print arm64 data as little-endian words, with any tail as bytes.
+          data = b"".join(
+              bytes.fromhex(word)[::(-1 if len(word) == 8 else 1)]
+              for line in sys.stdin for word in line.split()[1:]
+          )
           groups = plistlib.loads(data).get("com.apple.security.application-groups", []) if data else []
           sys.exit("group.com.kivarsha.changelog" not in groups)
           '; then
-              echo "::error::${bundle##*/} is signed without the widget App Group."
+              echo "::error::$executable lacks the widget App Group in its simulator entitlements."
               exit 1
             fi
           done
