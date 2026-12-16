@@ -33,7 +33,9 @@ GitHub manages `copilot/*` and `dependabot/*` prefixes.
 Everything here public. Synthetic data only. Never publish personal
 information, secrets or private fixtures. Keep Core independent of UI and
 backend frameworks. Test affected behavior. Run applicable checks; never
-claim unrun checks passed. Update product, architecture and decision docs
+claim unrun checks passed. UI feature or flow change → add or extend its
+`QATour/` steps (replace the flow's probe); missing steps = review must-fix.
+Update product, architecture and decision docs
 when affected. Docs touched → caveman full + update stale statements.
 Code defines current behavior: flag discrepancies, fix docs.
 
