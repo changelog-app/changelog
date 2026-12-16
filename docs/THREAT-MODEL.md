@@ -93,6 +93,11 @@ proof of enforcement.
 
 ### Planned caregiver sync (not active)
 
+- `SyncPolicy.realDataEnabled` is false. Only Debug launches with
+  `-syncPractice fake` connect a separate practice journal to an in-memory
+  transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
+  No network or widget snapshot receives practice entries. Siri and Controls
+  still use the local journal.
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
   CI; publishable key public by design.

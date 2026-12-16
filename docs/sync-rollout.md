@@ -71,6 +71,8 @@ Owner setup: none. blocked_by: 3, #240.
 
 Owner setup: none. blocked_by: 4.
 
+- Practice entry point: Debug launch argument `-syncPractice fake`; no
+  Settings switch ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
 - `SyncTransport` protocol and an in-memory two-phone fake; `QuickLogStore`
   merges through it.
 - Attribution (§4) and status lines (§8) on Today and Timeline, hidden while

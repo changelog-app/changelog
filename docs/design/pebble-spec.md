@@ -235,7 +235,8 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 ### Today (Quick log), with a feed running
 
 Local journal version: show "Add note" instead of the Caregivers button. Show
-the start time and record ages without attribution or sync status. Records
+the start time and record ages without attribution or sync status. Debug
+practice mode adds the caregiver and sync state to each entry. Records
 stay read-only except a pump missing its amount: tap it to add the amount.
 Bottle opens a sheet for volume and milk type. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
 side. Keep the existing version footer at the end of the scroll content.
@@ -277,7 +278,8 @@ The content scrolls under the log buttons. There are no other bottom controls on
 ### Timeline, with a feed running
 
 Local journal version: "Add entry" offers a note or measurement. Log feeds
-and diapers from Today. Omit the estimate, attribution and sync status.
+and diapers from Today. Omit the estimate. Only practice mode shows
+attribution, per-entry sync status and a sync summary in the day header.
 Tap any entry, including the running feed, to edit it.
 Confirm removal before hiding an entry; explain that the journal and backups
 keep it. Offer Undo after the write succeeds.
@@ -372,7 +374,7 @@ the text in a banner, save announcement or Lock Screen surface.
 ### Saved banner
 - A raised rounded rectangle (radius 22, min height 56), 16 above the log buttons.
 - Leading icon `icloud.and.arrow.up` (waiting) or `checkmark.icloud` (synced).
-- Before sync ships, use `checkmark.circle` and omit the sync subtitle.
+- With sync off, use `checkmark.circle` and omit the sync subtitle.
 - Title, for example "Feed saved on this iPhone" (`bannerTitle`); subtitle "Waiting to sync with Partner" (`bannerSubtitle`).
 - Shown only after the local write commits. It dismisses after 4 seconds.
 - Post `AccessibilityNotification.Announcement("Feed saved on this iPhone").post()`.

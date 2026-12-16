@@ -1,7 +1,6 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth and Siri use one app-private journal. Widgets read a local dates-only snapshot.
-Quick log, Timeline and Siri use one app-private journal. Widgets read a local dates-only snapshot.
-Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned. The server self-test uses no journal data.
+Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) uses an in-memory transport in practice mode. The server self-test uses no journal data.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 on main push (`macos-26`, CodeQL manual mode traces the XcodeGen + `xcodebuild`
 simulator build of App and Core, read-only token; any finding fails job as annotation;
@@ -49,7 +48,12 @@ on a closed session writes nothing and returns `alreadyStopped`.
 Summary reads that projection for last-logged times and `openSessions`; newest
 open per kind fills Today. Only bottles and nursing affect the next-feed estimate.
 Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.
-Keep cloud replaceable so another client stays possible.
+Debug launch argument `-syncPractice fake` selects a separate, seeded
+`PracticeJournal/events.jsonl`. `SyncSession` owns the journal and transport;
+the real journal has no transport. Practice writes never publish widget snapshots.
+After a verified save or foreground refresh, the store uploads unconfirmed
+lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
+show who logged each entry and whether its upload was confirmed.
 Planned sync: every phone keeps full journal; Supabase = replica + relay, never
 source of truth. Event insert → push job → APNs wakes other phone (background
 catch-up, Live Activity, widget push). Off by default; real entries upload only
