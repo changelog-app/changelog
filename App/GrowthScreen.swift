@@ -39,6 +39,8 @@ struct GrowthScreen: View {
 
   private var content: some View {
     ScrollView {
+      FailedEntryBanners(store: store)
+        .padding(.horizontal, Pebble.Spacing.screenMargin)
       if store.summary != nil {
         let measurements = store.entries.filter {
           if case .growth = $0.value { return true }
