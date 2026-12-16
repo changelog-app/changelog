@@ -281,7 +281,7 @@ extension JournalTests {
       let handle = try FileHandle(forWritingTo: url)
       try handle.write(contentsOf: bytes)
       try handle.close()
-      await #expect(throws: DecodingError.self) {
+      await #expect(throws: JournalError.corrupted) {
         try await journal.append(CareEvent(kind: .diaper(.dirty)))
       }
       #expect(try Data(contentsOf: url) == bytes)

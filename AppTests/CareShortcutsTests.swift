@@ -166,7 +166,7 @@ struct CareShortcutsTests {
   @Test func logAPastPumpUsesUnitWithoutChangingLastFeed() async throws {
     try await Self.withEnvironment { env, _ in
       env.defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
-      let now = Date()
+      let now = Date(timeIntervalSinceReferenceDate: 25_200)
       var past = LogPumpIntent()
       past.amount = 2.5
       past.minutes = 18

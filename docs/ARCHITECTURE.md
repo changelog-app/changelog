@@ -36,7 +36,10 @@ flowchart LR
 
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past pumps, pump amounts, diapers, measurements, notes and corrections.
-Core verifies appends. Its Timeline folds events by original ID into current entries.
+Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
+It verifies both bytes and decoded events before confirming a save. Stopping both
+timers atomically replaces the file with its complete prefix and two v2 stop lines.
+Timeline folds events by original ID into current entries.
 Summary reads that projection for last-logged times and independent open
 sessions. Only bottles and nursing affect the next-feed estimate.
 Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.

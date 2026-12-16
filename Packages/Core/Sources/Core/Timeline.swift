@@ -136,8 +136,31 @@ public struct Timeline: Sendable {
       records[open.id]?.value = open.value
       records[open.id]?.beforeStop = nil
       records[open.id]?.stopID = nil
-    case .correction(let id, let replacement):
+    case .correction(let id, let replacement, _):
       records[id]?.correct(to: replacement)
+    }
+  }
+
+  /// Raw events and corrections on this phone, including activity no longer visible after an edit.
+  public static func observedIDs(for entryID: UUID, in events: [CareEvent]) -> [UUID] {
+    let stops = Set(
+      events.compactMap { event -> UUID? in
+        switch event.kind {
+        case .nursingStop(let id), .pumpStop(let id): id == entryID ? event.id : nil
+        default: nil
+        }
+      })
+    return events.compactMap { event in
+      let related =
+        switch event.kind {
+        case .nursingSwitch(let id, _), .nursingStop(let id), .pumpStop(let id),
+          .correction(let id, _, _):
+          id == entryID
+        case .pumpAmount(let target, _): target == entryID || stops.contains(target)
+        case .stopUndone(let target): stops.contains(target)
+        default: event.id == entryID
+        }
+      return related ? event.id : nil
     }
   }
 
