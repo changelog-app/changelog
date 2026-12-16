@@ -227,10 +227,11 @@ Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 once per PR (build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name + `project.yml`, diff).
 Verified `Factory diagnosis (v1)` comment → repair links it in one owner
-`@copilot` round; that head gets no generic nudge. Third red round, failed
-or malformed diagnosis, or none within 30 min → `factory:stalled` + #147
-row, no @mention (coordinator decision 2026-12-16, measured: about 8 hand
-nudges on 12-15; coordinator 2026-12-15: owner is pinged only through #79
+`@copilot` round; that head gets no generic nudge. Red round on a later
+head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + #147
+row, no @mention. Parks and stalls from before #311 get the same one
+diagnosis (parked stays parked until it is ready) (coordinator decision
+2026-12-16, measured: about 8 hand nudges on 12-15; coordinator 2026-12-15: owner is pinged only through #79
 cards). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
 `Stem.swift` listed explicitly in a `project.yml` target must be listed too
 (#291). Run red only
