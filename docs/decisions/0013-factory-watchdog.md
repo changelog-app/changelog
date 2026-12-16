@@ -57,9 +57,9 @@ expected head before posting; never nudge an active session. Triggers:
 failed required check, failed dequeue. Shared budget: fixed text
 once per head, max twice per PR. Next failing head → park PR
 (`factory:parked`, workflow token), slot frees, no owner ping; #147 row
-only. Parked PR whose head is green and CLEAN unparks itself on the next
-wake (`stop`; bot park label + unedited repair notice only; owner parks
-stay). Conflict (DIRTY after `main` moved) has its own budget: one nudge
+only. Parked PR whose head is green and CLEAN, or DIRTY with conflict
+budget left, unparks itself on the next wake (`stop`; bot park label +
+unedited repair notice only; owner parks stay; #291 parked pre-#305). Conflict (DIRTY after `main` moved) has its own budget: one nudge
 per new `main` SHA, max 3 per PR; never spends the red-CI budget, never
 parks (coordinator relay 2026-12-16, #296/#291 parked while only DIRTY). Unrelated red
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
