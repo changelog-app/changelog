@@ -3,6 +3,22 @@ import SwiftUI
 
 @main
 struct ChangelogApp: App {
+  var body: some Scene {
+    WindowGroup {
+      #if DEBUG
+        if PracticeLaunch.requested {
+          PracticeLaunch()
+        } else {
+          LocalJournalRoot()
+        }
+      #else
+        LocalJournalRoot()
+      #endif
+    }
+  }
+}
+
+private struct LocalJournalRoot: View {
   @State private var store: QuickLogStore = {
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.enabled { return QAHooks.makeStore() }
@@ -15,15 +31,10 @@ struct ChangelogApp: App {
     return QuickLogStore(journal: CareJournal.shared)
   }()
 
-  var body: some Scene {
-    WindowGroup {
-      PebbleRoot(store: store)
-    }
-  }
-
+  var body: some View { PebbleRoot(store: store) }
 }
 
-private struct PebbleRoot: View {
+struct PebbleRoot: View {
   private enum Page { case today, timeline, growth }
 
   let store: QuickLogStore
@@ -91,6 +102,14 @@ private struct PebbleRoot: View {
     }
     .sensoryFeedback(.success, trigger: store.savedCount)
     .sensoryFeedback(.warning, trigger: store.failedCount)
+    .onChange(of: store.aggregateSyncStatus) { previous, status in
+      guard scenePhase == .active, let previous, let status else { return }
+      if status == .failed {
+        AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
+      } else if status == .synced, previous != .synced {
+        AccessibilityNotification.Announcement("All entries synced").post()
+      }
+    }
     .onChange(of: store.failedCount) {
       guard scenePhase == .active, store.phase == .ready, store.banner == nil,
         let event = store.failures.last
@@ -154,6 +173,7 @@ private struct PebbleRoot: View {
 
   private var failureAnnouncement: String? {
     switch store.banner {
+    case .alreadyStopped(let author, let date): return alreadyStoppedMessage(by: author, at: date)
     case .staleStop(let message): return message
     case .rejected(let reason): return "Change not saved. \(reason)"
     case .unreadable: return "Can't read your journal. Reload it to keep logging."

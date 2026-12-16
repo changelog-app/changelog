@@ -33,10 +33,7 @@ final class ShippedFlowsTests: XCTestCase {
     }
     tour.launch("light")
     tour.estimate("estimate-off", prefix: "Next feed estimate is off")
-    tour.step("two-caregiver-sync") {
-      throw QATour.Gap(
-        status: .notShipped, reason: "Two-caregiver sync is unchecked in PRODUCT.md.")
-    }
+    practiceSync(tour)
     quickLog(tour)
 
     for mode in ["light", "night"] {
@@ -59,6 +56,42 @@ final class ShippedFlowsTests: XCTestCase {
     shortcuts(tour)
     privacy(tour)
     try tour.finish()
+  }
+}
+
+extension ShippedFlowsTests {
+  @MainActor
+  private func practiceSync(_ tour: QATour) {
+    tour.launch(
+      "light",
+      extra: [
+        "-syncPractice", "fake", "-qaNow", "2026-01-05T12:00", "-bottleVolumeUnit", "milliliters",
+      ])
+    let rows = tour.app.descendants(matching: .any).matching(identifier: "lastDiaper")
+    let partner = "by Partner. Synced."
+    let local = "by you. Synced."
+    tour.step("practice-today") {
+      let diaper = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", partner)).firstMatch
+      try tour.require(diaper)
+      try tour.reveal([diaper])
+    }
+    tour.step("practice-save") {
+      try tour.press(tour.app.buttons["logDiaper"])
+      try tour.press(tour.app.buttons["Mixed"])
+      try tour.require(tour.banner("Mixed diaper saved on this iPhone"))
+      try tour.require(rows.matching(NSPredicate(format: "label CONTAINS[c] %@", local)).firstMatch)
+    }
+    tour.step("practice-timeline") {
+      try tour.press(tour.tab("Timeline"))
+      try tour.require(tour.element("syncSummary"))
+      for (title, metadata) in [
+        ("Diaper, mixed", local), ("Bottle, 120 milliliters, formula", partner),
+      ] {
+        let row = tour.rows(title).matching(NSPredicate(format: "value CONTAINS[c] %@", metadata))
+          .firstMatch
+        try tour.require(row)
+      }
+    }
   }
 
   @MainActor

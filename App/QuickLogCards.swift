@@ -66,8 +66,8 @@ struct EstimateBox: View {
 }
 
 struct FeedCard: View {
+  let store: QuickLogStore
   let summary: Summary
-  let journalIsEmpty: Bool
   var pumping = false
   let switchSide: (UUID, Side) -> Void
 
@@ -83,6 +83,9 @@ struct FeedCard: View {
     VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
       if let open = pumping ? summary.openPump : summary.openNursing {
         running(open)
+      } else if store.syncEnabled {
+        VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) { lastFeed }
+          .accessibilityElement(children: .combine)
       } else {
         lastFeed
       }
@@ -103,7 +106,8 @@ struct FeedCard: View {
   @ViewBuilder private func running(_ open: CareEvent) -> some View {
     let side = summary.openSide
     let title = pumping ? "Pumping" : nursingTitle(side)
-    let started = "Started \(open.date.formatted(date: .omitted, time: .shortened))."
+    let startTime = "Started \(open.date.formatted(date: .omitted, time: .shortened))"
+    let started = RowSync(open.id, in: store)?.subtitle(after: startTime) ?? "\(startTime)."
     TimelineView(.periodic(from: open.date, by: 1)) { context in
       let seconds = max(0, Int(context.date.timeIntervalSince(open.date)))
       let duration = Duration.seconds(seconds).formatted(
@@ -187,7 +191,7 @@ struct FeedCard: View {
         )
         : quantity(minutes.formatted(), unit: "min")
       lastValue(value, detail: nursingTitle(summary.lastNursingSide).lowercased())
-      status("Ended", date: end)
+      status("Ended", date: end, sync: RowSync(nursing.id, in: store, ended: true))
     } else if let bottle = summary.lastBottle, case .bottle(let amount, let milk) = bottle.kind {
       let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
       header("Last feed", image: Image("glyph-bottle"))
@@ -202,11 +206,11 @@ struct FeedCard: View {
         Text(entry.logTitle(in: unit))
           .font(Pebble.TypeStyle.cardTitle)
       }
-      status("Logged", date: bottle.date)
+      status("Logged", date: bottle.date, sync: RowSync(bottle.id, in: store))
     } else {
       header("Last feed", image: Image("glyph-nurse"))
       Text(
-        journalIsEmpty
+        store.entries.isEmpty
           ? "Nothing here yet. Your first entry starts the day." : "No feeds yet."
       )
       .font(Pebble.TypeStyle.rowSubtitle)
@@ -214,8 +218,10 @@ struct FeedCard: View {
     }
   }
 
-  private func status(_ prefix: String, date: Date) -> some View {
-    Text("\(prefix) \(date.formatted(date: .omitted, time: .shortened)). Saved on this iPhone.")
+  private func status(_ prefix: String, date: Date, sync: RowSync?) -> some View {
+    let time = "\(prefix) \(date.formatted(date: .omitted, time: .shortened))"
+    let text = sync?.subtitle(after: time, saved: true) ?? "\(time). Saved on this iPhone."
+    return Text(text)
       .font(Pebble.TypeStyle.rowSubtitle)
       .foregroundStyle(palette.textSecondary)
   }
@@ -271,6 +277,7 @@ struct FeedCard: View {
 }
 
 struct RecordTray: View {
+  let store: QuickLogStore
   let summary: Summary
   let now: Date
   let addAmount: (TimelineEntry) -> Void
@@ -308,6 +315,7 @@ struct RecordTray: View {
 
   private struct Record {
     let id: String
+    let entryID: UUID
     let entry: Entry
     let glyph: String
     let date: Date
@@ -329,7 +337,7 @@ struct RecordTray: View {
     guard let feed = summary.lastNursing, let end = summary.lastNursingEnd else { return nil }
     let entry = Entry.nursing(start: feed.date, end: end, side: summary.lastNursingSide)
     return Record(
-      id: "lastNursing", entry: entry,
+      id: "lastNursing", entryID: feed.id, entry: entry,
       glyph: summary.lastNursingSide == .right ? "glyph-nurseR" : "glyph-nurse", date: end)
   }
 
@@ -337,27 +345,31 @@ struct RecordTray: View {
     guard let bottle = summary.lastBottle, case .bottle(let amount, let milk) = bottle.kind
     else { return nil }
     let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
-    return Record(id: "lastBottle", entry: entry, glyph: "glyph-bottle", date: bottle.date)
+    return Record(
+      id: "lastBottle", entryID: bottle.id, entry: entry, glyph: "glyph-bottle", date: bottle.date)
   }
 
   private var pumpRecord: Record? {
     guard let pump = summary.lastPump, case .pump(let end, _, _) = pump.value else { return nil }
-    return Record(id: "lastPump", entry: pump.value, glyph: "glyph-pump", date: end)
+    return Record(
+      id: "lastPump", entryID: pump.id, entry: pump.value, glyph: "glyph-pump", date: end)
   }
 
   private var diaperRecord: Record? {
     guard let diaper = summary.lastDiaper, case .diaper(let kind) = diaper.kind else { return nil }
     return Record(
-      id: "lastDiaper", entry: .diaper(date: diaper.date, kind: kind),
+      id: "lastDiaper", entryID: diaper.id, entry: .diaper(date: diaper.date, kind: kind),
       glyph: "glyph-diaper", date: diaper.date)
   }
 
   private func row(_ record: Record) -> some View {
-    HStack(spacing: Pebble.Spacing.rowChipToText) {
+    let age = relativeTime(record.date)
+    let subtitle = RowSync(record.entryID, in: store)?.subtitle(after: age, separator: ", ") ?? age
+    return HStack(spacing: Pebble.Spacing.rowChipToText) {
       GlyphChip(image: Image(record.glyph))
       VStack(alignment: .leading, spacing: 2) {
         Text(record.entry.logTitle(in: unit)).font(Pebble.TypeStyle.rowTitle)
-        Text(relativeTime(record.date))
+        Text(subtitle)
           .font(Pebble.TypeStyle.rowSubtitle)
           .foregroundStyle(palette.textSecondary)
       }
@@ -367,8 +379,7 @@ struct RecordTray: View {
     .frame(maxWidth: .infinity, minHeight: Pebble.Size.rowMinHeightToday, alignment: .leading)
     .padding(.horizontal, Pebble.Spacing.rowPaddingHorizontal)
     .accessibilityElement(children: .combine)
-    .accessibilityLabel(
-      "\(record.entry.logTitle(in: unit, spoken: true)), \(relativeTime(record.date))")
+    .accessibilityLabel("\(record.entry.logTitle(in: unit, spoken: true)), \(subtitle)")
   }
 
   private func relativeTime(_ date: Date) -> String {

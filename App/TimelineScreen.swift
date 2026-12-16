@@ -46,6 +46,12 @@ struct TimelineScreen: View {
   private var journalContent: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
+        if store.syncEnabled, store.summary != nil {
+          VStack(alignment: .leading, spacing: 2) {
+            daySummaryText
+            SyncSummaryLine(store: store, timeline: true)
+          }
+        }
         let openIDs = [store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap {
           $0
         }
@@ -63,9 +69,7 @@ struct TimelineScreen: View {
           if store.entries.isEmpty {
             Text("No entries yet.").font(Pebble.TypeStyle.meta)
           } else {
-            Text(daySummary)
-              .font(Pebble.TypeStyle.meta)
-              .foregroundStyle(palette.textSecondary)
+            if !store.syncEnabled { daySummaryText }
             let finished = store.entries.filter { !openIDs.contains($0.id) }
             if !finished.isEmpty {
               tray(finished)
@@ -95,6 +99,7 @@ struct TimelineScreen: View {
       since = evening
       prefix = "Since \(evening.formatted(date: .omitted, time: .shortened)):"
     }
+
     var feeds = 0
     var pumps = 0
     var diapers = 0
@@ -111,6 +116,10 @@ struct TimelineScreen: View {
     let pumpCount = pumps == 0 ? "" : "\(pumps) \(pumps == 1 ? "pump" : "pumps"), "
     return "\(prefix) \(feeds) \(feeds == 1 ? "feed" : "feeds"), "
       + pumpCount + "\(diapers) \(diapers == 1 ? "diaper" : "diapers")\(progress)."
+  }
+
+  private var daySummaryText: some View {
+    Text(daySummary).font(Pebble.TypeStyle.meta).foregroundStyle(palette.textSecondary)
   }
 
   private func switchButton(id: UUID, current: Side?) -> some View {
@@ -160,7 +169,8 @@ struct TimelineScreen: View {
     Button {
       selection = entry
     } label: {
-      TimelineRow(entry: entry.value, running: running)
+      TimelineRow(
+        entry: entry.value, running: running, sync: RowSync(entry.id, in: store))
     }
     .buttonStyle(.plain)
     .accessibilityHint("Opens the entry")
@@ -181,7 +191,11 @@ struct JournalFeedback: View {
     if store.banner != nil || store.undoEntry != nil {
       VStack(spacing: 4) {
         if let banner = store.banner {
-          QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
+          QuickLogBanner(
+            banner: banner, phase: store.phase,
+            savedStatus: store.resultID.flatMap { store.syncStatus(for: $0) },
+            undoStop: undoNursingStop
+          ) {
             Task { await store.refresh() }
           }
         }
@@ -213,6 +227,7 @@ struct TimelineRow: View {
   let entry: Entry
   let running: Bool
   var showsDate = false
+  var sync: RowSync?
   @AppStorage("growthUnits") private var growthUnits: GrowthUnits = .metric
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -222,6 +237,8 @@ struct TimelineRow: View {
   var body: some View {
     let time = entry.date.formatted(date: showsDate ? .abbreviated : .omitted, time: .shortened)
     if running {
+      let started = sync?.subtitle(after: "Started \(time)") ?? "Started \(time)"
+      let spokenStart = sync == nil ? "\(started)." : started
       TimelineView(.periodic(from: entry.date, by: 1)) { context in
         let seconds = max(0, Int(context.date.timeIntervalSince(entry.date)))
         HStack(spacing: Pebble.Spacing.rowChipToText) {
@@ -230,7 +247,7 @@ struct TimelineRow: View {
             Text(title()).font(Pebble.TypeStyle.cardTitle)
             Text("\(elapsed(seconds)) elapsed").font(Pebble.TypeStyle.timelineElapsed)
               .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
-            Text("Started \(time)").font(Pebble.TypeStyle.rowSubtitleTimeline)
+            Text(started).font(Pebble.TypeStyle.rowSubtitleTimeline)
               .foregroundStyle(palette.textSecondary)
           }
         }
@@ -244,7 +261,7 @@ struct TimelineRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title(spoken: true))
         .accessibilityValue(
-          "\(Duration.seconds(seconds).formatted(.units(width: .wide))) elapsed. Started \(time)."
+          "\(Duration.seconds(seconds).formatted(.units(width: .wide))) elapsed. \(spokenStart)"
         )
         .accessibilityAddTraits(.updatesFrequently)
       }
@@ -255,9 +272,15 @@ struct TimelineRow: View {
       HStack(spacing: Pebble.Spacing.rowChipToText) {
         chip
         layout {
-          Text(title())
-            .font(Pebble.TypeStyle.rowTitleTimeline)
-            .frame(maxWidth: .infinity, alignment: .leading)
+          VStack(alignment: .leading, spacing: 2) {
+            Text(title()).font(Pebble.TypeStyle.rowTitleTimeline)
+            if let sync {
+              Text(sync.subtitle())
+                .font(Pebble.TypeStyle.rowSubtitleTimeline)
+                .foregroundStyle(palette.textSecondary)
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
           Text(time).font(Pebble.TypeStyle.rowTrailingTime).foregroundStyle(palette.textSecondary)
         }
       }
@@ -267,7 +290,7 @@ struct TimelineRow: View {
       .contentShape(Rectangle())
       .accessibilityElement(children: .combine)
       .accessibilityLabel(title(spoken: true))
-      .accessibilityValue(time)
+      .accessibilityValue(sync.map { "\(time). \($0.subtitle())" } ?? time)
     }
   }
 

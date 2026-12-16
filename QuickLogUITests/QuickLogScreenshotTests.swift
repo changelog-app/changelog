@@ -52,6 +52,8 @@ final class QuickLogScreenshotTests: XCTestCase {
     (light + [lightEstimate] + entriesLight).forEach(add)
     (accessibility + [axEstimate] + entriesAX).forEach(add)
     timers.forEach(add)
+    try capturePractice(app, mode: "light", palette: .light)
+    try capturePractice(app, mode: "ax", palette: .light)
   }
 
   @MainActor
@@ -62,6 +64,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let estimate = try captureEstimate(
       app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
     (pages + [estimate] + entries).forEach(add)
+    try capturePractice(app, mode: "dark", palette: .dark)
   }
 
   @MainActor
@@ -75,6 +78,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "night", palette: .night)
     (pages + [estimate] + entries + timers).forEach(add)
+    try capturePractice(app, mode: "night", palette: .night)
   }
 
   @MainActor
