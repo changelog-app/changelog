@@ -66,24 +66,26 @@ class RepairTests(unittest.TestCase):
         self.worker["repair"](red, REPO, [], 17, "synthetic")
         self.assertFalse(comments)
 
-    def test_conflict_gets_own_budget_one_per_main_sha_three_per_pr_never_park(self):
+    def test_conflict_gets_own_budget_one_per_main_sha_three_per_head_never_park(self):
         # #296, #291: DIRTY after main moved (#248, #252), parked because red-CI rounds had spent the budget.
         # #240: a merge_conflict removal forms no merge group (beforeCommit null).
         event = {"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",
                  "actor": {"login": "github-merge-queue", "databaseId": 1}, "beforeCommit": None}
-        removed = {"data": {"repository": {"pullRequest": {"headRefOid": HEAD, "mergeQueueEntry": None,
-                   "autoMergeRequest": None, "timelineItems": {"nodes": [event]}}}}}
+        live = [PR]
+        def removed():
+            return {"data": {"repository": {"pullRequest": {"headRefOid": live[0]["head"]["sha"], "mergeQueueEntry": None,
+                    "autoMergeRequest": None, "timelineItems": {"nodes": [event]}}}}}
         red_nudges = [{"user": OWNER, "body": self.worker["message"](7, h, self.worker["PROBLEM"]),
                        "created_at": "t", "updated_at": "t"} for h in ("c" * 40, "d" * 40)]
         comments, parked, main = list(red_nudges), [], ["e" * 40]
         def api(path, **_):
             if path.endswith("/commits/main"):
                 return {"sha": main[0]}
-            return comments if "/comments?" in path else [] if "/timeline?" in path else PR
+            return comments if "/comments?" in path else [] if "/timeline?" in path else live[0]
         def post(path, token, body):
             comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
             return comments[-1]
-        self.worker.update(api=api, run=lambda *_: json.dumps(removed), credential=post,
+        self.worker.update(api=api, run=lambda *_: json.dumps(removed()), credential=post,
                            api_pages=lambda _: [{"check_runs": []}], park=lambda *a: parked.append(a))
         for sha in ("e" * 40, "e" * 40, "f" * 40, "1" * 40, "2" * 40):
             main[0] = sha
@@ -93,6 +95,15 @@ class RepairTests(unittest.TestCase):
         self.assertTrue(nudges[0].startswith(f"@copilot `main` moved to {'e' * 40} and PR #7 now conflicts"))
         self.assertEqual(parked, [])
         self.assertEqual(self.worker["budget"](comments, 7, HEAD, 17), {"c" * 40, "d" * 40})
+        # #328: Copilot resolved 3 nudges (new head each), then sat DIRTY 74 min. A resolved nudge is progress.
+        live[0] = PR | {"head": PR["head"] | {"sha": "9" * 40}}
+        main[0] = "3" * 40
+        self.worker["repair"](live[0], REPO, [], 17, "synthetic")
+        self.assertEqual(comments[-1]["body"], self.worker["conflict_text"](7, "9" * 40, "3" * 40))
+        main[0] = "1" * 40  # Never twice for one main SHA, even on a new head.
+        live[0] = PR | {"head": PR["head"] | {"sha": "8" * 40}}
+        self.worker["repair"](live[0], REPO, [], 17, "synthetic")
+        self.assertEqual(len(comments), 6)
 
     def test_park_notice_names_no_owner_step_and_matches_auto_unpark(self):
         from scripts.factory import parking
