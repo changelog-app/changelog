@@ -194,7 +194,8 @@ final class QuickLogStore {
   }
 
   private func append(_ event: CareEvent) async -> Bool {
-    let result = await commit(event)
+    let result = await commit(
+      event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher)
     return await finish(result, for: event)
   }
 }
@@ -247,17 +248,6 @@ extension QuickLogStore {
       failedCount += 1
       return false
     }
-  }
-
-  private func commit(_ event: CareEvent) async -> CommitResult {
-    #if DEBUG && targetEnvironment(simulator)
-      if qaFailNextStop, case .nursingStop = event.kind {
-        qaFailNextStop = false
-        return .notConfirmed
-      }
-    #endif
-    return await CareLog.commit(
-      event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher)
   }
 
   private func load(recovering pending: [CareEvent] = [], publish: Bool = false) async -> Bool {
