@@ -112,21 +112,26 @@ printf '%s\\n' "$@" >> build-args
         self.assertEqual(args[:9], [*common[:7], "build-for-testing", "boot"])
         return common, args[9:]
 
-    def test_pull_request_test_shard_captures_light_and_leaves_dark_and_contrast_to_screens(self):
+    def test_pull_request_test_shard_captures_light_and_leaves_night_dark_and_contrast_to_screens(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
         common, args = self.capture_args("test")
+        night = [f"QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLog{m}" for m in ("Night", "NightAX")]
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         self.assertEqual(args, [
-            "appearance light", *common, f"-skip-testing:{test}", f"-skip-testing:{contrast}", "-skip-testing:QATour",
+            "appearance light", *common, *(f"-skip-testing:{t}" for t in night),
+            f"-skip-testing:{test}", f"-skip-testing:{contrast}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
         ])
 
-    def test_pull_request_screens_shard_captures_dark_then_increased_contrast(self):
+    def test_pull_request_screens_shard_captures_night_then_dark_then_increased_contrast(self):
         common, args = self.capture_args("screens")
+        night = [f"QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLog{m}" for m in ("Night", "NightAX")]
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         self.assertEqual(args, [
+            "appearance light", *common, *(f"-only-testing:{t}" for t in night),
+            "-resultBundlePath", "/runner-temp/QuickLogNight.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
             "increase_contrast enabled", "capture increased contrast", *common, f"-only-testing:{contrast}",
@@ -211,7 +216,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
 case "$5:$7" in
     "$RUNNER_TEMP/QuickLog.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLog"|\
 "$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogDark"|\
-"$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogContrast") exit 0 ;;
+"$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogContrast"|\
+"$RUNNER_TEMP/QuickLogNight.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogNight") exit 0 ;;
     *) exit 1 ;;
 esac
 """)
@@ -223,11 +229,13 @@ esac
             def bundle(name):
                 if name.startswith(("quick-log-contrast-", "timeline-contrast-")):
                     return "-QuickLogContrast"
+                if "-night-" in name:
+                    return "-QuickLogNight"
                 if "-dark-" in name:
                     return "-QuickLogDark"
                 return "-QuickLog"
 
-            for suffix in ("-QuickLog", "-QuickLogDark", "-QuickLogContrast"):
+            for suffix in ("-QuickLog", "-QuickLogNight", "-QuickLogDark", "-QuickLogContrast"):
                 attachments = root / f"quick-log-attachments{suffix}"
                 attachments.mkdir()
                 by_test = {}
@@ -239,11 +247,10 @@ esac
                         "-QuickLogDark": "testSyntheticQuickLogDark",
                         "-QuickLogContrast": "testSyntheticQuickLogIncreasedContrast",
                         "-QuickLog": "testSyntheticQuickLog",
+                        "-QuickLogNight": "testSyntheticQuickLogNight",
                     }[suffix]
-                    if suffix == "-QuickLog" and "-night-ax-" in name:
+                    if "-night-ax-" in name:
                         test = "testSyntheticQuickLogNightAX"
-                    elif suffix == "-QuickLog" and "-night-" in name:
-                        test = "testSyntheticQuickLogNight"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
                     })
