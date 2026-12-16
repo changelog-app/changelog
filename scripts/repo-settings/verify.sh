@@ -23,15 +23,20 @@ verify_rules() {
   echo "factory-main: native merge queue, non-strict CI checks, no bypass."
 }
 verify_environments() {
-  local environment
-  for environment in factory factory-assign factory-write testflight; do
-    if [[ "$environment" == testflight ]] && ! gh api "$api/environments/$environment" --silent 2>/dev/null; then
-      echo "testflight: not created yet (TestFlight upload stays off)."
-      continue
+  local environment settings
+  for environment in factory factory-assign factory-write testflight supabase; do
+    if ! settings="$(gh api "$api/environments/$environment" 2>/dev/null)"; then
+      if [[ "$environment" == testflight || "$environment" == supabase ]] &&
+        jq -e '(.status | tostring) == "404"' <<< "$settings" >/dev/null; then
+        echo "::notice::$environment not created yet; deployment stays off."
+        continue
+      fi
+      echo "Could not verify $environment." >&2
+      return 1
     fi
-    gh api "$api/environments/$environment" |
-      jq -e --arg env "$environment" '.name == $env and
-        .deployment_branch_policy == {custom_branch_policies: true, protected_branches: false}' >/dev/null
+    jq -e --arg env "$environment" '.name == $env and
+      ($env != "supabase" or all(.protection_rules[]?; .type != "required_reviewers")) and
+      .deployment_branch_policy == {custom_branch_policies: true, protected_branches: false}' <<< "$settings" >/dev/null
     gh api --paginate --slurp "$api/environments/$environment/deployment-branch-policies" |
       jq -e '[.[].branch_policies[]] | length == 1 and
         all(.[]; .name == "main" and .type == "branch")' >/dev/null
@@ -56,7 +61,7 @@ echo "Expected: all external fork contributors require workflow approval."
 gh api "$api/actions/permissions/fork-pr-contributor-approval"
 echo "Expected: zero repository-level secrets."
 gh api "$api/actions/secrets" --jq '{total_count}'
-echo "Expected: factory, factory-assign, factory-write and testflight restricted to main; confirm enforcement on the current plan."
+echo "Expected: factory, factory-assign, factory-write, testflight and supabase restricted to main; confirm enforcement on the current plan."
 verify_environments
 echo "Expected: Copilot workflow approval disabled; agent PR jobs have no secrets and firewall remains on."
 gh api "$api/copilot/cloud-agent/configuration" \

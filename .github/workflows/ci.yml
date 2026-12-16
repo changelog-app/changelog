@@ -66,6 +66,16 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
           echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
+      - name: Check migrations and Edge Functions
+        env:
+          # First push, schedule, or dispatch: no base. Scan the full head tree.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || '0000000000000000000000000000000000000000' }}
+          # On PRs github.sha is the synthetic merge, including current base migrations.
+          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+        run: |
+          scripts/check-migrations.sh "$BASE_SHA" "$HEAD_SHA"
+          deno check --no-remote --no-npm supabase/functions
+          deno test --no-remote --no-npm supabase/functions
       - name: Scan secrets and workflows
         run: |
           gitleaks git --no-banner --redact=100 --log-level error
@@ -391,7 +401,7 @@ jobs:
             run=true
           elif [ "$EVENT_NAME" = push ]; then
             run="$(gh api "repos/$GH_REPO/compare/$BEFORE...$HEAD_SHA" --jq '
-              [.files[].filename | select(test("^(App|Packages|QATour)/|^project\\.yml$"))] | length > 0')" || run=true
+              [.files[].filename | select(test("^(App|Packages|QATour)/|^(project\\.yml|scripts/qa-tour\\.sh)$"))] | length > 0')" || run=true
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
@@ -498,6 +508,30 @@ jobs:
         env:
           QA_TOUR_DIR: ${{ runner.temp }}/qa-tour
         run: bash scripts/qa-tour.sh
+      - name: Validate QA tour
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/qa-tour"
+          screenshots="$(jq -er --slurpfile expected QATour/qa-tour-steps.json '
+            select(.version == 1 and .caregiver == "Partner")
+            | select(([.steps[] | "\(.mode):\(.id)"] | sort) == ($expected[0] | flatten | sort))
+            | select(all(.steps[];
+                (.status | IN("passed", "failed", "notShipped", "notCovered"))
+                and (if .status == "passed" then .reason == null else (.reason | length > 0) end)
+                and (if .status == "notShipped" then .id == "two-caregiver-sync" else true end)
+                and (if .status == "notCovered" then (.id | startswith("privacy-")) else true end)
+                and (.screenshot == "\(.mode)-\(.id).png"
+                     or ((.id | startswith("privacy-")) and .status != "passed"
+                         and .screenshot == null and (.reason | length > 0)))
+                and (if .status == "passed" and (.id | startswith("shortcut-"))
+                     then (.spokenReply | length > 0) else true end)))
+            | .steps[].screenshot // empty
+          ' "$out/manifest.json")"
+          while IFS= read -r screenshot; do
+            [[ "$(file -b --mime-type "$out/$screenshot")" == image/png ]]
+          done <<< "$screenshots"
+          jq -r '.steps | group_by(.status)[] | "- \(.[0].status): \(length)"' \
+            "$out/manifest.json" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -505,6 +539,18 @@ jobs:
           path: ${{ runner.temp }}/qa-tour
           if-no-files-found: warn
           retention-days: 14
+      - name: Verify Release excludes QA hooks
+        shell: bash
+        run: |
+          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
+            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/qa-release" CODE_SIGNING_ALLOWED=NO build
+          strings "$RUNNER_TEMP/qa-release/Build/Products/Release-iphonesimulator/Changelog.app/Changelog" \
+            > "$RUNNER_TEMP/qa-release-strings.txt"
+          if grep -Eq 'qa(Journal|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
+            echo "::error::QA hooks present in Release app"
+            exit 1
+          fi
 
   testflight:
     # Owner decision 2026-12-14: TestFlight install path. Inactive until the testflight environment has its secrets.

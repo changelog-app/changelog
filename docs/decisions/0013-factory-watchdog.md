@@ -60,7 +60,8 @@ steps ran) is a failed check and a red round; superseded cancels are not
 (coordinator relay 2026-12-16, #301/#296/#300 sat silent 1-3 h). Shared budget: fixed text
 once per head, max twice per PR. Next failing head → park PR
 (`factory:parked`, workflow token), slot frees, no owner ping; #147 row
-only. Parked PR whose head is green and CLEAN, or DIRTY with conflict
+only. Parked PR whose head is green and CLEAN on a new push since the park
+(same head = its merge group failed; #301 looped), or DIRTY with conflict
 budget left, unparks itself on the next wake (`stop`; bot park label +
 unedited repair notice only; owner parks stay; #291 parked pre-#305). Conflict (DIRTY after `main` moved) has its own budget: one nudge
 per new `main` SHA, max 3 per PR; never spends the red-CI budget, never
@@ -70,9 +71,18 @@ runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 not a red round; `stop` re-runs failed jobs up to 3 times per head, 30 min
 apart (Actions token, logged on #147). Same for the newest `main` push CI run
 and starved merge groups (re-queue); never a stall (coordinator relay
-2026-12-15, #249, #253). Two red rounds → `factory:stalled`, not
+2026-12-15, #249, #253). Second red round → one `factory-diagnose` run
+per PR (read-only gh-aw agent, safe-output comment, threat detection);
+repair links its verified diagnosis in one owner `@copilot` round. Third
+red round on a later head, failed diagnosis or none within 30 min →
+`factory:stalled` (final once newer than the request). Parks and stalls
+from before #311 get the same one diagnosis: a red repair-parked PR gets
+the request and stays parked until it is ready, then unparks for its
+round; a stall notice without a request drops the label and requests
+(coordinator 2026-12-16, #296/#300/#301). Then `factory:stalled`, not
 `needs:decision`, and no @mention: owner is pinged only through #79 cards
-(coordinator 2026-12-15).
+(coordinator 2026-12-15; diagnose: coordinator decision 2026-12-16,
+measured: about 8 hand nudges on 12-15).
 
 Parked issues: verify one unedited bot notice bound to current parking
 event (format in `AGENTS.md`). Remove only the parked label, once

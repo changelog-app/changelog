@@ -234,6 +234,43 @@ class AdmissionTests(unittest.TestCase):
             comments[2:] = [{"user": bot, "body": verdict.replace(reviewed, "f" * 40), "created_at": stamp, "updated_at": stamp}]
             self.assertIsNone(REVIEW_GATE(7, "f" * 40, self.p))
 
+    def test_local_idea_pr_gets_the_build_critic_but_a_factory_pr_does_not(self):
+        # Coordinator 2026-12-16: #278, #279 built on the owner's laptop skipped the critic (not Copilot-managed).
+        idea, gates = {"number": 9, "state": "open", "labels": [{"name": "plan:posted"}]}, []
+        def api(path, **kw):
+            return idea if path == "issues/9" else self.api(path, **kw)
+        def gate(n, head, p):
+            gates.append(n)
+            return "review_waiting"
+        with patch.object(a, "api", api), patch.object(a, "review_gate", gate), \
+                patch.object(a, "green", return_value=True), patch.object(a, "finished", side_effect=AssertionError):
+            self.p["body"] = "Sync schema groundwork.\n\nFixes #9"
+            self.assertEqual(a.reconcile(7), f"review_waiting:{self.head}:{self.base}")
+            self.assertEqual((gates, self.writes), ([7], []))  # No Copilot session wait, no enqueue yet.
+            self.p["draft"] = True
+            self.assertEqual(a.reconcile(7), f"session_waiting:{self.head}:{self.base}")
+            self.assertEqual((gates, self.writes), ([7], []))  # Drafts never enqueue until the author readies them.
+            self.p["draft"] = False
+            for body, change in (("chore(factory): tidy", {}), ("Fixes #9\nFixes #10", {}),
+                                 ("Fixes #9", {"labels": []}), ("Fixes #9", {"state": "closed"})):
+                with self.subTest(body=body, change=change):
+                    gates.clear(), self.writes.clear(), self.q.update(mergeQueueEntry=None)
+                    self.p["body"], saved = body, dict(idea)
+                    idea.update(change)
+                    self.assertIsNone(a.reconcile(7))
+                    self.assertEqual((gates, self.writes), ([], ["enqueue"]))  # Factory-only PR: unchanged path.
+                    idea.clear(), idea.update(saved)
+
+    def test_local_idea_author_push_after_must_fix_is_the_one_fix_round(self):
+        bot, old, new = {"id": 41898282}, "c" * 40, "d" * 40
+        verdict = {"user": bot, "created_at": "t", "updated_at": "t",
+                   "body": f"Factory review (v1) {old}\n\nVerdict: must-fix\n\nMust-fix:\n- x\n\nNits:\n- none\n"}
+        with patch.object(a, "api", return_value=[verdict]):
+            self.assertEqual(REVIEW_GATE(7, old, self.p), "review_fix")  # Same head: wait for the author.
+            self.assertIsNone(REVIEW_GATE(7, new, self.p))  # Author pushed: admit, fail-open rules unchanged.
+            copilot = self.p | {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}
+            self.assertEqual(REVIEW_GATE(7, new, copilot), "review_fix")  # Copilot PRs keep the @copilot round.
+
     def test_public_status_never_forwards_diagnostics_or_mismatched_revisions(self):
         bound = f"checks_failed:{self.head}:{self.base}"
         self.assertEqual(a.public_reason(self.p, bound), bound)

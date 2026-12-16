@@ -2,13 +2,14 @@
 
 import re
 
+from scripts.factory import diagnose
 from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 
 PARKED = "factory:parked"
 BOTS = {BOT_ID, COPILOT_ID}
 REPAIR_PARK = re.compile(r"Parked: two repair requests did not fix this PR\.(?: Owner review needed\.)?\n\n"
-                         r"<!-- factory-repair:parked:v1:[a-f0-9]{40} -->")
+                         r"<!-- factory-repair:parked:v1:([a-f0-9]{40}) -->")
 CONFLICT_NUDGE = re.compile(r"<!-- factory-watchdog:conflict:v1:[a-f0-9]{40}:([a-f0-9]{40}) -->\Z")
 
 
@@ -82,7 +83,9 @@ def resume(repo, issue, allowed):
 
 def resume_pr(repo, item):
     """Coordinator 2026-12-16: a repair-parked PR resumes itself when its head is green and CLEAN, or DIRTY with
-    conflict budget left (pre-#305 parks: #291 parked 03:16Z while only DIRTY). Owner parks stay."""
+    conflict budget left (pre-#305 parks: #291 parked 03:16Z while only DIRTY). Owner parks stay.
+    Red and never diagnosed (parked before #311: #296, #300, #301): request the one diagnosis, stay parked; once
+    it is ready and unanswered, unpark so repair posts its fix round."""
     labels = {label["name"] for label in item["labels"]}
     if "pull_request" not in item or PARKED not in labels or "factory:halt" in labels:
         return None
@@ -94,19 +97,33 @@ def resume_pr(repo, item):
     if not latest or latest["event"] != "labeled" or (latest.get("actor") or {}).get("id") != BOT_ID:
         return None
     comments = api(f"{path}/comments?per_page=100", paginate=True)
-    if not any(c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"] and REPAIR_PARK.fullmatch(c["body"])
-               for c in comments):
+    parks = [m[1] for c in comments if c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"]
+             and (m := REPAIR_PARK.fullmatch(c["body"]))]
+    if not parks:
         return None
     pr = api(f"repos/{repo}/pulls/{number}")
     live, state = {label["name"] for label in pr["labels"]}, pr["mergeable_state"]
     # Any conflict marker counts toward the 3 (a forged one only makes this stricter).
     spent = {m[1] for c in comments if (m := CONFLICT_NUDGE.search(c["body"] or ""))}
-    if (pr["state"] != "open" or pr["draft"] or pr["base"]["ref"] != "main"
-            or (pr["head"]["repo"] or {}).get("full_name") != repo or PARKED not in live or "factory:halt" in live
-            or not (state == "clean" or state == "dirty" and len(spent) < 3)):
+    # Drafts too: Copilot PRs stay drafts until admission readies them (#296 parked as a draft).
+    if (pr["state"] != "open" or pr["base"]["ref"] != "main"
+            or (pr["head"]["repo"] or {}).get("full_name") != repo or PARKED not in live or "factory:halt" in live):
         return None
     head = pr["head"]["sha"]
-    why = "is green and clean" if state == "clean" else "only conflicts with `main`; conflict repair applies"
+    phase = diagnose.state(comments)
+    answered = any("<!-- factory-diagnose-fix:v1:" in c["body"] for c in comments)
+    # Same head as the newest park: its merge group failed (#301 looped park → unpark → queue). Wait for a push.
+    if state == "clean" and head != parks[-1]:
+        why = "is green and clean"
+    elif state == "dirty" and len(spent) < 3:
+        why = "only conflicts with `main`; conflict repair applies"
+    elif phase == "none" and diagnose.failures(repo, head):
+        diagnose.request(repo, number, head, lambda method, rest, body: write_json(f"repos/{repo}/{rest}", method, body))
+        return "diagnosing"
+    elif phase == "ready" and not answered and diagnose.diagnosis(comments, head):
+        why = "has a factory diagnosis; one fix round"
+    else:
+        return None
     run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
     write_json(f"{path}/comments", "POST", {"body": f"Unparked: head {head} {why}.\n\n"
                                                     f"<!-- factory-repair:unparked:v1:{head} -->"})

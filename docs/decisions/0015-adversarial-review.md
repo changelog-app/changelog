@@ -15,7 +15,7 @@ Cross-family critic at plan and build stage. Models pinned per role in
 | planner | claude-opus-5.5 (high reasoning) |
 | plan_critic | gpt-6.2-astra |
 | implementer | gpt-6.2-sol (sensitive: gpt-6.2-astra) |
-| build_critic | claude-sonnet-5.5 |
+| build_critic | claude-sonnet-5.5 (also `factory-diagnose`, coordinator 2026-12-16) |
 | threat_detection, rest | gpt-6.2-astra |
 
 Plan: planner run drafts, calls inline `plan-critic` sub-agent once, folds
@@ -34,6 +34,12 @@ Clean → admit. Nits never block. Review run is Actions-token dispatched, so
 its completion emits no `workflow_run`: `route` ends with one controller
 dispatch per review (event-driven, not polling; ADR 0010/0013 no
 self-dispatch stands, #213 stall 2026-12-14).
+Coordinator 2026-12-16: local idea PRs get the build critic. An
+allowlisted human's PR without Copilot whose body closes exactly one open
+`plan:posted` idea (`Fixes #N`) goes through green + critic like a
+managed PR, with no Copilot-session wait. Must-fix → the author's next
+head is the one fix round (no `@copilot`). Drafts wait until the author
+readies them. Factory-only PRs (no idea closed) unchanged.
 
 ## Consequences
 Fail open: missing critic line, or review run ended without a usable

@@ -5,12 +5,14 @@ require "yaml"
 
 module FactoryWorkflowInvariants
   CI = ".github/workflows/ci.yml"
+  SUPABASE = ".github/workflows/supabase-deploy.yml"
   CONTROLLER = ".github/workflows/factory-controller.yml"
   PLANNER = ".github/workflows/factory-planner.lock.yml"
   REVIEW = ".github/workflows/factory-review.lock.yml"
   AGENT_QA = ".github/workflows/agent-qa.yml"
   JUDGE = ".github/workflows/factory-qa-judge.lock.yml"
-  GH_AW = [PLANNER, REVIEW, JUDGE].freeze
+  DIAGNOSE = ".github/workflows/factory-diagnose.lock.yml"
+  GH_AW = [PLANNER, REVIEW, JUDGE, DIAGNOSE].freeze
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
   MAIN = "github.ref == 'refs/heads/main'"
@@ -27,6 +29,7 @@ module FactoryWorkflowInvariants
   RELEASE_RUNNERS = [IOS_RUNNER, "macos-26"].freeze
   # Names only. A matching environment does not grant another job access.
   SECRET_JOBS = {
+    "supabase-deploy.yml" => { "deploy" => %w[supabase SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD] },
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "agent-qa.yml" => { "qa" => %w[factory COPILOT_GITHUB_TOKEN] },
     "factory-controller.yml" => {
@@ -42,6 +45,12 @@ module FactoryWorkflowInvariants
       "agent" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN]
     },
     "factory-review.lock.yml" => {
+      "pre_activation" => %w[factory GITHUB_TOKEN], "detection" => %w[factory COPILOT_GITHUB_TOKEN],
+      "conclusion" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN], "safe_outputs" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN],
+      "activation" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN],
+      "agent" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN]
+    },
+    "factory-diagnose.lock.yml" => {
       "pre_activation" => %w[factory GITHUB_TOKEN], "detection" => %w[factory COPILOT_GITHUB_TOKEN],
       "conclusion" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN], "safe_outputs" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN],
       "activation" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN],
@@ -120,6 +129,13 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "workflow privileges" unless workflow["permissions"] == {} && secrets(workflow.except("jobs")).empty?
     jobs = workflow.fetch("jobs")
     raise ArgumentError, "missing jobs" unless jobs.is_a?(Hash) && !jobs.empty?
+    if path == SUPABASE
+      raise ArgumentError, "untrusted Supabase deploy" unless
+        events == { "push" => { "branches" => ["main"], "paths" => ["supabase/**"] } } &&
+        workflow["concurrency"] == { "group" => "supabase-deploy", "cancel-in-progress" => false } &&
+        jobs.keys == ["deploy"] && jobs.dig("deploy", "runs-on") == "ubuntu-24.04" &&
+        jobs.dig("deploy", "permissions") == { "contents" => "read" } && jobs.dig("deploy", "environment") == "supabase"
+    end
     if path == CI
       raise ArgumentError, "required checks missing or filtered" unless (REQUIRED - jobs.keys).empty? &&
         events.key?("pull_request") && [nil, {}].include?(events["pull_request"]) &&
@@ -127,7 +143,7 @@ module FactoryWorkflowInvariants
     end
     planner = GH_AW.include?(path)
     raise ArgumentError, "untrusted planner run" if planner && !(events.keys - %w[issues workflow_dispatch]).empty?
-    raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE].include?(path) && events.keys != ["workflow_dispatch"]
+    raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
     jobs.each do |id, job|
       mapping(job)
       perm = mapping(job.fetch("permissions", {}))
@@ -203,6 +219,7 @@ module FactoryWorkflowInvariants
           refs = ["main", "refs/heads/main"]
           refs << "${{ github.workflow_sha }}" unless branch_event || path == CONTROLLER
           refs << "${{ github.sha }}" if release
+          refs = ["${{ github.sha }}"] if path == SUPABASE
           refs.concat([nil, "${{ github.sha }}"]) if planner && env == "factory"
           # gh-aw may narrow its config checkout (sparse); that never changes the ref.
           keys = %w[ref persist-credentials fetch-depth path] + (planner ? %w[sparse-checkout sparse-checkout-cone-mode] : [])

@@ -59,13 +59,17 @@ enum CommitResult: Equatable, Sendable {
 struct SnapshotPublisher: Sendable {
   let write: @Sendable (WidgetSnapshot) throws -> Void
   let reload: @Sendable () -> Void
+  var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
 
   static let live = Self(
     write: { try CareWidgetFile.write($0) },
-    reload: { WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind) })
+    reload: { WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind) },
+    publishNursingRunning: NursingRunningFlag.publish)
 
   func publish(_ events: [CareEvent]) {
-    let snapshot = WidgetSnapshot(summary: Core.Summary(events: events), generatedAt: .now)
+    let summary = Core.Summary(events: events)
+    publishNursingRunning(summary.openNursing != nil)
+    let snapshot = WidgetSnapshot(summary: summary, generatedAt: .now)
     do {
       try write(snapshot)
       reload()

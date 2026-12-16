@@ -92,6 +92,21 @@ def managed(p):
             u["type"] == "User" and u["login"] in allowed and
             any(a["id"] == 198982749 for a in p["assignees"]))
 
+# Same closing-line rule the build critic uses to find the plan (review.collect).
+FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
+
+def local_idea(p):
+    """Coordinator 2026-12-16: local idea PRs get the build critic. An allowlisted human's PR without Copilot whose
+    body closes exactly one open idea with a posted plan (#278, #279 built on the owner's laptop)."""
+    u = p["user"]
+    if managed(p) or u["type"] != "User" or u["login"] not in allowed:
+        return False
+    links = FIXES.findall(p.get("body") or "")
+    if len(links) != 1:
+        return False
+    issue = api(f"issues/{int(links[0])}")
+    return "pull_request" not in issue and issue["state"] == "open" and "plan:posted" in labels(issue)
+
 def authorized(p):
     u, tags = p["user"], labels(p)
     if u["type"] == "Bot" and u["id"] == 49699333:
@@ -282,7 +297,7 @@ def changed_since(reviewed, head):
         return True
 
 def review_gate(n, head, p):
-    """Build critic for managed PRs: request once, admit clean or fixed, hold must-fix for one repair round,
+    """Build critic for managed and local idea PRs: request once, admit clean or fixed, hold must-fix for one round,
     fail open (label) when the run gave no usable verdict, or 30 min after the request. Never blocks forever."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     status, since = review.state(comments)
@@ -302,6 +317,9 @@ def review_gate(n, head, p):
             return None
         return "review_waiting"
     if status == "must_fix":
+        # Local idea PR: no Copilot round; the author's next head after the verdict is the one fix round.
+        if not managed(p) and review.reviewed_head(comments) not in (None, head):
+            return None
         return "review_fix"
     if status == "none":
         try:
@@ -431,9 +449,9 @@ def reconcile(n):
                 reason = f"session_waiting:{head}:{base}"
             elif red(checks):
                 reason = f"checks_failed:{head}:{base}"
-            elif managed(p) and not verify(green, head, rules, checks):
+            elif (critic := managed(p) or verify(local_idea, p)) and not verify(green, head, rules, checks):
                 reason = f"checks_waiting:{head}:{base}"
-            elif managed(p) and (gate := verify(review_gate, n, head, p)):
+            elif critic and (gate := verify(review_gate, n, head, p)):
                 reason = f"{gate}:{head}:{base}"
             elif q["mergeQueueEntry"] is None:
                 reason = verify(removal_gate, p, q, rules)
