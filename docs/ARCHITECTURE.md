@@ -292,8 +292,8 @@ auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → Factory status; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
-steps; #209, #249) → re-enqueue up to 3× per head, 5 min apart (PR marker,
-#147 log), then hold; repair never nudges Copilot for it. Dequeue without a
+steps; #209, #249) → re-enqueue every 5 min for 6 h per head (PR marker, #147
+line every third), then one notice (PR + #147) and hold; repair never nudges Copilot for it. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
@@ -310,9 +310,9 @@ diagnosis (parked stays parked until it is ready) (coordinator decision
 cards). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
 `Stem.swift` listed explicitly in a `project.yml` target must be listed too
 (#291). Run red only
-from failed or timed-out jobs; jobs cancelled before any runner = up to 3
-automatic re-runs per head, 5 min apart (Actions token, #147 log + PR note),
-never a round or stall. Same for the newest `main` push CI run, also when
+from failed or timed-out jobs; jobs cancelled before any runner = automatic
+re-runs every 5 min for 6 h per run (Actions token; #147 log + PR note on retries 1, 4, 7, …),
+then one notice (PR + #147); never a round or stall (coordinator 2026-12-16: was 3×). Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
 failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour). Owner-PAT
 nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);
