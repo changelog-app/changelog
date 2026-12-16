@@ -104,7 +104,8 @@ def resume_pr(repo, item):
     live, state = {label["name"] for label in pr["labels"]}, pr["mergeable_state"]
     # Any conflict marker counts toward the 3 (a forged one only makes this stricter).
     spent = {m[1] for c in comments if (m := CONFLICT_NUDGE.search(c["body"] or ""))}
-    if (pr["state"] != "open" or pr["draft"] or pr["base"]["ref"] != "main"
+    # Drafts too: Copilot PRs stay drafts until admission readies them (#296 parked as a draft).
+    if (pr["state"] != "open" or pr["base"]["ref"] != "main"
             or (pr["head"]["repo"] or {}).get("full_name") != repo or PARKED not in live or "factory:halt" in live):
         return None
     head = pr["head"]["sha"]
