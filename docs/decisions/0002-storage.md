@@ -80,6 +80,14 @@ keep the journal in the app. A control may share the intent declaration,
 but only the app process may write entries. No migration. For the nursing
 control, the only approved App Group data is a Boolean: whether a feed is running.
 
+[Recorded choice A on #267](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678):
+build Nursing and Diaper in the opt-in device project. The nursing control reads only
+`nursingRunning` in `UserDefaults(suiteName: "group.com.kivarsha.changelog")`.
+The app publishes this Boolean after each verified save and on a readable launch,
+then reloads `com.kivarsha.changelog.nursing`. An unreadable journal leaves the flag unchanged.
+The same group holds the separate widget snapshot above; controls do not read it.
+Keep the product item unchecked until locked-device checks pass on both surfaces.
+
 ## Consequences
 Offline reconciliation and privacy: [sync design](../sync-design.md).
 Phase 1A shipped no backend.

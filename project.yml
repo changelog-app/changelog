@@ -12,6 +12,7 @@ targets:
     sources:
       - App
       - Shared/CareWidgetFile.swift
+      - Shared/NursingRunningFlag.swift
     dependencies:
       - package: Core
       - target: ChangelogWidgets
@@ -62,9 +63,12 @@ targets:
       - Controls/ChangelogControls.swift
       - Controls/Assets.xcassets
       - App/LogBottleIntent.swift
+      - App/CareControlIntents.swift
+      - Shared/NursingRunningFlag.swift
     settings:
       base:
         INFOPLIST_FILE: Controls/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Shared/CareWidgets.entitlements
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.controls
         TARGETED_DEVICE_FAMILY: "1"
@@ -78,19 +82,40 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - ControlIntentTests
+      - ControlIntentTests/ControlIntentTests.swift
       - App/LogBottleIntent.swift
+      - App/CareControlIntents.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.controltests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) CONTROL_EXTENSION
         SWIFT_VERSION: "6.0"
+  ControlIntentAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ControlIntentTests/AppMode
+      - App/CareControlIntents.swift
+      - App/CareLog.swift
+      - App/ChangelogShortcuts.swift
+      - App/LogBottleIntent.swift
+      - App/PumpShortcuts.swift
+      - Shared/CareWidgetFile.swift
+      - Shared/NursingRunningFlag.swift
+    dependencies:
+      - package: Core
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.controlapptests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
   CoreAppTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - Packages/Core/Tests/CoreTests
+      - App/CareControlIntents.swift
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
       - App/EntryLogTitle.swift
@@ -99,6 +124,7 @@ targets:
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
       - Shared/CareWidgetFile.swift
+      - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
       - AppTests
     dependencies:
@@ -141,6 +167,7 @@ schemes:
         Changelog: all
         ChangelogControls: [test]
         ControlIntentTests: [test]
+        ControlIntentAppTests: [test]
         CoreAppTests: [test]
         QuickLogUITests: [test]
         QATour: [test]
@@ -148,5 +175,6 @@ schemes:
       targets:
         - CoreAppTests
         - ControlIntentTests
+        - ControlIntentAppTests
         - QuickLogUITests
         - QATour
