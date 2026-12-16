@@ -16,6 +16,9 @@ struct RestoredSnapshot: Sendable {
 }
 
 extension QuickLogStore {
+  typealias JournalWrite =
+    @MainActor (Journal, SnapshotPublisher) async throws -> (Int, RestoredSnapshot?)
+
   static func message(for error: CorrectionError) -> String {
     switch error {
     case .endBeforeStart: "The session can't end before it starts."

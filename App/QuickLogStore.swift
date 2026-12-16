@@ -82,12 +82,9 @@ final class QuickLogStore {
     try await updateJournal { try await Self.confirmImport(preview, journal: $0, publisher: $1) }
   }
 
-  private func updateJournal(
-    _ write: @MainActor (Journal, SnapshotPublisher) async throws -> (Int, RestoredSnapshot?)
-  ) async throws -> Int {
-    guard [.ready, .unavailable].contains(phase), failures.isEmpty else {
-      throw BackupStoreError.notReady
-    }
+  private func updateJournal(_ write: JournalWrite) async throws -> Int {
+    let canWrite = phase == .ready || phase == .unavailable
+    guard canWrite, failures.isEmpty else { throw BackupStoreError.notReady }
     let previousPhase = phase
     phase = .working
     do {

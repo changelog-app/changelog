@@ -39,8 +39,7 @@ struct JournalOptions: ViewModifier {
         }
       }
       .fileImporter(isPresented: $choosingCSV, allowedContentTypes: [.commaSeparatedText]) {
-        result in
-        switch result {
+        switch $0 {
         case .success(let url): sheet = .huckleberry(.file(url))
         case .failure(let error):
           if (error as? CocoaError)?.code != .userCancelled { sheet = .huckleberry(.unreadable) }
