@@ -304,7 +304,9 @@ cards). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
 (#291). Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = up to 3
 automatic re-runs per head, 30 min apart (Actions token, #147 log + PR note),
-never a round or stall. Same for the newest `main` push CI run. Owner-PAT
+never a round or stall. Same for the newest `main` push CI run, also when
+only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
+failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour). Owner-PAT
 nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);
 names failed jobs + first 5 failure annotations; round 2 adds "The previous
 attempt did not fix this failure.";

@@ -86,6 +86,17 @@ def starved(request, run):
     return bool(bad) and all(j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"] for j in bad)
 
 
+# Main-push-only macOS jobs: a starved one blocks TestFlight or the tour even when another job really failed.
+RELEASE = {"testflight", "qa-tour", "build"}
+
+
+def release_starved(request, run):
+    """A main release job never got a runner (cancelled, no runner, no steps; run 49810863355 testflight)."""
+    page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+    return any(j.get("name") in RELEASE and j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"]
+               for j in page["jobs"])
+
+
 def timed_out(request, run):
     """Cancelled run whose required job ran steps and hit its timeout: a red failure, never a supersede."""
     page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
@@ -112,13 +123,14 @@ def rerun(request, run, where, marker):
 
 
 def rerun_main(request, now=None):
-    """Newest main push CI run starved → re-run failed jobs, up to RETRIES times, GAP apart; log on #147."""
+    """Newest main push CI run starved, or a release job of it did (coordinator 2026-12-16: TestFlight sat
+    behind a red qa-tour) → re-run failed jobs, up to RETRIES times, GAP apart; log on #147."""
     runs = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1")["workflow_runs"]
     run = runs[0] if runs else None
     if (not run or (run["path"], run["head_branch"], run["event"]) != (CI, "main", "push")
-            or run["status"] != "completed" or run["conclusion"] != "failure"
+            or run["status"] != "completed" or run["conclusion"] not in ("failure", "cancelled")
             or not re.fullmatch("[a-f0-9]{40}", run["head_sha"]) or not due(run, now or datetime.now(timezone.utc))
-            or not starved(request, run)):
+            or not (starved(request, run) or release_starved(request, run))):
         return None
     rerun(request, run, "main", "main")
     return run["id"]
