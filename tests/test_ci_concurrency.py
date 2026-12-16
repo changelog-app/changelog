@@ -122,7 +122,7 @@ class CIConcurrencyTests(unittest.TestCase):
         workflow = load_workflow(WORKFLOWS / "ci.yml")
         self.assertIsNone(workflow["true"]["pull_request"])
         self.assertEqual(workflow["true"]["merge_group"], {"types": ["checks_requested"]})
-        for job in ("ci-core", "ci-ios"):
+        for job in ("ci-core", "ci-ios-test", "ci-ios-screens"):
             with self.subTest(job=job):
                 checkout = next(step for step in workflow["jobs"][job]["steps"]
                                 if step.get("uses", "").startswith("actions/checkout@"))

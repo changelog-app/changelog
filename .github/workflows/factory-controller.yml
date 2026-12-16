@@ -607,7 +607,7 @@ jobs:
           def timeouts(repo, runs):
               """Required job cancelled by its timeout (failure annotation) counts as failed (#301, #296, #300)."""
               def mark(r):
-                  if (r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios") and r["status"] == "completed"
+                  if (r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens") and r["status"] == "completed"
                           and r["conclusion"] == "cancelled" and any(
                               n.get("annotation_level") == "failure" and TIMEOUT in str(n.get("message") or "")
                               for n in api(f"repos/{repo}/check-runs/{positive(r['id'])}/annotations?per_page=50"))):
@@ -620,7 +620,8 @@ jobs:
               """Failed required jobs and their first failure annotations, so Copilot starts from the real error (#253)."""
               runs = timeouts(repo, [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
                                      for r in page["check_runs"]])
-              failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios")
+              # The required ci-ios gate only mirrors its shards; name the shard that failed (coordinator 2026-12-16).
+              failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens")
                                and r["status"] == "completed" and r["conclusion"] in FAILED), key=lambda r: r["name"])
               lines = [f"Failed: {', '.join(r['name'] for r in failed)}."] if failed else []
               for r in failed:
@@ -700,7 +701,7 @@ jobs:
                   return "wait"
               group = [r for page in api_pages(f"repos/{repo}/commits/{event['beforeCommit']['oid']}/check-runs"
                                                "?filter=latest&per_page=100")
-                       for r in page["check_runs"] if r["name"] in ("ci-core", "ci-ios") and r["app"]["id"] == 15368]
+                       for r in page["check_runs"] if r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens") and r["app"]["id"] == 15368]
               # Only cancelled (runner starvation): admission re-queues. Copilot cannot fix runners.
               if group and {r["conclusion"] for r in group} <= {"success", "cancelled"} and any(
                       r["conclusion"] == "cancelled" for r in group):
@@ -724,7 +725,7 @@ jobs:
                   return QUEUE
               if state == "clear" and any(
                   (r := latest.get((name, 15368))) and r["status"] == "completed" and r["conclusion"] in FAILED
-                  for name in ("ci-core", "ci-ios")
+                  for name in ("ci-core", "ci-ios-test", "ci-ios-screens")
               ):
                   return CHECKS
               return None

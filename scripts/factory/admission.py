@@ -67,6 +67,8 @@ def check_runs(head):
 
 # Owner 2026-12-15: ci-ios skips on PRs and merge groups touching no app, test or build path (scripts/ci_paths.py).
 SKIPPABLE = {"ci-ios"}
+# Coordinator 2026-12-16: required ci-ios gates two macOS shards and fails when either does, starved or not.
+SHARDS = {"ci-ios": ("ci-ios-test", "ci-ios-screens")}
 
 def green(head, rules, checks):
     if {r["context"] for r in rules} - {c["name"] for c in checks} or any(
@@ -208,8 +210,13 @@ def requeue_starved(p, group, removed_at, rules):
     contexts = {r["context"] for r in rules}
     for rule in rules:
         issuer = rule.get("integration_id")
-        matches = [c for c in runs if c["name"] == rule["context"] and (issuer in (None, -1) or c["app"]["id"] == issuer)]
-        if not matches or any(c["status"] != "completed" or c["conclusion"] not in ("success", "cancelled") for c in matches):
+        names, ok = (rule["context"],), ("success", "cancelled")
+        if rule["context"] in SHARDS and any(c["name"] == rule["context"] and c["conclusion"] == "failure" for c in runs):
+            # A failed gate is judged by its shards: starved shards re-queue, a failed or timed-out one holds.
+            names, ok = SHARDS[rule["context"]], ("success", "cancelled", "skipped")
+            contexts |= set(names)
+        matches = [c for c in runs if c["name"] in names and (issuer in (None, -1) or c["app"]["id"] == issuer)]
+        if not matches or any(c["status"] != "completed" or c["conclusion"] not in ok for c in matches):
             return False
     cancelled = [c for c in runs if c["name"] in contexts and c["conclusion"] == "cancelled"]
     if not cancelled:
