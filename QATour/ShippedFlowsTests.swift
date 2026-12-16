@@ -178,9 +178,9 @@ final class ShippedFlowsTests: XCTestCase {
     }
     tour.step("feed-retry-saved") {
       try tour.press(retry)
-      let saved = tour.banner("Feed saved on this iPhone")
-      try tour.require(saved)
-      try tour.reveal([saved])
+      // The banner sits in a pinned slot outside the scroll view, like every other saved banner the tour
+      // requires. Scrolling to "reveal" it never succeeded and outlived its 4-8 s life (main run 49810863355).
+      try tour.require(tour.banner("Feed saved on this iPhone"))
     }
     tour.step("feed-retry-persisted") {
       tour.relaunch()

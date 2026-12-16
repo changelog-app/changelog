@@ -140,6 +140,10 @@ module FactoryWorkflowInvariants
       raise ArgumentError, "required checks missing or filtered" unless (REQUIRED - jobs.keys).empty? &&
         events.key?("pull_request") && [nil, {}].include?(events["pull_request"]) &&
         events["merge_group"] == { "types" => ["checks_requested"] } && events["push"] == { "branches" => ["main"] }
+      # Coordinator 2026-12-16: required ci-ios gates parallel macOS shards; a soft shard softens the check.
+      shards = Array(jobs.dig("ci-ios", "needs")) - %w[proof paths]
+      soft = shards.reject { |id| jobs[id].is_a?(Hash) && jobs[id].fetch("continue-on-error", false) == false && !jobs[id].key?("strategy") }
+      raise ArgumentError, "required check shard softened" unless soft.empty?
     end
     planner = GH_AW.include?(path)
     raise ArgumentError, "untrusted planner run" if planner && !(events.keys - %w[issues workflow_dispatch]).empty?

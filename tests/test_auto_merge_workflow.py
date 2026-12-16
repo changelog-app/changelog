@@ -130,15 +130,18 @@ class AdmissionTests(unittest.TestCase):
             self.comments.append({"user": {"id": 41898282}, "body": body["body"],
                                   "created_at": clock[0].strftime("%Y-%m-%dT%H:%M:%SZ")})
         self.enterContext(patch.object(a, "issue_write", write))
-        starved = run("ci-ios", "cancelled")
+        # Coordinator 2026-12-16: the required ci-ios gate fails when a shard starves; the shard is the evidence.
+        starved, gate = run("ci-ios-test", "cancelled"), run("ci-ios", "failure")
         jobs[starved["id"]] = {"id": starved["id"], "conclusion": "cancelled", "runner_name": "", "steps": []}
-        for runs in ([run("ci-core", "success"), run("ci-ios", "failure")], [run("ci-core", "success"), run("ci-ios", "timed_out")],
+        for runs in ([run("ci-core", "success"), gate], [run("ci-core", "success"), run("ci-ios", "timed_out")],
                      [run("ci-core", "success")], [run("ci-core", "success"), run("ci-ios", "success")],
-                     [run("ci-core", "success"), starved | {"app": {"id": 99}}]):
+                     [run("ci-core", "success"), gate, run("ci-ios-test", "failure")],
+                     [run("ci-core", "success"), gate, run("ci-ios-screens", "timed_out"), starved],
+                     [run("ci-core", "success"), gate, starved | {"app": {"id": 99}}]):
             with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
                 removed("2026-01-01T10:00:00Z")
                 self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
-        with patch.object(a, "check_runs", return_value=[run("ci-core", "success"), starved]) as reads:
+        with patch.object(a, "check_runs", return_value=[run("ci-core", "success"), gate, starved]) as reads:
             jobs[starved["id"]] |= {"runner_name": "GitHub Actions 1", "steps": [{}]}  # Ran, then cancelled.
             self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
             jobs[starved["id"]] |= {"runner_name": "", "steps": []}

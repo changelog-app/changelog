@@ -65,8 +65,10 @@ mergeable and required CI passed: #296) on a new push since the park
 (same head = its merge group failed; #301 looped), or DIRTY with conflict
 budget left, unparks itself on the next wake (`stop`; bot park label +
 unedited repair notice only; owner parks stay; #291 parked pre-#305). Conflict (DIRTY after `main` moved) has its own budget: one nudge
-per new `main` SHA, max 3 per PR; never spends the red-CI budget, never
-parks (coordinator relay 2026-12-16, #296/#291 parked while only DIRTY). Unrelated red
+per new `main` SHA, max 3 per PR head; never spends the red-CI budget, never
+parks (coordinator relay 2026-12-16, #296/#291 parked while only DIRTY). Per
+head, not per PR (coordinator ask 2026-12-16): #328 resolved 3 nudges, then
+sat DIRTY 74 min unnudged; a resolved nudge is progress, not a loop. Unrelated red
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
 not a red round; `stop` re-runs failed jobs up to 3 times per head, 30 min

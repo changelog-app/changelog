@@ -10,6 +10,7 @@ from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 
 IOS = "com.apple.CoreSimulator.SimRuntime.iOS-"
+SCRIPT = WORKFLOWS.parent.parent / "scripts" / "ci-ios.sh"
 
 
 def phone(name, number, available=True):
@@ -21,10 +22,10 @@ def phone(name, number, available=True):
 
 
 class CIIOSSimulatorTests(unittest.TestCase):
-    def run_build(self, *inventories, capture=False, boot_fails=False):
-        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
-        build = next(step for step in steps if step.get("name") == "Build and test simulator")
-        self.assertEqual(build["shell"], "bash")
+    def run_build(self, *inventories, capture=False, boot_fails=False, shard="test"):
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
+        self.assertEqual(build["run"], f"bash scripts/ci-ios.sh {shard}")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for command, script in {
@@ -66,7 +67,7 @@ printf '%s\\n' "$@" >> build-args
                 stub.write_text(script)
                 stub.chmod(0o755)
             result = subprocess.run(
-                ["bash", "-eo", "pipefail", "-c", build["run"]],
+                ["bash", str(SCRIPT), shard],
                 cwd=root, text=True, capture_output=True,
                 env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}",
@@ -99,35 +100,83 @@ printf '%s\\n' "$@" >> build-args
         self.assert_build(args, preferred)
         self.assertIn(f"iPhone 17, iOS 26.10 ({preferred['udid']})", result.stdout)
 
-    def test_pull_request_sets_simulator_appearance_before_each_capture_run(self):
-        # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
-        # The image's iPhone is used as is (stub fails on `simctl create` or `delete`).
-        image = phone("iPhone 17", 1)
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [image]}}, capture=True)
+    def capture_args(self, shard):
+        image = phone("iPhone 17", 1)  # The image's iPhone as is: the stub fails on `simctl create` or `delete`.
+        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [image]}}, capture=True, shard=shard)
         self.assertEqual(result.returncode, 0, result.stderr)
         common = [
             "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination", f"platform=iOS Simulator,id={image['udid']}",
             "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
         ]
-        dark = [f"QuickLogUITests/QuickLogScreenshotTests/{name}" for name in
-                ("testSyntheticQuickLogDark", "testBackupExportDark", "testBackupRestoreDark")]
-        contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         # Build, then boot without waiting on data migration (stub fails on bootstatus); then test.
+        self.assertEqual(args[:9], [*common[:7], "build-for-testing", "boot"])
+        return common, args[9:]
+
+    def test_pull_request_test_shard_captures_light_and_leaves_night_dark_and_contrast_to_screens(self):
+        # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
+        common, args = self.capture_args("test")
+        night = [f"QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLog{m}" for m in ("Night", "NightAX")]
+        night += [f"QuickLogUITests/QuickLogScreenshotTests/testBackup{screen}Night" for screen in ("Export", "Restore")]
+        dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
+                ("SyntheticQuickLog", "BackupExport", "BackupRestore")]
+        contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         self.assertEqual(args, [
-            *common[:7], "build-for-testing", "boot",
-            "appearance light", *common, *(f"-skip-testing:{test}" for test in dark), f"-skip-testing:{contrast}",
-            "-skip-testing:QATour",
+            "appearance light", *common, *(f"-skip-testing:{t}" for t in night),
+            *(f"-skip-testing:{t}" for t in dark), f"-skip-testing:{contrast}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
-            "appearance dark", *common, *(f"-only-testing:{test}" for test in dark),
+        ])
+
+    def test_pull_request_screens_shard_captures_night_then_dark_then_increased_contrast(self):
+        common, args = self.capture_args("screens")
+        night = [f"QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLog{m}" for m in ("Night", "NightAX")]
+        night += [f"QuickLogUITests/QuickLogScreenshotTests/testBackup{screen}Night" for screen in ("Export", "Restore")]
+        dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
+                ("SyntheticQuickLog", "BackupExport", "BackupRestore")]
+        contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
+        self.assertEqual(args, [
+            "appearance light", *common, *(f"-only-testing:{t}" for t in night),
+            "-resultBundlePath", "/runner-temp/QuickLogNight.xcresult", "test-without-building",
+            "appearance dark", *common, *(f"-only-testing:{t}" for t in dark),
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
             "increase_contrast enabled", "capture increased contrast", *common, f"-only-testing:{contrast}",
             "-resultBundlePath", "/runner-temp/QuickLogContrast.xcresult", "test-without-building",
             "increase_contrast disabled",
         ])
 
+    def test_screens_shard_never_runs_without_capture(self):
+        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, shard="screens")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(args, [])
+
+    def test_required_ci_ios_passes_only_when_both_shards_did(self):
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        gate = jobs["ci-ios"]
+        self.assertEqual(gate["needs"], ["proof", "paths", "ci-ios-test", "ci-ios-screens"])
+        self.assertEqual(gate["if"], jobs["ci-ios-test"]["if"])
+        self.assertIn("github.event_name == 'pull_request'", jobs["ci-ios-screens"]["if"])
+        [step] = gate["steps"]
+        for event, test, screens, ok in (
+            ("pull_request", "success", "success", True),
+            ("pull_request", "success", "skipped", False),
+            ("pull_request", "success", "failure", False),
+            ("pull_request", "failure", "success", False),
+            ("pull_request", "cancelled", "success", False),  # Starved shard: not a pass.
+            ("merge_group", "success", "skipped", True),
+            ("merge_group", "failure", "skipped", False),
+            ("push", "success", "skipped", True),
+        ):
+            with self.subTest(event=event, test=test, screens=screens):
+                result = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True,
+                                        env=os.environ | {"EVENT": event, "TEST": test, "SCREENS": screens})
+                self.assertEqual(result.returncode == 0, ok, result.stdout)
+
     def test_failed_background_boot_stops_before_any_test(self):
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(args[-2:], ["build-for-testing", "boot"])
+        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
+                                            boot_fails=True, shard="screens")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(args[-2:], ["build-for-testing", "boot"])
 
@@ -156,21 +205,24 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
              for mode in ("light", "dark", "night", "ax")]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
               ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
-    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore")]
     shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1"]
+    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
 
     def export(self, names):
-        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
-        export = next(step for step in steps if step.get("name") == "Extract synthetic app screenshots")
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        for shard in ("test", "screens"):
+            export = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Extract synthetic screenshots")
+            self.assertEqual(export["run"], f"bash scripts/ci-ios.sh extract {shard}")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             stub = root / "xcrun"
             stub.write_text("""#!/bin/sh
 case "$5:$7" in
-    "$RUNNER_TEMP/QuickLog.xcresult:$RUNNER_TEMP/quick-log-attachments"|\
-"$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-dark"|\
-"$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-contrast") exit 0 ;;
+    "$RUNNER_TEMP/QuickLog.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLog"|\
+"$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogDark"|\
+"$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogContrast"|\
+"$RUNNER_TEMP/QuickLogNight.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogNight") exit 0 ;;
     *) exit 1 ;;
 esac
 """)
@@ -181,12 +233,14 @@ esac
             )
             def bundle(name):
                 if name.startswith(("quick-log-contrast-", "timeline-contrast-")):
-                    return "-contrast"
+                    return "-QuickLogContrast"
+                if "-night-" in name:
+                    return "-QuickLogNight"
                 if "-dark-" in name:
-                    return "-dark"
-                return ""
+                    return "-QuickLogDark"
+                return "-QuickLog"
 
-            for suffix in ("", "-dark", "-contrast"):
+            for suffix in ("-QuickLog", "-QuickLogNight", "-QuickLogDark", "-QuickLogContrast"):
                 attachments = root / f"quick-log-attachments{suffix}"
                 attachments.mkdir()
                 by_test = {}
@@ -195,14 +249,13 @@ esac
                     filename = f"{index}.png"
                     (attachments / filename).write_bytes(png)
                     test = {
-                        "-dark": "testSyntheticQuickLogDark",
-                        "-contrast": "testSyntheticQuickLogIncreasedContrast",
-                        "": "testSyntheticQuickLog",
+                        "-QuickLogDark": "testSyntheticQuickLogDark",
+                        "-QuickLogContrast": "testSyntheticQuickLogIncreasedContrast",
+                        "-QuickLog": "testSyntheticQuickLog",
+                        "-QuickLogNight": "testSyntheticQuickLogNight",
                     }[suffix]
-                    if not suffix and "-night-ax-" in name:
+                    if "-night-ax-" in name:
                         test = "testSyntheticQuickLogNightAX"
-                    elif not suffix and "-night-" in name:
-                        test = "testSyntheticQuickLogNight"
                     if name.startswith("backup-"):
                         _, mode, screen = name.split("-")
                         test = f"testBackup{screen.title()}{mode.title()}"
@@ -213,12 +266,13 @@ esac
                     {"testIdentifier": f"QuickLogScreenshotTests/{test}()", "attachments": entries}
                     for test, entries in by_test.items()
                 ]))
-            result = subprocess.run(
-                ["bash", "-eo", "pipefail", "-c", export["run"]],
+            results = [subprocess.run(
+                ["bash", str(SCRIPT), "extract", shard],
                 capture_output=True, text=True, env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
                 },
-            )
+            ) for shard in ("test", "screens")]
+            result = next((r for r in results if r.returncode), results[0])
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
@@ -235,8 +289,7 @@ esac
                 result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
-                        "quick-log-light-both", "quick-log-dark-pumping", "backup-night-export",
-                        "quick-log-contrast-night-2"):
+                        "quick-log-light-both", "quick-log-dark-pumping", "quick-log-contrast-night-2", "backup-night-export"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
@@ -245,9 +298,10 @@ esac
 class QATourManifestTests(unittest.TestCase):
     def test_required_ios_leaves_tour_to_dedicated_job(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
-        build = next(step for step in jobs["ci-ios"]["steps"] if step.get("name") == "Build and test simulator")
-        self.assertEqual(build["run"].count("-skip-testing:QATour"), 2)
-        self.assertNotIn("CAPTURE_QA_TOUR", build["env"])
+        self.assertEqual(SCRIPT.read_text().count("-skip-testing:QATour"), 2)
+        for shard in ("test", "screens"):
+            build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
+            self.assertNotIn("CAPTURE_QA_TOUR", build["env"])
         self.assertTrue(any(step.get("run") == "bash scripts/qa-tour.sh" for step in jobs["qa-tour"]["steps"]))
 
     def validate(self, change=lambda steps, out: None):

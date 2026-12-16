@@ -583,15 +583,16 @@ jobs:
 
 
           def conflicts(comments, n, owner):
-              """Main SHAs already nudged for a conflict on this PR. Own budget (coordinator 2026-12-16): one per new
-              main SHA, at most 3 per PR; never spends the red-CI budget, never parks."""
+              """(head, main) pairs already nudged for a conflict on this PR. Own budget (coordinator 2026-12-16): one
+              per new main SHA, at most 3 per head; never spends the red-CI budget, never parks. Per head, not per
+              PR: #328 resolved 3 nudges, then sat DIRTY 74 min unnudged (14:42Z)."""
               sent = set()
               for comment in comments:
                   match = re.search(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):([a-f0-9]{40}) -->\Z", comment["body"])
                   if (match and comment["user"]["id"] == owner and is_owner(comment["user"])
                           and comment["created_at"] == comment["updated_at"]
                           and comment["body"] == conflict_text(n, match[1], match[2])):
-                      sent.add(match[2])
+                      sent.add((match[1], match[2]))
               return sent
 
 
@@ -607,7 +608,7 @@ jobs:
           def timeouts(repo, runs):
               """Required job cancelled by its timeout (failure annotation) counts as failed (#301, #296, #300)."""
               def mark(r):
-                  if (r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios") and r["status"] == "completed"
+                  if (r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens") and r["status"] == "completed"
                           and r["conclusion"] == "cancelled" and any(
                               n.get("annotation_level") == "failure" and TIMEOUT in str(n.get("message") or "")
                               for n in api(f"repos/{repo}/check-runs/{positive(r['id'])}/annotations?per_page=50"))):
@@ -620,7 +621,8 @@ jobs:
               """Failed required jobs and their first failure annotations, so Copilot starts from the real error (#253)."""
               runs = timeouts(repo, [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
                                      for r in page["check_runs"]])
-              failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios")
+              # The required ci-ios gate only mirrors its shards; name the shard that failed (coordinator 2026-12-16).
+              failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens")
                                and r["status"] == "completed" and r["conclusion"] in FAILED), key=lambda r: r["name"])
               lines = [f"Failed: {', '.join(r['name'] for r in failed)}."] if failed else []
               for r in failed:
@@ -700,7 +702,7 @@ jobs:
                   return "wait"
               group = [r for page in api_pages(f"repos/{repo}/commits/{event['beforeCommit']['oid']}/check-runs"
                                                "?filter=latest&per_page=100")
-                       for r in page["check_runs"] if r["name"] in ("ci-core", "ci-ios") and r["app"]["id"] == 15368]
+                       for r in page["check_runs"] if r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens") and r["app"]["id"] == 15368]
               # Only cancelled (runner starvation): admission re-queues. Copilot cannot fix runners.
               if group and {r["conclusion"] for r in group} <= {"success", "cancelled"} and any(
                       r["conclusion"] == "cancelled" for r in group):
@@ -724,7 +726,7 @@ jobs:
                   return QUEUE
               if state == "clear" and any(
                   (r := latest.get((name, 15368))) and r["status"] == "completed" and r["conclusion"] in FAILED
-                  for name in ("ci-core", "ci-ios")
+                  for name in ("ci-core", "ci-ios-test", "ci-ios-screens")
               ):
                   return CHECKS
               return None
@@ -817,7 +819,7 @@ jobs:
                   if not SHA.fullmatch(main):
                       raise ValueError("Invalid main revision")
                   done = conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner)
-                  if main in done or len(done) >= 3:
+                  if main in {m for _, m in done} or sum(h == head for h, _ in done) >= 3:
                       return
                   def unchanged():
                       return conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner) == done
