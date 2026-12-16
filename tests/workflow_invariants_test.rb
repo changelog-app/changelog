@@ -3,11 +3,12 @@
 require "minitest/autorun"
 require_relative "../scripts/factory/workflow-invariants"
 require_relative "../scripts/factory/models"
+require_relative "../scripts/supabase-deploy-proof"
 
 class WorkflowInvariantsTest < Minitest::Test
   I = FactoryWorkflowInvariants
   SHA = "a" * 40
-  VERIFIED = %w[factory factory-write factory-assign testflight].freeze
+  VERIFIED = %w[factory factory-write factory-assign testflight supabase].freeze
   EVENTS = { "pull_request" => { "types" => ["closed"] }, "push" => { "branches" => ["main"] } }.freeze
 
   def workflow(job, id = "privacy", event = nil)
@@ -56,6 +57,88 @@ class WorkflowInvariantsTest < Minitest::Test
       refute_empty policy(workflow(j))
     end
     refute_empty policy(workflow(reader).merge("env" => { "ALL" => "${{ toJSON(secrets) }}" }))
+  end
+
+  def test_supabase_deploy_is_one_main_only_train
+    deploy = I.parse(File.read(File.expand_path("../#{I::SUPABASE}", __dir__)))
+      .transform_keys { |key| key == true ? "on" : key }
+    job = deploy["jobs"].fetch("deploy")
+    check = ->(change) { policy(deploy.merge(change), I::SUPABASE) }
+    assert_empty check.call({})
+    refute_empty policy(deploy, I::SUPABASE, VERIFIED - ["supabase"])
+    %w[pull_request workflow_run workflow_dispatch].each do |trigger|
+      refute_empty check.call("on" => deploy["on"].merge(trigger => nil))
+    end
+    [{ "branches" => ["main"] }, { "paths" => ["supabase/**"] },
+     { "branches" => ["main"], "paths" => ["**"] }].each do |push|
+      refute_empty check.call("on" => { "push" => push })
+    end
+    refute_empty check.call("concurrency" => { "group" => "supabase-deploy", "cancel-in-progress" => true })
+    [{ "permissions" => { "issues" => "write", "contents" => "read" } }, { "environment" => "factory" },
+     { "runs-on" => "self-hosted" },
+     { "steps" => job["steps"] + [{ "run" => "true", "env" => { "T" => "${{ secrets.OTHER }}" } }] }].each do |change|
+      refute_empty check.call("jobs" => { "deploy" => job.merge(change) })
+    end
+    refute_empty check.call("jobs" => { "deploy" => job, "extra" => { "steps" => [{ "run" => "true" }] } })
+  end
+
+  def test_deploy_proof_requires_every_named_check_and_never_echoes_arbitrary_bodies
+    body = <<~RESULT
+      device-background 400 BadDeviceToken 3
+      device-widgets 400 BadDeviceToken 5
+      device-liveactivity 400 BadDeviceToken 4
+      channel-create 201 - 20
+      channel-broadcast 200 - 7
+      channel-delete 204 - 8
+      siwa-client-secret 400 invalid_grant 6
+    RESULT
+    output, = capture_io { assert SupabaseDeployProof.report("200", body) }
+    assert_equal body.lines(chomp: true).map { |line| "#{line} PASS" }, output.lines(chomp: true)
+    [body.lines[0...-1].join, body + body.lines.first, body.sub("200 -", "400 -"),
+     body.sub("channel-delete", "channel-create"), body.sub("invalid_grant", "untrusted-value")].each do |invalid|
+      output, = capture_io { refute SupabaseDeployProof.report("200", invalid) }
+      refute_includes output, "untrusted-value"
+    end
+    capture_io { refute SupabaseDeployProof.report("502", body) }
+    failed = body.sub("400 invalid_grant", "0 SIWA_PRIVATE_KEY")
+    output, = capture_io { refute SupabaseDeployProof.report("502", failed) }
+    assert_includes output, "siwa-client-secret 0 SIWA_PRIVATE_KEY 6 FAIL"
+  end
+
+  def test_deploy_masks_project_key_before_first_use_and_keeps_access_token_at_management_host
+    ref = "a" * 20
+    project_key = "sb_secret_synthetic"
+    access = "synthetic-access"
+    vars = { "SUPABASE_PROJECT_ID" => ref, "SUPABASE_ACCESS_TOKEN" => access }
+    keys = [{ "type" => "secret", "api_key" => project_key }]
+    response = Struct.new(:code, :body)
+    calls = []
+    request = lambda do |host, message|
+      calls << host
+      if calls.size == 1
+        assert_equal "api.supabase.com", host
+        assert_equal "/v1/projects/#{ref}/api-keys?reveal=true", message.path
+        assert_equal ["Bearer", access].join(" "), message["Authorization"]
+        response.new("200", keys.to_json)
+      else
+        assert_equal "::add-mask::#{project_key}\n", $stdout.string
+        assert_equal "#{ref}.supabase.co", host
+        assert_equal "POST", message.method
+        assert_equal "/functions/v1/apns-selftest", message.path
+        assert_equal project_key, message["apikey"]
+        assert_nil message["Authorization"]
+        response.new("401", "untrusted upstream response")
+      end
+    end
+    output, = capture_io do
+      ENV.stub(:fetch, ->(name) { vars.fetch(name) }) do
+        SupabaseDeployProof.stub(:request, request) { refute SupabaseDeployProof.run }
+      end
+    end
+    assert_equal 2, calls.length
+    refute_includes output, access
+    refute_includes output, "untrusted upstream response"
+    assert_equal 1, output.scan(project_key).size
   end
 
   def test_rejects_ambiguous_documents_and_mutable_or_local_actions

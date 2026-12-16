@@ -500,26 +500,30 @@ repo, agents, logs or artifacts.
 | GitHub environment `testflight` (exists) | `SUPABASE_URL` | variable | project URL |
 | | `SUPABASE_PUBLISHABLE_KEY` | variable | publishable key (ships in the app; RLS protects data) |
 
-Bundle ID and APNs hosts are constants in code. Function config in
-`supabase/config.toml`: `[functions.push] verify_jwt = false`,
-`[functions.widget-summary] verify_jwt = false`, `[functions.delete-account]
-verify_jwt = true`, `[functions.apns-selftest] verify_jwt = true`.
+Bundle ID and APNs hosts are constants in code. `supabase/config.toml` sets
+`[functions.apns-selftest] verify_jwt = false`. The function checks the project
+secret key before any side effect ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).
+Future functions: `push` and `widget-summary` use `verify_jwt = false`;
+`delete-account` uses `verify_jwt = true`.
 
 ## 14. CI and deploy
 
 PR and merge-group checks (inside required `ci-core`, Ubuntu; no new required
 check):
 
-- `supabase/setup-cli` pinned by SHA and CLI version.
-- `supabase start` (local stack), `supabase db reset`, `supabase test db`
+- Deno binary pinned by SHA-256. Deploy installs a separate SHA-256-pinned
+  Supabase CLI. No additional trusted action.
+- Later, with the sync schema: `supabase start` (local stack), `supabase db reset`, `supabase test db`
   (pgTAP in `supabase/tests/database/`): RLS allow and deny cases for every table
   and RPC, invite expiry and single use, events append-only, function-only tables
   unreadable.
-- `deno check` and `deno test` for `supabase/functions` (payload builders,
-  session parity fixtures, JWT shape with a key generated at test time).
+- `deno check` and `deno test` for `supabase/functions`: generated signing
+  keys, cache races, request shapes, caller authorization and probe results.
 - `scripts/check-migrations.sh`: new migration files must not contain `drop`,
   `truncate`, `alter ... drop`, `rename`, or `delete from` (case-insensitive);
-  existing migration files must not change.
+  existing migration files must not change. Check the full PR, merge-group
+  or push range. For a push with no prior SHA, check the entire tree. Locally,
+  `scripts/check.sh BASE HEAD` selects the same committed range explicitly.
 - Swift tests unchanged in `ci-core`/`ci-ios`; no secrets in PR jobs.
 
 Deploy: `.github/workflows/supabase-deploy.yml`
@@ -562,23 +566,25 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 
 ## 16. APNs self-test (spike, kept as a deploy check)
 
-Function `apns-selftest` (`verify_jwt = true`, callable only with the
-project's secret key). The
+Function `apns-selftest` requires the project's secret key (§13). The
 deploy job reads the project's secret key with the access token, masks it
 (`::add-mask::`), and invokes the function. The function:
 
 1. Builds the provider token.
 2. `POST /3/device/<64 zero hex>` with `background`, `widgets` and
-   `liveactivity` headers: expects `400 BadDeviceToken` (proves HTTP/2, auth and
-   topics; `403` means a key or team problem; `TopicDisallowed` means a missing
-   capability).
-3. Creates a channel on 2196 (expects 201), broadcasts an `update` on it
-   (expects 200), deletes it (expects 204).
+   `liveactivity` headers: expects `400 BadDeviceToken`. This checks Apple's
+   response to each request, not delivery to a phone. `403` can indicate a key
+   or team problem; `TopicDisallowed` can indicate a missing capability.
+3. Creates a channel on 2196 (expects 201 and a channel ID), broadcasts an
+   `update` on it (expects 200), deletes it even if broadcast fails (expects 204).
 4. Builds a Sign in with Apple `client_secret` and posts a dummy code to
    `/auth/token`: expects `invalid_grant` (not `invalid_client`).
 
-Prints one line per check: name, HTTP status, APNs reason, milliseconds. No
-tokens, keys or IDs in output. Any failure fails the job.
+Seven lines: `device-background`, `device-widgets`, `device-liveactivity`,
+`channel-create`, `channel-broadcast`, `channel-delete`, `siwa-client-secret`.
+Each reports name, status, reason and milliseconds. No tokens, keys or IDs.
+Only a deploy run with all seven passing proves the spike. A missing-secret
+notice is not proof. A failed check blocks ideas 7–14 pending an owner decision.
 
 ## 17. Threat model deltas
 

@@ -73,7 +73,19 @@ proof of enforcement.
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.
 
-## Planned sync (not active)
+## Sync backend
+
+- `supabase-deploy.yml` deploys migrations and Edge Functions on `main`
+  pushes touching `supabase/**`. The `supabase` environment holds deploy
+  credentials. The deploy job masks the project secret key before use.
+- Gateway JWT verification is off for `apns-selftest`. The function checks
+  the project secret key before signing or sending requests
+  ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).
+  Only the server uses the APNs token cache. RLS has no client policies;
+  neither client role has table privileges. Check output excludes keys,
+  tokens and channel IDs.
+
+### Planned caregiver sync (not active)
 
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in

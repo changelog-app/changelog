@@ -66,6 +66,16 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
           echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
+      - name: Check migrations and Edge Functions
+        env:
+          # First push, schedule, or dispatch: no base. Scan the full head tree.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || '0000000000000000000000000000000000000000' }}
+          # On PRs github.sha is the synthetic merge, including current base migrations.
+          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+        run: |
+          scripts/check-migrations.sh "$BASE_SHA" "$HEAD_SHA"
+          deno check --no-remote --no-npm supabase/functions
+          deno test --no-remote --no-npm supabase/functions
       - name: Scan secrets and workflows
         run: |
           gitleaks git --no-banner --redact=100 --log-level error
