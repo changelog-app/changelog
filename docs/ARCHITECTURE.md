@@ -42,9 +42,12 @@ timers atomically replaces the file with its complete prefix and two v2 stop lin
 Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
-Timeline folds events by original ID into current entries.
-Summary reads that projection for last-logged times and independent open
-sessions. Only bottles and nursing affect the next-feed estimate.
+Timeline folds the event set in any arrival order: sessions by start ID,
+earliest stop, held follow-ups, causal corrections
+([§3.3](sync-design.md#33-projection)). `append` checks sessions by ID; a stop
+on a closed session writes nothing and returns `alreadyStopped`.
+Summary reads that projection for last-logged times and `openSessions`; newest
+open per kind fills Today. Only bottles and nursing affect the next-feed estimate.
 Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.
 Keep cloud replaceable so another client stays possible.
 Planned sync: every phone keeps full journal; Supabase = replica + relay, never

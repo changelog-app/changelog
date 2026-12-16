@@ -40,7 +40,8 @@ struct ShortcutEnvironment {
         ? "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
         : "A feed is already running."
     case (_, .notRunning): "No feed is running."
-    case (_, .feedChanged): "The running feed changed. Open Changelog to check."
+    case (_, .feedChanged), (_, .alreadyStopped):
+      "The running feed changed. Open Changelog to check."
     case (_, .invalidEntry), (_, .notConfirmed):
       throw CareIntentError(message: "Couldn't save the \(noun). Open Changelog to check.")
     }

@@ -225,7 +225,7 @@ extension QuickLogStore {
         savedCount += 1
       }
       return true
-    case .alreadyRunning, .notRunning, .feedChanged:
+    case .alreadyRunning, .notRunning, .feedChanged, .alreadyStopped:
       let wasPending = failures.contains { $0.id == event.id }
       forget(event.id)
       if await load() {
