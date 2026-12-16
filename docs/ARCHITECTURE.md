@@ -228,7 +228,7 @@ Repair: two red CI rounds → `factory:stalled` + #147 row, no @mention
 from failed or timed-out jobs; jobs cancelled before any runner = up to 3
 automatic re-runs per head, 30 min apart (Actions token, #147 log + PR note),
 never a round or stall. Same for the newest `main` push CI run. Owner-PAT
-nudge: one per head, two per PR (red CI, failed merge group);
+nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);
 names failed jobs + first 5 failure annotations; round 2 adds "The previous
 attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed, #147 row only;

@@ -133,6 +133,28 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(len(comments), 2)
         self.assertIn("The previous attempt did not fix this failure.", comments[1]["body"])
 
+    def test_timed_out_job_is_a_failure_with_its_annotation_in_the_nudge(self):
+        comments, notes = [], {9: [{"annotation_level": "failure", "path": ".github", "start_line": 1,
+                                    "message": "The job has exceeded the maximum execution time of 30m0s"}],
+                               10: [{"annotation_level": "failure", "message": "The operation was canceled."}]}
+        def api(path, **_):
+            if "/annotations" in path:
+                return notes[int(path.split("/check-runs/")[1].split("/")[0])]
+            return comments if "/comments?" in path else [] if "/timeline?" in path else latest
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        run = {"id": 9, "name": "ci-ios", "app": {"id": 15368}, "head_sha": HEAD, "status": "completed",
+               "conclusion": "cancelled"}
+        latest = PR | {"mergeable_state": "blocked"}
+        for check, nudged in ((run | {"id": 10}, False), (run, True)):
+            self.worker.update(api=api, queue=lambda *_: "clear", credential=post,
+                               api_pages=lambda _, check=check: [{"check_runs": [check]}])
+            self.worker["repair"](latest, REPO, [], 17, "synthetic")
+            self.assertEqual(len(comments), int(nudged))
+        self.assertIn("Failed: ci-ios.\n- ci-ios .github:1: The job has exceeded the maximum execution time of 30m0s",
+                      comments[0]["body"])
+
     def test_build_critic_must_fix_gets_one_linked_copilot_round(self):
         url = f"https://github.com/{REPO}/pull/7#issuecomment-55"
         verdict = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t", "html_url": url,
@@ -198,6 +220,8 @@ class StopTests(unittest.TestCase):
                {"conclusion": "cancelled", "runner_name": "", "steps": []},
                {"conclusion": "skipped", "runner_name": None, "steps": []}]
 
+    notes = ()
+
     def run_stop(self, post, runs=None, jobs=None, main=()):
         from scripts.factory import repair
         pr = PR | {"labels": [], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
@@ -216,6 +240,8 @@ class StopTests(unittest.TestCase):
                 return {"workflow_runs": runs}
             if "/jobs?" in path:
                 return {"total_count": len(jobs), "jobs": jobs}
+            if "/check-runs/" in path and "/annotations" in path:
+                return list(self.notes)
             if "/actions/runs/5/attempts/" in path:
                 return self.RED | {"run_attempt": int(path.rsplit("/", 1)[1])}
             if "/issues/7/comments?" in path:
@@ -285,6 +311,21 @@ class StopTests(unittest.TestCase):
             posts.clear()
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=jobs, main=[later])
             self.assertFalse([p for p in posts if "rerun" in p[0] or "/147/" in p[0]])
+
+    def test_job_timeout_is_a_red_round_but_a_superseded_cancel_is_not(self):
+        # #301 49700580230, #296 49707660584, #300 49713613093: ci-ios hit 30 min, conclusion cancelled, 12 steps.
+        timeout = {"annotation_level": "failure", "message": "The job has exceeded the maximum execution time of 30m0s"}
+        jobs = [{"id": 8, "name": "ci-core", "conclusion": "success", "runner_name": "r1", "steps": [{}]},
+                {"id": 9, "name": "ci-ios", "conclusion": "cancelled", "runner_name": "r2", "steps": [{}] * 12}]
+        run = self.RED | {"conclusion": "cancelled", "run_started_at": "2026-12-16T03:52:52Z",
+                          "updated_at": "2026-12-16T04:23:28Z"}
+        for notes, minutes, rounds in (([timeout], "04:23:28", 1), ([{"annotation_level": "failure",
+                                       "message": "The operation was canceled."}], "04:23:28", 0), ([timeout], "03:58:00", 0)):
+            with self.subTest(notes=notes, minutes=minutes):
+                self.notes, posts = notes, []
+                self.run_stop(lambda path, method, body: posts.append(body["body"]),
+                              runs=[run | {"updated_at": f"2026-12-16T{minutes}Z"}], jobs=jobs)
+                self.assertEqual(sum("factory-ci-round:v1" in p for p in posts), rounds)
 
     def test_two_red_rounds_label_stalled_not_needs_decision(self):
         posts = []
