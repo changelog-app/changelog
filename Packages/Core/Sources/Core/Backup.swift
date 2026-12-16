@@ -1,0 +1,107 @@
+import Foundation
+
+public enum GrowthUnits: String, Codable, Sendable {
+  case metric, imperial
+}
+
+public enum BackupError: Error, Equatable {
+  case invalidFile, unsupportedVersion
+}
+
+/// Keep submillisecond v1 timestamps (including correction payloads) when v2 would round them.
+struct BackupEvent: Codable {
+  let event: CareEvent
+
+  init(event: CareEvent) { self.event = event }
+
+  init(from decoder: Decoder) throws { event = try CareEvent(from: decoder) }
+
+  func encode(to encoder: Encoder) throws {
+    let legacyDate = event.date != CareEvent.roundedDate(event.date)
+    let legacyEntry: Bool
+    if case .correction(_, let replacement?, _) = event.kind {
+      legacyEntry = replacement != CareEvent.roundedEntry(replacement)
+    } else {
+      legacyEntry = false
+    }
+    if legacyDate || legacyEntry {
+      var fields = encoder.container(keyedBy: EventKey.self)
+      try fields.encode(event.id, forKey: .id)
+      try fields.encode(event.date, forKey: .date)
+      try fields.encode(event.kind, forKey: .kind)
+    } else {
+      try event.encode(to: encoder)
+    }
+  }
+}
+
+public struct Backup: Sendable {
+  private static let format = "changelog-backup"
+  private static let version = 1
+
+  public let exportedAt: Date
+  public let events: [CareEvent]
+  public let volumeUnit: VolumeUnit
+  public let growthUnits: GrowthUnits
+
+  public var firstDate: Date? { events.lazy.map(\.date).min() }
+  public var lastDate: Date? { events.lazy.map(\.date).max() }
+
+  public init(
+    events: [CareEvent], volumeUnit: VolumeUnit, growthUnits: GrowthUnits, exportedAt: Date = Date()
+  ) {
+    self.events = events
+    self.volumeUnit = volumeUnit
+    self.growthUnits = growthUnits
+    self.exportedAt = exportedAt
+  }
+
+  private struct Header: Decodable {
+    let format: String
+    let version: Int
+  }
+
+  private struct Document: Codable {
+    let format: String
+    let version: Int
+    let exportedAt: Date
+    let events: [BackupEvent]
+    let volumeUnit: VolumeUnit
+    let growthUnits: GrowthUnits
+  }
+
+  public func encoded() throws -> Data {
+    guard Set(events.map(\.id)).count == events.count else { throw BackupError.invalidFile }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return try encoder.encode(
+      Document(
+        format: Self.format, version: Self.version, exportedAt: exportedAt,
+        events: events.map(BackupEvent.init(event:)), volumeUnit: volumeUnit,
+        growthUnits: growthUnits))
+  }
+
+  public static func decode(_ data: Data) throws -> Backup {
+    do {
+      guard !data.contains(0), !Journal.hasTrailingComma(data) else {
+        throw BackupError.invalidFile
+      }
+      // JSONDecoder can skip malformed values in unrecognized fields.
+      _ = try JSONSerialization.jsonObject(with: data)
+      let decoder = JSONDecoder()
+      let header = try decoder.decode(Header.self, from: data)
+      guard header.format == format, header.version >= 1 else { throw BackupError.invalidFile }
+      guard header.version == version else { throw BackupError.unsupportedVersion }
+      let document = try decoder.decode(Document.self, from: data)
+      let events = document.events.map(\.event)
+      guard Set(events.map(\.id)).count == events.count else { throw BackupError.invalidFile }
+      return Backup(
+        events: events, volumeUnit: document.volumeUnit, growthUnits: document.growthUnits,
+        exportedAt: document.exportedAt)
+    } catch let error as BackupError {
+      throw error
+    } catch {
+      throw BackupError.invalidFile
+    }
+  }
+}

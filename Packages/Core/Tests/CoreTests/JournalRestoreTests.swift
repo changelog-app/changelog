@@ -1,0 +1,113 @@
+import Foundation
+import Testing
+
+@testable import Core
+
+struct JournalRestoreTests {
+  private func event(_ seconds: TimeInterval, _ kind: CareEvent.Kind) -> CareEvent {
+    CareEvent(date: Date(timeIntervalSinceReferenceDate: seconds), kind: kind)
+  }
+
+  @Test func stableMergeKeepsLegacyBytesTornTailAndLocalTies() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      _ = try await journal.load()
+      let legacy = Data(
+        #" { "id":"ace00000-0000-4000-8000-000000000001","date":5.00025,"kind":{"diaper":{"_0":"wet"}}}"#
+          .appending("\n").utf8)
+      let torn = Data("partial".utf8)
+      try (legacy + torn).write(to: url)
+      let local = try #require(try await journal.eventsForBackup().first)
+      let before = event(2, .note("Earlier entry"))
+      let tie = event(5, .diaper(.mixed))
+      let exactTie = CareEvent(legacyID: tie.id, date: local.date, kind: tie.kind)
+      let incoming = [before, local, exactTie]
+      #expect(try await journal.restore(incoming) == 2)
+      let bytes = try Data(contentsOf: url)
+      #expect(bytes.range(of: legacy) != nil)
+      #expect(bytes.suffix(torn.count) == torn)
+      #expect(try await journal.eventsForBackup() == incoming)
+      #expect(try await journal.restore(incoming) == 0)
+      #expect(try Data(contentsOf: url) == bytes)
+    }
+  }
+
+  @Test func interleavesBackdatedRecordsWithoutReorderingCorrectionsAcrossSharedAnchors()
+    async throws
+  {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let earlier = event(1, .diaper(.wet))
+      let existing = event(2, .diaper(.dirty))
+      let note = event(5, .note("Original"))
+      let revised = Entry.note(date: note.date, text: "Revised")
+      let edit = event(3, .correction(entryID: note.id, replacement: revised, observed: [note.id]))
+      let localOnly = event(3, .diaper(.mixed))
+      for record in [existing, note, localOnly] { try await journal.append(record) }
+      #expect(try await journal.restore([earlier, note, edit]) == 2)
+      let restored = try await journal.load()
+      #expect(restored == [earlier, existing, note, localOnly, edit])
+      #expect(Timeline(events: restored).entries.first { $0.id == note.id }?.value == revised)
+    }
+  }
+
+  @Test func conflictingIDsAndMergedTransitionsRejectWholeBatch() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let start = event(1, .nursingStart(side: .left))
+      let stop = event(5, .nursingStop(startID: start.id))
+      try await journal.append(start)
+      try await journal.append(stop)
+      let bytes = try Data(contentsOf: url)
+      let extra = event(0, .diaper(.mixed))
+      let overlap = event(2, .nursingStart(side: .right))
+      let collision = CareEvent(id: stop.id, date: stop.date, kind: .diaper(.wet))
+      for batch in [
+        [extra, extra], [extra, collision], [extra, overlap],
+        [extra, event(6, .pumpStop(startID: start.id))],
+        [extra, event(6, .correction(entryID: UUID(), replacement: nil))],
+        [extra, event(6, .pump(amount: nil, duration: .greatestFiniteMagnitude))],
+        [extra, event(6, .bottle(amount: Volume(value: -1, unit: .milliliters)))],
+      ] {
+        await #expect(throws: JournalError.restoreConflict) { try await journal.restore(batch) }
+        #expect(try Data(contentsOf: url) == bytes)
+      }
+    }
+  }
+
+  @Test func skippedFutureRecordBlocksExportAndRestore() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      _ = try await journal.load()
+      let bytes = Data(#"{"v":3,"id":"ace00000-0000-4000-8000-000000000003"}"#.appending("\n").utf8)
+      try bytes.write(to: url)
+      await #expect(throws: JournalError.unsupportedHistory) { try await journal.eventsForBackup() }
+      await #expect(throws: JournalError.unsupportedHistory) {
+        try await journal.restore([event(3, .diaper(.mixed))])
+      }
+      #expect(try Data(contentsOf: url) == bytes)
+    }
+  }
+
+  @Test func stagedReadbackFailureLeavesOriginalUntouchedAndNoSibling() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      try await journal.append(event(1, .diaper(.mixed)))
+      let original = try Data(contentsOf: url)
+      let faulty = Journal(url: url) { stage, offset in
+        #expect(stage.deletingLastPathComponent() == url.deletingLastPathComponent())
+        #expect(stage != url && offset == 0)
+        let live = try Data(contentsOf: url)
+        #expect(live == original)
+        return Data()
+      }
+      await #expect(throws: JournalError.verificationFailed) {
+        try await faulty.restore([event(0, .diaper(.wet)), event(2, .diaper(.dirty))])
+      }
+      #expect(try Data(contentsOf: url) == original)
+      let files = try FileManager.default.contentsOfDirectory(
+        atPath: url.deletingLastPathComponent().path)
+      #expect(files == [url.lastPathComponent])
+    }
+  }
+}

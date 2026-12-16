@@ -38,6 +38,7 @@ final class ShippedFlowsTests: XCTestCase {
         status: .notShipped, reason: "Two-caregiver sync is unchecked in PRODUCT.md.")
     }
     quickLog(tour)
+    backup(tour)
 
     for mode in ["light", "night"] {
       tour.launch(mode)

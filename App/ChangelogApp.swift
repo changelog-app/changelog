@@ -86,6 +86,7 @@ private struct PebbleRoot: View {
       #endif
       await store.refresh()
     }
+    .task { await BackupFiles.shared.cleanStaleExports() }
     .onReceive(openToday) { _ in
       page = .today
     }

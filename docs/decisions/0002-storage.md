@@ -27,6 +27,11 @@ Write [event format v2](../sync-design.md#2-event-format-v2); read v1 without
 rewriting history. [Recorded choice A on #277](https://github.com/changelog-app/changelog/issues/277#issuecomment-7751073100):
 Core counts skipped unknown lines. Defer the notice to the sync UI.
 
+[Recorded choice A on #234](https://github.com/changelog-app/changelog/issues/234#issuecomment-7732021160):
+manual restore may rewrite the journal to merge missing events by ID. Verify a
+protected sibling file before replacing the journal atomically. Keep every
+existing complete record. Normal logging still appends.
+
 Sync each append to disk and read it back before confirming a save. Replay
 complete lines on launch; discard an incomplete final line before the next
 append. Match nursing stops and side switches to the open start by event ID.

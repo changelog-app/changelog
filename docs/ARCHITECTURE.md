@@ -39,6 +39,9 @@ side switches, past pumps, pump amounts, diapers, measurements, notes and correc
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
 It verifies both bytes and decoded events before confirming a save. Stopping both
 timers atomically replaces the file with its complete prefix and two v2 stop lines.
+Manual [backup and restore](backup-format.md) uses the same event codec. Core
+validates the file and merges IDs in the journal actor. The app handles the
+share sheet, Files picker, preview and local unit preferences.
 Timeline folds events by original ID into current entries.
 Summary reads that projection for last-logged times and independent open
 sessions. Only bottles and nursing affect the next-feed estimate.

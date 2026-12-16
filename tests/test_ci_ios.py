@@ -103,13 +103,14 @@ else:
             "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination", "platform=iOS Simulator,id=FRESH-UDID",
             "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
         ]
-        test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
+        dark = [f"QuickLogUITests/QuickLogScreenshotTests/{name}" for name in
+                ("testSyntheticQuickLogDark", "testBackupExportDark", "testBackupRestoreDark")]
         # Build while the fresh simulator's first boot migrates data (~6 min, run 49653330748); test after boot.
         self.assertEqual(args, [
             *common[:7], "build-for-testing",
-            "appearance light", *common, f"-skip-testing:{test}", "-skip-testing:QATour",
+            "appearance light", *common, *(f"-skip-testing:{test}" for test in dark), "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
-            "appearance dark", *common, f"-only-testing:{test}",
+            "appearance dark", *common, *(f"-only-testing:{test}" for test in dark),
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
         ])
 
@@ -144,10 +145,11 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
              for mode in ("light", "dark", "night", "ax")]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
               ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
+    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore")]
 
     def export(self, names):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
-        export = next(step for step in steps if step.get("name") == "Extract synthetic Today, Timeline and Growth screenshots")
+        export = next(step for step in steps if step.get("name") == "Extract synthetic app screenshots")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             stub = root / "xcrun"
@@ -174,6 +176,9 @@ esac
                     test = "testSyntheticQuickLogDark" if dark else "testSyntheticQuickLog"
                     if "-night-" in name:
                         test = "testSyntheticQuickLogNight"
+                    if name.startswith("backup-"):
+                        _, mode, screen = name.split("-")
+                        test = f"testBackup{screen.title()}{mode.title()}"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
                     })
@@ -203,7 +208,7 @@ esac
                 result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
-                        "quick-log-light-both", "quick-log-dark-pumping"):
+                        "quick-log-light-both", "quick-log-dark-pumping", "backup-night-export"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)

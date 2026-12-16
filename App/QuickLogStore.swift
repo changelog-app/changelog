@@ -61,6 +61,37 @@ final class QuickLogStore {
     self.publisher = publisher
   }
 
+  func backup(volumeUnit: VolumeUnit, growthUnits: GrowthUnits) async throws -> Backup {
+    try await Self.readBackup(journal: journal, volumeUnit: volumeUnit, growthUnits: growthUnits)
+  }
+
+  func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
+    guard phase == .ready, failures.isEmpty else { throw BackupStoreError.notReady }
+    phase = .working
+    do {
+      let (count, snapshot) = try await Self.restore(
+        backup.events, journal: journal, publisher: publisher)
+      defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
+      defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
+      if count > 0 {
+        removedEntry = nil
+        confirmedPumpStop = nil
+        show(nil)
+      }
+      if let snapshot {
+        events = snapshot
+        project()
+        phase = .ready
+      } else {
+        unavailable()
+      }
+      return count
+    } catch {
+      phase = .ready
+      throw error
+    }
+  }
+
   func refresh() async {
     guard phase != .working else { return }
     let pending = failures
@@ -308,40 +339,6 @@ extension QuickLogStore {
     return (
       events, await CareLog.commit(event, expecting: value, journal: journal, publisher: publisher)
     )
-  }
-
-  private nonisolated static func overtakes(
-    _ newer: CareEvent.Kind, pending: CareEvent.Kind, amountOwner: UUID?
-  ) -> Bool {
-    switch (pending, newer) {
-    case (.pumpAmount, .correction(let id, _, _)): id == amountOwner
-    case (.nursingStart, .nursingStart), (.pumpStart, .pumpStart): true
-    case (.nursingSwitch(let id, _), .nursingSwitch(let other, _)),
-      (.nursingSwitch(let id, _), .nursingStop(let other)),
-      (.nursingStop(let id), .nursingSwitch(let other, _)),
-      (.nursingStop(let id), .nursingStop(let other)),
-      (.pumpStop(let id), .pumpStop(let other)),
-      (.pumpAmount(let id, _), .pumpAmount(let other, _)),
-      (.correction(let id, _, _), .correction(let other, _, _)),
-      (.nursingSwitch(let id, _), .correction(let other, _, _)),
-      (.nursingStop(let id), .correction(let other, _, _)),
-      (.pumpStop(let id), .correction(let other, _, _)):
-      id == other
-    default: false
-    }
-  }
-
-  private static func snapshot(
-    journal: isolated Journal, pending: [CareEvent], publisher: SnapshotPublisher?
-  ) throws -> [CareEvent] {
-    // One synchronized replay for the batch; publish only from this journal turn.
-    let events = try journal.load(recovering: pending.first)
-    for event in pending.dropFirst()
-    where events.contains(where: { $0.id == event.id && $0 != event }) {
-      throw JournalError.verificationFailed
-    }
-    if pending.isEmpty || pending.contains(where: events.contains) { publisher?.publish(events) }
-    return events
   }
 
   private func project() {

@@ -199,7 +199,6 @@ jobs:
           done
           IFS=$'\t' read -r sim_udid sim_name sim_os sim_type <<< "$simulator"
           result_args=()
-          dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
             sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
             trap 'xcrun simctl delete "$sim_udid"' EXIT
@@ -210,6 +209,13 @@ jobs:
             # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
             # PR runs only; merge group and main push stay single-shot.
             result_args=(-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2)
+            skip_dark=()
+            only_dark=()
+            for test in testSyntheticQuickLogDark testBackupExportDark testBackupRestoreDark; do
+              id="QuickLogUITests/QuickLogScreenshotTests/$test"
+              skip_dark+=("-skip-testing:$id")
+              only_dark+=("-only-testing:$id")
+            done
           fi
           echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
           build_args=(-project Changelog.xcodeproj -scheme Changelog
@@ -219,15 +225,15 @@ jobs:
             wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
             tail -n 1 "$RUNNER_TEMP/boot.log"
             xcrun simctl ui "$sim_udid" appearance light
-            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" -skip-testing:QATour \
+            xcodebuild "${build_args[@]}" "${result_args[@]}" "${skip_dark[@]}" -skip-testing:QATour \
               -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
             xcrun simctl ui "$sim_udid" appearance dark
-            xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
+            xcodebuild "${build_args[@]}" "${result_args[@]}" "${only_dark[@]}" \
               -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
           else
             xcodebuild "${build_args[@]}" -skip-testing:QATour build test
           fi
-      - name: Extract synthetic Today, Timeline and Growth screenshots
+      - name: Extract synthetic app screenshots
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
@@ -248,7 +254,14 @@ jobs:
               test_id="QuickLogScreenshotTests/testSyntheticQuickLogNight()"
             fi
             pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
-              [.[] | select(.testIdentifier | endswith($test_id))
+              [.[] | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore)(?<mode>Light|Dark|Night)\\(\\)$")) as $test
+               | select(($test.mode | ascii_downcase) == $mode)
+               | ("backup-" + $mode + "-" + ($test.screen | ascii_downcase)) as $name
+               | .attachments[] | select(.suggestedHumanReadableName | test("^" + $name + "(?:_[^/]+\\.png|\\.png)?$"))
+               | {name: $name, file: .exportedFileName}] as $backup
+              | select(($backup | map(.name) | sort) == (if $mode == "ax" then []
+                    else ["backup-\($mode)-export", "backup-\($mode)-restore"] end))
+              | [.[] | select(.testIdentifier | endswith($test_id))
                | .attachments[]
                | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop))(?:_[^/]+\\.png|\\.png)?$")) as $shot
                | $shot + {file: .exportedFileName}]
@@ -261,7 +274,7 @@ jobs:
                     ["both", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping"]
                   else [] end))
               | map(select(.screen == "quick-log" or (.page | test("^[1-8]$"))))
-              | .[] | [.name, .file] | @tsv
+              | (. + $backup)[] | [.name, .file] | @tsv
             ' "$source/manifest.json")"
             while IFS=$'\t' read -r name filename; do
               [[ "$filename" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
