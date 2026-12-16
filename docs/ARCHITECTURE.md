@@ -276,7 +276,9 @@ Copilot-managed or ready Dependabot. Native merge queue
 merge-group SHA against `main`; PR branches need no update. Holds cancel
 auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 `factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`,
-`factory:stalled`.
+`factory:stalled`. GitHub's closing references must equal the PR body's
+`Fixes #N` lines, else hold `closing_mismatch` (coordinator 2026-12-16: #323's
+prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → Factory status; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
 steps; #209, #249) → re-enqueue up to 3× per head, 30 min apart (PR marker,

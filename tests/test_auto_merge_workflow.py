@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -18,7 +19,7 @@ class AdmissionTests(unittest.TestCase):
         self.p = dict(number=7, state="open", draft=False, title="", labels=[], assignees=[], changed_files=2,
                       head=dict(sha=self.head, ref="feat/sample", repo={"full_name": self.repo}),
                       base=dict(sha=self.base, ref="main"), user=dict(id=1, type="User", login="maintainer"))
-        self.comments, self.writes, self.files = [], [], []
+        self.comments, self.writes, self.files, self.closes = [], [], [], []
         self.enterContext(patch.dict(os.environ, FACTORY_APP_ID="123"))
         for key, value in dict(queue=lambda _: self.q, api=self.api, check_runs=lambda _: [],
                                gh=self.gh, required=lambda _: [{"state": "SUCCESS", "name": "ci-core"}],
@@ -45,6 +46,10 @@ class AdmissionTests(unittest.TestCase):
         elif args[:2] == ("pr", "ready"):
             self.p["draft"] = False
             self.writes.append("ready")
+        elif args == ("pr", "view", "7", "--repo", self.repo, "--json", "closingIssuesReferences"):
+            owner, name = self.repo.split("/")
+            return json.dumps({"closingIssuesReferences": [
+                {"number": n, "repository": {"owner": {"login": o or owner}, "name": name}} for n, o in self.closes]})
         else:
             self.assertEqual(args, ("pr", "merge", "7", "--repo", self.repo, "--auto", "--match-head-commit", self.head))
             self.q["mergeQueueEntry"] = {"id": "Q"}
@@ -58,6 +63,27 @@ class AdmissionTests(unittest.TestCase):
         self.p["labels"] = [{"name": "factory:halt"}]
         a.reconcile(7)
         self.assertEqual(self.writes, ["enqueue", "dequeue", "disarm"])
+
+    def test_merge_closes_only_the_issues_on_fixes_lines(self):
+        # #323: "First candidates once their blockers close: #292 + #299" closed #292 on merge.
+        hold = f"closing_mismatch:{self.head}:{self.base}"
+        for body, closes, reason in (
+            ("Factory change.", [(292, None)], hold),              # Factory-only PR closes nothing.
+            ("Factory change.", [], None),
+            ("Today fix.\n\nFixes #4", [(4, None)], None),
+            ("Today fix.\n\nFixes #4\nFixes #5", [(4, None), (5, None)], None),  # Batched ideas.
+            ("Today fix.\n\nFixes #4", [(4, None), (292, None)], hold),
+            ("Fixes #4", [(4, "elsewhere")], hold),               # Same number, other repository.
+            ("Today fix, fixes #4.", [(4, None)], hold),         # Prose, not a Fixes line.
+        ):
+            with self.subTest(body=body, closes=closes), patch.object(a, "local_idea", return_value=False):
+                self.p["body"], self.closes = body, closes
+                self.writes.clear()
+                self.q["mergeQueueEntry"] = None
+                self.assertEqual(a.reconcile(7), reason)
+                self.assertEqual(self.writes, [] if reason else ["enqueue"])
+                if reason:
+                    self.assertEqual(a.public_reason(self.p, reason), reason)
 
     def test_conflict_dequeue_without_merge_group_readmits_only_after_a_newer_push(self):
         self.q["timelineItems"]["nodes"] = [{"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",
@@ -244,7 +270,7 @@ class AdmissionTests(unittest.TestCase):
             return "review_waiting"
         with patch.object(a, "api", api), patch.object(a, "review_gate", gate), \
                 patch.object(a, "green", return_value=True), patch.object(a, "finished", side_effect=AssertionError):
-            self.p["body"] = "Sync schema groundwork.\n\nFixes #9"
+            self.p["body"], self.closes = "Sync schema groundwork.\n\nFixes #9", [(9, None)]
             self.assertEqual(a.reconcile(7), f"review_waiting:{self.head}:{self.base}")
             self.assertEqual((gates, self.writes), ([7], []))  # No Copilot session wait, no enqueue yet.
             self.p["draft"] = True
@@ -256,6 +282,7 @@ class AdmissionTests(unittest.TestCase):
                 with self.subTest(body=body, change=change):
                     gates.clear(), self.writes.clear(), self.q.update(mergeQueueEntry=None)
                     self.p["body"], saved = body, dict(idea)
+                    self.closes = [(int(m), None) for m in a.FIXES.findall(body)]
                     idea.update(change)
                     self.assertIsNone(a.reconcile(7))
                     self.assertEqual((gates, self.writes), ([], ["enqueue"]))  # Factory-only PR: unchanged path.
@@ -342,18 +369,20 @@ class AdmissionTests(unittest.TestCase):
     def test_rechecks_draft_and_base_between_ready_and_enqueue(self):
         self.p.update(draft=True, assignees=[{"id": 198982749}])
         def mutate(*args):
-            self.gh(*args)
-            if self.writes[-1] == "ready":
+            out = self.gh(*args)
+            if self.writes and self.writes[-1] == "ready":
                 self.p["base"]["sha"] = self.head
+            return out
         with patch.object(a, "finished", return_value=True), patch.object(a, "gh", mutate):
             self.assertEqual(a.reconcile(7), "stale_revision")
         self.assertEqual(self.writes, ["ready"])
 
     def test_pending_without_queue_receipt_withdrawn(self):
         def pending(*args):
-            self.gh(*args)
-            if self.writes[-1] == "enqueue":
+            out = self.gh(*args)
+            if self.writes and self.writes[-1] == "enqueue":
                 self.q.update(mergeQueueEntry=None, autoMergeRequest={})
+            return out
         with patch.object(a, "gh", pending):
             self.assertEqual(a.reconcile(7), f"checks_waiting:{self.head}:{self.base}")
         self.assertEqual(self.writes, ["enqueue", "disarm"])
