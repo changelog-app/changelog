@@ -393,6 +393,7 @@ the text in a banner, save announcement or Lock Screen surface.
 ### Tab bar
 - Native `TabView` with the `Tab` API: Today, Timeline and Growth. Add More only when implemented.
 - `.tint(palette.tabSelected)`. At night, set inactive icons and labels to `tabInactive` (`#A87244`) in all tab item layouts, for both standard and scroll-edge appearances. Restore both appearances when leaving night. Keep the native glass background.
+- iOS 26 Liquid Glass ignores `unselectedItemTintColor` and normal-state appearance colours. Unselected items keep system vibrancy, near-white over the night background. #300 measured 3600 near-white pixels in Timeline and Growth, unchanged across image swap, glyph tint and appearance. The night tab check covers app-drawn pixels: the selected item is amber, and the bar outside unselected items has no near-white.
 
 ### Home Screen widget (systemSmall)
 - Background: `.containerBackground(palette.surfaceRaised, for: .widget)`. Follow system light or dark appearance.
@@ -506,7 +507,7 @@ Measured with the WCAG 2.x formula on the token colors. Targets are this product
 | Inactive tab label on mock glass bar | 4.5:1 | 7.2 | 7.7 | 4.9 |
 | Night control outline on background | 3:1 | n/a | n/a | 3.1 |
 
-Use `tabInactive` for unselected glyphs and labels at night. Check contrast and glare on the native bar.
+Use `tabInactive` for unselected glyphs and labels at night where the system honours it (not iOS 26 Liquid Glass, see Tab bar). Check contrast and glare on the native bar.
 
 These are ratios, not a glare test. Check the night palette on a real phone at low brightness, including a cold launch.
 
