@@ -97,7 +97,7 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, writes)
 
-    def test_starved_merge_group_requeues_three_times_5_min_apart_then_holds(self):
+    def test_starved_merge_group_requeues_every_5_min_for_6_h_then_holds_with_one_notice(self):
         # #209, #249, #252: merge-group ci-ios "not acquired by Runner" → cancelled → failed_checks removal.
         group = "c" * 40
         clock = [a.datetime(2026, 1, 1, 10, 1, tzinfo=a.timezone.utc)]
@@ -152,17 +152,24 @@ class AdmissionTests(unittest.TestCase):
             self.assertIsNone(a.reconcile(7))
             self.assertEqual(len(posted), 1)
             self.assertIn(f"<!-- factory-requeue:v1:{self.head}:2026-01-01T10:00:00Z -->", posted[0])
-            self.assertIn("(1/3)", posted[0])
-            self.assertEqual(logged, ["Re-queued #7 at aaaaaaa (1/3): a required merge queue job never got a runner."])
+            self.assertIn("(re-queue 1)", posted[0])
+            self.assertEqual(logged, ["Re-queued #7 at aaaaaaa (re-queue 1): a required merge queue job never got a runner."])
+            # Coordinator 2026-12-16: no 3× cap; every 5 min until 6 h after the first re-queue (10:01).
             for at, now, expected in (("2026-01-01T10:02:00Z", (10, 4), f"queue_starved:{self.head}"),
                                       ("2026-01-01T10:02:00Z", (10, 7), None),
                                       ("2026-01-01T10:20:00Z", (10, 21), None),
-                                      ("2026-01-01T12:00:00Z", (12, 30), f"queue_failed:{self.head}")):
+                                      ("2026-01-01T12:00:00Z", (12, 30), None),
+                                      ("2026-01-01T16:00:00Z", (16, 2), f"queue_failed:{self.head}"),
+                                      ("2026-01-01T16:10:00Z", (16, 12), f"queue_failed:{self.head}")):
                 self.q["mergeQueueEntry"] = None
                 clock[0] = clock[0].replace(hour=now[0], minute=now[1])
                 removed(at)
                 self.assertEqual(a.reconcile(7), expected, at)
-            self.assertEqual([body.count("(%d/3)" % i) for i, body in enumerate(posted, 1)], [1, 1, 1])
+            self.assertEqual([f"(re-queue {i})" in body for i, body in enumerate(posted[:4], 1)], [True] * 4)
+            stop = f"<!-- factory-requeue-stopped:v1:{self.head} -->"
+            self.assertEqual([body.endswith(stop) for body in posted], [False] * 4 + [True])  # One notice, never silent.
+            self.assertEqual(len(logged), 3)  # Re-queues 1 and 4, then the notice.
+            self.assertIn("re-queues stopped", logged[-1])
             self.assertEqual(a.public_reason(dict(self.p), f"queue_starved:{self.head}"), f"queue_starved:{self.head}")
 
     def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):
