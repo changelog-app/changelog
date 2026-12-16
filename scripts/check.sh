@@ -2,6 +2,23 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+case $# in
+  0)
+    head=HEAD
+    if ! base="$(git merge-base origin/main "$head" 2>/dev/null)"; then
+      echo "No merge base with origin/main. Fetch the base history or run: scripts/check.sh BASE HEAD" >&2
+      exit 2
+    fi
+    pending="$(git status --porcelain --untracked-files=all -- supabase/migrations/)"
+    if [[ -n "$pending" ]]; then
+      echo "Migration changes are uncommitted. Commit them before running scripts/check.sh." >&2
+      exit 2
+    fi
+    ;;
+  2) base="$1"; head="$2" ;;
+  *) echo "Usage: scripts/check.sh [BASE HEAD]" >&2; exit 2 ;;
+esac
+
 runtime_lib="$(swiftc -print-target-info | jq -r '.paths.runtimeLibraryPaths[0]')"
 export LINUX_SOURCEKIT_LIB_PATH="$runtime_lib/../.."
 
@@ -38,6 +55,9 @@ for lock in "${locks[@]}"; do
   trap - EXIT
 done
 
+scripts/check-migrations.sh "$base" "$head"
+deno check --no-remote --no-npm supabase/functions
+deno test --no-remote --no-npm supabase/functions
 swift build --package-path Packages/Core
 swift test --package-path Packages/Core --enable-code-coverage
 python3 -m unittest discover -s tests -v

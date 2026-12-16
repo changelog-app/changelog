@@ -10,6 +10,8 @@ module FactoryModels
   PINS = {
     "factory-planner.md" => { "planner" => "engine", "threat_detection" => "detector", "plan_critic" => "plan-critic" },
     "factory-review.md" => { "build_critic" => "engine", "threat_detection" => "detector" },
+    # Coordinator 2026-12-16: diagnose before stall uses the build critic's model.
+    "factory-diagnose.md" => { "build_critic" => "engine", "threat_detection" => "detector" },
     "factory-qa-judge.md" => { "qa_judge" => "engine", "threat_detection" => "detector" }
   }.freeze
 

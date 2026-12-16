@@ -26,17 +26,24 @@ echo "QA tour on $sim_name, iOS $sim_os ($udid)"
 args=(-project Changelog.xcodeproj -scheme Changelog -destination "platform=iOS Simulator,id=$udid"
       -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO)
 xcodebuild "${args[@]}" -quiet build-for-testing
-export TEST_RUNNER_QA_TOUR_DIR="$out" TEST_RUNNER_QA_TOUR_COMMIT="${GITHUB_SHA:-local}"
+export TEST_RUNNER_QA_TOUR_COMMIT="${GITHUB_SHA:-local}"
 export TEST_RUNNER_QA_TOUR_DEVICE="$sim_name, iOS $sim_os"
+xcrun simctl ui "$udid" appearance light
+TEST_RUNNER_QA_TOUR_DIR="$out" xcodebuild "${args[@]}" -parallel-testing-enabled NO \
+  -only-testing:QATour/ShippedFlowsTests \
+  -resultBundlePath "$RUNNER_TEMP/QATour-shipped.xcresult" test-without-building
+
+export TEST_RUNNER_QA_TOUR_DIR="$out/baseline"
 status=0
 # One run per mode: XCUIDevice appearance alone leaves the app light (#211), so set it on the simulator first.
 for mode in light dark night ax5; do
   xcrun simctl ui "$udid" appearance "$([ "$mode" = dark ] && echo dark || echo light)"
-  TEST_RUNNER_QA_TOUR_MODE="$mode" xcodebuild "${args[@]}" -only-testing:QATour \
+  TEST_RUNNER_QA_TOUR_MODE="$mode" xcodebuild "${args[@]}" -parallel-testing-enabled NO \
+    -only-testing:QATour/QATourTests \
     -resultBundlePath "$RUNNER_TEMP/QATour-$mode.xcresult" test-without-building || status=$?
 done
 
-manifest="$out/manifest.json"
+manifest="$out/baseline/manifest.json"
 if ! jq -e '.steps | length > 0' "$manifest" >/dev/null 2>&1; then
   echo "::error::QA tour wrote no steps."
   exit 1

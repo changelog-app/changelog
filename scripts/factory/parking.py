@@ -2,6 +2,7 @@
 
 import re
 
+from scripts.factory import diagnose
 from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 
@@ -82,7 +83,9 @@ def resume(repo, issue, allowed):
 
 def resume_pr(repo, item):
     """Coordinator 2026-12-16: a repair-parked PR resumes itself when its head is green and CLEAN, or DIRTY with
-    conflict budget left (pre-#305 parks: #291 parked 03:16Z while only DIRTY). Owner parks stay."""
+    conflict budget left (pre-#305 parks: #291 parked 03:16Z while only DIRTY). Owner parks stay.
+    Red and never diagnosed (parked before #311: #296, #300, #301): request the one diagnosis, stay parked; once
+    it is ready and unanswered, unpark so repair posts its fix round."""
     labels = {label["name"] for label in item["labels"]}
     if "pull_request" not in item or PARKED not in labels or "factory:halt" in labels:
         return None
@@ -101,12 +104,24 @@ def resume_pr(repo, item):
     live, state = {label["name"] for label in pr["labels"]}, pr["mergeable_state"]
     # Any conflict marker counts toward the 3 (a forged one only makes this stricter).
     spent = {m[1] for c in comments if (m := CONFLICT_NUDGE.search(c["body"] or ""))}
-    if (pr["state"] != "open" or pr["draft"] or pr["base"]["ref"] != "main"
-            or (pr["head"]["repo"] or {}).get("full_name") != repo or PARKED not in live or "factory:halt" in live
-            or not (state == "clean" or state == "dirty" and len(spent) < 3)):
+    # Drafts too: Copilot PRs stay drafts until admission readies them (#296 parked as a draft).
+    if (pr["state"] != "open" or pr["base"]["ref"] != "main"
+            or (pr["head"]["repo"] or {}).get("full_name") != repo or PARKED not in live or "factory:halt" in live):
         return None
     head = pr["head"]["sha"]
-    why = "is green and clean" if state == "clean" else "only conflicts with `main`; conflict repair applies"
+    phase = diagnose.state(comments)
+    answered = any("<!-- factory-diagnose-fix:v1:" in c["body"] for c in comments)
+    if state == "clean":
+        why = "is green and clean"
+    elif state == "dirty" and len(spent) < 3:
+        why = "only conflicts with `main`; conflict repair applies"
+    elif phase == "none" and diagnose.failures(repo, head):
+        diagnose.request(repo, number, head, lambda method, rest, body: write_json(f"repos/{repo}/{rest}", method, body))
+        return "diagnosing"
+    elif phase == "ready" and not answered and diagnose.diagnosis(comments, head):
+        why = "has a factory diagnosis; one fix round"
+    else:
+        return None
     run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
     write_json(f"{path}/comments", "POST", {"body": f"Unparked: head {head} {why}.\n\n"
                                                     f"<!-- factory-repair:unparked:v1:{head} -->"})

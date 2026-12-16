@@ -46,6 +46,9 @@ final class QuickLogStore {
   private(set) var failures: [CareEvent] = []
   private(set) var savedCount = 0
   private(set) var failedCount = 0
+  #if DEBUG && targetEnvironment(simulator)
+    var qaFailNextStop = false
+  #endif
 
   var lastMilkType: MilkType? { summary?.lastMilkType }
 
@@ -191,7 +194,7 @@ final class QuickLogStore {
   }
 
   private func append(_ event: CareEvent) async -> Bool {
-    let result = await CareLog.commit(
+    let result = await commit(
       event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher)
     return await finish(result, for: event)
   }

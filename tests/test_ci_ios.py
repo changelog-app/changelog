@@ -207,3 +207,82 @@ esac
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
+
+
+class QATourManifestTests(unittest.TestCase):
+    def test_required_ios_leaves_tour_to_dedicated_job(self):
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        build = next(step for step in jobs["ci-ios"]["steps"] if step.get("name") == "Build and test simulator")
+        self.assertEqual(build["run"].count("-skip-testing:QATour"), 2)
+        self.assertNotIn("CAPTURE_QA_TOUR", build["env"])
+        self.assertTrue(any(step.get("run") == "bash scripts/qa-tour.sh" for step in jobs["qa-tour"]["steps"]))
+
+    def validate(self, change=lambda steps, out: None):
+        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["qa-tour"]["steps"]
+        validate = next(step for step in steps if step.get("name") == "Validate QA tour")
+        repo = WORKFLOWS.parent.parent
+        expected = json.loads((repo / "QATour/qa-tour-steps.json").read_text())
+        png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
+            "ScLbtAAAAABJRU5ErkJggg=="
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "qa-tour"
+            out.mkdir()
+            summary = Path(directory) / "summary"
+            rows = []
+            for key in (key for group in expected for key in group):
+                mode, name = key.split(":")
+                row = {"mode": mode, "id": name, "status": "passed"}
+                if name.startswith("privacy-"):
+                    row.update(status="notCovered", reason="SpringBoard did not expose the card.")
+                if not name.startswith("privacy-") or name == "privacy-today":
+                    row["screenshot"] = f"{mode}-{name}.png"
+                    (out / row["screenshot"]).write_bytes(png)
+                if name.startswith("shortcut-"):
+                    row["spokenReply"] = "Saved on this iPhone."
+                rows.append(row)
+            change(rows, out)
+            (out / "manifest.json").write_text(json.dumps({
+                "version": 1, "caregiver": "Partner", "steps": rows,
+            }))
+            result = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", validate["run"]],
+                cwd=repo, capture_output=True, text=True,
+                env=os.environ | {"RUNNER_TEMP": directory, "GITHUB_STEP_SUMMARY": str(summary)},
+            )
+            return result, summary.read_text() if summary.exists() else ""
+
+    def test_accepts_failed_selector_with_screenshot_and_documented_privacy_gap(self):
+        result, summary = self.validate(
+            lambda steps, _: steps[0].update(status="failed", reason="Selector not found")
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("- failed: 1", summary)
+        self.assertIn("- notCovered: 2", summary)
+
+    def test_review_keeps_app_switcher_screenshots_for_pass_and_fail(self):
+        for status, reason in (("passed", None), ("failed", "Card pixels do not match the cover.")):
+            with self.subTest(status=status):
+                result, _ = self.validate(
+                    lambda steps, _: next(row for row in steps if row["id"] == "privacy-today").update(
+                        status=status, reason=reason,
+                    )
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_missing_steps_evidence_and_unshipped_misclassification(self):
+        for change in (
+            lambda steps, _: steps.pop(),
+            lambda steps, _: steps.append(steps[0]),
+            lambda steps, out: (out / steps[0]["screenshot"]).unlink(),
+            lambda steps, _: steps[0].update(status="notShipped", reason="Selector not found"),
+            lambda steps, _: next(row for row in steps if row["id"].startswith("shortcut-")).pop("spokenReply"),
+            lambda steps, _: next(row for row in steps if row["id"].startswith("privacy-")).pop("reason"),
+            lambda steps, _: next(row for row in steps if row["id"] == "privacy-bottle").update(
+                status="passed", reason=None,
+            ),
+        ):
+            with self.subTest(change=change):
+                result, _ = self.validate(change)
+                self.assertNotEqual(result.returncode, 0)

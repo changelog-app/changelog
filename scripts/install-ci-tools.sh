@@ -32,5 +32,9 @@ fetch https://github.com/github/gh-aw/releases/download/v1.4.8/linux-amd64 \
   706ecc3eb412d19e0fa4059c87bf8e18c945e61d1e599792697e76886a567826 gh-aw
 chmod 755 "$destination/gh-aw"
 
+fetch https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-unknown-linux-gnu.zip \
+  96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909 deno.zip
+unzip -o -q "$work/deno.zip" deno -d "$destination"
+
 rm -f "$work/swiftlint.zip" "$work/actionlint.tar.gz" \
-  "$work/zizmor.tar.gz" "$work/gitleaks.tar.gz"
+  "$work/zizmor.tar.gz" "$work/gitleaks.tar.gz" "$work/deno.zip"

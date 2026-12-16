@@ -10,6 +10,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AgentChecksTests(unittest.TestCase):
+    def test_missing_origin_main_requests_explicit_range(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "--quiet", root], check=True)
+            (root / "scripts").mkdir()
+            check = root / "scripts/check.sh"
+            shutil.copy(ROOT / "scripts/check.sh", check)
+            result = subprocess.run(["bash", check], cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("scripts/check.sh BASE HEAD", result.stderr)
+
     def run_checks(self, failure=""):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -35,18 +46,20 @@ class AgentChecksTests(unittest.TestCase):
                 "esac\n"
             )
             mock.chmod(0o755)
-            for name in ("swiftc", "gitleaks", "actionlint", "zizmor", "gh-aw", "swift", "python3", "ruby", "swiftlint"):
+            (root / "scripts/check-migrations.sh").symlink_to(mock)
+            for name in ("swiftc", "gitleaks", "actionlint", "zizmor", "gh-aw", "swift", "python3", "ruby", "swiftlint", "deno"):
                 (tools / name).symlink_to(mock)
             env = os.environ | {"PATH": f"{tools}:{os.environ['PATH']}", "LOG": str(root / "log"),
                                 "FAILURE": failure}
-            result = subprocess.run(["bash", "scripts/check.sh"], cwd=root, env=env, capture_output=True, text=True)
+            result = subprocess.run(["bash", "scripts/check.sh", "base", "head"], cwd=root, env=env, capture_output=True, text=True)
             return result.returncode, (root / "log").read_text(), lock.read_text()
 
     def test_runs_required_checks(self):
         status, log, lock = self.run_checks()
         self.assertEqual(status, 0)
         for command in ("gitleaks git", "gitleaks dir", "actionlint", "zizmor", "gh-aw compile",
-                        "swift build", "swift test", "swift format lint", "swiftlint lint --strict"):
+                        "check-migrations.sh base head", "deno check", "deno test", "swift build",
+                        "swift test", "swift format lint", "swiftlint lint --strict"):
             self.assertIn(command, log)
         self.assertEqual(lock, "original\n")
 
