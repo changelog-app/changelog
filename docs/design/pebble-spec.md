@@ -70,7 +70,7 @@ Names match `pebble-tokens.json > color`. Build a `PebblePalette` struct with on
 | `logButtonGlyph` | `#8E5212` | `#F2B565` | `#E8A15E` | Their glyphs |
 | `stopFill` | `#9A4C1C` | `#F2B565` | `#2C1B0B` | Stop button and accessory Stop |
 | `stopLabel` | `#FFFFFF` | `#2A1A06` | `#F0AC68` | Stop label and glyph |
-| `estimateOutline` | `#957F62` | `#756650` | `#7C5634` | Dashed estimate outline; accessory Switch outline |
+| `estimateOutline` | `#957F62` | `#756650` | `#7C5634` | Dashed estimate outline (Increase Contrast: `textSecondary`); accessory Start outline |
 | `tabInactive` | `#62513C` | `#C2B29C` | `#A87244` | Tab labels (mockup) |
 | `tabSelected` | `#2E2418` | `#F5EADB` | `#E8A15E` | Tab tint |
 
@@ -293,7 +293,7 @@ Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
      - "Nursing, left side" (`cardTitle`, `textPrimary`).
      - "8m 42s elapsed" (`timelineElapsed`, `textPrimary`).
      - "Started 2:32 PM by you. Synced." (`rowSubtitleTimeline`).
-   - No buttons in this row. Switch and Stop are in the bottom accessory.
+   - Switch is in the nursing row; Stop is in the bottom accessory. See [pump addendum §5](pump-addendum.md#5-timeline).
 3. **Estimate box.** The same as Today, without the footnote line.
 4. **Day summary** (`meta`, `textSecondary`):
    - Line 1: "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress." At night: "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
@@ -354,8 +354,8 @@ the text in a banner, save announcement or Lock Screen surface.
 
 ### Switch
 - On Today: a raised capsule, 44 tall, with `arrow.left.arrow.right` and "Switch to right" or "Switch to left" (`pillLabel`, `textPrimary`).
-- In the accessory: an outlined capsule, 46 tall, with a 1.5 pt `estimateOutline` stroke, no fill, and the same label.
-- If no side is set, the pill says "Set side" and opens a menu with Left and Right. Choosing either records the side change and brings back the Switch pill.
+- On Timeline: a raised capsule in the nursing row. See [pump addendum §5](pump-addendum.md#5-timeline).
+- If no side is set, the pill says "Set side" and offers Left and Right. Choosing a side records the change and brings back the Switch pill.
 - Switching records the side change at the tap time. The timer keeps running.
   Link each side change to the open start ID
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/222#issuecomment-7719489826)).

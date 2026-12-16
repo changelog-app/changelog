@@ -257,7 +257,7 @@ extension QuickLogRecoveryTests {
       let pending = CareEvent(kind: .pumpAmount(stopID: pump.id, amount: amount))
       #expect(await !store.save(pending))
       let edited = Entry.pump(
-        end: end, amount: Volume(value: 3, unit: .fluidOunces), duration: 60)
+        end: pump.date, amount: Volume(value: 3, unit: .fluidOunces), duration: 60)
       #expect(await store.correct(original.id, replacement: edited, expecting: original.value))
       let bytes = try Data(contentsOf: url)
       #expect(await !store.retry(pending.id))

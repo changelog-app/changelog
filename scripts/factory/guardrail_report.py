@@ -245,15 +245,12 @@ def reconcile_red(request, pr, repo, allowed):
                 request("DELETE", f"issues/{n}/labels/{STALLED.replace(':', '%3A')}", {})
             diagnose.request(repo, n, head, request)
         return
-    after = {m.groups()[1:] for c in owned if (m := ROUND.fullmatch(c["body"])) and m[1] == str(n)
-             and _time(c["created_at"]) >= ask[1] and m[2] != ask[0]}
     for sha, attempt in keys:
-        if (sha, attempt) not in seen:
-            if not record(sha, attempt):
-                return
-            if sha != ask[0]:
-                after.add((sha, attempt))
-    if after or phase == "failed":
+        if (sha, attempt) not in seen and not record(sha, attempt):
+            return
+    # The live head is red here. Stall only if it is a later head than the diagnosed one: rounds of older heads
+    # recorded after the request are history, not the extra round (#300 stalled 08:41Z on 5777427, ea68654).
+    if head != ask[0] or phase == "failed":
         if not current(finish=True):
             return
         # Not needs:decision: that label means a #79 card.

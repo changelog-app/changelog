@@ -60,7 +60,9 @@ steps ran) is a failed check and a red round; superseded cancels are not
 (coordinator relay 2026-12-16, #301/#296/#300 sat silent 1-3 h). Shared budget: fixed text
 once per head, max twice per PR. Next failing head → park PR
 (`factory:parked`, workflow token), slot frees, no owner ping; #147 row
-only. Parked PR whose head is green and CLEAN, or DIRTY with conflict
+only. Parked PR whose head is green and CLEAN (REST `clean`, or not dirty,
+mergeable and required CI passed: #296) on a new push since the park
+(same head = its merge group failed; #301 looped), or DIRTY with conflict
 budget left, unparks itself on the next wake (`stop`; bot park label +
 unedited repair notice only; owner parks stay; #291 parked pre-#305). Conflict (DIRTY after `main` moved) has its own budget: one nudge
 per new `main` SHA, max 3 per PR; never spends the red-CI budget, never

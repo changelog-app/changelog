@@ -181,16 +181,20 @@ def collect():
         raise ValueError("Invalid review input")
     pr = pull(repo, n, head)
     links = re.findall(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$", pr["body"] or "")
-    plan, decision = "No linked plan found.", "none"
-    if len(links) == 1:
-        rows = api(f"repos/{repo}/issues/{links[0]}/comments?per_page=100", paginate=True)
+    found, decisions = [], []
+    # A batch (coordinator 2026-12-16) closes up to 3 ideas; the critic checks every plan, delivery per issue.
+    for link in dict.fromkeys(links) if len(set(links)) <= 3 else ():
+        rows = api(f"repos/{repo}/issues/{link}/comments?per_page=100", paginate=True)
         plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)")]
         if len(plans) == 1:
-            plan = plans[0][:20_000]
+            head_line = f"Plan for #{link}:\n\n" if len(set(links)) > 1 else ""
+            found.append(head_line + plans[0][:20_000 // len(set(links))])
         # A written owner answer can go beyond the plan's options (#228); it is not scope drift.
         receipts = [c["body"] for c in rows if bot(c) and c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
         if receipts:
-            decision = receipts[-1].split("\n\n<!--", 1)[0][:2_000]
+            decisions.append((f"#{link}: " if len(set(links)) > 1 else "") + receipts[-1].split("\n\n<!--", 1)[0][:2_000])
+    plan = "\n\n".join(found) or "No linked plan found."
+    decision = "\n\n".join(decisions) or "none"
     files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
     diffs, unreviewed = diff_sections(files)
     try:

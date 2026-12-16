@@ -36,7 +36,13 @@ flowchart LR
 
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past pumps, pump amounts, diapers, measurements, notes and corrections.
-Core verifies appends. Its Timeline folds events by original ID into current entries.
+Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
+It verifies both bytes and decoded events before confirming a save. Stopping both
+timers atomically replaces the file with its complete prefix and two v2 stop lines.
+Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
+merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
+confirmed IDs. State files sit beside the journal.
+Timeline folds events by original ID into current entries.
 Summary reads that projection for last-logged times and independent open
 sessions. Only bottles and nursing affect the next-feed estimate.
 Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.
@@ -243,6 +249,19 @@ Read-only preflight picks one candidate per run; checkout-free `assign` job
 re-reads every hashed input before one assignment or major review. Queue:
 FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
 (`canary.canary_day`) goes first and may take one slot above the cap.
+Batch (coordinator decision 2026-12-16, owner asked; measured: an app PR
+costs 1–2 Mac-hours, #296/#300/#301 conflicted with each other and main):
+the selected idea takes up to 2 more ready ideas, FIFO, into one Copilot
+task when each plan is `risk: low`, role `implementer` (no sensitive box,
+no owner decision) and shares a backticked code path with the batch. Never
+batched: canaries, titles naming sync, plans touching `supabase/`,
+`Packages/Core/Sources/` (data, journal format), entitlements, plists,
+`scripts/testflight-upload.sh` or `.github/`, ideas already in flight. The
+verifier binds each partner's issue, plan, timeline and history. The
+assign step posts an owner marker on each partner (holds it out of FIFO
+while the host is Copilot-assigned), then assigns once with every plan link
+and `Fixes #A`, `Fixes #B` per line (`Part of #N` for undelivered; that
+issue stays open and re-enters FIFO).
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
@@ -267,7 +286,8 @@ merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:
 
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 once per PR (build critic model, no tools, threat detection; collect sends
-failed-job log errors, annotations, files they name + `project.yml`, diff).
+failed-job log errors, annotations, files they name first (runner path stripped,
+deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
 Verified `Factory diagnosis (v1)` comment → repair links it in one owner
 `@copilot` round; that head gets no generic nudge. Red round on a later
 head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + #147
@@ -284,7 +304,8 @@ nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group)
 names failed jobs + first 5 failure annotations; round 2 adds "The previous
 attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed, #147 row only;
-green + CLEAN head (or DIRTY, conflict budget left) unparks itself next wake. Conflict: own budget, one nudge
+green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake; green = REST `clean`,
+or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
 per new `main` SHA, 3 per PR, never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
@@ -391,7 +412,9 @@ merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = 2 macOS jobs (`build` + `testflight`). 6-hourly schedule rebuilds both unsigned
+`ci-ios`. Main push = 2 macOS jobs (`build` + `testflight`). `build` skips a push whose
+`before...sha` diff has no `TRIGGERS` path (2026-12-16: 5 factory-only main builds queued ahead of app
+`ci-ios` on 2 macOS slots); any doubt builds. 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs

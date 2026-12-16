@@ -25,6 +25,9 @@ proof of enforcement.
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up
   ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
+- Sync opt-in upgrade keeps the pre-upgrade journal beside it for 7 days,
+  same file protection, in device backups too, then deletes it
+  ([recorded choice B](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)).
 - 2026-12-11: owner authorized publication before hardening after a scan of
   all refs, commits, issues and PRs (15 commits, no personal-term hits, only
   noreply author emails). Scan did not cover artifacts, logs, attachments or
@@ -78,6 +81,9 @@ proof of enforcement.
 - `supabase-deploy.yml` deploys migrations and Edge Functions on `main`
   pushes touching `supabase/**`. The `supabase` environment holds deploy
   credentials. The deploy job masks the project secret key before use.
+  CLI output reaches the log only on a failed step: last 20 lines through
+  `scripts/supabase_redact.py` (token, DB password raw and URL-encoded,
+  project ref, key and JWT shapes, URL credentials → `***`).
 - Gateway JWT verification is off for `apns-selftest`. The function checks
   the project secret key before signing or sending requests
   ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).

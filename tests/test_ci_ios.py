@@ -45,9 +45,9 @@ elif sys.argv[1:] == ["simctl", "list", "devices", "available", "-j"]:
     print(json.dumps(inventory))
 elif sys.argv[1:3] == ["simctl", "create"]:
     print("FRESH-UDID")
-elif sys.argv[1:5] == ["simctl", "ui", "FRESH-UDID", "appearance"]:
+elif sys.argv[1:4] == ["simctl", "ui", "FRESH-UDID"] and sys.argv[4] in ("appearance", "increase_contrast"):
     with open("build-args", "a") as log:
-        print(f"appearance {sys.argv[5]}", file=log)
+        print(f"{sys.argv[4]} {sys.argv[5]}", file=log)
 elif sys.argv[1:3] == ["simctl", "bootstatus"]:
     sys.exit(1 if os.environ.get("BOOT_FAILS") else 0)
 elif sys.argv[1:3] == ["simctl", "delete"]:
@@ -56,7 +56,12 @@ else:
     sys.exit("Unexpected xcrun arguments")
 """,
                 "sleep": '#!/bin/sh\nprintf "%s\\n" "$@" >> delays\n',
-                "xcodebuild": '#!/bin/sh\nprintf "%s\\n" "$@" >> build-args\n',
+                "xcodebuild": """#!/bin/sh
+if [ "$TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST" = 1 ]; then
+    echo "capture increased contrast" >> build-args
+fi
+printf '%s\\n' "$@" >> build-args
+""",
             }.items():
                 stub = root / command
                 stub.write_text(script)
@@ -104,13 +109,17 @@ else:
             "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
         ]
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
+        contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         # Build while the fresh simulator's first boot migrates data (~6 min, run 49653330748); test after boot.
         self.assertEqual(args, [
             *common[:7], "build-for-testing",
-            "appearance light", *common, f"-skip-testing:{test}", "-skip-testing:QATour",
+            "appearance light", *common, f"-skip-testing:{test}", f"-skip-testing:{contrast}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
+            "increase_contrast enabled", "capture increased contrast", *common, f"-only-testing:{contrast}",
+            "-resultBundlePath", "/runner-temp/QuickLogContrast.xcresult", "test-without-building",
+            "increase_contrast disabled",
         ])
 
     def test_failed_background_boot_stops_before_any_test(self):
@@ -144,6 +153,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
              for mode in ("light", "dark", "night", "ax")]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
               ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
+    shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
 
     def export(self, names):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
@@ -154,7 +164,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             stub.write_text("""#!/bin/sh
 case "$5:$7" in
     "$RUNNER_TEMP/QuickLog.xcresult:$RUNNER_TEMP/quick-log-attachments"|\
-"$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-dark") exit 0 ;;
+"$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-dark"|\
+"$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-contrast") exit 0 ;;
     *) exit 1 ;;
 esac
 """)
@@ -163,16 +174,27 @@ esac
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
                 "ScLbtAAAAABJRU5ErkJggg=="
             )
-            for dark in (False, True):
-                attachments = root / ("quick-log-attachments-dark" if dark else "quick-log-attachments")
+            def bundle(name):
+                if name.startswith(("quick-log-contrast-", "timeline-contrast-")):
+                    return "-contrast"
+                if "-dark-" in name:
+                    return "-dark"
+                return ""
+
+            for suffix in ("", "-dark", "-contrast"):
+                attachments = root / f"quick-log-attachments{suffix}"
                 attachments.mkdir()
                 by_test = {}
-                selected = [name for name in names if ("-dark-" in name) == dark]
+                selected = [name for name in names if bundle(name) == suffix]
                 for index, name in enumerate(selected):
                     filename = f"{index}.png"
                     (attachments / filename).write_bytes(png)
-                    test = "testSyntheticQuickLogDark" if dark else "testSyntheticQuickLog"
-                    if "-night-" in name:
+                    test = {
+                        "-dark": "testSyntheticQuickLogDark",
+                        "-contrast": "testSyntheticQuickLogIncreasedContrast",
+                        "": "testSyntheticQuickLog",
+                    }[suffix]
+                    if not suffix and "-night-" in name:
                         test = "testSyntheticQuickLogNight"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
@@ -203,7 +225,7 @@ esac
                 result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
-                        "quick-log-light-both", "quick-log-dark-pumping"):
+                        "quick-log-light-both", "quick-log-dark-pumping", "quick-log-contrast-night-2"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)

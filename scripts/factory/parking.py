@@ -9,7 +9,7 @@ from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 PARKED = "factory:parked"
 BOTS = {BOT_ID, COPILOT_ID}
 REPAIR_PARK = re.compile(r"Parked: two repair requests did not fix this PR\.(?: Owner review needed\.)?\n\n"
-                         r"<!-- factory-repair:parked:v1:[a-f0-9]{40} -->")
+                         r"<!-- factory-repair:parked:v1:([a-f0-9]{40}) -->")
 CONFLICT_NUDGE = re.compile(r"<!-- factory-watchdog:conflict:v1:[a-f0-9]{40}:([a-f0-9]{40}) -->\Z")
 
 
@@ -97,8 +97,9 @@ def resume_pr(repo, item):
     if not latest or latest["event"] != "labeled" or (latest.get("actor") or {}).get("id") != BOT_ID:
         return None
     comments = api(f"{path}/comments?per_page=100", paginate=True)
-    if not any(c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"] and REPAIR_PARK.fullmatch(c["body"])
-               for c in comments):
+    parks = [m[1] for c in comments if c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"]
+             and (m := REPAIR_PARK.fullmatch(c["body"]))]
+    if not parks:
         return None
     pr = api(f"repos/{repo}/pulls/{number}")
     live, state = {label["name"] for label in pr["labels"]}, pr["mergeable_state"]
@@ -111,7 +112,11 @@ def resume_pr(repo, item):
     head = pr["head"]["sha"]
     phase = diagnose.state(comments)
     answered = any("<!-- factory-diagnose-fix:v1:" in c["body"] for c in comments)
-    if state == "clean":
+    # #296 stayed parked 11:35-11:44Z on a green draft: REST mergeable_state was not "clean" yet. Not dirty,
+    # mergeable and required CI green is enough; admission re-verifies everything before the queue.
+    clean = state == "clean" or state != "dirty" and pr.get("mergeable") is True and diagnose.green(repo, head)
+    # Same head as the newest park: its merge group failed (#301 looped park → unpark → queue). Wait for a push.
+    if clean and head != parks[-1]:
         why = "is green and clean"
     elif state == "dirty" and len(spent) < 3:
         why = "only conflicts with `main`; conflict repair applies"
@@ -121,6 +126,7 @@ def resume_pr(repo, item):
     elif phase == "ready" and not answered and diagnose.diagnosis(comments, head):
         why = "has a factory diagnosis; one fix round"
     else:
+        print(f"#{number} stays parked: mergeable_state {state}, diagnosis {phase}.")
         return None
     run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
     write_json(f"{path}/comments", "POST", {"body": f"Unparked: head {head} {why}.\n\n"

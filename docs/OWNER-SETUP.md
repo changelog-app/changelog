@@ -340,10 +340,13 @@ Copy the 64 characters it prints. This is `PUSH_HOOK_SECRET`.
    - API keys: Read only
    - API key secrets: Read only
    - Edge Functions: Read and write
+   - Connection pooling (under Database): Read only
 
    `supabase link` needs the first three, and deploying functions needs Edge
-   Functions. Database changes sign in with `SUPABASE_DB_PASSWORD`, which these
-   permissions don't limit. Copy the token (it starts with `sbp_fc`). This is
+   Functions. Connection pooling lets `link` save the IPv4 pooler address.
+   GitHub's runners have no IPv6, so without it database changes stop with
+   "IPv6 is not supported on your current network". Database changes sign in
+   with `SUPABASE_DB_PASSWORD`, which these permissions don't limit. Copy the token (it starts with `sbp_fc`). This is
    `SUPABASE_ACCESS_TOKEN`.
 2. In GitHub, open the changelog repository > Settings > Environments >
    `supabase`. It's already set up for `main` only with no required reviewers,

@@ -29,6 +29,7 @@ STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 PATH = re.compile(r"(?<![\w/.-])((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests"
                   r"|QATour|scripts|tests|docs)/[\w+./-]+\.(?:swift|py|rb|sh|yml|json|md))")
+WORKSPACE = re.compile(r"/(?:Users|home)/runner/work/[^/\s]+/[^/\s]+/")
 # #296: a 300-char line cap cut the decisive `strip holds FFF8EC×4579`; the agent answered `unknown`.
 LOG_CAP, LINE_CAP, FILE_CAP, FILES = 16_000, 1_000, 40_000, 8
 
@@ -68,6 +69,15 @@ def request(repo, n, head, write):
             "actor": owner_login(), "trigger_label": "factory-diagnose"})}})
 
 
+def green(repo, head):
+    """Required CI runs on `head` all passed (ci-ios may skip: factory-only paths)."""
+    runs = [r for page in json.loads(read("--paginate", "--slurp", f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100"))
+            for r in page["check_runs"] if r["app"]["id"] == CI_APP and r["name"] in REQUIRED]
+    return {r["name"] for r in runs} == set(REQUIRED) and all(
+        r["status"] == "completed" and (r["conclusion"] == "success" or r["name"] == "ci-ios" and r["conclusion"] == "skipped")
+        for r in runs)
+
+
 def failures(repo, head):
     """Failed required check runs on `head`: failure, or cancelled by its timeout."""
     runs = [r for page in json.loads(read("--paginate", "--slurp", f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100"))
@@ -96,8 +106,16 @@ def excerpt(log):
     return text[:LOG_CAP] + ("\n[log excerpt truncated]" if len(text) > LOG_CAP else "")
 
 
+def evidence_paths(evidence, changed):
+    """Files the failure names first (runner workspace prefix stripped), then project.yml, then changed Swift.
+    #313: the failing test, named only by its absolute path, sat behind project.yml, repeated script mentions
+    from the whole log and changed files; it never reached the prompt and the agent answered `unknown`."""
+    named = PATH.findall(WORKSPACE.sub("", evidence))
+    return list(dict.fromkeys([*named, "project.yml", *(f for f in changed if f.endswith(".swift"))]))
+
+
 def contents(repo, head, paths):
-    """Files the evidence names, at the PR head, within FILE_CAP."""
+    """Files the evidence names, at the PR head, within FILE_CAP; an oversized file is skipped, not a stop."""
     blocks, total = [], 0
     for path in paths[:FILES]:
         try:
@@ -106,7 +124,7 @@ def contents(repo, head, paths):
             continue
         block = f"--- {path} (numbered)\n" + "\n".join(f"{i}: {line}" for i, line in enumerate(text.splitlines(), 1))
         if total + len(block) > FILE_CAP:
-            break
+            continue
         blocks.append(block)
         total += len(block)
     return "\n\n".join(blocks) or "none"
@@ -120,16 +138,15 @@ def collect():
     failed = failures(repo, head)
     if not failed:
         raise ValueError("No failed required check on the bound head")
-    evidence, named = [], ["project.yml"]
+    evidence = []
     for r, notes in failed:
         log = read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{r['id']}/logs")
         lines = [f"- {n.get('path')}:{n.get('start_line')}: {' '.join(str(n.get('message') or '').split())[:LINE_CAP]}"
                  for n in notes[:20]]
         evidence.append(f"Job {r['name']}: {r['conclusion']}\nAnnotations:\n" + ("\n".join(lines) or "none")
                         + f"\nLog excerpt:\n{excerpt(log)}")
-        named += [p for p in PATH.findall(log + "\n".join(lines)) if p not in named]
     files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
-    named += [f["filename"] for f in files if f["filename"].endswith(".swift") and f["filename"] not in named]
+    named = evidence_paths("\n\n".join(evidence), [f["filename"] for f in files])
     diffs, unreviewed = diff_sections(files)
     text = (f"Head SHA: {head}\n\nPull request: {pr['title'][:200]}\n\n" + "\n\n".join(evidence)
             + f"\n\nRepository files at the head:\n\n{contents(repo, head, named)}"
