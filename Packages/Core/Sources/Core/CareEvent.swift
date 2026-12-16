@@ -92,6 +92,16 @@ public struct CareEvent: Codable, Equatable, Identifiable, Sendable {
     self.hlc = hlc ?? HLC(wall: Self.milliseconds(date) ?? 0, counter: 0)
   }
 
+  /// Content equality. Excludes `hlc`: the journal stamps it on append, so the caller's copy
+  /// differs. Merge compares `hlc` separately; stored bytes are verified exactly.
+  public static func == (lhs: CareEvent, rhs: CareEvent) -> Bool {
+    lhs.id == rhs.id && lhs.date == rhs.date && lhs.kind == rhs.kind && lhs.by == rhs.by
+  }
+
+  func stamped(_ hlc: HLC) -> CareEvent {
+    CareEvent(storedID: id, date: date, kind: kind, by: by, hlc: hlc)
+  }
+
   static func milliseconds(_ date: Date) -> Int64? {
     Int64(exactly: (date.timeIntervalSince1970 * 1000).rounded())
   }

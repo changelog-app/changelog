@@ -24,12 +24,14 @@ extension Journal {
 
     // A v1 combined stop represents two events with one indivisible line.
     var originalLines: [UUID: Range<Int>] = [:]
-    let history = try Self.replay(bytes) { record, range in
-      for (index, event) in record.enumerated() {
+    let history = try Self.replay(bytes)
+    guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
+    for line in history.lines {
+      let range = line.bytes.startIndex..<(line.bytes.endIndex + 1)
+      for (index, event) in (line.events ?? []).enumerated() {
         originalLines[event.id] = index == 0 ? range : range.upperBound..<range.upperBound
       }
     }
-    guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
     // A backup must stand on its own. Local entries cannot supply missing correction or stop targets.
     try validateRestoreHistory(events)
     let merged = try Self.merge(history.events, events)
@@ -83,7 +85,9 @@ extension Journal {
       throw error
     }
     let stored = try readBack(stage, 0)
-    guard stored == bytes, try Self.replay(stored).events == events else {
+    guard stored == bytes,
+      try Self.replay(stored).events.elementsEqual(events, by: CareEvent.sameRecord)
+    else {
       throw JournalError.verificationFailed
     }
     // POSIX rename atomically replaces the live inode on both Darwin and Linux.
@@ -124,7 +128,7 @@ extension Journal {
     for (index, event) in incoming.enumerated() {
       guard seen.insert(event.id).inserted else { throw JournalError.restoreConflict }
       guard let anchor = positions[event.id] else { continue }
-      guard local[anchor] == event else { throw JournalError.restoreConflict }
+      guard CareEvent.sameRecord(local[anchor], event) else { throw JournalError.restoreConflict }
       anchors.append((anchor, index))
     }
     guard anchors.count < incoming.count else { return local }

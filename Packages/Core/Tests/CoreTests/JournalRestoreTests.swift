@@ -43,7 +43,8 @@ struct JournalRestoreTests {
       let edit = event(3, .correction(entryID: note.id, replacement: revised, observed: [note.id]))
       let localOnly = event(3, .diaper(.mixed))
       for record in [existing, note, localOnly] { try await journal.append(record) }
-      #expect(try await journal.restore([earlier, note, edit]) == 2)
+      let savedNote = try #require(try await journal.eventsForBackup().first { $0.id == note.id })
+      #expect(try await journal.restore([earlier, savedNote, edit]) == 2)
       let restored = try await journal.load()
       #expect(restored == [earlier, existing, note, localOnly, edit])
       #expect(Timeline(events: restored).entries.first { $0.id == note.id }?.value == revised)
@@ -63,6 +64,7 @@ struct JournalRestoreTests {
       let collision = CareEvent(id: stop.id, date: stop.date, kind: .diaper(.wet))
       for batch in [
         [extra, extra], [extra, collision], [extra, overlap],
+        [start.stamped(.init(wall: 0, counter: 1))],
         [extra, event(6, .pumpStop(startID: start.id))],
         [extra, event(6, .correction(entryID: UUID(), replacement: nil))],
         [extra, event(6, .pump(amount: nil, duration: .greatestFiniteMagnitude))],
@@ -108,6 +110,8 @@ struct JournalRestoreTests {
       let journal = Journal(url: url)
       try await journal.append(event(1, .diaper(.mixed)))
       let original = try Data(contentsOf: url)
+      let directory = url.deletingLastPathComponent()
+      let before = try FileManager.default.contentsOfDirectory(atPath: directory.path)
       let faulty = Journal(url: url) { stage, offset in
         #expect(stage.deletingLastPathComponent() == url.deletingLastPathComponent())
         #expect(stage != url && offset == 0)
@@ -121,7 +125,7 @@ struct JournalRestoreTests {
       #expect(try Data(contentsOf: url) == original)
       let files = try FileManager.default.contentsOfDirectory(
         atPath: url.deletingLastPathComponent().path)
-      #expect(files == [url.lastPathComponent])
+      #expect(Set(files) == Set(before))
     }
   }
 

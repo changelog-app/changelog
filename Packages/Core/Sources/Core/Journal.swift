@@ -40,11 +40,12 @@ public actor Journal {
   }
   private struct Record: Decodable {
     let events: [CareEvent]
+    let legacy: Bool
 
     init(from decoder: Decoder) throws {
       let keys = try decoder.container(keyedBy: RecordKey.self)
-      let legacy = !keys.contains(.version) && !keys.contains(.id) && !keys.contains(.kind)
-      if legacy && keys.contains(.nursingStopID) {
+      legacy = !keys.contains(.version)
+      if legacy && !keys.contains(.id) && !keys.contains(.kind) && keys.contains(.nursingStopID) {
         events = try TimersStopped(from: decoder).stops
       } else {
         events = [try CareEvent(from: decoder)]
@@ -53,19 +54,26 @@ public actor Journal {
   }
 
   let url: URL
-  private let now: @Sendable () -> Date
+  let now: @Sendable () -> Date
   let readBack: @Sendable (URL, UInt64) throws -> Data
+  let staged: StagedWrite
 
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
-    self.url = url
-    self.now = now
-    self.readBack = Self.readSuffix
+    self.init(url: url, now: now, staged: StagedWrite())
   }
 
   init(url: URL, readBack: @escaping @Sendable (URL, UInt64) throws -> Data) {
     self.url = url
     self.now = Date.init
     self.readBack = readBack
+    self.staged = StagedWrite()
+  }
+
+  init(url: URL, now: @escaping @Sendable () -> Date, staged: StagedWrite) {
+    self.url = url
+    self.now = now
+    self.readBack = Self.readSuffix
+    self.staged = staged
   }
 
   public func load(recovering event: CareEvent? = nil) throws -> [CareEvent] {
@@ -92,7 +100,9 @@ public actor Journal {
     }
     var timers: TimerState?
     try validate(event, expecting: value, events: history.events, timers: &timers)
-    try write([event], after: bytes, at: history.offset)
+    let stamped = stamp([event], history: history)
+    try write(stamped.events, after: bytes, at: history.offset)
+    checkpoint(stamped)
   }
 
   public func skippedLineCount() throws -> Int {
@@ -165,23 +175,37 @@ public actor Journal {
       guard stop.date >= open.date else { throw JournalError.invalidPumpTransition }
       stops.append(stop)
     }
-    if !stops.isEmpty { try write(stops, after: bytes, at: history.offset) }
-    return stops
+    guard !stops.isEmpty else { return [] }
+    let stamped = stamp(stops, history: history)
+    try write(stamped.events, after: bytes, at: history.offset)
+    checkpoint(stamped)
+    return stamped.events
   }
 
   private func write(_ events: [CareEvent], after bytes: Data, at offset: Int) throws {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
     var lines = Data()
     for event in events {
-      let line = try encoder.encode(event)
-      guard line.count <= Self.maximumLineBytes else { throw JournalError.lineTooLong }
-      lines.append(line)
+      lines.append(try Self.line(for: event))
       lines.append(0x0A)
     }
+    try commit(lines, decodingTo: events, after: bytes, at: offset, atomically: events.count > 1)
+  }
 
+  static func line(for event: CareEvent) throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let line = try encoder.encode(event)
+    guard line.count <= maximumLineBytes else { throw JournalError.lineTooLong }
+    return line
+  }
+
+  /// Appends complete lines at `offset`, dropping any torn tail, then verifies bytes and events.
+  func commit(
+    _ lines: Data, decodingTo events: [CareEvent], after bytes: Data, at offset: Int,
+    atomically: Bool
+  ) throws {
     // Both stops need independent v2 lines, but a crash must not commit only one.
-    if events.count > 1 {
+    if atomically {
       var options: Data.WritingOptions = .atomic
       #if os(iOS)
         options.insert(.completeFileProtectionUntilFirstUserAuthentication)
@@ -190,7 +214,7 @@ public actor Journal {
     }
     let writer = try FileHandle(forWritingTo: url)
     defer { try? writer.close() }
-    if events.count == 1 {
+    if !atomically {
       if offset < bytes.count { try writer.truncate(atOffset: UInt64(offset)) }
       try writer.seek(toOffset: UInt64(offset))
       try writer.write(contentsOf: lines)
@@ -212,10 +236,18 @@ public actor Journal {
 }
 
 extension Journal {
+  struct Line {
+    let bytes: Data
+    /// `nil`: valid but unsupported, kept verbatim and skipped.
+    let events: [CareEvent]?
+    let legacy: Bool
+  }
+
   struct Replay {
     var events: [CareEvent] = []
     var offset = 0
     var skipped = 0
+    var lines: [Line] = []
   }
 
   // Foundation accepts trailing commas. Ignore punctuation inside quoted strings.
@@ -245,27 +277,30 @@ extension Journal {
     return false
   }
 
-  static func replay(
-    _ data: Data, record: ([CareEvent], Range<Int>) -> Void = { _, _ in }
-  ) throws -> Replay {
-    let decoder = JSONDecoder()
+  /// One complete line, newline excluded. Merge applies the same rule to remote lines.
+  static func classify(_ line: Data) throws -> (events: [CareEvent]?, legacy: Bool) {
+    guard line.count <= maximumLineBytes, !hasTrailingComma(line) else {
+      throw JournalError.corrupted
+    }
+    do {
+      // JSONDecoder does not validate escapes or numbers in unused fields.
+      _ = try JSONSerialization.jsonObject(with: line)
+      let record = try JSONDecoder().decode(Record.self, from: line)
+      return (record.events, record.legacy)
+    } catch is CareEvent.Unsupported {
+      return (nil, false)
+    } catch {
+      throw JournalError.corrupted
+    }
+  }
+
+  static func replay(_ data: Data) throws -> Replay {
     var history = Replay(offset: data.startIndex)
     for end in data.indices where data[end] == 0x0A {
-      let line = data[history.offset..<end]
-      guard line.count <= maximumLineBytes, !hasTrailingComma(line) else {
-        throw JournalError.corrupted
-      }
-      do {
-        // JSONDecoder does not validate escapes or numbers in unused fields.
-        _ = try JSONSerialization.jsonObject(with: line)
-        let events = try decoder.decode(Record.self, from: line).events
-        record(events, history.offset..<(end + 1))
-        history.events += events
-      } catch is CareEvent.Unsupported {
-        history.skipped += 1
-      } catch {
-        throw JournalError.corrupted
-      }
+      let bytes = data[history.offset..<end]
+      let line = try classify(bytes)
+      if let events = line.events { history.events += events } else { history.skipped += 1 }
+      history.lines.append(Line(bytes: bytes, events: line.events, legacy: line.legacy))
       history.offset = end + 1
     }
     return history
@@ -304,6 +339,8 @@ extension Journal {
       else { throw JournalError.invalidLocation }
       try manager.removeItem(at: stageURL)
     }
+    try? StagedWrite.removeStrayTemps(in: directory)
+    removeExpiredUpgradeCopies(in: directory)
   }
 
   static func createEmptyFile(at url: URL) throws {
@@ -314,7 +351,7 @@ extension Journal {
     try Data().write(to: url, options: options)
   }
 
-  private func prepareFile() throws {
+  func prepareFile() throws {
     try prepareDirectory()
     if !FileManager.default.fileExists(atPath: url.path) {
       try Self.createEmptyFile(at: url)

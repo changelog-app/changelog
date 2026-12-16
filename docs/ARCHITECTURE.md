@@ -42,6 +42,9 @@ timers atomically replaces the file with its complete prefix and two v2 stop lin
 Manual [backup and restore](backup-format.md) uses the same event codec. Core
 validates the file and merges IDs in the journal actor. The app handles the
 share sheet, Files picker, preview and local unit preferences.
+Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
+merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
+confirmed IDs. State files sit beside the journal.
 Timeline folds events by original ID into current entries.
 Summary reads that projection for last-logged times and independent open
 sessions. Only bottles and nursing affect the next-feed estimate.
@@ -410,7 +413,9 @@ merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = 2 macOS jobs (`build` + `testflight`). 6-hourly schedule rebuilds both unsigned
+`ci-ios`. Main push = 2 macOS jobs (`build` + `testflight`). `build` skips a push whose
+`before...sha` diff has no `TRIGGERS` path (2026-12-16: 5 factory-only main builds queued ahead of app
+`ci-ios` on 2 macOS slots); any doubt builds. 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs

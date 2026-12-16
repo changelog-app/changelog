@@ -8,6 +8,12 @@ public enum BackupError: Error, Equatable {
   case invalidFile, unsupportedVersion
 }
 
+extension CareEvent {
+  static func sameRecord(_ lhs: CareEvent, _ rhs: CareEvent) -> Bool {
+    lhs == rhs && lhs.hlc == rhs.hlc
+  }
+}
+
 /// Keep submillisecond v1 timestamps (including correction payloads) when v2 would round them.
 struct BackupEvent: Codable {
   private struct LegacyEvent: Encodable {
@@ -56,7 +62,7 @@ struct BackupEvent: Codable {
     // A compact v1 record may fit where the v2 envelope does not. Never drop v2 metadata.
     let legacy = try compact.encode(LegacyEvent(event))
     guard legacy.count <= Journal.maximumLineBytes,
-      try JSONDecoder().decode(CareEvent.self, from: legacy) == event
+      try CareEvent.sameRecord(JSONDecoder().decode(CareEvent.self, from: legacy), event)
     else { throw JournalError.lineTooLong }
     return legacy
   }
