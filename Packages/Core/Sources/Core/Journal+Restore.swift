@@ -90,7 +90,7 @@ extension Journal {
     }
   }
 
-  private func installVerified(_ bytes: Data, events: [CareEvent]) throws {
+  func installVerified(_ bytes: Data, events: [CareEvent]) throws {
     let stage = stageURL
     try Self.createEmptyFile(at: stage)
     defer { try? FileManager.default.removeItem(at: stage) }
@@ -163,7 +163,7 @@ extension Journal {
     return result
   }
 
-  private static func hasSafePayload(_ event: CareEvent) -> Bool {
+  static func hasSafePayload(_ event: CareEvent) -> Bool {
     func valid(_ volume: Volume?) -> Bool {
       guard let volume else { return true }
       return volume.value > 0 && volume.value.isFinite
