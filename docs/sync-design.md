@@ -517,12 +517,13 @@ check):
   (pgTAP in `supabase/tests/database/`): RLS allow and deny cases for every table
   and RPC, invite expiry and single use, events append-only, function-only tables
   unreadable.
-- `deno check` and `deno test` for `supabase/functions` (payload builders,
-  session parity fixtures, JWT shape with a key generated at test time).
+- `deno check` and `deno test` for `supabase/functions`: generated signing
+  keys, cache races, request shapes, caller authorization and probe results.
 - `scripts/check-migrations.sh`: new migration files must not contain `drop`,
   `truncate`, `alter ... drop`, `rename`, or `delete from` (case-insensitive);
   existing migration files must not change. Check the full PR, merge-group
-  or push range. For a push with no prior SHA, check the entire tree.
+  or push range. For a push with no prior SHA, check the entire tree. Locally,
+  `scripts/check.sh BASE HEAD` selects the same committed range explicitly.
 - Swift tests unchanged in `ci-core`/`ci-ios`; no secrets in PR jobs.
 
 Deploy: `.github/workflows/supabase-deploy.yml`
@@ -571,9 +572,9 @@ deploy job reads the project's secret key with the access token, masks it
 
 1. Builds the provider token.
 2. `POST /3/device/<64 zero hex>` with `background`, `widgets` and
-   `liveactivity` headers: expects `400 BadDeviceToken` (proves HTTP/2, auth and
-   topics; `403` means a key or team problem; `TopicDisallowed` means a missing
-   capability).
+   `liveactivity` headers: expects `400 BadDeviceToken`. This checks Apple's
+   response to each request, not delivery to a phone. `403` can indicate a key
+   or team problem; `TopicDisallowed` can indicate a missing capability.
 3. Creates a channel on 2196 (expects 201 and a channel ID), broadcasts an
    `update` on it (expects 200), deletes it even if broadcast fails (expects 204).
 4. Builds a Sign in with Apple `client_secret` and posts a dummy code to
