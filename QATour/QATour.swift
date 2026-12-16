@@ -185,16 +185,6 @@ final class QATour {
     throw Gap(status: .failed, reason: "Not fully visible: \(targets)")
   }
 
-  func estimate(_ id: String, prefix: String) {
-    step(id) {
-      if !tab("Today").isSelected { try press(tab("Today")) }
-      let estimate = element("nextFeedEstimate")
-      try require(estimate)
-      try reveal([estimate], clearingLogTray: true)
-      try check(estimate.label.hasPrefix(prefix), "Unexpected estimate: \(estimate.label)")
-    }
-  }
-
   @discardableResult
   func requireProbe(_ text: String) throws -> String {
     let probe = element("qaProbe")
@@ -281,5 +271,17 @@ final class QATour {
       if max(red, green, blue) > 6 { return false }
     }
     return true
+  }
+}
+
+extension QATour {
+  func estimate(_ id: String, prefix: String) {
+    step(id) {
+      if !tab("Today").isSelected { try press(tab("Today")) }
+      let estimate = element("nextFeedEstimate")
+      try require(estimate)
+      try reveal([estimate], clearingLogTray: true)
+      try check(estimate.label.hasPrefix(prefix), "Unexpected estimate: \(estimate.label)")
+    }
   }
 }
