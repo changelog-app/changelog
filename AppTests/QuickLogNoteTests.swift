@@ -19,36 +19,48 @@ struct QuickLogNoteTests {
       return
     }
     #expect(try await journal.load().isEmpty)
+    #expect(store.failures.isEmpty)
     #expect(await store.save(.note("Synthetic note")))
   }
 
-  @Test func noteChangesStayUnconfirmedUntilVerified() async throws {
+  @Test func landedNoteChangesAppearInTimelineBeforeRetryConfirmsThem() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let journal = Journal(url: directory.appending(path: "events.jsonl")) { _, _ in Data() }
     let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
     let checkup = Date(timeIntervalSinceReferenceDate: 1000)
-    #expect(await !store.save(.note("Synthetic first note"), at: checkup))
-    #expect(store.entries.isEmpty)
-    #expect(store.savedCount == 0)
-    #expect(await store.retry())
-
+    let note = CareEvent(date: checkup, kind: .note("Synthetic first note"))
+    #expect(await !store.save(note))
     let original = try #require(store.entries.first)
-    #expect(original.value.date == checkup)
-    let edited = Entry.note(date: original.value.date, text: "Synthetic second note")
-    #expect(await !store.correct(original.id, replacement: edited))
-    #expect(store.entries == [original])
-    #expect(store.savedCount == 1)
-    #expect(await store.retry())
-    #expect(store.entries.first?.value == edited)
+    #expect(original.id == note.id)
+    #expect(original.value == .note(date: checkup, text: "Synthetic first note"))
+    #expect(store.failures == [note])
+    #expect(store.savedCount == 0)
+    #expect(await store.retry(note.id))
+    #expect(store.banner == .saved(note))
 
-    #expect(await !store.correct(original.id, replacement: nil))
+    let edited = Entry.note(date: checkup, text: "Synthetic second note")
+    let editID = UUID()
+    #expect(
+      await !store.correct(note.id, replacement: edited, expecting: original.value, eventID: editID)
+    )
     #expect(store.entries.first?.value == edited)
-    #expect(store.savedCount == 2)
-    #expect(await store.retry())
+    #expect(store.failures.map(\.id) == [editID])
+    #expect(store.savedCount == 1)
+    #expect(await store.retry(editID))
+
+    let deleteID = UUID()
+    #expect(await !store.correct(note.id, replacement: nil, expecting: edited, eventID: deleteID))
     #expect(store.entries.isEmpty)
+    #expect(store.undoEntry == nil)
+    #expect(store.failures.map(\.id) == [deleteID])
+    #expect(store.savedCount == 2)
+    #expect(await store.retry(deleteID))
+    #expect(store.entries.isEmpty)
+    #expect(store.undoEntry?.value == edited)
+    #expect(store.failures.isEmpty)
     #expect(store.savedCount == 3)
-    #expect(try await journal.load().count == 3)
+    #expect(try await journal.load().map(\.id) == [note.id, editID, deleteID])
   }
 }

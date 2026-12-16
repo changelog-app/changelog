@@ -54,9 +54,17 @@ Repair job runs from `main` when assignment is enabled: owner credential in
 `factory-assign` only for the comment POST, read-only workflow token for
 PR state and check runs. Recheck open same-repository Copilot PR and
 expected head before posting; never nudge an active session. Triggers:
-conflict, failed required check, failed dequeue. Shared budget: fixed text
+failed required check, failed dequeue. A required job cancelled by its
+timeout (failure annotation "has exceeded the maximum execution time",
+steps ran) is a failed check and a red round; superseded cancels are not
+(coordinator relay 2026-12-16, #301/#296/#300 sat silent 1-3 h). Shared budget: fixed text
 once per head, max twice per PR. Next failing head → park PR
-(`factory:parked`, workflow token), slot frees, no owner ping. Unrelated red
+(`factory:parked`, workflow token), slot frees, no owner ping; #147 row
+only. Parked PR whose head is green and CLEAN, or DIRTY with conflict
+budget left, unparks itself on the next wake (`stop`; bot park label +
+unedited repair notice only; owner parks stay; #291 parked pre-#305). Conflict (DIRTY after `main` moved) has its own budget: one nudge
+per new `main` SHA, max 3 per PR; never spends the red-CI budget, never
+parks (coordinator relay 2026-12-16, #296/#291 parked while only DIRTY). Unrelated red
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
 not a red round; `stop` re-runs failed jobs up to 3 times per head, 30 min

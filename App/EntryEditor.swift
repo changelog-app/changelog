@@ -13,8 +13,6 @@ struct EntryEditor: View {
   @State private var draft: EntryDraft
   @State private var amountTarget: UUID?
   @State private var confirmingRemoval = false
-  @State private var pendingID: UUID?
-  @State private var rejected = false
   @State private var choosingDiaperKind = false
 
   init(store: QuickLogStore, entry: TimelineEntry) {
@@ -65,12 +63,6 @@ struct EntryEditor: View {
     .interactiveDismissDisabled(store.phase == .working)
     .onChange(of: scenePhase) {
       if scenePhase != .active { confirmingRemoval = false }
-    }
-    .onChange(of: store.banner) {
-      if case .saved(let event) = store.banner, event.id == pendingID {
-        pendingID = nil
-        dismiss()
-      }
     }
   }
 
@@ -143,16 +135,9 @@ struct EntryEditor: View {
       if entry != nil {
         deletion
       }
-      if let banner = editorBanner {
-        QuickLogBanner(banner: banner, phase: store.phase) {
-          Task {
-            if store.phase == .unavailable {
-              await store.refresh()
-            } else if await store.retry(), pendingID != nil {
-              pendingID = nil
-              dismiss()
-            }
-          }
+      if store.banner == .unreadable {
+        QuickLogBanner(banner: .unreadable, phase: store.phase) {
+          Task { await store.refresh() }
         }
         .listRowBackground(palette.background)
       }
@@ -162,15 +147,6 @@ struct EntryEditor: View {
     .scrollContentBackground(.hidden)
     .background(palette.background)
     .foregroundStyle(palette.textPrimary)
-  }
-
-  private var editorBanner: QuickLogStore.Banner? {
-    switch store.banner {
-    case .failed(let event) where event.id == pendingID: store.banner
-    case .rejected where rejected || pendingID != nil: store.banner
-    case .unreadable: store.banner
-    default: nil
-    }
   }
 
   @ViewBuilder private var noteFields: some View {
@@ -286,29 +262,27 @@ extension EntryEditor {
   }
 
   private func submit(_ replacement: Entry?) {
+    let eventID = UUID()
     Task {
       let saved: Bool
       if replacement != nil, let pumpAmountChange {
-        saved = await store.save(pumpAmountChange)
+        saved = await store.save(CareEvent(id: eventID, kind: pumpAmountChange))
       } else if let entry {
-        saved = await store.correct(entry.id, replacement: replacement, expecting: entry.value)
+        saved = await store.correct(
+          entry.id, replacement: replacement, expecting: entry.value, eventID: eventID)
       } else {
         switch replacement {
         case .growth(let date, let measurement):
-          saved = await store.save(.growth(measurement), at: date)
+          saved = await store.save(CareEvent(id: eventID, date: date, kind: .growth(measurement)))
         case .note(let date, let text):
-          saved = await store.save(.note(text), at: date)
+          saved = await store.save(CareEvent(id: eventID, date: date, kind: .note(text)))
         default: return
         }
       }
-      if saved {
+      if saved || store.failures.contains(where: { $0.id == eventID }) {
         dismiss()
-      } else {
-        switch store.banner {
-        case .failed(let event): pendingID = event.id
-        case .rejected: rejected = true
-        default: break
-        }
+      } else if case .rejected = store.banner, store.resultID == eventID {
+        dismiss()
       }
     }
   }

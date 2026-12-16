@@ -28,7 +28,8 @@ class RepairTests(unittest.TestCase):
 
     def test_one_post_per_head_two_per_pr_then_park_and_no_post_after_halt_or_session_start(self):
         comments, timeline = [], []
-        latest = PR
+        red = PR | {"mergeable_state": "clean"}
+        latest = red
         def api(path, **_):
             return comments if "/comments?" in path else timeline if "/timeline?" in path else latest
         def post(path, token, body):
@@ -36,20 +37,24 @@ class RepairTests(unittest.TestCase):
             comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
             return comments[-1]
         parked = []
-        self.worker.update(api=api, queue=lambda *_: "clear", api_pages=lambda _: [{"check_runs": []}], credential=post,
-                           park=lambda issue, head: parked.append((issue, head)))
+        def runs(path):
+            head = path.split("/commits/")[1].split("/")[0]
+            return [{"check_runs": [{"id": 5, "name": "ci-core", "app": {"id": 15368}, "head_sha": head,
+                                     "status": "completed", "conclusion": "failure"}]}]
+        self.worker.update(api=api, queue=lambda *_: "clear", api_pages=runs, credential=post,
+                           park=lambda issue, head: parked.append((issue, head)), detail=lambda *_: "")
         def wake():
             self.worker["repair"](latest, REPO, [], 17, "synthetic")
         for label in ("factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:stalled"):
-            latest = PR | {"labels": [{"name": label}]}
+            latest = red | {"labels": [{"name": label}]}
             wake()
-        latest = PR
+        latest = red
         timeline.append({"event": "copilot_work_started", "created_at": "t", "performed_via_github_app": {"id": 1143301}})
         wake()
         self.assertEqual(comments, [])
         timeline.clear()
         for head, count in [(HEAD, 1), (HEAD, 1), ("c" * 40, 2), ("d" * 40, 2)]:
-            latest = PR | {"head": PR["head"] | {"sha": head}}
+            latest = red | {"head": PR["head"] | {"sha": head}}
             wake()
             self.assertEqual(len(comments), count)
         self.assertEqual(parked, [(f"repos/{REPO}/issues/7", "d" * 40)])
@@ -57,27 +62,46 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["repair"]["permissions"]["pull-requests"],
                          "write")
         comments.clear()
-        self.worker["api"] = Mock(side_effect=[[], [], PR, [], PR, [], [], PR | {"labels": [{"name": "factory:halt"}]}])
-        self.worker["repair"](PR, REPO, [], 17, "synthetic")
+        self.worker["api"] = Mock(side_effect=[[], [], red, [], red, [], [], red | {"labels": [{"name": "factory:halt"}]}])
+        self.worker["repair"](red, REPO, [], 17, "synthetic")
         self.assertFalse(comments)
 
-    def test_dirty_after_queue_removal_gets_one_conflict_nudge_per_head(self):
-        # #240: a merge_conflict removal forms no merge group (beforeCommit null); repair raised and skipped 90 min.
+    def test_conflict_gets_own_budget_one_per_main_sha_three_per_pr_never_park(self):
+        # #296, #291: DIRTY after main moved (#248, #252), parked because red-CI rounds had spent the budget.
+        # #240: a merge_conflict removal forms no merge group (beforeCommit null).
         event = {"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",
                  "actor": {"login": "github-merge-queue", "databaseId": 1}, "beforeCommit": None}
         removed = {"data": {"repository": {"pullRequest": {"headRefOid": HEAD, "mergeQueueEntry": None,
                    "autoMergeRequest": None, "timelineItems": {"nodes": [event]}}}}}
-        comments = []
+        red_nudges = [{"user": OWNER, "body": self.worker["message"](7, h, self.worker["PROBLEM"]),
+                       "created_at": "t", "updated_at": "t"} for h in ("c" * 40, "d" * 40)]
+        comments, parked, main = list(red_nudges), [], ["e" * 40]
         def api(path, **_):
+            if path.endswith("/commits/main"):
+                return {"sha": main[0]}
             return comments if "/comments?" in path else [] if "/timeline?" in path else PR
         def post(path, token, body):
             comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
             return comments[-1]
         self.worker.update(api=api, run=lambda *_: json.dumps(removed), credential=post,
-                           api_pages=lambda _: [{"check_runs": []}])
-        for _ in range(2):
+                           api_pages=lambda _: [{"check_runs": []}], park=lambda *a: parked.append(a))
+        for sha in ("e" * 40, "e" * 40, "f" * 40, "1" * 40, "2" * 40):
+            main[0] = sha
             self.worker["repair"](PR, REPO, [], 17, "synthetic")
-        self.assertEqual([c["body"] for c in comments], [self.worker["message"](7, HEAD, self.worker["PROBLEM"])])
+        nudges = [c["body"] for c in comments[2:]]
+        self.assertEqual(nudges, [self.worker["conflict_text"](7, HEAD, s) for s in ("e" * 40, "f" * 40, "1" * 40)])
+        self.assertTrue(nudges[0].startswith(f"@copilot `main` moved to {'e' * 40} and PR #7 now conflicts"))
+        self.assertEqual(parked, [])
+        self.assertEqual(self.worker["budget"](comments, 7, HEAD, 17), {"c" * 40, "d" * 40})
+
+    def test_park_notice_names_no_owner_step_and_matches_auto_unpark(self):
+        from scripts.factory import parking
+        calls = []
+        self.worker["run"] = lambda *args: calls.append(args)
+        self.worker["park"](f"repos/{REPO}/issues/7", HEAD)
+        body = calls[1][-1].removeprefix("body=")
+        self.assertNotIn("Owner", body)
+        self.assertTrue(parking.REPAIR_PARK.fullmatch(body), body)
 
     def test_nudge_names_failed_jobs_and_first_failure_annotations(self):
         # #253: two rounds on one XCTest assertion; the bare nudge let Copilot chase SwiftLint instead.
@@ -108,6 +132,28 @@ class RepairTests(unittest.TestCase):
         self.worker["repair"](latest, REPO, [], 17, "synthetic")
         self.assertEqual(len(comments), 2)
         self.assertIn("The previous attempt did not fix this failure.", comments[1]["body"])
+
+    def test_timed_out_job_is_a_failure_with_its_annotation_in_the_nudge(self):
+        comments, notes = [], {9: [{"annotation_level": "failure", "path": ".github", "start_line": 1,
+                                    "message": "The job has exceeded the maximum execution time of 30m0s"}],
+                               10: [{"annotation_level": "failure", "message": "The operation was canceled."}]}
+        def api(path, **_):
+            if "/annotations" in path:
+                return notes[int(path.split("/check-runs/")[1].split("/")[0])]
+            return comments if "/comments?" in path else [] if "/timeline?" in path else latest
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        run = {"id": 9, "name": "ci-ios", "app": {"id": 15368}, "head_sha": HEAD, "status": "completed",
+               "conclusion": "cancelled"}
+        latest = PR | {"mergeable_state": "blocked"}
+        for check, nudged in ((run | {"id": 10}, False), (run, True)):
+            self.worker.update(api=api, queue=lambda *_: "clear", credential=post,
+                               api_pages=lambda _, check=check: [{"check_runs": [check]}])
+            self.worker["repair"](latest, REPO, [], 17, "synthetic")
+            self.assertEqual(len(comments), int(nudged))
+        self.assertIn("Failed: ci-ios.\n- ci-ios .github:1: The job has exceeded the maximum execution time of 30m0s",
+                      comments[0]["body"])
 
     def test_build_critic_must_fix_gets_one_linked_copilot_round(self):
         url = f"https://github.com/{REPO}/pull/7#issuecomment-55"
@@ -153,8 +199,9 @@ class RepairTests(unittest.TestCase):
         problem = self.worker["problem"]
         clean = PR | {"mergeable_state": "clean"}
         core = {"id": 1, "name": "ci-core", "head_sha": HEAD, "app": {"id": 15368}, "status": "completed", "conclusion": "failure"}
-        self.assertEqual(problem(clean, [core], "clear"), self.worker["PROBLEM"])
-        self.assertEqual(problem(PR, [], "clear"), self.worker["PROBLEM"])
+        self.assertEqual(problem(clean, [core], "clear"), self.worker["CHECKS"])
+        self.assertEqual(problem(PR, [core], "clear"), self.worker["CONFLICT"])
+        self.assertEqual(problem(PR, [], "failed"), self.worker["CONFLICT"])
         self.assertEqual(problem(clean, [], "failed"), self.worker["QUEUE"])
         for runs, state in (([core | {"conclusion": "success"}], "clear"), ([core | {"app": {"id": 99}}], "clear"),
                             ([core | {"head_sha": BASE}], "clear"), ([core], "wait")):
@@ -173,6 +220,8 @@ class StopTests(unittest.TestCase):
                {"conclusion": "cancelled", "runner_name": "", "steps": []},
                {"conclusion": "skipped", "runner_name": None, "steps": []}]
 
+    notes = ()
+
     def run_stop(self, post, runs=None, jobs=None, main=()):
         from scripts.factory import repair
         pr = PR | {"labels": [], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
@@ -183,12 +232,16 @@ class StopTests(unittest.TestCase):
         def api(path, paginate=False):
             if "/pulls?state=open" in path:
                 return [pr]
+            if "labels=factory%3Aparked" in path:
+                return []
             if "/actions/workflows/ci.yml/runs?" in path:
                 return {"workflow_runs": list(main)}
             if "/actions/runs?" in path:
                 return {"workflow_runs": runs}
             if "/jobs?" in path:
                 return {"total_count": len(jobs), "jobs": jobs}
+            if "/check-runs/" in path and "/annotations" in path:
+                return list(self.notes)
             if "/actions/runs/5/attempts/" in path:
                 return self.RED | {"run_attempt": int(path.rsplit("/", 1)[1])}
             if "/issues/7/comments?" in path:
@@ -258,6 +311,21 @@ class StopTests(unittest.TestCase):
             posts.clear()
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=jobs, main=[later])
             self.assertFalse([p for p in posts if "rerun" in p[0] or "/147/" in p[0]])
+
+    def test_job_timeout_is_a_red_round_but_a_superseded_cancel_is_not(self):
+        # #301 49700580230, #296 49707660584, #300 49713613093: ci-ios hit 30 min, conclusion cancelled, 12 steps.
+        timeout = {"annotation_level": "failure", "message": "The job has exceeded the maximum execution time of 30m0s"}
+        jobs = [{"id": 8, "name": "ci-core", "conclusion": "success", "runner_name": "r1", "steps": [{}]},
+                {"id": 9, "name": "ci-ios", "conclusion": "cancelled", "runner_name": "r2", "steps": [{}] * 12}]
+        run = self.RED | {"conclusion": "cancelled", "run_started_at": "2026-12-16T03:52:52Z",
+                          "updated_at": "2026-12-16T04:23:28Z"}
+        for notes, minutes, rounds in (([timeout], "04:23:28", 1), ([{"annotation_level": "failure",
+                                       "message": "The operation was canceled."}], "04:23:28", 0), ([timeout], "03:58:00", 0)):
+            with self.subTest(notes=notes, minutes=minutes):
+                self.notes, posts = notes, []
+                self.run_stop(lambda path, method, body: posts.append(body["body"]),
+                              runs=[run | {"updated_at": f"2026-12-16T{minutes}Z"}], jobs=jobs)
+                self.assertEqual(sum("factory-ci-round:v1" in p for p in posts), rounds)
 
     def test_two_red_rounds_label_stalled_not_needs_decision(self):
         posts = []
