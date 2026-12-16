@@ -47,8 +47,10 @@ the `events.line` column and Realtime payloads. v1 lines stay readable.
 Common fields: `v` (2), `id` (UUID, lowercase), `type`, `at` (Unix ms, when it
 happened, rounded to whole ms at creation), `by` (caregiver ID: random UUID per
 person per log; `null` for legacy entries), `hlc` (`[wallMs, counter]`).
-Until sync assigns a caregiver and advances the clock, local writes use
-`by: null` and `hlc: [at, 0]`. Decoding v2 preserves both fields.
+Local writes use `by: null` until sync assigns a caregiver. Journal stamps
+`hlc` from its §3.2 clock on every local write. Decoding v2 preserves both
+fields. `CareEvent ==` skips `hlc` (caller's copy predates the stamp); merge
+compares it too.
 
 | `type` | Extra fields |
 |---|---|
@@ -93,9 +95,17 @@ Rules:
 ### 2.1 Upgrade of existing history
 
 At sync opt-in, rewrite the journal once with a staged atomic rewrite (verified
-temp file, `replaceItemAt`; same helper #234 needs). v1 events become v2 with the
+temp file, then `rename(2)` over the old file; same helper #234 needs). Not
+`replaceItemAt`: Linux Foundation 6.2 (CI) renames the wrong way. v1 events become v2 with the
 same `id` and `at`, `by: null`, `hlc: [at, 0]`. Identical v1 histories upgrade
 identically. Legacy entries show without attribution.
+
+`Journal.upgradeToV2()`: one actor call, no `await` between read and swap.
+v2 and unknown lines stay verbatim; torn last line dropped. Corrupt middle
+line or v2 line over 4096 bytes: throws, no rewrite. No v1 line: no-op, so
+twice = once. Old file kept beside journal as protected copy
+`v1-history-<ms>` for 7 days, then deleted on next open
+([recorded choice B](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)).
 
 ## 3. Merge and conflict rules
 
@@ -107,6 +117,17 @@ identically. Legacy entries show without attribution.
   No transition validation (remote events record what happened elsewhere).
 - Known ID, semantically equal: skip.
 - Known ID, different: keep local, count an integrity conflict, never overwrite.
+  Same ID twice in one batch: first wins, later one is the conflict.
+- Accepted record: one physical line, ≤ 4096 bytes, replay-valid, `v == 2`,
+  lowercase `id`, `hlc` = two non-negative ints. Else rejected, counted,
+  never written. Unknown types kept verbatim; equality by parsed JSON value.
+- Future `hlc` kept, quarantined (§3.2). Clock receives each accepted stamp,
+  then checkpoints.
+- `MergeResult`: `appended`, `unknownKept`, `duplicates`, `conflicts`,
+  `rejected`; one bucket per input line.
+- Sync state beside journal, journal protection, staged writes:
+  `sync-state.json` (clock, conflict IDs: re-delivered line counts once),
+  `confirmed-ids.json` (server-confirmed IDs; pending = journal IDs minus these).
 
 ### 3.2 HLC
 
@@ -115,6 +136,9 @@ identically. Legacy entries show without attribution.
   `lastW == remoteW == w`; `lastC + 1` if only `lastW == w`; `remoteC + 1` if
   only `remoteW == w`; else 0. Persist both.
 - Order: `(w, c, id)`.
+- Persisted in `sync-state.json`. On open: clock = max(persisted, newest
+  non-quarantined stamp in journal), so a crash before the checkpoint never
+  moves time back. Failed checkpoint after a verified write: save still true.
 - Quarantine: remote `w` more than 24 h ahead of `nowMs` doesn't advance the
   local clock and doesn't win correction ordering until local time reaches it.
 
@@ -191,7 +215,7 @@ legacy `null` shows no attribution. "By" means who logged it.
 - Delete shared log (owner): deletes the log row (cascades). Other phones show
   "Sharing ended. Entries stay on this iPhone." Any caregiver can start a new log
   from their copy.
-- Erase this iPhone: deletes journal, sync state, tokens, widget key.
+- Erase this iPhone: deletes journal, upgrade copy, sync state, tokens, widget key.
 - Delete account: section 11.
 
 ## 6. Schema (Postgres, `public`)
