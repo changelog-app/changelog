@@ -48,9 +48,9 @@ public struct HuckleberryPreview: Sendable {
     self.diaperColors = file.diaperColors
     self.diaperConsistencies = file.diaperConsistencies
     self.counts = pending.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
-    if let start = pending.lazy.map(\.date).min(),
-      let end = pending.lazy.compactMap({ $0.events.last?.date }).max()
-    {
+    let first = pending.lazy.map(\.date).min()
+    let last = pending.lazy.compactMap { $0.events.last?.date }.max()
+    if let start = first, let end = last {
       dateRange = start...end
     } else {
       dateRange = nil
