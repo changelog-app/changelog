@@ -1,6 +1,23 @@
 import Core
 import Foundation
 
+extension CareEvent {
+  var savedTitle: String {
+    switch kind {
+    case .bottle: "Bottle saved on this iPhone"
+    case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved on this iPhone"
+    case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved on this iPhone"
+    case .growth: "Measurement saved on this iPhone"
+    case .note: "Note saved on this iPhone"
+    case .pumpStart, .pumpStop, .pump: "Pump saved on this iPhone"
+    case .pumpAmount: "Pump amount saved on this iPhone"
+    case .stopUndone: "Session resumed"
+    case .correction(_, nil, _): "Entry removed from Timeline"
+    case .correction: "Changes saved on this iPhone"
+    }
+  }
+}
+
 extension VolumeUnit {
   var displayName: String {
     switch self {

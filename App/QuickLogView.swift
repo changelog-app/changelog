@@ -11,6 +11,7 @@ struct QuickLogView: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage("nextFeedIntervalMinutes") private var intervalMinutes = 0
+  @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
   private enum Sheet: Identifiable {
     case bottle, pump
     case addAmount(UUID, TimelineEntry)
@@ -53,6 +54,35 @@ struct QuickLogView: View {
   }
 
   private var journalContent: some View {
+    Group {
+      if typeSize.isAccessibilitySize {
+        VStack(spacing: 0) {
+          let summary = store.summary
+          journalScroll.clipped()
+          if summary?.openNursing != nil || summary?.openPump != nil {
+            RunningFeedAccessory(store: store, includesSwitch: true)
+              .frame(maxWidth: .infinity)
+              .background {
+                if mode == .night { palette.background } else { Rectangle().fill(.bar) }
+              }
+          }
+        }
+      } else {
+        journalScroll
+          .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+          .scrollEdgeEffectStyle(.soft, for: .bottom)
+      }
+    }
+    .foregroundStyle(palette.textPrimary)
+  }
+
+  private var dock: some View {
+    actions
+      .padding(.horizontal, Pebble.Spacing.screenMargin)
+      .padding(.bottom, Pebble.Size.LogButtonGrid.aboveTabBar)
+  }
+
+  private var journalScroll: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapToday) {
         if let summary = store.summary {
@@ -89,23 +119,10 @@ struct QuickLogView: View {
       .padding(.horizontal, Pebble.Spacing.screenMargin)
       .padding(.vertical, Pebble.Spacing.sectionGapToday)
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
-      if !typeSize.isAccessibilitySize {
-        actions
-          .padding(.horizontal, Pebble.Spacing.screenMargin)
-          .padding(.bottom, Pebble.Size.LogButtonGrid.aboveTabBar)
-      } else if let summary = store.summary, summary.openNursing != nil || summary.openPump != nil {
-        RunningFeedAccessory(store: store, includesSwitch: true)
-          .frame(maxWidth: .infinity)
-          .background(.bar)
-      }
-    }
-    .scrollEdgeEffectStyle(.soft, for: .bottom)
-    .foregroundStyle(palette.textPrimary)
   }
 
   private func cards(_ summary: Summary) -> some View {
-    let animated = !reduceMotion && mode != .night
+    let animated = !mode.isStill(reduceMotion: reduceMotion)
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
     return VStack(spacing: Pebble.Size.runningCardGap) {
       if summary.openNursing != nil || summary.openPump == nil {
@@ -133,15 +150,16 @@ struct QuickLogView: View {
       if store.aggregateSyncStatus == .failed {
         SyncSummaryLine(store: store)
       }
-      if let banner = store.banner {
-        QuickLogBanner(
-          banner: banner, phase: store.phase,
-          savedStatus: store.resultID.flatMap { store.syncStatus(for: $0) },
-          undoStop: undoNursingStop
-        ) {
-          Task { await store.refresh() }
+      if !typeSize.isAccessibilitySize, store.summary != nil {
+        ZStack {
+          Color.clear
+            .frame(height: max(Pebble.Size.bannerMinHeight, bannerSlotHeight))
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+          feedback
         }
-        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+      } else if store.banner != nil {
+        feedback
       }
       if store.summary != nil {
         QuickLogActions(
@@ -150,8 +168,23 @@ struct QuickLogView: View {
         .disabled(store.phase != .ready)
       }
     }
+  }
+
+  private var feedback: some View {
+    ZStack {
+      if let banner = store.banner {
+        QuickLogBanner(
+          banner: banner, phase: store.phase,
+          savedStatus: store.resultID.flatMap { store.syncStatus(for: $0) },
+          undoStop: undoNursingStop
+        ) {
+          Task { await store.refresh() }
+        }
+        .transition(mode.isStill(reduceMotion: reduceMotion) ? .identity : .opacity)
+      }
+    }
     .animation(
-      reduceMotion || mode == .night ? nil : .spring(response: 0.4, dampingFraction: 0.9),
+      mode.isStill(reduceMotion: reduceMotion) ? nil : .spring(response: 0.4, dampingFraction: 0.9),
       value: store.banner != nil)
   }
 
@@ -166,21 +199,6 @@ struct QuickLogView: View {
 }
 
 extension CareEvent {
-  var savedTitle: String {
-    switch kind {
-    case .bottle: "Bottle saved on this iPhone"
-    case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved on this iPhone"
-    case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved on this iPhone"
-    case .growth: "Measurement saved on this iPhone"
-    case .note: "Note saved on this iPhone"
-    case .pumpStart, .pumpStop, .pump: "Pump saved on this iPhone"
-    case .pumpAmount: "Pump amount saved on this iPhone"
-    case .stopUndone: "Session resumed"
-    case .correction(_, nil, _): "Entry removed from Timeline"
-    case .correction: "Changes saved on this iPhone"
-    }
-  }
-
   var failedTitle: String {
     if case .stopUndone = kind { return "Couldn't resume the session" }
     return "Couldn't save \(failureSubject)"
@@ -334,7 +352,12 @@ struct QuickLogBanner: View {
     }
     .padding(.leading, Pebble.Spacing.bannerPaddingLeading)
     .padding(.trailing, Pebble.Spacing.bannerPaddingTrailing)
-    .padding(.vertical, Pebble.Spacing.bannerPaddingVertical)
+    .padding(
+      .vertical,
+      undoStop != nil && !typeSize.isAccessibilitySize
+        ? (Pebble.Size.bannerMinHeight - Pebble.Size.pillHeight) / 2
+        : Pebble.Spacing.bannerPaddingVertical
+    )
     .frame(maxWidth: .infinity, minHeight: Pebble.Size.bannerMinHeight, alignment: .leading)
     .pebbleRaised(radius: Pebble.Radius.banner)
   }
