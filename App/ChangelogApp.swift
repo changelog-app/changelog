@@ -48,6 +48,10 @@ struct PebbleRoot: View {
     @State private var qaReply: String?
   #endif
 
+  init(store: QuickLogStore) {
+    self.store = store
+  }
+
   var body: some View {
     @Bindable var store = store
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
@@ -106,7 +110,7 @@ struct PebbleRoot: View {
       guard scenePhase == .active, let previous, let status else { return }
       if status == .failed {
         AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
-      } else if status == .synced, previous != .synced {
+      } else if status == .synced, previous == .failed {
         AccessibilityNotification.Announcement("All entries synced").post()
       }
     }
