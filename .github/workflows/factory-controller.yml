@@ -714,20 +714,45 @@ jobs:
                       f"<!-- factory-review-fix:v1:{head} -->")
 
 
+          def diagnosis_fix(comments, repo, n, head, owner):
+              """One owner `@copilot` round linking the verified factory diagnosis for this head (coordinator 2026-12-16)."""
+              if any(c["user"]["id"] == owner and "<!-- factory-diagnose-fix:v1:" in c["body"] for c in comments):
+                  return None
+              found = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
+                       and c["body"].startswith(f"Factory diagnosis (v1) {head}\n")
+                       and all(f"\n{label}:\n" in c["body"] for label in ("Root cause", "Fix", "Check"))
+                       and "- unknown" not in c["body"].split("\nFix:\n", 1)[1].split("\nCheck:\n", 1)[0].lower()]
+              if not found:
+                  return None
+              url = found[-1]["html_url"]
+              if not re.fullmatch(rf"https://github\.com/{re.escape(repo)}/pull/{n}#issuecomment-[1-9]\d*", url):
+                  raise ValueError("Unverified diagnosis link")
+              return (f"@copilot Apply the root cause and fix in the factory diagnosis: {url}\n\n"
+                      f"<!-- factory-diagnose-fix:v1:{head} -->")
+
+
+          def diagnosing(comments, head):
+              return any(c["user"]["id"] == 41898282 and c["body"] == f"<!-- factory-diagnose-requested:v1:{head} -->"
+                         for c in comments)
+
+
           def repair(pr, repo, allowed, owner, token):
               if not eligible(pr, repo, allowed):
                   return
               n, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]
               root = f"repos/{repo}"
               issue = f"{root}/issues/{n}"
-              ask = review_fix(api(issue + "/comments?per_page=100", paginate=True), repo, n, head, owner)
+              comments = api(issue + "/comments?per_page=100", paginate=True)
+              ask = review_fix(comments, repo, n, head, owner) or diagnosis_fix(comments, repo, n, head, owner)
               if ask:
                   if idle(api(issue + "/timeline?per_page=100", paginate=True)):
                       posted = credential(issue + "/comments", token, ask)
                       if posted["user"]["id"] != owner or posted["body"] != ask:
-                          raise ValueError("Review fix receipt not verified")
-                      print(f"Review fix requested on #{n}.")
+                          raise ValueError("Fix round receipt not verified")
+                      print(f"{'Diagnosis' if 'factory-diagnose-fix' in ask else 'Review'} fix requested on #{n}.")
                   return
+              if diagnosing(comments, head):
+                  return  # This head waits for its diagnosis round, not a generic nudge.
               sent = budget(api(issue + "/comments?per_page=100", paginate=True), n, head, owner)
               def evidence():
                   p = api(f"{root}/pulls/{n}")

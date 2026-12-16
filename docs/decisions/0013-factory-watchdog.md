@@ -70,9 +70,13 @@ runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 not a red round; `stop` re-runs failed jobs up to 3 times per head, 30 min
 apart (Actions token, logged on #147). Same for the newest `main` push CI run
 and starved merge groups (re-queue); never a stall (coordinator relay
-2026-12-15, #249, #253). Two red rounds → `factory:stalled`, not
+2026-12-15, #249, #253). Second red round → one `factory-diagnose` run
+per PR (read-only gh-aw agent, safe-output comment, threat detection);
+repair links its verified diagnosis in one owner `@copilot` round. Third
+red round, failed diagnosis or none within 30 min → `factory:stalled`, not
 `needs:decision`, and no @mention: owner is pinged only through #79 cards
-(coordinator 2026-12-15).
+(coordinator 2026-12-15; diagnose: coordinator decision 2026-12-16,
+measured: about 8 hand nudges on 12-15).
 
 Parked issues: verify one unedited bot notice bound to current parking
 event (format in `AGENTS.md`). Remove only the parked label, once

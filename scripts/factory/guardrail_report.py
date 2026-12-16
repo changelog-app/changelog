@@ -5,6 +5,7 @@ import fnmatch
 import re
 from urllib.parse import urlencode
 
+from . import diagnose
 from .owner_identity import LOGIN_PATTERN
 
 
@@ -209,13 +210,17 @@ def reconcile_red(request, pr, repo, allowed):
     if not keys or keys[0][0] != head:
         return
     path = f"issues/{n}/comments"
-    comments = [c["body"] for c in pages(request, path) if _owned(c)]
+    raw = list(pages(request, path))
+    comments = [c["body"] for c in raw if _owned(c)]
     seen = {m.groups()[1:] for c in comments if (m := ROUND.fullmatch(c)) and m[1] == str(n)}
     # No @mention: the owner is pinged only through #79 cards (coordinator 2026-12-15).
     stalled = f"{STALL}\n#{n} stopped after two red CI rounds. Please review the failed checks."
     if any((match := stalled_notice(c)) and match[1] == str(n) for c in comments):
         return
-    if len(seen) < 2 and seen.issuperset(keys):
+    # Diagnose before stall (coordinator 2026-12-16): round 2 requests one diagnosis; its fix earns one more round.
+    phase = diagnose.state(raw)
+    limit = 2 if phase == "none" else 3
+    if len(seen) < limit and seen.issuperset(keys) and not (phase == "failed" and len(seen) >= 2):
         return
     def current(*, finish=False):
         live = request("GET", f"pulls/{n}")
@@ -224,12 +229,16 @@ def reconcile_red(request, pr, repo, allowed):
                 (finish or not any(label["name"] == STALLED for label in live["labels"])))
 
     for sha, attempt in keys:
-        if len(seen) < 2 and (sha, attempt) not in seen:
+        if len(seen) < limit and (sha, attempt) not in seen:
             if not current():
                 return
             request("POST", path, {"body": f"<!-- factory-ci-round:v1:{n}:{sha}:{attempt} -->"})
             seen.add((sha, attempt))
-    if len(seen) >= 2:
+    if len(seen) >= 2 and phase == "none":
+        if current():
+            diagnose.request(repo, n, head, request)
+        return
+    if len(seen) >= limit or len(seen) >= 2 and phase == "failed":
         if not current(finish=True):
             return
         # Not needs:decision: that label means a #79 card.

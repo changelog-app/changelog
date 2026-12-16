@@ -10,7 +10,8 @@ module FactoryWorkflowInvariants
   REVIEW = ".github/workflows/factory-review.lock.yml"
   AGENT_QA = ".github/workflows/agent-qa.yml"
   JUDGE = ".github/workflows/factory-qa-judge.lock.yml"
-  GH_AW = [PLANNER, REVIEW, JUDGE].freeze
+  DIAGNOSE = ".github/workflows/factory-diagnose.lock.yml"
+  GH_AW = [PLANNER, REVIEW, JUDGE, DIAGNOSE].freeze
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
   MAIN = "github.ref == 'refs/heads/main'"
@@ -42,6 +43,12 @@ module FactoryWorkflowInvariants
       "agent" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN]
     },
     "factory-review.lock.yml" => {
+      "pre_activation" => %w[factory GITHUB_TOKEN], "detection" => %w[factory COPILOT_GITHUB_TOKEN],
+      "conclusion" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN], "safe_outputs" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN],
+      "activation" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN],
+      "agent" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN]
+    },
+    "factory-diagnose.lock.yml" => {
       "pre_activation" => %w[factory GITHUB_TOKEN], "detection" => %w[factory COPILOT_GITHUB_TOKEN],
       "conclusion" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN], "safe_outputs" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN],
       "activation" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN],
@@ -127,7 +134,7 @@ module FactoryWorkflowInvariants
     end
     planner = GH_AW.include?(path)
     raise ArgumentError, "untrusted planner run" if planner && !(events.keys - %w[issues workflow_dispatch]).empty?
-    raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE].include?(path) && events.keys != ["workflow_dispatch"]
+    raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
     jobs.each do |id, job|
       mapping(job)
       perm = mapping(job.fetch("permissions", {}))
