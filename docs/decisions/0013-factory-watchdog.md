@@ -54,7 +54,10 @@ Repair job runs from `main` when assignment is enabled: owner credential in
 `factory-assign` only for the comment POST, read-only workflow token for
 PR state and check runs. Recheck open same-repository Copilot PR and
 expected head before posting; never nudge an active session. Triggers:
-failed required check, failed dequeue. Shared budget: fixed text
+failed required check, failed dequeue. A required job cancelled by its
+timeout (failure annotation "has exceeded the maximum execution time",
+steps ran) is a failed check and a red round; superseded cancels are not
+(coordinator relay 2026-12-16, #301/#296/#300 sat silent 1-3 h). Shared budget: fixed text
 once per head, max twice per PR. Next failing head → park PR
 (`factory:parked`, workflow token), slot frees, no owner ping; #147 row
 only. Parked PR whose head is green and CLEAN, or DIRTY with conflict

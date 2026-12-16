@@ -16,6 +16,8 @@ STALLED = "factory:stalled"
 STATUS = 147
 # Runner starvation (#241, #249, #253): up to 3 retries per head, each 30 min after the previous one.
 RETRIES = 3
+# GitHub ends a job past `timeout-minutes` as `cancelled` with this annotation (#301, #296, #300 sat 1-3 h silent).
+TIMEOUT = "has exceeded the maximum execution time"
 GAP = timedelta(minutes=30)
 ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-controller.yml"}
 # Paths whose change alters factory guardrails. Lowercased fnmatch patterns.
@@ -83,6 +85,17 @@ def starved(request, run):
     return bool(bad) and all(j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"] for j in bad)
 
 
+def timed_out(request, run):
+    """Cancelled run whose required job ran steps and hit its timeout: a red failure, never a supersede."""
+    page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+    for job in page["jobs"]:
+        if job["name"] in ("ci-core", "ci-ios") and job["conclusion"] == "cancelled" and job["steps"]:
+            notes = request("GET", f"check-runs/{job['id']}/annotations?per_page=50")
+            if any(n.get("annotation_level") == "failure" and TIMEOUT in str(n.get("message") or "") for n in notes):
+                return True
+    return False
+
+
 def due(run, now):
     """Starved attempt n (1..RETRIES) earns retry n; a retry waits GAP after the previous one started."""
     attempt = run["run_attempt"]
@@ -120,6 +133,11 @@ def red_history(request, pr, repo, now=None):
     unique = newest = None
 
     def observe(run):
+        if (run["status"] == "completed" and run["conclusion"] == "cancelled"
+                and _time(run["updated_at"]) - _time(run["run_started_at"]) >= timedelta(minutes=29)
+                and timed_out(request, run)):
+            red.add((run["head_sha"], str(run["run_attempt"])))
+            return
         if run["status"] != "completed" or run["conclusion"] not in {"failure", "timed_out", "action_required"}:
             return
         if run["conclusion"] == "failure" and starved(request, run):
