@@ -54,4 +54,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           QA_RUN_ID: ${{ github.run_id }}
-        run: gh workflow run factory-qa-judge.lock.yml --ref main -f qa_run_id="$QA_RUN_ID"
+          OWNER: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+        # gh-aw role-checks aw_context.actor on Actions-token dispatches; without it the judge sees
+        # github-actions (permission none) and skips (run 49691576703). Same shape as review/planner retry.
+        run: |
+          context="$(jq -cn --arg repo "$GH_REPO" --arg actor "$OWNER" '{item_type: "issue",
+            event_type: "issues", item_number: "147", repo: $repo, actor: $actor, trigger_label: "factory-qa"}')"
+          gh workflow run factory-qa-judge.lock.yml --ref main -f qa_run_id="$QA_RUN_ID" -f aw_context="$context"

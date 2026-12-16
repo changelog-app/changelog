@@ -1,12 +1,17 @@
 from datetime import datetime, timezone
 import io
 import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
 from scripts.factory import autonomy, canary as c, qa_judge as q
 from scripts.factory.planner import admitted_issue, form_requires_decision
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 REPO = "example/factory"
 JUDGE_RUN, QA_RUN = "700", "600"
@@ -94,6 +99,21 @@ class JudgeSupportTests(unittest.TestCase):
             replies[root] = RUNS[QA_RUN] | {"head_branch": "feature"}
             with self.assertRaises(ValueError):
                 q.collect(REPO, QA_RUN)
+
+    def test_judge_dispatch_names_the_owner_for_the_role_check(self):
+        # Run 49691576703: no aw_context, so gh-aw checked github-actions (permission none) and skipped the judge.
+        [step] = load_workflow(WORKFLOWS / "agent-qa.yml")["jobs"]["judge"]["steps"]
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "gh").write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$OUT"\n')
+            Path(tmp, "gh").chmod(0o755)
+            env = os.environ | {"PATH": f"{tmp}:{os.environ['PATH']}", "OUT": f"{tmp}/args", "GH_REPO": REPO,
+                                "QA_RUN_ID": QA_RUN, "OWNER": "lead"}
+            subprocess.run(["bash", "-e", "-c", step["run"]], env=env, check=True)
+            args = Path(tmp, "args").read_text().splitlines()
+        self.assertEqual(args[:4], ["workflow", "run", "factory-qa-judge.lock.yml", "--ref"])
+        self.assertIn(f"qa_run_id={QA_RUN}", args)
+        context = json.loads(next(a for a in args if a.startswith("aw_context=")).removeprefix("aw_context="))
+        self.assertEqual((context["actor"], context["repo"]), ("lead", REPO))
 
     def test_redesigns_become_cards_only_from_verified_judge_comments(self):
         text = (f"Agent QA judge (v1) run {QA_RUN}\n\n| Flow | Verdict | Action |\n\nNeeds redesign:\n"
