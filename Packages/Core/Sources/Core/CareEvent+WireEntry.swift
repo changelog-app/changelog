@@ -10,9 +10,12 @@ struct WireEntry: Codable {
     let fields = try decoder.container(keyedBy: EventKey.self)
     switch try fields.decode(String.self, forKey: .kind) {
     case "bottle":
-      value = try .bottle(date: fields.date(.timestamp), amount: fields.volume(), milk: fields.milk())
+      let date = try fields.date(.timestamp)
+      let bottle = try fields.bottleFields()
+      value = .bottle(date: date, amount: bottle.amount, milk: bottle.milk)
     case "diaper":
-      value = try .diaper(date: fields.date(.timestamp), kind: fields.decode(DiaperKind.self, forKey: .diaper))
+      value = try .diaper(
+        date: fields.date(.timestamp), kind: fields.decode(DiaperKind.self, forKey: .diaper))
     case "nursing":
       value = try .nursing(
         start: fields.date(.start), end: fields.decodeNil(forKey: .end) ? nil : fields.date(.end),
@@ -20,17 +23,23 @@ struct WireEntry: Codable {
     case "pump":
       let start = try fields.decodeNil(forKey: .start) ? nil : fields.date(.start)
       let end = try fields.decodeNil(forKey: .end) ? nil : fields.date(.end)
-      let amount = try fields.volume()
       let duration = try fields.decodeIfPresent(Double.self, forKey: .durationSec)
       switch (start, end) {
-      case (let start?, nil) where amount == nil && duration == nil: value = .pumping(start: start)
-      case (nil, let end?): value = .pump(end: end, amount: amount, duration: duration)
+      case (let start?, nil) where duration == nil:
+        guard try fields.decodeIfPresent(Double.self, forKey: .amountValue) == nil,
+          try fields.decodeIfPresent(String.self, forKey: .amountUnit) == nil
+        else { throw fields.invalid(.amountValue, "Open pumps have no amount") }
+        value = .pumping(start: start)
+      case (nil, let end?): value = try .pump(end: end, amount: fields.volume(), duration: duration)
       default: throw fields.invalid(.start, "Expected open or past pump")
       }
     case "growth":
       value = try .growth(
-        date: fields.date(.timestamp), measurement: fields.decode(GrowthMeasurement.self, forKey: .measurement))
-    case "note": value = try .note(date: fields.date(.timestamp), text: fields.decode(String.self, forKey: .text))
+        date: fields.date(.timestamp),
+        measurement: fields.decode(GrowthMeasurement.self, forKey: .measurement))
+    case "note":
+      value = try .note(
+        date: fields.date(.timestamp), text: fields.decode(String.self, forKey: .text))
     default: throw CareEvent.Unsupported()
     }
   }
@@ -51,7 +60,11 @@ struct WireEntry: Codable {
     case .nursing(let start, let end, let side):
       kind = "nursing"
       try fields.encodeDate(start, forKey: .start)
-      if let end { try fields.encodeDate(end, forKey: .end) } else { try fields.encodeNil(forKey: .end) }
+      if let end {
+        try fields.encodeDate(end, forKey: .end)
+      } else {
+        try fields.encodeNil(forKey: .end)
+      }
       try fields.encodeIfPresent(side, forKey: .side)
     case .pumping(let start):
       kind = "pump"

@@ -49,6 +49,13 @@ struct JournalFormatTests {
         line(#""at":1,"type":"pumpStart","unused":01"#),
         line(#""at":1,"type":"future","#), line(#""at":1,"type":"future","unused":[true,]"#),
         line(#""at":1,"type":"diaper","diaper":17"#), #"{"v":3,"id":"not-a-uuid"}"#,
+        line(#""at":1,"type":"pumpAmount","amountValue":1,"amountUnit":"future""#),
+        line(#""at":1,"type":"pump","durationSec":"no","amountValue":1,"amountUnit":"future""#),
+        line(#""at":1,"type":"bottle","milk":17,"amountValue":1,"amountUnit":"future""#),
+        line(#""at":1,"type":"correction","entry":"\#(id)","replacement":{"kind":"future"}"#),
+        line(
+          #""at":1,"type":"growth","measurement":{"weight":{"unit":"future","value":2},"length":3}"#
+        ),
       ] {
         let bytes = Data("\(good)\n\(malformed)\n\(good)\n".utf8)
         try bytes.write(to: url)

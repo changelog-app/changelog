@@ -97,7 +97,8 @@ public struct CareEvent: Codable, Equatable, Identifiable, Sendable {
   }
 
   static func roundedDate(_ date: Date) -> Date {
-    guard let millis = milliseconds(date) else { return date }  // Encoding rejects out-of-range dates.
+    // Encoding rejects out-of-range dates.
+    guard let millis = milliseconds(date) else { return date }
     return Date(timeIntervalSince1970: Double(millis) / 1000)
   }
 

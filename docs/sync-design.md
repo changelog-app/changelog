@@ -85,7 +85,10 @@ Rules:
   them during replay. `Journal.skippedLineCount()` counts them; no UI yet.
 - A malformed complete line blocks reads and writes. Ignore the final fragment
   without a newline; truncate it on the next append.
-- Maximum line length 4096 bytes, excluding the newline.
+- Maximum line length 4096 bytes, excluding the newline. This applies to
+  complete v1 lines too. An oversized line blocks replay without changing the
+  file. A new note or correction can exceed the byte limit even when its text
+  fits the editor's character limit; the journal rejects it before writing.
 
 ### 2.1 Upgrade of existing history
 

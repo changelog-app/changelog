@@ -25,6 +25,16 @@ private struct WireFixture {
     self.legacy = legacy
     self.fields = fields
   }
+
+  static func correction(_ entry: Entry?, _ legacy: String?, _ replacement: String) -> Self {
+    let field = legacy.map { #","replacement":\#($0)"# } ?? ""
+    return Self(
+      .correction(entryID: reference, replacement: entry),
+      #"{"correction":{"entryID":"BBBBBBBB-0000-4000-8000-000000000002"\#(field)}}"#,
+      """
+      "type":"correction","entry":"bbbbbbbb-0000-4000-8000-000000000002","replacement":\(replacement),"observed":[]
+      """)
+  }
 }
 
 // Legacy fragments captured from the pre-v2 JSONEncoder. Never derive them from current models.
@@ -73,54 +83,36 @@ private let events: [WireFixture] = [
   .init(.note("Sample"), #"{"note":{"_0":"Sample"}}"#, #""type":"note","text":"Sample""#),
 ]
 
-private let corrections: [WireFixture] = {
-  let replacements: [(Entry?, String?, String)] = [
-    (
-      .bottle(date: date, amount: volume, milk: .formula),
-      #"{"bottle":{"amount":{"unit":"fluidOunces","value":2.5},"date":25.125,"milk":"formula"}}"#,
-      #"{"kind":"bottle","at":978307225125,"amountValue":2.5,"amountUnit":"floz","milk":"formula"}"#
-    ),
-    (
-      .diaper(date: date, kind: .dirty), #"{"diaper":{"date":25.125,"kind":"dirty"}}"#,
-      #"{"kind":"diaper","at":978307225125,"diaper":"dirty"}"#
-    ),
-    (
-      .nursing(start: date, end: date, side: .both),
-      #"{"nursing":{"end":25.125,"side":"both","start":25.125}}"#,
-      #"{"kind":"nursing","start":978307225125,"end":978307225125,"side":"both"}"#
-    ),
-    (
-      .pump(end: date, amount: volume, duration: 12.5),
-      #"{"pump":{"amount":{"unit":"fluidOunces","value":2.5},"duration":12.5,"end":25.125}}"#,
-      """
-      {"kind":"pump","start":null,"end":978307225125,"durationSec":12.5,"amountValue":2.5,"amountUnit":"floz"}
-      """
-    ),
-    (
-      .pumping(start: date), #"{"pumping":{"start":25.125}}"#,
-      #"{"kind":"pump","start":978307225125,"end":null}"#
-    ),
-    (
-      .growth(date: date, measurement: measurement),
-      #"{"growth":{"date":25.125,"measurement":\#(growthJSON)}}"#,
-      #"{"kind":"growth","at":978307225125,"measurement":\#(growthJSON)}"#
-    ),
-    (
-      .note(date: date, text: "Sample"), #"{"note":{"date":25.125,"text":"Sample"}}"#,
-      #"{"kind":"note","at":978307225125,"text":"Sample"}"#
-    ),
-    (nil, nil, "null"),
-  ]
-  return replacements.map { entry, legacy, v2 in
-    let field = legacy.map { #","replacement":\#($0)"# } ?? ""
-    return WireFixture(
-      .correction(entryID: reference, replacement: entry),
-      #"{"correction":{"entryID":"BBBBBBBB-0000-4000-8000-000000000002"\#(field)}}"#,
-      """
-      "type":"correction","entry":"bbbbbbbb-0000-4000-8000-000000000002","replacement":\(v2),"observed":[]
-      """)
-  }
-}()
+private let corrections: [WireFixture] = [
+  .correction(
+    .bottle(date: date, amount: volume, milk: .formula),
+    #"{"bottle":{"amount":{"unit":"fluidOunces","value":2.5},"date":25.125,"milk":"formula"}}"#,
+    #"{"kind":"bottle","at":978307225125,"amountValue":2.5,"amountUnit":"floz","milk":"formula"}"#),
+  .correction(
+    .diaper(date: date, kind: .dirty), #"{"diaper":{"date":25.125,"kind":"dirty"}}"#,
+    #"{"kind":"diaper","at":978307225125,"diaper":"dirty"}"#),
+  .correction(
+    .nursing(start: date, end: date, side: .both),
+    #"{"nursing":{"end":25.125,"side":"both","start":25.125}}"#,
+    #"{"kind":"nursing","start":978307225125,"end":978307225125,"side":"both"}"#),
+  .correction(
+    .pump(end: date, amount: volume, duration: 12.5),
+    #"{"pump":{"amount":{"unit":"fluidOunces","value":2.5},"duration":12.5,"end":25.125}}"#,
+    """
+    {"kind":"pump","start":null,"end":978307225125,"durationSec":12.5,"amountValue":2.5,"amountUnit":"floz"}
+    """),
+  .correction(
+    .pumping(start: date), #"{"pumping":{"start":25.125}}"#,
+    #"{"kind":"pump","start":978307225125,"end":null}"#),
+  .correction(
+    .growth(date: date, measurement: measurement),
+    #"{"growth":{"date":25.125,"measurement":\#(growthJSON)}}"#,
+    #"{"kind":"growth","at":978307225125,"measurement":\#(growthJSON)}"#),
+  .correction(
+    .note(date: date, text: "Sample"), #"{"note":{"date":25.125,"text":"Sample"}}"#,
+    #"{"kind":"note","at":978307225125,"text":"Sample"}"#),
+  .correction(nil, nil, "null"),
+]
 
 private func object(_ data: Data) throws -> NSDictionary {
   try #require(JSONSerialization.jsonObject(with: data) as? NSDictionary)

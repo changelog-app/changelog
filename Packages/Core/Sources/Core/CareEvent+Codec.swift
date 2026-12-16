@@ -1,7 +1,9 @@
 import Foundation
 
 enum EventKey: String, CodingKey {
-  case version = "v", timestamp = "at", caregiver = "by"
+  case version = "v"
+  case timestamp = "at"
+  case caregiver = "by"
   case id, type, hlc
   case amountValue, amountUnit, milk, side, start, end, stop, durationSec, diaper, measurement, text
   case entry, replacement, observed, kind
@@ -99,7 +101,9 @@ extension KeyedEncodingContainer where Key == EventKey {
 extension KeyedDecodingContainer where Key == EventKey {
   fileprivate func kind() throws -> CareEvent.Kind {
     switch try decode(String.self, forKey: .type) {
-    case "bottle": return try .bottle(amount: volume(), milk: milk())
+    case "bottle":
+      let bottle = try bottleFields()
+      return .bottle(amount: bottle.amount, milk: bottle.milk)
     case "nursingStart": return try .nursingStart(side: decodeIfPresent(Side.self, forKey: .side))
     case "nursingSwitch":
       return try .nursingSwitch(
@@ -108,19 +112,22 @@ extension KeyedDecodingContainer where Key == EventKey {
     case "pumpStart": return .pumpStart
     case "pumpStop": return try .pumpStop(startID: decode(UUID.self, forKey: .start))
     case "pumpAmount":
+      let stop = try decode(UUID.self, forKey: .stop)
       guard let amount = try volume() else { throw invalid(.amountValue, "Expected volume") }
-      return try .pumpAmount(stopID: decode(UUID.self, forKey: .stop), amount: amount)
+      return .pumpAmount(stopID: stop, amount: amount)
     case "pump":
-      return try .pump(amount: volume(), duration: decodeIfPresent(Double.self, forKey: .durationSec))
+      let duration = try decodeIfPresent(Double.self, forKey: .durationSec)
+      return try .pump(amount: volume(), duration: duration)
     case "stopUndone": return try .stopUndone(stopID: decode(UUID.self, forKey: .stop))
     case "diaper": return try .diaper(decode(DiaperKind.self, forKey: .diaper))
     case "growth": return try .growth(decode(GrowthMeasurement.self, forKey: .measurement))
     case "note": return try .note(decode(String.self, forKey: .text))
     case "correction":
+      let entry = try decode(UUID.self, forKey: .entry)
+      let observed = try decode([UUID].self, forKey: .observed)
       return try .correction(
-        entryID: decode(UUID.self, forKey: .entry),
-        replacement: decode(WireEntry?.self, forKey: .replacement)?.value,
-        observed: decode([UUID].self, forKey: .observed))
+        entryID: entry, replacement: decode(WireEntry?.self, forKey: .replacement)?.value,
+        observed: observed)
     default: throw CareEvent.Unsupported()
     }
   }
@@ -148,11 +155,13 @@ extension KeyedDecodingContainer where Key == EventKey {
     }
   }
 
-  func milk() throws -> MilkType? {
-    switch try decodeIfPresent(String.self, forKey: .milk) {
-    case nil: return nil
-    case "breast": return .breastMilk
-    case "formula": return .formula
+  func bottleFields() throws -> (amount: Volume?, milk: MilkType?) {
+    let rawMilk = try decodeIfPresent(String.self, forKey: .milk)
+    let amount = try volume()
+    switch rawMilk {
+    case nil: return (amount, nil)
+    case "breast": return (amount, .breastMilk)
+    case "formula": return (amount, .formula)
     default: throw CareEvent.Unsupported()
     }
   }

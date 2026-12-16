@@ -103,7 +103,9 @@ struct PumpJournalTests {
       let nurse = CareEvent(kind: .nursingStart(side: nil))
       try await journal.append(pump)
       try await journal.append(nurse)
-      let prefix = try Data(contentsOf: url)
+      let unknown = #"{"v":3, "id":"abcdef00-0000-4000-8000-000000000001","extra":",}"}"#
+      let prefix = try Data(contentsOf: url) + Data((unknown + "\n").utf8)
+      try prefix.write(to: url)
       let faulty = Journal(url: url, readBack: { _, _ in Data() })
       await #expect(throws: JournalError.verificationFailed) {
         try await faulty.stopObserved(nursingID: nurse.id, pumpID: pump.id, at: Date())
@@ -123,6 +125,8 @@ struct PumpJournalTests {
       #expect(try await journal.load() == [pump, nurse])
       let stops = try await journal.stopObserved(nursingID: nurse.id, pumpID: pump.id, at: Date())
       #expect(try await journal.load() == [pump, nurse] + stops)
+      #expect(try Data(contentsOf: url).starts(with: prefix))
+      #expect(try await journal.skippedLineCount() == 1)
     }
   }
 

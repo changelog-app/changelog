@@ -68,3 +68,25 @@ extension WeightUnit {
 extension LengthUnit {
   public init(from decoder: Decoder) throws { self = try knownValue(decoder) }
 }
+
+extension GrowthMeasurement {
+  private enum Field: String, CodingKey { case weight, length, headCircumference }
+
+  public init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: Field.self)
+    var unknownUnit = false
+    // Check every measurement's structure before skipping a future unit.
+    func measurement<T: Decodable>(_ key: Field) throws -> T? {
+      do {
+        return try fields.decodeIfPresent(T.self, forKey: key)
+      } catch is CareEvent.Unsupported {
+        unknownUnit = true
+        return nil
+      }
+    }
+    try self.init(
+      weight: measurement(.weight), length: measurement(.length),
+      headCircumference: measurement(.headCircumference))
+    if unknownUnit { throw CareEvent.Unsupported() }
+  }
+}
