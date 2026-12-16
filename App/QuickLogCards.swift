@@ -176,12 +176,10 @@ struct FeedCard: View {
     let bottleDate = summary.lastBottle?.date ?? .distantPast
     if let nursing = summary.lastNursing, let end, end >= bottleDate {
       let minutes = max(0, Int(end.timeIntervalSince(nursing.date)) / 60)
-      let hours = minutes / 60
-      let remainder = minutes % 60
       let duration =
         minutes == 0
         ? Text("under 1 min")
-        : hours > 0 ? Text("\(hours) h \(remainder) min") : Text("\(minutes) min")
+        : minutes >= 60 ? Text("\(minutes / 60) h \(minutes % 60) min") : Text("\(minutes) min")
       let detail = nursingTitle(summary.lastNursingSide).lowercased()
       completedFeed(
         image: nursingGlyph(summary.lastNursingSide), verb: "Ended", date: end
