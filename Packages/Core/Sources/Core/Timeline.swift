@@ -18,6 +18,14 @@ public enum Entry: Codable, Equatable, Sendable {
     }
   }
 
+  var isClosedSession: Bool {
+    switch self {
+    case .nursing(_, let end, _): end != nil
+    case .pump: true
+    default: false
+    }
+  }
+
   fileprivate var sortGroup: Int {
     switch self {
     case .nursing(_, nil, _): 0
@@ -37,108 +45,85 @@ public struct TimelineEntry: Equatable, Identifiable, Sendable {
   }
 }
 
+extension CareEvent.Kind {
+  var isNursingStart: Bool {
+    if case .nursingStart = self { return true }
+    return false
+  }
+}
+
+/// Order-free projection of an event set (sync-design §3.3). Every arrival order folds alike.
 public struct Timeline: Sendable {
-  private struct Record: Sendable {
-    let order: Int
-    var value: Entry
-    var hidden = false
-    var startSide: Side?
-    var switches: [CareEvent] = []
-    var stopID: UUID?
-    var beforeStop: Entry?
+  public enum SessionKind: Equatable, Sendable { case nursing, pumping }
 
-    mutating func correct(to replacement: Entry?) {
-      beforeStop = nil
-      hidden = replacement == nil
-      guard let replacement else { return }
-      switch (value, replacement) {
-      case (.pump, .pump): break  // The original stop remains the amount target.
-      default: stopID = nil
-      }
-      defer { value = replacement }
-      if case .nursing(_, _, let side) = replacement {
-        // Time-only edits (and undo after delete) keep the original switch history.
-        if case .nursing(_, _, let previous) = value, previous == side { return }
-        startSide = side
-      } else {
-        startSide = nil
-      }
-      switches = []
-    }
-
-    mutating func stop(with event: CareEvent) -> Bool {
-      guard !hidden else { return false }
-      let open = value
-      switch (event.kind, open) {
-      case (.nursingStop, .nursing(let start, nil, let side)):
-        value = .nursing(start: start, end: event.date, side: side)
-      case (.pumpStop, .pumping(let start)) where event.date >= start:
-        value = .pump(end: event.date, amount: nil, duration: event.date.timeIntervalSince(start))
-      default: return false
-      }
-      beforeStop = open
-      stopID = event.id
-      return true
-    }
+  public struct Session: Equatable, Sendable {
+    public let kind: SessionKind
+    /// Start event ID; the entry ID.
+    public let id: UUID
+    public let start: Date
+    public let end: Date?
+    public let side: Side?
+    /// Who started it.
+    public let by: UUID?  // swiftlint:disable:this identifier_name
+    /// Author of the stop (or edit) that set the end.
+    public let endedBy: UUID?
+    /// The earliest stop came before the start; the end was clamped to it.
+    public let clamped: Bool
   }
 
   private var records: [UUID: Record] = [:]
   private var stopOwners: [UUID: UUID] = [:]
   public private(set) var entries: [TimelineEntry] = []
+  /// Stops, switches, corrections, amounts and undos whose target hasn't arrived: invisible.
+  public private(set) var heldCount = 0
 
-  public init(events: [CareEvent]) {
-    for (order, event) in events.enumerated() { apply(event, order: order) }
-    entries = records.filter { !$0.value.hidden }.sorted {
-      let (left, right) = ($0.value, $1.value)
-      if left.value.sortGroup != right.value.sortGroup {
-        return left.value.sortGroup < right.value.sortGroup
+  /// `now` enables §3.2 quarantine: a correction stamped over 24 h ahead can't win yet.
+  public init(events: [CareEvent], now: Date? = nil) {
+    let (histories, held) = Self.index(events)
+    heldCount = held
+    let nowMs = now.flatMap(CareEvent.milliseconds)
+    for (id, history) in histories {
+      let record = Self.project(history, nowMs: nowMs)
+      records[id] = record
+      for stop in history.stops { stopOwners[stop.id] = id }
+    }
+    entries = records.filter { !$0.value.hidden }.sorted { left, right in
+      let (lhs, rhs) = (left.value, right.value)
+      if lhs.value.sortGroup != rhs.value.sortGroup {
+        return lhs.value.sortGroup < rhs.value.sortGroup
       }
-      if left.value.date != right.value.date { return left.value.date > right.value.date }
-      return left.order > right.order
+      if lhs.value.date != rhs.value.date { return lhs.value.date > rhs.value.date }
+      return Self.precedes(rhs.root, lhs.root)
     }.map { TimelineEntry(id: $0.key, value: $0.value.value) }
   }
 
-  private mutating func apply(_ event: CareEvent, order: Int) {
-    switch event.kind {
-    case .bottle(let amount, let milk):
-      records[event.id] = Record(
-        order: order, value: .bottle(date: event.date, amount: amount, milk: milk))
-    case .diaper(let kind):
-      records[event.id] = Record(order: order, value: .diaper(date: event.date, kind: kind))
-    case .growth(let measurement):
-      records[event.id] = Record(
-        order: order, value: .growth(date: event.date, measurement: measurement))
-    case .note(let text):
-      records[event.id] = Record(order: order, value: .note(date: event.date, text: text))
-    case .nursingStart(let side):
-      records[event.id] = Record(
-        order: order, value: .nursing(start: event.date, end: nil, side: side), startSide: side)
-    case .nursingSwitch(let id, let side):
-      guard records[id]?.hidden == false, case .nursing(let start, nil, _) = records[id]?.value
-      else { return }
-      records[id]?.value = .nursing(start: start, end: nil, side: side)
-      records[id]?.switches.append(event)
-    case .nursingStop(let id), .pumpStop(let id):
-      if records[id]?.stop(with: event) == true { stopOwners[event.id] = id }
-    case .pumpStart:
-      records[event.id] = Record(order: order, value: .pumping(start: event.date))
-    case .pump(let amount, let duration):
-      records[event.id] = Record(
-        order: order, value: .pump(end: event.date, amount: amount, duration: duration))
-    case .pumpAmount(let target, let amount):
-      let id = stopOwners[target] ?? target
-      guard acceptsPumpAmount(target: target),
-        case .pump(let end, _, let duration) = records[id]?.value
-      else { return }
-      records[id]?.value = .pump(end: end, amount: amount, duration: duration)
-    case .stopUndone(let stopID):
-      guard let open = undoReplacement(stopID: stopID) else { return }
-      records[open.id]?.value = open.value
-      records[open.id]?.beforeStop = nil
-      records[open.id]?.stopID = nil
-    case .correction(let id, let replacement, _):
-      records[id]?.correct(to: replacement)
+  public func session(_ id: UUID) -> Session? {
+    guard let record = records[id], !record.hidden else { return nil }
+    switch record.value {
+    case .nursing(let start, let end, let side):
+      return Session(
+        kind: .nursing, id: id, start: start, end: end, side: side, by: record.root.by,
+        endedBy: record.endedBy, clamped: record.clamped)
+    case .pumping(let start):
+      return Session(
+        kind: .pumping, id: id, start: start, end: nil, side: nil, by: record.root.by,
+        endedBy: nil, clamped: false)
+    case .pump(let end, _, _) where record.root.kind == .pumpStart:
+      return Session(
+        kind: .pumping, id: id, start: record.value.date, end: end, side: nil, by: record.root.by,
+        endedBy: record.endedBy, clamped: record.clamped)
+    default: return nil
     }
+  }
+
+  /// All open sessions, every kind, newest start first. Two of one kind can follow a race.
+  public var openSessions: [Session] {
+    let open = records.values.filter { !$0.hidden }.compactMap { record in
+      session(record.root.id).flatMap { $0.end == nil ? ($0, record.root) : nil }
+    }
+    return open.sorted {
+      $0.0.start != $1.0.start ? $0.0.start > $1.0.start : Self.precedes($1.1, $0.1)
+    }.map(\.0)
   }
 
   /// Raw events and corrections on this phone, including activity no longer visible after an edit.
@@ -191,5 +176,28 @@ public struct Timeline: Sendable {
       record.stopID == stopID, let open = record.beforeStop
     else { return nil }
     return TimelineEntry(id: id, value: open)
+  }
+}
+
+extension Timeline {
+  /// §3.4: nursing and pump transitions check the projection by session ID, not file order.
+  /// A stop before the start is kept (§3.3 clamps it); a closed session writes nothing.
+  func transition(_ kind: CareEvent.Kind) throws -> AppendOutcome? {
+    switch kind {
+    case .nursingStart where openSessions.contains(where: { $0.kind == .nursing }):
+      throw JournalError.invalidNursingTransition
+    case .pumpStart where openSessions.contains(where: { $0.kind == .pumping }):
+      throw JournalError.invalidPumpTransition
+    case .nursingStop(let id), .nursingSwitch(let id, _):
+      return try ended(id, .nursing, JournalError.invalidNursingTransition)
+    case .pumpStop(let id):
+      return try ended(id, .pumping, JournalError.invalidPumpTransition)
+    default: return nil
+    }
+  }
+
+  func ended(_ id: UUID, _ kind: SessionKind, _ error: JournalError) throws -> AppendOutcome? {
+    guard let session = session(id), session.kind == kind else { throw error }
+    return session.end.map { .alreadyStopped(by: session.endedBy, at: $0) }
   }
 }

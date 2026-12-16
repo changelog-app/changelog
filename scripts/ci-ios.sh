@@ -92,7 +92,7 @@ extract() {
     xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
       --output-path "$attachments-$bundle" >/dev/null
   done
-  if [[ "$shard" == test ]]; then modes="light night ax"; else modes="dark contrast-light contrast-night"; fi
+  if [[ "$shard" == test ]]; then modes="light night ax night-ax"; else modes="dark contrast-light contrast-night"; fi
   for mode in $modes; do
     source="$attachments-QuickLog"
     test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
@@ -101,6 +101,8 @@ extract() {
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark()"
     elif [[ "$mode" == night ]]; then
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogNight()"
+    elif [[ "$mode" == night-ax ]]; then
+      test_id="QuickLogScreenshotTests/testSyntheticQuickLogNightAX()"
     elif [[ "$mode" == contrast-* ]]; then
       source="$attachments-QuickLogContrast"
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast()"
@@ -112,13 +114,16 @@ extract() {
        | $shot + {file: .exportedFileName}]
       | map(select(.page | test("^[1-8]$"))) as $pages
       | ($pages | group_by(.screen)) as $groups
-      | select(($groups | map(.[0].screen)) ==
-          (if $mode | startswith("contrast-") then ["quick-log"] else ["growth", "quick-log", "timeline"] end))
+      | select(($groups | map(.[0].screen)) == (if $mode == "night-ax" then
+            ["quick-log", "timeline"]
+          elif $mode | startswith("contrast-") then ["quick-log"]
+          else ["growth", "quick-log", "timeline"] end))
       | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
       | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
       | (. - $pages | map(select(.screen == "quick-log") | .page) | sort) as $states
       | select($states == (if $mode == "light" or $mode == "night" then
             ["both", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping"]
+          elif $mode == "ax" then ["nursing"]
           else [] end))
       | map(select(.screen == "quick-log" or (.page | test("^[1-8]$"))))
       | .[] | [.name, .file] | @tsv

@@ -13,6 +13,12 @@ public enum JournalError: Error, Equatable {
   case corrupted, lineTooLong
 }
 
+/// `alreadyStopped`: the session ended elsewhere first; nothing was written (sync-design §3.4).
+public enum AppendOutcome: Equatable, Sendable {
+  case saved
+  case alreadyStopped(by: UUID?, at: Date)  // swiftlint:disable:this identifier_name
+}
+
 /// Share one journal per file. Its parent directory must be dedicated to the journal.
 public actor Journal {
   static let maximumLineBytes = 4096
@@ -90,17 +96,22 @@ public actor Journal {
     return events
   }
 
-  public func append(_ event: CareEvent, expecting value: Entry? = nil) throws {
+  /// Check and write share one actor turn, serialized with every other write, merge included.
+  @discardableResult
+  public func append(_ event: CareEvent, expecting value: Entry? = nil) throws -> AppendOutcome {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
     let history = try Self.replay(bytes)
     guard !history.events.contains(where: { $0.id == event.id }) else {
       throw JournalError.duplicateEvent
     }
-    try validate(event, expecting: value, events: history.events)
+    if let outcome = try validate(event, expecting: value, events: history.events) {
+      return outcome
+    }
     let stamped = stamp([event], history: history)
     try write(stamped.events, after: bytes, at: history.offset)
     checkpoint(stamped)
+    return .saved
   }
 
   public func skippedLineCount() throws -> Int {
@@ -108,9 +119,11 @@ public actor Journal {
     return try Self.replay(Data(contentsOf: url)).skipped
   }
 
-  private func validate(_ event: CareEvent, expecting value: Entry?, events: [CareEvent]) throws {
-    lazy var timeline = Timeline(events: events)
-    lazy var summary = Summary(timeline: timeline)
+  /// Throws for invalid writes; returns an outcome when the write must not happen.
+  private func validate(
+    _ event: CareEvent, expecting value: Entry?, events: [CareEvent]
+  ) throws -> AppendOutcome? {
+    lazy var timeline = Timeline(events: events, now: now())
     lazy var currentTime = CareEvent.roundedDate(now())
     switch event.kind {
     case .growth(let measurement):
@@ -126,21 +139,8 @@ public actor Journal {
       let error = CorrectionValidator.validate(
         entryID: id, replacement: replacement, timeline: timeline, now: currentTime)
       if let error { throw JournalError.invalidCorrection(error) }
-    case .nursingStart:
-      guard summary.openNursing == nil else { throw JournalError.invalidNursingTransition }
-    case .nursingStop(let startID), .nursingSwitch(let startID, _):
-      guard let open = summary.openNursing, open.id == startID else {
-        throw JournalError.invalidNursingTransition
-      }
-      if case .nursingStop = event.kind, event.date < open.date {
-        throw JournalError.invalidNursingTransition
-      }
-    case .pumpStart:
-      guard summary.openPump == nil else { throw JournalError.invalidPumpTransition }
-    case .pumpStop(let startID):
-      guard let open = summary.openPump, open.id == startID, event.date >= open.date else {
-        throw JournalError.invalidPumpTransition
-      }
+    case .nursingStart, .nursingStop, .nursingSwitch, .pumpStart, .pumpStop:
+      return try timeline.transition(event.kind)
     case .pumpAmount(let target, let amount):
       guard timeline.acceptsPumpAmount(target: target), amount.value > 0 else {
         throw JournalError.invalidPumpTransition
@@ -158,6 +158,7 @@ public actor Journal {
       else { throw JournalError.invalidStopUndo }
     default: break
     }
+    return nil
   }
 
   /// Stops only the sessions observed by the caller, committing a pair atomically.
@@ -165,17 +166,13 @@ public actor Journal {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
     let history = try Self.replay(bytes)
-    let summary = Summary(events: history.events)
+    let open = Timeline(events: history.events, now: now()).openSessions
     var stops: [CareEvent] = []
-    if let open = summary.openNursing, open.id == nursingID {
-      let stop = CareEvent(date: date, kind: .nursingStop(startID: open.id))
-      guard stop.date >= open.date else { throw JournalError.invalidNursingTransition }
-      stops.append(stop)
+    if let id = nursingID, open.contains(where: { $0.id == id && $0.kind == .nursing }) {
+      stops.append(CareEvent(date: date, kind: .nursingStop(startID: id)))
     }
-    if let open = summary.openPump, open.id == pumpID {
-      let stop = CareEvent(date: date, kind: .pumpStop(startID: open.id))
-      guard stop.date >= open.date else { throw JournalError.invalidPumpTransition }
-      stops.append(stop)
+    if let id = pumpID, open.contains(where: { $0.id == id && $0.kind == .pumping }) {
+      stops.append(CareEvent(date: date, kind: .pumpStop(startID: id)))
     }
     guard !stops.isEmpty else { return [] }
     let stamped = stamp(stops, history: history)

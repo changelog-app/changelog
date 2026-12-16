@@ -196,6 +196,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
              for mode in ("light", "dark", "night", "ax")]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
               ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
+    shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1"]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
 
     def export(self, names):
@@ -239,7 +240,9 @@ esac
                         "-QuickLogContrast": "testSyntheticQuickLogIncreasedContrast",
                         "-QuickLog": "testSyntheticQuickLog",
                     }[suffix]
-                    if suffix == "-QuickLog" and "-night-" in name:
+                    if suffix == "-QuickLog" and "-night-ax-" in name:
+                        test = "testSyntheticQuickLogNightAX"
+                    elif suffix == "-QuickLog" and "-night-" in name:
                         test = "testSyntheticQuickLogNight"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",

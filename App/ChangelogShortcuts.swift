@@ -20,7 +20,7 @@ struct ShortcutEnvironment {
     _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now,
     includeStartTime: Bool = true
   ) async throws -> String {
-    let result: CommitResult
+    var result: CommitResult
     if case .bottle(let amount, let milk) = kind {
       result = await CareLog.saveBottle(
         amount: amount, milk: milk, journal: journal, publisher: publisher,
@@ -29,6 +29,12 @@ struct ShortcutEnvironment {
       result = await CareLog.commit(
         CareEvent(date: date, kind: kind), journal: journal, publisher: publisher,
         protectedDataAvailable: protectedDataAvailable)
+    }
+    if case .alreadyStopped = result {
+      // Siri and control replies keep their copy; the "already stopped" banner lands in idea 5.
+      let summary = try? await Core.Summary(events: journal.load())
+      let open = if case .pumpStop = kind { summary?.openPump } else { summary?.openNursing }
+      result = open == nil ? .notRunning : .feedChanged
     }
     return switch (kind, result) {
     case (_, .saved): "\(label) saved on this iPhone."
@@ -40,7 +46,8 @@ struct ShortcutEnvironment {
         ? "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
         : "A feed is already running."
     case (_, .notRunning): "No feed is running."
-    case (_, .feedChanged): "The running feed changed. Open Changelog to check."
+    case (_, .feedChanged), (_, .alreadyStopped):
+      "The running feed changed. Open Changelog to check."
     case (_, .invalidEntry), (_, .notConfirmed):
       throw CareIntentError(message: "Couldn't save the \(noun). Open Changelog to check.")
     }

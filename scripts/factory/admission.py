@@ -97,6 +97,14 @@ def managed(p):
 # Same closing-line rule the build critic uses to find the plan (review.collect).
 FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
 
+def closing_mismatch(n, p):
+    """#323's prose "once their blockers close: #292" closed #292 on merge (coordinator 2026-12-16). GitHub's
+    closing references must be exactly the explicit `Fixes #N` lines; a factory-only PR closes nothing."""
+    links = json.loads(gh("pr", "view", str(n), "--repo", repo, "--json", "closingIssuesReferences"))
+    closes = {(i["repository"]["owner"]["login"] + "/" + i["repository"]["name"]).lower() + f"#{int(i['number'])}"
+              for i in links["closingIssuesReferences"]}
+    return closes != {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(p.get("body") or "")}
+
 def local_idea(p):
     """Coordinator 2026-12-16: local idea PRs get the build critic. An allowlisted human's PR without Copilot whose
     body closes exactly one open idea with a posted plan (#278, #279 built on the owner's laptop)."""
@@ -452,7 +460,9 @@ def reconcile(n):
         if not verify(eligible, p) or p["draft"] != draft or q["headRefOid"] != head:
             reason = "stale_revision"
         elif not reason:
-            if draft and not managed(p) or managed(p) and not verify(finished, n, p):
+            if verify(closing_mismatch, n, p):
+                reason = f"closing_mismatch:{head}:{base}"
+            elif draft and not managed(p) or managed(p) and not verify(finished, n, p):
                 reason = f"session_waiting:{head}:{base}"
             elif red(checks):
                 reason = f"checks_failed:{head}:{base}"
@@ -517,7 +527,7 @@ def public_reason(row, reason):
     if reason in (f"queue_failed:{head}", f"queue_starved:{head}"):
         return reason
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
-                                                  "review_waiting", "review_fix")]
+                                                  "review_waiting", "review_fix", "closing_mismatch")]
     return reason if reason in codes else "stale_revision"
 
 

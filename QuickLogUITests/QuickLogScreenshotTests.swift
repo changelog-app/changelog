@@ -25,16 +25,16 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(feed.frame.height, standardFeedHeight)
     let stop = app.buttons["stopNursing"]
-    XCTAssertEqual(app.buttons.matching(identifier: "stopNursing").count, 1)
-    XCTAssertLessThanOrEqual(stop.frame.maxY, app.tabBars.firstMatch.frame.minY)
-    XCTAssertTrue(stop.isHittable)
+    assertPinned(app, "stopNursing", "switchSide")
+    let axNursing = try capture(
+      app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light)
     XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standardButtonWidth)
     let accessibility = try captureJournal(
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
     let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
     logMixedDiaper(app)
     let axEstimate = try captureEstimate(
-      app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light)
+      app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light, accessibility: true)
 
     app.terminate()
     app.launchArguments.removeLast(2)
@@ -50,7 +50,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(estimate.label.contains("Feed interval"))
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
     (light + [lightEstimate] + entriesLight).forEach(add)
-    (accessibility + [axEstimate] + entriesAX).forEach(add)
+    (accessibility + [axEstimate, axNursing] + entriesAX).forEach(add)
     timers.forEach(add)
   }
 
@@ -68,6 +68,10 @@ final class QuickLogScreenshotTests: XCTestCase {
   func testSyntheticQuickLogNight() throws {
     let app = try launchWithSyntheticJournal(.night)
     let pages = try captureJournal(app, named: "quick-log-night", palette: .night)
+    try assertNightTab("Timeline", in: app)
+    app.tabBars.buttons["Timeline"].tap()
+    try assertNightTab("Today", in: app)
+    app.tabBars.buttons["Today"].tap()
     let entries = try captureEntries(app, mode: "night", palette: .night)
     let estimate = try captureEstimate(
       app, named: "quick-log-night-\(pages.count + 1)", palette: .night)
@@ -75,6 +79,11 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "night", palette: .night)
     (pages + [estimate] + entries + timers).forEach(add)
+  }
+
+  @MainActor
+  func testSyntheticQuickLogNightAX() throws {
+    try captureNightAX()
   }
 
   @MainActor
@@ -190,13 +199,17 @@ final class QuickLogScreenshotTests: XCTestCase {
       app.buttons["stopPumping"].tap()
       app.buttons["skipPumpAmount"].tap()
     }
+    XCTAssertTrue(bottle.wait(for: \.isHittable, toEqual: true, timeout: 10))
     bottle.tap()
     let formula = app.buttons["Formula"]
+    XCTAssertTrue(formula.waitForExistence(timeout: 10), "Bottle sheet did not finish loading")
     if !formula.isSelected { formula.tap() }
     app.buttons["amountChip120"].tap()
     let saveBottle = app.buttons["saveBottle"]
+    XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     saveBottle.tap()
     assertSaved("Bottle saved on this iPhone", in: app)
+    XCTAssertTrue(saveBottle.waitForNonExistence(timeout: 10), "Bottle sheet did not dismiss")
 
     // Appearance runs and Xcode retries share the disposable synthetic journal.
     let stop = app.buttons["stopNursing"]
@@ -218,7 +231,9 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.buttons["Wet"].tap()
     assertSaved("Wet diaper saved on this iPhone", in: app)
   }
+}
 
+extension QuickLogScreenshotTests {
   @MainActor
   private func captureJournal(
     _ app: XCUIApplication, named name: String, palette: Palette, diaperKind: String = "wet",
@@ -261,16 +276,14 @@ final class QuickLogScreenshotTests: XCTestCase {
         return attachments
       }
       // Start inside the records, not on the pinned controls.
-      let pinnedTop = (pinnedControl ?? app.buttons["logBottle"]).frame.minY
+      let pinnedTop = pinnedControl?.frame.minY ?? dockTop(app)
       let visible = min(1, (pinnedTop - scroll.frame.minY) / scroll.frame.height)
       drag(scroll, from: 0.85 * visible, to: 0.20 * visible)
     }
     XCTFail("\(name) did not show: \(remaining.map(\.debugDescription))")
     return []
   }
-}
 
-extension QuickLogScreenshotTests {
   @MainActor
   private func logMixedDiaper(_ app: XCUIApplication) {
     let diaper = app.buttons["logDiaper"]
