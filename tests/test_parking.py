@@ -81,7 +81,7 @@ class ParkingTests(unittest.TestCase):
             ([event], [notice], pr | {"mergeable_state": "dirty"}, True),  # #291: parked 03:16Z while only DIRTY.
             ([event], [notice, *nudges[:2]], pr | {"mergeable_state": "dirty"}, True),
             ([event], [notice, *nudges], pr | {"mergeable_state": "dirty"}, False),  # Conflict budget spent.
-            ([event], [notice], pr | {"draft": True}, False),
+            ([event], [notice], pr | {"draft": True}, True),  # #296: Copilot PRs are drafts until admission.
             ([event], [notice], pr | {"labels": item["labels"] + [{"name": "factory:halt"}]}, False),
             ([event, owner | {"created_at": ago(1), "id": 41}], [notice], pr, False),  # Owner re-parked: stays.
             ([event], [notice | {"updated_at": ago(1)}], pr, False),
@@ -119,8 +119,8 @@ class ParkingTests(unittest.TestCase):
                                "Check:\n\n- z\n"}
         fixed = {"user": {"id": 17}, "created_at": ago(1), "updated_at": ago(1),
                  "body": f"@copilot go\n\n<!-- factory-diagnose-fix:v1:{head} -->"}
-        pr = {"state": "open", "draft": False, "base": {"ref": "main"}, "mergeable_state": "blocked",
-              "head": {"sha": head, "repo": {"full_name": repo}}, "labels": item["labels"]}
+        pr = {"state": "open", "draft": True, "base": {"ref": "main"}, "mergeable_state": "blocked",
+              "head": {"sha": head, "repo": {"full_name": repo}}, "labels": item["labels"]}  # Draft, like #296.
         for comments, red, result, unparked, writes in (
             ([notice], [("ci-ios", [])], "diagnosing", False, 2),  # Request marker + dispatch; stays parked.
             ([notice], [], None, False, 0),  # Not red (still running): wait.
