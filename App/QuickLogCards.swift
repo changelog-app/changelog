@@ -217,7 +217,7 @@ struct FeedCard: View {
     image: Image, headline: String, date: Date, spoken: String, @ViewBuilder detail: () -> some View
   ) -> some View {
     let status = "At \(date.formatted(date: .omitted, time: .shortened)). Saved on this iPhone."
-    VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
+    return VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
       header("Last feed", image: image)
       VStack(alignment: .leading, spacing: 4) {
         Text(headline)
