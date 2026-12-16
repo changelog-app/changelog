@@ -1,0 +1,183 @@
+"""Diagnose before stall (coordinator decision 2026-12-16, measured: about 8 hand nudges on 12-15).
+
+At a PR's second red CI round, `stop` dispatches factory-diagnose once. Its read-only agent posts
+`Factory diagnosis (v1) <head>`: root cause plus concrete fix. Repair links it in one owner `@copilot` round.
+A third red round, a failed diagnosis or none within WAIT stalls the PR as before.
+"""
+
+from datetime import datetime, timedelta, timezone
+import json
+import os
+import re
+import secrets
+import sys
+
+from .owner_identity import owner_login
+from .review import bot, diff_sections, file_list, pull
+from .watchdog import BOT_ID, GitHubOperationError, api, read, run, timestamp
+
+WORKFLOW = "actions/workflows/factory-diagnose.lock.yml"
+WAIT = timedelta(minutes=30)
+REQUEST = "<!-- factory-diagnose-requested:v1:{} -->"
+REQUESTED = re.compile(r"<!-- factory-diagnose-requested:v1:([a-f0-9]{40}) -->")
+FAILED = re.compile(r"<!-- factory-diagnose-failed:v1:[a-f0-9]{40} -->\Z")
+SHA = re.compile(r"[a-f0-9]{40}")
+CI_APP, REQUIRED = 15368, ("ci-core", "ci-ios")
+TIMEOUT = "has exceeded the maximum execution time"
+ERROR = re.compile(r"error|fail|assert|exceeded|cannot find|undefined|violation", re.I)
+STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+PATH = re.compile(r"(?<![\w/.-])((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests"
+                  r"|QATour|scripts|tests|docs)/[\w+./-]+\.(?:swift|py|rb|sh|yml|json|md))")
+LOG_CAP, FILE_CAP, FILES = 16_000, 40_000, 8
+
+
+def requested(comments):
+    """(head, time) of the one diagnosis request on this PR, else None."""
+    asks = [(m[1], timestamp(c["created_at"])) for c in comments if bot(c) and (m := REQUESTED.fullmatch(c["body"]))]
+    return asks[0] if asks else None
+
+
+def diagnosis(comments, head):
+    """URL of the verified-format bot diagnosis for `head`, else None."""
+    for c in comments:
+        if bot(c) and c["body"].startswith(f"Factory diagnosis (v1) {head}\n") and valid(c["body"], head):
+            return c["html_url"]
+    return None
+
+
+def state(comments, now=None):
+    """none | pending | ready | failed. Pending past WAIT without a verdict counts as failed."""
+    ask = requested(comments)
+    if not ask:
+        return "none"
+    if any(bot(c) and FAILED.search(c["body"]) for c in comments):
+        return "failed"
+    if diagnosis(comments, ask[0]):
+        return "ready"
+    return "failed" if (now or datetime.now(timezone.utc)) - ask[1] >= WAIT else "pending"
+
+
+def request(repo, n, head, write):
+    """Marker first: a lost dispatch still starts the WAIT clock."""
+    write("POST", f"issues/{n}/comments", {"body": REQUEST.format(head)})
+    write("POST", f"{WORKFLOW}/dispatches", {"ref": "main", "inputs": {
+        "pr_number": str(n), "head_sha": head, "aw_context": json.dumps({
+            "item_type": "pull_request", "event_type": "pull_request", "item_number": str(n), "repo": repo,
+            "actor": owner_login(), "trigger_label": "factory-diagnose"})}})
+
+
+def failures(repo, head):
+    """Failed required check runs on `head`: failure, or cancelled by its timeout."""
+    runs = [r for page in json.loads(read("--paginate", "--slurp", f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100"))
+            for r in page["check_runs"] if r["app"]["id"] == CI_APP and r["name"] in REQUIRED and r["status"] == "completed"]
+    out = []
+    for r in sorted(runs, key=lambda r: r["name"]):
+        notes = [n for n in api(f"repos/{repo}/check-runs/{r['id']}/annotations?per_page=50")
+                 if n.get("annotation_level") == "failure"]
+        if r["conclusion"] in {"failure", "timed_out"} or r["conclusion"] == "cancelled" and any(
+                TIMEOUT in str(n.get("message") or "") for n in notes):
+            out.append((r, notes))
+    return out
+
+
+def excerpt(log):
+    """Error lines with one line of context, timestamps and colour stripped, capped."""
+    lines = [ANSI.sub("", STAMP.sub("", line)).rstrip()[:300] for line in log.splitlines()]
+    keep, seen = [], set()
+    for i, line in enumerate(lines):
+        if ERROR.search(line) and not line.lstrip().startswith(("+", "echo ", "if ", "#")):
+            for near in lines[max(i - 1, 0):i + 2]:
+                if near and near not in seen:
+                    seen.add(near)
+                    keep.append(near)
+    text = "\n".join(keep)
+    return text[:LOG_CAP] + ("\n[log excerpt truncated]" if len(text) > LOG_CAP else "")
+
+
+def contents(repo, head, paths):
+    """Files the evidence names, at the PR head, within FILE_CAP."""
+    blocks, total = [], 0
+    for path in paths[:FILES]:
+        try:
+            text = read("-H", "Accept: application/vnd.github.raw", f"repos/{repo}/contents/{path}?ref={head}")
+        except (GitHubOperationError, OSError):  # A deleted or binary path just stays out of the prompt.
+            continue
+        block = f"--- {path} (numbered)\n" + "\n".join(f"{i}: {line}" for i, line in enumerate(text.splitlines(), 1))
+        if total + len(block) > FILE_CAP:
+            break
+        blocks.append(block)
+        total += len(block)
+    return "\n\n".join(blocks) or "none"
+
+
+def collect():
+    repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
+    if n <= 0 or not SHA.fullmatch(head):
+        raise ValueError("Invalid diagnosis input")
+    pr = pull(repo, n, head)
+    failed = failures(repo, head)
+    if not failed:
+        raise ValueError("No failed required check on the bound head")
+    evidence, named = [], ["project.yml"]
+    for r, notes in failed:
+        log = read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{r['id']}/logs")
+        lines = [f"- {n.get('path')}:{n.get('start_line')}: {' '.join(str(n.get('message') or '').split())[:300]}"
+                 for n in notes[:20]]
+        evidence.append(f"Job {r['name']}: {r['conclusion']}\nAnnotations:\n" + ("\n".join(lines) or "none")
+                        + f"\nLog excerpt:\n{excerpt(log)}")
+        named += [p for p in PATH.findall(log + "\n".join(lines)) if p not in named]
+    files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
+    named += [f["filename"] for f in files if f["filename"].endswith(".swift") and f["filename"] not in named]
+    diffs, unreviewed = diff_sections(files)
+    text = (f"Head SHA: {head}\n\nPull request: {pr['title'][:200]}\n\n" + "\n\n".join(evidence)
+            + f"\n\nRepository files at the head:\n\n{contents(repo, head, named)}"
+            + f"\n\nChanged files ({len(files)}):\n{file_list(files, unreviewed)}\n\nPull request diff:")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        for key, value in (("context", text), ("diff_1", diffs[0]), ("diff_2", diffs[1])):
+            fence = "EOF_" + secrets.token_hex(16)
+            out.write(f"{key}<<{fence}\n{value}\n{fence}\n")
+
+
+def valid(body, head):
+    """Header, Root cause, Fix, Check; a named fix (not `unknown`); `@` only in code spans."""
+    sections = re.match(rf"Factory diagnosis \(v1\) {head}\n+Root cause:\n+((?:- [^\n]+\n)+)\n*Fix:\n+((?:- [^\n]+\n)+)"
+                        r"\n*Check:\n+((?:- [^\n]+(?:\n|$))+)", body)
+    if not sections or "@" in re.sub(r"`[^`\n]*`", "", "".join(sections.groups())):
+        return False
+    return not any(line.lower().startswith("- unknown") for line in sections[2].splitlines())
+
+
+def give_up(repo, n, head, why):
+    run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-", input_data=json.dumps({
+        "body": f"Factory diagnosis gave no usable fix ({why}); the PR stalls as before.\n\n"
+                f"<!-- factory-diagnose-failed:v1:{head} -->"}))
+    print(f"Diagnosis: {why}.", file=sys.stderr)
+    return 1
+
+
+def verify():
+    repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
+    comment_id = os.environ.get("COMMENT_ID", "")
+    if not SHA.fullmatch(head) or n <= 0:
+        raise ValueError("Invalid diagnosis input")
+    if not re.fullmatch(r"[1-9]\d*", comment_id):
+        return give_up(repo, n, head, "no comment")
+    path = f"repos/{repo}/issues/comments/{comment_id}"
+    comment = api(path)
+    if (comment.get("user") or {}).get("id") != BOT_ID or comment.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{n}":
+        raise ValueError("Unverified diagnosis comment")
+    if valid(comment["body"], head):
+        return 0
+    run("api", "--method", "DELETE", path)
+    return give_up(repo, n, head, "malformed or no named fix, deleted")
+
+
+if __name__ == "__main__":
+    command = sys.argv[1:]
+    if command == ["collect"]:
+        collect()
+    elif command == ["verify"]:
+        sys.exit(verify())
+    else:
+        sys.exit("usage: diagnose collect|verify")

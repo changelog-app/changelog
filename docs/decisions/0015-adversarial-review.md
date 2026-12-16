@@ -15,7 +15,7 @@ Cross-family critic at plan and build stage. Models pinned per role in
 | planner | claude-opus-5.5 (high reasoning) |
 | plan_critic | gpt-6.2-astra |
 | implementer | gpt-6.2-sol (sensitive: gpt-6.2-astra) |
-| build_critic | claude-sonnet-5.5 |
+| build_critic | claude-sonnet-5.5 (also `factory-diagnose`, coordinator 2026-12-16) |
 | threat_detection, rest | gpt-6.2-astra |
 
 Plan: planner run drafts, calls inline `plan-critic` sub-agent once, folds

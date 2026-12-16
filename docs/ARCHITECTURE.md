@@ -223,8 +223,17 @@ steps; #209, #249) → re-enqueue up to 3× per head, 30 min apart (PR marker,
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
-Repair: two red CI rounds → `factory:stalled` + #147 row, no @mention
-(coordinator 2026-12-15: owner is pinged only through #79 cards). Run red only
+Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
+once per PR (build critic model, no tools, threat detection; collect sends
+failed-job log errors, annotations, files they name + `project.yml`, diff).
+Verified `Factory diagnosis (v1)` comment → repair links it in one owner
+`@copilot` round; that head gets no generic nudge. Third red round, failed
+or malformed diagnosis, or none within 30 min → `factory:stalled` + #147
+row, no @mention (coordinator decision 2026-12-16, measured: about 8 hand
+nudges on 12-15; coordinator 2026-12-15: owner is pinged only through #79
+cards). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
+`Stem.swift` listed explicitly in a `project.yml` target must be listed too
+(#291). Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = up to 3
 automatic re-runs per head, 30 min apart (Actions token, #147 log + PR note),
 never a round or stall. Same for the newest `main` push CI run. Owner-PAT
