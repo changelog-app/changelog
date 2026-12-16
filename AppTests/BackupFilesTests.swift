@@ -3,6 +3,15 @@ import Foundation
 import Testing
 
 struct BackupFilesTests {
+  @Test func rejectsOversizeCSVFromFiles() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).csv")
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data(repeating: 0x61, count: HuckleberryCSV.maxBytes + 1).write(to: file)
+    await #expect(throws: HuckleberryError.tooLarge) {
+      try await BackupFiles.shared.readCSV(file, timeZone: .gmt)
+    }
+  }
+
   @Test func cleansAbandonedExportsButKeepsAnActiveShareReadable() async throws {
     let manager = FileManager.default
     let directory = manager.temporaryDirectory.appending(path: UUID().uuidString)
