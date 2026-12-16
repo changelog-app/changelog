@@ -26,6 +26,8 @@ class SupabaseRedactTests(unittest.TestCase):
                 result = subprocess.run(["bash", "-e", "-c", run], cwd=WORKFLOWS.parent.parent, capture_output=True,
                                         text=True, env=os.environ | ENV | {"RUNNER_TEMP": temp})
                 self.assertEqual(result.returncode, code)
+                self.assertEqual(result.stdout.splitlines()[:2], ["::add-mask::abcdefghijklmnopqrst",
+                                                                "::add-mask::p%40ss%2Fw0rd%20synthetic"])
                 shown = "\n".join(line for line in result.stdout.splitlines() if not line.startswith("::add-mask::"))
                 for secret in [*ENV.values(), "p%40ss%2Fw0rd%20synthetic", "sb_secret_otherkey123", "eyJhbGciOiJI"]:
                     self.assertNotIn(secret, shown)
