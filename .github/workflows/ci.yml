@@ -190,7 +190,10 @@ jobs:
           result_args=()
           dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-            sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
+            # Clone the image's iPhone: already migrated, no app installed. A created one spends 4.5-6 min in
+            # first-boot data migration (runs 49653330748, 49669399672). Create only if cloning fails.
+            sim_udid="$(xcrun simctl clone "$sim_udid" QuickLogEvidence)" ||
+              sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
             trap 'xcrun simctl delete "$sim_udid"' EXIT
             # A fresh simulator's first boot spends ~6 min in data migration (run 49653330748): build meanwhile.
             xcrun simctl bootstatus "$sim_udid" -b > "$RUNNER_TEMP/boot.log" 2>&1 &

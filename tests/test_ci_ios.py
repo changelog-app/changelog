@@ -21,7 +21,7 @@ def phone(name, number, available=True):
 
 
 class CIIOSSimulatorTests(unittest.TestCase):
-    def run_build(self, *inventories, capture=False, boot_fails=False):
+    def run_build(self, *inventories, capture=False, boot_fails=False, clone_fails=False):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
         build = next(step for step in steps if step.get("name") == "Build and test simulator")
         self.assertEqual(build["shell"], "bash")
@@ -43,7 +43,15 @@ elif sys.argv[1:] == ["simctl", "list", "devices", "available", "-j"]:
     if inventory is None:
         sys.exit(1)
     print(json.dumps(inventory))
+elif sys.argv[1:3] == ["simctl", "clone"]:
+    if os.environ.get("CLONE_FAILS"):
+        sys.exit(1)
+    with open("build-args", "a") as log:
+        print(f"clone {sys.argv[3]}", file=log)
+    print("FRESH-UDID")
 elif sys.argv[1:3] == ["simctl", "create"]:
+    with open("build-args", "a") as log:
+        print("create", file=log)
     print("FRESH-UDID")
 elif sys.argv[1:5] == ["simctl", "ui", "FRESH-UDID", "appearance"]:
     with open("build-args", "a") as log:
@@ -68,7 +76,7 @@ else:
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "INVENTORIES": json.dumps(inventories),
                     "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": directory,
-                    **({"BOOT_FAILS": "1"} if boot_fails else {}),
+                    **({"BOOT_FAILS": "1"} if boot_fails else {}), **({"CLONE_FAILS": "1"} if clone_fails else {}),
                 },
             )
             delays = (root / "delays").read_text().splitlines() if (root / "delays").exists() else []
@@ -106,12 +114,19 @@ else:
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
         # Build while the fresh simulator's first boot migrates data (~6 min, run 49653330748); test after boot.
         self.assertEqual(args, [
-            *common[:7], "build-for-testing",
+            f"clone {phone('iPhone 17', 1)['udid']}", *common[:7], "build-for-testing",
             "appearance light", *common, f"-skip-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
         ])
+
+    def test_pull_request_clones_the_migrated_image_phone_or_creates_one(self):
+        # Created simulators spent 4.5-6 min in first-boot data migration; a clone of the image phone does not.
+        inventory = {"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}
+        result, _, _, args = self.run_build(inventory, capture=True, clone_fails=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(args[0], "create")
 
     def test_failed_background_boot_stops_before_any_test(self):
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
