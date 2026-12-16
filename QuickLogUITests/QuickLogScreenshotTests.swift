@@ -156,7 +156,9 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
     return app
   }
+}
 
+extension QuickLogScreenshotTests {
   @MainActor
   private func captureJournal(
     _ app: XCUIApplication, named name: String, palette: Palette, diaperKind: String = "wet",
