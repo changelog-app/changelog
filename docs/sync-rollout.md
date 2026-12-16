@@ -88,13 +88,28 @@ Owner setup: O2. blocked_by: none.
 - Adds `supabase-swift` (pinned) to the App target only; Core boundary check
   passes.
 - `testflight` job writes `Config/Sync.xcconfig` from `SUPABASE_URL` and
-  `SUPABASE_PUBLISHABLE_KEY`; PR builds leave sync unconfigured without changing Today.
+  `SUPABASE_PUBLISHABLE_KEY`; PR builds leave sync unconfigured.
 - App and widget: production push and App Group. App only: Sign in with Apple
   ([owner choice A](https://github.com/changelog-app/changelog/issues/281#issuecomment-7751067566)).
-  Archive embeds entitlements; post-export `codesign` check blocks upload if missing (§14).
 - Updates the `testflight` invariants and `docs/OWNER-SETUP.md`.
 - App Privacy notes: health and fitness data plus user ID, linked, app
   functionality only.
+
+Amendments to the [#281 implementation plan](https://github.com/changelog-app/changelog/issues/281#issuecomment-7750924172):
+
+- **Step 4:** The [coordinator decision](https://github.com/changelog-app/changelog/issues/281#issuecomment-7783844305)
+  removes the Today notice and its UI test and QA tour step. TestFlight config
+  is verified by `scripts/testflight_sync_gate.py`, not by a footer.
+- **Step 6:** Keep [#272](https://github.com/changelog-app/changelog/pull/272)
+  instead of profile-backed archive signing, which needs a development profile on
+  a team without registered devices. Archive unsigned, then ad-hoc sign embedded
+  bundles before the app, using each target's entitlements. Distribution signing
+  happens at export. Check both exported signatures and the bundled sync settings
+  before uploading that same IPA (§14).
+- **Release proof:** PR fixtures test upload rejection, not Apple provisioning.
+  Keep [#281](https://github.com/changelog-app/changelog/issues/281) open until a
+  main-branch `testflight` run exports, verifies, and uploads the signed IPA.
+  If export or verification fails, stop before upload and record the blocker there.
 
 ## 7. Create the shared-log database and its access rules
 
