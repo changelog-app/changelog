@@ -5,6 +5,7 @@ import SwiftUI
 struct ChangelogApp: App {
   @State private var store: QuickLogStore = {
     #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.enabled { return QAHooks.makeStore() }
       if let scenario = SyntheticSaveScenario.current {
         return QuickLogStore(
           journal: scenario.journal,
@@ -32,21 +33,29 @@ private struct PebbleRoot: View {
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
   @State private var lastFailureAnnouncement: String?
+  #if DEBUG && targetEnvironment(simulator)
+    @State private var qaReply: String?
+  #endif
 
   var body: some View {
     @Bindable var store = store
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     TimelineView(.everyMinute) { context in
-      let hour = Calendar.current.component(.hour, from: context.date)
+      #if DEBUG && targetEnvironment(simulator)
+        let now = QAHooks.date(context.date)
+      #else
+        let now = context.date
+      #endif
+      let hour = Calendar.current.component(.hour, from: now)
       let mode = nightSetting.mode(system: colorScheme, hour: hour)
       let palette = Pebble.palette(for: mode)
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
-          navigation(palette) { QuickLogView(store: store, now: context.date) }
+          navigation(palette) { QuickLogView(store: store, now: now) }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
-            TimelineScreen(store: store, now: context.date)
+            TimelineScreen(store: store, now: now)
           }
         }
         Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
@@ -65,8 +74,17 @@ private struct PebbleRoot: View {
       .environment(\.pebblePalette, palette)
       .preferredColorScheme(mode == .night ? .dark : nil)
     }
+    #if DEBUG && targetEnvironment(simulator)
+      .overlay(alignment: .topLeading) {
+        if QAHooks.enabled { QAProbe(reply: qaReply) }
+      }
+    #endif
     .task(id: scenePhase) {
-      if scenePhase == .active { await store.refresh() }
+      guard scenePhase == .active else { return }
+      #if DEBUG && targetEnvironment(simulator)
+        if qaReply == nil { qaReply = await QAHooks.shortcutReply() }
+      #endif
+      await store.refresh()
     }
     .onReceive(openToday) { _ in
       page = .today

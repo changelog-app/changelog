@@ -97,6 +97,7 @@ targets:
       - App/LogBottleIntent.swift
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
+      - App/QuickLogStore+Commit.swift
       - Shared/CareWidgetFile.swift
       - Widgets/CareWidgetProvider.swift
       - AppTests

@@ -373,12 +373,14 @@ verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.
 
-QA tour (owner request 2026-12-15): CI job `qa-tour` (`main` push touching
-`App/`, `Packages/`, `QATour/` or `project.yml`, or dispatch; `macos-26`;
-never required) runs UI test target `QATour` on a fresh simulator with
-synthetic entries via `scripts/qa-tour.sh`. Every shipped flow in light,
-dark and night, main screens at AX5. Per step: screenshot, accessibility
-audit, timing, status (`pass`, `fail`, `skipped` = not shipped, `uncovered`
-= shipped without steps). Artifact `qa-tour` (14 days): PNGs +
-`manifest.json`. Failed steps → warnings + job summary; only a broken
-harness fails the job. `ci-ios` builds `QATour`, skips running it.
+QA tour: CI job `qa-tour` runs on scoped `main` pushes or dispatch, never
+as a required check. `scripts/qa-tour.sh` runs target `QATour` on a fresh
+simulator with synthetic entries. `ci-ios` builds the target without running it.
+Open `manifest.json` beside its PNGs in artifact `qa-tour` (14 days).
+`failed` includes missing selectors; `notShipped` means a planned feature;
+`notCovered` explains a capture limit. CI checks the step list and evidence.
+Shortcut replies come from the shipped handlers; no Siri voice activation.
+Privacy steps capture the inactive app switcher. They pass only when the
+card’s content area matches the light cover color. If SpringBoard does not
+expose the card, the manifest records why the step could not be covered.
+`baseline/` keeps the wider palette captures, accessibility audits and timing.
