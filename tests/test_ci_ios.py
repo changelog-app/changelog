@@ -116,9 +116,9 @@ printf '%s\\n' "$@" >> build-args
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
         common, args = self.capture_args("test")
         night = [f"QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLog{m}" for m in ("Night", "NightAX")]
-        night += [f"QuickLogUITests/QuickLogScreenshotTests/testBackup{screen}Night" for screen in ("Export", "Restore")]
+        night += [f"QuickLogUITests/QuickLogScreenshotTests/testBackup{screen}Night" for screen in ("Export", "Restore", "Huckleberry")]
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
-                ("SyntheticQuickLog", "BackupExport", "BackupRestore")]
+                ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         self.assertEqual(args, [
             "appearance light", *common, *(f"-skip-testing:{t}" for t in night),
@@ -129,9 +129,9 @@ printf '%s\\n' "$@" >> build-args
     def test_pull_request_screens_shard_captures_night_then_dark_then_increased_contrast(self):
         common, args = self.capture_args("screens")
         night = [f"QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLog{m}" for m in ("Night", "NightAX")]
-        night += [f"QuickLogUITests/QuickLogScreenshotTests/testBackup{screen}Night" for screen in ("Export", "Restore")]
+        night += [f"QuickLogUITests/QuickLogScreenshotTests/testBackup{screen}Night" for screen in ("Export", "Restore", "Huckleberry")]
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
-                ("SyntheticQuickLog", "BackupExport", "BackupRestore")]
+                ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         self.assertEqual(args, [
             "appearance light", *common, *(f"-only-testing:{t}" for t in night),
@@ -206,7 +206,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
               ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
     shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1"]
-    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore")]
+    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
 
     def export(self, names):
