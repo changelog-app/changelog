@@ -169,11 +169,11 @@ jobs:
                 | .value[]?
                 | select(.isAvailable != false and (.name | startswith("iPhone "))
                           and (.udid // "" | test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"; "i")))
-                | {name, udid, deviceTypeIdentifier, os: ($os | split("-") | map(tonumber))}
+                | {name, udid, os: ($os | split("-") | map(tonumber))}
               ] as $phones
               | ([$phones[] | select(.name == "iPhone 17")] | max_by(.os)) // $phones[0]
               | select(. != null)
-              | [.udid, .name, (.os | join(".")), .deviceTypeIdentifier] | @tsv
+              | [.udid, .name, (.os | join("."))] | @tsv
             ')"; then
               break
             fi
@@ -186,7 +186,7 @@ jobs:
             echo "iPhone simulator not found (attempt $attempt/3); retrying in ${delay}s." >&2
             sleep "$delay"
           done
-          IFS=$'\t' read -r sim_udid sim_name sim_os sim_type <<< "$simulator"
+          IFS=$'\t' read -r sim_udid sim_name sim_os <<< "$simulator"
           result_args=()
           dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
