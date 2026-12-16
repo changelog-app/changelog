@@ -73,12 +73,7 @@ final class QuickLogStore {
   }
 
   func save(_ kind: CareEvent.Kind, at date: Date = Date()) async -> Bool {
-    #if DEBUG && targetEnvironment(simulator)
-      let date = SyntheticSaveScenario.current?.eventDate(date, for: kind, in: journal) ?? date
-      return await save(CareEvent(date: date, kind: kind))
-    #else
-      return await save(CareEvent(date: date, kind: kind))
-    #endif
+    await save(CareEvent(date: CareLog.eventDate(date, for: kind, in: journal), kind: kind))
   }
 
   func save(_ event: CareEvent) async -> Bool {
