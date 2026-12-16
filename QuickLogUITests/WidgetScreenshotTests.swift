@@ -147,8 +147,9 @@ final class WidgetScreenshotTests: XCTestCase {
 
   @MainActor
   private func label(_ name: String, on springboard: XCUIApplication) -> XCUIElement {
-    springboard.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name))
-      .firstMatch
+    let pattern = "\\s*\(NSRegularExpression.escapedPattern(for: name))\\s*"
+    return springboard.descendants(matching: .any)
+      .matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch
   }
 
   @MainActor
