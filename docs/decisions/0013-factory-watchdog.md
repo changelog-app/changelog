@@ -71,8 +71,9 @@ head, not per PR (coordinator ask 2026-12-16): #328 resolved 3 nudges, then
 sat DIRTY 74 min unnudged; a resolved nudge is progress, not a loop. Unrelated red
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
-not a red round; `stop` re-runs failed jobs up to 3 times per head, 30 min
-apart (Actions token, logged on #147). Same for the newest `main` push CI run
+not a red round; `stop` re-runs failed jobs up to 3 times per head, 5 min
+apart (Actions token, logged on #147; coordinator 2026-12-16: was 30 min, but
+"not acquired" costs no runner minutes). Same for the newest `main` push CI run
 and starved merge groups (re-queue); never a stall (coordinator relay
 2026-12-15, #249, #253). Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
