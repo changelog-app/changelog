@@ -7,6 +7,7 @@ import Foundation
 
 struct NursingControlIntent: SetValueIntent {
   static let title: LocalizedStringResource = "Nursing"
+  static let isDiscoverable = false
   static let supportedModes: IntentModes = .background
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
@@ -51,6 +52,7 @@ struct DiaperControlConfiguration: ControlConfigurationIntent {
 
 struct LogDiaperControlIntent: AppIntent {
   static let title: LocalizedStringResource = "Log a diaper"
+  static let isDiscoverable = false
   static let supportedModes: IntentModes = .background
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 

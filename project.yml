@@ -62,6 +62,8 @@ targets:
     sources:
       - Controls/ChangelogControls.swift
       - Controls/Assets.xcassets
+      - path: Controls/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - App/LogBottleIntent.swift
       - App/CareControlIntents.swift
       - Shared/NursingRunningFlag.swift
