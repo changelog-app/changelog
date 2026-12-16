@@ -14,7 +14,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let standardButtonWidth = app.buttons["logBottle"].frame.width
     let light = try captureJournal(app, named: "quick-log-light", palette: .light)
     exerciseCorrections(app)
-    let timelineLight = try captureTimeline(app, named: "timeline-light-1", palette: .light)
+    let entriesLight = try captureEntries(app, mode: "light", palette: .light)
 
     app.terminate()
     app.launchArguments += [
@@ -31,7 +31,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standardButtonWidth)
     let accessibility = try captureJournal(
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
-    let timelineAX = try captureTimeline(app, named: "timeline-ax-1", palette: .light)
+    let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
     logMixedDiaper(app)
     let axEstimate = try captureEstimate(
       app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light)
@@ -49,31 +49,38 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate is off"))
     XCTAssertTrue(estimate.label.contains("Feed interval"))
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
-    (light + [lightEstimate] + accessibility + [axEstimate, timelineLight, timelineAX] + timers)
-      .forEach(add)
+    (light + [lightEstimate] + entriesLight).forEach(add)
+    (accessibility + [axEstimate] + entriesAX).forEach(add)
+    timers.forEach(add)
   }
 
   @MainActor
   func testSyntheticQuickLogDark() throws {
     let app = try launchWithSyntheticJournal(.dark)
     let pages = try captureJournal(app, named: "quick-log-dark", palette: .dark)
-    let timeline = try captureTimeline(app, named: "timeline-dark-1", palette: .dark)
+    let entries = try captureEntries(app, mode: "dark", palette: .dark)
     let estimate = try captureEstimate(
       app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
-    (pages + [estimate, timeline]).forEach(add)
+    (pages + [estimate] + entries).forEach(add)
   }
 
   @MainActor
   func testSyntheticQuickLogNight() throws {
     let app = try launchWithSyntheticJournal(.night)
     let pages = try captureJournal(app, named: "quick-log-night", palette: .night)
-    let timeline = try captureTimeline(app, named: "timeline-night-1", palette: .night)
+    let entries = try captureEntries(app, mode: "night", palette: .night)
     let estimate = try captureEstimate(
       app, named: "quick-log-night-\(pages.count + 1)", palette: .night)
     app.terminate()
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "night", palette: .night)
-    (pages + [estimate, timeline] + timers).forEach(add)
+    (pages + [estimate] + entries + timers).forEach(add)
+  }
+
+  @MainActor
+  func testTimelineNoteCanBeEditedAndRemoved() throws {
+    let app = try launchOnFreshSimulator(.light)
+    exerciseTimelineNote(app)
   }
 
   @MainActor
@@ -154,6 +161,7 @@ final class QuickLogScreenshotTests: XCTestCase {
         element("nextFeedEstimate", in: app).label, "Next feed estimate: after the first feed")
     }
     seedJournal(app)
+    seedEntries(app)
     // Relaunch before capturing: the running session, switched side and records must survive.
     app.terminate()
     app.launch()
@@ -243,7 +251,7 @@ final class QuickLogScreenshotTests: XCTestCase {
           element.elementType == .button ? app.frame : scroll.frame.intersection(app.frame)
         guard !frame.isEmpty && bounds.contains(frame) && element.isHittable else { return false }
         if element.identifier == "lastBottle" {
-          XCTAssertTrue(element.label.hasPrefix("Bottle, 120 "))
+          XCTAssertTrue(element.label.hasPrefix("Bottle, 120 milliliters, formula"))
         } else if element.identifier == "lastDiaper" {
           XCTAssertTrue(element.label.hasPrefix("Diaper, \(diaperKind)"))
         }
@@ -313,26 +321,6 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(rows.firstMatch.label.hasPrefix("Nursing"))
     tabs["Today"].tap()
     XCTAssertEqual(element("runningFeed", in: app).label, "Nursing, right side")
-  }
-
-  @MainActor
-  private func captureTimeline(
-    _ app: XCUIApplication, named name: String, palette: Palette
-  ) throws -> XCTAttachment {
-    app.tabBars.buttons["Timeline"].tap()
-    let running = app.buttons.matching(identifier: "timelineRow").firstMatch
-    XCTAssertTrue(running.waitForExistence(timeout: 10))
-    XCTAssertTrue(app.navigationBars["Timeline"].exists)
-    XCTAssertTrue(running.label.hasPrefix("Nursing"))
-    let scroll = app.scrollViews.firstMatch
-    let switchSide = app.buttons["switchSide"]
-    for _ in 0..<4 where !switchSide.isHittable { drag(scroll, from: 0.7, to: 0.4) }
-    XCTAssertTrue(switchSide.isHittable)
-    XCTAssertTrue(app.buttons["stopNursing"].isHittable)
-    let attachment = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: name, palette: palette)
-    app.tabBars.buttons["Today"].tap()
-    return attachment
   }
 
   @MainActor

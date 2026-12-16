@@ -43,11 +43,19 @@ struct WidgetSnapshotTests {
     let nursing = CareEvent(date: midnight, kind: .nursingStart(side: .right))
     let bottle = CareEvent(
       date: midnight.addingTimeInterval(60),
-      kind: .bottle(amount: .init(value: 20, unit: .milliliters)))
+      kind: .bottle(amount: .init(value: 20, unit: .milliliters), milk: .formula))
     let diaper = CareEvent(date: midnight.addingTimeInterval(120), kind: .diaper(.wet))
     let generatedAt = midnight.addingTimeInterval(180)
-    let snapshot = WidgetSnapshot(
-      summary: Summary(events: [nursing, bottle, diaper]), generatedAt: generatedAt)
+    let note = CareEvent(date: generatedAt, kind: .note("Synthetic checkup"))
+    let growth = CareEvent(
+      date: generatedAt, kind: .growth(.init(length: .init(value: 52, unit: .centimeters))))
+    let edit = CareEvent(
+      kind: .correction(entryID: note.id, replacement: .note(date: note.date, text: "Revised note"))
+    )
+    let pump = CareEvent(
+      date: generatedAt, kind: .pump(amount: .init(value: 75, unit: .milliliters), duration: 60))
+    let summary = Summary(events: [nursing, bottle, diaper, pump, note, growth, edit])
+    let snapshot = WidgetSnapshot(summary: summary, generatedAt: generatedAt)
     let data = try JSONEncoder().encode(snapshot)
     let decoder = JSONDecoder()
     let dates = try decoder.decode([String: Date].self, from: data)

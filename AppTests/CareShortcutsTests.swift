@@ -257,6 +257,19 @@ extension CareShortcutsTests {
     #expect(!CareLog.needsFirstUnlock(mismatch, protectedDataAvailable: false))
   }
 
+  @Test func lastFeedDoesNotReadOutOriginalOrEditedNotes() async throws {
+    try await Self.withEnvironment { env, _ in
+      let note = CareEvent(kind: .note("Synthetic first note"))
+      try await env.journal.append(note)
+      let question = LastFeedIntent()
+      #expect(await question.reply(env: env) == "No feeds yet.")
+      let replacement = Entry.note(date: note.date, text: "Synthetic second note")
+      try await env.journal.append(
+        CareEvent(kind: .correction(entryID: note.id, replacement: replacement)))
+      #expect(await question.reply(env: env) == "No feeds yet.")
+    }
+  }
+
   @Test func unverifiedDiaperReturnsFailureDialog() async throws {
     let mismatch: @Sendable (URL, UInt64) throws -> Data = { _, _ in Data() }
     try await Self.withEnvironment(readBack: mismatch) { env, _ in

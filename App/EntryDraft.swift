@@ -1,0 +1,106 @@
+import Core
+import Foundation
+
+struct EntryDraft {
+  enum Kind: String {
+    case bottle = "Bottle"
+    case nursing = "Nursing"
+    case pump = "Pump"
+    case diaper = "Diaper"
+    case measurement = "Measurement"
+    case note = "Note"
+
+    static let careKinds: [Kind] = [.bottle, .nursing, .pump, .diaper]
+  }
+
+  var kind: Kind
+  var date: Date
+  var amount = ""
+  var unit =
+    UserDefaults.standard.string(forKey: "bottleVolumeUnit")
+    .flatMap(VolumeUnit.init(rawValue:)) ?? .milliliters
+  var milk: MilkType?
+  var diaper: DiaperKind = .wet
+  var side: Side?
+  var hasEnd = true
+  var hasDuration = false
+  private var originalDuration: TimeInterval?
+  var end: Date
+  var growth = GrowthDraft()
+  var note = ""
+
+  init(_ value: Entry) {
+    date = value.date
+    end = date
+    switch value {
+    case .bottle(_, let volume, let milk):
+      kind = .bottle
+      self.milk = milk
+      setAmount(volume)
+    case .diaper(_, let kind):
+      self.kind = .diaper
+      diaper = kind
+    case .nursing(_, let end, let side):
+      kind = .nursing
+      self.side = side
+      hasEnd = end != nil
+      self.end = end ?? Date()
+    case .growth(_, let measurement):
+      kind = .measurement
+      growth = GrowthDraft(measurement)
+    case .note(_, let text):
+      kind = .note
+      note = text
+    case .pumping(let start):
+      kind = .pump
+      date = start
+      end = Date()
+      hasEnd = false
+      hasDuration = true
+    case .pump(let end, let amount, let duration):
+      kind = .pump
+      self.end = end
+      date = end.addingTimeInterval(-(duration ?? 0))
+      hasDuration = duration != nil
+      originalDuration = duration
+      setAmount(amount)
+    }
+  }
+
+  private mutating func setAmount(_ volume: Volume?) {
+    if let volume {
+      amount = volume.value.formatted(
+        .number.grouping(.never).precision(.significantDigits(1...17)))
+      unit = volume.unit
+    }
+  }
+
+  var showsAmount: Bool { kind == .bottle || (kind == .pump && hasEnd) }
+
+  private var duration: TimeInterval? {
+    guard hasDuration else { return nil }
+    if let originalDuration, end.addingTimeInterval(-originalDuration) == date {
+      return originalDuration
+    }
+    return end.timeIntervalSince(date)
+  }
+
+  var parsedAmount: Volume? { SheetVolume.parse(amount, unit: unit, locale: .current) }
+
+  var replacement: Entry {
+    switch kind {
+    case .bottle:
+      .bottle(date: date, amount: parsedAmount, milk: milk)
+    case .diaper: .diaper(date: date, kind: diaper)
+    case .nursing: .nursing(start: date, end: hasEnd ? end : nil, side: side)
+    case .measurement: .growth(date: date, measurement: growth.measurement)
+    case .note: .note(date: date, text: NoteText.normalized(note) ?? "")
+    case .pump:
+      if hasEnd {
+        .pump(end: end, amount: parsedAmount, duration: duration)
+      } else {
+        .pumping(start: date)
+      }
+    }
+  }
+}

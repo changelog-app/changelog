@@ -19,9 +19,44 @@ extension MilkType {
   }
 }
 
+enum GrowthUnits: String {
+  case metric, imperial
+
+  var weightUnit: WeightUnit { self == .metric ? .kilograms : .pounds }
+  var lengthUnit: LengthUnit { self == .metric ? .centimeters : .inches }
+}
+
+extension GrowthMeasurement {
+  fileprivate func logTitle(in units: GrowthUnits) -> String {
+    let weightUnit = units.weightUnit
+    let lengthUnit = units.lengthUnit
+    func quantity(_ raw: Double, _ unit: String, as value: Double, _ dest: String) -> String {
+      if unit == dest || value == 0 {
+        return "\(raw.formatted(.number.precision(.significantDigits(1...15)))) \(unit)"
+      }
+      return "\(value.formatted(.number.precision(.significantDigits(1...4)))) \(dest)"
+    }
+    return [
+      weight.map {
+        "Weight \(quantity($0.value, $0.unit.symbol, as: $0.value(in: weightUnit), weightUnit.symbol))"
+      },
+      length.map {
+        "Length \(quantity($0.value, $0.unit.symbol, as: $0.value(in: lengthUnit), lengthUnit.symbol))"
+      },
+      headCircumference.map {
+        "Head circumference \(quantity($0.value, $0.unit.symbol, as: $0.value(in: lengthUnit), lengthUnit.symbol))"
+      },
+    ].compactMap { $0 }.joined(separator: ", ")
+  }
+}
+
 extension Entry {
-  func logTitle(in unit: VolumeUnit, spoken: Bool = false) -> String {
+  func logTitle(
+    in unit: VolumeUnit, growthUnits: GrowthUnits = .metric, spoken: Bool = false
+  ) -> String {
     switch self {
+    case .growth(_, let measurement): return measurement.logTitle(in: growthUnits)
+    case .note(_, let text): return "Note: \(text)"
     case .bottle(_, let amount, let milk):
       let details = [amount?.description(in: unit, spoken: spoken), milk?.displayName.lowercased()]
         .compactMap { $0 }

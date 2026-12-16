@@ -1,4 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
+Quick log, Timeline, Growth and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Quick log, Timeline and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
@@ -32,10 +33,11 @@ flowchart LR
 ```
 
 App records bottles with optional milk type, nursing and pumping timers,
-side switches, past pumps, pump amounts, diapers and corrections.
+side switches, past pumps, pump amounts, diapers, measurements, notes and corrections.
 Core verifies appends. Its Timeline folds events by original ID into current entries.
 Summary reads that projection for last-logged times and independent open
 sessions. Only bottles and nursing affect the next-feed estimate.
+Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.
 Keep cloud replaceable so another client stays possible.
 Planned sync: every phone keeps full journal; Supabase = replica + relay, never
 source of truth. Event insert → push job → APNs wakes other phone (background
@@ -267,8 +269,9 @@ proposals. Compare agent docs and README status with merged work; batch
 README updates in one PR with `humanizer`, manually: retro has no approved
 PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):
 one #79 card for the oldest eligible item after four hours without
-progress; ideas with an open native `blocked_by` are skipped, and an idea
-with an open PR that closes it is measured by that PR. A missed canary
+progress; ideas with an open native `blocked_by` are skipped, planned ideas
+waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full) are skipped, and
+an idea with an open PR that closes it is measured by that PR. A missed canary
 uses the same path.
 
 ### Autonomy gate
@@ -314,7 +317,10 @@ Owner ideas still use gh-aw sanitized text.
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. Red PR `ci-ios` uploads XCTest failure
-screenshots as artifact `ci-ios-failure` (7 days). Owner 2026-12-15:
+screenshots as artifact `ci-ios-failure` (7 days). First boot of any runner
+simulator spends 4.5–7.8 min in data migration; reusing the image phone or a
+clone migrates too (runs 49682719243, 49693207978), so PR ci-ios builds while
+it boots. Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,

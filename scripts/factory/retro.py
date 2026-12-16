@@ -30,6 +30,7 @@ def issue(repo, number):
     return None if any(label["name"] == "factory:halt" for label in item["labels"]) else item
 
 
+COPILOT = 198982749
 CLOSES = re.compile(r"(?im)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#([1-9]\d*)\b")
 
 
@@ -78,7 +79,7 @@ def report(repo, now):
         raise ValueError("Invalid author configuration")
     admission = os.environ.get("ADMISSION_RESULT")
     reasons = set(os.environ.get("ADMISSION_REASONS", "").split()) if admission == "success" else set()
-    attention, flight, candidates, worked = [], {"Issue": 0, "PR": 0}, [], set()
+    attention, flight, candidates, worked, queued, seats = [], {"Issue": 0, "PR": 0}, [], set(), set(), 0
     for pull, path in ((False, "issues?state=open"), (True, "pulls?state=open&base=main")):
         for item in api(f"repos/{repo}/{path}&per_page=100", paginate=True):
             if (not pull and ("pull_request" in item or item["number"] == STATUS) or
@@ -94,10 +95,19 @@ def report(repo, now):
             managed = item["user"]["login"] in allowed or item["user"]["id"] in {198982749, 49699333}
             if managed and not holds and (pull or item["assignees"] or any(l["name"] == "plan:posted" for l in item["labels"])):
                 candidates.append((timestamp(stamp), item["number"], "pull request" if pull else "issue"))
+            if not pull:
+                if any(a["id"] == COPILOT for a in item["assignees"]):
+                    seats += 1
+                elif not item["assignees"]:
+                    queued.add(item["number"])
             if pull:
                 worked.update(int(n) for n in CLOSES.findall(item.get("body") or ""))
     # An idea with an open PR is measured by the PR's activity, not the issue's (#233 card, PR #252 busy to 20:41Z).
     candidates = [c for c in candidates if c[2] != "issue" or c[1] not in worked]
+    # A planned idea waiting for a seat is queued, not stalled (#261, #264): skip it while the cap is full.
+    # Assignment moves updated_at, so an assigned idea is measured from assignment.
+    if seats >= int(os.environ.get("ASSIGN_LIMIT") or 3):
+        candidates = [c for c in candidates if c[2] != "issue" or c[1] not in queued]
     lines = [MARKER, ""]
     for line in (ruleset(repo), ADMISSION if admission == "failure" else None):
         if line:
