@@ -97,7 +97,7 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, writes)
 
-    def test_starved_merge_group_requeues_three_times_5_min_apart_then_holds(self):
+    def test_starved_merge_group_requeues_three_times_30_min_apart_then_holds(self):
         # #209, #249, #252: merge-group ci-ios "not acquired by Runner" → cancelled → failed_checks removal.
         group = "c" * 40
         clock = [a.datetime(2026, 1, 1, 10, 1, tzinfo=a.timezone.utc)]
@@ -154,9 +154,9 @@ class AdmissionTests(unittest.TestCase):
             self.assertIn(f"<!-- factory-requeue:v1:{self.head}:2026-01-01T10:00:00Z -->", posted[0])
             self.assertIn("(1/3)", posted[0])
             self.assertEqual(logged, ["Re-queued #7 at aaaaaaa (1/3): a required merge queue job never got a runner."])
-            for at, now, expected in (("2026-01-01T10:02:00Z", (10, 4), f"queue_starved:{self.head}"),
-                                      ("2026-01-01T10:02:00Z", (10, 7), None),
-                                      ("2026-01-01T10:20:00Z", (10, 21), None),
+            for at, now, expected in (("2026-01-01T10:20:00Z", (10, 25), f"queue_starved:{self.head}"),
+                                      ("2026-01-01T10:20:00Z", (10, 31), None),
+                                      ("2026-01-01T11:00:00Z", (11, 2), None),
                                       ("2026-01-01T12:00:00Z", (12, 30), f"queue_failed:{self.head}")):
                 self.q["mergeQueueEntry"] = None
                 clock[0] = clock[0].replace(hour=now[0], minute=now[1])

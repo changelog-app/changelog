@@ -331,7 +331,7 @@ class StopTests(unittest.TestCase):
         self.assertEqual(len(posts), 3)
         self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
         now = datetime.now(timezone.utc)
-        for attempt, started, reruns in ((2, now - timedelta(minutes=3), 0), (2, now - timedelta(minutes=6), 1),
+        for attempt, started, reruns in ((2, now - timedelta(minutes=5), 0), (2, now - timedelta(minutes=31), 1),
                                          (3, now - timedelta(minutes=40), 1), (4, now - timedelta(hours=2), 0)):
             posts.clear()
             again = self.RED | {"run_attempt": attempt, "run_started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ")}
@@ -348,7 +348,7 @@ class StopTests(unittest.TestCase):
         self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/9/rerun-failed-jobs", {}))
         self.assertEqual(posts[1][0], f"repos/{REPO}/issues/147/comments")
         self.assertIn(f"<!-- factory-ci-rerun:v1:main:{HEAD}:1 -->", posts[1][1]["body"])
-        recent = (datetime.now(timezone.utc) - timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
         posts.clear()
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED,
                       main=[main | {"run_attempt": 3, "run_started_at": "2026-01-01T00:00:00Z"}])

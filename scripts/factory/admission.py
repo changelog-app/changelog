@@ -203,7 +203,7 @@ def withdrawn(n, q):
             raise RuntimeError("Auto-merge withdrawal not verified")
 
 REQUEUES = 3
-REQUEUE_GAP = timedelta(minutes=5)  # Coordinator 2026-12-16: was 30; "not acquired" costs no runner minutes.
+REQUEUE_GAP = timedelta(minutes=30)
 
 def utcnow():
     return datetime.now(timezone.utc)

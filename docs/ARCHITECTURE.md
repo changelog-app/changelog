@@ -292,7 +292,7 @@ auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → Factory status; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
-steps; #209, #249) → re-enqueue up to 3× per head, 5 min apart (PR marker,
+steps; #209, #249) → re-enqueue up to 3× per head, 30 min apart (PR marker,
 #147 log), then hold; repair never nudges Copilot for it. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
@@ -311,7 +311,7 @@ cards). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
 `Stem.swift` listed explicitly in a `project.yml` target must be listed too
 (#291). Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = up to 3
-automatic re-runs per head, 5 min apart (Actions token, #147 log + PR note),
+automatic re-runs per head, 30 min apart (Actions token, #147 log + PR note),
 never a round or stall. Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
 failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour). Owner-PAT
@@ -439,11 +439,7 @@ merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = up to 3 macOS jobs: `testflight` first, then `build` + `qa-tour`
-(coordinator 2026-12-16: testflight starved 12 of 18 behind them) via ubuntu `release-gate`, which on a
-re-run skips one that already passed (re-running testflight re-runs dependents). Push `build` and `qa-tour` coalesce
-to the newest `main` SHA (a newer push cancels an older one; sweeps never cancel a push build);
-`testflight` runs one at a time, newest pending wins. `build` skips a push whose
+`ci-ios`. Main push = 2 macOS jobs (`build` + `testflight`). `build` skips a push whose
 `before...sha` diff has no `TRIGGERS` path (2026-12-16: 5 factory-only main builds queued ahead of app
 `ci-ios` on 2 macOS slots); any doubt builds. 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact

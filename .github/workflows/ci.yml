@@ -381,52 +381,10 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
-  release-gate:
-    # Coordinator 2026-12-16 (5 macOS slots; testflight starved 12 of 18 behind build and qa-tour): both start after
-    # testflight. Re-running a starved testflight also re-runs its dependents, so skip one that already passed in an
-    # earlier attempt of this run (a failed one re-runs). Any API doubt keeps resolve's answer.
-    needs: [resolve, testflight]
-    if: ${{ !cancelled() && (needs.resolve.outputs.build == 'true' || needs.resolve.outputs.qa_tour == 'true') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-    outputs:
-      build: ${{ steps.gate.outputs.build }}
-      qa_tour: ${{ steps.gate.outputs.qa_tour }}
-    steps:
-      - name: Skip release jobs that passed in an earlier attempt
-        id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          ATTEMPT: ${{ github.run_attempt }}
-          BUILD: ${{ needs.resolve.outputs.build }}
-          QA_TOUR: ${{ needs.resolve.outputs.qa_tour }}
-        run: |
-          passed=" "
-          for ((attempt = 1; attempt < ATTEMPT; attempt++)); do
-            jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.conclusion == "success") | .name] | join(" ")')" || jobs=""
-            passed="$passed$jobs "
-          done
-          build="$BUILD"
-          qa_tour="$QA_TOUR"
-          case "$passed" in *" build "*) build=false ;; esac
-          case "$passed" in *" qa-tour "*) qa_tour=false ;; esac
-          echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "qa_tour=$qa_tour" >> "$GITHUB_OUTPUT"
-
   build:
-    # Coordinator 2026-12-16: after testflight (release-gate); only the newest main push builds, a newer push cancels
-    # an older one. The tip holds every merged SHA, each ci-ios-tested in its merge group. Sweeps keep their own
-    # group, so they never cancel a push build (Swift CodeQL).
-    needs: release-gate
-    if: ${{ !cancelled() && needs.release-gate.outputs.build == 'true' }}
-    concurrency:
-      group: ${{ github.event_name == 'push' && 'main-build' || format('unsigned-build-{0}', github.sha) }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    concurrency: unsigned-build-${{ github.sha }}
     # Literal macos-26 (Xcode 26): CodeQL can't trace Swift under Xcode 27.
     runs-on: macos-26
     timeout-minutes: 45
@@ -510,12 +468,8 @@ jobs:
 
   qa-tour:
     # Owner request 2026-12-15: QA pass of every shipped flow (QATour/). Evidence for daily review; never required.
-    # Same order and coalescing as `build` (coordinator 2026-12-16).
-    needs: release-gate
-    if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour == 'true' }}
-    concurrency:
-      group: ${{ github.event_name == 'push' && 'main-qa-tour' || format('qa-tour-{0}', github.run_id) }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
+    needs: resolve
+    if: needs.resolve.outputs.qa_tour == 'true'
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -582,7 +536,6 @@ jobs:
       github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() &&
       (needs.proof.outputs.tested == 'true' || needs.ci-ios.result == 'success')
     environment: testflight
-    # One upload at a time; a newer pending upload replaces an older pending one (newest main SHA wins).
     concurrency: {group: testflight-upload, cancel-in-progress: false}
     # Literal label: four main pushes (2026-12-14) got "not acquired by Runner of type hosted" via the vars expression
     # while ci-ios and build acquired macos-26. Hosted GitHub image with Xcode 26.
