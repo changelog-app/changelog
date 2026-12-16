@@ -66,15 +66,32 @@ final class QuickLogStore {
   }
 
   func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
-    let canRestore = phase == .ready || phase == .unavailable
-    guard canRestore, failures.isEmpty else { throw BackupStoreError.notReady }
+    let count = try await updateJournal {
+      try await Self.restore(backup.events, journal: $0, publisher: $1)
+    }
+    defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
+    defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
+    return count
+  }
+
+  func previewImport(_ file: HuckleberryFile) async throws -> HuckleberryPreview {
+    try await journal.previewImport(file)
+  }
+
+  func confirmImport(_ preview: HuckleberryPreview) async throws -> Int {
+    try await updateJournal { try await Self.confirmImport(preview, journal: $0, publisher: $1) }
+  }
+
+  private func updateJournal(
+    _ write: @MainActor (Journal, SnapshotPublisher) async throws -> (Int, RestoredSnapshot?)
+  ) async throws -> Int {
+    guard [.ready, .unavailable].contains(phase), failures.isEmpty else {
+      throw BackupStoreError.notReady
+    }
     let previousPhase = phase
     phase = .working
     do {
-      let (count, snapshot) = try await Self.restore(
-        backup.events, journal: journal, publisher: publisher)
-      defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
-      defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
+      let (count, snapshot) = try await write(journal, publisher)
       if count > 0 || banner == .unreadable {
         removedEntry = nil
         confirmedPumpStop = nil
@@ -134,20 +151,6 @@ final class QuickLogStore {
     CorrectionValidator.validate(
       entryID: id, replacement: replacement, events: events, now: Date()
     ).map(Self.message)
-  }
-
-  private static func message(for error: CorrectionError) -> String {
-    switch error {
-    case .endBeforeStart: "The session can't end before it starts."
-    case .inFuture: "Choose a time that isn't in the future."
-    case .overlapsNursing: "This feed overlaps another nursing session."
-    case .overlapsPump: "This pump overlaps another pumping session."
-    case .unknownEntry: "This entry couldn't be found."
-    case .kindMismatch: "This entry can't change to that kind."
-    case .invalidGrowth: "Enter at least one measurement. Each value must be greater than zero."
-    case .invalidNote: "Enter a note of 1 to \(NoteText.maxLength) characters."
-    case .entryChanged: "This entry changed. Reopen it to see the latest details."
-    }
   }
 
   func correct(

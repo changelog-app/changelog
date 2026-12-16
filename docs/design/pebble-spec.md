@@ -319,6 +319,15 @@ Today and Timeline can add a note. Timeline shows the text inline and wraps
 it at larger text sizes. Notes allow up to 500 characters. Never repeat
 the text in a banner, save announcement or Lock Screen surface.
 
+### Huckleberry import
+
+Today’s Journal options menu opens Files. The preview shows the number of new
+entries and their date range first. Two recessed sections separate entry counts
+from skipped rows and details. Each count has a text label; use one column at
+accessibility sizes. Keep Cancel available while reading and previewing.
+Disable Import when there are no new entries. Show the verified count after
+confirmation. Use the active Pebble palette throughout.
+
 ## 11. Components
 
 ### Running-feed card

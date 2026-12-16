@@ -16,6 +16,20 @@ struct RestoredSnapshot: Sendable {
 }
 
 extension QuickLogStore {
+  static func message(for error: CorrectionError) -> String {
+    switch error {
+    case .endBeforeStart: "The session can't end before it starts."
+    case .inFuture: "Choose a time that isn't in the future."
+    case .overlapsNursing: "This feed overlaps another nursing session."
+    case .overlapsPump: "This pump overlaps another pumping session."
+    case .unknownEntry: "This entry couldn't be found."
+    case .kindMismatch: "This entry can't change to that kind."
+    case .invalidGrowth: "Enter at least one measurement. Each value must be greater than zero."
+    case .invalidNote: "Enter a note of 1 to \(NoteText.maxLength) characters."
+    case .entryChanged: "This entry changed. Reopen it to see the latest details."
+    }
+  }
+
   static func readBackup(
     journal: isolated Journal, volumeUnit: VolumeUnit, growthUnits: GrowthUnits
   ) throws -> Backup {
@@ -27,7 +41,20 @@ extension QuickLogStore {
     _ events: [CareEvent], journal: isolated Journal, publisher: SnapshotPublisher
   ) throws -> (Int, RestoredSnapshot?) {
     let count = try journal.restore(events)
-    // A later reload failure must not turn a verified restore into a failed write.
+    return snapshotAfterWrite(count, journal: journal, publisher: publisher)
+  }
+
+  static func confirmImport(
+    _ preview: HuckleberryPreview, journal: isolated Journal, publisher: SnapshotPublisher
+  ) throws -> (Int, RestoredSnapshot?) {
+    let count = try journal.confirmImport(preview)
+    return snapshotAfterWrite(count, journal: journal, publisher: publisher)
+  }
+
+  private static func snapshotAfterWrite(
+    _ count: Int, journal: isolated Journal, publisher: SnapshotPublisher
+  ) -> (Int, RestoredSnapshot?) {
+    // A later reload failure must not turn a verified write into a failed write.
     guard let snapshot = try? RestoredSnapshot(journal.load()) else { return (count, nil) }
     publisher.publish(snapshot.summary)
     return (count, snapshot)
