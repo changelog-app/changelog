@@ -47,6 +47,8 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(app.buttons["stopNursing"].label, "Stop nursing")
     XCTAssertEqual(app.buttons["stopPumping"].label, "Stop pumping")
     try captureState("both")
+    assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
+    try captureState("both-bottom")
     try exerciseIndependentStops(app, capture: captureState)
     exerciseDeferredPumpAmount(app)
     return attachments
@@ -101,6 +103,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(pump.exists)
     XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
     try capture("pumping")
+    assertTodayBottom(app, rows: ["lastNursing", "lastBottle", "lastDiaper"], showsEstimate: true)
+    try capture("pumping-bottom")
     stopPump.tap()
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
     skip.tap()
@@ -108,6 +112,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.buttons["logNursing"].isHittable)
     XCTAssertFalse(pump.exists)
     XCTAssertFalse(feed.exists)
+    assertTodayBottom(app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true)
   }
 
   @MainActor

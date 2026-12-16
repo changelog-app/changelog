@@ -21,8 +21,8 @@ extension QuickLogScreenshotTests {
     let timeline = try capture(
       app, scroll: app.scrollViews.firstMatch, named: "timeline-night-ax-1", palette: .night)
     tabs["Today"].tap()
-    exerciseAXPumpStops(app)
-    [today, timeline].forEach(add)
+    let bottom = try exerciseAXPumpStops(app)
+    ([today, timeline] + bottom).forEach(add)
   }
 
   @MainActor
@@ -36,7 +36,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func exerciseAXPumpStops(_ app: XCUIApplication) {
+  private func exerciseAXPumpStops(_ app: XCUIApplication) throws -> [XCTAttachment] {
     let logPump = app.buttons["logPump"]
     let scroll = app.scrollViews.firstMatch
     let stopPump = app.buttons["stopPumping"]
@@ -55,6 +55,9 @@ extension QuickLogScreenshotTests {
 
     startPump()
     assertPinned(app, "stopPumping", "stopNursing", "switchSide")
+    assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
+    let both = try capture(
+      app, scroll: scroll, named: "quick-log-night-ax-both-bottom", palette: .night)
     stopPump.tap()
     let skip = app.buttons["skipPumpAmount"]
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
@@ -70,6 +73,67 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
     skip.tap()
     XCTAssertTrue(stopPump.waitForNonExistence(timeout: 10))
+    assertTodayBottom(
+      app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true, pinned: false)
+    let idle = try capture(
+      app, scroll: scroll, named: "quick-log-night-ax-idle-bottom", palette: .night)
+    return [both, idle]
+  }
+
+  @MainActor
+  func assertTodayBottom(
+    _ app: XCUIApplication, rows: [String], showsEstimate: Bool, pinned: Bool = true
+  ) {
+    let scroll = app.scrollViews.firstMatch
+    let footer = element("versionFooter", in: app)
+    let estimate = element("nextFeedEstimate", in: app)
+    let tray = element("logTray", in: app)
+
+    func viewport() -> CGRect {
+      let top = max(scroll.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+      let bottom = min(scroll.frame.maxY, dockTop(app))
+      return CGRect(
+        x: scroll.frame.minX, y: top, width: scroll.frame.width, height: bottom - top)
+    }
+
+    func scrollTowardBottom() {
+      let bounds = viewport()
+      guard bounds.height > 0 else { return }
+      let start = (bounds.minY + bounds.height * 0.88 - scroll.frame.minY) / scroll.frame.height
+      let end = (bounds.minY + bounds.height * 0.12 - scroll.frame.minY) / scroll.frame.height
+      drag(scroll, from: start, to: end)
+    }
+
+    func clearsTray(_ target: XCUIElement) -> Bool {
+      guard target.exists else { return false }
+      let frame = target.frame
+      return !frame.isEmpty && viewport().contains(frame) && target.isHittable
+        && frame.maxY + 12 <= (tray.exists ? tray.frame.minY : viewport().maxY) + 1
+    }
+
+    XCTAssertEqual(tray.exists, pinned)
+    for _ in 0..<8 {
+      let before = footer.exists ? footer.frame : .null
+      scrollTowardBottom()
+      if clearsTray(footer), footer.frame == before { break }
+    }
+    XCTAssertTrue(clearsTray(footer), "Version footer does not clear the log tray")
+    XCTAssertEqual(estimate.exists, showsEstimate)
+    let ids = rows + (showsEstimate ? ["nextFeedEstimate"] : [])
+    for id in ids.reversed() {
+      let target = element(id, in: app)
+      for _ in 0..<8 {
+        guard target.exists, !clearsTray(target) else { break }
+        let bounds = viewport()
+        let offset = (bounds.midY - target.frame.midY) / scroll.frame.height
+        let start = (bounds.midY - scroll.frame.minY) / scroll.frame.height
+        let limit = bounds.height * 0.38 / scroll.frame.height
+        drag(scroll, from: start, to: start + min(limit, max(-limit, offset)))
+      }
+      XCTAssertTrue(clearsTray(target), "\(id) does not clear the log tray")
+    }
+    for _ in 0..<8 where !clearsTray(footer) { scrollTowardBottom() }
+    XCTAssertTrue(clearsTray(footer))
   }
 
   @MainActor
@@ -107,7 +171,7 @@ extension QuickLogScreenshotTests {
     for attempt in 0...8 {
       let viewport = scroll.frame.intersection(app.frame)
       let bottom = accessibility ? viewport.maxY : min(viewport.maxY, dockTop(app))
-      let fullyVisible = viewport.contains(estimate.frame) && estimate.frame.maxY <= bottom
+      let fullyVisible = viewport.contains(estimate.frame) && estimate.frame.maxY + 12 <= bottom + 1
       if estimate.exists, fullyVisible, estimate.isHittable {
         XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
         XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
@@ -130,7 +194,8 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func dockTop(_ app: XCUIApplication) -> CGFloat {
-    app.buttons["logBottle"].frame.minY - 56 - 16
+    let tray = element("logTray", in: app)
+    return tray.exists ? tray.frame.minY : app.tabBars.firstMatch.frame.minY
   }
 
   @MainActor
@@ -147,5 +212,6 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(estimate.isHittable)
     XCTAssertEqual(estimate.frame.maxY, before.maxY, accuracy: 1)
     XCTAssertLessThanOrEqual(estimate.frame.maxY, bannerTop)
+    XCTAssertLessThanOrEqual(estimate.frame.maxY + 12, dockTop(app) + 1)
   }
 }

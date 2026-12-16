@@ -203,9 +203,11 @@ printf '%s\\n' "$@" >> build-args
 class QuickLogScreenshotExportTests(unittest.TestCase):
     shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
              for mode in ("light", "dark", "night", "ax")]
-    shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
-              ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
+    shots += [f"quick-log-{mode}-{state}" for mode in ("light", "dark", "night") for state in
+              ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
+               "bottle-sheet", "pump-sheet", "pump-after-stop")]
     shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1"]
+    shots += ["quick-log-night-ax-both-bottom", "quick-log-night-ax-idle-bottom"]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
@@ -291,7 +293,8 @@ esac
                 result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
-                        "quick-log-light-both", "quick-log-dark-pumping", "quick-log-contrast-night-2", "backup-night-export"):
+                        "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
+                        "quick-log-contrast-night-2", "backup-night-export"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)

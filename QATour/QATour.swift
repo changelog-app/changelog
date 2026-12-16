@@ -151,13 +151,18 @@ final class QATour {
     element.tap()
   }
 
-  func reveal(_ targets: [XCUIElement]) throws {
+  func reveal(_ targets: [XCUIElement], clearingLogTray: Bool = false) throws {
     let scroll = app.scrollViews.firstMatch
     try require(scroll)
     for attempt in 0...8 {
       let screen = app.frame
       let top = max(app.navigationBars.firstMatch.frame.maxY, screen.minY)
-      let bottom = min(app.tabBars.firstMatch.frame.minY, screen.maxY)
+      var bottom = min(app.tabBars.firstMatch.frame.minY, screen.maxY)
+      if clearingLogTray {
+        let tray = element("logTray")
+        if tray.exists { bottom = min(bottom, tray.frame.minY) }
+        bottom = min(bottom, scroll.frame.maxY) - 11
+      }
       let visible = CGRect(x: screen.minX, y: top, width: screen.width, height: bottom - top)
       let bounds = mode == "ax5" ? visible.intersection(scroll.frame) : visible
       if targets.allSatisfy({
@@ -185,7 +190,7 @@ final class QATour {
       if !tab("Today").isSelected { try press(tab("Today")) }
       let estimate = element("nextFeedEstimate")
       try require(estimate)
-      try reveal([estimate])
+      try reveal([estimate], clearingLogTray: true)
       try check(estimate.label.hasPrefix(prefix), "Unexpected estimate: \(estimate.label)")
     }
   }
