@@ -125,7 +125,7 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func launchOnFreshSimulator(
+  func launchOnFreshSimulator(
     _ palette: Palette, estimateEnabled: Bool = false
   ) throws -> XCUIApplication {
     try XCTSkipUnless(
@@ -172,7 +172,7 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func seedJournal(_ app: XCUIApplication) {
+  func seedJournal(_ app: XCUIApplication) {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
     // A previous capture attempt might have stopped inside the concurrent-timer test.

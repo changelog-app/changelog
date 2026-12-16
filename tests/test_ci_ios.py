@@ -95,7 +95,7 @@ else:
         self.assert_build(args, preferred)
         self.assertIn(f"iPhone 17, iOS 26.10 ({preferred['udid']})", result.stdout)
 
-    def test_pull_request_sets_simulator_appearance_before_each_capture_run(self):
+    def test_pull_request_runs_app_and_widget_capture_on_fresh_simulator(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -104,13 +104,16 @@ else:
             "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
         ]
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
+        widget = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticWidgets"
         # Build while the fresh simulator's first boot migrates data (~6 min, run 49653330748); test after boot.
         self.assertEqual(args, [
             *common[:7], "build-for-testing",
-            "appearance light", *common, f"-skip-testing:{test}", "-skip-testing:QATour",
+            "appearance light", *common, f"-skip-testing:{test}", f"-skip-testing:{widget}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
+            *common[:9], f"-only-testing:{widget}",
+            "-resultBundlePath", "/runner-temp/WidgetEvidence.xcresult", "test-without-building",
         ])
 
     def test_failed_background_boot_stops_before_any_test(self):
@@ -207,6 +210,64 @@ esac
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
+
+
+class WidgetScreenshotExportTests(unittest.TestCase):
+    shots = [f"widget-{family}-{mode}" for family in ("home-small", "lock-rectangular") for mode in ("light", "dark")]
+
+    def export(self, names):
+        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
+        export = next(step for step in steps if step.get("id") == "widget-shots")
+        artifact = next(step for step in steps if step.get("with", {}).get("name") == "widget-screenshots")
+        self.assertEqual(artifact["if"], "steps.widget-shots.outputs.complete == 'true'")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            attachments = root / "widget-attachments"
+            attachments.mkdir()
+            stub = root / "xcrun"
+            stub.write_text(
+                '#!/bin/sh\n[ "$5:$7" = "$RUNNER_TEMP/WidgetEvidence.xcresult:$RUNNER_TEMP/widget-attachments" ]\n'
+            )
+            stub.chmod(0o755)
+            png = base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
+                "ScLbtAAAAABJRU5ErkJggg=="
+            )
+            rows = []
+            if names is not None:
+                for index, name in enumerate(names):
+                    filename = f"{index}.png"
+                    (attachments / filename).write_bytes(png)
+                    rows.append({"exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png"})
+                (attachments / "manifest.json").write_text(json.dumps([
+                    {"testIdentifier": "QuickLogScreenshotTests/testSyntheticWidgets()", "attachments": rows},
+                ]))
+            summary, output = root / "summary", root / "output"
+            result = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", export["run"]],
+                capture_output=True, text=True, env=os.environ | {
+                    "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
+                    "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(output),
+                },
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return (sorted(path.name for path in (root / "widget-shots").glob("*.png")),
+                    summary.read_text() if summary.exists() else "",
+                    output.read_text() if output.exists() else "")
+
+    def test_exports_only_four_named_pngs(self):
+        exported, summary, output = self.export(["Screenshot", *reversed(self.shots)])
+        self.assertEqual(exported, sorted(f"{name}.png" for name in self.shots))
+        self.assertEqual(summary, "")
+        self.assertEqual(output, "complete=true\n")
+
+    def test_reports_blocker_without_publishing_incomplete_evidence(self):
+        for names in (None, [], self.shots[:-1], [*self.shots, self.shots[0]]):
+            with self.subTest(names=names):
+                exported, summary, output = self.export(names)
+                self.assertEqual(exported, [])
+                self.assertIn("Widget evidence blocked: SpringBoard", summary)
+                self.assertEqual(output, "")
 
 
 class QATourManifestTests(unittest.TestCase):

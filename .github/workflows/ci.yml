@@ -190,6 +190,7 @@ jobs:
           IFS=$'\t' read -r sim_udid sim_name sim_os sim_type <<< "$simulator"
           result_args=()
           dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
+          widget_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticWidgets
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
             sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
             trap 'xcrun simctl delete "$sim_udid"' EXIT
@@ -209,11 +210,14 @@ jobs:
             wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
             tail -n 1 "$RUNNER_TEMP/boot.log"
             xcrun simctl ui "$sim_udid" appearance light
-            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" -skip-testing:QATour \
+            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" \
+              "-skip-testing:$widget_test" -skip-testing:QATour \
               -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
             xcrun simctl ui "$sim_udid" appearance dark
             xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
               -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
+            xcodebuild "${build_args[@]}" -parallel-testing-enabled NO "-only-testing:$widget_test" \
+              -resultBundlePath "$RUNNER_TEMP/WidgetEvidence.xcresult" test-without-building
           else
             xcodebuild "${build_args[@]}" -skip-testing:QATour build test
           fi
@@ -264,6 +268,45 @@ jobs:
         with:
           name: quick-log-screenshots
           path: ${{ runner.temp }}/quick-log-shots/*.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Extract synthetic Home and Lock Screen widget screenshots
+        id: widget-shots
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          source="$RUNNER_TEMP/widget-attachments"
+          screenshots="$RUNNER_TEMP/widget-shots"
+          if ! xcrun xcresulttool export attachments --path "$RUNNER_TEMP/WidgetEvidence.xcresult" \
+            --output-path "$source" >/dev/null || ! shots="$(jq -er '
+            [.[] | select(.testIdentifier | endswith("QuickLogScreenshotTests/testSyntheticWidgets()"))
+             | .attachments[]
+             | (.suggestedHumanReadableName | capture(
+                "^(?<name>widget-(home-small|lock-rectangular)-(light|dark))(?:_[^/]+\\.png|\\.png)?$"
+               )) as $shot
+             | $shot + {file: .exportedFileName}]
+            | sort_by(.name)
+            | select(map(.name) == ["widget-home-small-dark", "widget-home-small-light",
+                                    "widget-lock-rectangular-dark", "widget-lock-rectangular-light"])
+            | .[] | [.name, .file] | @tsv
+          ' "$source/manifest.json")"; then
+            message="Widget evidence blocked: SpringBoard did not yield all four real-family captures. See testSyntheticWidgets in the ci-ios log."
+            echo "::warning::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mkdir -p "$screenshots"
+          while IFS=$'\t' read -r name filename; do
+            [[ "$filename" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
+            [[ "$(file -b --mime-type "$source/$filename")" == image/png ]]
+            cp "$source/$filename" "$screenshots/$name.png"
+          done <<< "$shots"
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.widget-shots.outputs.complete == 'true'
+        with:
+          name: widget-screenshots
+          path: ${{ runner.temp }}/widget-shots/*.png
           if-no-files-found: error
           retention-days: 7
       # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
