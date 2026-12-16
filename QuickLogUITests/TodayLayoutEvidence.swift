@@ -91,7 +91,14 @@ extension QuickLogScreenshotTests {
       let banner = app.staticTexts["savedBanner"]
       XCTAssertTrue(banner.waitForExistence(timeout: 5))
       XCTAssertTrue(estimate.exists)
-      XCTAssertFalse(estimate.frame.intersects(banner.frame))
+      // The settled layout keeps them apart; the banner's insertion animation may still overlap at first
+      // (dark ran first on a migrating simulator in ci-ios-screens, run 49825215776).
+      var apart = !estimate.frame.intersects(banner.frame)
+      for _ in 0..<10 where !apart {
+        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "layout settles")], timeout: 0.5)
+        apart = !estimate.frame.intersects(banner.frame)
+      }
+      XCTAssertTrue(apart, "Estimate \(estimate.frame) overlaps banner \(banner.frame)")
       if !accessibility { XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1) }
     }
     if outlineRGB != nil {
