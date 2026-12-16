@@ -82,15 +82,8 @@ final class QuickLogScreenshotTests: XCTestCase {
       ProcessInfo.processInfo.environment["QUICK_LOG_INCREASED_CONTRAST"] == "1",
       "Run with simulator Increase Contrast enabled."
     )
-    let cases: [(Palette, String, UInt32)] = [
-      (.light, "quick-log-contrast-light-1", 0x62513C),
-      (.night, "quick-log-contrast-night-1", 0xB47C45),
-    ]
-    for (palette, name, rgb) in cases {
-      let app = try launchWithSyntheticJournal(palette)
-      add(try captureEstimate(app, named: name, palette: palette, outlineRGB: rgb))
-      app.terminate()
-    }
+    try captureIncreasedContrastEstimate(.light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
+    try captureIncreasedContrastEstimate(.night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
   }
 
   @MainActor
@@ -152,7 +145,7 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
+  func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
     let app = try launchOnFreshSimulator(palette, estimateEnabled: true)
     // Appearance runs and retries can reuse the journal; only a fresh journal has no feeds.
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
@@ -343,7 +336,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func drag(_ scroll: XCUIElement, from startY: CGFloat, to endY: CGFloat) {
+  func drag(_ scroll: XCUIElement, from startY: CGFloat, to endY: CGFloat) {
     let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
     let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
     // Hold at the end of the drag to prevent momentum before measuring or capturing.
@@ -382,66 +375,8 @@ extension QuickLogScreenshotTests {
     attachment.name = name
     attachment.lifetime = .keepAlways
     if let outline {
-      let frame = outline.frame
-      // Sample the top dashes between the rounded corners, clear of the estimate text.
-      let strip = CGRect(
-        x: (frame.midX - 40 - window.minX) * scaleX,
-        y: (frame.minY - 2 - window.minY) * scaleY,
-        width: 80 * scaleX, height: 6 * scaleY)
-      try assertOutline(in: image, strip: strip.integral, rgb: outline.rgb, named: name)
+      try assertEstimateOutline(in: image, window: window, outline: outline, named: name)
     }
     return attachment
-  }
-
-  private func assertOutline(in image: CGImage, strip: CGRect, rgb: UInt32, named name: String)
-    throws
-  {
-    let cropped = try XCTUnwrap(image.cropping(to: strip))
-    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-    let pixels = try XCTUnwrap(
-      CGContext(
-        data: nil, width: cropped.width, height: cropped.height, bitsPerComponent: 8,
-        bytesPerRow: cropped.width * 4, space: space,
-        bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
-    pixels.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
-    let data = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
-    let expected = [16, 8, 0].map { Int((rgb >> $0) & 0xFF) }
-    let offsets = stride(from: 0, to: pixels.bytesPerRow * pixels.height, by: 4)
-    let matchingPixels = offsets.count { offset in
-      expected.indices.allSatisfy { abs(Int(data[offset + $0]) - expected[$0]) <= 8 }
-    }
-    XCTAssertGreaterThan(matchingPixels, 8, "\(name) missing the textSecondary stroke")
-  }
-}
-
-extension QuickLogScreenshotTests {
-  @MainActor
-  private func captureEstimate(
-    _ app: XCUIApplication, named name: String, palette: Palette, outlineRGB: UInt32? = nil
-  ) throws -> XCTAttachment {
-    let scroll = app.scrollViews.firstMatch
-    let stop = app.buttons["stopNursing"]
-    // After relaunch, wait for the journal before testing the idle state.
-    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
-    if stop.exists {
-      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
-      XCTAssertTrue(stop.isHittable)
-      stop.tap()
-      XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
-    }
-    let estimate = element("nextFeedEstimate", in: app)
-    for attempt in 0...8 {
-      let viewport = scroll.frame.intersection(app.frame)
-      if estimate.exists, viewport.contains(estimate.frame), estimate.isHittable {
-        XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-        XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
-        return try capture(
-          app, scroll: scroll, named: name, palette: palette,
-          outline: outlineRGB.map { (estimate.frame, $0) })
-      }
-      if attempt < 8 { drag(scroll, from: 0.75, to: 0.25) }
-    }
-    XCTFail("\(name) did not show the full estimate")
-    return try capture(app, scroll: scroll, named: name, palette: palette)
   }
 }
