@@ -97,7 +97,7 @@ struct NursingSwitchButton: View {
     Button(action: action) {
       HStack(spacing: 7) {
         Image(systemName: "arrow.left.arrow.right")
-          .font(.system(size: min(glyphSize, 24)))
+          .font(.system(size: min(glyphSize, Pebble.Size.pillGlyphMax)))
           .accessibilityHidden(true)
         Text("Switch to \(destination.rawValue)").font(Pebble.TypeStyle.pillLabel)
       }
@@ -129,6 +129,7 @@ struct SessionSlot: View {
   private var stopTitle: String { kind == .nursing ? "Stop nursing" : "Stop pumping" }
 
   var body: some View {
+    let still = mode.isStill(reduceMotion: reduceMotion)
     Group {
       if let open {
         Button {
@@ -168,9 +169,7 @@ struct SessionSlot: View {
         .transition(.opacity)
       }
     }
-    .animation(
-      mode == .night || reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.9),
-      value: open?.id)
+    .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: open?.id)
   }
 
   private var stopHint: String {
@@ -213,8 +212,10 @@ private struct SlotFace: View {
   private typealias GridSize = Pebble.Size.LogButtonGrid
 
   var body: some View {
+    let logSize =
+      stop ? min(stopGlyphSize, GridSize.stopGlyphMax) : min(logGlyphSize, GridSize.glyphMax)
     let size =
-      accessory ? min(accessoryGlyphSize, 24) : min(stop ? stopGlyphSize : logGlyphSize, 32)
+      accessory ? min(accessoryGlyphSize, Pebble.Size.pillGlyphMax) : logSize
     let vertical = !accessory && typeSize.isAccessibilitySize
     HStack(spacing: accessory ? 7 : GridSize.glyphGap) {
       Image(glyph).resizable().scaledToFit()

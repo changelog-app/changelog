@@ -227,7 +227,7 @@ jobs:
             --output-path "$attachments" >/dev/null
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLogDark.xcresult" \
             --output-path "$attachments-dark" >/dev/null
-          for mode in light dark night ax; do
+          for mode in light dark night ax night-ax; do
             source="$attachments"
             test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
             if [[ "$mode" == dark ]]; then
@@ -235,6 +235,8 @@ jobs:
               test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark()"
             elif [[ "$mode" == night ]]; then
               test_id="QuickLogScreenshotTests/testSyntheticQuickLogNight()"
+            elif [[ "$mode" == night-ax ]]; then
+              test_id="QuickLogScreenshotTests/testSyntheticQuickLogNightAX()"
             fi
             pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
               [.[] | select(.testIdentifier | endswith($test_id))
@@ -243,7 +245,8 @@ jobs:
                | $shot + {file: .exportedFileName}]
               | map(select(.page | test("^[1-8]$"))) as $pages
               | ($pages | group_by(.screen)) as $groups
-              | select(($groups | map(.[0].screen)) == ["growth", "quick-log", "timeline"])
+              | select(($groups | map(.[0].screen)) == (if $mode == "night-ax" then
+                    ["quick-log", "timeline"] else ["growth", "quick-log", "timeline"] end))
               | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
               | (. - $pages | map(select(.screen == "quick-log") | .page) | sort) as $states
               | select($states == (if $mode == "light" or $mode == "night" then

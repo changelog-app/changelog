@@ -25,12 +25,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(feed.frame.height, standardFeedHeight)
     let stop = app.buttons["stopNursing"]
-    for id in ["stopNursing", "switchSide"] {
-      let buttons = app.buttons.matching(identifier: id)
-      XCTAssertEqual(buttons.count, 1)
-      XCTAssertTrue(buttons.firstMatch.isHittable, id)
-      XCTAssertLessThanOrEqual(buttons.firstMatch.frame.maxY, app.tabBars.firstMatch.frame.minY, id)
-    }
+    assertPinned(app, "stopNursing", "switchSide")
     let axNursing = try capture(
       app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light)
     XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standardButtonWidth)
@@ -39,7 +34,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
     logMixedDiaper(app)
     let axEstimate = try captureEstimate(
-      app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light)
+      app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light, accessibility: true)
 
     app.terminate()
     app.launchArguments.removeLast(2)
@@ -73,6 +68,10 @@ final class QuickLogScreenshotTests: XCTestCase {
   func testSyntheticQuickLogNight() throws {
     let app = try launchWithSyntheticJournal(.night)
     let pages = try captureJournal(app, named: "quick-log-night", palette: .night)
+    try assertNightTab("Timeline", in: app)
+    app.tabBars.buttons["Timeline"].tap()
+    try assertNightTab("Today", in: app)
+    app.tabBars.buttons["Today"].tap()
     let entries = try captureEntries(app, mode: "night", palette: .night)
     let estimate = try captureEstimate(
       app, named: "quick-log-night-\(pages.count + 1)", palette: .night)
@@ -80,6 +79,11 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "night", palette: .night)
     (pages + [estimate] + entries + timers).forEach(add)
+  }
+
+  @MainActor
+  func testSyntheticQuickLogNightAX() throws {
+    try captureNightAX()
   }
 
   @MainActor
@@ -147,7 +151,7 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
+  func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
     let app = try launchOnFreshSimulator(palette, estimateEnabled: true)
     // Appearance runs and retries can reuse the journal; only a fresh journal has no feeds.
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
@@ -256,7 +260,7 @@ final class QuickLogScreenshotTests: XCTestCase {
         return attachments
       }
       // Start inside the records, not on the pinned controls.
-      let pinnedTop = (pinnedControl ?? app.buttons["logBottle"]).frame.minY
+      let pinnedTop = pinnedControl?.frame.minY ?? dockTop(app)
       let visible = min(1, (pinnedTop - scroll.frame.minY) / scroll.frame.height)
       drag(scroll, from: 0.85 * visible, to: 0.20 * visible)
     }
@@ -357,40 +361,5 @@ extension QuickLogScreenshotTests {
     attachment.name = name
     attachment.lifetime = .keepAlways
     return attachment
-  }
-}
-
-extension QuickLogScreenshotTests {
-  @MainActor
-  private func captureEstimate(
-    _ app: XCUIApplication, named name: String, palette: Palette
-  ) throws -> XCTAttachment {
-    let scroll = app.scrollViews.firstMatch
-    let stop = app.buttons["stopNursing"]
-    // After relaunch, wait for the journal before testing the idle state.
-    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
-    if stop.exists {
-      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
-      XCTAssertTrue(stop.isHittable)
-      stop.tap()
-      XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
-      if palette == .night {
-        let banner = app.staticTexts["savedBanner"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 5))
-        XCTAssertLessThanOrEqual(scroll.frame.maxY, banner.frame.minY)
-      }
-    }
-    let estimate = element("nextFeedEstimate", in: app)
-    for attempt in 0...8 {
-      let viewport = scroll.frame.intersection(app.frame)
-      if estimate.exists, viewport.contains(estimate.frame), estimate.isHittable {
-        XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-        XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
-        return try capture(app, scroll: scroll, named: name, palette: palette)
-      }
-      if attempt < 8 { drag(scroll, from: 0.75, to: 0.25) }
-    }
-    XCTFail("\(name) did not show the full estimate")
-    return try capture(app, scroll: scroll, named: name, palette: palette)
   }
 }

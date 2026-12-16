@@ -11,6 +11,7 @@ struct QuickLogView: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage("nextFeedIntervalMinutes") private var intervalMinutes = 0
+  @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
   private enum Sheet: Identifiable {
     case bottle, pump
     case addAmount(UUID, TimelineEntry)
@@ -54,13 +55,11 @@ struct QuickLogView: View {
 
   private var journalContent: some View {
     Group {
-      if typeSize.isAccessibilitySize || mode == .night {
+      if typeSize.isAccessibilitySize {
         VStack(spacing: 0) {
           let summary = store.summary
           journalScroll.clipped()
-          if !typeSize.isAccessibilitySize {
-            dock
-          } else if summary?.openNursing != nil || summary?.openPump != nil {
+          if summary?.openNursing != nil || summary?.openPump != nil {
             RunningFeedAccessory(store: store, includesSwitch: true)
               .frame(maxWidth: .infinity)
               .background {
@@ -122,7 +121,7 @@ struct QuickLogView: View {
   }
 
   private func cards(_ summary: Summary) -> some View {
-    let animated = !reduceMotion && mode != .night
+    let animated = !mode.isStill(reduceMotion: reduceMotion)
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
     return VStack(spacing: Pebble.Size.runningCardGap) {
       if summary.openNursing != nil || summary.openPump == nil {
@@ -146,18 +145,29 @@ struct QuickLogView: View {
   }
 
   private var actions: some View {
+    let reservesBannerSlot = !typeSize.isAccessibilitySize && store.summary != nil
     VStack(spacing: Pebble.Spacing.bannerAboveButtons) {
-      if let banner = store.banner {
-        QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
-          Task {
-            if store.phase == .unavailable {
-              await store.refresh()
-            } else {
-              _ = await store.retry()
+      if reservesBannerSlot || store.banner != nil {
+        ZStack {
+          if reservesBannerSlot {
+            Color.clear
+              .frame(height: max(Pebble.Size.bannerMinHeight, bannerSlotHeight))
+              .accessibilityHidden(true)
+              .allowsHitTesting(false)
+          }
+          if let banner = store.banner {
+            QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
+              Task {
+                if store.phase == .unavailable {
+                  await store.refresh()
+                } else {
+                  _ = await store.retry()
+                }
+              }
             }
+            .transition(mode.isStill(reduceMotion: reduceMotion) ? .identity : .opacity)
           }
         }
-        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
       }
       if store.summary != nil {
         QuickLogActions(
@@ -167,7 +177,7 @@ struct QuickLogView: View {
       }
     }
     .animation(
-      reduceMotion || mode == .night ? nil : .spring(response: 0.4, dampingFraction: 0.9),
+      mode.isStill(reduceMotion: reduceMotion) ? nil : .spring(response: 0.4, dampingFraction: 0.9),
       value: store.banner != nil)
   }
 
@@ -263,7 +273,12 @@ struct QuickLogBanner: View {
     }
     .padding(.leading, Pebble.Spacing.bannerPaddingLeading)
     .padding(.trailing, Pebble.Spacing.bannerPaddingTrailing)
-    .padding(.vertical, Pebble.Spacing.bannerPaddingVertical)
+    .padding(
+      .vertical,
+      undoStop != nil && !typeSize.isAccessibilitySize
+        ? (Pebble.Size.bannerMinHeight - Pebble.Size.pillHeight) / 2
+        : Pebble.Spacing.bannerPaddingVertical
+    )
     .frame(maxWidth: .infinity, minHeight: Pebble.Size.bannerMinHeight, alignment: .leading)
     .pebbleRaised(radius: Pebble.Radius.banner)
   }

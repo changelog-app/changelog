@@ -95,6 +95,7 @@ targets:
       - App/ChangelogShortcuts.swift
       - App/EntryLogTitle.swift
       - App/LogBottleIntent.swift
+      - App/Pebble
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
       - Shared/CareWidgetFile.swift

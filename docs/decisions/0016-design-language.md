@@ -27,3 +27,9 @@ Stop row"; milk type Breast milk / Formula only (no Mixed); nursing and
 pumping timers may run concurrently →
 [`docs/design/pump-addendum.md`](../design/pump-addendum.md).
 Mockups and previews use synthetic data only ("Partner" placeholder).
+
+Coordinator QA decision, 2026-12-15 ([#263](https://github.com/changelog-app/changelog/issues/263)):
+pin Today’s timer controls at AX sizes, scale its glyphs, reserve banner
+space, and keep night tabs amber and timer digits still. See Pebble
+spec §§8, 11, 12 and 15. Owner can override in
+[#79](https://github.com/changelog-app/changelog/issues/79).

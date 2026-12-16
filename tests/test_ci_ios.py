@@ -144,7 +144,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
              for mode in ("light", "dark", "night", "ax")]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
               ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
-    shots += ["quick-log-ax-nursing"]
+    shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1"]
 
     def export(self, names):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
@@ -173,7 +173,9 @@ esac
                     filename = f"{index}.png"
                     (attachments / filename).write_bytes(png)
                     test = "testSyntheticQuickLogDark" if dark else "testSyntheticQuickLog"
-                    if "-night-" in name:
+                    if "-night-ax-" in name:
+                        test = "testSyntheticQuickLogNightAX"
+                    elif "-night-" in name:
                         test = "testSyntheticQuickLogNight"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
