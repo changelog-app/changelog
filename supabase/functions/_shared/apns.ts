@@ -13,27 +13,34 @@ function base64url(bytes: Uint8Array): string {
     .replace(/=+$/, "");
 }
 
+const curve = { name: "ECDSA", namedCurve: "P-256" };
+const es256 = { name: "ECDSA", hash: "SHA-256" };
+
+function importPrivateKey(privateKey: string, extractable: boolean) {
+  const der = atob(
+    privateKey.replace("-----BEGIN PRIVATE KEY-----", "")
+      .replace("-----END PRIVATE KEY-----", "").replace(/\s/g, ""),
+  );
+  return crypto.subtle.importKey(
+    "pkcs8",
+    Uint8Array.from(der, (c) => c.charCodeAt(0)),
+    curve,
+    extractable,
+    ["sign"],
+  );
+}
+
 export async function signJWT(
   keyId: string,
   privateKey: string,
   claims: Record<string, unknown>,
 ): Promise<string> {
-  const der = atob(
-    privateKey.replace("-----BEGIN PRIVATE KEY-----", "")
-      .replace("-----END PRIVATE KEY-----", "").replace(/\s/g, ""),
-  );
-  const key = await crypto.subtle.importKey(
-    "pkcs8",
-    Uint8Array.from(der, (c) => c.charCodeAt(0)),
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign"],
-  );
+  const key = await importPrivateKey(privateKey, false);
   const encode = (obj: object) => base64url(utf8.encode(JSON.stringify(obj)));
   const input = `${encode({ alg: "ES256", kid: keyId })}.${encode(claims)}`;
   // WebCrypto already returns the JOSE r || s encoding, not ASN.1 DER.
   const sig = await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" },
+    es256,
     key,
     utf8.encode(input),
   );
@@ -51,6 +58,46 @@ interface ProviderConfig {
 interface TokenRow {
   jwt: string;
   issued_at: string;
+}
+
+async function matchesCredentials(entry: TokenRow, config: ProviderConfig) {
+  // Verify a cold isolate's cached token before it can hide a misconfigured deploy.
+  try {
+    const parts = entry.jwt.split(".");
+    if (parts.length !== 3 || !parts.every((s) => /^[\w-]+$/.test(s))) {
+      return false;
+    }
+    const [header, payload, sig] = parts;
+    const decode = (s: string) =>
+      Uint8Array.from(
+        atob(s.replaceAll("-", "+").replaceAll("_", "/")),
+        (c) => c.charCodeAt(0),
+      );
+    const json = (s: string) => JSON.parse(new TextDecoder().decode(decode(s)));
+    const { alg, kid } = json(header);
+    const { iss, iat } = json(payload);
+    if (
+      alg !== "ES256" || kid !== config.keyId || iss !== config.teamId ||
+      iat !== Math.floor(Date.parse(entry.issued_at) / 1000)
+    ) return false;
+    const privateKey = await importPrivateKey(config.privateKey, true);
+    const { x, y } = await crypto.subtle.exportKey("jwk", privateKey);
+    const publicKey = await crypto.subtle.importKey(
+      "jwk",
+      { kty: "EC", crv: "P-256", x, y },
+      curve,
+      false,
+      ["verify"],
+    );
+    return await crypto.subtle.verify(
+      es256,
+      publicKey,
+      decode(sig),
+      utf8.encode(`${header}.${payload}`),
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function createProviderTokenCache(
@@ -112,12 +159,16 @@ export function createProviderTokenCache(
     return age < 50 * 60_000;
   }
   const read = () => row("GET", { id: "eq.1" });
+  async function reuse(entry: TokenRow) {
+    if (!await matchesCredentials(entry, config)) {
+      throw new Error("Provider token credentials do not match cache");
+    }
+    memory = entry;
+    return entry.jwt;
+  }
   async function load() {
     const old = await read();
-    if (old && fresh(old)) {
-      memory = old;
-      return old.jwt;
-    }
+    if (old && fresh(old)) return reuse(old);
     const iat = Math.floor(now() / 1000);
     const candidate = {
       jwt: await signJWT(config.keyId, config.privateKey, {
@@ -138,8 +189,14 @@ export function createProviderTokenCache(
     if (!winner || !fresh(winner)) {
       throw new Error("Provider token cache has no fresh winner");
     }
-    memory = winner;
-    return winner.jwt;
+    if (
+      winner.jwt === candidate.jwt &&
+      Date.parse(winner.issued_at) === iat * 1000
+    ) {
+      memory = winner;
+      return winner.jwt;
+    }
+    return reuse(winner);
   }
   return async () => {
     if (memory && fresh(memory)) return memory.jwt;

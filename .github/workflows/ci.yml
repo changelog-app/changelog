@@ -70,7 +70,8 @@ jobs:
         env:
           # First push, schedule, or dispatch: no base. Scan the full head tree.
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || '0000000000000000000000000000000000000000' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          # On PRs github.sha is the synthetic merge, including current base migrations.
+          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
         run: |
           scripts/check-migrations.sh "$BASE_SHA" "$HEAD_SHA"
           deno check --no-remote --no-npm supabase/functions

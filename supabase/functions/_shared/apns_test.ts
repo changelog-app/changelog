@@ -141,6 +141,47 @@ for (const stage of ["empty", "stale"]) {
   });
 }
 
+Deno.test("fresh database JWT cannot mask changed credentials or an altered issuance timestamp", async () => {
+  const iat = 1_800_000_000;
+  const config = {
+    keyId: "test-key",
+    teamId: "test-team",
+    privateKey: (await keys()).base64,
+    supabaseUrl: "https://project.invalid",
+    secretKey: "test-credential",
+  };
+  const jwt = await signJWT(config.keyId, config.privateKey, {
+    iss: config.teamId,
+    iat,
+  });
+  for (
+    const [credentials, rowSeconds] of [
+      [{ ...config, keyId: "changed-key-id" }, iat],
+      [{ ...config, teamId: "changed-team" }, iat],
+      [{ ...config, privateKey: (await keys()).base64 }, iat],
+      [{ ...config, privateKey: "invalid" }, iat],
+      [config, iat + 1],
+    ] as const
+  ) {
+    const calls: string[] = [];
+    const cached = createProviderTokenCache(credentials, (_url, init) => {
+      calls.push(init!.method!);
+      return Promise.resolve(
+        Response.json([{
+          jwt,
+          issued_at: new Date(rowSeconds * 1000).toISOString(),
+        }]),
+      );
+    }, () => (iat + 10) * 1000);
+    await cached().then(() => {
+      throw new Error("Unverified JWT returned");
+    }, (error) => {
+      assert(error.message === "Provider token credentials do not match cache");
+    });
+    equal(calls, ["GET"]);
+  }
+});
+
 Deno.test("device builders select topics, expirations and privacy-safe activity fields", () => {
   const token = "0".repeat(64), now = 1767583570;
   const bg = background(token, now);

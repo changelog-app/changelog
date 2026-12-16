@@ -23,7 +23,7 @@ git diff --raw --no-abbrev --no-renames -z "$base" "$2" -- supabase/migrations/ 
     if ! git cat-file blob "$blob" | perl -0777 -ne '
       # PostgreSQL permits nested block comments between SQL keywords.
       my $block = qr{(/\*(?:[^*/]++|/(?!\*)|\*(?!/)|(?-1))*+\*/)};
-      exit 1 if /\x00|\b(?:drop|truncate|rename)\b|\bdelete\b(?:\s++|--[^\n]*+|$block)++from\b/i;
+      exit 1 if /\x00|\b(?:drop|truncate|rename)\b|\bdelete\b(?:\s++|--[^\r\n]*+|$block)++from\b/i;
     '; then
       printf 'Migration must contain only additive SQL: %q\n' "$path" >&2
       exit 1

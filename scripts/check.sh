@@ -9,6 +9,11 @@ case $# in
       echo "No merge base with origin/main. Fetch the base history or run: scripts/check.sh BASE HEAD" >&2
       exit 2
     fi
+    pending="$(git status --porcelain --untracked-files=all -- supabase/migrations/)"
+    if [[ -n "$pending" ]]; then
+      echo "Migration changes are uncommitted. Commit them before running scripts/check.sh." >&2
+      exit 2
+    fi
     ;;
   2) base="$1"; head="$2" ;;
   *) echo "Usage: scripts/check.sh [BASE HEAD]" >&2; exit 2 ;;
