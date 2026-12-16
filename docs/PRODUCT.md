@@ -13,7 +13,7 @@ beyond selected backend dependencies.
 
 - [x] Quick log: bottle, nursing timer with optional side and mid-feed side switching, wet/dirty/mixed diaper.
 - [x] Siri App Shortcuts: log a bottle, diaper or pump; start or stop nursing or pumping; ask when the last feed was. Locked-phone execution and the unlock-once reply are not yet verified on a device.
-- [ ] Control Center and Action-button log controls.
+- [ ] Control Center and Action-button log controls: Log bottle, Nursing and Log diaper. Built in the opt-in device project; [unverified on a locked iPhone](ARCHITECTURE.md#locked-device-check-for-controls).
 - [x] Home widget and opt-in Lock Screen widget showing times only.
 - [x] Editable timeline with confirmed delete and undo.
 - [x] Next-feed estimate using a parent-set interval.

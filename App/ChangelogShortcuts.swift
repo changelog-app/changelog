@@ -16,8 +16,9 @@ struct ShortcutEnvironment {
     return Volume(value: amount, unit: unit ?? .milliliters)
   }
 
-  fileprivate func saveVerified(
-    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now
+  func saveVerified(
+    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now,
+    includeStartTime: Bool = true
   ) async throws -> String {
     let result: CommitResult
     if case .bottle(let amount, let milk) = kind {
@@ -35,7 +36,9 @@ struct ShortcutEnvironment {
     case (.pumpStart, .alreadyRunning): "Pumping is already running."
     case (.pumpStart, _), (.pump, _): throw CareIntentError(message: Self.saveFailed)
     case (_, .alreadyRunning(let start)):
-      "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
+      includeStartTime
+        ? "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
+        : "A feed is already running."
     case (_, .notRunning): "No feed is running."
     case (_, .feedChanged): "The running feed changed. Open Changelog to check."
     case (_, .invalidEntry), (_, .notConfirmed):
@@ -53,7 +56,7 @@ struct ShortcutEnvironment {
     }
   }
 
-  fileprivate static let unlockReply = "Unlock your iPhone once, then try again."
+  static let unlockReply = "Unlock your iPhone once, then try again."
   fileprivate static let saveFailed = "Couldn't save. Open Changelog to try again."
 }
 
@@ -78,15 +81,8 @@ enum NursingSideOption: String, AppEnum {
   }
 }
 
-enum DiaperKindOption: String, AppEnum {
-  case wet, dirty, mixed
-
-  static let typeDisplayRepresentation: TypeDisplayRepresentation = "Diaper kind"
-  static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-    .wet: "Wet", .dirty: "Dirty", .mixed: "Mixed",
-  ]
-
-  fileprivate var diaperKind: DiaperKind {
+extension DiaperKindOption {
+  var diaperKind: DiaperKind {
     switch self {
     case .wet: .wet
     case .dirty: .dirty

@@ -16,6 +16,11 @@ proof of enforcement.
   journal. Its App Group snapshot contains dates only, stays unreadable until
   the first unlock after restart, and is excluded from backup
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823)).
+- On the opt-in build, a locked Control Center can reveal whether nursing is running.
+  If locked logging works after first unlock, anyone holding the phone can log care through a configured control.
+  The controls extension shares the widget App Group entitlement but reads only `nursingRunning`, never the dates snapshot.
+  It cannot access the app-private journal. The app alone verifies and writes entries
+  ([recorded choice A](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678)).
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up
