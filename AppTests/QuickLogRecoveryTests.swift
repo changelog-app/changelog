@@ -32,14 +32,16 @@ struct QuickLogRecoveryTests {
       await store.refresh()
       let event = CareEvent(kind: kind)
       #expect(await !store.save(event))
-      #expect(try await env.journal.load().isEmpty)
+      let afterFailure = try await env.journal.load()
+      #expect(afterFailure.isEmpty)
       #expect(store.failures == [event])
 
       #expect(await store.retry(event.id))
       #expect(store.banner == .saved(event))
       #expect(store.failures.isEmpty)
       #expect(await !store.retry(event.id))
-      #expect(try await env.journal.load() == [event])
+      let afterRetry = try await env.journal.load()
+      #expect(afterRetry == [event])
       #expect(store.savedCount == 1)
     }
   }
