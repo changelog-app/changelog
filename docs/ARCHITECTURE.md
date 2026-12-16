@@ -199,7 +199,8 @@ retry. Parking rules: `AGENTS.md`.
 
 Read-only preflight picks one candidate per run; checkout-free `assign` job
 re-reads every hashed input before one assignment or major review. Queue:
-FIFO; `factory:unblocker` jumps the line, no extra slot.
+FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
+(`canary.canary_day`) goes first and may take one slot above the cap.
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
@@ -231,7 +232,7 @@ nudge: one per head, two per PR (red CI, failed merge group);
 names failed jobs + first 5 failure annotations; round 2 adds "The previous
 attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed, #147 row only;
-green + CLEAN head unparks itself next wake. Conflict: own budget, one nudge
+green + CLEAN head (or DIRTY, conflict budget left) unparks itself next wake. Conflict: own budget, one nudge
 per new `main` SHA, 3 per PR, never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
@@ -296,6 +297,11 @@ laptop recovery until all three hold:
    restart fails the drill.
 3. Preceding 72 hours: zero human or laptop dispatches. Missing history =
    unknown, not zero.
+
+Coordinator 2026-12-16: canary jumps queue; gate measures liveness, not
+queue depth. A verified canary skips assignment FIFO and may take one seat
+above `FACTORY_MAX_IN_FLIGHT` (#293 sat unassigned behind 5 ideas). Gate
+criteria unchanged; logged manual interventions still count.
 
 Only then report **verified autonomous**. Ordinary merged PR ≠ daily canary.
 Owner decision 2026-12-14: canary daily until #84 gets a PASS verdict, then

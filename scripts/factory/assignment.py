@@ -13,6 +13,7 @@ import re
 import subprocess
 
 from scripts.factory import decisions as d
+from scripts.factory.canary import canary_day
 from scripts.factory.owner_identity import is_owner
 from scripts.factory.planner import admitted_issue, form_requires_decision, revision
 
@@ -221,8 +222,9 @@ def select(repo, allowed, limit):
     seats = occupied(issues, [p for p in pulls if majors.get(p["number"]) != "expired"],
                      {n for n, state in majors.items() if state == "occupied"}, read)
     shared = read.checks.copy()
-    # FIFO; an unblocker jumps the line but never gets an extra seat.
-    for issue in sorted(issues, key=lambda i: (UNBLOCKER not in labels(i), i["created_at"], i["number"])):
+    # FIFO; an unblocker jumps the line but never gets an extra seat. A verified canary jumps first and may take
+    # one seat above the limit (coordinator 2026-12-16: canary jumps queue; gate measures liveness, not queue depth).
+    for issue in sorted(issues, key=lambda i: (not canary_day(i), UNBLOCKER not in labels(i), i["created_at"], i["number"])):
         n = issue["number"]
         sha = majors.get(n)
         if sha == "expired" or waiting(issue):
@@ -230,7 +232,7 @@ def select(repo, allowed, limit):
         if n in seats:
             if not sha or sha == "occupied":
                 continue
-        elif len(seats) >= limit:
+        elif len(seats) >= limit + bool(canary_day(issue)):
             continue
         read.checks = shared.copy()
         try:
