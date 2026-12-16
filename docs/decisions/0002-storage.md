@@ -23,6 +23,14 @@ restart, the journal stays unreadable until the first unlock. Locking the
 phone again does not block access.
 [Owner chose A](https://github.com/changelog-app/changelog/issues/205#issuecomment-7694683007).
 
+Write [event format v2](../sync-design.md#2-event-format-v2); read v1 without
+rewriting history. [Recorded choice A on #277](https://github.com/changelog-app/changelog/issues/277#issuecomment-7751073100):
+Core counts skipped unknown lines. Defer the notice to the sync UI.
+Sync opt-in rewrites history once to v2 by staged swap
+([§2.1](../sync-design.md#21-upgrade-of-existing-history)). Keep the old file
+beside the journal as a protected copy for 7 days, then delete it
+([recorded choice B on #278](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)).
+
 Sync each append to disk and read it back before confirming a save. Replay
 complete lines on launch; discard an incomplete final line before the next
 append. Match nursing stops and side switches to the open start by event ID.

@@ -33,7 +33,8 @@ public enum CorrectionValidator {
     if target.hidden {
       switch target.value {
       case .growth, .note:
-        guard replacement == target.value else { return .unknownEntry }
+        guard replacement == target.value || replacement == CareEvent.roundedEntry(target.value)
+        else { return .unknownEntry }
       default: break
       }
     }

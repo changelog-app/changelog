@@ -93,6 +93,16 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
+  func testSyntheticQuickLogIncreasedContrast() throws {
+    try XCTSkipUnless(
+      ProcessInfo.processInfo.environment["QUICK_LOG_INCREASED_CONTRAST"] == "1",
+      "Run with simulator Increase Contrast enabled."
+    )
+    try captureIncreasedContrastEstimate(.light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
+    try captureIncreasedContrastEstimate(.night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
+  }
+
+  @MainActor
   func testBottleSheetHidesWhileInactive() throws {
     let app = try launchOnFreshSimulator(.light)
     let bottle = app.buttons["logBottle"]
@@ -221,7 +231,9 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.buttons["Wet"].tap()
     assertSaved("Wet diaper saved on this iPhone", in: app)
   }
+}
 
+extension QuickLogScreenshotTests {
   @MainActor
   private func captureJournal(
     _ app: XCUIApplication, named name: String, palette: Palette, diaperKind: String = "wet",
@@ -271,9 +283,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTFail("\(name) did not show: \(remaining.map(\.debugDescription))")
     return []
   }
-}
 
-extension QuickLogScreenshotTests {
   @MainActor
   private func logMixedDiaper(_ app: XCUIApplication) {
     let diaper = app.buttons["logDiaper"]
@@ -336,7 +346,8 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func capture(
-    _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette
+    _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette,
+    outline: (element: XCUIElement, rgb: UInt32)? = nil
   ) throws -> XCTAttachment {
     let screenshot = app.screenshot()
     let image = try XCTUnwrap(screenshot.image.cgImage)
@@ -364,6 +375,9 @@ extension QuickLogScreenshotTests {
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
     attachment.lifetime = .keepAlways
+    if let outline {
+      try assertEstimateOutline(outline.element, scale: scaleX, rgb: outline.rgb, named: name)
+    }
     return attachment
   }
 }

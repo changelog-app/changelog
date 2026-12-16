@@ -1,3 +1,4 @@
+# Deployed by .github/workflows/supabase-deploy.yml on main pushes touching supabase/.
 project_id = "changelog-sync"
 
 [functions.apns-selftest]

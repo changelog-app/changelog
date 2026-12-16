@@ -48,12 +48,24 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
           cli="$RUNNER_TEMP/supabase-cli/supabase"
-          echo 'Linking project'
-          "$cli" link --project-ref "$SUPABASE_PROJECT_ID" --yes >/dev/null 2>&1
-          echo 'Applying migrations'
-          "$cli" db push --remote --yes >/dev/null 2>&1
-          echo 'Deploying functions'
-          "$cli" functions deploy --use-api --yes >/dev/null 2>&1
+          log="$RUNNER_TEMP/supabase-cli.log"
+          # Secrets are masked already; add the ref and the URL-encoded password (connection strings).
+          echo "::add-mask::$SUPABASE_PROJECT_ID"
+          echo "::add-mask::$(jq -rn --arg value "$SUPABASE_DB_PASSWORD" '$value | @uri')"
+          # CLI output stays off the public log unless a step fails; then its last 20 lines, redacted.
+          step() {
+            echo "$1"
+            if ! "$cli" "${@:2}" >> "$log" 2>&1; then
+              echo "::error::$1 failed. Last 20 CLI lines, redacted:"
+              tail -n 20 "$log" | python3 -I scripts/supabase_redact.py
+              rm -f "$log"
+              exit 1
+            fi
+          }
+          step 'Linking project' link --project-ref "$SUPABASE_PROJECT_ID" --yes
+          step 'Applying migrations' db push --remote --yes
+          step 'Deploying functions' functions deploy --use-api --yes
+          rm -f "$log"
       - name: Prove APNs and Sign in with Apple
         if: steps.settings.outputs.ready == 'true'
         env:
