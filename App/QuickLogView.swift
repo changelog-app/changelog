@@ -91,6 +91,7 @@ struct QuickLogView: View {
           ProgressView("Opening journal")
         }
         if typeSize.isAccessibilitySize { actions }
+        FailedEntryBanners(store: store)
         if let summary = store.summary {
           RecordTray(summary: summary, now: now) { entry in
             if let target = store.pumpAmountTarget(for: entry.id) {
@@ -157,13 +158,7 @@ struct QuickLogView: View {
           }
           if let banner = store.banner {
             QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
-              Task {
-                if store.phase == .unavailable {
-                  await store.refresh()
-                } else {
-                  _ = await store.retry()
-                }
-              }
+              Task { await store.refresh() }
             }
             .transition(mode.isStill(reduceMotion: reduceMotion) ? .identity : .opacity)
           }
@@ -208,15 +203,55 @@ extension CareEvent {
   }
 
   var failedTitle: String {
+    if case .stopUndone = kind { return "Couldn't resume the session" }
+    return "Couldn't save \(failureSubject)"
+  }
+
+  fileprivate var failureSubject: String {
     switch kind {
-    case .bottle: "Couldn't save the bottle"
-    case .diaper: "Couldn't save the diaper"
-    case .nursingStart, .nursingSwitch, .nursingStop: "Couldn't save the feed"
-    case .growth: "Couldn't save the measurement"
-    case .note: "Couldn't save the note"
-    case .pumpStart, .pumpStop, .pumpAmount, .pump: "Couldn't save the pump"
-    case .stopUndone: "Couldn't resume the session"
-    case .correction: "Couldn't save your change"
+    case .bottle: "the bottle"
+    case .diaper: "the diaper"
+    case .growth: "the measurement"
+    case .note: "the note"
+    case .nursingStart, .nursingSwitch, .nursingStop: "the feed"
+    case .pumpStart, .pumpStop, .pumpAmount, .pump: "the pump"
+    case .stopUndone, .correction: "your change"
+    }
+  }
+
+  fileprivate func failureDetail(in unit: VolumeUnit) -> String {
+    let operation =
+      switch kind {
+      case .bottle(let amount, let milk):
+        Entry.bottle(date: date, amount: amount, milk: milk).logTitle(in: unit, spoken: true)
+      case .diaper(let kind): "\(kind.rawValue.capitalized) diaper"
+      case .growth: "Measurement"
+      case .note: "Note"
+      case .nursingStart(let side): side.map { "Start nursing, \($0.rawValue)" } ?? "Start nursing"
+      case .nursingSwitch(_, let side): "Switch to \(side.rawValue)"
+      case .nursingStop, .pumpStop: "Stop \(failureSubject)"
+      case .pumpStart: "Start pumping"
+      case .pumpAmount(_, let amount): "Add \(amount.formattedValue(in: unit)) \(unit.displayName)"
+      case .pump(let amount, let duration):
+        Entry.pump(end: date, amount: amount, duration: duration).logTitle(in: unit, spoken: true)
+      case .stopUndone: "Resume session"
+      case .correction(_, .note): "Edit note"
+      case .correction(_, let replacement):
+        replacement.map { "Edit: \($0.logTitle(in: unit, spoken: true))" } ?? "Remove entry"
+      }
+    return "\(operation), \(date.formatted(date: .abbreviated, time: .shortened))"
+  }
+}
+
+struct FailedEntryBanners: View {
+  let store: QuickLogStore
+
+  var body: some View {
+    ForEach(store.failures.reversed()) { event in
+      QuickLogBanner(
+        banner: .failed(event), phase: store.phase,
+        discard: { Task { await store.discard(event.id) } },
+        retry: { Task { _ = await store.retry(event.id) } })
     }
   }
 }
@@ -225,7 +260,9 @@ struct QuickLogBanner: View {
   let banner: QuickLogStore.Banner
   let phase: QuickLogStore.Phase
   var undoStop: (() -> Void)?
+  var discard: (() -> Void)?
   let retry: () -> Void
+  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -261,14 +298,42 @@ struct QuickLogBanner: View {
           }
         }
       case .failed(let event):
-        failure(title: event.failedTitle, detail: "Your entry is kept on this screen.")
+        let detail = event.failureDetail(in: unit)
+        VStack(alignment: .leading) {
+          warning(title: event.failedTitle, detail: "\(detail). Your entry is kept on this screen.")
+          actionLayout {
+            retryButton("Retry")
+              .accessibilityLabel("Retry saving \(event.failureSubject)")
+              .accessibilityValue(detail)
+            if let discard {
+              Button(action: discard) {
+                Text("Discard").font(Pebble.TypeStyle.pillLabel)
+                  .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+                  .frame(minHeight: Pebble.Size.minTapTarget)
+                  .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .foregroundStyle(palette.textSecondary)
+              .accessibilityLabel("Discard \(event.failureSubject)")
+              .accessibilityValue(detail)
+            }
+          }
+          .disabled(phase == .working)
+        }
+      case .alreadySaved:
+        Text("Already saved. You can remove this entry in Timeline.").font(
+          Pebble.TypeStyle.bannerTitle)
       case .rejected(let reason):
         Label("Change not saved. \(reason)", systemImage: "exclamationmark.circle")
           .font(Pebble.TypeStyle.bannerTitle)
       case .staleStop(let message):
         Text(message).font(Pebble.TypeStyle.bannerTitle)
       case .unreadable:
-        failure(title: "Can't read your journal", detail: "Reload it to keep logging.")
+        actionLayout {
+          warning(title: "Can't read your journal", detail: "Reload it to keep logging.")
+          retryButton("Reload journal")
+            .disabled(phase == .working)
+        }
       }
     }
     .padding(.leading, Pebble.Spacing.bannerPaddingLeading)
@@ -283,29 +348,30 @@ struct QuickLogBanner: View {
     .pebbleRaised(radius: Pebble.Radius.banner)
   }
 
-  private func failure(title: String, detail: String) -> some View {
-    let vertical = typeSize.isAccessibilitySize
-    let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-    return layout {
-      HStack {
-        Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
-        VStack(alignment: .leading) {
-          Text(title).font(Pebble.TypeStyle.bannerTitle)
-          Text(detail).font(Pebble.TypeStyle.bannerSubtitle).foregroundStyle(palette.textSecondary)
-        }
-        .accessibilityElement(children: .combine)
+  private var actionLayout: AnyLayout {
+    typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+  }
+
+  private func warning(title: String, detail: String) -> some View {
+    HStack {
+      Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
+      VStack(alignment: .leading) {
+        Text(title).font(Pebble.TypeStyle.bannerTitle)
+        Text(detail).font(Pebble.TypeStyle.bannerSubtitle).foregroundStyle(palette.textSecondary)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      Button(action: retry) {
-        Label(
-          phase == .unavailable ? "Reload journal" : "Retry", systemImage: "arrow.counterclockwise"
-        )
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
+  }
+
+  private func retryButton(_ title: LocalizedStringKey) -> some View {
+    Button(action: retry) {
+      Label(title, systemImage: "arrow.counterclockwise")
         .font(Pebble.TypeStyle.pillLabel)
         .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-        .frame(minHeight: Pebble.Size.pillHeight)
-      }
-      .buttonStyle(PebbleButtonStyle())
-      .disabled(phase == .working)
+        .frame(minHeight: Pebble.Size.minTapTarget)
     }
+    .buttonStyle(PebbleButtonStyle())
   }
 }

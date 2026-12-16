@@ -50,7 +50,7 @@ public enum CorrectionValidator {
     return validateTimes(replacement, excluding: entryID, timeline: timeline, now: now)
   }
 
-  static func validateTimes(
+  public static func validateTimes(
     _ value: Entry, excluding id: UUID, timeline: Timeline, now: Date
   ) -> CorrectionError? {
     if value.date > now { return .inFuture }

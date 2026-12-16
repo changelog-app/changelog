@@ -73,7 +73,7 @@ Behavior:
 - **Stop pumping:**
   1. The tap writes the stop (duration = stop − start).
   2. Only after the write commits, present the Pump sheet in after-Stop mode (section 7) and fire `.sensoryFeedback(.success)`. A running nursing session keeps running underneath, with its card and Stop unchanged.
-  3. If the write fails, don't open the sheet. Show the failed banner (§11) with "Couldn't save the pump". Keep the stop time in memory and offer Retry.
+  3. If the write fails, don't open the sheet. Show "Couldn't save the pump" with Retry and Discard. Keep the stop time for Retry. Discard cancels the retry; if the stop never landed, the pump keeps running.
 - **Undo stop:** a mistaken Stop must be reversible.
   - After Stop nursing, the saved banner gets a trailing raised capsule "Undo" (`arrow.uturn.backward`, 44 tall). With Undo present, the banner stays 8 s instead of 4.
   - After Stop pumping, the after-Stop sheet's note row carries the same "Undo" capsule.
@@ -192,7 +192,7 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
 | Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "Same as the last bottle", "Clear amount", "Log bottle" |
 | Pump sheet, log | "Log a past pump", "Total from both sides.", "Last: 110", "DURATION AND TIME", "Duration", "Not set", "Ended", "Now", "Log pump" |
 | Pump sheet, after Stop | "Pump", "Pump saved, 14 min", "2:58 to 3:12 AM. Add the amount now or later.", "Add amount", "Not now" |
-| Banners | "Pump saved on this iPhone", "Pump amount saved on this iPhone", "Already stopped by Partner at 3:10 AM", "Undo", "Couldn't save the pump" / "Your entry is kept on this screen." / "Retry" |
+| Banners | "Pump saved on this iPhone", "Pump amount saved on this iPhone", "Already stopped by Partner at 3:10 AM", "Undo", "Couldn't save the pump" / "Your entry is kept on this screen." / "Retry" / "Discard" |
 | Announcements | "Pumping stopped. Nursing continues." / "Nursing stopped. Pumping continues." / "Nursing resumed" / "Pumping resumed" |
 | Siri and Shortcuts | Section 6 |
 | VoiceOver | Pump button: label "Pump", hint "Start pumping or log a past pump". Stop pumping: hint "Ends and saves the pump. Nursing keeps running." while nursing runs, otherwise "Ends and saves the pump". Rows: "Bottle, 120 milliliters, formula"; "Pump, 110 milliliters, 15 minutes" |
