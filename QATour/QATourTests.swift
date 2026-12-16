@@ -14,10 +14,7 @@ final class QATourTests: TourCase {
     if mode == .ax5 {
       home()
       nursingStart()
-      step("nursing-stop", flow: "nursing") {
-        press(app.buttons["stopNursing"])
-        assertSaved("Feed saved on this iPhone")
-      }
+      pinnedControls()
       bottleSheet()
       return finishTour()
     }
@@ -293,7 +290,7 @@ extension QATourTests {
   }
 
   @MainActor
-  private func stopPumping() {
+  func stopPumping() {
     cancelSheet()
     let stop = app.buttons["stopPumping"]
     if stop.exists { press(stop) }

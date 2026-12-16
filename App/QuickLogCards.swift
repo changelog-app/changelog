@@ -111,11 +111,10 @@ struct FeedCard: View {
         .units(allowed: [.hours, .minutes, .seconds], width: .wide))
       VStack(alignment: .leading, spacing: Pebble.Spacing.timerTopGap) {
         header(title, image: pumping ? Image("glyph-pump") : nursingGlyph(side))
+        let animatesDigits = !mode.isStill(reduceMotion: reduceMotion)
         let digits = timerDigits(seconds)
-          .contentTransition(
-            reduceMotion || mode == .night ? .identity : .numericText(countsDown: false)
-          )
-          .animation(reduceMotion || mode == .night ? nil : .default, value: seconds)
+          .contentTransition(animatesDigits ? .numericText(countsDown: false) : .identity)
+          .animation(animatesDigits ? .default : nil, value: seconds)
         let elapsed = Text("elapsed")
           .font(Pebble.TypeStyle.timerElapsedLabel)
           .foregroundStyle(palette.textSecondary)

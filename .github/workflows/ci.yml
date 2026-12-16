@@ -197,16 +197,12 @@ jobs:
             echo "iPhone simulator not found (attempt $attempt/3); retrying in ${delay}s." >&2
             sleep "$delay"
           done
-          IFS=$'\t' read -r sim_udid sim_name sim_os sim_type <<< "$simulator"
+          IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
           result_args=()
           dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
           contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-            sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
-            trap 'xcrun simctl delete "$sim_udid"' EXIT
-            # A fresh simulator's first boot spends ~6 min in data migration (run 49653330748): build meanwhile.
-            xcrun simctl bootstatus "$sim_udid" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
-            boot=$!
+            # The image's phone has never run this app on an ephemeral runner: fresh for the journal.
             export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
             # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
             # PR runs only; merge group and main push stay single-shot.
@@ -216,9 +212,11 @@ jobs:
           build_args=(-project Changelog.xcodeproj -scheme Changelog
                       -destination "platform=iOS Simulator,id=$sim_udid" CODE_SIGNING_ALLOWED=NO)
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
+            # Build first, then boot; tests start while data migration finishes. Merge groups do this:
+            # first test 1.7 min after the build (run 49780087643). Waiting on bootstatus beside the build
+            # took 8-10 min and slowed the build 1.2 -> 5.9 min (49693207978, 49777291030).
             xcodebuild "${build_args[@]}" build-for-testing
-            wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
-            tail -n 1 "$RUNNER_TEMP/boot.log"
+            xcrun simctl boot "$sim_udid"
             xcrun simctl ui "$sim_udid" appearance light
             xcodebuild "${build_args[@]}" "${result_args[@]}" \
               "-skip-testing:$dark_test" "-skip-testing:$contrast_test" -skip-testing:QATour \
@@ -249,7 +247,7 @@ jobs:
             --output-path "$attachments-dark" >/dev/null
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLogContrast.xcresult" \
             --output-path "$attachments-contrast" >/dev/null
-          for mode in light dark night ax contrast-light contrast-night; do
+          for mode in light dark night ax night-ax contrast-light contrast-night; do
             source="$attachments"
             test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
             if [[ "$mode" == dark ]]; then
@@ -257,6 +255,8 @@ jobs:
               test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark()"
             elif [[ "$mode" == night ]]; then
               test_id="QuickLogScreenshotTests/testSyntheticQuickLogNight()"
+            elif [[ "$mode" == night-ax ]]; then
+              test_id="QuickLogScreenshotTests/testSyntheticQuickLogNightAX()"
             elif [[ "$mode" == contrast-* ]]; then
               source="$attachments-contrast"
               test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast()"
@@ -268,13 +268,16 @@ jobs:
                | $shot + {file: .exportedFileName}]
               | map(select(.page | test("^[1-8]$"))) as $pages
               | ($pages | group_by(.screen)) as $groups
-              | select(($groups | map(.[0].screen)) ==
-                  (if $mode | startswith("contrast-") then ["quick-log"] else ["growth", "quick-log", "timeline"] end))
+              | select(($groups | map(.[0].screen)) == (if $mode == "night-ax" then
+                    ["quick-log", "timeline"]
+                  elif $mode | startswith("contrast-") then ["quick-log"]
+                  else ["growth", "quick-log", "timeline"] end))
               | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
               | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
               | (. - $pages | map(select(.screen == "quick-log") | .page) | sort) as $states
               | select($states == (if $mode == "light" or $mode == "night" then
                     ["both", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping"]
+                  elif $mode == "ax" then ["nursing"]
                   else [] end))
               | map(select(.screen == "quick-log" or (.page | test("^[1-8]$"))))
               | .[] | [.name, .file] | @tsv

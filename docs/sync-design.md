@@ -146,6 +146,9 @@ twice = once. Old file kept beside journal as protected copy
 
 Pure function of the event set. Property test: every permutation of the same
 events gives the same Timeline and Summary.
+Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
+`openSessions`, `held`, `clamped`, `endedBy`). Core tests run every order up to
+7 events, seeded shuffles above; idea 12 reuses them for Deno parity.
 
 - Display order and recency use `at`; HLC never drives display.
 - Sessions are grouped by start ID. Kinds: `nursing`, `pumping`.
@@ -153,7 +156,9 @@ events gives the same Timeline and Summary.
     this feed's times". Equal stops: attribute to lower HLC, then lower ID.
   - Nursing side: switches with `start.at <= switch.at <= end`; latest by `at`,
     tie by HLC then ID.
-  - Stop or switch whose start hasn't arrived: held, invisible, counted.
+  - Stop, switch, correction, pump amount or stop undo whose target hasn't
+    arrived: held, invisible, counted (`Timeline.heldCount`).
+  - Stop before the start: kept, end clamped to the start (`Session.clamped`).
   - Concurrency: one nursing and one pumping session can be open together by
     design. After an offline race, two sessions of the same kind can be open;
     Summary exposes `openSessions` (all kinds, newest first). Today shows the
@@ -163,13 +168,19 @@ events gives the same Timeline and Summary.
   - `observed` = IDs of that entry's raw events and corrections present on the
     editor's phone.
   - Correction X supersedes Y if Y ∈ X.observed. Concurrent corrections: higher
-    HLC wins, tie by ID.
+    HLC wins, tie by ID. Quarantined HLC can't win (`Timeline(events:now:)`).
+  - Legacy corrections (no `observed`) saw every earlier event of the entry by
+    HLC order, so single-phone history keeps its old result.
   - Raw stops and switches not in the winning correction's `observed` apply only
     if its replacement is still open. A deleted entry stays deleted; a set end is
     never reverted.
   - Undo of a delete, and "Undo stop" (pump addendum section 4), are corrections
     that observe what they reverse. Undo stop = replacement with `end: null`,
     same start ID.
+  - Delete wins ([recorded choice A](https://github.com/changelog-app/changelog/issues/279#issuecomment-7751070179)): concurrent edits (any HLC) and later
+    ordinary edits never revive it. Undo = correction that observes the delete
+    and restores exactly the value it removed. Local validator rejects any other
+    edit of a deleted entry.
 - #240 validation (end before start, future, overlap) applies to local edits only.
   Overlap is per kind: nursing may overlap pumping.
 - Pumps are not feeds: excluded from "last feed", the estimate and widgets.
@@ -177,7 +188,10 @@ events gives the same Timeline and Summary.
 ### 3.4 Local actions against merged state
 
 - `append` validates against the projection by session ID
-  (`openSessions.contains(startID)`), not against file order.
+  (`openSessions.contains(startID)`), not against file order. It returns
+  `AppendOutcome`: `.saved`, or `.alreadyStopped(by:at:)` when the session already
+  ended (nothing written). Unknown, deleted or wrong-kind start ID: throws.
+  Check and write share one actor turn with every other write, merge included.
 - Stop or Switch on a session another phone already ended writes nothing and
   shows "Already stopped by Partner at 3:10 AM" with no success haptic (pump
   addendum section 4). Same when a retried stop finds the session closed.

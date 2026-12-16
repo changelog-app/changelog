@@ -194,10 +194,10 @@ Pebble's capsule and tray rules:
 | Row horizontal padding | 16 |
 | Row: chip to text gap | 14 |
 | Row min height | 68 Today, 52 Timeline |
-| Chip | 40 Today (glyph 21), 34 Timeline (glyph 18) |
+| Chip | Today 40 → 64 (glyph 21 → 34) with Dynamic Type. Timeline stays 34 (glyph 18). |
 | Estimate box padding | 12 vertical, 16 horizontal; icon (22) to text gap 12 |
-| Log buttons | height 106, gap 12, glyph 30 (Stop glyph 26), 24 above the tab bar |
-| Switch pill | height 44, horizontal padding 16, glyph 17, gap 7 |
+| Log buttons | See pump addendum for grid dimensions. Scale Today log glyphs from 26 to 44 and Stop glyphs from 24 to 40. |
+| Switch pill | Min height 44, horizontal padding 16, glyph 17 → 28 with Dynamic Type, gap 7. |
 | Bottom accessory | height 60, capsule; inner padding 7; two buttons of height 46 with gap 8 |
 | Banner | min height 56; padding 8 top and bottom, 16 leading, 10 trailing; 16 above the log buttons |
 | Nav buttons (top right) | 44 × 44 circle |
@@ -374,6 +374,7 @@ the text in a banner, save announcement or Lock Screen surface.
 
 ### Saved banner
 - A raised rounded rectangle (radius 22, min height 56), 16 above the log buttons.
+- Outside accessibility sizes, reserve the banner height plus the 16 pt gap in Today’s bottom inset whenever the journal summary is loaded. The empty slot is clear and hidden from VoiceOver. At accessibility sizes, the banner stays in the scroll flow.
 - Leading icon `icloud.and.arrow.up` (waiting) or `checkmark.icloud` (synced).
 - Before sync ships, use `checkmark.circle` and omit the sync subtitle.
 - Title, for example "Feed saved on this iPhone" (`bannerTitle`); subtitle "Waiting to sync with Partner" (`bannerSubtitle`).
@@ -394,7 +395,8 @@ the text in a banner, save announcement or Lock Screen surface.
 
 ### Tab bar
 - Native `TabView` with the `Tab` API: Today, Timeline and Growth. Add More only when implemented.
-- `.tint(palette.tabSelected)`. Don't restyle the glass bar.
+- `.tint(palette.tabSelected)`. At night, set inactive icons and labels to `tabInactive` (`#A87244`) in all tab item layouts, for both standard and scroll-edge appearances. Restore both appearances when leaving night. Keep the native glass background.
+- iOS 26 Liquid Glass ignores `unselectedItemTintColor` and normal-state appearance colours. Unselected items keep system vibrancy, near-white over the night background. #300 measured 3600 near-white pixels in Timeline and Growth, unchanged across image swap, glyph tint and appearance. The night tab check covers app-drawn pixels: the selected item is amber, and the bar outside unselected items has no near-white.
 
 ### Home Screen widget (systemSmall)
 - Background: `.containerBackground(palette.surfaceRaised, for: .widget)`. Follow system light or dark appearance.
@@ -417,8 +419,8 @@ the text in a banner, save announcement or Lock Screen surface.
 |---|---|
 | Press (light, dark) | `.scaleEffect(isPressed ? 0.97 : 1)` and pressed shadows, `.animation(.spring(response: 0.4, dampingFraction: 0.85), value: isPressed)` |
 | Press (night, or Reduce Motion on) | No scale. `.opacity(isPressed ? 0.7 : 1)`, `.easeOut(duration: 0.12)` |
-| Timer digits | `.contentTransition(.numericText(countsDown: false))` with `.animation(.default, value: seconds)`; `.identity` when Reduce Motion is on |
-| Banner in and out | `.transition(.move(edge: .bottom).combined(with: .opacity))`, `.spring(response: 0.4, dampingFraction: 0.9)`; opacity only with Reduce Motion |
+| Timer digits | `.contentTransition(.numericText(countsDown: false))` with `.animation(.default, value: seconds)`; no animation at night or with Reduce Motion |
+| Today banner in and out | Opacity transition, `.spring(response: 0.4, dampingFraction: 0.9)`; no animation at night or with Reduce Motion. |
 | New Timeline row | `.transition(.opacity.combined(with: .move(edge: .top)))`, 0.25 s |
 | Partner's entry arriving | Same as a new row, with no other highlight |
 
@@ -508,7 +510,7 @@ Measured with the WCAG 2.x formula on the token colors. Targets are this product
 | Inactive tab label on mock glass bar | 4.5:1 | 7.2 | 7.7 | 4.9 |
 | Night control outline on background | 3:1 | n/a | n/a | 3.1 |
 
-The night tab-label value uses the mockup's glass. With the native bar, check it on device.
+Use `tabInactive` for unselected glyphs and labels at night where the system honours it (not iOS 26 Liquid Glass, see Tab bar). Check contrast and glare on the native bar.
 
 These are ratios, not a glare test. Check the night palette on a real phone at low brightness, including a cold launch.
 
@@ -519,15 +521,15 @@ These are ratios, not a glare test. Check the night palette on a real phone at l
 
 ### Dynamic Type
 All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibilitySize`):
-- **Running card:** stack header, timer, status, then a full-width Switch below. The timer caps at 76 pt and may wrap the units to the next line.
+- **Running card:** stack header, timer and status. The timer caps at 76 pt and may wrap the units to the next line.
 - **Log buttons:**
-  - Stop the bottom inset.
-  - Show the controls as a vertical stack of full-width raised rows (min height 64, glyph leading, label trailing), placed in the scroll content directly after the running card, Stop first.
+  - Show idle log controls after the cards as a vertical stack of full-width raised rows (min height 64, glyph leading, label trailing).
   - Then show records and the estimate.
+- **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
-- **Bottom accessory:** stack Switch and Stop in a bottom safe-area inset so both controls can grow with the text.
+- **Bottom accessory:** pin Switch and the active Stop controls above the tab bar. Stack them when they do not fit side by side. Keep them tappable without scrolling, including when nursing and pumping run together.
 - **Tab bar:** native, with Large Content Viewer.
-- Test at AX5 and on the smallest supported iPhone.
+- Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with both timers running.
 
 ### VoiceOver
 - Last feed: one element. Read "Last feed", time since the feed ended, duration and side (or bottle details), then save status.

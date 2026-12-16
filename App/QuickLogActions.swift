@@ -92,6 +92,7 @@ struct NursingSwitchButton: View {
   var fillsWidth = false
   let action: (Side) -> Void
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .subheadline) private var glyphSize = Pebble.Size.pillGlyph
 
   var body: some View {
     let sideAction = FeedText.sideAction(current: current?.rawValue)
@@ -120,7 +121,7 @@ struct NursingSwitchButton: View {
   private func face(_ title: Text) -> some View {
     HStack(spacing: 7) {
       Image(systemName: "arrow.left.arrow.right")
-        .font(.system(size: Pebble.Size.pillGlyph))
+        .font(.system(size: min(glyphSize, Pebble.Size.pillGlyphMax)))
         .accessibilityHidden(true)
       title.font(Pebble.TypeStyle.pillLabel)
     }
@@ -150,6 +151,7 @@ struct SessionSlot: View {
   private var stopTitle: String { kind == .nursing ? "Stop nursing" : "Stop pumping" }
 
   var body: some View {
+    let still = mode.isStill(reduceMotion: reduceMotion)
     Group {
       if let open {
         Button {
@@ -189,9 +191,7 @@ struct SessionSlot: View {
         .transition(.opacity)
       }
     }
-    .animation(
-      mode == .night || reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.9),
-      value: open?.id)
+    .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: open?.id)
   }
 
   private var stopHint: String {
@@ -228,10 +228,16 @@ private struct SlotFace: View {
   var accessory = false
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .body) private var logGlyphSize = Pebble.Size.LogButtonGrid.glyph
+  @ScaledMetric(relativeTo: .body) private var stopGlyphSize = Pebble.Size.LogButtonGrid.stopGlyph
+  @ScaledMetric(relativeTo: .subheadline) private var accessoryGlyphSize = Pebble.Size.pillGlyph
   private typealias GridSize = Pebble.Size.LogButtonGrid
 
   var body: some View {
-    let size = accessory ? Pebble.Size.pillGlyph : (stop ? GridSize.stopGlyph : GridSize.glyph)
+    let logSize =
+      stop ? min(stopGlyphSize, GridSize.stopGlyphMax) : min(logGlyphSize, GridSize.glyphMax)
+    let size =
+      accessory ? min(accessoryGlyphSize, Pebble.Size.pillGlyphMax) : logSize
     let vertical = !accessory && typeSize.isAccessibilitySize
     HStack(spacing: accessory ? 7 : GridSize.glyphGap) {
       Image(glyph).resizable().scaledToFit()

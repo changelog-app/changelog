@@ -58,6 +58,8 @@ enum CommitResult: Equatable, Sendable {
   case alreadyRunning(CareEvent)
   case notRunning
   case feedChanged
+  /// The session ended first elsewhere (sync-design §3.4); nothing was written.
+  case alreadyStopped(by: UUID?, at: Date)  // swiftlint:disable:this identifier_name
   case invalidEntry(CorrectionError)
   case needsFirstUnlock
   case notConfirmed
@@ -143,10 +145,13 @@ enum CareLog {
           let fault = SyntheticSaveScenario.current?.takeFault(for: event, in: journal)
           if fault == .beforeAppend { return .notConfirmed }
         #endif
-        try journal.append(event, expecting: value)
+        let outcome = try journal.append(event, expecting: value)
         #if DEBUG && targetEnvironment(simulator)
           if fault == .afterAppend { return .notConfirmed }
         #endif
+        if case .alreadyStopped(let author, let end) = outcome {
+          return .alreadyStopped(by: author, at: end)
+        }
         _ = try? load(journal: journal, publisher: publisher)
         return .saved
       } catch JournalError.invalidCorrection(let reason) {

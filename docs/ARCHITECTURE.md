@@ -42,9 +42,12 @@ timers atomically replaces the file with its complete prefix and two v2 stop lin
 Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
-Timeline folds events by original ID into current entries.
-Summary reads that projection for last-logged times and independent open
-sessions. Only bottles and nursing affect the next-feed estimate.
+Timeline folds the event set in any arrival order: sessions by start ID,
+earliest stop, held follow-ups, causal corrections
+([§3.3](sync-design.md#33-projection)). `append` checks sessions by ID; a stop
+on a closed session writes nothing and returns `alreadyStopped`.
+Summary reads that projection for last-logged times and `openSessions`; newest
+open per kind fills Today. Only bottles and nursing affect the next-feed estimate.
 Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.
 Keep cloud replaceable so another client stays possible.
 Planned sync: every phone keeps full journal; Supabase = replica + relay, never
@@ -276,7 +279,9 @@ Copilot-managed or ready Dependabot. Native merge queue
 merge-group SHA against `main`; PR branches need no update. Holds cancel
 auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 `factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`,
-`factory:stalled`.
+`factory:stalled`. GitHub's closing references must equal the PR body's
+`Fixes #N` lines, else hold `closing_mismatch` (coordinator 2026-12-16: #323's
+prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → Factory status; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
 steps; #209, #249) → re-enqueue up to 3× per head, 30 min apart (PR marker,
@@ -401,9 +406,11 @@ Owner ideas still use gh-aw sanitized text.
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. Red PR `ci-ios` uploads XCTest failure
 screenshots as artifact `ci-ios-failure` (7 days). First boot of any runner
-simulator spends 4.5–7.8 min in data migration; reusing the image phone or a
-clone migrates too (runs 49682719243, 49693207978), so PR ci-ios builds while
-it boots. Owner 2026-12-15:
+simulator migrates data; waiting on `bootstatus` beside the build took 8–10 min
+and slowed the build 1.2 → 5.9 min (runs 49693207978, 49777291030). PR ci-ios
+uses the image phone (never ran this app), builds, then boots and tests while
+migration finishes, as merge groups do (first test 1.7 min after build, run
+49780087643). Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
