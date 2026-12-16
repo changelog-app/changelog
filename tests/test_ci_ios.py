@@ -43,15 +43,14 @@ elif sys.argv[1:] == ["simctl", "list", "devices", "available", "-j"]:
     if inventory is None:
         sys.exit(1)
     print(json.dumps(inventory))
-elif sys.argv[1:3] == ["simctl", "create"]:
-    print("FRESH-UDID")
-elif sys.argv[1:4] == ["simctl", "ui", "FRESH-UDID"] and sys.argv[4] in ("appearance", "increase_contrast"):
+elif sys.argv[1:4] == ["simctl", "ui", "00000000-0000-0000-0000-000000000001"] and sys.argv[4] in (
+        "appearance", "increase_contrast"):
     with open("build-args", "a") as log:
         print(f"{sys.argv[4]} {sys.argv[5]}", file=log)
-elif sys.argv[1:3] == ["simctl", "bootstatus"]:
+elif sys.argv[1:3] == ["simctl", "boot"]:
+    with open("build-args", "a") as log:
+        print("boot", file=log)
     sys.exit(1 if os.environ.get("BOOT_FAILS") else 0)
-elif sys.argv[1:3] == ["simctl", "delete"]:
-    pass
 else:
     sys.exit("Unexpected xcrun arguments")
 """,
@@ -102,17 +101,19 @@ printf '%s\\n' "$@" >> build-args
 
     def test_pull_request_sets_simulator_appearance_before_each_capture_run(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True)
+        # The image's iPhone is used as is (stub fails on `simctl create` or `delete`).
+        image = phone("iPhone 17", 1)
+        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [image]}}, capture=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         common = [
-            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination", "platform=iOS Simulator,id=FRESH-UDID",
+            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination", f"platform=iOS Simulator,id={image['udid']}",
             "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
         ]
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
-        # Build while the fresh simulator's first boot migrates data (~6 min, run 49653330748); test after boot.
+        # Build, then boot without waiting on data migration (stub fails on bootstatus); then test.
         self.assertEqual(args, [
-            *common[:7], "build-for-testing",
+            *common[:7], "build-for-testing", "boot",
             "appearance light", *common, f"-skip-testing:{test}", f"-skip-testing:{contrast}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",
@@ -126,7 +127,7 @@ printf '%s\\n' "$@" >> build-args
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(args[-1], "build-for-testing")
+        self.assertEqual(args[-2:], ["build-for-testing", "boot"])
 
     def test_retries_then_uses_first_available_ios_iphone(self):
         fallback = phone("iPhone 16", 1)
