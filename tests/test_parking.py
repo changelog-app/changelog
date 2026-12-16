@@ -89,6 +89,7 @@ class ParkingTests(unittest.TestCase):
         ):
             with self.subTest(events=len(events), live=live, notice=comments), \
                  patch.object(parking, "api", side_effect=[events, comments, live]), \
+                 patch.object(parking.diagnose, "failures", return_value=[]), \
                  patch.object(parking, "run") as run, patch.object(parking, "write_json") as write:
                 self.assertEqual(parking.resume_pr(repo, item), "unparked" if unpark else None)
                 if unpark:
@@ -101,3 +102,42 @@ class ParkingTests(unittest.TestCase):
                     run.assert_not_called()
                     write.assert_not_called()
         self.assertIsNone(parking.resume_pr(repo, {"number": 3, "labels": item["labels"]}))  # Issue parks: parking.resume.
+
+    def test_red_pre_311_park_gets_one_diagnosis_then_unparks_for_its_fix_round(self):
+        # #296, #300, #301: parked before #311; the diagnose path never reached them (coordinator 2026-12-16).
+        from scripts.factory import diagnose
+        repo, head = "org/repo", "a" * 40
+        item = {"number": 9, "pull_request": {}, "labels": [{"name": "factory:parked"}]}
+        event = {"event": "labeled", "id": 40, "actor": {"id": watchdog.BOT_ID}, "created_at": ago(2),
+                 "label": {"name": "factory:parked"}}
+        bot = {"user": {"id": watchdog.BOT_ID}, "created_at": ago(2), "updated_at": ago(2),
+               "html_url": "https://github.com/org/repo/pull/9#issuecomment-5"}
+        notice = bot | {"body": "Parked: two repair requests did not fix this PR. Owner review needed.\n\n"
+                                f"<!-- factory-repair:parked:v1:{head} -->"}
+        asked = bot | {"body": diagnose.REQUEST.format(head), "created_at": ago(1), "updated_at": ago(1)}
+        ready = bot | {"body": f"Factory diagnosis (v1) {head}\n\nRoot cause:\n\n- x\n\nFix:\n\n- App/A.swift:1: y\n\n"
+                               "Check:\n\n- z\n"}
+        fixed = {"user": {"id": 17}, "created_at": ago(1), "updated_at": ago(1),
+                 "body": f"@copilot go\n\n<!-- factory-diagnose-fix:v1:{head} -->"}
+        pr = {"state": "open", "draft": False, "base": {"ref": "main"}, "mergeable_state": "blocked",
+              "head": {"sha": head, "repo": {"full_name": repo}}, "labels": item["labels"]}
+        for comments, red, result, unparked, writes in (
+            ([notice], [("ci-ios", [])], "diagnosing", False, 2),  # Request marker + dispatch; stays parked.
+            ([notice], [], None, False, 0),  # Not red (still running): wait.
+            ([notice, asked], [("ci-ios", [])], None, False, 0),  # One diagnosis per PR.
+            ([notice, asked, ready], [("ci-ios", [])], "unparked", True, 1),
+            ([notice, asked, ready, fixed], [("ci-ios", [])], None, False, 0),  # Its round is spent: final.
+        ):
+            with self.subTest(comments=len(comments), red=bool(red)), \
+                 patch.object(parking, "api", side_effect=[[event], comments, pr]), \
+                 patch.object(parking.diagnose, "failures", return_value=red), \
+                 patch.object(parking, "run") as run, patch.object(parking, "write_json") as write, \
+                 patch.dict("os.environ", FACTORY_OWNER_LOGIN="lead"):
+                self.assertEqual(parking.resume_pr(repo, item), result)
+                self.assertEqual(run.called, unparked)
+                self.assertEqual(write.call_count, writes)
+                if result == "diagnosing":
+                    self.assertEqual(write.call_args_list[0].args[2]["body"], diagnose.REQUEST.format(head))
+                    self.assertTrue(write.call_args_list[1].args[0].endswith("/factory-diagnose.lock.yml/dispatches"))
+                if unparked:
+                    self.assertIn("has a factory diagnosis; one fix round", write.call_args.args[2]["body"])

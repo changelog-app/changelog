@@ -253,9 +253,9 @@ class StopTests(unittest.TestCase):
     notes = ()
     existing = ()
 
-    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD):
+    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=()):
         from scripts.factory import repair
-        pr = PR | {"labels": [], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
+        pr = PR | {"labels": [{"name": label} for label in labels], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
                    "head": {"sha": head, "ref": "copilot/x", "repo": REPOSITORY},
                    "base": {"sha": BASE, "ref": "main", "repo": REPOSITORY | {"id": 1}}}
         runs = runs or [self.RED]
@@ -389,6 +389,36 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[third, self.RED, older], head="e" * 40)
         self.assertIn(f"<!-- factory-ci-round:v1:7:{'e' * 40}:1 -->", str(posts))
         self.assertIn((f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
+        self.existing = ()
+
+    def test_stall_from_before_diagnosis_gets_one_diagnosis_and_one_more_round(self):
+        # #300: stalled 05:27Z, before #311; its stall notice kept it off the diagnose path (coordinator 2026-12-16).
+        from scripts.factory import diagnose
+        def bot(body, at):
+            return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body, "created_at": at,
+                    "updated_at": at, "html_url": f"https://github.com/{REPO}/pull/7#issuecomment-1"}
+        old = "2026-01-01T05:27:00Z"
+        stall = bot(f"{'<!-- factory-ci-stall:v1 -->'}\n#7 stopped after two red CI rounds. Please review the failed checks.", old)
+        rounds = [bot(f"<!-- factory-ci-round:v1:7:{sha}:1 -->", old) for sha in ("b" * 40, "c" * 40)]
+        posts = []
+        self.existing = [*rounds, stall]
+        self.run_stop(lambda path, method, body: posts.append((method, path, body)), labels=["factory:stalled"])
+        self.assertEqual([(m, p.split(f"repos/{REPO}/")[1]) for m, p, _ in posts], [
+            ("DELETE", "issues/7/labels/factory%3Astalled"), ("POST", "issues/7/comments"),
+            ("POST", "actions/workflows/factory-diagnose.lock.yml/dispatches")])
+        self.assertEqual(posts[1][2]["body"], diagnose.REQUEST.format(HEAD))
+        fresh = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        asked = bot(diagnose.REQUEST.format(HEAD), fresh)
+        head_round = bot(f"<!-- factory-ci-round:v1:7:{HEAD}:1 -->", fresh)
+        self.existing, posts = [*rounds, stall, head_round, asked], []
+        self.run_stop(lambda path, method, body: posts.append((method, path, body)))
+        self.assertEqual(posts, [])  # The diagnosed head's own red round never counts as the extra round.
+        later = self.RED | {"id": 8, "head_sha": "e" * 40}
+        self.run_stop(lambda path, method, body: posts.append((method, path, body)), runs=[later, self.RED], head="e" * 40)
+        self.assertIn(("POST", f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
+        self.existing, posts = [*rounds, stall, head_round, asked, bot(stall["body"], fresh)], []
+        self.run_stop(lambda path, method, body: posts.append((method, path, body)), runs=[later, self.RED], head="e" * 40)
+        self.assertEqual(posts, [])  # A stall after the diagnosis is final.
         self.existing = ()
 
     def test_two_red_rounds_label_stalled_not_needs_decision(self):

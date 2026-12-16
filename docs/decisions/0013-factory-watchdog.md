@@ -73,7 +73,12 @@ and starved merge groups (re-queue); never a stall (coordinator relay
 2026-12-15, #249, #253). Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
 repair links its verified diagnosis in one owner `@copilot` round. Third
-red round, failed diagnosis or none within 30 min → `factory:stalled`, not
+red round on a later head, failed diagnosis or none within 30 min →
+`factory:stalled` (final once newer than the request). Parks and stalls
+from before #311 get the same one diagnosis: a red repair-parked PR gets
+the request and stays parked until it is ready, then unparks for its
+round; a stall notice without a request drops the label and requests
+(coordinator 2026-12-16, #296/#300/#301). Then `factory:stalled`, not
 `needs:decision`, and no @mention: owner is pinged only through #79 cards
 (coordinator 2026-12-15; diagnose: coordinator decision 2026-12-16,
 measured: about 8 hand nudges on 12-15).
