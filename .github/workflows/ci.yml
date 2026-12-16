@@ -78,7 +78,9 @@ jobs:
           deno test --no-remote --no-npm supabase/functions
       - name: Scan secrets and workflows
         run: |
-          gitleaks git --no-banner --redact=100 --log-level error
+          # Tested commit's history only: fetch-depth 0 fetches every branch, and gitleaks defaults to --all, so
+          # one PR branch's flagged fixture failed every PR and merge group (#338, 2026-12-16 16:22Z).
+          gitleaks git --no-banner --redact=100 --log-level error --log-opts="--full-history HEAD"
           mapfile -t workflows < <(git ls-files '.github/workflows/*.yml' ':(exclude).github/workflows/*.lock.yml')
           actionlint "${workflows[@]}"
           if grep -R -nE '^[[:space:]]*pull_request_target:' .github/workflows --include='*.yml'; then

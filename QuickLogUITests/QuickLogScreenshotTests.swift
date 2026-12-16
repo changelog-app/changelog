@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 
 final class QuickLogScreenshotTests: XCTestCase {
-  enum Palette {
+  enum Palette: String {
     case light, dark, night
   }
 
@@ -148,8 +148,8 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func launchOnFreshSimulator(
-    _ palette: Palette, estimateEnabled: Bool = false
+  func launchOnFreshSimulator(
+    _ palette: Palette, estimateEnabled: Bool = false, arguments: [String] = []
   ) throws -> XCUIApplication {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment["FRESH_QUICK_LOG_SIMULATOR"] == "1",
@@ -157,7 +157,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     )
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"]
+    app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"] + arguments
     if estimateEnabled { app.launchArguments += ["-nextFeedIntervalMinutes", "150"] }
     XCUIDevice.shared.appearance = palette == .dark ? .dark : .light
     app.launch()
@@ -359,9 +359,9 @@ extension QuickLogScreenshotTests {
     let viewport = scroll.frame.intersection(window)
     let scaleX = CGFloat(image.width) / window.width
     let scaleY = CGFloat(image.height) / window.height
-    // Gutter at x=2–10 pt excludes cards. Its sRGB red channel distinguishes all three backgrounds.
+    // Sample the scroll view's gutter, including when a sheet is inset from the app window.
     let strip = CGRect(
-      x: 2 * scaleX, y: (viewport.midY - window.minY) * scaleY,
+      x: (viewport.minX - window.minX + 2) * scaleX, y: (viewport.midY - window.minY) * scaleY,
       width: 8 * scaleX, height: 8 * scaleY)
     let gutter = try XCTUnwrap(image.cropping(to: strip.integral))
     let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))

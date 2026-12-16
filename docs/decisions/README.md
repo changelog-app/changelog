@@ -24,3 +24,4 @@ For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add
 - [0016](0016-design-language.md): Pebble design language and Daymark icon
 - [0017](0017-two-caregiver-sync-supabase.md): Two-caregiver sync on Supabase
 - [0018](0018-agent-qa.md): Agent QA
+- [0019](0019-journal-backup.md): Manual journal backup

@@ -118,6 +118,7 @@ targets:
     platform: iOS
     sources:
       - Packages/Core/Tests/CoreTests
+      - App/BackupFiles.swift
       - App/CareControlIntents.swift
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift

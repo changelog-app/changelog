@@ -39,6 +39,19 @@ private struct Header: Decodable {
 
 /// Sync groundwork (sync-design §2.1, §3.1, §3.2). Sync state lives beside the journal.
 extension Journal {
+  // A linked practice file could alias the real log or its sync state.
+  func checkPracticeFiles(in directory: URL) throws {
+    let manager = FileManager.default
+    for name in [url.lastPathComponent, "sync-state.json", "confirmed-ids.json"] {
+      let path = directory.appendingPathComponent(name).path
+      guard manager.fileExists(atPath: path) else { continue }
+      let attributes = try manager.attributesOfItem(atPath: path)
+      guard attributes[.type] as? FileAttributeType == .typeRegular,
+        (attributes[.referenceCount] as? NSNumber)?.intValue == 1
+      else { throw JournalError.invalidLocation }
+    }
+  }
+
   typealias HLC = CareEvent.HLC
 
   static let upgradeCopyPrefix = "v1-history-"

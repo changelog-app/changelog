@@ -1,7 +1,71 @@
 import Core
 import Foundation
 
+enum BackupStoreError: Error { case notReady }
+
+struct RestoredSnapshot: Sendable {
+  let events: [CareEvent]
+  let timeline: Timeline
+  let summary: Summary
+
+  init(_ events: [CareEvent]) {
+    self.events = events
+    timeline = Timeline(events: events)
+    summary = Summary(timeline: timeline)
+  }
+}
+
 extension QuickLogStore {
+  func validation(for id: UUID, replacement: Entry?) -> String? {
+    CorrectionValidator.validate(
+      entryID: id, replacement: replacement, events: events, now: Date()
+    ).map(Self.message)
+  }
+
+  static func message(for error: CorrectionError) -> String {
+    switch error {
+    case .endBeforeStart: "The session can't end before it starts."
+    case .inFuture: "Choose a time that isn't in the future."
+    case .overlapsNursing: "This feed overlaps another nursing session."
+    case .overlapsPump: "This pump overlaps another pumping session."
+    case .unknownEntry: "This entry couldn't be found."
+    case .kindMismatch: "This entry can't change to that kind."
+    case .invalidGrowth: "Enter at least one measurement. Each value must be greater than zero."
+    case .invalidNote: "Enter a note of 1 to \(NoteText.maxLength) characters."
+    case .entryChanged: "This entry changed. Reopen it to see the latest details."
+    }
+  }
+
+  static func readBackup(
+    journal: isolated Journal, volumeUnit: VolumeUnit, growthUnits: GrowthUnits
+  ) throws -> Backup {
+    try Backup(
+      events: journal.eventsForBackup(), volumeUnit: volumeUnit, growthUnits: growthUnits)
+  }
+
+  static func restore(
+    _ events: [CareEvent], journal: isolated Journal, publisher: SnapshotPublisher
+  ) throws -> (Int, RestoredSnapshot?) {
+    let count = try journal.restore(events)
+    // A later reload failure must not turn a verified restore into a failed write.
+    guard let snapshot = try? RestoredSnapshot(journal.load()) else { return (count, nil) }
+    publisher.publish(snapshot.summary)
+    return (count, snapshot)
+  }
+
+  static func snapshot(
+    journal: isolated Journal, pending: [CareEvent], publisher: SnapshotPublisher?
+  ) throws -> [CareEvent] {
+    // One synchronized replay for the batch; publish only from this journal turn.
+    let events = try journal.load(recovering: pending.first)
+    for event in pending.dropFirst()
+    where events.contains(where: { $0.id == event.id && $0 != event }) {
+      throw JournalError.verificationFailed
+    }
+    if pending.isEmpty || pending.contains(where: events.contains) { publisher?.publish(events) }
+    return events
+  }
+
   convenience init(journal: Journal, publisher: SnapshotPublisher = .live) {
     self.init(source: .local(journal), widgetPublisher: publisher)
   }

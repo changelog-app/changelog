@@ -23,6 +23,20 @@
 
     static var enabled: Bool { journal != nil }
 
+    static var backupFixture: Backup? {
+      guard enabled, defaults.bool(forKey: "qaBackupFixture"),
+        let diaperID = UUID(uuidString: "00000000-0000-4000-8000-000000000101"),
+        let noteID = UUID(uuidString: "00000000-0000-4000-8000-000000000102")
+      else { return nil }
+      let start = Date(timeIntervalSince1970: 1_767_268_800)
+      return Backup(
+        events: [
+          CareEvent(id: diaperID, date: start, kind: .diaper(.wet)),
+          CareEvent(
+            id: noteID, date: start.addingTimeInterval(86_400), kind: .note("Sample journal note")),
+        ], volumeUnit: .fluidOunces, growthUnits: .imperial)
+    }
+
     static func makeStore() -> QuickLogStore {
       guard let journal else { return QuickLogStore(journal: CareJournal.shared) }
       let store = QuickLogStore(journal: journal, publisher: publisher)

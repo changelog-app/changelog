@@ -135,6 +135,10 @@ struct SyncPolicyTests {
       }
       let practice = try SyncSession.practice(directory: directory, transport: spy)
       try await practice.prepare()
+      let backup = try await real.eventsForBackup()
+      await #expect(throws: JournalError.invalidLocation) {
+        try await practice.journal.restore(backup)
+      }
       let seeds = try await practice.journal.load()
       #expect(!seeds.isEmpty && seeds.allSatisfy { $0.by == SyncSession.partnerID })
       let own = CareEvent(kind: .diaper(.wet), by: practice.caregiverID)
