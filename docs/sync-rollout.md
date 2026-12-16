@@ -89,9 +89,9 @@ Owner setup: O2. blocked_by: none.
   passes.
 - `testflight` job writes `Config/Sync.xcconfig` from `SUPABASE_URL` and
   `SUPABASE_PUBLISHABLE_KEY`; PR builds show "Sync isn't set up in this build".
-- Entitlements for app and widget extension: push (production), Sign in with
-  Apple, App Groups; archive embeds them; post-export `codesign` check fails the
-  upload if missing (§14).
+- App and widget: production push and App Group. App only: Sign in with Apple
+  ([owner choice A](https://github.com/changelog-app/changelog/issues/281#issuecomment-7751067566)).
+  Archive embeds entitlements; post-export `codesign` check blocks upload if missing (§14).
 - Updates the `testflight` invariants and `docs/OWNER-SETUP.md`.
 - App Privacy notes: health and fitness data plus user ID, linked, app
   functionality only.

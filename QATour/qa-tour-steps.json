@@ -25,6 +25,7 @@
     "light:shortcut-last-feed",
     "light:shortcut-start",
     "light:shortcut-stop",
+    "light:sync-not-configured",
     "light:timeline-edit-saved",
     "light:timeline-editor",
     "light:timeline-remove-confirmation",

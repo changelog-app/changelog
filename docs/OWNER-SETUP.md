@@ -231,7 +231,11 @@ with a one-line notice and CI stays green.
    allow only the `main` branch, with no tag rules. Add the secrets
    `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (paste the whole `.p8`
    file), and the variable `APPLE_TEAM_ID` from your membership details.
-   Delete the `.p8` from your Mac afterwards. Agents never see these values.
+   Delete the `.p8` from your Mac afterwards. In App Store Connect, open
+   **Apps > Changelog > App Information**. Copy the numeric **Apple ID**
+   to a `testflight` environment variable named `ASC_APP_ID`. This identifies
+   the app when CI uploads the checked IPA. Add the two Supabase variables
+   under O2 below if they're missing.
 5. In App Store Connect, open **TestFlight > Internal Testing**, create a
    group with automatic distribution, and add yourself. Invite your partner
    under **Users and Access** with the most limited role that can test, then
@@ -363,6 +367,8 @@ that every self-test line says it passed. If one fails, tell the factory; ideas
 
 ### O2. Before idea 6: app capabilities and build settings
 
+Completed December 15, 2026. Use these steps if you replace a project or App ID.
+
 1. In Supabase open Project Settings > API Keys. Copy the publishable key (it
    starts with `sb_publishable_`). This key ships inside the app; the database
    rules protect your data.
@@ -370,10 +376,15 @@ that every self-test line says it passed. If one fails, tell the factory; ideas
    and add:
    - `SUPABASE_URL`: `https://<Project ID>.supabase.co`
    - `SUPABASE_PUBLISHABLE_KEY`: the key from step 1
-3. At Apple, open Identifiers again. Check that `com.kivarsha.changelog` has App
-   Groups ticked. If the widget extension has its own identifier (it ends in
-   `.widgets`), tick Push Notifications and App Groups on it too. If it doesn't
-   exist yet, do this after the first TestFlight build with widgets.
+3. In Apple Developer, open Identifiers. Enable Push Notifications on
+   `com.kivarsha.changelog` and `com.kivarsha.changelog.widgets`. Assign
+   `group.com.kivarsha.changelog` to both. Enable Sign in with Apple only on
+   the app. The widget doesn't sign anyone in.
+
+For the sync release, open **App Store Connect > Apps > Changelog > App
+Privacy**. Declare Health & Fitness data and Identifiers > User ID. Both are
+linked to the user and used only for App Functionality. Neither is used for
+tracking. Adding the signing capabilities alone doesn't send journal entries.
 
 ### O3. Before idea 8: sign-in settings in Supabase
 

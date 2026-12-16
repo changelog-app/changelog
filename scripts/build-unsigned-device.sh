@@ -2,6 +2,6 @@
 set -euo pipefail
 
 exec xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-  -sdk iphoneos -configuration Debug -destination 'generic/platform=iOS' \
+  -onlyUsePackageVersionsFromResolvedFile -sdk iphoneos -configuration Debug -destination 'generic/platform=iOS' \
   -derivedDataPath "$RUNNER_TEMP/derived" \
   CODE_SIGNING_ALLOWED=NO "$1"

@@ -68,18 +68,23 @@ struct QuickLogView: View {
           }
         }
       } else {
-        journalScroll
-          .safeAreaInset(edge: .bottom, spacing: 0) { dock }
-          .scrollEdgeEffectStyle(.soft, for: .bottom)
+        ScrollViewReader { reader in
+          journalScroll
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+              actions
+                .padding(.horizontal, Pebble.Spacing.screenMargin)
+                .padding(.bottom, Pebble.Size.LogButtonGrid.aboveTabBar)
+            }
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
+            .onChange(of: store.summary?.openNursing?.id) { previous, current in
+              if previous != nil, current == nil, store.summary != nil, intervalMinutes > 0 {
+                reader.scrollTo("nextFeedEstimate", anchor: .center)
+              }
+            }
+        }
       }
     }
     .foregroundStyle(palette.textPrimary)
-  }
-
-  private var dock: some View {
-    actions
-      .padding(.horizontal, Pebble.Spacing.screenMargin)
-      .padding(.bottom, Pebble.Size.LogButtonGrid.aboveTabBar)
   }
 
   private var journalScroll: some View {
@@ -103,18 +108,25 @@ struct QuickLogView: View {
             estimate: summary.nextFeedEstimate(intervalMinutes: intervalMinutes),
             intervalMinutes: intervalMinutes
           )
+          .id("nextFeedEstimate")
         }
-        let version =
-          Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        if let version, let build {
-          Text("Version \(version) (\(build))")
-            .font(.footnote)
-            .foregroundStyle(palette.textSecondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .accessibilityIdentifier("versionFooter")
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+        VStack(spacing: 8) {
+          if let version, let build {
+            Text("Version \(version) (\(build))")
+              .accessibilityIdentifier("versionFooter")
+          }
+          if SyncConfig.current == .notConfigured {
+            Text("Sync isn't set up in this build")
+              .accessibilityIdentifier("syncNotConfigured")
+          }
         }
+        .font(.footnote)
+        .foregroundStyle(palette.textSecondary)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
       }
       .padding(.horizontal, Pebble.Spacing.screenMargin)
       .padding(.vertical, Pebble.Spacing.sectionGapToday)

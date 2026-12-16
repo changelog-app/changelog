@@ -11,7 +11,7 @@ prepare() {
   mkdir -p "$out"
   xcodegen generate
   xcodebuild -project Changelog.xcodeproj -scheme Changelog -sdk iphonesimulator -configuration Debug \
-    -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO -quiet build
+    -onlyUsePackageVersionsFromResolvedFile -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO -quiet build
   # Newest iOS runtime; prefer iPhone 17 on it.
   IFS=$'\t' read -r sim_type runtime sim_name sim_os < <(xcrun simctl list devices available -j | jq -er '
     [.devices | to_entries[] | select(.key | test("SimRuntime\\.iOS-[0-9-]+$")) | .key as $runtime

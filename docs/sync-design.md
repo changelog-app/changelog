@@ -548,6 +548,7 @@ repo, agents, logs or artifacts.
 | | `SUPABASE_PROJECT_ID` | variable | project reference ID |
 | GitHub environment `testflight` (exists) | `SUPABASE_URL` | variable | project URL |
 | | `SUPABASE_PUBLISHABLE_KEY` | variable | publishable key (ships in the app; RLS protects data) |
+| | `ASC_APP_ID` | variable | numeric Apple ID of the app for IPA upload |
 
 Bundle ID and APNs hosts are constants in code. `supabase/config.toml` sets
 `[functions.apns-selftest] verify_jwt = false`. The function checks the project
@@ -592,12 +593,11 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; Info.plist keys
   `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values: sync shows
   "Sync isn't set up in this build".
-- Signing: today `scripts/testflight-upload.sh` archives with
-  `CODE_SIGNING_ALLOWED=NO`, which drops entitlements. The archive must embed
-  them (push, Sign in with Apple, App Groups) for the app and the widget
-  extension; after export, `codesign -d --entitlements -` must show
-  `aps-environment = production` and `com.apple.developer.applesignin`; fail
-  the upload otherwise.
+- Signing: archive embeds target entitlements. After distribution export,
+  `codesign -d --entitlements -` must show production push and the shared App
+  Group on app and widget. Only the app gets Sign in with Apple
+  ([owner choice A](https://github.com/changelog-app/changelog/issues/281#issuecomment-7751067566)).
+  Upload the inspected IPA only if entitlements and bundled project settings match.
 
 ## 15. Practice trial gate
 

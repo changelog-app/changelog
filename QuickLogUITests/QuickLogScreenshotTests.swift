@@ -249,11 +249,12 @@ extension QuickLogScreenshotTests {
     let diaper = element("lastDiaper", in: app)
 
     let footer = element("versionFooter", in: app)
+    let syncNotice = app.staticTexts["syncNotConfigured"]
     let scroll = app.scrollViews.firstMatch
     let controls = ["logBottle", "stopNursing", "logDiaper", "logPump", "switchSide"].map {
       app.buttons[$0]
     }
-    var remaining = [feed, bottle, diaper, footer] + controls
+    var remaining = [feed, bottle, diaper, footer, syncNotice] + controls
     var attachments: [XCTAttachment] = []
     for page in 1...7 {
       attachments.append(
@@ -269,6 +270,9 @@ extension QuickLogScreenshotTests {
           XCTAssertTrue(element.label.hasPrefix("Bottle, 120 milliliters, formula"))
         } else if element.identifier == "lastDiaper" {
           XCTAssertTrue(element.label.hasPrefix("Diaper, \(diaperKind)"))
+        } else if element.identifier == "syncNotConfigured" {
+          XCTAssertEqual(element.label, "Sync isn't set up in this build")
+          XCTAssertGreaterThanOrEqual(element.frame.minY, footer.frame.maxY)
         }
         return true
       }

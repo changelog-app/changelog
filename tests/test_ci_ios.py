@@ -82,7 +82,7 @@ printf '%s\\n' "$@" >> build-args
 
     def assert_build(self, args, device):
         self.assertEqual(args, [
-            "-project", "Changelog.xcodeproj", "-scheme", "Changelog",
+            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
             "-destination", f"platform=iOS Simulator,id={device['udid']}",
             "CODE_SIGNING_ALLOWED=NO", "-skip-testing:QATour", "build", "test",
         ])
@@ -105,15 +105,16 @@ printf '%s\\n' "$@" >> build-args
         image = phone("iPhone 17", 1)
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [image]}}, capture=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        common = [
-            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination", f"platform=iOS Simulator,id={image['udid']}",
-            "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
+        build = [
+            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
+            "-destination", f"platform=iOS Simulator,id={image['udid']}", "CODE_SIGNING_ALLOWED=NO",
         ]
+        common = [*build, "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2"]
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         # Build, then boot without waiting on data migration (stub fails on bootstatus); then test.
         self.assertEqual(args, [
-            *common[:7], "build-for-testing", "boot",
+            *build, "build-for-testing", "boot",
             "appearance light", *common, f"-skip-testing:{test}", f"-skip-testing:{contrast}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",

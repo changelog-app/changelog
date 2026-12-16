@@ -14,7 +14,7 @@ import sys
 # Everything ci-ios builds, tests, runs or installs. tests/test_ci_paths.py pins it: may grow, never shrink.
 TRIGGERS = (
     "App/", "Packages/", "Controls/", "Shared/", "Widgets/", "QATour/", "AppTests/", "QuickLogUITests/",
-    "ControlIntentTests/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
+    "ControlIntentTests/", "Config/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
     "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh",
 )
 PR_FILES_CAP, COMPARE_CAP = 3000, 300

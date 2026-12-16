@@ -5,22 +5,34 @@ options:
 packages:
   Core:
     path: Packages/Core
+  supabase-swift:
+    url: https://github.com/supabase/supabase-swift.git
+    exactVersion: 2.55.8
 targets:
   Changelog:
     type: application
     platform: iOS
     sources:
-      - App
+      - path: App
+        excludes:
+          - Info.plist
+          - Changelog.entitlements
       - Shared/CareWidgetFile.swift
       - Shared/NursingRunningFlag.swift
     dependencies:
       - package: Core
+      - package: supabase-swift
+        product: Supabase
       - target: ChangelogWidgets
         embed: true
+    configFiles:
+      Debug: Config/Base.xcconfig
+      Release: Config/Base.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog
-        CODE_SIGN_ENTITLEMENTS: Shared/CareWidgets.entitlements
+        CODE_SIGN_ENTITLEMENTS: App/Changelog.entitlements
+        INFOPLIST_FILE: App/Info.plist
         PRODUCT_NAME: Changelog
         # ADR 0001: iPhone only. App Store upload needs an icon and a launch screen.
         TARGETED_DEVICE_FAMILY: "1"
@@ -39,6 +51,7 @@ targets:
       - path: Widgets
         excludes:
           - Info.plist
+          - ChangelogWidgets.entitlements
       - Shared/CareWidgetFile.swift
       - App/Pebble/PebbleTokens.swift
       - App/Assets.xcassets
@@ -47,7 +60,7 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: Widgets/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Shared/CareWidgets.entitlements
+        CODE_SIGN_ENTITLEMENTS: Widgets/ChangelogWidgets.entitlements
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.widgets
         TARGETED_DEVICE_FAMILY: "1"
@@ -128,6 +141,7 @@ targets:
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
+      - App/SyncConfig.swift
       - Shared/CareWidgetFile.swift
       - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
