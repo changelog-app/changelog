@@ -16,11 +16,9 @@ import XCTest
       start.tap()
       // Menus and sheets appear late while a fresh simulator still migrates data (merge group 49806153859:
       // `Failed to tap "Left" Button: No matches found`, 150 s; the PR run passed in 55 s).
-      tapWhenShown(app.buttons["Left"])
-      XCTAssertTrue(stopNursing.waitForExistence(timeout: 10))
+      tap(app.buttons["Left"], until: stopNursing)
       app.buttons["logPump"].tap()
-      tapWhenShown(app.buttons["Start pumping"])
-      XCTAssertTrue(stopPumping.waitForExistence(timeout: 10))
+      tap(app.buttons["Start pumping"], until: stopPumping)
       app.buttons["logDiaper"].tap()
       tapWhenShown(app.buttons["Wet"])
 
@@ -74,6 +72,21 @@ import XCTest
     private func tapWhenShown(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
       XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
       button.tap()
+    }
+
+    /// Merge group 49901748482: `Left` was tapped after a scroll-to-visible on a migrating
+    /// simulator, and `stopNursing` was still missing 10 s later. Tap again only while the
+    /// button is still shown.
+    private func tap(
+      _ button: XCUIElement, until target: XCUIElement, file: StaticString = #filePath,
+      line: UInt = #line
+    ) {
+      XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
+      for _ in 0..<3 {
+        if button.exists && button.isHittable { button.tap() }
+        if target.waitForExistence(timeout: 20) { return }
+      }
+      XCTFail("\(target) never appeared", file: file, line: line)
     }
 
     private func assertActionable(
