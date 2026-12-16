@@ -54,6 +54,7 @@ final class QuickLogStore {
   private(set) var failedCount = 0
   #if DEBUG && targetEnvironment(simulator)
     var qaFailNextStop = false
+    @ObservationIgnored var qaBeforeNursingStop: (@MainActor (UUID) async throws -> Void)?
   #endif
 
   var lastMilkType: MilkType? { summary?.lastMilkType }

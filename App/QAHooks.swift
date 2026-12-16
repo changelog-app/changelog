@@ -66,6 +66,7 @@
 
   struct QAProbe: View {
     let reply: String?
+    let announcement: String?
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -77,7 +78,7 @@
         .font(.system(size: 1))
         .foregroundStyle(.clear)
         .accessibilityIdentifier("qaProbe")
-        .accessibilityValue("\(flags);reply=\(reply ?? "")")
+        .accessibilityValue("\(flags);announcement=\(announcement ?? "");reply=\(reply ?? "")")
     }
   }
 #endif

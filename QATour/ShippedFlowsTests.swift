@@ -34,6 +34,7 @@ final class ShippedFlowsTests: XCTestCase {
     tour.launch("light")
     tour.estimate("estimate-off", prefix: "Next feed estimate is off")
     practiceSync(tour)
+    practiceStaleStop(tour)
     quickLog(tour)
 
     for mode in ["light", "night"] {
@@ -60,6 +61,25 @@ final class ShippedFlowsTests: XCTestCase {
 }
 
 extension ShippedFlowsTests {
+  @MainActor
+  private func practiceStaleStop(_ tour: QATour) {
+    tour.launch(
+      "light",
+      extra: [
+        "-syncPractice", "fake", "-qaPartnerStop", "YES", "-qaNow", "2026-01-05T03:10",
+      ])
+    tour.step("practice-already-stopped") {
+      try tour.press(tour.app.buttons["stopNursing"])
+      let banner = tour.element("alreadyStoppedBanner")
+      try tour.require(banner)
+      let words = banner.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      try tour.check(
+        words == "Already stopped by Partner at 3:10 AM", "Unexpected banner: \(words)")
+      try tour.requireProbe("announcement=\(banner.label);")
+      try tour.check(banner.isHittable, "Stale-stop banner not visible")
+    }
+  }
+
   @MainActor
   private func practiceSync(_ tour: QATour) {
     tour.launch(

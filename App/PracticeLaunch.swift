@@ -27,19 +27,37 @@
                 date: Date(timeIntervalSince1970: 1_767_583_200),
                 kind: .bottle(amount: Volume(value: 120, unit: .milliliters), milk: .formula),
                 by: SyncSession.partnerID)
-              let data = try JSONEncoder().encode(bottle)
-              guard let line = String(data: data, encoding: .utf8) else {
-                throw JournalError.corrupted
-              }
-              _ = try await partner.upload([line])
+              try await Self.upload(bottle, via: partner)
               let session = try SyncSession.practice(
                 directory: directory, transport: hub.endpoint(phone: SyncSession.youID))
-              store = QuickLogStore(session: session)
+              let practice = QuickLogStore(session: session)
+              #if targetEnvironment(simulator)
+                if QAHooks.enabled && UserDefaults.standard.bool(forKey: "qaPartnerStop") {
+                  let end = QAHooks.date(.now)
+                  let start = CareEvent(
+                    date: end.addingTimeInterval(-240), kind: .nursingStart(side: .left),
+                    by: SyncSession.partnerID)
+                  try await Self.upload(start, via: partner)
+                  practice.qaBeforeNursingStop = { startID in
+                    let stop = CareEvent(
+                      date: end, kind: .nursingStop(startID: startID), by: SyncSession.partnerID)
+                    try await Self.upload(stop, via: partner)
+                    try await session.synchronize(only: [])
+                  }
+                }
+              #endif
+              store = practice
             } catch {
               unavailable = true
             }
           }
       }
+    }
+
+    private static func upload(_ event: CareEvent, via transport: any SyncTransport) async throws {
+      let data = try JSONEncoder().encode(event)
+      guard let line = String(data: data, encoding: .utf8) else { throw JournalError.corrupted }
+      _ = try await transport.upload([line])
     }
 
     private var directory: URL {

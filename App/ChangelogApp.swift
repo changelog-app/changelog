@@ -92,7 +92,7 @@ struct PebbleRoot: View {
     }
     #if DEBUG && targetEnvironment(simulator)
       .overlay(alignment: .topLeading) {
-        if QAHooks.enabled { QAProbe(reply: qaReply) }
+        if QAHooks.enabled { QAProbe(reply: qaReply, announcement: lastFailureAnnouncement) }
       }
     #endif
     .task(id: scenePhase) {
@@ -134,13 +134,13 @@ struct PebbleRoot: View {
         store.dismissSaved(event.id)
       } catch {}
     }
-    .onChange(of: failureAnnouncement) {
+    .onChange(of: store.banner) {
       if store.phase == .ready { lastFailureAnnouncement = nil }
       guard scenePhase == .active, let failureAnnouncement,
         lastFailureAnnouncement != failureAnnouncement
       else { return }
-      lastFailureAnnouncement = failureAnnouncement
       AccessibilityNotification.Announcement(failureAnnouncement).post()
+      lastFailureAnnouncement = failureAnnouncement
     }
   }
 

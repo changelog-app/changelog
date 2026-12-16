@@ -83,6 +83,14 @@ extension QuickLogStore {
     _ event: CareEvent, expecting entry: Entry?, journal: Journal, publisher: SnapshotPublisher
   ) async -> CommitResult {
     #if DEBUG && targetEnvironment(simulator)
+      if let qaBeforeNursingStop, case .nursingStop(let startID) = event.kind {
+        self.qaBeforeNursingStop = nil
+        do {
+          try await qaBeforeNursingStop(startID)
+        } catch {
+          return .notConfirmed
+        }
+      }
       if qaFailNextStop, case .nursingStop = event.kind {
         qaFailNextStop = false
         return .notConfirmed
