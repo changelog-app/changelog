@@ -353,5 +353,7 @@ Open `manifest.json` beside its PNGs in artifact `qa-tour` (14 days).
 `failed` includes missing selectors; `notShipped` means a planned feature;
 `notCovered` explains a capture limit. CI checks the step list and evidence.
 Shortcut replies come from the shipped handlers; no Siri voice activation.
-Inspect the inactive cover in the app switcher; Notification Center obscures it.
+Privacy steps capture the inactive app switcher. They pass only when the
+card’s content area matches the light cover color. If SpringBoard does not
+expose the card, the manifest records why the step could not be covered.
 `baseline/` keeps the wider palette captures, accessibility audits and timing.

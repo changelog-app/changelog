@@ -3,6 +3,22 @@ import XCTest
 
 final class ShippedFlowsTests: XCTestCase {
   @MainActor
+  func testPrivacyPixelsRejectVisibleContent() throws {
+    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try XCTUnwrap(
+      CGContext(
+        data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
+        space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    context.setFillColor(red: 246.0 / 255, green: 235.0 / 255, blue: 217.0 / 255, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+    XCTAssertTrue(try QATour.isLightCover(XCTUnwrap(context.makeImage())))
+
+    context.setFillColor(red: 0.2, green: 0.2, blue: 0.2, alpha: 1)
+    context.fill(CGRect(x: 4, y: 4, width: 1, height: 1))
+    XCTAssertFalse(try QATour.isLightCover(XCTUnwrap(context.makeImage())))
+  }
+
+  @MainActor
   func testShippedFlows() throws {
     let tour = try QATour()
     tour.launch("light", interval: 150)
@@ -231,24 +247,18 @@ final class ShippedFlowsTests: XCTestCase {
     for id in ["privacy-today", "privacy-bottle"] {
       tour.launch("light")
       tour.step(id, capture: false) {
-        try tour.require(tour.app.buttons["logBottle"])
-        let target: XCUIElement
+        let bottle = tour.app.buttons["logBottle"]
+        try tour.press(bottle)
+        try tour.press(tour.app.buttons["Formula"])
+        try tour.press(tour.app.buttons["amountChip120"])
+        let save = tour.app.buttons["saveBottle"]
         if id == "privacy-bottle" {
-          try tour.press(tour.app.buttons["logBottle"])
-          target = tour.app.buttons["saveBottle"]
-          try tour.require(target)
+          try tour.require(save)
         } else {
-          target = tour.app.buttons["logBottle"]
+          try tour.press(save)
+          try tour.require(tour.banner("Bottle saved on this iPhone"))
         }
-        let top = tour.app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
-        let down = tour.app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9))
-        top.press(forDuration: 0.1, thenDragTo: down)
-        let hidden = target.waitForNonExistence(timeout: 5)
-        throw QATour.Gap(
-          status: .notCovered,
-          reason: "\(hidden ? "Control disappeared." : "Control did not disappear.") "
-            + "Notification Center obscures the inactive window. "
-            + "No verifiable screenshot of the privacy cover; inspect the app switcher manually.")
+        try tour.checkInactiveCover()
       }
     }
   }

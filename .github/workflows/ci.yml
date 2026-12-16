@@ -505,9 +505,9 @@ jobs:
                 and (if .status == "passed" then .reason == null else (.reason | length > 0) end)
                 and (if .status == "notShipped" then .id == "two-caregiver-sync" else true end)
                 and (if .status == "notCovered" then (.id | startswith("privacy-")) else true end)
-                and (if (.id | startswith("privacy-")) and .status != "passed"
-                     then .screenshot == null and (.reason | length > 0)
-                     else .screenshot == "\(.mode)-\(.id).png" end)
+                and (.screenshot == "\(.mode)-\(.id).png"
+                     or ((.id | startswith("privacy-")) and .status != "passed"
+                         and .screenshot == null and (.reason | length > 0)))
                 and (if .status == "passed" and (.id | startswith("shortcut-"))
                      then (.spokenReply | length > 0) else true end)))
             | .steps[].screenshot // empty

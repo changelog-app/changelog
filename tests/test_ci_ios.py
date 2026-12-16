@@ -232,8 +232,8 @@ class QATourManifestTests(unittest.TestCase):
                 mode, name = key.split(":")
                 row = {"mode": mode, "id": name, "status": "passed"}
                 if name.startswith("privacy-"):
-                    row.update(status="notCovered", reason="System shade obscures the window.")
-                else:
+                    row.update(status="notCovered", reason="SpringBoard did not expose the card.")
+                if not name.startswith("privacy-") or name == "privacy-today":
                     row["screenshot"] = f"{mode}-{name}.png"
                     (out / row["screenshot"]).write_bytes(png)
                 if name.startswith("shortcut-"):
@@ -258,6 +258,16 @@ class QATourManifestTests(unittest.TestCase):
         self.assertIn("- failed: 1", summary)
         self.assertIn("- notCovered: 2", summary)
 
+    def test_review_keeps_app_switcher_screenshots_for_pass_and_fail(self):
+        for status, reason in (("passed", None), ("failed", "Card pixels do not match the cover.")):
+            with self.subTest(status=status):
+                result, _ = self.validate(
+                    lambda steps, _: next(row for row in steps if row["id"] == "privacy-today").update(
+                        status=status, reason=reason,
+                    )
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_rejects_missing_steps_evidence_and_unshipped_misclassification(self):
         for change in (
             lambda steps, _: steps.pop(),
@@ -266,6 +276,9 @@ class QATourManifestTests(unittest.TestCase):
             lambda steps, _: steps[0].update(status="notShipped", reason="Selector not found"),
             lambda steps, _: next(row for row in steps if row["id"].startswith("shortcut-")).pop("spokenReply"),
             lambda steps, _: next(row for row in steps if row["id"].startswith("privacy-")).pop("reason"),
+            lambda steps, _: next(row for row in steps if row["id"] == "privacy-bottle").update(
+                status="passed", reason=None,
+            ),
         ):
             with self.subTest(change=change):
                 result, _ = self.validate(change)
