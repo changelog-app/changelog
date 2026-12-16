@@ -19,9 +19,7 @@ extension MilkType {
   }
 }
 
-enum GrowthUnits: String {
-  case metric, imperial
-
+extension GrowthUnits {
   var weightUnit: WeightUnit { self == .metric ? .kilograms : .pounds }
   var lengthUnit: LengthUnit { self == .metric ? .centimeters : .inches }
 }

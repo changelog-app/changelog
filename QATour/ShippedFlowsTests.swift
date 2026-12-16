@@ -58,6 +58,8 @@ final class ShippedFlowsTests: XCTestCase {
     accessibilitySettings(tour)
     shortcuts(tour)
     privacy(tour)
+    // Restore changes the shared display units; keep the milliliter scenarios ahead of it.
+    backup(tour)
     try tour.finish()
   }
 

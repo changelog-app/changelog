@@ -6,10 +6,16 @@ proof of enforcement.
 
 ## Owner decisions and evidence
 
-- Free-text notes stay in the local journal and its device backups. The app
+- Free-text notes stay in the local journal, device backups and manual JSON exports. The app
   shows them in Timeline and the editor; keep them out of save feedback,
   Siri replies, widgets and Lock Screen content
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835)).
+- Manual backups contain plaintext care history, including edited and hidden
+  entries. The caregiver chooses a destination in the system share sheet. A
+  recipient can read or copy the file; Changelog cannot retract it. The app
+  protects the temporary file and does not upload it. Files imports are
+  untrusted. Validate the format and IDs before merging; never log file contents
+  ([recorded choice A](https://github.com/changelog-app/changelog/issues/234#issuecomment-7732021160)).
 - Adding the Lock Screen widget can reveal feed and diaper times to anyone
   holding the iPhone. Values use system privacy redaction. Gallery previews
   use synthetic times. The widget extension has no access to the private
