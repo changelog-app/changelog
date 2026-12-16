@@ -47,7 +47,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let estimate = element("nextFeedEstimate", in: app)
     XCTAssertTrue(estimate.waitForExistence(timeout: 10))
     XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate is off"))
-    XCTAssertTrue(estimate.label.contains("Feed interval"))
+    XCTAssertTrue(estimate.label.contains("Settings › Apps › Changelog › Feed interval"))
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
     (light + [lightEstimate] + entriesLight).forEach(add)
     (accessibility + [axEstimate, axNursing] + entriesAX).forEach(add)

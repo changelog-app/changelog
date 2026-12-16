@@ -80,8 +80,7 @@ extension Entry {
         if end == nil { title += side == .both ? " sides" : " side" }
       }
       if let end {
-        let minutes = max(0, Int(end.timeIntervalSince(start)) / 60)
-        title += minutes >= 60 ? ", \(minutes / 60) h \(minutes % 60) min" : ", \(minutes) min"
+        title += ", \(FeedText.pastDuration(seconds: end.timeIntervalSince(start)))"
       }
       return title
     }

@@ -14,12 +14,14 @@ import WidgetKit
 
     static let current = SyntheticSaveScenario(arguments: ProcessInfo.processInfo.arguments)
     let journal: Journal
+    private let backdateNursingStart: Bool
     private let fault: Mutex<Fault?>
 
     private init?(arguments: [String]) {
       guard arguments.contains("-syntheticJournal") else { return nil }
       journal = Journal(
         url: FileManager.default.temporaryDirectory.appending(path: "\(UUID())/events.jsonl"))
+      backdateNursingStart = arguments.contains("-syntheticThreeMinuteFeed")
       let options = zip(arguments, arguments.dropFirst())
       if options.contains(where: { $0 == ("-syntheticSaveFailure", "diaper") }) {
         fault = Mutex(.beforeAppend)
@@ -36,6 +38,11 @@ import WidgetKit
         defer { pending = nil }
         return pending
       }
+    }
+
+    func eventDate(_ date: Date, for kind: CareEvent.Kind, in target: Journal) -> Date {
+      guard target === journal, backdateNursingStart, case .nursingStart = kind else { return date }
+      return date.addingTimeInterval(-180)
     }
   }
 #endif
@@ -82,6 +89,15 @@ struct SnapshotPublisher: Sendable {
 }
 
 enum CareLog {
+  /// Simulator UI tests may backdate a synthetic save; every other build keeps `date`.
+  static func eventDate(_ date: Date, for kind: CareEvent.Kind, in journal: Journal) -> Date {
+    #if DEBUG && targetEnvironment(simulator)
+      return SyntheticSaveScenario.current?.eventDate(date, for: kind, in: journal) ?? date
+    #else
+      return date
+    #endif
+  }
+
   static func saveBottle(
     amount: Volume?, milk: MilkType?, journal: isolated Journal,
     publisher: SnapshotPublisher = .live,
