@@ -126,14 +126,14 @@ struct QuickLogView: View {
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
     return VStack(spacing: Pebble.Size.runningCardGap) {
       if summary.openNursing != nil || summary.openPump == nil {
-        FeedCard(store: store, summary: summary) { startID, side in
+        FeedCard(store: store, summary: summary, now: now) { startID, side in
           save(.nursingSwitch(startID: startID, side: side))
         }
         .id(summary.openNursing?.id)
         .transition(insertion)
       }
       if let pump = summary.openPump {
-        FeedCard(store: store, summary: summary, pumping: true) { _, _ in }
+        FeedCard(store: store, summary: summary, now: now, pumping: true) { _, _ in }
           .id(pump.id)
           .transition(insertion)
       }

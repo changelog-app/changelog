@@ -3,6 +3,12 @@ import Foundation
 import Testing
 
 struct EntryLogTitleTests {
+  @Test func shortNursingEntryUsesSubMinuteDuration() {
+    let start = Date(timeIntervalSinceReferenceDate: 0)
+    let entry = Entry.nursing(start: start, end: start.addingTimeInterval(59), side: .left)
+    #expect(entry.logTitle(in: .milliliters) == "Nursing, left, under 1 min")
+  }
+
   @Test func historicalAmountsFollowCurrentUnitInVisualAndSpokenTitles() {
     let date = Date(timeIntervalSinceReferenceDate: 0)
     let bottle = Entry.bottle(
