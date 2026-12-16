@@ -366,7 +366,7 @@ class StopTests(unittest.TestCase):
             return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body, "created_at": at,
                     "updated_at": at, "html_url": f"https://github.com/{REPO}/pull/7#issuecomment-1"}
         rounds = [bot(f"<!-- factory-ci-round:v1:7:{sha}:1 -->") for sha in ("c" * 40, HEAD)]
-        asked = bot(diagnose.REQUEST.format("d" * 40))
+        asked = bot(diagnose.REQUEST.format(HEAD))
         older = self.RED | {"id": 4, "head_sha": "c" * 40}
         posts = []
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[self.RED, older])
@@ -413,6 +413,12 @@ class StopTests(unittest.TestCase):
         self.existing, posts = [*rounds, stall, head_round, asked], []
         self.run_stop(lambda path, method, body: posts.append((method, path, body)))
         self.assertEqual(posts, [])  # The diagnosed head's own red round never counts as the extra round.
+        older = self.RED | {"id": 3, "head_sha": "9" * 40}
+        self.existing = [*rounds, stall, asked]  # Older heads' rounds get recorded after the request (#300 08:41Z).
+        self.run_stop(lambda path, method, body: posts.append((method, path, body)), runs=[self.RED, older])
+        self.assertNotIn("factory:stalled", str(posts))
+        self.assertNotIn("factory-ci-stall", str(posts))
+        self.existing, posts = [*rounds, stall, head_round, asked], []
         later = self.RED | {"id": 8, "head_sha": "e" * 40}
         self.run_stop(lambda path, method, body: posts.append((method, path, body)), runs=[later, self.RED], head="e" * 40)
         self.assertIn(("POST", f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
