@@ -61,6 +61,7 @@ public actor Journal {
   let url: URL
   let now: @Sendable () -> Date
   private let readBack: @Sendable (URL, UInt64) throws -> Data
+  private let isolatedPractice: Bool
   let staged: StagedWrite
 
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
@@ -71,6 +72,7 @@ public actor Journal {
     self.url = url
     self.now = Date.init
     self.readBack = readBack
+    self.isolatedPractice = false
     self.staged = StagedWrite()
   }
 
@@ -78,7 +80,16 @@ public actor Journal {
     self.url = url
     self.now = now
     self.readBack = Self.readSuffix
+    self.isolatedPractice = false
     self.staged = staged
+  }
+
+  init(practiceURL: URL, readBack: (@Sendable (URL, UInt64) throws -> Data)?) {
+    self.url = practiceURL
+    self.now = Date.init
+    self.readBack = readBack ?? Self.readSuffix
+    self.isolatedPractice = true
+    self.staged = StagedWrite()
   }
 
   public func load(recovering event: CareEvent? = nil) throws -> [CareEvent] {
@@ -305,6 +316,19 @@ extension Journal {
     return history
   }
 
+  // A linked practice file could alias the real log or its sync state.
+  private func checkPracticeFiles(in directory: URL) throws {
+    let manager = FileManager.default
+    for name in [url.lastPathComponent, "sync-state.json", "confirmed-ids.json"] {
+      let path = directory.appendingPathComponent(name).path
+      guard manager.fileExists(atPath: path) else { continue }
+      let attributes = try manager.attributesOfItem(atPath: path)
+      guard attributes[.type] as? FileAttributeType == .typeRegular,
+        (attributes[.referenceCount] as? NSNumber)?.intValue == 1
+      else { throw JournalError.invalidLocation }
+    }
+  }
+
   func prepareFile() throws {
     guard url.isFileURL else { throw JournalError.invalidLocation }
     let manager = FileManager.default
@@ -315,6 +339,8 @@ extension Journal {
       try manager.attributesOfItem(atPath: directory.path)[.type] as? FileAttributeType
         == .typeDirectory
     else { throw JournalError.invalidLocation }
+
+    if isolatedPractice { try checkPracticeFiles(in: directory) }
 
     #if canImport(Darwin)
       let existing = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])

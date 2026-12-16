@@ -126,18 +126,28 @@ extension Journal {
 
   /// §3.1. Remote lines are stored verbatim, never re-encoded, never validated as transitions.
   public func merge(_ lines: [String]) throws -> MergeResult {
+    try mergeRecords(lines).result
+  }
+
+  func mergeConfirmed(_ lines: [String]) throws -> [UUID] {
+    let merged = try mergeRecords(lines)
+    try markConfirmed(merged.matching)
+    guard merged.result.rejected == 0 else { throw JournalError.corrupted }
+    return merged.matching
+  }
+
+  private func mergeRecords(_ lines: [String]) throws -> (result: MergeResult, matching: [UUID]) {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
     let history = try Self.replay(bytes)
     let state = try readState()
-    var known: [UUID: Known] = [:]
-    for line in history.lines {
-      for (id, value) in Self.known(line) where known[id] == nil { known[id] = value }
-    }
+    var known = Dictionary(
+      history.lines.flatMap(Self.known), uniquingKeysWith: { first, _ in first })
     var result = MergeResult()
     var conflicts = Set(state.conflicts)
     var batch = Data()
     var accepted: [CareEvent] = []
+    var matching: [UUID] = []
     var stamps: [HLC] = []
     for line in lines {
       guard let record = Self.remote(line) else {
@@ -148,6 +158,7 @@ extension Journal {
       if let first = known[id] {
         if first == record.value {
           result.duplicates += 1
+          matching.append(id)
         } else {
           result.conflicts += 1
           conflicts.insert(id.uuidString.lowercased())
@@ -155,6 +166,7 @@ extension Journal {
         continue
       }
       known[id] = record.value
+      matching.append(id)
       batch.append(Data(line.utf8))
       batch.append(0x0A)
       stamps.append(record.stamp)
@@ -174,7 +186,7 @@ extension Journal {
       wall: clock.last.wall, counter: clock.last.counter, conflicts: conflicts.sorted())
     // Lines are already verified on disk; a retry after this throws only finds duplicates.
     if next != state { try save(next) }
-    return result
+    return (result, matching)
   }
 
   /// One physical line, at most 4096 bytes, replay-valid, `v == 2`, lowercase ID, well-formed HLC.
@@ -205,6 +217,33 @@ extension Journal {
 
   private static func header(_ bytes: Data) -> Header? {
     try? JSONDecoder().decode(Header.self, from: bytes)
+  }
+
+  static func remoteID(_ line: String) -> UUID? { remote(line)?.id }
+
+  func seedPracticeIfEmpty(_ lines: [String]) throws {
+    try prepareFile()
+    if try Data(contentsOf: url).isEmpty { _ = try merge(lines) }
+  }
+
+  /// Never re-encode uploaded records: an opaque v2 event must round-trip byte for byte.
+  func pendingLines(only eligible: Set<UUID>?) throws -> [(id: UUID, line: String)] {
+    try prepareFile()
+    let history = try Self.replay(Data(contentsOf: url))
+    var skip = try confirmedIDs()
+    return try history.lines.compactMap { record in
+      guard let line = String(data: record.bytes, encoding: .utf8), let id = Self.remoteID(line)
+      else { throw JournalError.corrupted }
+      guard eligible?.contains(id) != false, skip.insert(id).inserted else { return nil }
+      return (id, line)
+    }
+  }
+
+  func syncSnapshot(failed: Set<UUID>, catchUpFailed: Bool) throws -> SyncStateSnapshot {
+    let pending = try Set(pendingIDs())
+    return try SyncStateSnapshot(
+      confirmed: confirmedIDs(), failed: failed, pendingIDs: pending,
+      catchUpFailed: catchUpFailed)
   }
 
   // MARK: Upgrade
