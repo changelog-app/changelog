@@ -498,6 +498,7 @@ jobs:
           STOPS = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending",
                    "factory:rejected", "factory:blocked", "blocked", "factory:stalled"}
           FAILED = {"failure", "timed_out", "action_required"}
+          TIMEOUT = "has exceeded the maximum execution time"
           PROBLEM = "merge conflict or failed required checks"  # Pre-2026-12-16 nudges; still counted.
           CHECKS = "failed required checks"
           CONFLICT = "merge conflict"
@@ -558,10 +559,22 @@ jobs:
               return extra == "" or (extra.startswith("\n\n") and "<!--" not in extra and "@" not in extra)
 
 
+          def timeouts(repo, runs):
+              """Required job cancelled by its timeout (failure annotation) counts as failed (#301, #296, #300)."""
+              def mark(r):
+                  if (r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios") and r["status"] == "completed"
+                          and r["conclusion"] == "cancelled" and any(
+                              n.get("annotation_level") == "failure" and TIMEOUT in str(n.get("message") or "")
+                              for n in api(f"repos/{repo}/check-runs/{positive(r['id'])}/annotations?per_page=50"))):
+                      return r | {"conclusion": "timed_out"}
+                  return r
+              return [mark(r) for r in runs]
+
+
           def detail(repo, head, sent):
               """Failed required jobs and their first failure annotations, so Copilot starts from the real error (#253)."""
-              runs = [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
-                      for r in page["check_runs"]]
+              runs = timeouts(repo, [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
+                                     for r in page["check_runs"]])
               failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios")
                                and r["status"] == "completed" and r["conclusion"] in FAILED), key=lambda r: r["name"])
               lines = [f"Failed: {', '.join(r['name'] for r in failed)}."] if failed else []
@@ -721,8 +734,8 @@ jobs:
                   if (not eligible(p, repo, allowed) or p["number"] != n or p["head"]["sha"] != head
                           or p["base"]["sha"] != base or p["labels"] != pr["labels"]):
                       return None
-                  runs = [r for page in api_pages(f"{root}/commits/{head}/check-runs?filter=latest&per_page=100")
-                          for r in page["check_runs"]]
+                  runs = timeouts(repo, [r for page in api_pages(f"{root}/commits/{head}/check-runs?filter=latest&per_page=100")
+                                         for r in page["check_runs"]])
                   return problem(p, runs, queue(repo, n, head))
               reason = evidence()
               if not reason or (reason != CONFLICT and sent is None):

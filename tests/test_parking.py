@@ -72,11 +72,15 @@ class ParkingTests(unittest.TestCase):
         pr = {"state": "open", "draft": False, "base": {"ref": "main"}, "mergeable_state": "clean",
               "head": {"sha": head, "repo": {"full_name": repo}}, "labels": item["labels"]}
         owner = event | {"actor": {"id": 17}}
+        nudges = [{"user": {"id": 17}, "created_at": ago(1), "updated_at": ago(1),
+                   "body": f"@copilot x\n\n<!-- factory-watchdog:conflict:v1:{head}:{k * 40} -->"} for k in "cde"]
         for events, comments, live, unpark in (
             ([event], [notice], pr, True),
             ([event], [notice | {"body": notice["body"].replace(".\n\n", ". Owner review needed.\n\n")}], pr, True),
             ([event], [notice], pr | {"mergeable_state": "blocked"}, False),
-            ([event], [notice], pr | {"mergeable_state": "dirty"}, False),
+            ([event], [notice], pr | {"mergeable_state": "dirty"}, True),  # #291: parked 03:16Z while only DIRTY.
+            ([event], [notice, *nudges[:2]], pr | {"mergeable_state": "dirty"}, True),
+            ([event], [notice, *nudges], pr | {"mergeable_state": "dirty"}, False),  # Conflict budget spent.
             ([event], [notice], pr | {"draft": True}, False),
             ([event], [notice], pr | {"labels": item["labels"] + [{"name": "factory:halt"}]}, False),
             ([event, owner | {"created_at": ago(1), "id": 41}], [notice], pr, False),  # Owner re-parked: stays.
@@ -89,8 +93,10 @@ class ParkingTests(unittest.TestCase):
                 self.assertEqual(parking.resume_pr(repo, item), "unparked" if unpark else None)
                 if unpark:
                     run.assert_called_once_with("api", "--method", "DELETE", "repos/org/repo/issues/9/labels/factory%3Aparked")
+                    why = ("is green and clean" if live["mergeable_state"] == "clean"
+                           else "only conflicts with `main`; conflict repair applies")
                     self.assertEqual(write.call_args.args[2]["body"],
-                                     f"Unparked: head {head} is green and clean.\n\n<!-- factory-repair:unparked:v1:{head} -->")
+                                     f"Unparked: head {head} {why}.\n\n<!-- factory-repair:unparked:v1:{head} -->")
                 else:
                     run.assert_not_called()
                     write.assert_not_called()

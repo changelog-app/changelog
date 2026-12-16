@@ -142,7 +142,8 @@ jobs:
     needs: [proof, paths]
     if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
     runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    timeout-minutes: 30
+    # PR screenshot suite outgrew 30 min after #252/#253 (runs 49700580230, 49707660584, 49713613093 timed out).
+    timeout-minutes: 50
     permissions:
       contents: read
     steps:

@@ -153,6 +153,34 @@ class AssignmentTests(unittest.TestCase):
             read["pulls?state=open&per_page=100"] = [issue(10) | {"user": {"id": a.COPILOT}}]
             self.assertIsNone(a.select(REPO, frozenset([OWNER["login"]]), 1))
 
+    def test_verified_canary_jumps_the_queue_and_may_take_one_seat_above_the_cap(self):
+        # #293: canary opened 00:00:57Z sat behind 5 ideas in FIFO; the gate's 2 h traversal was impossible.
+        from scripts.factory import canary as c
+        read, item, _ = fixture()
+        day = "2026-12-16"
+        bird = {"number": 3, "state": "open", "user": {"id": c.APP_ID, "login": c.APP_LOGIN, "type": "Bot"},
+                "assignees": [], "title": c.title(day), "body": c.body(day), "created_at": day + "T00:00:57Z",
+                "updated_at": day + "T00:00:57Z", "labels": [{"name": c.LABEL}, {"name": "plan:posted"}]}
+        busy = [issue(10 + k) | {"user": {"id": a.COPILOT}} for k in range(3)]
+        read.update({"issues/1": item, "issues/3": bird, "issues?state=open&per_page=100": [item, bird],
+                     "pulls?state=open&per_page=100": busy[:1]})
+        read.checks = {}
+        def pick(limit=2):
+            grant = a.select(REPO, frozenset([OWNER["login"]]), limit)
+            return grant and grant["number"]
+        with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"), \
+                patch.object(a, "eligible", return_value={"role": "implementer"}):
+            self.assertEqual(pick(), 3)  # Newer than #1, still first.
+            read["pulls?state=open&per_page=100"] = busy[:2]
+            self.assertEqual(pick(), 3)  # Cap full: the canary takes seat 3 of 2.
+            read["pulls?state=open&per_page=100"] = busy
+            self.assertIsNone(pick())  # Only one extra seat.
+            read["pulls?state=open&per_page=100"] = busy[:1]
+            read["issues?state=open&per_page=100"] = [item, bird | {"user": OWNER}]
+            self.assertEqual(pick(), 1)  # Unverified "canary": plain FIFO, no extra seat.
+            read["pulls?state=open&per_page=100"] = busy[:2]
+            self.assertIsNone(pick())
+
     def test_checkout_free_reader_requires_current_complete_bound_evidence(self):
         code = next(s["run"] for s in load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"]
                     if s.get("id") == "verify")
