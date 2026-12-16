@@ -336,6 +336,15 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED,
                       main=[main | {"run_attempt": 3, "run_started_at": "2026-01-01T00:00:00Z"}])
         self.assertIn(f"<!-- factory-ci-rerun:v1:main:{HEAD}:3 -->", posts[1][1]["body"])
+        # A red qa-tour beside a starved testflight still re-runs: TestFlight must not wait for the next merge.
+        release = [{"name": "ci-core", "conclusion": "success", "runner_name": "r1", "steps": [{}]},
+                   {"name": "qa-tour", "conclusion": "failure", "runner_name": "r2", "steps": [{}]},
+                   {"name": "testflight", "conclusion": "cancelled", "runner_name": "", "steps": []}]
+        for later in (main | {"run_attempt": 2, "run_started_at": "2026-01-01T00:00:00Z"},
+                      main | {"conclusion": "cancelled", "run_attempt": 2, "run_started_at": "2026-01-01T00:00:00Z"}):
+            posts.clear()
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=release, main=[later])
+            self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/9/rerun-failed-jobs", {}))
         for later, jobs in ((main | {"run_attempt": 2, "run_started_at": recent}, self.STARVED),
                             (main | {"run_attempt": 4, "run_started_at": "2026-01-01T00:00:00Z"}, self.STARVED),
                             (main, self.FAILED)):
