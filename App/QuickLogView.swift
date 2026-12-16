@@ -94,7 +94,7 @@ struct QuickLogView: View {
         if typeSize.isAccessibilitySize { actions }
         FailedEntryBanners(store: store)
         if let summary = store.summary {
-          RecordTray(summary: summary, now: now) { entry in
+          RecordTray(store: store, summary: summary, now: now) { entry in
             if let target = store.pumpAmountTarget(for: entry.id) {
               sheet = .addAmount(target, entry)
             }
@@ -127,22 +127,16 @@ struct QuickLogView: View {
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
     return VStack(spacing: Pebble.Size.runningCardGap) {
       if summary.openNursing != nil || summary.openPump == nil {
-        FeedCard(
-          summary: summary, journalIsEmpty: store.entries.isEmpty, now: now,
-          switchSide: { startID, side in
-            save(.nursingSwitch(startID: startID, side: side))
-          }
-        )
+        FeedCard(store: store, summary: summary, now: now) { startID, side in
+          save(.nursingSwitch(startID: startID, side: side))
+        }
         .id(summary.openNursing?.id)
         .transition(insertion)
       }
       if let pump = summary.openPump {
-        FeedCard(
-          summary: summary, journalIsEmpty: store.entries.isEmpty, now: now, pumping: true,
-          switchSide: { _, _ in }
-        )
-        .id(pump.id)
-        .transition(insertion)
+        FeedCard(store: store, summary: summary, now: now, pumping: true) { _, _ in }
+          .id(pump.id)
+          .transition(insertion)
       }
     }
     .animation(
@@ -154,6 +148,9 @@ struct QuickLogView: View {
 
   private var actions: some View {
     VStack(spacing: Pebble.Spacing.bannerAboveButtons) {
+      if store.aggregateSyncStatus == .failed {
+        SyncSummaryLine(store: store)
+      }
       if !typeSize.isAccessibilitySize, store.summary != nil {
         ZStack {
           Color.clear
@@ -177,7 +174,11 @@ struct QuickLogView: View {
   private var feedback: some View {
     ZStack {
       if let banner = store.banner {
-        QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
+        QuickLogBanner(
+          banner: banner, phase: store.phase,
+          savedStatus: store.resultID.flatMap { store.syncStatus(for: $0) },
+          undoStop: undoNursingStop
+        ) {
           Task { await store.refresh() }
         }
         .transition(mode.isStill(reduceMotion: reduceMotion) ? .identity : .opacity)
@@ -199,21 +200,6 @@ struct QuickLogView: View {
 }
 
 extension CareEvent {
-  var savedTitle: String {
-    switch kind {
-    case .bottle: "Bottle saved on this iPhone"
-    case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved on this iPhone"
-    case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved on this iPhone"
-    case .growth: "Measurement saved on this iPhone"
-    case .note: "Note saved on this iPhone"
-    case .pumpStart, .pumpStop, .pump: "Pump saved on this iPhone"
-    case .pumpAmount: "Pump amount saved on this iPhone"
-    case .stopUndone: "Session resumed"
-    case .correction(_, nil, _): "Entry removed from Timeline"
-    case .correction: "Changes saved on this iPhone"
-    }
-  }
-
   var failedTitle: String {
     if case .stopUndone = kind { return "Couldn't resume the session" }
     return "Couldn't save \(failureSubject)"
@@ -271,6 +257,7 @@ struct FailedEntryBanners: View {
 struct QuickLogBanner: View {
   let banner: QuickLogStore.Banner
   let phase: QuickLogStore.Phase
+  var savedStatus: SyncStatus?
   var undoStop: (() -> Void)?
   var discard: (() -> Void)?
   let retry: () -> Void
@@ -291,11 +278,23 @@ struct QuickLogBanner: View {
     Group {
       switch banner {
       case .saved(let event):
-        HStack {
-          Image(systemName: "checkmark.circle").accessibilityHidden(true)
-          Text(event.savedTitle)
-            .font(Pebble.TypeStyle.bannerTitle)
-            .accessibilityIdentifier("savedBanner")
+        let layout =
+          savedStatus != nil && typeSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        layout {
+          HStack {
+            Image(systemName: savedStatus?.symbol ?? "checkmark.circle").accessibilityHidden(true)
+            VStack(alignment: .leading) {
+              Text(event.savedTitle)
+                .font(Pebble.TypeStyle.bannerTitle)
+                .accessibilityIdentifier("savedBanner")
+              if let savedStatus {
+                Text(savedStatus.bannerText)
+                  .font(Pebble.TypeStyle.bannerSubtitle)
+                  .foregroundStyle(palette.textSecondary)
+              }
+            }
+          }
           if case .nursingStop = event.kind, let undoStop {
             Spacer(minLength: 0)
             Button(action: undoStop) {
@@ -340,6 +339,10 @@ struct QuickLogBanner: View {
           .font(Pebble.TypeStyle.bannerTitle)
       case .staleStop(let message):
         Text(message).font(Pebble.TypeStyle.bannerTitle)
+      case .alreadyStopped(let author, let date):
+        Text(alreadyStoppedMessage(by: author, at: date))
+          .font(Pebble.TypeStyle.bannerTitle)
+          .accessibilityIdentifier("alreadyStoppedBanner")
       case .unreadable:
         actionLayout {
           warning(title: "Can't read your journal", detail: "Reload it to keep logging.")

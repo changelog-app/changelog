@@ -100,14 +100,20 @@ struct BackupView: View {
   @ViewBuilder private var content: some View {
     switch page {
     case .home:
-      Text("Save a copy of your journal, or bring in a backup from Files.")
+      if store.syncEnabled {
+        Text("Save a copy of your practice journal.")
+      } else {
+        Text("Save a copy of your journal, or bring in a backup from Files.")
+      }
       action("Export backup", symbol: "square.and.arrow.up", id: "backupExport") {
         run(.readJournal) {
           let backup = try await store.backup(volumeUnit: volumeUnit, growthUnits: growthUnits)
           page = .export(await BackupFiles.shared.preview(backup))
         }
       }
-      action("Restore from Files", symbol: "folder", id: "backupImport", perform: chooseFile)
+      if !store.syncEnabled {
+        action("Restore from Files", symbol: "folder", id: "backupImport", perform: chooseFile)
+      }
     case .export(let preview):
       summary(preview)
       Text("Anyone with this file can read your journal, including notes and entries you removed.")

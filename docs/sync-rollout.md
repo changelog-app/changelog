@@ -71,6 +71,8 @@ Owner setup: none. blocked_by: 3, #240.
 
 Owner setup: none. blocked_by: 4.
 
+- Practice entry point: Debug launch argument `-syncPractice fake`; no
+  Settings switch ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
 - `SyncTransport` protocol and an in-memory two-phone fake; `QuickLogStore`
   merges through it.
 - Attribution (§4) and status lines (§8) on Today and Timeline, hidden while
@@ -79,7 +81,9 @@ Owner setup: none. blocked_by: 4.
 - `SyncPolicy.realDataEnabled = false`; practice journal (separate file, seeded
   with made-up entries); test that the real journal never reaches the transport
   while false (§15).
-- Synthetic screenshots in light, dark and night.
+- Practice captures: `quick-log-<mode>-practice.png` and `timeline-<mode>-practice.png`.
+  PR artifact `quick-log-screenshots` contains `light` and `ax` (AX5);
+  `quick-log-screenshots-screens` contains `dark` and `night`.
 
 ## 6. Sign the app for push and Sign in with Apple
 

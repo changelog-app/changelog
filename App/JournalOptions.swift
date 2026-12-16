@@ -27,10 +27,12 @@ struct JournalOptions: ViewModifier {
             Menu {
               Button("Journal backup", systemImage: "externaldrive") { sheet = .backup }
                 .accessibilityIdentifier("backupSettings")
-              Button(
-                "Import from Huckleberry", systemImage: "square.and.arrow.down", action: choose
-              )
-              .accessibilityIdentifier("huckleberryImport")
+              if !store.syncEnabled {
+                Button(
+                  "Import from Huckleberry", systemImage: "square.and.arrow.down", action: choose
+                )
+                .accessibilityIdentifier("huckleberryImport")
+              }
             } label: {
               Label("Journal options", systemImage: "ellipsis.circle")
             }

@@ -14,14 +14,20 @@ final class QuickLogStore {
     case failed(CareEvent)
     case rejected(String)
     case staleStop(String)
+    case alreadyStopped(by: String, at: Date)  // swiftlint:disable:this identifier_name
     case alreadySaved
     case unreadable
   }
 
   private let journal: Journal
   private let publisher: SnapshotPublisher
-  private var events: [CareEvent] = []
-  private var timeline = Timeline(events: [])
+  let session: SyncSession?
+  private(set) var events: [CareEvent] = []
+  var syncState: SyncStateSnapshot?
+  var catchUpFailed = false
+  var verifiedForSync: Set<UUID> = []
+  @ObservationIgnored var syncTask: Task<Void, Never>?
+  private(set) var timeline = Timeline(events: [])
   private var pendingRemovals: [UUID: TimelineEntry] = [:]
   private var expectedEntries: [UUID: Entry] = [:]
   private var retryAnchors: [UUID: UUID] = [:]
@@ -48,6 +54,7 @@ final class QuickLogStore {
   private(set) var failedCount = 0
   #if DEBUG && targetEnvironment(simulator)
     var qaFailNextStop = false
+    @ObservationIgnored var qaBeforeNursingStop: (@MainActor (UUID) async throws -> Void)?
   #endif
 
   var lastMilkType: MilkType? { summary?.lastMilkType }
@@ -56,9 +63,22 @@ final class QuickLogStore {
     timeline.pumpAmountTarget(for: entryID)
   }
 
-  init(journal: Journal, publisher: SnapshotPublisher = .live) {
-    self.journal = journal
-    self.publisher = publisher
+  enum Source {
+    case local(Journal)
+    case practice(SyncSession)
+  }
+
+  init(source: Source, widgetPublisher: SnapshotPublisher) {
+    switch source {
+    case .local(let journal):
+      self.journal = journal
+      publisher = widgetPublisher
+      session = nil
+    case .practice(let session):
+      journal = session.journal
+      publisher = SnapshotPublisher(write: { _ in }, reload: {})
+      self.session = session
+    }
   }
 
   func backup(volumeUnit: VolumeUnit, growthUnits: GrowthUnits) async throws -> Backup {
@@ -110,24 +130,49 @@ final class QuickLogStore {
   }
 
   func refresh() async {
-    guard phase != .working else { return }
+    guard phase != .working else {
+      if summary != nil { await retrySync() }
+      return
+    }
     let pending = failures
     phase = .working
+    do {
+      try await session?.prepare()
+    } catch {
+      unavailable()
+      return
+    }
     guard await load(recovering: pending, publish: summary == nil || !pending.isEmpty) else {
       return
+    }
+    if let session {
+      do {
+        syncState = try await session.snapshot()
+        verifiedForSync = syncState?.pendingIDs ?? []
+      } catch {
+        verifiedForSync = Set(events.map(\.id))
+        catchUpFailed = true
+      }
+      verifiedForSync.subtract(pending.map(\.id))
     }
     if banner == .unreadable { show(nil) }
     for event in pending where events.contains(event) {
       confirm(event)
     }
     phase = .ready
+    await retrySync()
   }
 
   func save(_ kind: CareEvent.Kind, at date: Date = Date()) async -> Bool {
     await save(CareEvent(date: CareLog.eventDate(date, for: kind, in: journal), kind: kind))
   }
 
-  func save(_ event: CareEvent) async -> Bool {
+  func save(_ draft: CareEvent) async -> Bool {
+    let event =
+      session.map {
+        CareEvent(id: draft.id, date: draft.date, kind: draft.kind, by: $0.caregiverID)
+      }
+      ?? draft
     guard phase == .ready, let summary, !failures.contains(where: { $0.id == event.id }) else {
       return false
     }
@@ -141,13 +186,9 @@ final class QuickLogStore {
     phase = .working
     show(nil)
     retryAnchors[event.id] = events.last?.id
-    return await append(event)
-  }
-
-  func validation(for id: UUID, replacement: Entry?) -> String? {
-    CorrectionValidator.validate(
-      entryID: id, replacement: replacement, events: events, now: Date()
-    ).map(Self.message)
+    let result = await commit(
+      event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher)
+    return await finish(result, for: event)
   }
 
   func correct(
@@ -186,10 +227,10 @@ final class QuickLogStore {
       let (snapshot, result) = try await Self.recover(
         event, after: retryAnchors[id], expecting: expectedEntries[id], journal: journal,
         publisher: publisher)
-      events = snapshot
-      project()
+      project(snapshot)
       if let result { return await finish(result, for: event) }
       confirm(event)
+      queueSync()
       return true
     } catch {
       unavailable()
@@ -207,6 +248,10 @@ final class QuickLogStore {
     }
     if events.contains(event) {
       show(.alreadySaved, id: id)
+      if syncEnabled {
+        verifiedForSync.insert(id)
+        queueSync()
+      }
     } else if resultID == id || banner == .unreadable {
       show(nil)
     }
@@ -229,11 +274,6 @@ final class QuickLogStore {
     if case .saved(let event) = banner, event.id == eventID { show(nil) }
   }
 
-  private func append(_ event: CareEvent) async -> Bool {
-    let result = await commit(
-      event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher)
-    return await finish(result, for: event)
-  }
 }
 
 extension QuickLogStore {
@@ -253,6 +293,7 @@ extension QuickLogStore {
       // Reload entries written by shortcuts since the last refresh.
       if await load() {
         confirm(event)
+        queueSync()
       } else {
         updateUndo(for: event)
         forget(event.id)
@@ -264,6 +305,10 @@ extension QuickLogStore {
       forget(event.id)
       if await load() {
         phase = .ready
+        if let banner = closedSessionBanner(result) {
+          show(banner, id: event.id)
+          return false
+        }
         switch event.kind {
         case .nursingStop(let id), .pumpStop(let id):
           show(.staleStop(staleStopMessage(for: id)), id: event.id)
@@ -288,9 +333,9 @@ extension QuickLogStore {
 
   private func load(recovering pending: [CareEvent] = [], publish: Bool = false) async -> Bool {
     do {
-      events = try await Self.snapshot(
-        journal: journal, pending: pending, publisher: publish ? publisher : nil)
-      project()
+      project(
+        try await Self.snapshot(
+          journal: journal, pending: pending, publisher: publish ? publisher : nil))
       return true
     } catch {
       // Keep the last known summary (including the timer) behind disabled controls.
@@ -304,47 +349,10 @@ extension QuickLogStore {
     show(.unreadable)
   }
 
-  private static func recover(
-    _ event: CareEvent, after anchor: UUID?, expecting value: Entry?, journal: isolated Journal,
-    publisher: SnapshotPublisher
-  ) async throws -> ([CareEvent], CommitResult?) {
-    let events = try CareLog.load(journal: journal, recovering: event, publisher: publisher)
-    if events.contains(event) { return (events, nil) }
-    let next = anchor.flatMap { id in events.lastIndex { $0.id == id } }.map { $0 + 1 } ?? 0
-    let amountOwner: UUID?
-    if case .pumpAmount(let target, _) = event.kind {
-      if case .pumpStop(let startID) = events.first(where: { $0.id == target })?.kind {
-        amountOwner = startID
-      } else {
-        amountOwner = target
-      }
-    } else {
-      amountOwner = nil
-    }
-    if events[next...].contains(where: {
-      overtakes($0.kind, pending: event.kind, amountOwner: amountOwner)
-    }) {
-      if case .correction = event.kind { return (events, .invalidEntry(.entryChanged)) }
-      return (events, .feedChanged)
-    }
-    let start: Entry? =
-      switch event.kind {
-      case .nursingStart(let side): .nursing(start: event.date, end: nil, side: side)
-      case .pumpStart: .pumping(start: event.date)
-      default: nil
-      }
-    if let start {
-      let error = CorrectionValidator.validateTimes(
-        start, excluding: event.id, timeline: Timeline(events: events), now: .now)
-      if let error { return (events, .invalidEntry(error)) }
-    }
-    // Keep stale checks and append on the journal actor, including Shortcut writes.
-    return (
-      events, await CareLog.commit(event, expecting: value, journal: journal, publisher: publisher)
-    )
-  }
-
-  private func project() {
+  func project(_ snapshot: [CareEvent]) {
+    // Local saves and catch-up replay the same append-only practice journal.
+    guard !syncEnabled || snapshot.count >= events.count else { return }
+    events = snapshot
     timeline = Timeline(events: events)
     summary = Summary(timeline: timeline)
     if let removedEntry, entries.contains(where: { $0.id == removedEntry.id }) {
@@ -353,6 +361,7 @@ extension QuickLogStore {
   }
 
   private func confirm(_ event: CareEvent) {
+    if syncEnabled { verifiedForSync.insert(event.id) }
     updateUndo(for: event)
     forget(event.id)
     switch event.kind {
@@ -374,20 +383,6 @@ extension QuickLogStore {
     savedCount += 1
   }
 
-  private func staleStopMessage(for startID: UUID) -> String {
-    guard let value = entries.first(where: { $0.id == startID })?.value else {
-      return "This session is no longer running."
-    }
-    let end: Date?
-    switch value {
-    case .nursing(_, let date, _): end = date
-    case .pump(let date, _, _): end = date
-    default: end = nil
-    }
-    guard let end else { return "The running session changed. Check Timeline." }
-    return "Already stopped at \(end.formatted(date: .omitted, time: .shortened))."
-  }
-
   private func updateUndo(for event: CareEvent) {
     if case .correction(let id, let replacement, _) = event.kind {
       if replacement == nil, phase == .unavailable || !entries.contains(where: { $0.id == id }) {
@@ -397,4 +392,5 @@ extension QuickLogStore {
       }
     }
   }
+
 }

@@ -35,7 +35,7 @@ extension Journal {
   }
 
   private func importBytes() throws -> Data {
-    guard url.isFileURL else { throw JournalError.invalidLocation }
+    guard !isolatedPractice, url.isFileURL else { throw JournalError.invalidLocation }
     do {
       try Self.verifyProtection(at: url)
     } catch let error as CocoaError {
