@@ -118,7 +118,20 @@ extension Timeline {
     return nil
   }
 
-  static func project(_ history: History, nowMs: Int64?) -> Record {
+  /// Projections of observed subsets repeat across deletes and undos; one fold per subset.
+  final class Memo {
+    var records: [Set<UUID>: Record] = [:]
+  }
+
+  static func project(_ history: History, nowMs: Int64?, memo: Memo = Memo()) -> Record {
+    let key = Set((history.raw + history.corrections).map(\.id))
+    if let cached = memo.records[key] { return cached }
+    let record = fold(history, nowMs: nowMs, memo: memo)
+    memo.records[key] = record
+    return record
+  }
+
+  private static func fold(_ history: History, nowMs: Int64?, memo: Memo) -> Record {
     let corrections = history.corrections
     let candidates = corrections.filter { correction in
       !corrections.contains { observed(by: $0, in: history).contains(correction.id) }
@@ -128,7 +141,7 @@ extension Timeline {
     }.max(by: precedes)
 
     func before(_ correction: CareEvent) -> Record {
-      project(history.keeping(observed(by: correction, in: history)), nowMs: nowMs)
+      project(history.keeping(observed(by: correction, in: history)), nowMs: nowMs, memo: memo)
     }
     if let delete = liveDelete(in: history, before: before) {
       // Keeps the removed value and switch history: Undo restores exactly this.
@@ -140,7 +153,7 @@ extension Timeline {
     let seen = observed(by: winner, in: history)
     var record = raw(
       history.keeping(Set(history.raw.map(\.id)).subtracting(seen)), unobserved: value)
-    let previous = before(winner)
+    lazy var previous = before(winner)
     if case .nursing(_, _, let side) = value {
       if case .nursing(_, _, side) = previous.value {
         record.startSide = previous.startSide

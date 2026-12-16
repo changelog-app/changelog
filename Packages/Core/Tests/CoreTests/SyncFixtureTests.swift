@@ -153,6 +153,19 @@ struct SyncFixtureTests {
     }
   }
 
+  @Test func manyDeleteAndUndoRoundsProjectInOnePassEach() {
+    let diaper = CareEvent(date: Date(timeIntervalSince1970: 60), kind: .diaper(.wet))
+    var events = [diaper]
+    for round in 0..<60 {
+      let value: Entry? = round.isMultiple(of: 2) ? nil : .diaper(date: diaper.date, kind: .wet)
+      let observed = Timeline.observedIDs(for: diaper.id, in: events)
+      events.append(
+        CareEvent(kind: .correction(entryID: diaper.id, replacement: value, observed: observed)))
+    }
+    #expect(Timeline(events: events).entries.map(\.id) == [diaper.id])
+    #expect(Timeline(events: events.dropLast()).entries.isEmpty)
+  }
+
   @Test func quarantinedCorrectionWinsOnlyOnceLocalTimeReachesIt() {
     let now = Date(timeIntervalSince1970: 1_767_582_000)
     let wallMs: Int64 = 1_767_582_000_000
