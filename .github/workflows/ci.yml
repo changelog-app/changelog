@@ -197,15 +197,11 @@ jobs:
             echo "iPhone simulator not found (attempt $attempt/3); retrying in ${delay}s." >&2
             sleep "$delay"
           done
-          IFS=$'\t' read -r sim_udid sim_name sim_os sim_type <<< "$simulator"
+          IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
           result_args=()
           contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-            sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
-            trap 'xcrun simctl delete "$sim_udid"' EXIT
-            # A fresh simulator's first boot spends ~6 min in data migration (run 49653330748): build meanwhile.
-            xcrun simctl bootstatus "$sim_udid" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
-            boot=$!
+            # The image's phone has never run this app on an ephemeral runner: fresh for the journal.
             export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
             # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
             # PR runs only; merge group and main push stay single-shot.
@@ -222,9 +218,11 @@ jobs:
           build_args=(-project Changelog.xcodeproj -scheme Changelog
                       -destination "platform=iOS Simulator,id=$sim_udid" CODE_SIGNING_ALLOWED=NO)
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
+            # Build first, then boot; tests start while data migration finishes. Merge groups do this:
+            # first test 1.7 min after the build (run 49780087643). Waiting on bootstatus beside the build
+            # took 8-10 min and slowed the build 1.2 -> 5.9 min (49693207978, 49777291030).
             xcodebuild "${build_args[@]}" build-for-testing
-            wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
-            tail -n 1 "$RUNNER_TEMP/boot.log"
+            xcrun simctl boot "$sim_udid"
             xcrun simctl ui "$sim_udid" appearance light
             xcodebuild "${build_args[@]}" "${result_args[@]}" "${skip_dark[@]}" \
               "-skip-testing:$contrast_test" -skip-testing:QATour \
