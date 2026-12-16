@@ -60,3 +60,38 @@ class ParkingTests(unittest.TestCase):
                             [notice | {"body": notice["body"].replace("comment 42", "comment 42 or 43")}]):
                 with self.subTest(notices=notices):
                     self.assertFalse(parking.decision_matches("org/repo", 4, notices, 42))
+
+    def test_repair_parked_pr_unparks_itself_once_green_and_clean(self):
+        # #296, #291: parked 02:01Z/02:04Z, unparked by hand at 03:08Z. Coordinator 2026-12-16: no owner in the loop.
+        repo, head = "org/repo", "a" * 40
+        item = {"number": 9, "pull_request": {}, "labels": [{"name": "factory:parked"}]}
+        event = {"event": "labeled", "id": 40, "actor": {"id": watchdog.BOT_ID}, "created_at": ago(2),
+                 "label": {"name": "factory:parked"}}
+        notice = {"user": {"id": watchdog.BOT_ID}, "created_at": ago(2), "updated_at": ago(2),
+                  "body": f"Parked: two repair requests did not fix this PR.\n\n<!-- factory-repair:parked:v1:{'b' * 40} -->"}
+        pr = {"state": "open", "draft": False, "base": {"ref": "main"}, "mergeable_state": "clean",
+              "head": {"sha": head, "repo": {"full_name": repo}}, "labels": item["labels"]}
+        owner = event | {"actor": {"id": 17}}
+        for events, comments, live, unpark in (
+            ([event], [notice], pr, True),
+            ([event], [notice | {"body": notice["body"].replace(".\n\n", ". Owner review needed.\n\n")}], pr, True),
+            ([event], [notice], pr | {"mergeable_state": "blocked"}, False),
+            ([event], [notice], pr | {"mergeable_state": "dirty"}, False),
+            ([event], [notice], pr | {"draft": True}, False),
+            ([event], [notice], pr | {"labels": item["labels"] + [{"name": "factory:halt"}]}, False),
+            ([event, owner | {"created_at": ago(1), "id": 41}], [notice], pr, False),  # Owner re-parked: stays.
+            ([event], [notice | {"updated_at": ago(1)}], pr, False),
+            ([event], [], pr, False),
+        ):
+            with self.subTest(events=len(events), live=live, notice=comments), \
+                 patch.object(parking, "api", side_effect=[events, comments, live]), \
+                 patch.object(parking, "run") as run, patch.object(parking, "write_json") as write:
+                self.assertEqual(parking.resume_pr(repo, item), "unparked" if unpark else None)
+                if unpark:
+                    run.assert_called_once_with("api", "--method", "DELETE", "repos/org/repo/issues/9/labels/factory%3Aparked")
+                    self.assertEqual(write.call_args.args[2]["body"],
+                                     f"Unparked: head {head} is green and clean.\n\n<!-- factory-repair:unparked:v1:{head} -->")
+                else:
+                    run.assert_not_called()
+                    write.assert_not_called()
+        self.assertIsNone(parking.resume_pr(repo, {"number": 3, "labels": item["labels"]}))  # Issue parks: parking.resume.
