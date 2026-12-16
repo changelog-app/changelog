@@ -93,7 +93,8 @@ def pull(repo, n, head):
 
 
 def screenshot_status(repo, n, head):
-    name = "quick-log-screenshots"
+    """Artifact URLs from both ci-ios shards (space-joined: a GITHUB_OUTPUT line), "pending" or None."""
+    names = ("quick-log-screenshots", "quick-log-screenshots-screens")
     runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}")
     pending = False
     for row in runs["workflow_runs"]:
@@ -106,12 +107,17 @@ def screenshot_status(repo, n, head):
             continue
         if row["conclusion"] != "success":
             continue
-        artifacts = api(f"repos/{repo}/actions/runs/{run_id}/artifacts?name={name}")
-        for artifact in artifacts["artifacts"]:
-            artifact_id = artifact["id"]
-            if (artifact["name"] == name and artifact["expired"] is False
-                    and type(artifact_id) is int and artifact_id > 0):
-                return f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{artifact_id}"
+        urls = []
+        for name in names:
+            artifacts = api(f"repos/{repo}/actions/runs/{run_id}/artifacts?name={name}")
+            for artifact in artifacts["artifacts"]:
+                artifact_id = artifact["id"]
+                if (artifact["name"] == name and artifact["expired"] is False
+                        and type(artifact_id) is int and artifact_id > 0):
+                    urls.append(f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{artifact_id}")
+                    break
+        if urls:
+            return " ".join(urls)
     return "pending" if pending else None
 
 
@@ -264,7 +270,8 @@ def verify():
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={PARTIAL}")
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:
-            if not re.fullmatch(rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*", url):
+            one = rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*"
+            if not re.fullmatch(rf"{one}(?: {one})?", url):
                 raise ValueError("Invalid Quick Log screenshot artifact URL")
             pull(repo, n, head)
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",

@@ -152,7 +152,7 @@ flowchart LR
 
 | Workflow | Responsibility |
 | --- | --- |
-| `ci.yml` | Required `ci-core` + `ci-ios`; Dependabot metadata hint; unsigned simulator and device artifacts from `main`. |
+| `ci.yml` | Required `ci-core` + `ci-ios` (gate over macOS shards `ci-ios-test`, `ci-ios-screens`); Dependabot metadata hint; unsigned simulator and device artifacts from `main`. |
 | `copilot-setup-steps.yml` | Coding agent build environment. |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
 | `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, Dependabot triage, plan retry, repair, status, digest, canary. |
@@ -221,7 +221,8 @@ must-fix → one `@copilot` round via repair, or the local author's next head; r
 verdict in 30 min → admit; both + `factory:critic-skipped`. Diff over 150 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
 After verdict verification, the route job posts a separate comment with the
-bound PR head's `quick-log-screenshots` artifact URL when available.
+bound PR head's `quick-log-screenshots` and `quick-log-screenshots-screens`
+artifact URLs when available.
 Models per role: `.github/factory/models.yml`.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
@@ -406,13 +407,23 @@ Owner ideas still use gh-aw sanitized text.
 ### Builds
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
-completion wakes controller. Red PR `ci-ios` uploads XCTest failure
-screenshots as artifact `ci-ios-failure` (7 days). First boot of any runner
-simulator migrates data; waiting on `bootstatus` beside the build took 8–10 min
-and slowed the build 1.2 → 5.9 min (runs 49693207978, 49777291030). PR ci-ios
-uses the image phone (never ran this app), builds, then boots and tests while
-migration finishes, as merge groups do (first test 1.7 min after build, run
-49780087643). Owner 2026-12-15:
+completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
+shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
+job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX
+capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
+`ci-ios-screens` (PR only: night/night-AX, dark, Increase Contrast capture;
+skipped elsewhere). Night moved to screens: test shard ran 36.7 min with it
+vs screens 20.1 min (run on e9ff12c).
+Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
+migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
+UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
+32 s of 492 s). Factory failure handling (nudges, diagnosis, timeouts,
+starvation, re-queue) reads the shards; the gate only mirrors them.
+Invariant: a shard the gate needs has no `continue-on-error` or `strategy`.
+Red PR shard uploads XCTest failure screenshots as `ci-ios-failure` /
+`ci-ios-screens-failure` (7 days). PR capture uses the image phone (never ran
+this app), builds, then boots and tests while migration finishes; waiting on
+`bootstatus` beside the build slowed it 1.2 → 5.9 min (run 49777291030). Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,

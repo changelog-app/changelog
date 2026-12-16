@@ -82,7 +82,9 @@ def starved(request, run):
     jobs = page["jobs"]
     if page["total_count"] != len(jobs):
         raise ValueError("Incomplete CI jobs")
-    bad = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}]
+    # The ci-ios gate fails whenever a shard does, starved or not: judge the shards (coordinator 2026-12-16).
+    bad = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}
+           and not (j["name"] == "ci-ios" and j["conclusion"] == "failure")]
     return bool(bad) and all(j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"] for j in bad)
 
 
@@ -101,7 +103,7 @@ def timed_out(request, run):
     """Cancelled run whose required job ran steps and hit its timeout: a red failure, never a supersede."""
     page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
     for job in page["jobs"]:
-        if job["name"] in ("ci-core", "ci-ios") and job["conclusion"] == "cancelled" and job["steps"]:
+        if job["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens") and job["conclusion"] == "cancelled" and job["steps"]:
             notes = request("GET", f"check-runs/{job['id']}/annotations?per_page=50")
             if any(n.get("annotation_level") == "failure" and TIMEOUT in str(n.get("message") or "") for n in notes):
                 return True
