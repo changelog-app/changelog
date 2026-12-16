@@ -163,12 +163,13 @@ struct SessionSlot: View {
 private struct SessionMenuStyle: ViewModifier {
   let outlined: Bool
   @Environment(\.pebblePalette) private var palette
+  @Environment(\.colorSchemeContrast) private var contrast
 
   func body(content: Content) -> some View {
     if outlined {
       content
         .buttonStyle(.plain)
-        .overlay { Capsule().strokeBorder(palette.estimateOutline, lineWidth: 1.5) }
+        .overlay { Capsule().strokeBorder(palette.estimateOutline(for: contrast), lineWidth: 1.5) }
     } else {
       content.buttonStyle(PebbleButtonStyle())
     }

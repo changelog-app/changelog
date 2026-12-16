@@ -70,7 +70,7 @@ Names match `pebble-tokens.json > color`. Build a `PebblePalette` struct with on
 | `logButtonGlyph` | `#8E5212` | `#F2B565` | `#E8A15E` | Their glyphs |
 | `stopFill` | `#9A4C1C` | `#F2B565` | `#2C1B0B` | Stop button and accessory Stop |
 | `stopLabel` | `#FFFFFF` | `#2A1A06` | `#F0AC68` | Stop label and glyph |
-| `estimateOutline` | `#957F62` | `#756650` | `#7C5634` | Dashed estimate outline; accessory Switch outline |
+| `estimateOutline` | `#957F62` | `#756650` | `#7C5634` | Dashed estimate outline; accessory Start outline |
 | `tabInactive` | `#62513C` | `#C2B29C` | `#A87244` | Tab labels (mockup) |
 | `tabSelected` | `#2E2418` | `#F5EADB` | `#E8A15E` | Tab tint |
 
@@ -339,7 +339,7 @@ Section rules:
 
 ### Switch
 - On Today: a raised capsule, 44 tall, with `arrow.left.arrow.right` and "Switch to right" or "Switch to left" (`pillLabel`, `textPrimary`).
-- In the accessory: an outlined capsule, 46 tall, with a 1.5 pt `estimateOutline` stroke, no fill, and the same label.
+- On Timeline: a raised capsule in the nursing row. See [pump addendum §5](pump-addendum.md#5-timeline).
 - Switching records the side change at the tap time. The timer keeps running.
   Link each side change to the open start ID
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/222#issuecomment-7719489826)).
@@ -523,7 +523,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Increase Contrast** (`colorSchemeContrast == .increased`):
   - Grain off.
   - Night `controlOutline` width 2.
-  - Estimate outline uses `textSecondary`.
+  - Estimate and outlined accessory Start controls use `textSecondary` for their strokes.
   - Light-mode recessed surfaces get a 1 pt `separator` stroke.
 - **Reduce Motion:** see section 12.
 

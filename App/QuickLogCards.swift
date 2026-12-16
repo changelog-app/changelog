@@ -6,6 +6,7 @@ struct EstimateBox: View {
   let intervalMinutes: Int
 
   @Environment(\.pebblePalette) private var palette
+  @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
     switch estimate {
@@ -54,7 +55,7 @@ struct EstimateBox: View {
     .overlay {
       RoundedRectangle(cornerRadius: Pebble.Radius.estimateBox)
         .strokeBorder(
-          palette.estimateOutline,
+          palette.estimateOutline(for: contrast),
           style: StrokeStyle(
             lineWidth: Pebble.Size.estimateStroke, dash: Pebble.Size.estimateDash)
         )
