@@ -3,7 +3,16 @@ import SwiftUI
 
 @main
 struct ChangelogApp: App {
-  @State private var store = QuickLogStore(journal: CareJournal.shared)
+  @State private var store: QuickLogStore = {
+    #if DEBUG && targetEnvironment(simulator)
+      if ProcessInfo.processInfo.arguments.contains("-syntheticFirstDiaperFailure") {
+        return QuickLogStore(
+          journal: Journal(simulating: .firstDiaper),
+          publisher: SnapshotPublisher(write: { _ in }, reload: {}))
+      }
+    #endif
+    return QuickLogStore(journal: CareJournal.shared)
+  }()
 
   var body: some Scene {
     WindowGroup {
@@ -63,6 +72,14 @@ private struct PebbleRoot: View {
     }
     .sensoryFeedback(.success, trigger: store.savedCount)
     .sensoryFeedback(.warning, trigger: store.failedCount)
+    .onChange(of: store.failedCount) {
+      guard scenePhase == .active, store.phase == .ready, store.banner == nil,
+        let event = store.failures.last
+      else { return }
+      AccessibilityNotification.Announcement(
+        "\(event.failedTitle). Your entry is kept on this screen. Retry or discard."
+      ).post()
+    }
     .task(id: store.savedCount) {
       guard case .saved(let event) = store.banner else { return }
       if scenePhase == .active {
@@ -85,7 +102,7 @@ private struct PebbleRoot: View {
   }
 
   private var showsAccessory: Bool {
-    page == .timeline && scenePhase == .active
+    page == .timeline && scenePhase == .active && store.phase != .unavailable
       && (store.summary?.openNursing != nil || store.summary?.openPump != nil)
   }
 
@@ -108,9 +125,7 @@ private struct PebbleRoot: View {
     case .staleStop(let message): return message
     case .rejected(let reason): return "Change not saved. \(reason)"
     case .unreadable: return "Can't read your journal. Reload it to keep logging."
-    case .failed(let event) where store.phase != .working:
-      let action = store.phase == .unavailable ? "Reload journal" : "Retry"
-      return "\(event.failedTitle). Your entry is kept on this screen. \(action)."
+    case .alreadySaved: return "Already saved. You can remove this entry in Timeline."
     default: return nil
     }
   }

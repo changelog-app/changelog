@@ -45,14 +45,16 @@ struct QuickLogStoreTests {
       let bytes = try Data(contentsOf: url)
       try Data("invalid\n".utf8).write(to: url)
       #expect(await !store.correct(original.id, replacement: nil, expecting: original.value))
-      #expect(store.phase == .retryable)
+      #expect(store.phase == .unavailable)
       try bytes.write(to: url)
     }
 
     let stop = CareEvent(kind: .pumpStop(startID: original.id))
     try await journal.append(stop)
     if retryDelete {
-      #expect(await !store.retry())
+      let failed = try #require(store.failures.first)
+      #expect(await !store.retry(failed.id))
+      #expect(store.resultID == failed.id)
     } else {
       let draft = Entry.pumping(start: original.value.date.addingTimeInterval(-60))
       #expect(await !store.correct(original.id, replacement: draft, expecting: original.value))
@@ -113,14 +115,16 @@ struct QuickLogStoreTests {
     #expect(store.summary?.openNursing == nursing)
     #expect(await !store.save(.pumpStop(startID: pump.id)))
     #expect(store.confirmedPumpStop == nil)
-    #expect(store.pumpAmountTarget(for: pump.id) == nil)
-    #expect(await store.retry())
+    let failedStop = try #require(store.failures.first)
+    #expect(store.summary?.openPump == nil)
+    #expect(await store.retry(failedStop.id))
     let stop = try #require(store.confirmedPumpStop)
     #expect(store.pumpAmountTarget(for: pump.id) == stop.id)
     #expect(stop.kind == .pumpStop(startID: pump.id))
     #expect(await !store.save(.stopUndone(stopID: stop.id)))
     #expect(store.confirmedPumpStop == stop)
-    #expect(await store.retry())
+    let failedUndo = try #require(store.failures.first)
+    #expect(await store.retry(failedUndo.id))
     #expect(store.confirmedPumpStop == nil)
     #expect(store.summary?.openPump == pump)
     #expect(store.summary?.openNursing == nursing)
@@ -290,9 +294,10 @@ extension QuickLogStoreTests {
     await store.refresh()
     try Data("invalid\n".utf8).write(to: url)
     #expect(await !store.correct(bottle.id, replacement: nil))
-    #expect(store.phase == .retryable)
+    #expect(store.phase == .unavailable)
     try FileManager.default.removeItem(at: url)
-    #expect(await !store.retry())
+    let failed = try #require(store.failures.first)
+    #expect(await !store.retry(failed.id))
     #expect(store.phase == .ready)
     #expect(store.banner == .rejected("This entry couldn't be found."))
     #expect(store.undoEntry == nil)
@@ -314,10 +319,11 @@ extension QuickLogStoreTests {
     #expect(probe.calls == launched)
     let original = try #require(store.entries.first)
     #expect(await !store.correct(bottle.id, replacement: nil))
-    #expect(store.summary?.lastBottle == bottle)
+    #expect(store.summary?.lastBottle == nil)
     #expect(store.undoEntry == nil)
     #expect(probe.calls == launched)
-    #expect(await store.retry())
+    let failed = try #require(store.failures.first)
+    #expect(await store.retry(failed.id))
     let removed = launched + [.write(feed: nil, diaper: nil), .reload]
     #expect(probe.calls == removed)
     #expect(store.savedCount == 1)
@@ -349,15 +355,12 @@ extension QuickLogStoreTests {
 
     let saved = await store.save(.diaper(.wet))
     #expect(!saved)
-    guard case .failed(let original) = store.banner else {
-      Issue.record("Expected to keep the unconfirmed entry")
-      return
-    }
+    let original = try #require(store.failures.first)
     #expect(store.savedCount == 0)
     #expect(store.failedCount == 1)
 
     if !writeLanded {
-      let retried = await store.retry()
+      let retried = await store.retry(original.id)
       #expect(!retried)
       #expect(store.phase == .unavailable)
       #expect(store.savedCount == 0)
@@ -365,15 +368,15 @@ extension QuickLogStoreTests {
       // Simulate storage becoming readable again, without the pending entry.
       try FileManager.default.removeItem(at: url)
       await store.refresh()
-      #expect(store.phase == .retryable)
-      #expect(store.banner == .failed(original))
+      #expect(store.phase == .ready)
+      #expect(store.failures == [original])
     }
 
-    let confirmed = await store.retry()
+    let confirmed = await store.retry(original.id)
     #expect(confirmed)
     #expect(store.banner == .saved(original))
     #expect(store.phase == .ready)
-    let repeated = await store.retry()
+    let repeated = await store.retry(original.id)
     #expect(!repeated)
     await store.refresh()
     #expect(store.savedCount == 1)

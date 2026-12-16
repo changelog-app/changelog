@@ -367,8 +367,9 @@ Section rules:
 ### Failed banner
 - Same shape, with leading `exclamationmark.circle`.
 - Title "Couldn't save the feed"; subtitle "Your entry is kept on this screen."
-- Trailing raised capsule "Retry" with `arrow.counterclockwise`.
-- Stays until Retry succeeds or the user dismisses it. Keep the unsaved entry in memory and on screen, with no success haptic.
+- Each failed entry has its own banner. Retry is primary; Discard drops the pending entry without confirmation or a write.
+- Both buttons have 44 pt targets and entry-specific VoiceOver labels. Stack them at accessibility text sizes.
+- Keep other log controls enabled while the journal is readable, including Stop and Switch. No success haptic for a failed save.
 
 ### Nav buttons
 - 44 pt glass circles in the toolbar (`ToolbarItem(placement: .topBarTrailing)`).
@@ -456,7 +457,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Banners**
 - Saved: "Feed saved on this iPhone" / "Waiting to sync with Partner". For other entries: "Wet diaper saved on this iPhone", "Bottle saved on this iPhone". After sync confirms: "Synced with Partner".
-- Failed: "Couldn't save the feed" / "Your entry is kept on this screen." / "Retry".
+- Failed: "Couldn't save the feed" / "Your entry is kept on this screen." / "Retry" / "Discard".
 
 **Empty states**
 - Today: "Nothing here yet. Your first entry starts the day."

@@ -196,20 +196,19 @@ struct EntryEditor: View {
   }
 
   private func submit(_ replacement: Entry?) {
+    let eventID = UUID()
     Task {
       let saved: Bool
       if replacement != nil, let pumpAmountChange {
-        saved = await store.save(pumpAmountChange)
+        saved = await store.save(CareEvent(id: eventID, kind: pumpAmountChange))
       } else {
-        saved = await store.correct(entry.id, replacement: replacement, expecting: entry.value)
+        saved = await store.correct(
+          entry.id, replacement: replacement, expecting: entry.value, eventID: eventID)
       }
-      if saved {
+      if saved || store.failures.contains(where: { $0.id == eventID }) {
         dismiss()
-      } else {
-        switch store.banner {
-        case .failed, .rejected: dismiss()
-        default: break
-        }
+      } else if case .rejected = store.banner, store.resultID == eventID {
+        dismiss()
       }
     }
   }

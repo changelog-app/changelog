@@ -6,7 +6,7 @@ import Observation
 @Observable
 final class QuickLogStore {
   enum Phase {
-    case unloaded, working, ready, retryable, unavailable
+    case unloaded, working, ready, unavailable
   }
 
   enum Banner: Equatable {
@@ -14,6 +14,7 @@ final class QuickLogStore {
     case failed(CareEvent)
     case rejected(String)
     case staleStop(String)
+    case alreadySaved
     case unreadable
   }
 
@@ -21,8 +22,8 @@ final class QuickLogStore {
   private let publisher: SnapshotPublisher
   private var events: [CareEvent] = []
   private var timeline = Timeline(events: [])
-  private var pendingRemoval: TimelineEntry?
-  private var expectedEntry: Entry?
+  private var pendingRemovals: [UUID: TimelineEntry] = [:]
+  private var expectedEntries: [UUID: Entry] = [:]
   var confirmedPumpStop: CareEvent?
   var timelinePastPumpPresented = false
   private(set) var resumedNursing = false
@@ -31,6 +32,8 @@ final class QuickLogStore {
   private(set) var phase: Phase = .unloaded
   private(set) var summary: Summary?
   private(set) var banner: Banner?
+  private(set) var resultID: UUID?
+  private(set) var failures: [CareEvent] = []
   private(set) var savedCount = 0
   private(set) var failedCount = 0
 
@@ -47,31 +50,27 @@ final class QuickLogStore {
 
   func refresh() async {
     guard phase != .working else { return }
-    let pending: CareEvent?
-    if case .failed(let event) = banner {
-      pending = event
-    } else {
-      pending = nil
-    }
+    let pending = failures
     phase = .working
-    guard await load(recovering: pending, publish: summary == nil || pending != nil) else {
+    guard await load(recovering: pending, publish: summary == nil || !pending.isEmpty) else {
       return
     }
-    if let pending {
-      if events.contains(pending) {
-        confirm(pending)
-      } else {
-        phase = .retryable
-      }
-    } else {
-      if banner == .unreadable { banner = nil }
-      phase = .ready
+    if banner == .unreadable { show(nil) }
+    for event in pending where events.contains(event) {
+      confirm(event)
     }
+    phase = .ready
   }
 
   func save(_ kind: CareEvent.Kind, at date: Date = Date()) async -> Bool {
-    guard phase == .ready, let summary else { return false }
-    switch kind {
+    await save(CareEvent(date: date, kind: kind))
+  }
+
+  func save(_ event: CareEvent) async -> Bool {
+    guard phase == .ready, let summary, !failures.contains(where: { $0.id == event.id }) else {
+      return false
+    }
+    switch event.kind {
     case .nursingStart where summary.openNursing != nil: return false
     case .nursingSwitch(let id, _) where summary.openNursing?.id != id: return false
     case .pumpStart where summary.openPump != nil: return false
@@ -79,8 +78,8 @@ final class QuickLogStore {
     }
 
     phase = .working
-    banner = nil
-    return await append(CareEvent(date: date, kind: kind))
+    show(nil)
+    return await append(event)
   }
 
   func validation(for id: UUID, replacement: Entry?) -> String? {
@@ -100,8 +99,11 @@ final class QuickLogStore {
     }
   }
 
-  func correct(_ id: UUID, replacement: Entry?, expecting value: Entry? = nil) async -> Bool {
-    guard phase == .ready, value != nil || validation(for: id, replacement: replacement) == nil
+  func correct(_ id: UUID, replacement: Entry?, expecting value: Entry? = nil, eventID: UUID = UUID())
+    async -> Bool
+  {
+    guard phase == .ready, !failures.contains(where: { $0.id == eventID }),
+      value != nil || validation(for: id, replacement: replacement) == nil
     else {
       return false
     }
@@ -109,10 +111,10 @@ final class QuickLogStore {
       guard let original = value ?? entries.first(where: { $0.id == id })?.value else {
         return false
       }
-      pendingRemoval = TimelineEntry(id: id, value: original)
+      pendingRemovals[eventID] = TimelineEntry(id: id, value: original)
     }
-    expectedEntry = value
-    return await save(.correction(entryID: id, replacement: replacement))
+    expectedEntries[eventID] = value
+    return await save(CareEvent(id: eventID, kind: .correction(entryID: id, replacement: replacement)))
   }
 
   func undo() async -> Bool {
@@ -120,10 +122,11 @@ final class QuickLogStore {
     return await correct(undoEntry.id, replacement: undoEntry.value)
   }
 
-  func retry() async -> Bool {
-    guard phase == .retryable, case .failed(let event) = banner else { return false }
+  func retry(_ id: UUID) async -> Bool {
+    guard phase != .working, let event = failures.first(where: { $0.id == id }) else { return false }
     phase = .working
-    guard await load(recovering: event, publish: true) else { return false }
+    show(nil)
+    guard await load(recovering: [event], publish: true) else { return false }
     if events.contains(event) {
       confirm(event)
       return true
@@ -131,75 +134,113 @@ final class QuickLogStore {
     return await append(event)
   }
 
+  func discard(_ id: UUID) async {
+    guard phase != .working, let event = failures.first(where: { $0.id == id }) else { return }
+    phase = .working
+    forget(id)
+    guard await load(recovering: [event], publish: true) else {
+      summary = nil
+      return
+    }
+    if events.contains(event) {
+      show(.alreadySaved, id: id)
+    } else if resultID == id || banner == .unreadable {
+      show(nil)
+    }
+    phase = .ready
+  }
+
+  private func forget(_ id: UUID) {
+    failures.removeAll { $0.id == id }
+    expectedEntries.removeValue(forKey: id)
+    pendingRemovals.removeValue(forKey: id)
+  }
+
+  private func show(_ banner: Banner?, id: UUID? = nil) {
+    self.banner = banner
+    resultID = id
+  }
+
   func dismissSaved(_ eventID: UUID) {
-    if case .saved(let event) = banner, event.id == eventID { banner = nil }
+    if case .saved(let event) = banner, event.id == eventID { show(nil) }
   }
 
   private func append(_ event: CareEvent) async -> Bool {
     let result = await CareLog.commit(
-      event, expecting: expectedEntry, journal: journal, publisher: publisher)
+      event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher)
     switch result {
     case .invalidCorrection(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
-      pendingRemoval = nil
-      expectedEntry = nil
+      forget(event.id)
       failedCount += 1
       if error == .entryChanged {
-        guard await load(recovering: nil) else { return false }
+        guard await load() else { return false }
       }
-      banner = .rejected(Self.message(for: error))
+      show(.rejected(Self.message(for: error)), id: event.id)
       phase = .ready
       return false
     case .saved:
-      expectedEntry = nil
       // Reload entries written by shortcuts since the last refresh.
-      if await load(recovering: nil) {
+      if await load() {
         confirm(event)
       } else {
         updateUndo(for: event)
+        forget(event.id)
         savedCount += 1
       }
       return true
     case .alreadyRunning, .notRunning, .feedChanged:
-      if await load(recovering: nil) {
+      let wasPending = failures.contains { $0.id == event.id }
+      forget(event.id)
+      if await load() {
         phase = .ready
         switch event.kind {
         case .nursingStop(let id), .pumpStop(let id):
-          banner = .staleStop(staleStopMessage(for: id))
+          show(.staleStop(staleStopMessage(for: id)), id: event.id)
         case .pumpAmount, .stopUndone:
-          banner = .rejected("This session changed. Check Timeline.")
+          show(.rejected("This session changed. Check Timeline."), id: event.id)
         case .pump:
-          banner = .rejected("Check the amount, duration and end time.")
-        default: banner = nil
+          show(.rejected("Check the amount, duration and end time."), id: event.id)
+        default:
+          if wasPending { show(.rejected("This session changed. Check Timeline."), id: event.id) }
         }
       }
       return false
     case .needsFirstUnlock, .notConfirmed:
       // Verification can fail after a write lands. Retry must check the same event.
-      banner = .failed(event)
-      phase = .retryable
+      failures.removeAll { $0.id == event.id }
+      failures.append(event)
+      if await load() { phase = .ready }
       failedCount += 1
       return false
     }
   }
 
-  private func load(recovering event: CareEvent?, publish: Bool = false) async -> Bool {
+  private func load(recovering pending: [CareEvent] = [], publish: Bool = false) async -> Bool {
     do {
-      events = try await CareLog.load(
-        journal: journal, recovering: event, publisher: publish ? publisher : nil)
+      events = try await Self.snapshot(
+        journal: journal, pending: pending, publisher: publish ? publisher : nil)
       project()
       return true
     } catch {
       // Keep the last known summary (including the timer) behind disabled controls.
       phase = .unavailable
-      if let event {
-        banner = .failed(event)
-        failedCount += 1
-      } else {
-        banner = .unreadable
-      }
+      show(.unreadable)
       return false
     }
+  }
+
+  private static func snapshot(
+    journal: isolated Journal, pending: [CareEvent], publisher: SnapshotPublisher?
+  ) throws -> [CareEvent] {
+    // One synchronized replay for the batch; publish only from this journal turn.
+    let events = try journal.load(recovering: pending.first)
+    for event in pending.dropFirst()
+    where events.contains(where: { $0.id == event.id && $0 != event }) {
+      throw JournalError.verificationFailed
+    }
+    if pending.isEmpty || pending.contains(where: events.contains) { publisher?.publish(events) }
+    return events
   }
 
   private func project() {
@@ -208,8 +249,8 @@ final class QuickLogStore {
   }
 
   private func confirm(_ event: CareEvent) {
-    expectedEntry = nil
     updateUndo(for: event)
+    forget(event.id)
     switch event.kind {
     case .pumpStop(let startID) where pumpAmountTarget(for: startID) == event.id:
       confirmedPumpStop = event
@@ -224,7 +265,7 @@ final class QuickLogStore {
       confirmedPumpStop = nil
     default: break
     }
-    banner = .saved(event)
+    show(.saved(event), id: event.id)
     phase = .ready
     savedCount += 1
   }
@@ -246,8 +287,7 @@ final class QuickLogStore {
   private func updateUndo(for event: CareEvent) {
     if case .correction(let id, let replacement) = event.kind {
       if replacement == nil {
-        undoEntry = pendingRemoval
-        pendingRemoval = nil
+        undoEntry = pendingRemovals[event.id]
       } else if undoEntry?.id == id {
         undoEntry = nil
       }
