@@ -345,3 +345,13 @@ Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
 verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.
+
+QA tour (owner request 2026-12-15): CI job `qa-tour` (`main` push touching
+`App/`, `Packages/`, `QATour/` or `project.yml`, or dispatch; `macos-26`;
+never required) runs UI test target `QATour` on a fresh simulator with
+synthetic entries via `scripts/qa-tour.sh`. Every shipped flow in light,
+dark and night, main screens at AX5. Per step: screenshot, accessibility
+audit, timing, status (`pass`, `fail`, `skipped` = not shipped, `uncovered`
+= shipped without steps). Artifact `qa-tour` (14 days): PNGs +
+`manifest.json`. Failed steps → warnings + job summary; only a broken
+harness fails the job. `ci-ios` builds `QATour`, skips running it.

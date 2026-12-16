@@ -80,7 +80,7 @@ else:
         self.assertEqual(args, [
             "-project", "Changelog.xcodeproj", "-scheme", "Changelog",
             "-destination", f"platform=iOS Simulator,id={device['udid']}",
-            "CODE_SIGNING_ALLOWED=NO", "build", "test",
+            "CODE_SIGNING_ALLOWED=NO", "-skip-testing:QATour", "build", "test",
         ])
 
     def test_prefers_iphone_17_on_newest_matching_ios_runtime(self):
@@ -107,7 +107,7 @@ else:
         # Build while the fresh simulator's first boot migrates data (~6 min, run 49653330748); test after boot.
         self.assertEqual(args, [
             *common[:7], "build-for-testing",
-            "appearance light", *common, f"-skip-testing:{test}",
+            "appearance light", *common, f"-skip-testing:{test}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
