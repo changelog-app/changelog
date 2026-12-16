@@ -11,18 +11,30 @@ struct PebbleStyleTests {
 
   @MainActor @Test func dayRestoresDefaultTabTintFromAnotherTab() {
     let tabs = UITabBarController()
-    let today = NightTabStyle.Controller()
-    let timeline = NightTabStyle.Controller()
+    let images = NightTabStyle.Images()
+    let today = NightTabStyle.Controller(images: images)
+    let timeline = NightTabStyle.Controller(images: images)
+    today.tabBarItem.image = UIImage(systemName: "clock")
+    timeline.tabBarItem.image = UIImage(systemName: "list.bullet")
     tabs.setViewControllers([today, timeline], animated: false)
+    let original = today.tabBarItem.image
 
     today.update(mode: .night)
     #expect(tabs.tabBar.unselectedItemTintColor == UIColor(Pebble.palette(for: .night).tabInactive))
+    for item in tabs.tabBar.items ?? [] {
+      #expect(item.image?.renderingMode == .alwaysOriginal)
+      #expect(item.selectedImage?.renderingMode == .alwaysOriginal)
+      #expect(item.image?.isSymbolImage == false)
+      #expect(item.selectedImage?.isSymbolImage == false)
+    }
 
     tabs.selectedIndex = 1
     timeline.update(mode: .night)
     #expect(tabs.tabBar.unselectedItemTintColor == UIColor(Pebble.palette(for: .night).tabInactive))
     timeline.update(mode: .light)
     #expect(tabs.tabBar.unselectedItemTintColor == nil)
+    #expect(today.tabBarItem.image === original)
+    #expect(today.tabBarItem.selectedImage == nil)
   }
 
   @MainActor @Test func todayChipGrowsAtAX5WithinCap() {
