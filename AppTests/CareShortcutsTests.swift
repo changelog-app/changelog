@@ -258,7 +258,7 @@ extension CareShortcutsTests {
   }
 
   @Test func lastFeedDoesNotReadOutOriginalOrEditedNotes() async throws {
-    try await withEnvironment { env in
+    try await Self.withEnvironment { env, _ in
       let note = CareEvent(kind: .note("Synthetic first note"))
       try await env.journal.append(note)
       let question = LastFeedIntent()
