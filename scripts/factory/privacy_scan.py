@@ -28,10 +28,17 @@ def pushed_text(before, after):
     return "\n".join([*paths, git("log", "--format=%B", f"{before}..{after}"), *added])
 
 
+def nonpublic(before, after):
+    """SHAs in before..after whose author or committer address is not a GitHub noreply one."""
+    if not (SHA.fullmatch(before) and SHA.fullmatch(after)) or set(before) == {"0"}:
+        raise ValueError("Unsupported commit range")
+    rows = (line.split() for line in git("log", "--format=%H %ae %ce", f"{before}..{after}").splitlines())
+    return [sha for sha, *emails in rows if not all(NOREPLY.fullmatch(email.lower()) for email in emails)]
+
+
 def identities_public(before, after):
     """Every pushed commit must carry GitHub noreply author and committer addresses."""
-    emails = git("log", "--format=%ae%n%ce", f"{before}..{after}").split()
-    return all(NOREPLY.fullmatch(email.lower()) for email in emails)
+    return not nonpublic(before, after)
 
 
 def app(method, path, payload=None):
@@ -73,10 +80,19 @@ def main(argv):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print(f"hit={str(hit).lower()}", file=output)
         print("privacy check failed" if hit else "privacy check passed")
+    elif argv == ["identities"]:
+        # ci-core on PRs and merge groups (coordinator 2026-12-16, #347: a laptop merge used a private address).
+        # SHAs only: never print an address.
+        bad = nonpublic(before, after)
+        for sha in bad:
+            print(f"::error::Commit {sha} needs a GitHub noreply author and committer address.")
+        if bad:
+            raise SystemExit(1)
+        print("commit identities public")
     elif argv == ["revert"]:
         print(f"Opened revert #{revert(os.environ['GH_REPO'], before, after)}.")
     else:
-        raise SystemExit("usage: privacy_scan scan|revert")
+        raise SystemExit("usage: privacy_scan scan|identities|revert")
 
 
 if __name__ == "__main__":

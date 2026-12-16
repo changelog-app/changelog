@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.factory import privacy, privacy_scan as scan, retro
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 REPO = "example/factory"
 BEFORE, AFTER = "a" * 40, "b" * 40
@@ -61,6 +62,45 @@ class PushedRangeTests(unittest.TestCase):
                                           ("3+dev@users.noreply.github.com", "ci@example.invalid")):
                     with self.subTest(author=author, committer=committer):
                         self.assertFalse(scan.identities_public(good, commit(author, committer)))
+
+    def test_ci_fails_pr_commits_with_a_private_address_naming_only_the_sha(self):
+        # #347: merge 8d21e8d carried a laptop's global address into main.
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args, **env):
+                return subprocess.check_output(["git", "-C", directory, *args], text=True,
+                                               env=os.environ | env).strip()
+
+            def commit(author, committer):
+                Path(directory, "f.txt").write_text(author + committer)
+                git("add", "-A")
+                git("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "x",
+                    GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL=author, GIT_COMMITTER_NAME="c", GIT_COMMITTER_EMAIL=committer)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            base = commit("1+bot@users.noreply.github.com", "noreply@github.com")
+            good = commit("2+dev@users.noreply.github.com", "noreply@github.com")
+            bad = commit("2+dev@users.noreply.github.com", "laptop@example.invalid")
+            def run(after):
+                printed = io.StringIO()
+                with patch.dict(os.environ, {"BEFORE": base, "AFTER": after}), \
+                        patch.object(scan, "git", lambda *args: git(*args)), contextlib.redirect_stdout(printed):
+                    try:
+                        scan.main(["identities"])
+                        return 0, printed.getvalue()
+                    except SystemExit as stop:
+                        return stop.code, printed.getvalue()
+            self.assertEqual(run(good), (0, "commit identities public\n"))
+            code, out = run(bad)
+            self.assertEqual(code, 1)
+            self.assertIn(bad, out)
+            self.assertNotIn(good, out)
+            self.assertNotIn("example.invalid", out)
+        step = next(s for s in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-core"]["steps"]
+                    if s.get("name") == "Check commit identities")
+        self.assertEqual(step["run"], "python3 -m scripts.factory.privacy_scan identities")
+        self.assertIn("pull_request", step["if"])
+        self.assertIn("merge_group", step["if"])
 
     def test_identity_failure_alone_reports_a_hit(self):
         with tempfile.TemporaryDirectory() as directory:

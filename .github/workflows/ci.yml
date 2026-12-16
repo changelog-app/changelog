@@ -76,6 +76,14 @@ jobs:
           scripts/check-migrations.sh "$BASE_SHA" "$HEAD_SHA"
           deno check --no-remote --no-npm supabase/functions
           deno test --no-remote --no-npm supabase/functions
+      - name: Check commit identities
+        # Coordinator 2026-12-16 (#347: a laptop merge used a private address): every PR and merge-group commit
+        # carries GitHub noreply author and committer addresses. SHAs only, never an address.
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: python3 -m scripts.factory.privacy_scan identities
       - name: Scan secrets and workflows
         run: |
           # Tested commit's history only: fetch-depth 0 fetches every branch, and gitleaks defaults to --all, so
