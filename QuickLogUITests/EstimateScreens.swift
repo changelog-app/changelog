@@ -66,6 +66,13 @@ extension QuickLogScreenshotTests {
     let matchingPixels = offsets.count { offset in
       expected.indices.allSatisfy { abs(Int(data[offset + $0]) - expected[$0]) <= 8 }
     }
-    XCTAssertGreaterThan(matchingPixels, 8, "\(name) missing the textSecondary stroke")
+    // #296: 0 matches twice. Name the colours the strip does hold (standard outline 957F62 = contrast not applied).
+    let colors = Dictionary(grouping: offsets) { offset in
+      (0..<3).reduce(0) { $0 << 8 | Int(data[offset + $1]) }
+    }.mapValues(\.count).sorted { $0.value > $1.value }.prefix(4)
+      .map { String(format: "%06lX×%ld", $0.key, $0.value) }.joined(separator: ", ")
+    XCTAssertGreaterThan(
+      matchingPixels, 8,
+      "\(name) missing the textSecondary stroke \(String(format: "%06X", outline.rgb)); strip holds \(colors)")
   }
 }
