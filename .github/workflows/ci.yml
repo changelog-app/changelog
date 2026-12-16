@@ -190,9 +190,9 @@ jobs:
           result_args=()
           dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-            sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
-            trap 'xcrun simctl delete "$sim_udid"' EXIT
-            # A fresh simulator's first boot spends ~6 min in data migration (run 49653330748): build meanwhile.
+            # Reuse the image's phone: it boots in about 1 min; a created one spent 4.5-7.8 min migrating
+            # data (runs 49653330748, 49669399672, 49682719243). Isolation: the app is uninstalled before each
+            # capture run, so every run starts from a fresh install with the same synthetic launch arguments.
             xcrun simctl bootstatus "$sim_udid" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
             boot=$!
             export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
@@ -207,9 +207,16 @@ jobs:
             xcodebuild "${build_args[@]}" build-for-testing
             wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
             tail -n 1 "$RUNNER_TEMP/boot.log"
+            # Not installed yet is fine; still installed after uninstall stops the run.
+            fresh() {
+              xcrun simctl uninstall "$sim_udid" com.kivarsha.changelog 2>/dev/null ||
+                ! xcrun simctl get_app_container "$sim_udid" com.kivarsha.changelog >/dev/null 2>&1
+            }
+            fresh
             xcrun simctl ui "$sim_udid" appearance light
             xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" \
               -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
+            fresh
             xcrun simctl ui "$sim_udid" appearance dark
             xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
               -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building

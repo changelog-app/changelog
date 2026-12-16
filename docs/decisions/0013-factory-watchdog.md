@@ -33,7 +33,8 @@ Stall alert: after complete inventory, oldest eligible item with four hours
 of no observed progress (ties by number) gets one Decisions card per item
 and progress timestamp: number, UTC timestamp, what was checked. Exclude
 work awaiting owner decision, halted, parked, blocked (label or open native
-`blocked_by`) or rejected. Keep
+`blocked_by`), rejected, or planned and unassigned while the Copilot seat cap is
+full (coordinator relay 2026-12-15, #261/#264). Keep
 repair attempts, safety alerts and weekly digest separate. Decisions holds
 only owner decisions and incident cards (stall; autonomy-gate failure and
 privacy hit added later).

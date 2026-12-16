@@ -93,6 +93,33 @@ class ReportTests(unittest.TestCase):
             retro.report(REPO, now)
         post.assert_not_called()
 
+    def test_planned_idea_waiting_for_a_seat_is_not_a_stall(self):
+        # #261, #264: planned at 16:5xZ, waiting on the FIFO cap (3); "No progress" cards at 00:05Z and 00:55Z.
+        now, stamp = datetime(2026, 12, 14, tzinfo=timezone.utc), "2026-12-13T04:05:06Z"
+        def item(n, assignees=()):
+            return {"number": n, "labels": [{"name": "plan:posted"}], "assignees": list(assignees), "updated_at": stamp,
+                    "user": {"id": 29, "login": "fixture"}, "title": "Synthetic idea"}
+        copilot = {"id": retro.COPILOT, "login": "Copilot"}
+        status = {"number": 147, "state": "open", "labels": [], "user": {"id": retro.BOT_ID}, "body": retro.MARKER}
+        def run(issues, limit="3"):
+            def read(path, **kwargs):
+                if path.endswith("/issues/147"):
+                    return status
+                if path.endswith("/rules/branches/main"):
+                    return [{"type": "required_status_checks", "parameters": {"required_status_checks": [
+                        {"context": "ci-core"}, {"context": "ci-ios"}]}}]
+                return issues if "/issues?" in path else []
+            with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE="",
+                            ADMISSION_RESULT="skipped", ASSIGN_LIMIT=limit), \
+                    patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json"), \
+                    patch.object(retro.health_cards, "publish") as cards, patch.object(retro, "digest"):
+                retro.report(REPO, now)
+            return sorted(n for _, n, _ in cards.call_args.args[1])
+        busy = [item(n, [copilot]) for n in (10, 11, 12)]
+        self.assertEqual(run([item(2), *busy]), [10, 11, 12])
+        self.assertEqual(run([item(2), *busy[:2]]), [2, 10, 11])  # A free seat: waiting is a stall again.
+        self.assertEqual(run([item(2), *busy], limit="4"), [2, 10, 11, 12])
+
     def test_stall_card_skips_ideas_waiting_on_an_open_blocked_by(self):
         # #234 is blocked_by open #233 on purpose; the card hit #79 as "No progress on #234".
         from scripts.factory import health_cards

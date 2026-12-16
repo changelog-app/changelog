@@ -21,7 +21,7 @@ def phone(name, number, available=True):
 
 
 class CIIOSSimulatorTests(unittest.TestCase):
-    def run_build(self, *inventories, capture=False, boot_fails=False):
+    def run_build(self, *inventories, capture=False, boot_fails=False, uninstall=""):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
         build = next(step for step in steps if step.get("name") == "Build and test simulator")
         self.assertEqual(build["shell"], "bash")
@@ -45,9 +45,15 @@ elif sys.argv[1:] == ["simctl", "list", "devices", "available", "-j"]:
     print(json.dumps(inventory))
 elif sys.argv[1:3] == ["simctl", "create"]:
     print("FRESH-UDID")
-elif sys.argv[1:5] == ["simctl", "ui", "FRESH-UDID", "appearance"]:
+elif sys.argv[1:3] == ["simctl", "ui"] and sys.argv[4] == "appearance":
     with open("build-args", "a") as log:
         print(f"appearance {sys.argv[5]}", file=log)
+elif sys.argv[1:3] == ["simctl", "uninstall"]:
+    with open("build-args", "a") as log:
+        print(f"uninstall {sys.argv[4]}", file=log)
+    sys.exit(1 if os.environ.get("UNINSTALL") in ("missing", "stuck") else 0)
+elif sys.argv[1:3] == ["simctl", "get_app_container"]:
+    sys.exit(0 if os.environ.get("UNINSTALL") == "stuck" else 1)
 elif sys.argv[1:3] == ["simctl", "bootstatus"]:
     sys.exit(1 if os.environ.get("BOOT_FAILS") else 0)
 elif sys.argv[1:3] == ["simctl", "delete"]:
@@ -68,7 +74,7 @@ else:
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "INVENTORIES": json.dumps(inventories),
                     "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": directory,
-                    **({"BOOT_FAILS": "1"} if boot_fails else {}),
+                    **({"BOOT_FAILS": "1"} if boot_fails else {}), "UNINSTALL": uninstall,
                 },
             )
             delays = (root / "delays").read_text().splitlines() if (root / "delays").exists() else []
@@ -95,23 +101,35 @@ else:
         self.assert_build(args, preferred)
         self.assertIn(f"iPhone 17, iOS 26.10 ({preferred['udid']})", result.stdout)
 
-    def test_pull_request_sets_simulator_appearance_before_each_capture_run(self):
+    def test_pull_request_reuses_the_image_phone_with_a_fresh_install_per_capture_run(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True)
+        # Created simulators spent 4.5-7.8 min migrating data; the image phone is reused, app uninstalled per run.
+        device = phone("iPhone 17", 1)
+        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [device]}}, capture=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         common = [
-            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination", "platform=iOS Simulator,id=FRESH-UDID",
+            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination",
+            f"platform=iOS Simulator,id={device['udid']}",
             "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
         ]
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
-        # Build while the fresh simulator's first boot migrates data (~6 min, run 49653330748); test after boot.
         self.assertEqual(args, [
             *common[:7], "build-for-testing",
-            "appearance light", *common, f"-skip-testing:{test}",
+            "uninstall com.kivarsha.changelog", "appearance light", *common, f"-skip-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
-            "appearance dark", *common, f"-only-testing:{test}",
+            "uninstall com.kivarsha.changelog", "appearance dark", *common, f"-only-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
         ])
+        self.assertNotIn("create", " ".join(args))
+
+    def test_capture_runs_only_on_a_phone_without_the_app(self):
+        inventory = {"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}
+        result, _, _, args = self.run_build(inventory, capture=True, uninstall="missing")  # first run: not installed
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(args[-1], "test-without-building")
+        result, _, _, args = self.run_build(inventory, capture=True, uninstall="stuck")  # isolation not proven
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("test-without-building", args)
 
     def test_failed_background_boot_stops_before_any_test(self):
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
