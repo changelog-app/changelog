@@ -21,9 +21,11 @@ final class WidgetScreenshotTests: XCTestCase {
     try addHomeWidget(on: springboard)
     try capture(on: springboard, row: "Diaper", family: "home", mode: "light", since: seedStart)
     try addLockWidget(on: springboard)
-    try capture(on: springboard, row: "Last change", family: "lock", mode: "light", since: seedStart)
-    // Place once, capture both appearances: a second fresh simulator costs a 7-11 min first-boot
-    // migration (coordinator 2026-12-16: widgets run in ci-ios-screens). Widgets follow the system.
+    try capture(
+      on: springboard, row: "Last change", family: "lock", mode: "light", since: seedStart)
+    // Place once, capture both appearances: a second fresh simulator costs a 7-11 min
+    // first-boot migration (coordinator 2026-12-16: widgets run in ci-ios-screens).
+    // Widgets follow the system.
     XCUIDevice.shared.appearance = .dark
     settle()
     try capture(on: springboard, row: "Last change", family: "lock", mode: "dark", since: seedStart)

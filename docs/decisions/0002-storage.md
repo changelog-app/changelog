@@ -31,6 +31,11 @@ Sync opt-in rewrites history once to v2 by staged swap
 beside the journal as a protected copy for 7 days, then delete it
 ([recorded choice B on #278](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)).
 
+[Recorded choice A on #234](https://github.com/changelog-app/changelog/issues/234#issuecomment-7732021160):
+manual restore may rewrite the journal to merge missing events by ID. Verify a
+protected sibling file before replacing the journal atomically. Keep every
+existing complete record. Normal logging still appends.
+
 Sync each append to disk and read it back before confirming a save. Replay
 complete lines on launch; discard an incomplete final line before the next
 append. Match nursing stops and side switches to the open start by event ID.

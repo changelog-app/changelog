@@ -6,8 +6,9 @@
 #   ci-ios.sh failures test|screens   export XCTest failure attachments to $RUNNER_TEMP/ci-ios-failure
 set -euo pipefail
 
-night_ax_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX
-dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
+suite=QuickLogUITests/QuickLogScreenshotTests
+night_ax_test=$suite/testSyntheticQuickLogNightAX
+dark_tests=("$suite/testSyntheticQuickLogDark" "$suite/testBackupExportDark" "$suite/testBackupRestoreDark")
 contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
 
 bundles() {
@@ -103,7 +104,7 @@ run_shard() {
   # widgets add ~1.5 min (#313 run 49762571216).
   if [[ "$shard" == test ]]; then
     xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$night_ax_test" \
-      "-skip-testing:$dark_test" "-skip-testing:$contrast_test" -skip-testing:QATour \
+      "${dark_tests[@]/#/-skip-testing:}" "-skip-testing:$contrast_test" -skip-testing:QATour \
       -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
     return
   fi
@@ -118,7 +119,7 @@ run_shard() {
     -only-testing:QuickLogUITests/WidgetScreenshotTests \
     -resultBundlePath "$RUNNER_TEMP/Widget.xcresult" test-without-building || widget_status=$?
   xcrun simctl ui "$sim_udid" appearance dark
-  xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
+  xcodebuild "${build_args[@]}" "${result_args[@]}" "${dark_tests[@]/#/-only-testing:}" \
     -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
   xcrun simctl ui "$sim_udid" increase_contrast enabled
   contrast_status=0
@@ -154,7 +155,14 @@ extract() {
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast()"
     fi
     pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
-      [.[] | select(.testIdentifier | endswith($test_id))
+      [.[] | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore)(?<mode>Light|Dark|Night)\\(\\)$")) as $test
+       | select(($test.mode | ascii_downcase) == $mode)
+       | ("backup-" + $mode + "-" + ($test.screen | ascii_downcase)) as $name
+       | .attachments[] | select(.suggestedHumanReadableName | test("^" + $name + "(?:_[^/]+\\.png|\\.png)?$"))
+       | {name: $name, file: .exportedFileName}] as $backup
+      | select(($backup | map(.name) | sort) == (if $mode == "light" or $mode == "dark" or $mode == "night" then
+            ["backup-\($mode)-export", "backup-\($mode)-restore"] else [] end))
+      | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
@@ -172,7 +180,7 @@ extract() {
           elif $mode == "ax" then ["nursing"]
           else [] end))
       | map(select(.screen == "quick-log" or (.page | test("^[1-8]$"))))
-      | .[] | [.name, .file] | @tsv
+      | (. + $backup)[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"
     copy "$source" "$pages"
   done

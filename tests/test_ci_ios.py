@@ -149,18 +149,20 @@ printf '%s\\n' "$@" >> build-args
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
         common, args = self.capture_args("test")
         night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
-        test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
+        dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
+                ("SyntheticQuickLog", "BackupExport", "BackupRestore")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         self.assertEqual(args, [
             "appearance light", *common, f"-skip-testing:{night_ax}",
-            f"-skip-testing:{test}", f"-skip-testing:{contrast}", "-skip-testing:QATour",
+            *(f"-skip-testing:{t}" for t in dark), f"-skip-testing:{contrast}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
         ])
 
     def test_pull_request_screens_shard_captures_night_ax_then_widgets_then_dark_then_increased_contrast(self):
         common, args = self.capture_args("screens")
         night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
-        test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
+        dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
+                ("SyntheticQuickLog", "BackupExport", "BackupRestore")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         # Night-AX first: its retry absorbs a fresh-simulator launch timeout (#214). Widgets once, never retried
         # (a retry finds them placed).
@@ -169,7 +171,7 @@ printf '%s\\n' "$@" >> build-args
             "-resultBundlePath", "/runner-temp/QuickLogNightAX.xcresult", "test-without-building",
             "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests",
             "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
-            "appearance dark", *common, f"-only-testing:{test}",
+            "appearance dark", *common, *(f"-only-testing:{t}" for t in dark),
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
             "increase_contrast enabled", "capture increased contrast", *common, f"-only-testing:{contrast}",
             "-resultBundlePath", "/runner-temp/QuickLogContrast.xcresult", "test-without-building",
@@ -248,6 +250,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
               ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
     shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1"]
+    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
     shots += [f"widget-{family}-{mode}" for family in ("home", "lock") for mode in ("light", "dark")]
 
@@ -302,6 +305,9 @@ esac
                     }[suffix]
                     if suffix == "-QuickLog" and "-night-" in name:
                         test = "testSyntheticQuickLogNight"
+                    if name.startswith("backup-"):
+                        _, mode, screen = name.split("-")
+                        test = f"testBackup{screen.title()}{mode.title()}"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
                     })
@@ -333,7 +339,7 @@ esac
                 result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
-                        "quick-log-light-both", "quick-log-dark-pumping", "quick-log-contrast-night-2"):
+                        "quick-log-light-both", "quick-log-dark-pumping", "quick-log-contrast-night-2", "backup-night-export"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)

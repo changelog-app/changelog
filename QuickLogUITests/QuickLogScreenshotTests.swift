@@ -270,9 +270,9 @@ final class QuickLogScreenshotTests: XCTestCase {
     let viewport = scroll.frame.intersection(window)
     let scaleX = CGFloat(image.width) / window.width
     let scaleY = CGFloat(image.height) / window.height
-    // Gutter at x=2–10 pt excludes cards. Its sRGB red channel distinguishes all three backgrounds.
+    // Sample the scroll view's gutter, including when a sheet is inset from the app window.
     let strip = CGRect(
-      x: 2 * scaleX, y: (viewport.midY - window.minY) * scaleY,
+      x: (viewport.minX - window.minX + 2) * scaleX, y: (viewport.midY - window.minY) * scaleY,
       width: 8 * scaleX, height: 8 * scaleY)
     let gutter = try XCTUnwrap(image.cropping(to: strip.integral))
     let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))

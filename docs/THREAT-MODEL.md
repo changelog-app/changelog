@@ -6,10 +6,16 @@ proof of enforcement.
 
 ## Owner decisions and evidence
 
-- Free-text notes stay in the local journal and its device backups. The app
+- Free-text notes stay in the local journal, device backups and manual JSON exports. The app
   shows them in Timeline and the editor; keep them out of save feedback,
   Siri replies, widgets and Lock Screen content
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835)).
+- Manual backups contain plaintext care history, including edited and hidden
+  entries. The caregiver chooses a destination in the system share sheet. A
+  recipient can read or copy the file; Changelog cannot retract it. The app
+  protects the temporary file and does not upload it. Files imports are
+  untrusted. Validate the format and IDs before merging; never log file contents
+  ([recorded choice A](https://github.com/changelog-app/changelog/issues/234#issuecomment-7732021160)).
 - Adding the Lock Screen widget can reveal feed and diaper times to anyone
   holding the iPhone. Values use system privacy redaction. Gallery previews
   use synthetic times. The widget extension has no access to the private
@@ -182,7 +188,7 @@ larger blast radius; must be revocable.
 | --- | --- | --- |
 | Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller canary, CodeQL finding and Agent QA judge ideas and a bounded retry path. Planner disables GitHub and bash tools. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
 | Spoofed checks and agent-edited workflows | [Controller](../.github/workflows/factory-controller.yml) runs privileged jobs on `main` without executing PR code or consuming upstream artifacts. [CI](../.github/workflows/ci.yml) runs workflow syntax and invariant checks and rejects `pull_request_target`. The weekly digest lists merged guardrail changes. | PR code can weaken its own CI checks or emit a same-name Actions check. Actions App identity does not identify the workflow. Restricting environments to `main` would not protect secrets from a malicious workflow already merged there. |
-| Secrets and untrusted PRs | `ci-core` runs redacted Gitleaks. PR CI jobs use read-only permissions and do not reference secrets. Controller separates credentials as described above. | These are properties of the checked-in workflows, not guarantees about GitHub settings or future PR changes. Gitleaks does not replace a privacy or scope gate. |
+| Secrets and untrusted PRs | `ci-core` runs redacted Gitleaks over the tested commit's history (each PR branch in its own run; #338: an all-branch scan let one branch fail every run). PR CI jobs use read-only permissions and do not reference secrets. Controller separates credentials as described above. | These are properties of the checked-in workflows, not guarantees about GitHub settings or future PR changes. Gitleaks does not replace a privacy or scope gate. |
 | PII leaks | On pushes to `main`, the [controller](../.github/workflows/factory-controller.yml) runs the [privacy scan](../scripts/factory/privacy_scan.py). It checks added lines, touched paths and pushed commit messages against the denylist and checks author and committer emails for GitHub noreply addresses. It returns a hit flag without printing matches. | The privacy scan does not cover agent branches, PR diffs, issues or comments. No general PII detection. Content is public before the scan; a scan error does not trigger a revert. A revert restores the tree, not history, and cannot retract copies. |
 | Runaway cost | Workflows restrict triggers, set concurrency and timeouts, and bound planner retries and repair requests. | These limits do not prove a spending cap. Confirm billing separately: alerts do not stop spending, and an Actions budget does not cap AI usage. |
 

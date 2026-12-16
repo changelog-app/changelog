@@ -1,13 +1,14 @@
 import XCTest
 
 extension XCTestCase {
-  enum Palette {
+  enum Palette: String {
     case light, dark, night
   }
 
   @MainActor
   func launchOnFreshSimulator(
-    _ palette: Palette, estimateEnabled: Bool = false, gate: String = "FRESH_QUICK_LOG_SIMULATOR"
+    _ palette: Palette, estimateEnabled: Bool = false, arguments: [String] = [],
+    gate: String = "FRESH_QUICK_LOG_SIMULATOR"
   ) throws -> XCUIApplication {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment[gate] == "1",
@@ -15,7 +16,7 @@ extension XCTestCase {
     )
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"]
+    app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"] + arguments
     if estimateEnabled { app.launchArguments += ["-nextFeedIntervalMinutes", "150"] }
     XCUIDevice.shared.appearance = palette == .dark ? .dark : .light
     app.launch()
