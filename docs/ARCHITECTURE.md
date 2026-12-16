@@ -346,10 +346,12 @@ green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
-partner, every shipped flow and edge case. Artifact `agent-qa` (14 days):
-`report.json` verdict per flow, `report.md`, PNGs. Shell tool denied.
+partner, areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
+item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
+days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
+`agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
-(structured fields), one #147 summary. Planner admits them only after API
+(structured fields), one #147 summary with `Last covered` per area. Planner admits them only after API
 verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.
