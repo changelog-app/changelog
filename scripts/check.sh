@@ -22,7 +22,7 @@ esac
 runtime_lib="$(swiftc -print-target-info | jq -r '.paths.runtimeLibraryPaths[0]')"
 export LINUX_SOURCEKIT_LIB_PATH="$runtime_lib/../.."
 
-gitleaks git --no-banner --redact=100 --log-level error
+gitleaks git --no-banner --redact=100 --log-level error --log-opts="--full-history HEAD"
 gitleaks dir --no-banner --redact=100 --log-level error .
 shopt -s nullglob
 workflows=(.github/workflows/*.yml)

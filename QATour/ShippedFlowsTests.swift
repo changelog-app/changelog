@@ -33,16 +33,6 @@ final class ShippedFlowsTests: XCTestCase {
     }
     tour.launch("light")
     tour.estimate("estimate-off", prefix: "Next feed estimate is off")
-    tour.step("sync-not-configured") {
-      let notice = tour.app.staticTexts["syncNotConfigured"]
-      try tour.reveal([notice])
-      let version = tour.app.staticTexts["versionFooter"]
-      try tour.require(version)
-      try tour.check(version.frame.maxY <= notice.frame.minY, "Sync notice overlaps the version.")
-      try tour.check(
-        notice.label == "Sync isn't set up in this build", "Missing local-build notice.")
-      try tour.check(!tour.app.buttons["Caregivers"].exists, "Unexpected sharing control.")
-    }
     tour.step("two-caregiver-sync") {
       throw QATour.Gap(
         status: .notShipped, reason: "Two-caregiver sync is unchecked in PRODUCT.md.")
@@ -68,11 +58,11 @@ final class ShippedFlowsTests: XCTestCase {
     accessibilitySettings(tour)
     shortcuts(tour)
     privacy(tour)
+    // Restore changes the shared display units; keep the milliliter scenarios ahead of it.
+    backup(tour)
     try tour.finish()
   }
-}
 
-extension ShippedFlowsTests {
   @MainActor
   private func quickLog(_ tour: QATour) {
     let app = tour.app

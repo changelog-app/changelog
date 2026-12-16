@@ -39,6 +39,9 @@ side switches, past pumps, pump amounts, diapers, measurements, notes and correc
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
 It verifies both bytes and decoded events before confirming a save. Stopping both
 timers atomically replaces the file with its complete prefix and two v2 stop lines.
+Manual [backup and restore](backup-format.md) uses the same event codec. Core
+validates the file and merges IDs in the journal actor. The app handles the
+share sheet, Files picker, preview and local unit preferences.
 Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
@@ -64,7 +67,7 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
 - Core imports no UI, storage or backend frameworks; zero dependencies.
 - Only the app links the pinned `supabase-swift` client. TestFlight supplies its
-  project URL and publishable key. Without them, Today shows "Sync isn't set up in this build".
+  project URL and publishable key. Without them, the client stays unconfigured.
 - UI reports a save only after a locally verified write. Unconfirmed entries stay in memory by event ID.
   Other entries can still save. Retry checks the journal before appending.
   [Discard](https://github.com/changelog-app/changelog/issues/262#issuecomment-7750072097) drops the retry immediately; it never appends or undoes a journal entry.

@@ -591,8 +591,7 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   (main-only push, environment `supabase`, read-only contents, no PR trigger).
 - TestFlight build: `testflight` job writes `Config/Sync.xcconfig` from
   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; Info.plist keys
-  `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values: sync shows
-  "Sync isn't set up in this build".
+  `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values and no sync notice.
 - Signing: archive embeds target entitlements. After distribution export,
   `codesign -d --entitlements -` must show production push and the shared App
   Group on app and widget. Only the app gets Sign in with Apple

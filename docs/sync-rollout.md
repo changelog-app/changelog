@@ -88,7 +88,7 @@ Owner setup: O2. blocked_by: none.
 - Adds `supabase-swift` (pinned) to the App target only; Core boundary check
   passes.
 - `testflight` job writes `Config/Sync.xcconfig` from `SUPABASE_URL` and
-  `SUPABASE_PUBLISHABLE_KEY`; PR builds show "Sync isn't set up in this build".
+  `SUPABASE_PUBLISHABLE_KEY`; PR builds leave sync unconfigured without changing Today.
 - App and widget: production push and App Group. App only: Sign in with Apple
   ([owner choice A](https://github.com/changelog-app/changelog/issues/281#issuecomment-7751067566)).
   Archive embeds entitlements; post-export `codesign` check blocks upload if missing (§14).

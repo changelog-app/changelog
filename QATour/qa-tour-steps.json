@@ -1,6 +1,13 @@
 [
   ["ax5:estimate-around", "ax5:feed-retry-persisted", "ax5:feed-retry-saved", "ax5:feed-save-failed"],
   [
+    "light:backup-cancel",
+    "light:backup-export",
+    "light:backup-import-again",
+    "light:backup-persisted",
+    "light:backup-preview",
+    "light:backup-restore",
+    "light:backup-share",
     "light:bottle-saved",
     "light:bottle-sheet",
     "light:concurrent-timers",
@@ -25,7 +32,6 @@
     "light:shortcut-last-feed",
     "light:shortcut-start",
     "light:shortcut-stop",
-    "light:sync-not-configured",
     "light:timeline-edit-saved",
     "light:timeline-editor",
     "light:timeline-remove-confirmation",

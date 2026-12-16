@@ -13,13 +13,14 @@ struct QuickLogView: View {
   @AppStorage("nextFeedIntervalMinutes") private var intervalMinutes = 0
   @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
   private enum Sheet: Identifiable {
-    case bottle, pump
+    case bottle, pump, backup
     case addAmount(UUID, TimelineEntry)
 
     var id: String {
       switch self {
       case .bottle: "bottle"
       case .pump: "pastPump"
+      case .backup: "backup"
       case .addAmount(let target, _): target.uuidString
       }
     }
@@ -34,6 +35,12 @@ struct QuickLogView: View {
             (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
           )
           .navigationBarTitleDisplayMode(.large)
+          .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+              Button("Journal backup", systemImage: "externaldrive") { sheet = .backup }
+                .accessibilityIdentifier("backupSettings")
+            }
+          }
       } else {
         privacyCover.toolbar(.hidden, for: .navigationBar)
       }
@@ -43,6 +50,7 @@ struct QuickLogView: View {
       switch sheet {
       case .bottle: BottleEntrySheet(store: store)
       case .pump: PumpEntrySheet(mode: .past, store: store)
+      case .backup: BackupView(store: store)
       case .addAmount(let target, let entry):
         PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
       }
@@ -68,23 +76,18 @@ struct QuickLogView: View {
           }
         }
       } else {
-        ScrollViewReader { reader in
-          journalScroll
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-              actions
-                .padding(.horizontal, Pebble.Spacing.screenMargin)
-                .padding(.bottom, Pebble.Size.LogButtonGrid.aboveTabBar)
-            }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
-            .onChange(of: store.summary?.openNursing?.id) { previous, current in
-              if previous != nil, current == nil, store.summary != nil, intervalMinutes > 0 {
-                reader.scrollTo("nextFeedEstimate", anchor: .center)
-              }
-            }
-        }
+        journalScroll
+          .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+          .scrollEdgeEffectStyle(.soft, for: .bottom)
       }
     }
     .foregroundStyle(palette.textPrimary)
+  }
+
+  private var dock: some View {
+    actions
+      .padding(.horizontal, Pebble.Spacing.screenMargin)
+      .padding(.bottom, Pebble.Size.LogButtonGrid.aboveTabBar)
   }
 
   private var journalScroll: some View {
@@ -108,25 +111,18 @@ struct QuickLogView: View {
             estimate: summary.nextFeedEstimate(intervalMinutes: intervalMinutes),
             intervalMinutes: intervalMinutes
           )
-          .id("nextFeedEstimate")
         }
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
-        VStack(spacing: 8) {
-          if let version, let build {
-            Text("Version \(version) (\(build))")
-              .accessibilityIdentifier("versionFooter")
-          }
-          if SyncConfig.current == .notConfigured {
-            Text("Sync isn't set up in this build")
-              .accessibilityIdentifier("syncNotConfigured")
-          }
+        let version =
+          Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        if let version, let build {
+          Text("Version \(version) (\(build))")
+            .font(.footnote)
+            .foregroundStyle(palette.textSecondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("versionFooter")
         }
-        .font(.footnote)
-        .foregroundStyle(palette.textSecondary)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
       }
       .padding(.horizontal, Pebble.Spacing.screenMargin)
       .padding(.vertical, Pebble.Spacing.sectionGapToday)

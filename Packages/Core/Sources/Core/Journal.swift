@@ -11,6 +11,7 @@ public enum JournalError: Error, Equatable {
   case invalidCorrection(CorrectionError)
   case verificationFailed
   case corrupted, lineTooLong
+  case unsupportedHistory, restoreConflict
 }
 
 /// `alreadyStopped`: the session ended elsewhere first; nothing was written (sync-design §3.4).
@@ -60,7 +61,7 @@ public actor Journal {
 
   let url: URL
   let now: @Sendable () -> Date
-  private let readBack: @Sendable (URL, UInt64) throws -> Data
+  let readBack: @Sendable (URL, UInt64) throws -> Data
   let staged: StagedWrite
 
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
@@ -119,8 +120,16 @@ public actor Journal {
     return try Self.replay(Data(contentsOf: url)).skipped
   }
 
+  /// Never export a partial view of a journal written by a newer app.
+  public func eventsForBackup() throws -> [CareEvent] {
+    try prepareFile()
+    let history = try Self.replay(Data(contentsOf: url))
+    guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
+    return history.events
+  }
+
   /// Throws for invalid writes; returns an outcome when the write must not happen.
-  private func validate(
+  func validate(
     _ event: CareEvent, expecting value: Entry?, events: [CareEvent]
   ) throws -> AppendOutcome? {
     lazy var timeline = Timeline(events: events, now: now())
@@ -250,7 +259,7 @@ extension Journal {
   }
 
   // Foundation accepts trailing commas. Ignore punctuation inside quoted strings.
-  private static func hasTrailingComma(_ line: Data) -> Bool {
+  static func hasTrailingComma(_ line: Data) -> Bool {
     var quoted = false
     var escaped = false
     var comma = false
@@ -265,7 +274,7 @@ extension Journal {
         }
       } else {
         switch byte {
-        case 0x20, 0x09, 0x0D: continue
+        case 0x20, 0x09, 0x0D, 0x0A: continue
         case 0x7D, 0x5D: if comma { return true }
         default: break
         }
@@ -305,7 +314,7 @@ extension Journal {
     return history
   }
 
-  func prepareFile() throws {
+  func prepareDirectory() throws {
     guard url.isFileURL else { throw JournalError.invalidLocation }
     let manager = FileManager.default
     let directory = url.deletingLastPathComponent()
@@ -330,19 +339,36 @@ extension Journal {
         else { throw JournalError.protectionUnavailable }
       }
     #endif
-
+    // The shared journal actor owns this path. Remove only an abandoned restore file.
+    if manager.fileExists(atPath: stageURL.path) {
+      guard
+        try manager.attributesOfItem(atPath: stageURL.path)[.type] as? FileAttributeType
+          == .typeRegular
+      else { throw JournalError.invalidLocation }
+      try manager.removeItem(at: stageURL)
+    }
     try? StagedWrite.removeStrayTemps(in: directory)
     removeExpiredUpgradeCopies(in: directory)
-    if !manager.fileExists(atPath: url.path) {
-      #if os(iOS)
-        try Data().write(
-          to: url,
-          options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
-      #else
-        try Data().write(to: url, options: .withoutOverwriting)
-      #endif
+  }
+
+  static func createEmptyFile(at url: URL) throws {
+    var options: Data.WritingOptions = .withoutOverwriting
+    #if os(iOS)
+      options.insert(.completeFileProtectionUntilFirstUserAuthentication)
+    #endif
+    try Data().write(to: url, options: options)
+  }
+
+  func prepareFile() throws {
+    try prepareDirectory()
+    if !FileManager.default.fileExists(atPath: url.path) {
+      try Self.createEmptyFile(at: url)
     }
-    let attributes = try manager.attributesOfItem(atPath: url.path)
+    try Self.verifyProtection(at: url)
+  }
+
+  static func verifyProtection(at url: URL) throws {
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
     guard attributes[.type] as? FileAttributeType == .typeRegular else {
       throw JournalError.invalidLocation
     }

@@ -1,9 +1,12 @@
 import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import tempfile
 import unittest
+
+from tests.test_assignment_isolation import load_workflow
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +23,28 @@ class AgentChecksTests(unittest.TestCase):
             result = subprocess.run(["bash", check], cwd=root, capture_output=True, text=True)
             self.assertEqual(result.returncode, 2)
             self.assertIn("scripts/check.sh BASE HEAD", result.stderr)
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks not installed")
+    def test_ci_secret_scan_covers_tested_history_not_other_branches(self):
+        # #338: a flagged fixture on one PR branch failed ci-core on every PR and merge group.
+        step = next(s["run"] for s in load_workflow(ROOT / ".github/workflows/ci.yml")["jobs"]["ci-core"]["steps"]
+                    if s.get("name") == "Scan secrets and workflows")
+        scan = next(line.strip() for line in step.splitlines() if line.strip().startswith("gitleaks git"))
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@users.noreply.github.com", *args],
+                               cwd=directory, check=True, capture_output=True)
+            git("init", "--quiet", "-b", "main")
+            Path(directory, "app.py").write_text("VALUE = 1\n")
+            git("add", "."), git("commit", "--quiet", "-m", "clean")
+            git("checkout", "--quiet", "-b", "other")
+            Path(directory, "app.py").write_text(f'api_key = "{secrets.token_hex(20)}"\n')
+            git("commit", "--quiet", "-am", "flagged")
+            def scanned(ref):
+                git("checkout", "--quiet", ref)
+                return subprocess.run(["bash", "-c", scan], cwd=directory, capture_output=True).returncode
+            self.assertEqual(scanned("main"), 0)
+            self.assertNotEqual(scanned("other"), 0)
 
     def run_checks(self, failure=""):
         with tempfile.TemporaryDirectory() as directory:
