@@ -47,7 +47,9 @@ after owner's practice trial. Server deploys from `main` via env `supabase`.
 ## Invariants
 
 - Core imports no UI, storage or backend frameworks; zero dependencies.
-- UI reports a save only after a locally verified write.
+- UI reports a save only after a locally verified write. Unconfirmed entries stay in memory by event ID.
+  Other entries can still save. Retry checks the journal before appending.
+  [Discard](https://github.com/changelog-app/changelog/issues/262#issuecomment-7750072097) drops the retry immediately; it never appends or undoes a journal entry.
 - `App/Pebble` owns shared [Pebble tokens and styles](design/pebble-spec.md).
   The root resolves the palette ([ADR 0016](decisions/0016-design-language.md)).
 - Quick log and App Intents share one `Journal` actor. The bottle control extension has no journal.
@@ -346,10 +348,12 @@ green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
-partner, every shipped flow and edge case. Artifact `agent-qa` (14 days):
-`report.json` verdict per flow, `report.md`, PNGs. Shell tool denied.
+partner, areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
+item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
+days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
+`agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
-(structured fields), one #147 summary. Planner admits them only after API
+(structured fields), one #147 summary with `Last covered` per area. Planner admits them only after API
 verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.
