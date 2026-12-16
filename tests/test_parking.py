@@ -74,8 +74,10 @@ class ParkingTests(unittest.TestCase):
         owner = event | {"actor": {"id": 17}}
         nudges = [{"user": {"id": 17}, "created_at": ago(1), "updated_at": ago(1),
                    "body": f"@copilot x\n\n<!-- factory-watchdog:conflict:v1:{head}:{k * 40} -->"} for k in "cde"]
+        same = notice | {"body": f"Parked: two repair requests did not fix this PR.\n\n<!-- factory-repair:parked:v1:{head} -->"}
         for events, comments, live, unpark in (
             ([event], [notice], pr, True),
+            ([event], [same], pr, False),  # #301: parked on this green head (merge group failed); wait for a push.
             ([event], [notice | {"body": notice["body"].replace(".\n\n", ". Owner review needed.\n\n")}], pr, True),
             ([event], [notice], pr | {"mergeable_state": "blocked"}, False),
             ([event], [notice], pr | {"mergeable_state": "dirty"}, True),  # #291: parked 03:16Z while only DIRTY.
