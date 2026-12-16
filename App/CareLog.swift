@@ -44,7 +44,8 @@ struct SnapshotPublisher: Sendable {
 enum CareLog {
   static func saveBottle(
     amount: Volume?, milk: MilkType?, journal: isolated Journal,
-    publisher: SnapshotPublisher = .live
+    publisher: SnapshotPublisher = .live,
+    protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
   ) async -> CommitResult {
     do {
       let choice = try milk ?? Core.Summary(events: journal.load()).lastMilkType
@@ -52,7 +53,9 @@ enum CareLog {
       _ = try? load(journal: journal, publisher: publisher)
       return .saved
     } catch {
-      return await needsFirstUnlock(error) ? .needsFirstUnlock : .notConfirmed
+      let available = await protectedDataAvailable()
+      return needsFirstUnlock(error, protectedDataAvailable: available)
+        ? .needsFirstUnlock : .notConfirmed
     }
   }
 
@@ -77,7 +80,8 @@ enum CareLog {
 
   static func commit(
     _ event: CareEvent, expecting value: Entry? = nil, journal: isolated Journal,
-    publisher: SnapshotPublisher = .live
+    publisher: SnapshotPublisher = .live,
+    protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
   ) async -> CommitResult {
     do {
       do {
@@ -103,15 +107,17 @@ enum CareLog {
         return .feedChanged
       }
     } catch {
-      return await needsFirstUnlock(error) ? .needsFirstUnlock : .notConfirmed
+      let available = await protectedDataAvailable()
+      return needsFirstUnlock(error, protectedDataAvailable: available)
+        ? .needsFirstUnlock : .notConfirmed
     }
   }
 
-  @MainActor static func needsFirstUnlock(_ error: any Error) -> Bool {
+  @MainActor static func protectedDataAvailable() -> Bool {
     #if canImport(UIKit)
-      needsFirstUnlock(error, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+      UIApplication.shared.isProtectedDataAvailable
     #else
-      false
+      true
     #endif
   }
 
