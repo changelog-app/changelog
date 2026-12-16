@@ -15,11 +15,12 @@ ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d
 STALL = "<!-- factory-ci-stall:v1 -->"
 STALLED = "factory:stalled"
 STATUS = 147
-# Runner starvation (#241, #249, #253): up to 3 retries per head, each 30 min after the previous one.
+# Runner starvation (#241, #249, #253): up to 3 retries per head, each 5 min after the previous one. "Not acquired"
+# costs no runner minutes (coordinator 2026-12-16; was 30 min).
 RETRIES = 3
 # GitHub ends a job past `timeout-minutes` as `cancelled` with this annotation (#301, #296, #300 sat 1-3 h silent).
 TIMEOUT = "has exceeded the maximum execution time"
-GAP = timedelta(minutes=30)
+GAP = timedelta(minutes=5)
 ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-controller.yml"}
 # Paths whose change alters factory guardrails. Lowercased fnmatch patterns.
 CONTROL = (".github/*", "config/factory/*", "factory.json", "*/factory.json", "factory.y*ml", "*/factory.y*ml",
