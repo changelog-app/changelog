@@ -76,7 +76,10 @@ struct SnapshotPublisher: Sendable {
     publishNursingRunning: NursingRunningFlag.publish)
 
   func publish(_ events: [CareEvent]) {
-    let summary = Core.Summary(events: events)
+    publish(Core.Summary(events: events))
+  }
+
+  func publish(_ summary: Core.Summary) {
     publishNursingRunning(summary.openNursing != nil)
     let snapshot = WidgetSnapshot(summary: summary, generatedAt: .now)
     do {
