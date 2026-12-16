@@ -216,7 +216,7 @@ jobs:
           else
             xcodebuild "${build_args[@]}" -skip-testing:QATour build test
           fi
-      - name: Extract synthetic Today and Timeline screenshots
+      - name: Extract synthetic Today, Timeline and Growth screenshots
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
@@ -239,11 +239,11 @@ jobs:
             pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
               [.[] | select(.testIdentifier | endswith($test_id))
                | .attachments[]
-               | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+               | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop))(?:_[^/]+\\.png|\\.png)?$")) as $shot
                | $shot + {file: .exportedFileName}]
               | map(select(.page | test("^[1-8]$"))) as $pages
               | ($pages | group_by(.screen)) as $groups
-              | select(($groups | map(.[0].screen)) == ["quick-log", "timeline"])
+              | select(($groups | map(.[0].screen)) == ["growth", "quick-log", "timeline"])
               | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
               | (. - $pages | map(select(.screen == "quick-log") | .page) | sort) as $states
               | select($states == (if $mode == "light" or $mode == "night" then

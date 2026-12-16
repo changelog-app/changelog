@@ -37,6 +37,7 @@ struct QuickLogView: View {
         privacyCover.toolbar(.hidden, for: .navigationBar)
       }
     }
+    .modifier(AddNoteAction(store: store))
     .sheet(item: $sheet) { sheet in
       switch sheet {
       case .bottle: BottleEntrySheet(store: store)
@@ -107,14 +108,14 @@ struct QuickLogView: View {
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
     return VStack(spacing: Pebble.Size.runningCardGap) {
       if summary.openNursing != nil || summary.openPump == nil {
-        FeedCard(summary: summary) { startID, side in
+        FeedCard(summary: summary, journalIsEmpty: store.entries.isEmpty) { startID, side in
           save(.nursingSwitch(startID: startID, side: side))
         }
         .id(summary.openNursing?.id)
         .transition(insertion)
       }
       if let pump = summary.openPump {
-        FeedCard(summary: summary, pumping: true) { _, _ in }
+        FeedCard(summary: summary, journalIsEmpty: store.entries.isEmpty, pumping: true) { _, _ in }
           .id(pump.id)
           .transition(insertion)
       }
@@ -168,6 +169,8 @@ extension CareEvent {
     case .bottle: "Bottle saved on this iPhone"
     case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved on this iPhone"
     case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved on this iPhone"
+    case .growth: "Measurement saved on this iPhone"
+    case .note: "Note saved on this iPhone"
     case .pumpStart, .pumpStop, .pump: "Pump saved on this iPhone"
     case .pumpAmount: "Pump amount saved on this iPhone"
     case .stopUndone: "Session resumed"
@@ -181,6 +184,8 @@ extension CareEvent {
     case .bottle: "Couldn't save the bottle"
     case .diaper: "Couldn't save the diaper"
     case .nursingStart, .nursingSwitch, .nursingStop: "Couldn't save the feed"
+    case .growth: "Couldn't save the measurement"
+    case .note: "Couldn't save the note"
     case .pumpStart, .pumpStop, .pumpAmount, .pump: "Couldn't save the pump"
     case .stopUndone: "Couldn't resume the session"
     case .correction: "Couldn't save your change"

@@ -4,13 +4,15 @@ public enum Entry: Codable, Equatable, Sendable {
   case bottle(date: Date, amount: Volume?, milk: MilkType? = nil)
   case diaper(date: Date, kind: DiaperKind)
   case nursing(start: Date, end: Date?, side: Side?)
+  case growth(date: Date, measurement: GrowthMeasurement)
+  case note(date: Date, text: String)
   case pumping(start: Date)
   case pump(end: Date, amount: Volume?, duration: TimeInterval?)
 
   public var date: Date {
     switch self {
     case .bottle(let date, _, _), .diaper(let date, _), .nursing(let date, _, _),
-      .pumping(let date):
+      .growth(let date, _), .note(let date, _), .pumping(let date):
       date
     case .pump(let end, _, let duration): end.addingTimeInterval(-(duration ?? 0))
     }
@@ -103,6 +105,11 @@ public struct Timeline: Sendable {
         order: order, value: .bottle(date: event.date, amount: amount, milk: milk))
     case .diaper(let kind):
       records[event.id] = Record(order: order, value: .diaper(date: event.date, kind: kind))
+    case .growth(let measurement):
+      records[event.id] = Record(
+        order: order, value: .growth(date: event.date, measurement: measurement))
+    case .note(let text):
+      records[event.id] = Record(order: order, value: .note(date: event.date, text: text))
     case .nursingStart(let side):
       records[event.id] = Record(
         order: order, value: .nursing(start: event.date, end: nil, side: side), startSide: side)
@@ -141,7 +148,9 @@ public struct Timeline: Sendable {
 
   func startSide(for id: UUID) -> Side? { records[id]?.startSide }
 
-  func knowsEntry(_ id: UUID) -> Bool { records[id] != nil }
+  func correctionTarget(_ id: UUID) -> (value: Entry, hidden: Bool)? {
+    records[id].map { ($0.value, $0.hidden) }
+  }
 
   public func pumpAmountTarget(for entryID: UUID) -> UUID? {
     guard let record = records[entryID], !record.hidden, case .pump = record.value else {

@@ -18,7 +18,7 @@ struct ChangelogApp: App {
 }
 
 private struct PebbleRoot: View {
-  private enum Page { case today, timeline }
+  private enum Page { case today, timeline, growth }
 
   let store: QuickLogStore
   @Environment(\.colorScheme) private var colorScheme
@@ -32,6 +32,7 @@ private struct PebbleRoot: View {
   #endif
 
   var body: some View {
+    @Bindable var store = store
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
@@ -47,20 +48,20 @@ private struct PebbleRoot: View {
           navigation(palette) { QuickLogView(store: store, now: now) }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
-          navigation(palette) {
+          journalNavigation(palette) {
             TimelineScreen(store: store, now: now)
-              .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !useNativeAccessory, showsAccessory {
-                  RunningFeedAccessory(store: store)
-                    .background(.bar)
-                }
-              }
           }
+        }
+        Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
+          journalNavigation(palette) { GrowthScreen(store: store) }
         }
       }
       .tabBarMinimizeBehavior(.never)
       .modifier(FeedAccessory(store: store, enabled: useNativeAccessory && showsAccessory))
       .pumpStopSheet(store: store)
+      .sheet(isPresented: $store.timelinePastPumpPresented) {
+        PumpEntrySheet(mode: .past, store: store)
+      }
       .fontDesign(.rounded)
       .tint(palette.tabSelected)
       .environment(\.pebbleMode, mode)
@@ -106,8 +107,21 @@ private struct PebbleRoot: View {
   }
 
   private var showsAccessory: Bool {
-    page == .timeline && scenePhase == .active
+    page != .today && scenePhase == .active
       && (store.summary?.openNursing != nil || store.summary?.openPump != nil)
+  }
+
+  private func journalNavigation<Content: View>(
+    _ palette: PebblePalette, @ViewBuilder content: () -> Content
+  ) -> some View {
+    navigation(palette) {
+      content()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          if !useNativeAccessory, showsAccessory {
+            RunningFeedAccessory(store: store).background(.bar)
+          }
+        }
+    }
   }
 
   private func announcement(for event: CareEvent) -> String {

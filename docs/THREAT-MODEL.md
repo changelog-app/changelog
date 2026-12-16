@@ -6,6 +6,10 @@ proof of enforcement.
 
 ## Owner decisions and evidence
 
+- Free-text notes stay in the local journal and its device backups. The app
+  shows them in Timeline and the editor; keep them out of save feedback,
+  Siri replies, widgets and Lock Screen content
+  ([recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835)).
 - Adding the Lock Screen widget can reveal feed and diaper times to anyone
   holding the iPhone. Values use system privacy redaction. Gallery previews
   use synthetic times. The widget extension has no access to the private

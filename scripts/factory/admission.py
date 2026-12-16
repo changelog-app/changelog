@@ -7,6 +7,8 @@ import re
 import subprocess
 from urllib.parse import quote
 
+from scripts import ci_paths
+
 from . import review
 
 
@@ -257,12 +259,48 @@ def issue_write(path, method, body):
     args = [a for key, value in fields for a in ("-f", f"{key.replace('[None]', '')}={value}")]
     return gh("api", "--method", method, path, *args, issue=True)
 
+def app_change(reviewed, head):
+    """True when commits after the reviewed head change ci-ios trigger paths beyond a clean merge (#252: Copilot
+    hand-merged pumping into 6 App files after the verdict). A merge commit counts only files that differ from
+    both parents. Doubt (rebase, caps) counts as a change."""
+    span = api(f"compare/{reviewed}...{head}")
+    if span.get("status") != "ahead" or len(span.get("commits") or []) >= 50:
+        return True
+    for commit in span["commits"]:
+        sides = [api(f"compare/{p['sha']}...{commit['sha']}").get("files") or [] for p in commit["parents"]]
+        if any(len(files) >= ci_paths.COMPARE_CAP for files in sides):
+            return True
+        paths = set(ci_paths.names(sides[0])).intersection(*(ci_paths.names(f) for f in sides[1:]))
+        if ci_paths.touches(paths):
+            return True
+    return False
+
+def changed_since(reviewed, head):
+    try:
+        return app_change(reviewed, head)
+    except errors:
+        return True
+
 def review_gate(n, head, p):
     """Build critic for managed PRs: request once, admit clean or fixed, hold must-fix for one repair round,
     fail open (label) when the run gave no usable verdict, or 30 min after the request. Never blocks forever."""
-    status, since = review.state(api(f"issues/{n}/comments?per_page=100", pages=True))
-    if status in ("clean", "fixed"):
+    comments = api(f"issues/{n}/comments?per_page=100", pages=True)
+    status, since = review.state(comments)
+    if status == "fixed":
         return None
+    if status == "clean":
+        reviewed, asked = review.reviewed_head(comments), review.requested(comments)
+        if reviewed == head or (head not in asked and (len(asked) > 1 or not changed_since(reviewed, head))):
+            return None
+        if head in asked:  # The one re-review: wait for its verdict; fail open like the first review.
+            fresh = datetime.now(timezone.utc) - asked[head] < review.WAIT
+            return "review_waiting" if fresh and not review.failed(comments, head) else None
+        try:
+            review.request(repo, n, head, issue_write)
+        except errors:
+            print(f"::warning::Build critic re-review request failed on #{n}; admitting (fail open).")
+            return None
+        return "review_waiting"
     if status == "must_fix":
         return "review_fix"
     if status == "none":

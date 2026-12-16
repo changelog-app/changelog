@@ -24,7 +24,8 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   upload-artifact.
 - Judge: gh-aw `factory-qa-judge` (Linux, env `factory`, model `qa_judge`,
   threat detection). Each Agent QA run dispatches it once: Actions-token runs
-  emit no `workflow_run`. Reads the report as data; files at most 5
+  emit no `workflow_run`. Dispatch passes `aw_context` actor = owner login for
+  the gh-aw role check, like build critic (run 49691576703 skipped without). Reads the report as data; files at most 5
   `factory:qa` ideas (structured fields only: flow, persona, verdict, steps,
   expected, actual, QA run, screenshot in artifact) and one #147 summary.
 - Coordinator 2026-12-15, following the owner's ask for fully-GitHub QA:
