@@ -56,12 +56,11 @@ struct QuickLogView: View {
     Group {
       if typeSize.isAccessibilitySize || mode == .night {
         VStack(spacing: 0) {
+          let summary = store.summary
           journalScroll.clipped()
           if !typeSize.isAccessibilitySize {
             dock
-          } else if let summary = store.summary,
-            summary.openNursing != nil || summary.openPump != nil
-          {
+          } else if summary?.openNursing != nil || summary?.openPump != nil {
             RunningFeedAccessory(store: store, includesSwitch: true)
               .frame(maxWidth: .infinity)
               .background {
