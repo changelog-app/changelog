@@ -77,6 +77,23 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
+  func testSyntheticQuickLogIncreasedContrast() throws {
+    try XCTSkipUnless(
+      ProcessInfo.processInfo.environment["QUICK_LOG_INCREASED_CONTRAST"] == "1",
+      "Run with simulator Increase Contrast enabled."
+    )
+    let cases: [(Palette, String, UInt32)] = [
+      (.light, "quick-log-contrast-light-1", 0x62513C),
+      (.night, "quick-log-contrast-night-1", 0xB47C45),
+    ]
+    for (palette, name, rgb) in cases {
+      let app = try launchWithSyntheticJournal(palette)
+      add(try captureEstimate(app, named: name, palette: palette, outlineRGB: rgb))
+      app.terminate()
+    }
+  }
+
+  @MainActor
   func testBottleSheetHidesWhileInactive() throws {
     let app = try launchOnFreshSimulator(.light)
     let bottle = app.buttons["logBottle"]
@@ -335,7 +352,8 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func capture(
-    _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette
+    _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette,
+    outline: (frame: CGRect, rgb: UInt32)? = nil
   ) throws -> XCTAttachment {
     let screenshot = app.screenshot()
     let image = try XCTUnwrap(screenshot.image.cgImage)
@@ -363,14 +381,43 @@ extension QuickLogScreenshotTests {
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
     attachment.lifetime = .keepAlways
+    if let outline {
+      let frame = outline.frame
+      // Sample the top dashes between the rounded corners, clear of the estimate text.
+      let strip = CGRect(
+        x: (frame.midX - 40 - window.minX) * scaleX,
+        y: (frame.minY - 2 - window.minY) * scaleY,
+        width: 80 * scaleX, height: 6 * scaleY)
+      try assertOutline(in: image, strip: strip.integral, rgb: outline.rgb, named: name)
+    }
     return attachment
+  }
+
+  private func assertOutline(in image: CGImage, strip: CGRect, rgb: UInt32, named name: String)
+    throws
+  {
+    let cropped = try XCTUnwrap(image.cropping(to: strip))
+    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    let pixels = try XCTUnwrap(
+      CGContext(
+        data: nil, width: cropped.width, height: cropped.height, bitsPerComponent: 8,
+        bytesPerRow: cropped.width * 4, space: space,
+        bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
+    pixels.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+    let data = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
+    let expected = [16, 8, 0].map { Int((rgb >> $0) & 0xFF) }
+    let offsets = stride(from: 0, to: pixels.bytesPerRow * pixels.height, by: 4)
+    let matchingPixels = offsets.count { offset in
+      expected.indices.allSatisfy { abs(Int(data[offset + $0]) - expected[$0]) <= 8 }
+    }
+    XCTAssertGreaterThan(matchingPixels, 8, "\(name) missing the textSecondary stroke")
   }
 }
 
 extension QuickLogScreenshotTests {
   @MainActor
   private func captureEstimate(
-    _ app: XCUIApplication, named name: String, palette: Palette
+    _ app: XCUIApplication, named name: String, palette: Palette, outlineRGB: UInt32? = nil
   ) throws -> XCTAttachment {
     let scroll = app.scrollViews.firstMatch
     let stop = app.buttons["stopNursing"]
@@ -388,7 +435,9 @@ extension QuickLogScreenshotTests {
       if estimate.exists, viewport.contains(estimate.frame), estimate.isHittable {
         XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
         XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
-        return try capture(app, scroll: scroll, named: name, palette: palette)
+        return try capture(
+          app, scroll: scroll, named: name, palette: palette,
+          outline: outlineRGB.map { (estimate.frame, $0) })
       }
       if attempt < 8 { drag(scroll, from: 0.75, to: 0.25) }
     }

@@ -70,7 +70,7 @@ Names match `pebble-tokens.json > color`. Build a `PebblePalette` struct with on
 | `logButtonGlyph` | `#8E5212` | `#F2B565` | `#E8A15E` | Their glyphs |
 | `stopFill` | `#9A4C1C` | `#F2B565` | `#2C1B0B` | Stop button and accessory Stop |
 | `stopLabel` | `#FFFFFF` | `#2A1A06` | `#F0AC68` | Stop label and glyph |
-| `estimateOutline` | `#957F62` | `#756650` | `#7C5634` | Dashed estimate outline; accessory Start outline |
+| `estimateOutline` | `#957F62` | `#756650` | `#7C5634` | Dashed estimate outline (Increase Contrast: `textSecondary`); accessory Start outline |
 | `tabInactive` | `#62513C` | `#C2B29C` | `#A87244` | Tab labels (mockup) |
 | `tabSelected` | `#2E2418` | `#F5EADB` | `#E8A15E` | Tab tint |
 
@@ -290,7 +290,7 @@ Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
      - "Nursing, left side" (`cardTitle`, `textPrimary`).
      - "8m 42s elapsed" (`timelineElapsed`, `textPrimary`).
      - "Started 2:32 PM by you. Synced." (`rowSubtitleTimeline`).
-   - No buttons in this row. Switch and Stop are in the bottom accessory.
+   - Switch is in the nursing row; Stop is in the bottom accessory. See [pump addendum §5](pump-addendum.md#5-timeline).
 3. **Estimate box.** The same as Today, without the footnote line.
 4. **Day summary** (`meta`, `textSecondary`):
    - Line 1: "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress." At night: "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
@@ -523,7 +523,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Increase Contrast** (`colorSchemeContrast == .increased`):
   - Grain off.
   - Night `controlOutline` width 2.
-  - Estimate and outlined accessory Start controls use `textSecondary` for their strokes.
+  - Estimate outline uses `textSecondary`.
   - Light-mode recessed surfaces get a 1 pt `separator` stroke.
 - **Reduce Motion:** see section 12.
 

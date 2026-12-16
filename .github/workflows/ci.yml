@@ -189,6 +189,7 @@ jobs:
           IFS=$'\t' read -r sim_udid sim_name sim_os sim_type <<< "$simulator"
           result_args=()
           dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
+          contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
           if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
             sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
             trap 'xcrun simctl delete "$sim_udid"' EXIT
@@ -208,11 +209,18 @@ jobs:
             wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
             tail -n 1 "$RUNNER_TEMP/boot.log"
             xcrun simctl ui "$sim_udid" appearance light
-            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" \
+            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" "-skip-testing:$contrast_test" \
               -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
             xcrun simctl ui "$sim_udid" appearance dark
             xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
               -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
+            xcrun simctl ui "$sim_udid" increase_contrast enabled
+            contrast_status=0
+            TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
+              xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
+                -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building || contrast_status=$?
+            xcrun simctl ui "$sim_udid" increase_contrast disabled
+            exit "$contrast_status"
           else
             xcodebuild "${build_args[@]}" build test
           fi
@@ -227,7 +235,9 @@ jobs:
             --output-path "$attachments" >/dev/null
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLogDark.xcresult" \
             --output-path "$attachments-dark" >/dev/null
-          for mode in light dark night ax; do
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLogContrast.xcresult" \
+            --output-path "$attachments-contrast" >/dev/null
+          for mode in light dark night ax contrast-light contrast-night; do
             source="$attachments"
             test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
             if [[ "$mode" == dark ]]; then
@@ -235,6 +245,9 @@ jobs:
               test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark()"
             elif [[ "$mode" == night ]]; then
               test_id="QuickLogScreenshotTests/testSyntheticQuickLogNight()"
+            elif [[ "$mode" == contrast-* ]]; then
+              source="$attachments-contrast"
+              test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast()"
             fi
             pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
               [.[] | select(.testIdentifier | endswith($test_id))
@@ -243,7 +256,9 @@ jobs:
                | $shot + {file: .exportedFileName}]
               | map(select(.page | test("^[1-8]$"))) as $pages
               | ($pages | group_by(.screen)) as $groups
-              | select(($groups | map(.[0].screen)) == ["quick-log", "timeline"])
+              | select(($groups | map(.[0].screen)) ==
+                  (if $mode | startswith("contrast-") then ["quick-log"] else ["quick-log", "timeline"] end))
+              | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
               | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
               | (. - $pages | map(select(.screen == "quick-log") | .page) | sort) as $states
               | select($states == (if $mode == "light" or $mode == "night" then
@@ -270,7 +285,7 @@ jobs:
         if: failure() && github.event_name == 'pull_request'
         shell: bash
         run: |
-          for bundle in QuickLog QuickLogDark; do
+          for bundle in QuickLog QuickLogDark QuickLogContrast; do
             if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
                 --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures
