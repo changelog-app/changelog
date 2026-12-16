@@ -23,14 +23,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["Dirty"])
       try tour.require(tour.banner("Dirty diaper saved on this iPhone"))
       try openPreview()
-      try tour.check(count.label == "2 entries to import", "Wrong import count")
-      try tour.check(tour.element("huckleberryRange").label == "Jan 5, 2026", "Wrong import date")
-      for label in [
-        "Diapers: 1", "Notes: 1", "Duplicate rows: 1", "Unfinished feeds: 1",
-        "Diaper sizes: 1", "Diaper colors: 1", "Diaper consistencies: 1",
-      ] {
-        try tour.require(tour.labeled(label))
-      }
+      try checkHuckleberryPreview(tour)
     }
     tour.step("huckleberry-cancel") {
       try pressPreviewButton(cancel)
@@ -59,6 +52,19 @@ extension ShippedFlowsTests {
         try tour.require(tour.row(prefix))
       }
       try tour.check(tour.rows("").count == 3, "Import added extra entries")
+    }
+  }
+
+  @MainActor
+  private func checkHuckleberryPreview(_ tour: QATour) throws {
+    let count = tour.element("huckleberryCount")
+    try tour.check(count.label == "2 entries to import", "Wrong import count")
+    try tour.check(tour.element("huckleberryRange").label == "Jan 5, 2026", "Wrong import date")
+    for label in [
+      "Diapers: 1", "Notes: 1", "Duplicate rows: 1", "Unfinished feeds: 1",
+      "Diaper sizes: 1", "Diaper colors: 1", "Diaper consistencies: 1",
+    ] {
+      try tour.require(tour.labeled(label))
     }
   }
 }
