@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 extension QuickLogScreenshotTests {
@@ -18,8 +19,20 @@ extension QuickLogScreenshotTests {
       return try XCTUnwrap(image.cropping(to: pixels.integral))
     }
 
-    let bar = try pixelCounts(in: crop(tabBar.frame))
-    XCTAssertEqual(bar.white, 0, "Near-white pixels in the night tab bar")
+    let barImage = try crop(tabBar.frame)
+    let bar = try pixelCounts(in: barImage)
+    if bar.white > 0 {
+      // #300: the count stayed 3600 after the glyphs turned amber. Show where the white is, in points.
+      let shot = XCTAttachment(image: UIImage(cgImage: barImage))
+      shot.name = "night-tab-bar-\(title)"
+      shot.lifetime = .keepAlways
+      add(shot)
+    }
+    let box = bar.box.applying(CGAffineTransform(scaleX: 1 / scaleX, y: 1 / scaleY))
+    XCTAssertEqual(
+      bar.white, 0,
+      "Near-white pixels in the night tab bar \(tabBar.frame.integral): box \(box.integral) in bar points, "
+        + "items \(tabBar.buttons.allElementsBoundByIndex.map { $0.frame.integral })")
     let frame = item.frame.intersection(tabBar.frame)
     let glyph = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height / 2)
     let label = glyph.offsetBy(dx: 0, dy: glyph.height)
@@ -27,7 +40,7 @@ extension QuickLogScreenshotTests {
     XCTAssertGreaterThan(try pixelCounts(in: crop(label)).amber, 3, "\(title) label")
   }
 
-  private func pixelCounts(in image: CGImage) throws -> (amber: Int, white: Int) {
+  private func pixelCounts(in image: CGImage) throws -> (amber: Int, white: Int, box: CGRect) {
     let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
     let context = try XCTUnwrap(
       CGContext(
@@ -38,13 +51,18 @@ extension QuickLogScreenshotTests {
     let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
     var amber = 0
     var white = 0
+    var box = CGRect.null
     for offset in stride(from: 0, to: context.bytesPerRow * image.height, by: 4) {
       let red = Int(bytes[offset])
       let green = Int(bytes[offset + 1])
       let blue = Int(bytes[offset + 2])
       if abs(red - 0xA8) <= 18, abs(green - 0x72) <= 18, abs(blue - 0x44) <= 18 { amber += 1 }
-      if min(red, green, blue) > 200 { white += 1 }
+      if min(red, green, blue) > 200 {
+        white += 1
+        let pixel = offset / 4
+        box = box.union(CGRect(x: pixel % image.width, y: pixel / image.width, width: 1, height: 1))
+      }
     }
-    return (amber, white)
+    return (amber, white, box)
   }
 }
