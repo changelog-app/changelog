@@ -243,6 +243,19 @@ Read-only preflight picks one candidate per run; checkout-free `assign` job
 re-reads every hashed input before one assignment or major review. Queue:
 FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
 (`canary.canary_day`) goes first and may take one slot above the cap.
+Batch (coordinator decision 2026-12-16, owner asked; measured: an app PR
+costs 1–2 Mac-hours, #296/#300/#301 conflicted with each other and main):
+the selected idea takes up to 2 more ready ideas, FIFO, into one Copilot
+task when each plan is `risk: low`, role `implementer` (no sensitive box,
+no owner decision) and shares a backticked code path with the batch. Never
+batched: canaries, titles naming sync, plans touching `supabase/`,
+`Packages/Core/Sources/` (data, journal format), entitlements, plists,
+`scripts/testflight-upload.sh` or `.github/`, ideas already in flight. The
+verifier binds each partner's issue, plan, timeline and history. The
+assign step posts an owner marker on each partner (holds it out of FIFO
+while the host is Copilot-assigned), then assigns once with every plan link
+and `Fixes #A`, `Fixes #B` per line (`Part of #N` for undelivered; that
+issue stays open and re-enters FIFO).
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior

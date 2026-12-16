@@ -128,6 +128,27 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("```diff\ndiff --git a/App/Quick.swift b/App/Quick.swift\n+ let x = 1\n```", text)
         self.assertNotIn("+ generated", text)
 
+    def test_collect_gives_a_batched_pr_every_plan(self):
+        # Coordinator 2026-12-16: one Copilot task delivers up to 3 ideas; the critic checks each plan.
+        pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"},
+              "body": "QA tour growth steps.\n\nFixes #4\nFixes #6"}
+        def plan(text):
+            return [{"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t", "body": f"Factory plan (v1)\n{text}"}]
+        def api(path, **_):
+            if path.endswith("/pulls/5"):
+                return pr
+            if "/files" in path:
+                return []
+            return plan("Growth steps.") if "/issues/4/" in path else plan("Failed-save screenshot.")
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
+                           GITHUB_OUTPUT=str(Path(directory, "out"))), \
+                patch.object(review, "api", side_effect=api), patch.object(review, "screenshots", return_value=None):
+            review.collect()
+            text = Path(directory, "out").read_text()
+        self.assertIn("Published plan:\n\nPlan for #4:\n\nFactory plan (v1)\nGrowth steps.\n\n"
+                      "Plan for #6:\n\nFactory plan (v1)\nFailed-save screenshot.", text)
+
     def test_diff_keeps_app_code_first_within_two_chunks_and_names_the_rest(self):
         def f(path, size, patch="+"):
             return {"filename": path, "patch": patch * size if patch else None}
