@@ -25,14 +25,18 @@ xcodebuild -project Changelog.xcodeproj -scheme Changelog -configuration Release
 
 # Unsigned archives carry no entitlements, and export re-signs with only what the archived signature
 # requests (sync-design §14). Ad-hoc sign each bundle with its target's entitlements (App Group, #266).
-settings="$(xcodebuild -project Changelog.xcodeproj -scheme Changelog -configuration Release \
-  -destination 'generic/platform=iOS' -showBuildSettings -json)"
-app="$archive/Products/Applications/Changelog.app"
+# -alltargets: a -scheme listing names only the app; the embedded widget came back with no entitlements (run 49663261222).
+settings="$(xcodebuild -project Changelog.xcodeproj -alltargets -configuration Release -sdk iphoneos \
+  -showBuildSettings -json)"
+apps="$archive/Products/Applications"
+app="$apps/Changelog.app"
+signed=()
 for bundle in "$app"/Frameworks/* "$app"/PlugIns/*.appex "$app"; do
   [[ -e "$bundle" ]] || continue
   file="$(jq -r --arg name "${bundle##*/}" \
     'first(.[].buildSettings | select(.FULL_PRODUCT_NAME == $name) | .CODE_SIGN_ENTITLEMENTS // "") // ""' <<< "$settings")"
   codesign --force --sign - --timestamp=none ${file:+--entitlements "$file"} "$bundle"
+  [[ -z "$file" ]] || signed+=("${bundle#"$apps"/}|$file")
 done
 
 export_to() {
@@ -62,18 +66,30 @@ print(" ".join(plistlib.loads(data).get("com.apple.security.application-groups",
 }
 
 # Check the distribution-signed IPA, then upload the same archive. No App Group → widgets show nothing.
+# Every bundle signed with entitlements naming App Groups must keep them; app and widget always must.
 export_to export
 ipa=("$RUNNER_TEMP"/export-export/*.ipa)
 unzip -q "${ipa[0]}" -d "$RUNNER_TEMP/ipa"
-want="$(groups < Shared/CareWidgets.entitlements)"
-[[ -n "$want" ]] || { echo "::error::Shared/CareWidgets.entitlements names no App Group."; exit 1; }
-for bundle in Changelog.app Changelog.app/PlugIns/ChangelogWidgets.appex; do
+checked=()
+for entry in "${signed[@]}"; do
+  bundle="${entry%%|*}"
+  want="$(groups < "${entry#*|}")"
+  [[ -n "$want" ]] || continue
   got="$(codesign -d --entitlements - --xml "$RUNNER_TEMP/ipa/Payload/$bundle" 2>/dev/null | groups)"
   if [[ "$got" != "$want" ]]; then
     echo "::error::$bundle is signed without App Group $want (got: ${got:-none}). Upload stopped."
+    # Export's own record of each bundle's profile entitlements: tells a missing App ID capability apart.
+    grep -rh -B2 -A4 "application-groups" "${TMPDIR:-/tmp}"/*.xcdistributionlogs 2>/dev/null | head -60 || true
     exit 1
   fi
   echo "$bundle application-groups: $got"
+  checked+=("$bundle")
+done
+for bundle in Changelog.app Changelog.app/PlugIns/ChangelogWidgets.appex; do
+  if [[ " ${checked[*]} " != *" $bundle "* ]]; then
+    echo "::error::$bundle was not signed with App Group entitlements. Upload stopped."
+    exit 1
+  fi
 done
 export_to upload
 echo "Uploaded build $BUILD_NUMBER for internal TestFlight testing."

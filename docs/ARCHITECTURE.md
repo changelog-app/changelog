@@ -1,9 +1,9 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned.
-CodeQL default setup covers actions, python and ruby. Swift: CI job
-`codeql-swift` (main push only, `macos-26`, manual XcodeGen + `xcodebuild`
-build of App and Core, read-only token; any finding fails job as annotation;
+CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
+on main push (`macos-26`, CodeQL manual mode traces the XcodeGen + `xcodebuild`
+simulator build of App and Core, read-only token; any finding fails job as annotation;
 no upload: code scanning rejects advanced CodeQL while default setup is on);
 default-setup autobuild saw only `Packages/Core` (#97). Findings → controller
 (`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
@@ -146,7 +146,9 @@ digest grant no assign, repair or merge authority.
 ### Plan and decide
 
 Planner runs for allowlisted authors, the exact controller canary or a
-controller retry. Plan reviews architecture/simplicity,
+controller retry. Just in time (coordinator 2026-12-15): no plan while a
+native `blocked_by` is open; recovery plans it on the first wake after the
+last blocker closes. Existing plans stay. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays
 outside the gh-aw agent container. Verifier logs fixed reason codes, never
 rejected text, and deletes its own unverified plan. Max 2 retries per issue
@@ -173,12 +175,21 @@ as cards. Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
 reply wakes controller. Card
 emoji still count on next wake. Controller records one final `Recorded your
 choice: X` (or quoted `Recorded your answer`) receipt on the source issue and
-flips `needs:decision` → `decision:made`.
+flips `needs:decision` → `decision:made`. A reply answers any still-waiting card older
+than it; a `#N` reply that answers nothing gets a note unless #N is decided.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run.
 #79 also gets stall, autonomy and privacy cards. Labels show status, never
 authorization ([receipt checks](THREAT-MODEL.md#credentials-and-admission));
 kickoff names choice + receipt link. High risk and checked sensitive areas
-still require a decision pending #38. Parking rules: `AGENTS.md`.
+still require a decision pending #38. Owner 2026-12-15: cards only for owner
+classes (`decision_class`: product/design/UX, privacy or where data lives,
+money, health wording, irreversible data, lowering rigor, architecture = new
+or reversed ADR, new vendor/service/SDK, one-way door in server data model or
+sync protocol). Planner decides the rest from PRODUCT, ADRs, design docs and
+recorded owner answers (supplied by `deduplicate`), writes `Decided by
+factory: X (why, cites)`; plan-critic checks each; disagreement shows both
+cases, pick stands unless owner class. Other question → `planner_decides`
+retry. Parking rules: `AGENTS.md`.
 
 ### Assign and merge
 
@@ -191,8 +202,9 @@ with an open native `blocked by` dependency hold no slot. Issue with prior
 Copilot assignment never reassigned; investigate stalls manually.
 Assignment live since [#29](https://github.com/kivarsha/changelog/pull/29).
 
-`enable` admits a PR when required `ci-core` + `ci-ios` pass, Copilot
-session finished on live head, no hold label, author allowlisted,
+`enable` admits a PR when required `ci-core` + `ci-ios` pass (`ci-ios`
+skipped counts), no Copilot session running or `@copilot` request pending
+(an owner push after the last session is fine, #253), no hold label, author allowlisted,
 Copilot-managed or ready Dependabot. Native merge queue
 ([#143](https://github.com/changelog-app/changelog/issues/143)) tests the
 merge-group SHA against `main`; PR branches need no update. Holds cancel
@@ -255,7 +267,8 @@ proposals. Compare agent docs and README status with merged work; batch
 README updates in one PR with `humanizer`, manually: retro has no approved
 PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):
 one #79 card for the oldest eligible item after four hours without
-progress; ideas with an open native `blocked_by` are skipped. A missed canary
+progress; ideas with an open native `blocked_by` are skipped, and an idea
+with an open PR that closes it is measured by that PR. A missed canary
 uses the same path.
 
 ### Autonomy gate
@@ -301,10 +314,19 @@ Owner ideas still use gh-aw sanitized text.
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. Red PR `ci-ios` uploads XCTest failure
-screenshots as artifact `ci-ios-failure` (7 days). 6-hourly schedule rebuilds both unsigned
+screenshots as artifact `ci-ios-failure` (7 days). Owner 2026-12-15:
+factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
+when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
+controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
+scripts ci-ios runs; pinned by test, grows only); any doubt runs it. Main push reuses
+merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
+merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
+`TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
+`ci-ios` run on main. `testflight` uploads only with that proof or a passing
+`ci-ios`. Main push = 2 macOS jobs (`build` + `testflight`). 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
-`ci-ios`, `main` push only, env `testflight`) archives unsigned, ad-hoc signs
+tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs
 each bundle with its target entitlements (App Group), signs at
 export with cloud-managed Apple Distribution via App Store Connect API key
 (no registered devices needed), stops if the exported app or widget lacks the

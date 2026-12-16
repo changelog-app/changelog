@@ -21,7 +21,7 @@ def phone(name, number, available=True):
 
 
 class CIIOSSimulatorTests(unittest.TestCase):
-    def run_build(self, *inventories, capture=False):
+    def run_build(self, *inventories, capture=False, boot_fails=False):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
         build = next(step for step in steps if step.get("name") == "Build and test simulator")
         self.assertEqual(build["shell"], "bash")
@@ -48,7 +48,9 @@ elif sys.argv[1:3] == ["simctl", "create"]:
 elif sys.argv[1:5] == ["simctl", "ui", "FRESH-UDID", "appearance"]:
     with open("build-args", "a") as log:
         print(f"appearance {sys.argv[5]}", file=log)
-elif sys.argv[1:3] in (["simctl", "bootstatus"], ["simctl", "delete"]):
+elif sys.argv[1:3] == ["simctl", "bootstatus"]:
+    sys.exit(1 if os.environ.get("BOOT_FAILS") else 0)
+elif sys.argv[1:3] == ["simctl", "delete"]:
     pass
 else:
     sys.exit("Unexpected xcrun arguments")
@@ -65,11 +67,13 @@ else:
                 env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "INVENTORIES": json.dumps(inventories),
-                    "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": "/runner-temp",
+                    "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": directory,
+                    **({"BOOT_FAILS": "1"} if boot_fails else {}),
                 },
             )
             delays = (root / "delays").read_text().splitlines() if (root / "delays").exists() else []
-            args = (root / "build-args").read_text().splitlines() if (root / "build-args").exists() else []
+            args = [a.replace(directory, "/runner-temp") for a in
+                    ((root / "build-args").read_text().splitlines() if (root / "build-args").exists() else [])]
             return result, int((root / "polls").read_text()), delays, args
 
     def assert_build(self, args, device):
@@ -100,12 +104,20 @@ else:
             "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
         ]
         test = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark"
+        # Build while the fresh simulator's first boot migrates data (~6 min, run 49653330748); test after boot.
         self.assertEqual(args, [
+            *common[:7], "build-for-testing",
             "appearance light", *common, f"-skip-testing:{test}", "-skip-testing:QATour",
-            "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "build", "test",
+            "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",
-            "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test",
+            "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
         ])
+
+    def test_failed_background_boot_stops_before_any_test(self):
+        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
+                                            boot_fails=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(args[-1], "build-for-testing")
 
     def test_retries_then_uses_first_available_ios_iphone(self):
         fallback = phone("iPhone 16", 1)

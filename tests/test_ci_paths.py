@@ -1,0 +1,82 @@
+import os
+import re
+import unittest
+from unittest.mock import patch
+
+from scripts import ci_paths
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
+
+ROOT = WORKFLOWS.parents[1]
+
+
+class CiPathsTests(unittest.TestCase):
+    def test_triggers_cover_owner_list_every_project_source_and_every_ci_ios_script(self):
+        # Owner 2026-12-15: the list may grow, never shrink unnoticed.
+        owner = {"App/", "Packages/", "Controls/", "Shared/", "AppTests/", "QuickLogUITests/", "ControlIntentTests/",
+                 "project.yml", "Package.resolved", ".github/workflows/ci.yml"}
+        self.assertLessEqual(owner, set(ci_paths.TRIGGERS))
+        project = load_workflow(ROOT / "project.yml")
+        roots = {project["packages"][name]["path"] for name in project["packages"]}
+        for target in project["targets"].values():
+            for source in target.get("sources", []):
+                roots.add(source["path"] if isinstance(source, dict) else source)
+        for root in roots:
+            self.assertTrue(ci_paths.touches([root.rstrip("/") + "/x"]) or ci_paths.touches([root]), root)
+        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
+        scripts = {m for s in steps for m in re.findall(r"scripts/[\w./-]+", s.get("run", ""))}
+        self.assertTrue(scripts)
+        self.assertLessEqual(scripts, set(ci_paths.TRIGGERS))
+
+    def test_touches(self):
+        for paths, hit in ((["docs/PRODUCT.md", "scripts/factory/admission.py", ".github/workflows/factory-controller.yml"], False),
+                           (["App/QuickLogView.swift"], True), (["Packages/Core/Package.resolved"], True),
+                           (["Widgets/ChangelogWidget.swift"], True), (["scripts/install-xcodegen.sh"], True),
+                           (["AppX/readme.md"], False), ([], False)):
+            with self.subTest(paths=paths):
+                self.assertIs(ci_paths.touches(paths), hit)
+
+    def run_mode(self, mode, responses, **env):
+        def gh(path):
+            for prefix, value in responses.items():
+                if path.startswith(prefix):
+                    return value(path) if callable(value) else value
+            raise ci_paths.subprocess.CalledProcessError(1, ["gh", path])
+        with patch.dict(os.environ, {"GH_REPO": "o/r", **env}), patch.object(ci_paths, "gh", gh), \
+                patch("builtins.print") as printed:
+            ci_paths.main(mode)
+        return printed.call_args.args[0]
+
+    def test_skip_only_when_no_trigger_path_changed_and_fails_closed(self):
+        docs = [[{"filename": "docs/a.md"}, {"filename": "scripts/factory/x.py"}]]
+        renamed = [[{"filename": "docs/a.md", "previous_filename": "App/a.swift"}]]
+        pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
+        self.assertEqual(self.run_mode("skip", {"pulls/7/files": docs}, **pr), "skip=true")
+        self.assertEqual(self.run_mode("skip", {"pulls/7/files": renamed}, **pr), "skip=false")
+        self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "docs/a.md"}] * 3000]}, **pr), "skip=false")
+        group = {"EVENT": "merge_group", "BASE_SHA": "b" * 40, "HEAD_SHA": "c" * 40}
+        compare = f"compare/{'b' * 40}...{'c' * 40}"
+        self.assertEqual(self.run_mode("skip", {compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
+        self.assertEqual(self.run_mode("skip", {compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
+        self.assertEqual(self.run_mode("skip", {compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
+        self.assertEqual(self.run_mode("skip", {}, **pr), "skip=false")  # API error → run ci-ios.
+
+    def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
+        sha, tested = "c" * 40, "a" * 40
+        def jobs(conclusion):
+            return [{"jobs": [{"name": "ci-ios", "conclusion": conclusion}]}]
+        def runs(path):
+            if "event=merge_group&head_sha" in path:
+                return [{"workflow_runs": [{"id": 1, "head_sha": sha}]}]
+            return [{"workflow_runs": [{"id": 2, "head_sha": "d" * 40}, {"id": 3, "head_sha": tested}]}]
+        def responses(group, files):
+            return {"actions/workflows/ci.yml/runs": runs, "actions/runs/1/": jobs(group), "actions/runs/2/": jobs("failure"),
+                    "actions/runs/3/": jobs("success"), f"compare/{tested}...{sha}": [{"status": "ahead", "files": files}]}
+        env = {"HEAD_SHA": sha}
+        self.assertEqual(self.run_mode("proof", responses("success", []), **env), "tested=true")
+        self.assertEqual(self.run_mode("proof", responses("skipped", [{"filename": "docs/a.md"}]), **env), "tested=true")
+        self.assertEqual(self.run_mode("proof", responses("skipped", [{"filename": "App/a.swift"}]), **env), "tested=false")
+        self.assertEqual(self.run_mode("proof", responses("failure", []), **env), "tested=false")
+
+
+if __name__ == "__main__":
+    unittest.main()

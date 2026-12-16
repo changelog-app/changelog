@@ -22,9 +22,12 @@ class CIConcurrencyTests(unittest.TestCase):
         workflow = load_workflow(WORKFLOWS / "ci.yml")
         self.assertEqual(workflow["true"]["push"], {"branches": ["main"]})
         ci = workflow["jobs"]
-        for job in ("ci-core", "ci-ios"):
-            self.assertEqual(ci[job]["if"], "${{ !cancelled() && (github.ref != 'refs/heads/main' || "
-                             "(github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}")
+        self.assertEqual(ci["ci-core"]["if"], "${{ !cancelled() && (github.ref != 'refs/heads/main' || "
+                         "(github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}")
+        # Main push reuses the merge-group ci-ios pass by SHA; owner 2026-12-15: no TRIGGERS path → skip.
+        self.assertEqual(ci["ci-ios"]["if"], "${{ !cancelled() && needs.paths.outputs.skip != 'true' && "
+                         "(github.ref != 'refs/heads/main' || "
+                         "(github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}")
         self.assertNotIn("ci-preflight", ci)
         names = [step.get("name") for step in ci["ci-core"]["steps"]]
         self.assertLess(names.index("Scan secrets and workflows"), names.index("Build and test Core"))

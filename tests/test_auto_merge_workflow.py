@@ -212,6 +212,46 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(a.reconcile(7), f"session_waiting:{self.head}:{self.base}")
         self.assertEqual(self.writes, [])
 
+    def test_owner_push_after_last_copilot_session_still_admits(self):
+        # #253: owner lint fix + conflict merge after Copilot's 20:40Z finish; ready gate waited 70+ min.
+        self.p.update(draft=True, assignees=[{"id": 198982749}])
+        work = [{"event": e, "created_at": t, "performed_via_github_app": {"id": 1143301}}
+                for e, t in (("copilot_work_started", "2026-01-01T10:00:00Z"), ("copilot_work_finished", "2026-01-01T10:05:00Z"))]
+        comments, api = [], self.api
+        def reads(path, **kw):
+            return (work if path.startswith("issues/7/timeline") else comments if path.startswith("pulls/7/comments")
+                    else api(path, **kw))
+        later = a.datetime.fromisoformat("2026-01-01T10:30:00+00:00")
+        with patch.object(a, "api", reads), patch.object(a, "pushed", return_value=later):
+            self.assertIsNone(a.reconcile(7))
+            self.assertEqual(self.writes, ["ready", "enqueue"])
+            self.q["mergeQueueEntry"], self.p["draft"] = None, True
+            self.writes.clear()
+            work.append(work[0] | {"created_at": "2026-01-01T10:40:00Z"})  # Session running again.
+            self.assertEqual(a.reconcile(7), f"session_waiting:{self.head}:{self.base}")
+            work.pop()
+            comments.append({"body": "@copilot fix the title", "created_at": "2026-01-01T10:35:00Z"})
+            self.assertEqual(a.reconcile(7), f"session_waiting:{self.head}:{self.base}")
+
+    def test_skipped_ci_ios_counts_green_but_skipped_ci_core_never(self):
+        # Owner 2026-12-15: factory/docs-only PRs skip ci-ios; a skipped required job reports success on GitHub.
+        rules = [{"context": "ci-core"}, {"context": "ci-ios"}]
+        def run(name, conclusion):
+            return {"id": len(name) + len(conclusion), "name": name, "status": "completed", "conclusion": conclusion,
+                    "app": {"id": 15368}}
+        self.p.update(assignees=[{"id": 198982749}], user=dict(id=198982749, type="Bot", login="Copilot"))
+        self.enterContext(patch.object(a, "queue_rules", lambda: rules))
+        self.enterContext(patch.object(a, "finished", return_value=True))
+        for skipped, expected in (("ci-ios", None), ("ci-core", f"checks_waiting:{self.head}:{self.base}")):
+            other = ({"ci-core", "ci-ios"} - {skipped}).pop()
+            states = [{"state": "SKIPPED", "name": skipped}, {"state": "SUCCESS", "name": other}]
+            with self.subTest(skipped=skipped), patch.object(a, "required", return_value=states), \
+                    patch.object(a, "check_runs", return_value=[run(skipped, "skipped"), run(other, "success")]):
+                self.q["mergeQueueEntry"] = None
+                self.writes.clear()
+                self.assertEqual(a.reconcile(7), expected)
+                self.assertEqual(self.writes, ["enqueue"] if expected is None else [])
+
     def test_rechecks_draft_and_base_between_ready_and_enqueue(self):
         self.p.update(draft=True, assignees=[{"id": 198982749}])
         def mutate(*args):

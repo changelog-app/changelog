@@ -96,8 +96,9 @@ Style:
 - Never compress: code, commands, paths, numbers, errors, security/legal
   wording. Never humanize factory markers, JSON or slash commands.
 
-README status: weekly retro batches updates. Outside that batch, edit README
-only when changing setup or usage instructions it contains.
+README status and `docs/PRODUCT.md` MVP checkboxes: weekly retro batches
+updates. Outside that batch, edit README only when changing setup or usage
+instructions it contains.
 
 | Task | Skill |
 |---|---|

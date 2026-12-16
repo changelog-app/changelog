@@ -4,15 +4,16 @@ Owner replies on #79 (wakes the controller) or reacts on the card (next wake). T
 controller records the latest settled owner choice once, collapses the card and flips labels.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
+import secrets
 import sys
 
 from scripts.factory import parking
 from scripts.factory.owner_identity import is_owner, owner_login
-from scripts.factory.planner import parse_comment, recommendation_letter
+from scripts.factory.planner import PLAN_HEADER, parse_comment, recommendation_letter
 from scripts.factory.watchdog import BOT_ID, api, run, write_json
 
 
@@ -23,6 +24,8 @@ HOLDS = {"factory:halt", "factory:rejected"}
 # Anything else the owner writes is a custom answer (#228): plain text, at most CUSTOM_MAX characters.
 TARGETED = re.compile(r"#([1-9]\d*)\s+(\S[\s\S]*)")
 CUSTOM_MAX = 300
+# Replies this much older than the newest collapse were read by an earlier run; only notes use it.
+RACE = timedelta(minutes=30)
 ANSWER = re.compile(r"(?:#([1-9]\d*)\s+)?([a-e]|ok|yes|no|\?|👍[\U0001F3FB-\U0001F3FF]?|👎[\U0001F3FB-\U0001F3FF]?)", re.I)
 RECEIPT = re.compile(r"Recorded your choice: ([ABC]) \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)\.\n\n"
                      r"<!-- factory-answer:v1:([1-9]\d*):([1-9]\d*):(?:reaction|source|inbox):[1-9]\d*:\1 -->")
@@ -71,7 +74,7 @@ def verified_plan(repo, number, entries):
         raise ValueError("ambiguous plan")
     entry = plans[0]
     if (not immutable(entry) or entry["issue_url"] != f"https://api.github.com/repos/{repo}/issues/{number}"
-            or entry["body"].splitlines()[0] != "Factory plan (v1)"):
+            or not entry["body"].startswith(PLAN_HEADER)):
         raise ValueError("invalid source plan")
     positive(entry.get("id"))
     return parse_comment(entry["body"]), entry
@@ -151,7 +154,7 @@ def custom_text(body):
 
 def pending(repo, cards, needed):
     """([(source, created, option letters)] for unanswered (never edited) cards whose source still needs a
-    decision, time of the newest collapsed card). Replies at or before that collapse were already read."""
+    decision, time of the newest collapsed card)."""
     source = re.compile(rf"\nSource: https://github\.com/{re.escape(repo)}/issues/([1-9]\d*)#issuecomment-[1-9]\d*\n\n"
                         r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
     decided = re.compile(r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
@@ -162,21 +165,28 @@ def pending(repo, cards, needed):
     return waiting, since
 
 
-def replies(cards, waiting, since):
+def replies(cards, waiting, since, decided=frozenset()):
     """Owner replies on #79 as ({source: [(when, kind, comment id)]}, [(comment id, note kind, text)]).
     A bare reply needs exactly one card waiting when it was written; otherwise `#<source> <answer>`,
-    one per line to answer several at once."""
+    one per line to answer several at once. Per card: a reply answers any card still waiting that predates it.
+    A `#N` reply that answers nothing gets a note unless #N is already decided."""
     answers, notes = {}, []
+    # #244: a collapse landed 2 s after a reply its run never read; a global "read up to the newest collapse"
+    # cutoff dropped the reply silently. Answers ignore the cutoff; only notes skip old history.
+    quiet = since - RACE if since else None
     for c in cards:
         parsed = owner(c) and parse_answer(c.get("body"))
         when = timestamp(c["created_at"])
-        if not parsed or since and when <= since or any(
+        if not parsed or any(
                 bot(x) and x["body"].endswith(f"<!-- factory-note:v1:{c['id']}:ambiguous -->") for x in cards):
             continue
         target, kind = parsed
         letters = {n: options for n, created, options in waiting if created <= when}
         open_ = sorted(letters)
+        old = quiet is not None and when <= quiet
         if not open_:
+            if target is not None and target not in decided and not old:
+                notes.append((c["id"], "none", f"No decision is waiting for #{target}. Check the number on the card."))
             continue
         if lines := per_line(c.get("body")):
             targets, bad = [parse_answer(line)[0] for line in lines], []
@@ -187,7 +197,7 @@ def replies(cards, waiting, since):
                     bad.append(line)
                 else:
                     answers.setdefault(target, []).append((when, kind, positive(c.get("id"))))
-            if bad:
+            if bad and not old:
                 notes.append((c["id"], "lines", f"I couldn't use {'this line' if len(bad) == 1 else 'these lines'}: "
                                                 f"{', '.join(f'`{line}`' for line in bad)}. Waiting: "
                                                 f"{', '.join(f'#{n}' for n in open_)}. Check the number and the letter, "
@@ -196,15 +206,18 @@ def replies(cards, waiting, since):
         if target in open_ or target is None and len(open_) == 1:
             n = target or open_[0]
             if kind == "custom" and custom_text(c.get("body")) is None:
-                notes.append((c["id"], "long", f"Keep a written answer for #{n} under {CUSTOM_MAX} characters of plain "
-                                               f"text. Put details on #{n}, then reply here."))
+                if not old:
+                    notes.append((c["id"], "long", f"Keep a written answer for #{n} under {CUSTOM_MAX} characters of "
+                                                   f"plain text. Put details on #{n}, then reply here."))
                 continue
             answers.setdefault(n, []).append((when, kind, positive(c.get("id"))))
+            if old:
+                continue
             if kind == "hold":
                 notes.append((c["id"], kind, f"On hold. #{n} stays paused until you reply with a letter."))
             elif kind == "question":
                 notes.append((c["id"], kind, f"#{n} stays paused. Ask your question on #{n}, then reply here with a letter."))
-        else:
+        elif target not in decided and not old:
             notes.append((c["id"], "ambiguous", f"More than one decision is waiting ({', '.join(f'#{n}' for n in open_)}). "
                                                 f"Start your reply with the issue, like `#{open_[0]} A` or "
                                                 f"`#{open_[0]} your answer`."))
@@ -290,7 +303,44 @@ def reconcile(repo, issue, cards, answers=()):
     set_labels(repo, number, labels, True)
 
 
+def prior_answers(repo, limit=30):
+    """Recorded owner answers, newest first, one line each: what the planner must stay consistent with."""
+    lines = []
+    rows = api(f"repos/{repo}/issues?state=all&labels=decision%3Amade&sort=updated&direction=desc&per_page=100")
+    for issue in rows[:limit]:
+        if "pull_request" in issue:
+            continue
+        try:
+            entries = comments(repo, issue["number"])
+            plan, published = verified_plan(repo, issue["number"], entries)
+            found = receipt(entries, published["id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not found or not plan.decision_needed:
+            continue
+        choice, _, receipt_id, _ = found
+        if choice == "custom":
+            body = next(c["body"] for c in entries if c["id"] == receipt_id)
+            answer = "own words: " + " ".join(line[2:] for line in body.splitlines() if line.startswith("> "))
+        else:
+            index = "ABC".index(choice)
+            answer = f"{choice}. {plan.options[index]}" if index < len(plan.options) else choice
+        lines.append(f"- #{issue['number']}: {plan.question} → {answer}"[:400])
+    return "\n".join(lines) or "None recorded yet."
+
+
 def main():
+    if sys.argv[1:] == ["answers"]:
+        # Planner input only; never block planning on it.
+        try:
+            text = prior_answers(os.environ["GH_REPO"])
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+            print("::warning::Prior owner answers unavailable.")
+            text = "Unavailable this run."
+        fence = "EOF_" + secrets.token_hex(16)
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"text<<{fence}\n{text}\n{fence}\n")
+        return
     if sys.argv[1:] != ["reconcile"]:
         raise ValueError("invalid operation")
     repo = os.environ["GH_REPO"]
@@ -312,7 +362,8 @@ def main():
                 or not labels & {"needs:decision", "decision:made"}
                 or "factory:parked" in labels and "needs:decision" not in labels):
             issues.append((issue, labels))
-    answers, notes = replies(cards, *pending(repo, cards, {i["number"] for i, labels in issues if "needs:decision" in labels}))
+    waiting, since = pending(repo, cards, {i["number"] for i, labels in issues if "needs:decision" in labels})
+    answers, notes = replies(cards, waiting, since, {i["number"] for i, labels in issues if "decision:made" in labels})
     for comment_id, kind, text in notes:
         note(repo, cards, comment_id, kind, text)
     skipped = []

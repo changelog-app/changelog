@@ -46,6 +46,15 @@ run() {
     echo "Output directory: $out"
     echo "Simulator: $DEVICE ($UDID). Bundle ID: com.kivarsha.changelog.")"
   xcrun simctl launch "$UDID" com.kivarsha.changelog >/dev/null
+  # Run 49580747297: first describe-all saw "no frontmost application", screenshots "Could not determine valid
+  # screen". Start the agent only once the accessibility tree and the screen both answer.
+  for _ in $(seq 30); do
+    if idb ui describe-all --udid "$UDID" --json >/dev/null 2>&1 &&
+        xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/agent-qa-warmup.png" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+  done
   # No shell tool: the agent never sees the Copilot token in its environment.
   copilot -p "$prompt" --model "$model" --additional-mcp-config "@$RUNNER_TEMP/agent-qa-mcp.json" \
     --allow-tool ios-simulator --allow-tool write --deny-tool shell --disable-builtin-mcps \
