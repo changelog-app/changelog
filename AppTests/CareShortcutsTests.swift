@@ -105,8 +105,9 @@ struct CareShortcutsTests {
       let before = try await env.journal.load()
       let replacement = try #require(Summary(events: before).openNursing)
       #expect(replacement.id != first.id)
+      let stopped = try #require(before.first { $0.kind == .nursingStop(startID: first.id) })
       let result = await CareLog.commit(staleStop, journal: env.journal, publisher: .discarding)
-      #expect(result == .feedChanged)
+      #expect(result == .alreadyStopped(by: nil, at: stopped.date))
       #expect(try await env.journal.load() == before)
     }
   }
@@ -166,7 +167,7 @@ struct CareShortcutsTests {
   @Test func logAPastPumpUsesUnitWithoutChangingLastFeed() async throws {
     try await Self.withEnvironment { env, _ in
       env.defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
-      let now = Date()
+      let now = Date(timeIntervalSinceReferenceDate: 25_200)
       var past = LogPumpIntent()
       past.amount = 2.5
       past.minutes = 18

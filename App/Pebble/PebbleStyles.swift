@@ -3,12 +3,16 @@ import SwiftUI
 struct GlyphChip: View {
   let image: Image
   @Environment(\.pebblePalette) private var palette
+  @ScaledMetric(relativeTo: .body) private var chipSize = Pebble.Size.chipToday
+  @ScaledMetric(relativeTo: .body) private var glyphSize = Pebble.Size.chipGlyphToday
 
   var body: some View {
+    let size = min(glyphSize, Pebble.Size.chipGlyphTodayMax)
+    let chip = min(chipSize, Pebble.Size.chipTodayMax)
     image.resizable().scaledToFit()
-      .frame(width: Pebble.Size.chipGlyphToday, height: Pebble.Size.chipGlyphToday)
+      .frame(width: size, height: size)
       .foregroundStyle(palette.chipGlyph)
-      .frame(width: Pebble.Size.chipToday, height: Pebble.Size.chipToday)
+      .frame(width: chip, height: chip)
       .background(palette.chipFill, in: Circle())
       .accessibilityHidden(true)
   }
@@ -127,7 +131,7 @@ struct PebbleButtonStyle: ButtonStyle {
   var stop = false
 
   func makeBody(configuration: Configuration) -> some View {
-    let opacityOnly = mode == .night || reduceMotion
+    let opacityOnly = mode.isStill(reduceMotion: reduceMotion)
     let pressed = configuration.isPressed
     configuration.label
       .background {

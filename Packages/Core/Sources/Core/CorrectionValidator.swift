@@ -30,11 +30,13 @@ public enum CorrectionValidator {
     entryID: UUID, replacement: Entry?, timeline: Timeline, now: Date
   ) -> CorrectionError? {
     guard let target = timeline.correctionTarget(entryID) else { return .unknownEntry }
+    let restores =
+      replacement == target.value || replacement == CareEvent.roundedEntry(target.value)
+    // #279 choice A: a deleted entry comes back only through Undo, never an ordinary edit.
     if target.hidden {
       switch target.value {
-      case .growth, .note:
-        guard replacement == target.value else { return .unknownEntry }
-      default: break
+      case .growth, .note: guard restores else { return .unknownEntry }
+      default: guard replacement != nil else { return .unknownEntry }
       }
     }
     guard let replacement else { return nil }
@@ -47,7 +49,10 @@ public enum CorrectionValidator {
       return .kindMismatch
     default: break
     }
-    return validateTimes(replacement, excluding: entryID, timeline: timeline, now: now)
+    if let error = validateTimes(replacement, excluding: entryID, timeline: timeline, now: now) {
+      return error
+    }
+    return target.hidden && !restores ? .unknownEntry : nil
   }
 
   public static func validateTimes(

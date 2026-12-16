@@ -82,7 +82,9 @@ def starved(request, run):
     jobs = page["jobs"]
     if page["total_count"] != len(jobs):
         raise ValueError("Incomplete CI jobs")
-    bad = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}]
+    # The ci-ios gate fails whenever a shard does, starved or not: judge the shards (coordinator 2026-12-16).
+    bad = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}
+           and not (j["name"] == "ci-ios" and j["conclusion"] == "failure")]
     return bool(bad) and all(j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"] for j in bad)
 
 
@@ -90,7 +92,7 @@ def timed_out(request, run):
     """Cancelled run whose required job ran steps and hit its timeout: a red failure, never a supersede."""
     page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
     for job in page["jobs"]:
-        if job["name"] in ("ci-core", "ci-ios") and job["conclusion"] == "cancelled" and job["steps"]:
+        if job["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens") and job["conclusion"] == "cancelled" and job["steps"]:
             notes = request("GET", f"check-runs/{job['id']}/annotations?per_page=50")
             if any(n.get("annotation_level") == "failure" and TIMEOUT in str(n.get("message") or "") for n in notes):
                 return True
@@ -211,16 +213,15 @@ def reconcile_red(request, pr, repo, allowed):
         return
     path = f"issues/{n}/comments"
     raw = list(pages(request, path))
-    comments = [c["body"] for c in raw if _owned(c)]
-    seen = {m.groups()[1:] for c in comments if (m := ROUND.fullmatch(c)) and m[1] == str(n)}
+    owned = [c for c in raw if _owned(c)]
+    seen = {m.groups()[1:] for c in owned if (m := ROUND.fullmatch(c["body"])) and m[1] == str(n)}
     # No @mention: the owner is pinged only through #79 cards (coordinator 2026-12-15).
     stalled = f"{STALL}\n#{n} stopped after two red CI rounds. Please review the failed checks."
-    if any((match := stalled_notice(c)) and match[1] == str(n) for c in comments):
-        return
-    # Diagnose before stall (coordinator 2026-12-16): round 2 requests one diagnosis; its fix earns one more round.
-    phase = diagnose.state(raw)
-    limit = 2 if phase == "none" else 3
-    if len(seen) < limit and seen.issuperset(keys) and not (phase == "failed" and len(seen) >= 2):
+    notices = [_time(c["created_at"]) for c in owned if (m := stalled_notice(c["body"])) and m[1] == str(n)]
+    # Diagnose before stall (coordinator 2026-12-16): round 2 requests one diagnosis per PR; a stall from before
+    # #311 (notice, no request) gets that one diagnosis too. After it, one red round on a later head stalls.
+    ask, phase = diagnose.requested(raw), diagnose.state(raw)
+    if notices and ask and max(notices) >= ask[1]:
         return
     def current(*, finish=False):
         live = request("GET", f"pulls/{n}")
@@ -228,17 +229,30 @@ def reconcile_red(request, pr, repo, allowed):
                 live["head"]["ref"] == pr["head"]["ref"] and
                 (finish or not any(label["name"] == STALLED for label in live["labels"])))
 
-    for sha, attempt in keys:
-        if len(seen) < limit and (sha, attempt) not in seen:
-            if not current():
+    def record(sha, attempt):
+        if not current(finish=bool(notices)):
+            return False
+        request("POST", path, {"body": f"<!-- factory-ci-round:v1:{n}:{sha}:{attempt} -->"})
+        seen.add((sha, attempt))
+        return True
+
+    if ask is None:
+        if len(seen) < 2 and seen.issuperset(keys) and not notices:
+            return
+        for sha, attempt in keys:
+            if len(seen) < 2 and (sha, attempt) not in seen and not record(sha, attempt):
                 return
-            request("POST", path, {"body": f"<!-- factory-ci-round:v1:{n}:{sha}:{attempt} -->"})
-            seen.add((sha, attempt))
-    if len(seen) >= 2 and phase == "none":
-        if current():
+        if (len(seen) >= 2 or notices) and current(finish=True):
+            if any(label["name"] == STALLED for label in request("GET", f"pulls/{n}")["labels"]):
+                request("DELETE", f"issues/{n}/labels/{STALLED.replace(':', '%3A')}", {})
             diagnose.request(repo, n, head, request)
         return
-    if len(seen) >= limit or len(seen) >= 2 and phase == "failed":
+    for sha, attempt in keys:
+        if (sha, attempt) not in seen and not record(sha, attempt):
+            return
+    # The live head is red here. Stall only if it is a later head than the diagnosed one: rounds of older heads
+    # recorded after the request are history, not the extra round (#300 stalled 08:41Z on 5777427, ea68654).
+    if head != ask[0] or phase == "failed":
         if not current(finish=True):
             return
         # Not needs:decision: that label means a #79 card.

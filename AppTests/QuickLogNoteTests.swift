@@ -61,6 +61,12 @@ struct QuickLogNoteTests {
     #expect(store.undoEntry?.value == edited)
     #expect(store.failures.isEmpty)
     #expect(store.savedCount == 3)
-    #expect(try await journal.load().map(\.id) == [note.id, editID, deleteID])
+    let history = try await journal.load()
+    try #require(history.map(\.id) == [note.id, editID, deleteID])
+    #expect(
+      history[1].kind == .correction(entryID: note.id, replacement: edited, observed: [note.id]))
+    #expect(
+      history[2].kind
+        == .correction(entryID: note.id, replacement: nil, observed: [note.id, editID]))
   }
 }

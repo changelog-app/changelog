@@ -23,6 +23,14 @@ restart, the journal stays unreadable until the first unlock. Locking the
 phone again does not block access.
 [Owner chose A](https://github.com/changelog-app/changelog/issues/205#issuecomment-7694683007).
 
+Write [event format v2](../sync-design.md#2-event-format-v2); read v1 without
+rewriting history. [Recorded choice A on #277](https://github.com/changelog-app/changelog/issues/277#issuecomment-7751073100):
+Core counts skipped unknown lines. Defer the notice to the sync UI.
+Sync opt-in rewrites history once to v2 by staged swap
+([§2.1](../sync-design.md#21-upgrade-of-existing-history)). Keep the old file
+beside the journal as a protected copy for 7 days, then delete it
+([recorded choice B on #278](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)).
+
 Sync each append to disk and read it back before confirming a save. Replay
 complete lines on launch; discard an incomplete final line before the next
 append. Match nursing stops and side switches to the open start by event ID.
@@ -50,6 +58,8 @@ undo a journal save. Widgets follow system appearance. Defer the estimate row.
 Append corrections against the original entry ID (start ID for timed sessions).
 Edits carry a replacement. Delete hides the entry; Undo appends its prior
 value. Replay corrections before computing the timeline or summary.
+Delete wins over concurrent or later edits; only that Undo restores it
+([recorded choice A on #279](https://github.com/changelog-app/changelog/issues/279#issuecomment-7751070179)).
 Earlier builds cannot read journals containing corrections.
 
 [Recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307):
@@ -79,6 +89,14 @@ the app can give its unlock-once reply only if the intent runs.
 keep the journal in the app. A control may share the intent declaration,
 but only the app process may write entries. No migration. For the nursing
 control, the only approved App Group data is a Boolean: whether a feed is running.
+
+[Recorded choice A on #267](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678):
+build Nursing and Diaper in the opt-in device project. The nursing control reads only
+`nursingRunning` in `UserDefaults(suiteName: "group.com.kivarsha.changelog")`.
+The app publishes this Boolean after each verified save and on a readable launch,
+then reloads `com.kivarsha.changelog.nursing`. An unreadable journal leaves the flag unchanged.
+The same group holds the separate widget snapshot above; controls do not read it.
+Keep the product item unchecked until locked-device checks pass on both surfaces.
 
 ## Consequences
 Offline reconciliation and privacy: [sync design](../sync-design.md).

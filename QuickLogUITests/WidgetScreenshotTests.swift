@@ -5,10 +5,7 @@ final class WidgetScreenshotTests: XCTestCase {
   func testSyntheticWidgets() throws {
     let env = ProcessInfo.processInfo.environment
     try XCTSkipUnless(env["FRESH_WIDGET_SIMULATOR"] == "1", "Requires a fresh widget simulator.")
-    let mode = try XCTUnwrap(env["WIDGET_APPEARANCE"])
-    XCTAssertTrue(["light", "dark"].contains(mode))
-    let app = try launchOnFreshSimulator(
-      mode == "dark" ? .dark : .light, gate: "FRESH_WIDGET_SIMULATOR")
+    let app = try launchOnFreshSimulator(.light, gate: "FRESH_WIDGET_SIMULATOR")
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     XCUIDevice.shared.press(.home)
@@ -22,9 +19,23 @@ final class WidgetScreenshotTests: XCTestCase {
     XCUIDevice.shared.press(.home)
 
     try addHomeWidget(on: springboard)
-    try capture(on: springboard, row: "Diaper", family: "home", mode: mode, since: seedStart)
+    try capture(on: springboard, row: "Diaper", family: "home", mode: "light", since: seedStart)
     try addLockWidget(on: springboard)
-    try capture(on: springboard, row: "Last change", family: "lock", mode: mode, since: seedStart)
+    try capture(on: springboard, row: "Last change", family: "lock", mode: "light", since: seedStart)
+    // Place once, capture both appearances: a second fresh simulator costs a 7-11 min first-boot
+    // migration (coordinator 2026-12-16: widgets run in ci-ios-screens). Widgets follow the system.
+    XCUIDevice.shared.appearance = .dark
+    settle()
+    try capture(on: springboard, row: "Last change", family: "lock", mode: "dark", since: seedStart)
+    XCUIDevice.shared.press(.home)
+    settle()
+    try capture(on: springboard, row: "Diaper", family: "home", mode: "dark", since: seedStart)
+  }
+
+  /// Let SpringBoard redraw widgets after an appearance or screen change before the screenshot.
+  @MainActor
+  private func settle() {
+    _ = XCTWaiter.wait(for: [XCTestExpectation(description: "redraw")], timeout: 2)
   }
 
   @MainActor

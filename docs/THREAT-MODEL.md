@@ -16,10 +16,18 @@ proof of enforcement.
   journal. Its App Group snapshot contains dates only, stays unreadable until
   the first unlock after restart, and is excluded from backup
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823)).
+- On the opt-in build, a locked Control Center can reveal whether nursing is running.
+  If locked logging works after first unlock, anyone holding the phone can log care through a configured control.
+  The controls extension shares the widget App Group entitlement but reads only `nursingRunning`, never the dates snapshot.
+  It cannot access the app-private journal. The app alone verifies and writes entries
+  ([recorded choice A](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678)).
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up
   ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
+- Sync opt-in upgrade keeps the pre-upgrade journal beside it for 7 days,
+  same file protection, in device backups too, then deletes it
+  ([recorded choice B](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)).
 - 2026-12-11: owner authorized publication before hardening after a scan of
   all refs, commits, issues and PRs (15 commits, no personal-term hits, only
   noreply author emails). Scan did not cover artifacts, logs, attachments or
@@ -68,7 +76,22 @@ proof of enforcement.
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.
 
-## Planned sync (not active)
+## Sync backend
+
+- `supabase-deploy.yml` deploys migrations and Edge Functions on `main`
+  pushes touching `supabase/**`. The `supabase` environment holds deploy
+  credentials. The deploy job masks the project secret key before use.
+  CLI output reaches the log only on a failed step: last 20 lines through
+  `scripts/supabase_redact.py` (token, DB password raw and URL-encoded,
+  project ref, key and JWT shapes, URL credentials → `***`).
+- Gateway JWT verification is off for `apns-selftest`. The function checks
+  the project secret key before signing or sending requests
+  ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).
+  Only the server uses the APNs token cache. RLS has no client policies;
+  neither client role has table privileges. Check output excludes keys,
+  tokens and channel IDs.
+
+### Planned caregiver sync (not active)
 
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in

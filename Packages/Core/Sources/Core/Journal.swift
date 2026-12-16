@@ -10,11 +10,20 @@ public enum JournalError: Error, Equatable {
   case invalidStopUndo
   case invalidCorrection(CorrectionError)
   case verificationFailed
+  case corrupted, lineTooLong
+}
+
+/// `alreadyStopped`: the session ended elsewhere first; nothing was written (sync-design §3.4).
+public enum AppendOutcome: Equatable, Sendable {
+  case saved
+  case alreadyStopped(by: UUID?, at: Date)  // swiftlint:disable:this identifier_name
 }
 
 /// Share one journal per file. Its parent directory must be dedicated to the journal.
 public actor Journal {
-  private struct TimersStopped: Codable {
+  static let maximumLineBytes = 4096
+
+  private struct TimersStopped: Decodable {
     let date: Date
     let nursingStartID: UUID
     let pumpStartID: UUID
@@ -23,26 +32,53 @@ public actor Journal {
 
     var stops: [CareEvent] {
       [
-        CareEvent(id: nursingStopID, date: date, kind: .nursingStop(startID: nursingStartID)),
-        CareEvent(id: pumpStopID, date: date, kind: .pumpStop(startID: pumpStartID)),
+        CareEvent(legacyID: nursingStopID, date: date, kind: .nursingStop(startID: nursingStartID)),
+        CareEvent(legacyID: pumpStopID, date: date, kind: .pumpStop(startID: pumpStartID)),
       ]
+    }
+
+  }
+
+  private enum RecordKey: String, CodingKey {
+    case version = "v"
+    case id, kind, nursingStopID
+  }
+  private struct Record: Decodable {
+    let events: [CareEvent]
+    let legacy: Bool
+
+    init(from decoder: Decoder) throws {
+      let keys = try decoder.container(keyedBy: RecordKey.self)
+      legacy = !keys.contains(.version)
+      if legacy && !keys.contains(.id) && !keys.contains(.kind) && keys.contains(.nursingStopID) {
+        events = try TimersStopped(from: decoder).stops
+      } else {
+        events = [try CareEvent(from: decoder)]
+      }
     }
   }
 
-  private let url: URL
-  private let now: @Sendable () -> Date
+  let url: URL
+  let now: @Sendable () -> Date
   private let readBack: @Sendable (URL, UInt64) throws -> Data
+  let staged: StagedWrite
 
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
-    self.url = url
-    self.now = now
-    self.readBack = Self.readSuffix
+    self.init(url: url, now: now, staged: StagedWrite())
   }
 
   init(url: URL, readBack: @escaping @Sendable (URL, UInt64) throws -> Data) {
     self.url = url
     self.now = Date.init
     self.readBack = readBack
+    self.staged = StagedWrite()
+  }
+
+  init(url: URL, now: @escaping @Sendable () -> Date, staged: StagedWrite) {
+    self.url = url
+    self.now = now
+    self.readBack = Self.readSuffix
+    self.staged = staged
   }
 
   public func load(recovering event: CareEvent? = nil) throws -> [CareEvent] {
@@ -60,49 +96,51 @@ public actor Journal {
     return events
   }
 
-  public func append(_ event: CareEvent, expecting value: Entry? = nil) throws {
+  /// Check and write share one actor turn, serialized with every other write, merge included.
+  @discardableResult
+  public func append(_ event: CareEvent, expecting value: Entry? = nil) throws -> AppendOutcome {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
-    let (events, offset) = try Self.replay(bytes)
-    guard !events.contains(where: { $0.id == event.id }) else { throw JournalError.duplicateEvent }
-    try validate(event, expecting: value, events: events)
-    try write(event, projecting: [event], at: offset, repairingTail: offset < bytes.count)
+    let history = try Self.replay(bytes)
+    guard !history.events.contains(where: { $0.id == event.id }) else {
+      throw JournalError.duplicateEvent
+    }
+    if let outcome = try validate(event, expecting: value, events: history.events) {
+      return outcome
+    }
+    let stamped = stamp([event], history: history)
+    try write(stamped.events, after: bytes, at: history.offset)
+    checkpoint(stamped)
+    return .saved
   }
 
-  private func validate(_ event: CareEvent, expecting value: Entry?, events: [CareEvent]) throws {
-    lazy var timeline = Timeline(events: events)
-    lazy var summary = Summary(timeline: timeline)
+  public func skippedLineCount() throws -> Int {
+    try prepareFile()
+    return try Self.replay(Data(contentsOf: url)).skipped
+  }
+
+  /// Throws for invalid writes; returns an outcome when the write must not happen.
+  private func validate(
+    _ event: CareEvent, expecting value: Entry?, events: [CareEvent]
+  ) throws -> AppendOutcome? {
+    lazy var timeline = Timeline(events: events, now: now())
+    lazy var currentTime = CareEvent.roundedDate(now())
     switch event.kind {
     case .growth(let measurement):
       guard measurement.isValid else { throw JournalError.invalidGrowth }
-      guard event.date <= now() else { throw JournalError.invalidCorrection(.inFuture) }
+      guard event.date <= currentTime else { throw JournalError.invalidCorrection(.inFuture) }
     case .note(let text):
       guard NoteText.normalized(text) == text else { throw JournalError.invalidNote }
-      guard event.date <= now() else { throw JournalError.invalidCorrection(.inFuture) }
-    case .correction(let id, let replacement):
+      guard event.date <= currentTime else { throw JournalError.invalidCorrection(.inFuture) }
+    case .correction(let id, let replacement, _):
       if let value, timeline.entries.first(where: { $0.id == id })?.value != value {
         throw JournalError.invalidCorrection(.entryChanged)
       }
       let error = CorrectionValidator.validate(
-        entryID: id, replacement: replacement, timeline: timeline, now: now())
+        entryID: id, replacement: replacement, timeline: timeline, now: currentTime)
       if let error { throw JournalError.invalidCorrection(error) }
-    case .nursingStart:
-      guard summary.openNursing == nil else {
-        throw JournalError.invalidNursingTransition
-      }
-    case .nursingStop(let startID), .nursingSwitch(let startID, _):
-      guard let open = summary.openNursing, open.id == startID else {
-        throw JournalError.invalidNursingTransition
-      }
-      if case .nursingStop = event.kind, event.date < open.date {
-        throw JournalError.invalidNursingTransition
-      }
-    case .pumpStart:
-      guard summary.openPump == nil else { throw JournalError.invalidPumpTransition }
-    case .pumpStop(let startID):
-      guard let open = summary.openPump, open.id == startID, event.date >= open.date else {
-        throw JournalError.invalidPumpTransition
-      }
+    case .nursingStart, .nursingStop, .nursingSwitch, .pumpStart, .pumpStop:
+      return try timeline.transition(event.kind)
     case .pumpAmount(let target, let amount):
       guard timeline.acceptsPumpAmount(target: target), amount.value > 0 else {
         throw JournalError.invalidPumpTransition
@@ -111,59 +149,79 @@ public actor Journal {
       if let amount, amount.value <= 0 { throw JournalError.invalidPumpTransition }
       let error = CorrectionValidator.validateTimes(
         .pump(end: event.date, amount: amount, duration: duration),
-        excluding: event.id, timeline: timeline, now: now())
+        excluding: event.id, timeline: timeline, now: currentTime)
       if let error { throw JournalError.invalidCorrection(error) }
     case .stopUndone(let id):
       guard let open = timeline.undoReplacement(stopID: id),
         CorrectionValidator.validate(
-          entryID: open.id, replacement: open.value, timeline: timeline, now: now()) == nil
+          entryID: open.id, replacement: open.value, timeline: timeline, now: currentTime) == nil
       else { throw JournalError.invalidStopUndo }
     default: break
     }
+    return nil
   }
 
-  /// Stops only the sessions observed by the caller. A torn final line never commits half a pair.
+  /// Stops only the sessions observed by the caller, committing a pair atomically.
   public func stopObserved(nursingID: UUID?, pumpID: UUID?, at date: Date) throws -> [CareEvent] {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
-    let (events, offset) = try Self.replay(bytes)
-    let summary = Summary(events: events)
+    let history = try Self.replay(bytes)
+    let open = Timeline(events: history.events, now: now()).openSessions
     var stops: [CareEvent] = []
-    if let open = summary.openNursing, open.id == nursingID {
-      guard date >= open.date else { throw JournalError.invalidNursingTransition }
-      stops.append(CareEvent(date: date, kind: .nursingStop(startID: open.id)))
+    if let id = nursingID, open.contains(where: { $0.id == id && $0.kind == .nursing }) {
+      stops.append(CareEvent(date: date, kind: .nursingStop(startID: id)))
     }
-    if let open = summary.openPump, open.id == pumpID {
-      guard date >= open.date else { throw JournalError.invalidPumpTransition }
-      stops.append(CareEvent(date: date, kind: .pumpStop(startID: open.id)))
+    if let id = pumpID, open.contains(where: { $0.id == id && $0.kind == .pumping }) {
+      stops.append(CareEvent(date: date, kind: .pumpStop(startID: id)))
     }
-    if stops.count == 2, let nursingID, let pumpID {
-      let pair = TimersStopped(
-        date: date, nursingStartID: nursingID, pumpStartID: pumpID,
-        nursingStopID: stops[0].id, pumpStopID: stops[1].id)
-      try write(pair, projecting: stops, at: offset, repairingTail: offset < bytes.count)
-    } else if let stop = stops.first {
-      try write(stop, projecting: stops, at: offset, repairingTail: offset < bytes.count)
-    }
-    return stops
+    guard !stops.isEmpty else { return [] }
+    let stamped = stamp(stops, history: history)
+    try write(stamped.events, after: bytes, at: history.offset)
+    checkpoint(stamped)
+    return stamped.events
   }
 
-  private func write(
-    _ record: some Encodable, projecting events: [CareEvent], at offset: Int, repairingTail: Bool
+  private func write(_ events: [CareEvent], after bytes: Data, at offset: Int) throws {
+    var lines = Data()
+    for event in events {
+      lines.append(try Self.line(for: event))
+      lines.append(0x0A)
+    }
+    try commit(lines, decodingTo: events, after: bytes, at: offset, atomically: events.count > 1)
+  }
+
+  static func line(for event: CareEvent) throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let line = try encoder.encode(event)
+    guard line.count <= maximumLineBytes else { throw JournalError.lineTooLong }
+    return line
+  }
+
+  /// Appends complete lines at `offset`, dropping any torn tail, then verifies bytes and events.
+  func commit(
+    _ lines: Data, decodingTo events: [CareEvent], after bytes: Data, at offset: Int,
+    atomically: Bool
   ) throws {
-    var line = try JSONEncoder().encode(record)
-    line.append(0x0A)
+    // Both stops need independent v2 lines, but a crash must not commit only one.
+    if atomically {
+      var options: Data.WritingOptions = .atomic
+      #if os(iOS)
+        options.insert(.completeFileProtectionUntilFirstUserAuthentication)
+      #endif
+      try (bytes.prefix(offset) + lines).write(to: url, options: options)
+    }
     let writer = try FileHandle(forWritingTo: url)
     defer { try? writer.close() }
-    if repairingTail {
-      try writer.truncate(atOffset: UInt64(offset))
+    if !atomically {
+      if offset < bytes.count { try writer.truncate(atOffset: UInt64(offset)) }
+      try writer.seek(toOffset: UInt64(offset))
+      try writer.write(contentsOf: lines)
     }
-    try writer.seek(toOffset: UInt64(offset))
-    try writer.write(contentsOf: line)
     try writer.synchronize()
 
     let stored = try readBack(url, UInt64(offset))
-    guard stored == line, (try? Self.replay(stored).events) == events else {
+    guard stored == lines, (try? Self.replay(stored).events) == events else {
       throw JournalError.verificationFailed
     }
   }
@@ -174,24 +232,80 @@ public actor Journal {
     try reader.seek(toOffset: offset)
     return try reader.readToEnd() ?? Data()
   }
+}
 
-  private static func replay(_ data: Data) throws -> (events: [CareEvent], offset: Int) {
-    let decoder = JSONDecoder()
-    var events: [CareEvent] = []
-    var start = data.startIndex
-    for end in data.indices where data[end] == 0x0A {
-      let line = data[start..<end]
-      if let event = try? decoder.decode(CareEvent.self, from: line) {
-        events.append(event)
-      } else {
-        events += try decoder.decode(TimersStopped.self, from: line).stops
-      }
-      start = end + 1
-    }
-    return (events, start)
+extension Journal {
+  struct Line {
+    let bytes: Data
+    /// `nil`: valid but unsupported, kept verbatim and skipped.
+    let events: [CareEvent]?
+    let legacy: Bool
   }
 
-  private func prepareFile() throws {
+  struct Replay {
+    var events: [CareEvent] = []
+    var offset = 0
+    var skipped = 0
+    var lines: [Line] = []
+  }
+
+  // Foundation accepts trailing commas. Ignore punctuation inside quoted strings.
+  private static func hasTrailingComma(_ line: Data) -> Bool {
+    var quoted = false
+    var escaped = false
+    var comma = false
+    for byte in line {
+      if quoted {
+        if escaped {
+          escaped = false
+        } else if byte == 0x5C {
+          escaped = true
+        } else if byte == 0x22 {
+          quoted = false
+        }
+      } else {
+        switch byte {
+        case 0x20, 0x09, 0x0D: continue
+        case 0x7D, 0x5D: if comma { return true }
+        default: break
+        }
+        quoted = byte == 0x22
+        comma = byte == 0x2C
+      }
+    }
+    return false
+  }
+
+  /// One complete line, newline excluded. Merge applies the same rule to remote lines.
+  static func classify(_ line: Data) throws -> (events: [CareEvent]?, legacy: Bool) {
+    guard line.count <= maximumLineBytes, !hasTrailingComma(line) else {
+      throw JournalError.corrupted
+    }
+    do {
+      // JSONDecoder does not validate escapes or numbers in unused fields.
+      _ = try JSONSerialization.jsonObject(with: line)
+      let record = try JSONDecoder().decode(Record.self, from: line)
+      return (record.events, record.legacy)
+    } catch is CareEvent.Unsupported {
+      return (nil, false)
+    } catch {
+      throw JournalError.corrupted
+    }
+  }
+
+  static func replay(_ data: Data) throws -> Replay {
+    var history = Replay(offset: data.startIndex)
+    for end in data.indices where data[end] == 0x0A {
+      let bytes = data[history.offset..<end]
+      let line = try classify(bytes)
+      if let events = line.events { history.events += events } else { history.skipped += 1 }
+      history.lines.append(Line(bytes: bytes, events: line.events, legacy: line.legacy))
+      history.offset = end + 1
+    }
+    return history
+  }
+
+  func prepareFile() throws {
     guard url.isFileURL else { throw JournalError.invalidLocation }
     let manager = FileManager.default
     let directory = url.deletingLastPathComponent()
@@ -217,6 +331,8 @@ public actor Journal {
       }
     #endif
 
+    try? StagedWrite.removeStrayTemps(in: directory)
+    removeExpiredUpgradeCopies(in: directory)
     if !manager.fileExists(atPath: url.path) {
       #if os(iOS)
         try Data().write(

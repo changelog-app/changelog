@@ -9,6 +9,7 @@ xcuserdata/
 __pycache__/
 /tmp????????/
 /.factory-merge-operations.*
+/supabase/.temp/
 *.pyc
 .env
 .env.*

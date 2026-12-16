@@ -67,6 +67,8 @@ def check_runs(head):
 
 # Owner 2026-12-15: ci-ios skips on PRs and merge groups touching no app, test or build path (scripts/ci_paths.py).
 SKIPPABLE = {"ci-ios"}
+# Coordinator 2026-12-16: required ci-ios gates two macOS shards and fails when either does, starved or not.
+SHARDS = {"ci-ios": ("ci-ios-test", "ci-ios-screens")}
 
 def green(head, rules, checks):
     if {r["context"] for r in rules} - {c["name"] for c in checks} or any(
@@ -91,6 +93,29 @@ def managed(p):
     return (u["type"] == "Bot" and u["id"] == 198982749 or
             u["type"] == "User" and u["login"] in allowed and
             any(a["id"] == 198982749 for a in p["assignees"]))
+
+# Same closing-line rule the build critic uses to find the plan (review.collect).
+FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
+
+def closing_mismatch(n, p):
+    """#323's prose "once their blockers close: #292" closed #292 on merge (coordinator 2026-12-16). GitHub's
+    closing references must be exactly the explicit `Fixes #N` lines; a factory-only PR closes nothing."""
+    links = json.loads(gh("pr", "view", str(n), "--repo", repo, "--json", "closingIssuesReferences"))
+    closes = {(i["repository"]["owner"]["login"] + "/" + i["repository"]["name"]).lower() + f"#{int(i['number'])}"
+              for i in links["closingIssuesReferences"]}
+    return closes != {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(p.get("body") or "")}
+
+def local_idea(p):
+    """Coordinator 2026-12-16: local idea PRs get the build critic. An allowlisted human's PR without Copilot whose
+    body closes exactly one open idea with a posted plan (#278, #279 built on the owner's laptop)."""
+    u = p["user"]
+    if managed(p) or u["type"] != "User" or u["login"] not in allowed:
+        return False
+    links = FIXES.findall(p.get("body") or "")
+    if len(links) != 1:
+        return False
+    issue = api(f"issues/{int(links[0])}")
+    return "pull_request" not in issue and issue["state"] == "open" and "plan:posted" in labels(issue)
 
 def authorized(p):
     u, tags = p["user"], labels(p)
@@ -193,8 +218,13 @@ def requeue_starved(p, group, removed_at, rules):
     contexts = {r["context"] for r in rules}
     for rule in rules:
         issuer = rule.get("integration_id")
-        matches = [c for c in runs if c["name"] == rule["context"] and (issuer in (None, -1) or c["app"]["id"] == issuer)]
-        if not matches or any(c["status"] != "completed" or c["conclusion"] not in ("success", "cancelled") for c in matches):
+        names, ok = (rule["context"],), ("success", "cancelled")
+        if rule["context"] in SHARDS and any(c["name"] == rule["context"] and c["conclusion"] == "failure" for c in runs):
+            # A failed gate is judged by its shards: starved shards re-queue, a failed or timed-out one holds.
+            names, ok = SHARDS[rule["context"]], ("success", "cancelled", "skipped")
+            contexts |= set(names)
+        matches = [c for c in runs if c["name"] in names and (issuer in (None, -1) or c["app"]["id"] == issuer)]
+        if not matches or any(c["status"] != "completed" or c["conclusion"] not in ok for c in matches):
             return False
     cancelled = [c for c in runs if c["name"] in contexts and c["conclusion"] == "cancelled"]
     if not cancelled:
@@ -282,7 +312,7 @@ def changed_since(reviewed, head):
         return True
 
 def review_gate(n, head, p):
-    """Build critic for managed PRs: request once, admit clean or fixed, hold must-fix for one repair round,
+    """Build critic for managed and local idea PRs: request once, admit clean or fixed, hold must-fix for one round,
     fail open (label) when the run gave no usable verdict, or 30 min after the request. Never blocks forever."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     status, since = review.state(comments)
@@ -302,6 +332,9 @@ def review_gate(n, head, p):
             return None
         return "review_waiting"
     if status == "must_fix":
+        # Local idea PR: no Copilot round; the author's next head after the verdict is the one fix round.
+        if not managed(p) and review.reviewed_head(comments) not in (None, head):
+            return None
         return "review_fix"
     if status == "none":
         try:
@@ -427,13 +460,15 @@ def reconcile(n):
         if not verify(eligible, p) or p["draft"] != draft or q["headRefOid"] != head:
             reason = "stale_revision"
         elif not reason:
-            if draft and not managed(p) or managed(p) and not verify(finished, n, p):
+            if verify(closing_mismatch, n, p):
+                reason = f"closing_mismatch:{head}:{base}"
+            elif draft and not managed(p) or managed(p) and not verify(finished, n, p):
                 reason = f"session_waiting:{head}:{base}"
             elif red(checks):
                 reason = f"checks_failed:{head}:{base}"
-            elif managed(p) and not verify(green, head, rules, checks):
+            elif (critic := managed(p) or verify(local_idea, p)) and not verify(green, head, rules, checks):
                 reason = f"checks_waiting:{head}:{base}"
-            elif managed(p) and (gate := verify(review_gate, n, head, p)):
+            elif critic and (gate := verify(review_gate, n, head, p)):
                 reason = f"{gate}:{head}:{base}"
             elif q["mergeQueueEntry"] is None:
                 reason = verify(removal_gate, p, q, rules)
@@ -492,7 +527,7 @@ def public_reason(row, reason):
     if reason in (f"queue_failed:{head}", f"queue_starved:{head}"):
         return reason
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
-                                                  "review_waiting", "review_fix")]
+                                                  "review_waiting", "review_fix", "closing_mismatch")]
     return reason if reason in codes else "stale_revision"
 
 

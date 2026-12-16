@@ -47,6 +47,10 @@ the `events.line` column and Realtime payloads. v1 lines stay readable.
 Common fields: `v` (2), `id` (UUID, lowercase), `type`, `at` (Unix ms, when it
 happened, rounded to whole ms at creation), `by` (caregiver ID: random UUID per
 person per log; `null` for legacy entries), `hlc` (`[wallMs, counter]`).
+Local writes use `by: null` until sync assigns a caregiver. Journal stamps
+`hlc` from its §3.2 clock on every local write. Decoding v2 preserves both
+fields. `CareEvent ==` skips `hlc` (caller's copy predates the stamp); merge
+compares it too.
 
 | `type` | Extra fields |
 |---|---|
@@ -57,34 +61,51 @@ person per log; `null` for legacy entries), `hlc` (`[wallMs, counter]`).
 | `pumpStart` | none |
 | `pumpStop` | `start` |
 | `pump` | past pump: `at` = end, `durationSec?`, `amountValue?`, `amountUnit?` |
+| `pumpAmount` | `stop` (stop ID or past pump ID), `amountValue`, `amountUnit` |
+| `stopUndone` | `stop` (nursing or pump stop ID) |
 | `diaper` | `diaper` (`wet`, `dirty`, `mixed`) |
+| `growth` | `measurement` with `weight?`, `length?`, `headCircumference?`; each has `value` and `unit` (`kilograms`/`pounds`, `centimeters`/`inches`) |
+| `note` | `text` |
 | `correction` | `entry` (entry ID), `replacement` (entry object or `null` = delete), `observed` (array of event IDs) |
 
 Entry objects (`replacement`), entry ID = original event ID (sessions: start ID):
 `{"kind":"bottle","at":..,"amountValue":..,"amountUnit":..,"milk":..}`,
 `{"kind":"nursing","start":..,"end":..|null,"side":..}`,
 `{"kind":"pump","start":..|null,"end":..|null,"durationSec":..,"amountValue":..,"amountUnit":..}`,
-`{"kind":"diaper","at":..,"diaper":..}`. Align with PR #240's `Entry`: whichever
-lands second maps to this wire shape.
+`{"kind":"diaper","at":..,"diaper":..}`,
+`{"kind":"growth","at":..,"measurement":..}`,
+`{"kind":"note","at":..,"text":..}`. Open pumps carry `start` and `end: null`;
+finished pumps carry `start: null` and `end`. Legacy corrections have no
+observations; they decode with `observed: []`.
 
 Rules:
 
 - Events are immutable. Equality is semantic (decoded values); never compare
   bytes across devices. Each phone stores received lines verbatim and never
   re-encodes another phone's event.
-- Valid JSON that doesn't decode (unknown `type` or enum value) is kept
-  verbatim, skipped by the projection and counted: "Update Changelog to see 1
-  entry". Malformed JSON before the last line is corruption; an incomplete last
-  line keeps today's truncate-on-next-append rule. Today `Journal.replay` throws
-  on both; fix in the format PR.
-- Maximum line length 4096 bytes.
+- Keep valid unknown types, enum values and future versions verbatim. Skip
+  them during replay. `Journal.skippedLineCount()` counts them; no UI yet.
+- A malformed complete line blocks reads and writes. Ignore the final fragment
+  without a newline; truncate it on the next append.
+- Maximum line length 4096 bytes, excluding the newline. This applies to
+  complete v1 lines too. An oversized line blocks replay without changing the
+  file. A new note or correction can exceed the byte limit even when its text
+  fits the editor's character limit; the journal rejects it before writing.
 
 ### 2.1 Upgrade of existing history
 
 At sync opt-in, rewrite the journal once with a staged atomic rewrite (verified
-temp file, `replaceItemAt`; same helper #234 needs). v1 events become v2 with the
+temp file, then `rename(2)` over the old file; same helper #234 needs). Not
+`replaceItemAt`: Linux Foundation 6.2 (CI) renames the wrong way. v1 events become v2 with the
 same `id` and `at`, `by: null`, `hlc: [at, 0]`. Identical v1 histories upgrade
 identically. Legacy entries show without attribution.
+
+`Journal.upgradeToV2()`: one actor call, no `await` between read and swap.
+v2 and unknown lines stay verbatim; torn last line dropped. Corrupt middle
+line or v2 line over 4096 bytes: throws, no rewrite. No v1 line: no-op, so
+twice = once. Old file kept beside journal as protected copy
+`v1-history-<ms>` for 7 days, then deleted on next open
+([recorded choice B](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)).
 
 ## 3. Merge and conflict rules
 
@@ -96,6 +117,17 @@ identically. Legacy entries show without attribution.
   No transition validation (remote events record what happened elsewhere).
 - Known ID, semantically equal: skip.
 - Known ID, different: keep local, count an integrity conflict, never overwrite.
+  Same ID twice in one batch: first wins, later one is the conflict.
+- Accepted record: one physical line, ≤ 4096 bytes, replay-valid, `v == 2`,
+  lowercase `id`, `hlc` = two non-negative ints. Else rejected, counted,
+  never written. Unknown types kept verbatim; equality by parsed JSON value.
+- Future `hlc` kept, quarantined (§3.2). Clock receives each accepted stamp,
+  then checkpoints.
+- `MergeResult`: `appended`, `unknownKept`, `duplicates`, `conflicts`,
+  `rejected`; one bucket per input line.
+- Sync state beside journal, journal protection, staged writes:
+  `sync-state.json` (clock, conflict IDs: re-delivered line counts once),
+  `confirmed-ids.json` (server-confirmed IDs; pending = journal IDs minus these).
 
 ### 3.2 HLC
 
@@ -104,6 +136,9 @@ identically. Legacy entries show without attribution.
   `lastW == remoteW == w`; `lastC + 1` if only `lastW == w`; `remoteC + 1` if
   only `remoteW == w`; else 0. Persist both.
 - Order: `(w, c, id)`.
+- Persisted in `sync-state.json`. On open: clock = max(persisted, newest
+  non-quarantined stamp in journal), so a crash before the checkpoint never
+  moves time back. Failed checkpoint after a verified write: save still true.
 - Quarantine: remote `w` more than 24 h ahead of `nowMs` doesn't advance the
   local clock and doesn't win correction ordering until local time reaches it.
 
@@ -111,6 +146,9 @@ identically. Legacy entries show without attribution.
 
 Pure function of the event set. Property test: every permutation of the same
 events gives the same Timeline and Summary.
+Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
+`openSessions`, `held`, `clamped`, `endedBy`). Core tests run every order up to
+7 events, seeded shuffles above; idea 12 reuses them for Deno parity.
 
 - Display order and recency use `at`; HLC never drives display.
 - Sessions are grouped by start ID. Kinds: `nursing`, `pumping`.
@@ -118,7 +156,9 @@ events gives the same Timeline and Summary.
     this feed's times". Equal stops: attribute to lower HLC, then lower ID.
   - Nursing side: switches with `start.at <= switch.at <= end`; latest by `at`,
     tie by HLC then ID.
-  - Stop or switch whose start hasn't arrived: held, invisible, counted.
+  - Stop, switch, correction, pump amount or stop undo whose target hasn't
+    arrived: held, invisible, counted (`Timeline.heldCount`).
+  - Stop before the start: kept, end clamped to the start (`Session.clamped`).
   - Concurrency: one nursing and one pumping session can be open together by
     design. After an offline race, two sessions of the same kind can be open;
     Summary exposes `openSessions` (all kinds, newest first). Today shows the
@@ -128,13 +168,19 @@ events gives the same Timeline and Summary.
   - `observed` = IDs of that entry's raw events and corrections present on the
     editor's phone.
   - Correction X supersedes Y if Y ∈ X.observed. Concurrent corrections: higher
-    HLC wins, tie by ID.
+    HLC wins, tie by ID. Quarantined HLC can't win (`Timeline(events:now:)`).
+  - Legacy corrections (no `observed`) saw every earlier event of the entry by
+    HLC order, so single-phone history keeps its old result.
   - Raw stops and switches not in the winning correction's `observed` apply only
     if its replacement is still open. A deleted entry stays deleted; a set end is
     never reverted.
   - Undo of a delete, and "Undo stop" (pump addendum section 4), are corrections
     that observe what they reverse. Undo stop = replacement with `end: null`,
     same start ID.
+  - Delete wins ([recorded choice A](https://github.com/changelog-app/changelog/issues/279#issuecomment-7751070179)): concurrent edits (any HLC) and later
+    ordinary edits never revive it. Undo = correction that observes the delete
+    and restores exactly the value it removed. Local validator rejects any other
+    edit of a deleted entry.
 - #240 validation (end before start, future, overlap) applies to local edits only.
   Overlap is per kind: nursing may overlap pumping.
 - Pumps are not feeds: excluded from "last feed", the estimate and widgets.
@@ -142,7 +188,10 @@ events gives the same Timeline and Summary.
 ### 3.4 Local actions against merged state
 
 - `append` validates against the projection by session ID
-  (`openSessions.contains(startID)`), not against file order.
+  (`openSessions.contains(startID)`), not against file order. It returns
+  `AppendOutcome`: `.saved`, or `.alreadyStopped(by:at:)` when the session already
+  ended (nothing written). Unknown, deleted or wrong-kind start ID: throws.
+  Check and write share one actor turn with every other write, merge included.
 - Stop or Switch on a session another phone already ended writes nothing and
   shows "Already stopped by Partner at 3:10 AM" with no success haptic (pump
   addendum section 4). Same when a retried stop finds the session closed.
@@ -180,7 +229,7 @@ legacy `null` shows no attribution. "By" means who logged it.
 - Delete shared log (owner): deletes the log row (cascades). Other phones show
   "Sharing ended. Entries stay on this iPhone." Any caregiver can start a new log
   from their copy.
-- Erase this iPhone: deletes journal, sync state, tokens, widget key.
+- Erase this iPhone: deletes journal, upgrade copy, sync state, tokens, widget key.
 - Delete account: section 11.
 
 ## 6. Schema (Postgres, `public`)
@@ -500,26 +549,30 @@ repo, agents, logs or artifacts.
 | GitHub environment `testflight` (exists) | `SUPABASE_URL` | variable | project URL |
 | | `SUPABASE_PUBLISHABLE_KEY` | variable | publishable key (ships in the app; RLS protects data) |
 
-Bundle ID and APNs hosts are constants in code. Function config in
-`supabase/config.toml`: `[functions.push] verify_jwt = false`,
-`[functions.widget-summary] verify_jwt = false`, `[functions.delete-account]
-verify_jwt = true`, `[functions.apns-selftest] verify_jwt = true`.
+Bundle ID and APNs hosts are constants in code. `supabase/config.toml` sets
+`[functions.apns-selftest] verify_jwt = false`. The function checks the project
+secret key before any side effect ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).
+Future functions: `push` and `widget-summary` use `verify_jwt = false`;
+`delete-account` uses `verify_jwt = true`.
 
 ## 14. CI and deploy
 
 PR and merge-group checks (inside required `ci-core`, Ubuntu; no new required
 check):
 
-- `supabase/setup-cli` pinned by SHA and CLI version.
-- `supabase start` (local stack), `supabase db reset`, `supabase test db`
+- Deno binary pinned by SHA-256. Deploy installs a separate SHA-256-pinned
+  Supabase CLI. No additional trusted action.
+- Later, with the sync schema: `supabase start` (local stack), `supabase db reset`, `supabase test db`
   (pgTAP in `supabase/tests/database/`): RLS allow and deny cases for every table
   and RPC, invite expiry and single use, events append-only, function-only tables
   unreadable.
-- `deno check` and `deno test` for `supabase/functions` (payload builders,
-  session parity fixtures, JWT shape with a key generated at test time).
+- `deno check` and `deno test` for `supabase/functions`: generated signing
+  keys, cache races, request shapes, caller authorization and probe results.
 - `scripts/check-migrations.sh`: new migration files must not contain `drop`,
   `truncate`, `alter ... drop`, `rename`, or `delete from` (case-insensitive);
-  existing migration files must not change.
+  existing migration files must not change. Check the full PR, merge-group
+  or push range. For a push with no prior SHA, check the entire tree. Locally,
+  `scripts/check.sh BASE HEAD` selects the same committed range explicitly.
 - Swift tests unchanged in `ci-core`/`ci-ios`; no secrets in PR jobs.
 
 Deploy: `.github/workflows/supabase-deploy.yml`
@@ -562,23 +615,25 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 
 ## 16. APNs self-test (spike, kept as a deploy check)
 
-Function `apns-selftest` (`verify_jwt = true`, callable only with the
-project's secret key). The
+Function `apns-selftest` requires the project's secret key (§13). The
 deploy job reads the project's secret key with the access token, masks it
 (`::add-mask::`), and invokes the function. The function:
 
 1. Builds the provider token.
 2. `POST /3/device/<64 zero hex>` with `background`, `widgets` and
-   `liveactivity` headers: expects `400 BadDeviceToken` (proves HTTP/2, auth and
-   topics; `403` means a key or team problem; `TopicDisallowed` means a missing
-   capability).
-3. Creates a channel on 2196 (expects 201), broadcasts an `update` on it
-   (expects 200), deletes it (expects 204).
+   `liveactivity` headers: expects `400 BadDeviceToken`. This checks Apple's
+   response to each request, not delivery to a phone. `403` can indicate a key
+   or team problem; `TopicDisallowed` can indicate a missing capability.
+3. Creates a channel on 2196 (expects 201 and a channel ID), broadcasts an
+   `update` on it (expects 200), deletes it even if broadcast fails (expects 204).
 4. Builds a Sign in with Apple `client_secret` and posts a dummy code to
    `/auth/token`: expects `invalid_grant` (not `invalid_client`).
 
-Prints one line per check: name, HTTP status, APNs reason, milliseconds. No
-tokens, keys or IDs in output. Any failure fails the job.
+Seven lines: `device-background`, `device-widgets`, `device-liveactivity`,
+`channel-create`, `channel-broadcast`, `channel-delete`, `siwa-client-secret`.
+Each reports name, status, reason and milliseconds. No tokens, keys or IDs.
+Only a deploy run with all seven passing proves the spike. A missing-secret
+notice is not proof. A failed check blocks ideas 7–14 pending an owner decision.
 
 ## 17. Threat model deltas
 

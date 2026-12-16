@@ -218,6 +218,9 @@ with a one-line notice and CI stays green.
    widget bundle ID `com.kivarsha.changelog.widgets` and the App Group
    `group.com.kivarsha.changelog`. Enable **App Groups** on both the app and
    widget identifiers and assign that group to both.
+   If you're running the [locked-device tour](ARCHITECTURE.md#locked-device-check-for-controls), also
+   register `com.kivarsha.changelog.controls`, enable App Groups on it and select
+   `group.com.kivarsha.changelog`. The default TestFlight build doesn't include these controls.
 3. Create the signing key under **Users and Access > Integrations > App
    Store Connect API > Team Keys** with the **Admin** role. Apple only lets
    Account Holder or Admin use
@@ -337,10 +340,13 @@ Copy the 64 characters it prints. This is `PUSH_HOOK_SECRET`.
    - API keys: Read only
    - API key secrets: Read only
    - Edge Functions: Read and write
+   - Connection pooling (under Database): Read only
 
    `supabase link` needs the first three, and deploying functions needs Edge
-   Functions. Database changes sign in with `SUPABASE_DB_PASSWORD`, which these
-   permissions don't limit. Copy the token (it starts with `sbp_fc`). This is
+   Functions. Connection pooling lets `link` save the IPv4 pooler address.
+   GitHub's runners have no IPv6, so without it database changes stop with
+   "IPv6 is not supported on your current network". Database changes sign in
+   with `SUPABASE_DB_PASSWORD`, which these permissions don't limit. Copy the token (it starts with `sbp_fc`). This is
    `SUPABASE_ACCESS_TOKEN`.
 2. In GitHub, open the changelog repository > Settings > Environments >
    `supabase`. It's already set up for `main` only with no required reviewers,

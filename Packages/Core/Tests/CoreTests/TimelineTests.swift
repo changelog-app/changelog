@@ -7,8 +7,36 @@ private func time(_ seconds: Int) -> Date {
   Date(timeIntervalSinceReferenceDate: Double(seconds))
 }
 
-private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent {
-  CareEvent(kind: .correction(entryID: original.id, replacement: replacement))
+private func correct(
+  _ original: CareEvent, _ replacement: Entry?, after history: [CareEvent] = []
+) -> CareEvent {
+  // Like the App: an edit records what it saw, so same-millisecond edits stay ordered.
+  let observed = Timeline.observedIDs(for: original.id, in: history)
+  return CareEvent(
+    kind: .correction(entryID: original.id, replacement: replacement, observed: observed))
+}
+
+@Test func observationsIncludeOnlyTheTargetHistoryEvenAfterDeletionOrUndo() {
+  let nursing = CareEvent(kind: .nursingStart(side: .left))
+  let pump = CareEvent(kind: .pumpStart)
+  let pastPump = CareEvent(kind: .pump(amount: nil, duration: nil))
+  let change = CareEvent(kind: .nursingSwitch(startID: nursing.id, side: .right))
+  let stopFeed = CareEvent(kind: .nursingStop(startID: nursing.id))
+  let stopPump = CareEvent(kind: .pumpStop(startID: pump.id))
+  let volume = Volume(value: 2, unit: .fluidOunces)
+  let amount = CareEvent(kind: .pumpAmount(stopID: stopPump.id, amount: volume))
+  let pastAmount = CareEvent(kind: .pumpAmount(stopID: pastPump.id, amount: volume))
+  let undo = CareEvent(kind: .stopUndone(stopID: stopPump.id))
+  let delete = correct(nursing, nil)
+  let events = [
+    nursing, pump, pastPump, change, stopFeed, stopPump, amount, pastAmount, undo, delete,
+  ]
+  #expect(
+    Timeline.observedIDs(for: nursing.id, in: events)
+      == [nursing, change, stopFeed, delete].map(\.id))
+  #expect(
+    Timeline.observedIDs(for: pump.id, in: events) == [pump, stopPump, amount, undo].map(\.id))
+  #expect(Timeline.observedIDs(for: pastPump.id, in: events) == [pastPump.id, pastAmount.id])
 }
 
 @Test func projectionUsesEffectiveDatesAndOriginalIDs() {
@@ -41,12 +69,12 @@ private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent 
   #expect(Summary(timeline: timeline).lastPump?.id == long.id)
   let volume = Volume(value: 3, unit: .fluidOunces)
   let revised = Entry.pump(end: time(150), amount: volume, duration: 20)
-  events.append(correct(long, revised))
+  events.append(correct(long, revised, after: events))
   #expect(Summary(events: events).lastPump?.id == recent.id)
   #expect(Timeline(events: events).entries.last?.value == revised)
-  events.append(correct(long, nil))
+  events.append(correct(long, nil, after: events))
   #expect(Summary(events: events).lastPumpAmount == nil)
-  events.append(correct(long, revised))
+  events.append(correct(long, revised, after: events))
   #expect(Summary(events: events).lastPumpAmount == volume)
 }
 
@@ -71,18 +99,19 @@ private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent 
   let start = CareEvent(date: time(0), kind: .nursingStart(side: .left))
   let change = CareEvent(date: time(60), kind: .nursingSwitch(startID: start.id, side: .right))
   let finished = Entry.nursing(start: time(10), end: time(120), side: .right)
-  var events = [start, change, correct(start, finished)]
+  var events = [start, change, correct(start, finished, after: [start, change])]
   let edited = Summary(events: events)
   #expect(edited.openNursing == nil)
   #expect(edited.lastNursing?.kind == .nursingStart(side: .left))
   #expect(edited.lastNursing?.date == time(10))
   #expect(edited.lastNursingEnd == time(120))
   #expect(edited.lastNursingSide == .right)
-  events.append(correct(start, nil))
+  events.append(correct(start, nil, after: events))
   #expect(Timeline(events: events).entries.isEmpty)
-  events.append(correct(start, finished))
+  events.append(correct(start, finished, after: events))
   #expect(Timeline(events: events).nursingSwitches(for: start.id) == [change])
-  events.append(correct(start, .nursing(start: time(10), end: time(120), side: .both)))
+  events.append(
+    correct(start, .nursing(start: time(10), end: time(120), side: .both), after: events))
   #expect(Timeline(events: events).nursingSwitches(for: start.id).isEmpty)
   #expect(Summary(events: events).lastNursing?.kind == .nursingStart(side: .both))
   #expect(Summary(events: events).lastNursingSide == .both)

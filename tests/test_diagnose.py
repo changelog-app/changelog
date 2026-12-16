@@ -21,6 +21,21 @@ def comment(body, at="2026-12-16T06:00:00Z", user=BOT):
 
 
 class DiagnoseTests(unittest.TestCase):
+    def test_green_needs_every_required_ci_run_passed_from_the_ci_app(self):
+        ok = {"app": {"id": 15368}, "status": "completed", "conclusion": "success"}
+        core, ios = ok | {"name": "ci-core"}, ok | {"name": "ci-ios"}
+        for runs, green in (
+            ([core, ios], True),
+            ([core, ios | {"conclusion": "skipped"}], True),  # Factory-only paths skip ci-ios.
+            ([core | {"conclusion": "skipped"}, ios], False),
+            ([core, ios | {"status": "in_progress", "conclusion": None}], False),
+            ([core, ios | {"conclusion": "failure"}], False),
+            ([core], False),
+            ([core, ios | {"app": {"id": 99}}], False),  # Same name, other app: not CI.
+        ):
+            with self.subTest(runs=runs), patch.object(d, "read", return_value=json.dumps([{"check_runs": runs}])):
+                self.assertEqual(d.green(REPO, HEAD), green)
+
     def test_diagnosis_needs_root_cause_a_named_fix_and_a_check(self):
         self.assertTrue(d.valid(TEXT, HEAD))
         for broken in (TEXT.replace(HEAD, "b" * 40), TEXT.replace("Check:", "Notes:"),
@@ -48,7 +63,8 @@ class DiagnoseTests(unittest.TestCase):
             "error: cannot find 'commit' in scope",
             "2026-12-16T06:01:03.0000000Z ** BUILD FAILED **"])
         runs = [{"check_runs": [
-            {"id": 11, "name": "ci-ios", "app": {"id": 15368}, "status": "completed", "conclusion": "failure"},
+            {"id": 11, "name": "ci-ios-test", "app": {"id": 15368}, "status": "completed", "conclusion": "failure"},
+            {"id": 14, "name": "ci-ios", "app": {"id": 15368}, "status": "completed", "conclusion": "failure"},  # Gate.
             {"id": 12, "name": "ci-core", "app": {"id": 15368}, "status": "completed", "conclusion": "success"},
             {"id": 13, "name": "ci-ios", "app": {"id": 99}, "status": "completed", "conclusion": "failure"}]}]
         files = {"project.yml": "targets:\n  CoreAppTests:\n    sources:\n      - App/QuickLogStore.swift\n",
@@ -80,13 +96,38 @@ class DiagnoseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 d.collect()
         self.assertIn(f"Head SHA: {HEAD}", out)
-        self.assertIn("Job ci-ios: failure\nAnnotations:\n- App/QuickLogStore.swift:197: cannot find 'commit' in scope", out)
+        self.assertNotIn("Job ci-ios: ", out)  # The gate mirrors its shard; its log has no error.
+        self.assertIn("Job ci-ios-test: failure\nAnnotations:\n- App/QuickLogStore.swift:197: cannot find 'commit' in scope", out)
         self.assertIn("App/QuickLogStore.swift:197:24: error: cannot find 'commit' in scope", out)
         self.assertNotIn("not a real one", out)
         self.assertNotIn("\x1b", out)
         self.assertIn("--- project.yml (numbered)\n1: targets:", out)
         self.assertIn("--- App/QuickLogStore.swift (numbered)\n1: let result = await commit(", out)
         self.assertIn("+extension QuickLogStore {}", out)
+
+    def test_failing_file_named_by_absolute_path_comes_first_once_and_big_files_never_stop_the_rest(self):
+        # #313 run 49779148691: GrowthAndNoteEvidence.swift:124 never reached the prompt; the agent answered unknown.
+        evidence = ("Annotations:\n- QuickLogUITests/GrowthAndNoteEvidence.swift:124: Note\nLog excerpt:\n"
+                    "/Users/runner/work/changelog/changelog/QuickLogUITests/GrowthAndNoteEvidence.swift:124: error: x\n"
+                    "/home/runner/work/changelog/changelog/App/CareLog.swift:9: error: y\n"
+                    "bash scripts/install-xcodegen.sh\nbash scripts/install-xcodegen.sh")
+        self.assertEqual(d.evidence_paths(evidence, ["QuickLogUITests/SyntheticJournal.swift", "App/CareLog.swift",
+                                                     "docs/x.md"]),
+                         ["QuickLogUITests/GrowthAndNoteEvidence.swift", "App/CareLog.swift",
+                          "scripts/install-xcodegen.sh", "project.yml", "QuickLogUITests/SyntheticJournal.swift"])
+        files = {"Big.swift": "x\n" * d.FILE_CAP, "App/A.swift": "a\n"}
+        with patch.object(d, "read", lambda *args: files[args[-1].split("/contents/")[1].split("?")[0]]):
+            text = d.contents(REPO, HEAD, ["Big.swift", "App/A.swift"])
+        self.assertEqual(text, "--- App/A.swift (numbered)\n1: a")
+
+    def test_excerpt_keeps_a_long_assertion_line_whole(self):
+        # #296 run 49744149074: the colour list sat past character 300 of the XCTest failure line.
+        line = ("/Users/runner/work/changelog/changelog/QuickLogUITests/EstimateScreens.swift:74: error: -[QuickLogUITests."
+                "QuickLogScreenshotTests testSyntheticQuickLogIncreasedContrast] : XCTAssertGreaterThan failed: (\"0\") is "
+                "not greater than (\"8\") - quick-log-contrast-light-1 missing the textSecondary stroke 62513C; strip holds "
+                "FFF8EC×4579")
+        self.assertGreater(len(line), 300)
+        self.assertIn("strip holds FFF8EC×4579", d.excerpt("2026-12-16T08:09:00.0000000Z " + line))
 
     def test_verify_keeps_a_valid_diagnosis_and_deletes_a_malformed_one(self):
         calls = []

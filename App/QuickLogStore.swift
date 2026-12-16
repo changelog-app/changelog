@@ -32,7 +32,7 @@ final class QuickLogStore {
   var undoEntry: TimelineEntry? {
     guard let removedEntry,
       !failures.contains(where: {
-        if case .correction(let id, .some) = $0.kind { return id == removedEntry.id }
+        if case .correction(let id, .some, _) = $0.kind { return id == removedEntry.id }
         return false
       })
     else { return nil }
@@ -131,8 +131,10 @@ final class QuickLogStore {
       pendingRemovals[eventID] = TimelineEntry(id: id, value: original)
     }
     expectedEntries[eventID] = value
+    let observed = Timeline.observedIDs(for: id, in: events)
     return await save(
-      CareEvent(id: eventID, kind: .correction(entryID: id, replacement: replacement)))
+      CareEvent(
+        id: eventID, kind: .correction(entryID: id, replacement: replacement, observed: observed)))
   }
 
   func undo() async -> Bool {
@@ -223,7 +225,7 @@ extension QuickLogStore {
         savedCount += 1
       }
       return true
-    case .alreadyRunning, .notRunning, .feedChanged:
+    case .alreadyRunning, .notRunning, .feedChanged, .alreadyStopped:
       let wasPending = failures.contains { $0.id == event.id }
       forget(event.id)
       if await load() {
@@ -312,7 +314,7 @@ extension QuickLogStore {
     _ newer: CareEvent.Kind, pending: CareEvent.Kind, amountOwner: UUID?
   ) -> Bool {
     switch (pending, newer) {
-    case (.pumpAmount, .correction(let id, _)): id == amountOwner
+    case (.pumpAmount, .correction(let id, _, _)): id == amountOwner
     case (.nursingStart, .nursingStart), (.pumpStart, .pumpStart): true
     case (.nursingSwitch(let id, _), .nursingSwitch(let other, _)),
       (.nursingSwitch(let id, _), .nursingStop(let other)),
@@ -320,10 +322,10 @@ extension QuickLogStore {
       (.nursingStop(let id), .nursingStop(let other)),
       (.pumpStop(let id), .pumpStop(let other)),
       (.pumpAmount(let id, _), .pumpAmount(let other, _)),
-      (.correction(let id, _), .correction(let other, _)),
-      (.nursingSwitch(let id, _), .correction(let other, _)),
-      (.nursingStop(let id), .correction(let other, _)),
-      (.pumpStop(let id), .correction(let other, _)):
+      (.correction(let id, _, _), .correction(let other, _, _)),
+      (.nursingSwitch(let id, _), .correction(let other, _, _)),
+      (.nursingStop(let id), .correction(let other, _, _)),
+      (.pumpStop(let id), .correction(let other, _, _)):
       id == other
     default: false
     }
@@ -387,7 +389,7 @@ extension QuickLogStore {
   }
 
   private func updateUndo(for event: CareEvent) {
-    if case .correction(let id, let replacement) = event.kind {
+    if case .correction(let id, let replacement, _) = event.kind {
       if replacement == nil, phase == .unavailable || !entries.contains(where: { $0.id == id }) {
         removedEntry = pendingRemovals[event.id]
       } else if removedEntry?.id == id {

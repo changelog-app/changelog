@@ -7,7 +7,7 @@ public enum NextFeedEstimate: Equatable, Sendable {
   case around(Date)
 }
 
-public struct Summary: Sendable {
+public struct Summary: Equatable, Sendable {
   public private(set) var lastBottle: CareEvent?
   public private(set) var lastDiaper: CareEvent?
   public private(set) var openNursing: CareEvent?
@@ -20,6 +20,8 @@ public struct Summary: Sendable {
   public private(set) var lastPump: TimelineEntry?
 
   public private(set) var lastPumpAmount: Volume?
+  /// Every open session, all kinds, newest first. `openNursing`/`openPump` = newest of each kind.
+  public private(set) var openSessions: [Timeline.Session] = []
 
   public var lastMilkType: MilkType? {
     guard case .bottle(_, let milk) = lastBottle?.kind else { return nil }
@@ -40,14 +42,16 @@ public struct Summary: Sendable {
   }
 
   public init(timeline: Timeline) {
+    openSessions = timeline.openSessions
     var lastAmountEnd: Date?
     for entry in timeline.entries {
       switch entry.value {
       case .bottle(let date, let amount, let milk) where lastBottle == nil:
-        lastBottle = CareEvent(id: entry.id, date: date, kind: .bottle(amount: amount, milk: milk))
+        lastBottle = CareEvent(
+          legacyID: entry.id, date: date, kind: .bottle(amount: amount, milk: milk))
         lastFeedStart = max(lastFeedStart ?? date, date)
-      case .pumping(let start):
-        openPump = CareEvent(id: entry.id, date: start, kind: .pumpStart)
+      case .pumping(let start) where openPump == nil:
+        openPump = CareEvent(legacyID: entry.id, date: start, kind: .pumpStart)
       case .pump(let end, let amount, _):
         if let amount, lastAmountEnd.map({ $0 < end }) ?? true {
           lastPumpAmount = amount
@@ -56,17 +60,18 @@ public struct Summary: Sendable {
         if case .pump(let previous, _, _) = lastPump?.value, previous >= end { continue }
         lastPump = entry
       case .diaper(let date, let kind) where lastDiaper == nil:
-        lastDiaper = CareEvent(id: entry.id, date: date, kind: .diaper(kind))
+        lastDiaper = CareEvent(legacyID: entry.id, date: date, kind: .diaper(kind))
       case .nursing(let start, let end, let side):
         lastFeedStart = max(lastFeedStart ?? start, start)
         let event = CareEvent(
-          id: entry.id, date: start, kind: .nursingStart(side: timeline.startSide(for: entry.id)))
+          legacyID: entry.id, date: start,
+          kind: .nursingStart(side: timeline.startSide(for: entry.id)))
         if let end {
           if let previous = lastNursingEnd, previous >= end { continue }
           lastNursing = event
           lastNursingSide = side
           lastNursingEnd = end
-        } else {
+        } else if openNursing == nil {
           openNursing = event
           openSide = side
         }

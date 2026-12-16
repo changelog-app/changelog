@@ -93,7 +93,8 @@ def pull(repo, n, head):
 
 
 def screenshot_status(repo, n, head):
-    name = "quick-log-screenshots"
+    """Artifact URLs from both ci-ios shards (space-joined: a GITHUB_OUTPUT line), "pending" or None."""
+    names = ("quick-log-screenshots", "quick-log-screenshots-screens")
     runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}")
     pending = False
     for row in runs["workflow_runs"]:
@@ -106,12 +107,17 @@ def screenshot_status(repo, n, head):
             continue
         if row["conclusion"] != "success":
             continue
-        artifacts = api(f"repos/{repo}/actions/runs/{run_id}/artifacts?name={name}")
-        for artifact in artifacts["artifacts"]:
-            artifact_id = artifact["id"]
-            if (artifact["name"] == name and artifact["expired"] is False
-                    and type(artifact_id) is int and artifact_id > 0):
-                return f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{artifact_id}"
+        urls = []
+        for name in names:
+            artifacts = api(f"repos/{repo}/actions/runs/{run_id}/artifacts?name={name}")
+            for artifact in artifacts["artifacts"]:
+                artifact_id = artifact["id"]
+                if (artifact["name"] == name and artifact["expired"] is False
+                        and type(artifact_id) is int and artifact_id > 0):
+                    urls.append(f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{artifact_id}")
+                    break
+        if urls:
+            return " ".join(urls)
     return "pending" if pending else None
 
 
@@ -181,16 +187,20 @@ def collect():
         raise ValueError("Invalid review input")
     pr = pull(repo, n, head)
     links = re.findall(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$", pr["body"] or "")
-    plan, decision = "No linked plan found.", "none"
-    if len(links) == 1:
-        rows = api(f"repos/{repo}/issues/{links[0]}/comments?per_page=100", paginate=True)
+    found, decisions = [], []
+    # A batch (coordinator 2026-12-16) closes up to 3 ideas; the critic checks every plan, delivery per issue.
+    for link in dict.fromkeys(links) if len(set(links)) <= 3 else ():
+        rows = api(f"repos/{repo}/issues/{link}/comments?per_page=100", paginate=True)
         plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)")]
         if len(plans) == 1:
-            plan = plans[0][:20_000]
+            head_line = f"Plan for #{link}:\n\n" if len(set(links)) > 1 else ""
+            found.append(head_line + plans[0][:20_000 // len(set(links))])
         # A written owner answer can go beyond the plan's options (#228); it is not scope drift.
         receipts = [c["body"] for c in rows if bot(c) and c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
         if receipts:
-            decision = receipts[-1].split("\n\n<!--", 1)[0][:2_000]
+            decisions.append((f"#{link}: " if len(set(links)) > 1 else "") + receipts[-1].split("\n\n<!--", 1)[0][:2_000])
+    plan = "\n\n".join(found) or "No linked plan found."
+    decision = "\n\n".join(decisions) or "none"
     files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
     diffs, unreviewed = diff_sections(files)
     try:
@@ -260,7 +270,8 @@ def verify():
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={PARTIAL}")
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:
-            if not re.fullmatch(rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*", url):
+            one = rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*"
+            if not re.fullmatch(rf"{one}(?: {one})?", url):
                 raise ValueError("Invalid Quick Log screenshot artifact URL")
             pull(repo, n, head)
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",

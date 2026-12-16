@@ -172,7 +172,7 @@ extension JournalTests {
     }
   }
 
-  @Test func stopCannotPrecedeCorrectedStart() async throws {
+  @Test func stopBeforeCorrectedStartIsClampedThenLaterStopsWriteNothing() async throws {
     try await withJournalFile { url in
       let now = Date(timeIntervalSinceReferenceDate: 100)
       let journal = Journal(url: url, now: { now })
@@ -183,13 +183,16 @@ extension JournalTests {
           entryID: start.id, replacement: .nursing(start: now, end: nil, side: nil)))
       try await journal.append(start)
       try await journal.append(edit)
-      await #expect(throws: JournalError.invalidNursingTransition) {
-        try await journal.append(stop)
-      }
-      #expect(try await journal.load(recovering: stop) == [start, edit])
+      // §3.3: kept and clamped to the corrected start, not rejected.
+      #expect(try await journal.append(stop) == .saved)
+      let timeline = try await Timeline(events: journal.load())
+      #expect(timeline.entries.first?.value == .nursing(start: now, end: now, side: nil))
+      #expect(timeline.session(start.id)?.clamped == true)
+      let bytes = try Data(contentsOf: url)
       let atStart = CareEvent(date: now, kind: .nursingStop(startID: start.id))
-      try await journal.append(atStart)
-      await #expect(throws: JournalError.duplicateEvent) { try await journal.append(atStart) }
+      #expect(try await journal.append(atStart) == .alreadyStopped(by: nil, at: now))
+      #expect(try Data(contentsOf: url) == bytes)
+      await #expect(throws: JournalError.duplicateEvent) { try await journal.append(stop) }
     }
   }
 
@@ -212,9 +215,8 @@ extension JournalTests {
       #expect(running.openNursing == start)
       #expect(running.openSide == .right)
       try await relaunched.append(stop)
-      await #expect(throws: JournalError.invalidNursingTransition) {
-        try await relaunched.append(CareEvent(kind: .nursingSwitch(startID: start.id, side: .left)))
-      }
+      let late = CareEvent(kind: .nursingSwitch(startID: start.id, side: .left))
+      #expect(try await relaunched.append(late) == .alreadyStopped(by: nil, at: stop.date))
       let events = try await journal.load()
       #expect(events == [start, change, stop])
       let finished = Summary(events: events)
@@ -240,9 +242,8 @@ extension JournalTests {
         try await relaunched.append(CareEvent(kind: .nursingStop(startID: UUID())))
       }
       try await relaunched.append(stop)
-      await #expect(throws: JournalError.invalidNursingTransition) {
-        try await relaunched.append(CareEvent(kind: .nursingStop(startID: start.id)))
-      }
+      let again = CareEvent(kind: .nursingStop(startID: start.id))
+      #expect(try await relaunched.append(again) == .alreadyStopped(by: nil, at: stop.date))
       let events = try await Journal(url: url).load()
       #expect(events == [start, bottle, diaper, stop])
       let summary = Summary(events: events)
@@ -281,7 +282,7 @@ extension JournalTests {
       let handle = try FileHandle(forWritingTo: url)
       try handle.write(contentsOf: bytes)
       try handle.close()
-      await #expect(throws: DecodingError.self) {
+      await #expect(throws: JournalError.corrupted) {
         try await journal.append(CareEvent(kind: .diaper(.dirty)))
       }
       #expect(try Data(contentsOf: url) == bytes)

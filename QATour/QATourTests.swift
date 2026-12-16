@@ -14,10 +14,7 @@ final class QATourTests: TourCase {
     if mode == .ax5 {
       home()
       nursingStart()
-      step("nursing-stop", flow: "nursing") {
-        press(app.buttons["stopNursing"])
-        assertSaved("Feed saved on this iPhone")
-      }
+      pinnedControls()
       bottleSheet()
       return finishTour()
     }
@@ -33,6 +30,10 @@ final class QATourTests: TourCase {
       nightAuto()
       estimate()
       planned()
+      step("locked-control-center-and-action-button", flow: "controls") {
+        let check = "docs/ARCHITECTURE.md#locked-device-check-for-controls"
+        throw Skip(reason: "Opt-in build and locked iPhone required. See \(check).")
+      }
       siri()
     }
     finishTour()
@@ -292,7 +293,7 @@ extension QATourTests {
   }
 
   @MainActor
-  private func stopPumping() {
+  func stopPumping() {
     cancelSheet()
     let stop = app.buttons["stopPumping"]
     if stop.exists { press(stop) }

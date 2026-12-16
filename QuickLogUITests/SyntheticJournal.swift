@@ -43,13 +43,17 @@ extension XCTestCase {
       app.buttons["stopPumping"].tap()
       app.buttons["skipPumpAmount"].tap()
     }
+    XCTAssertTrue(bottle.wait(for: \.isHittable, toEqual: true, timeout: 10))
     bottle.tap()
     let formula = app.buttons["Formula"]
+    XCTAssertTrue(formula.waitForExistence(timeout: 10), "Bottle sheet did not finish loading")
     if !formula.isSelected { formula.tap() }
     app.buttons["amountChip120"].tap()
     let saveBottle = app.buttons["saveBottle"]
+    XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     saveBottle.tap()
     assertSaved("Bottle saved on this iPhone", in: app)
+    XCTAssertTrue(saveBottle.waitForNonExistence(timeout: 10), "Bottle sheet did not dismiss")
 
     // Appearance runs and Xcode retries share the disposable synthetic journal.
     let stop = app.buttons["stopNursing"]

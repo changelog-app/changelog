@@ -51,6 +51,8 @@ enum CommitResult: Equatable, Sendable {
   case alreadyRunning(CareEvent)
   case notRunning
   case feedChanged
+  /// The session ended first elsewhere (sync-design §3.4); nothing was written.
+  case alreadyStopped(by: UUID?, at: Date)  // swiftlint:disable:this identifier_name
   case invalidEntry(CorrectionError)
   case needsFirstUnlock
   case notConfirmed
@@ -59,13 +61,17 @@ enum CommitResult: Equatable, Sendable {
 struct SnapshotPublisher: Sendable {
   let write: @Sendable (WidgetSnapshot) throws -> Void
   let reload: @Sendable () -> Void
+  var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
 
   static let live = Self(
     write: { try CareWidgetFile.write($0) },
-    reload: { WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind) })
+    reload: { WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind) },
+    publishNursingRunning: NursingRunningFlag.publish)
 
   func publish(_ events: [CareEvent]) {
-    let snapshot = WidgetSnapshot(summary: Core.Summary(events: events), generatedAt: .now)
+    let summary = Core.Summary(events: events)
+    publishNursingRunning(summary.openNursing != nil)
+    let snapshot = WidgetSnapshot(summary: summary, generatedAt: .now)
     do {
       try write(snapshot)
       reload()
@@ -123,10 +129,13 @@ enum CareLog {
           let fault = SyntheticSaveScenario.current?.takeFault(for: event, in: journal)
           if fault == .beforeAppend { return .notConfirmed }
         #endif
-        try journal.append(event, expecting: value)
+        let outcome = try journal.append(event, expecting: value)
         #if DEBUG && targetEnvironment(simulator)
           if fault == .afterAppend { return .notConfirmed }
         #endif
+        if case .alreadyStopped(let author, let end) = outcome {
+          return .alreadyStopped(by: author, at: end)
+        }
         _ = try? load(journal: journal, publisher: publisher)
         return .saved
       } catch JournalError.invalidCorrection(let reason) {

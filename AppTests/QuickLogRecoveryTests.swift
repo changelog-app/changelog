@@ -227,12 +227,12 @@ struct QuickLogRecoveryTests {
       await store.refresh()
       let original = try #require(store.entries.first)
       #expect(await !store.correct(original.id, replacement: nil, expecting: original.value))
-      let edited = Entry.diaper(date: original.value.date, kind: .dirty)
+      // #279 choice A: only Undo (the removed value) restores a landed removal.
       try await env.journal.append(
-        CareEvent(kind: .correction(entryID: original.id, replacement: edited)))
+        CareEvent(kind: .correction(entryID: original.id, replacement: original.value)))
       await store.refresh()
       #expect(store.failures.isEmpty)
-      #expect(store.entries.first?.value == edited)
+      #expect(store.entries.first?.value == original.value)
       #expect(store.undoEntry == nil)
       #expect(await !store.undo())
       #expect(try await env.journal.load().count == 3)
@@ -257,7 +257,7 @@ extension QuickLogRecoveryTests {
       let pending = CareEvent(kind: .pumpAmount(stopID: pump.id, amount: amount))
       #expect(await !store.save(pending))
       let edited = Entry.pump(
-        end: end, amount: Volume(value: 3, unit: .fluidOunces), duration: 60)
+        end: pump.date, amount: Volume(value: 3, unit: .fluidOunces), duration: 60)
       #expect(await store.correct(original.id, replacement: edited, expecting: original.value))
       let bytes = try Data(contentsOf: url)
       #expect(await !store.retry(pending.id))

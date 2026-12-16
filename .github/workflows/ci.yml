@@ -66,6 +66,16 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
           echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
+      - name: Check migrations and Edge Functions
+        env:
+          # First push, schedule, or dispatch: no base. Scan the full head tree.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || '0000000000000000000000000000000000000000' }}
+          # On PRs github.sha is the synthetic merge, including current base migrations.
+          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+        run: |
+          scripts/check-migrations.sh "$BASE_SHA" "$HEAD_SHA"
+          deno check --no-remote --no-npm supabase/functions
+          deno test --no-remote --no-npm supabase/functions
       - name: Scan secrets and workflows
         run: |
           gitleaks git --no-banner --redact=100 --log-level error
@@ -135,14 +145,16 @@ jobs:
             echo "::warning::Complexity report was unavailable"
           fi
 
-  ci-ios:
-    name: ci-ios
+  # Coordinator 2026-12-16: PR ci-ios wall time <= 30 min with full coverage. One job took 32-38 min
+  # (#296 run 49777291030: ~10 min first-boot migration floor + ~20 min UI capture); #313 hit 50 min.
+  # Two macOS shards run in parallel; required `ci-ios` passes only when both did (ruleset unchanged).
+  ci-ios-test:
+    name: ci-ios-test
     # Main push reuses merge-group ci-ios by SHA (coordinator 2026-12-15): runs on main only without that proof.
     # Owner 2026-12-15: PRs and merge groups touching no TRIGGERS path (scripts/ci_paths.py) skip it.
     needs: [proof, paths]
     if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
     runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    # PR screenshot suite outgrew 30 min after #252/#253 (runs 49700580230, 49707660584, 49713613093 timed out).
     timeout-minutes: 50
     permissions:
       contents: read
@@ -158,110 +170,12 @@ jobs:
         if: github.event_name == 'pull_request'
         run: bash scripts/build-unsigned-device.sh -showBuildSettings
       - name: Build and test simulator
-        id: simulator
-        shell: bash
         env:
           CAPTURE_QUICK_LOG: ${{ github.event_name == 'pull_request' }}
-        run: |
-          for attempt in 1 2 3; do
-            if simulator="$(xcrun simctl list devices available -j | jq -er '
-              [
-                (.devices // {}) | to_entries[]
-                | (.key | capture("^com\\.apple\\.CoreSimulator\\.SimRuntime\\.iOS-(?<os>[0-9]+(-[0-9]+)*)$").os) as $os
-                | .value[]?
-                | select(.isAvailable != false and (.name | startswith("iPhone "))
-                          and (.udid // "" | test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"; "i")))
-                | {name, udid, deviceTypeIdentifier, os: ($os | split("-") | map(tonumber))}
-              ] as $phones
-              | ([$phones[] | select(.name == "iPhone 17")] | max_by(.os)) // $phones[0]
-              | select(. != null)
-              | [.udid, .name, (.os | join(".")), .deviceTypeIdentifier] | @tsv
-            ')"; then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "No available iPhone simulator found after $attempt attempts. Installed simulator runtimes:" >&2
-              xcrun simctl list runtimes >&2 || true
-              exit 1
-            fi
-            delay=$((attempt * 5))
-            echo "iPhone simulator not found (attempt $attempt/3); retrying in ${delay}s." >&2
-            sleep "$delay"
-          done
-          IFS=$'\t' read -r sim_udid sim_name sim_os sim_type <<< "$simulator"
-          result_args=()
-          dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
-          if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-            echo "type=$sim_type" >> "$GITHUB_OUTPUT"
-            echo "runtime=com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}" >> "$GITHUB_OUTPUT"
-            sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
-            trap 'xcrun simctl delete "$sim_udid"' EXIT
-            # A fresh simulator's first boot spends ~6 min in data migration (run 49653330748): build meanwhile.
-            xcrun simctl bootstatus "$sim_udid" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
-            boot=$!
-            export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
-            # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
-            # PR runs only; merge group and main push stay single-shot.
-            result_args=(-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2)
-          fi
-          echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
-          build_args=(-project Changelog.xcodeproj -scheme Changelog
-                      -destination "platform=iOS Simulator,id=$sim_udid" CODE_SIGNING_ALLOWED=NO)
-          if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-            xcodebuild "${build_args[@]}" build-for-testing
-            wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
-            tail -n 1 "$RUNNER_TEMP/boot.log"
-            xcrun simctl ui "$sim_udid" appearance light
-            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" -skip-testing:QATour \
-              -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
-            xcrun simctl ui "$sim_udid" appearance dark
-            xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
-              -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
-          else
-            xcodebuild "${build_args[@]}" -skip-testing:QATour build test
-          fi
-      - name: Extract synthetic Today, Timeline and Growth screenshots
+        run: bash scripts/ci-ios.sh test
+      - name: Extract synthetic screenshots
         if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          attachments="$RUNNER_TEMP/quick-log-attachments"
-          screenshots="$RUNNER_TEMP/quick-log-shots"
-          mkdir -p "$screenshots"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLog.xcresult" \
-            --output-path "$attachments" >/dev/null
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLogDark.xcresult" \
-            --output-path "$attachments-dark" >/dev/null
-          for mode in light dark night ax; do
-            source="$attachments"
-            test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
-            if [[ "$mode" == dark ]]; then
-              source="$attachments-dark"
-              test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark()"
-            elif [[ "$mode" == night ]]; then
-              test_id="QuickLogScreenshotTests/testSyntheticQuickLogNight()"
-            fi
-            pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
-              [.[] | select(.testIdentifier | endswith($test_id))
-               | .attachments[]
-               | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop))(?:_[^/]+\\.png|\\.png)?$")) as $shot
-               | $shot + {file: .exportedFileName}]
-              | map(select(.page | test("^[1-8]$"))) as $pages
-              | ($pages | group_by(.screen)) as $groups
-              | select(($groups | map(.[0].screen)) == ["growth", "quick-log", "timeline"])
-              | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
-              | (. - $pages | map(select(.screen == "quick-log") | .page) | sort) as $states
-              | select($states == (if $mode == "light" or $mode == "night" then
-                    ["both", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping"]
-                  else [] end))
-              | map(select(.screen == "quick-log" or (.page | test("^[1-8]$"))))
-              | .[] | [.name, .file] | @tsv
-            ' "$source/manifest.json")"
-            while IFS=$'\t' read -r name filename; do
-              [[ "$filename" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
-              [[ "$(file -b --mime-type "$source/$filename")" == image/png ]]
-              cp "$source/$filename" "$screenshots/$name.png"
-            done <<< "$pages"
-          done
+        run: bash scripts/ci-ios.sh extract test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request'
         with:
@@ -269,126 +183,10 @@ jobs:
           path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
           retention-days: 7
-      - name: Build and test signed widgets on fresh simulators
-        id: widget-tests
-        if: github.event_name == 'pull_request'
-        shell: bash
-        env:
-          SIM_TYPE: ${{ steps.simulator.outputs.type }}
-          SIM_RUNTIME: ${{ steps.simulator.outputs.runtime }}
-          TEST_RUNNER_FRESH_WIDGET_SIMULATOR: "1"
-        run: |
-          light=
-          dark=
-          trap '
-            for udid in "$light" "$dark"; do
-              if [[ -n "$udid" ]]; then xcrun simctl delete "$udid" || true; fi
-            done
-          ' EXIT
-          light="$(xcrun simctl create WidgetEvidenceLight "$SIM_TYPE" "$SIM_RUNTIME")"
-          dark="$(xcrun simctl create WidgetEvidenceDark "$SIM_TYPE" "$SIM_RUNTIME")"
-          xcrun simctl bootstatus "$light" -b > "$RUNNER_TEMP/widget-light-boot.log" 2>&1 &
-          light_boot=$!
-          xcrun simctl bootstatus "$dark" -b > "$RUNNER_TEMP/widget-dark-boot.log" 2>&1 &
-          dark_boot=$!
-
-          derived="$RUNNER_TEMP/widget-build"
-          args=(-project Changelog.xcodeproj -scheme Changelog -configuration Debug -derivedDataPath "$derived"
-                CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)
-          xcodebuild "${args[@]}" -destination 'generic/platform=iOS Simulator' build-for-testing
-          app="$derived/Build/Products/Debug-iphonesimulator/Changelog.app"
-          # Xcode links simulator entitlements into the executable, not the ad-hoc signature.
-          arch="$(uname -m)"
-          for bundle in "$app" "$app/PlugIns/ChangelogWidgets.appex"; do
-            codesign --verify "$bundle"
-            executable="${bundle##*/}"
-            if ! xcrun llvm-objdump --macho --arch="$arch" --no-leading-headers \
-              --section=__TEXT,__entitlements "$bundle/${executable%.*}" | python3 -I -c '
-          import plistlib, sys
-          # Mach-O dumps print arm64 data as little-endian words, with any tail as bytes.
-          data = b"".join(
-              bytes.fromhex(word)[::(-1 if len(word) == 8 else 1)]
-              for line in sys.stdin for word in line.split()[1:]
-          )
-          groups = plistlib.loads(data).get("com.apple.security.application-groups", []) if data else []
-          sys.exit("group.com.kivarsha.changelog" not in groups)
-          '; then
-              echo "::error::$executable lacks the widget App Group in its simulator entitlements."
-              exit 1
-            fi
-          done
-
-          status=0
-          for mode in light dark; do
-            if [[ "$mode" == light ]]; then
-              udid="$light" boot="$light_boot" bundle=WidgetLight
-            else
-              udid="$dark" boot="$dark_boot" bundle=WidgetDark
-            fi
-            wait "$boot" || { tail -n 20 "$RUNNER_TEMP/widget-$mode-boot.log"; exit 1; }
-            xcrun simctl ui "$udid" appearance "$mode"
-            TEST_RUNNER_WIDGET_APPEARANCE="$mode" xcodebuild "${args[@]}" \
-              -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
-              -only-testing:QuickLogUITests/WidgetScreenshotTests \
-              -resultBundlePath "$RUNNER_TEMP/$bundle.xcresult" test-without-building || status=$?
-          done
-          if [[ "$status" != 0 ]]; then
-            echo "Widget evidence blocked. See WidgetScreenshotTests in the job log and the ci-ios-failure artifact." \
-              >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit "$status"
-      - name: Extract synthetic Home and Lock Screen widget screenshots
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          screenshots="$RUNNER_TEMP/widget-shots"
-          mkdir -p "$screenshots"
-          for mode in light dark; do
-            bundle=WidgetLight
-            if [[ "$mode" == dark ]]; then bundle=WidgetDark; fi
-            source="$RUNNER_TEMP/widget-attachments-$mode"
-            if ! xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
-              --output-path "$source" >/dev/null || ! shots="$(jq -er --arg mode "$mode" '
-              [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testSyntheticWidgets()"))
-               | .attachments[]
-               | (.suggestedHumanReadableName | capture(
-                  "^(?<name>widget-(home|lock)-(light|dark))(?:_[^/]+\\.png|\\.png)?$"
-                 )) as $shot
-               | $shot + {file: .exportedFileName}]
-              | sort_by(.name)
-              | select(map(.name) == ["widget-home-" + $mode, "widget-lock-" + $mode])
-              | .[] | [.name, .file] | @tsv
-            ' "$source/manifest.json")"; then
-              echo "::error::Widget evidence blocked: $bundle must contain one Home and one Lock PNG for $mode."
-              exit 1
-            fi
-            while IFS=$'\t' read -r name filename; do
-              [[ "$filename" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
-              [[ "$(file -b --mime-type "$source/$filename")" == image/png ]]
-              cp "$source/$filename" "$screenshots/$name.png"
-            done <<< "$shots"
-          done
-          shopt -s nullglob
-          pngs=("$screenshots"/*.png)
-          [[ "${#pngs[@]}" == 4 ]]
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'pull_request'
-        with:
-          name: widget-screenshots
-          path: ${{ runner.temp }}/widget-shots/*.png
-          if-no-files-found: error
-          retention-days: 7
       # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
       - name: Export failure screenshots
         if: failure() && github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          for bundle in QuickLog QuickLogDark WidgetLight WidgetDark; do
-            if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
-              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
-                --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures
-            fi
-          done
+        run: bash scripts/ci-ios.sh failures test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && github.event_name == 'pull_request'
         with:
@@ -398,6 +196,72 @@ jobs:
             ${{ runner.temp }}/ci-ios-failure/*/manifest.json
           if-no-files-found: ignore
           retention-days: 7
+
+  ci-ios-screens:
+    name: ci-ios-screens
+    # PR capture only: merge groups and main run the suite once in ci-ios-test, where capture tests skip.
+    needs: [paths]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build and test simulator
+        env:
+          CAPTURE_QUICK_LOG: "true"
+        run: bash scripts/ci-ios.sh screens
+      - name: Extract synthetic screenshots
+        if: github.event_name == 'pull_request'
+        run: bash scripts/ci-ios.sh extract screens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: quick-log-screenshots-screens
+          path: ${{ runner.temp }}/quick-log-shots/*.png
+          if-no-files-found: error
+          retention-days: 7
+      # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
+      - name: Export failure screenshots
+        if: failure() && github.event_name == 'pull_request'
+        run: bash scripts/ci-ios.sh failures screens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && github.event_name == 'pull_request'
+        with:
+          name: ci-ios-screens-failure
+          path: |
+            ${{ runner.temp }}/ci-ios-failure/*/*.png
+            ${{ runner.temp }}/ci-ios-failure/*/manifest.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ci-ios:
+    name: ci-ios
+    needs: [proof, paths, ci-ios-test, ci-ios-screens]
+    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require both iOS shards
+        env:
+          EVENT: ${{ github.event_name }}
+          TEST: ${{ needs.ci-ios-test.result }}
+          SCREENS: ${{ needs.ci-ios-screens.result }}
+        run: |
+          screens=skipped
+          if [ "$EVENT" = pull_request ]; then screens=success; fi
+          if [ "$TEST" != success ] || [ "$SCREENS" != "$screens" ]; then
+            echo "::error::ci-ios-test $TEST, ci-ios-screens $SCREENS (need success, $screens). See the shard jobs."
+            exit 1
+          fi
 
   proof:
     # The queue fast-forwards main to the merge-group commit it tested: same SHA, same tree.
@@ -459,14 +323,26 @@ jobs:
       build: ${{ steps.result.outputs.build }}
       qa_tour: ${{ steps.qa.outputs.run }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
       - name: Check for an existing build on scheduled sweeps
         id: result
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: |
+          # macOS capacity (2026-12-16: 5 factory-only main builds queued ahead of app ci-ios): the
+          # ci-ios path rule (owner 2026-12-15) applies; any doubt builds; the sweep builds HEAD.
+          if [ "$EVENT_NAME" = push ] && [ "$(python3 -I scripts/ci_paths.py skip)" = skip=true ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT_NAME" = schedule ]; then
             runs="$(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" | jq -sr --arg sha "$HEAD_SHA" '
               [.[].artifacts[] | select(.expired == false and .workflow_run.head_sha == $sha and .workflow_run.head_branch == "main")]

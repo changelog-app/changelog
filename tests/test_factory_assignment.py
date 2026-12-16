@@ -36,7 +36,8 @@ class Reads(dict):
     comments = a.Reads.comments
 
     def __call__(self, path):
-        return self[path]
+        # Batch markers are read for every candidate; an issue without listed comments has none.
+        return self.get(path, []) if path.endswith("/comments?per_page=100") else self[path]
 
 
 def fixture(decision=False):
@@ -181,6 +182,99 @@ class AssignmentTests(unittest.TestCase):
             read["pulls?state=open&per_page=100"] = busy[:2]
             self.assertIsNone(pick())
 
+    def test_small_ideas_sharing_a_file_batch_up_to_three_and_each_exclusion_holds(self):
+        # Coordinator decision 2026-12-16: #302 + #306 (QA tour steps, test-only) are the first candidates.
+        def setup(paths, risk=None, title=None):
+            issues, read = [], Reads({"pulls?state=open&per_page=100": []})
+            for n, files in paths.items():
+                item = issue(n, "plan:posted") | {"created_at": f"2026-01-0{n}", "title": (title or {}).get(n, "Synthetic")}
+                body = ("Factory plan (v1)\n" + " ".join(f"`{f}`" for f in files) + "\n```json\n"
+                        + json.dumps({"risk": (risk or {}).get(n, "low"), "decision_needed": False}) + "\n```")
+                read[f"issues/{n}"], read[f"issues/{n}/comments?per_page=100"] = item, [comment(100 + n, 1, body, source=n)]
+                issues.append(item)
+            read["issues?state=open&per_page=100"] = issues
+            read.checks = {}
+            return read
+        grants = {n: {"role": "implementer", "plan": 100 + n} for n in range(1, 10)}
+        def pick(read, grant=grants):
+            with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"), \
+                    patch.object(a, "eligible", side_effect=lambda r, i, al: dict(grant[i["number"]])):
+                return a.select(REPO, frozenset([OWNER["login"]]), 3)
+        tour, tests = "QATour/QATourTests.swift", "AppTests/GrowthFieldTests.swift"
+        got = pick(setup({1: [tour], 2: [tour, tests], 3: [tests], 4: [tour]}))
+        self.assertEqual((got["number"], got["batch"]), (1, [{"number": 2, "plan": 102}, {"number": 3, "plan": 103}]))
+        excluded = {
+            "sync": (setup({1: [tour], 2: [tour]}, title={2: "Sync caregiver feed"}), grants),
+            "data": (setup({1: [tour], 2: [tour, "Packages/Core/Sources/Core/Journal.swift"]}), grants),
+            "signing": (setup({1: [tour], 2: [tour, "Shared/CareWidgets.entitlements"]}), grants),
+            "sensitive or decided": (setup({1: [tour], 2: [tour]}),
+                                     grants | {2: {"role": "implementer_sensitive", "plan": 102, "receipt": 5}}),
+            "not small": (setup({1: [tour], 2: [tour]}, risk={2: "medium"}), grants),
+            "no shared file": (setup({1: [tour], 2: ["App/Other.swift"]}), grants),
+        }
+        for name, (read, grant) in excluded.items():
+            with self.subTest(name):
+                self.assertNotIn("batch", pick(read, grant))
+        with self.subTest("canary"), patch.object(a, "canary_day", side_effect=lambda i: "2026-12-16" if i["number"] == 2 else None):
+            self.assertNotIn("batch", pick(setup({1: [tour], 2: [tour]})))
+        with self.subTest("in flight"):
+            read = setup({1: [tour], 2: [tour]})
+            host = issue(9, "plan:posted") | {"assignees": [{"id": a.COPILOT}], "created_at": "2025-12-31"}
+            read["issues?state=open&per_page=100"].append(host)
+            mark = comment(200, 2, a.BATCHED.format(9, 9), user=OWNER, source=2)
+            read["issues/2/comments?per_page=100"].append(mark)
+            read["graph:9"] = {"timelineItems": {"nodes": []}, "closedByPullRequestsReferences": {"totalCount": 0, "nodes": []}}
+            got = pick(read)
+            self.assertEqual(got["number"], 1)
+            self.assertNotIn("batch", got)
+            self.assertFalse(a.batched(read, read["issues/1"], read["issues?state=open&per_page=100"]))
+
+    def test_checkout_free_reader_binds_every_batched_idea(self):
+        code = next(s["run"] for s in load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"]
+                    if s.get("id") == "verify")
+        read, first, entries = fixture()
+        entries[0]["body"] = entries[0]["body"].replace("Factory plan (v1)\n", "Factory plan (v1)\n`QATour/QATourTests.swift`\n")
+        second = issue(2, "plan:posted") | {"created_at": "2026-01-02"}
+        read.update({"issues/1": first, "issues/2": second, "issues?state=open&per_page=100": [first, second],
+                     "pulls?state=open&per_page=100": [], "graph:2": {"lastEditedAt": None},
+                     "issues/2/timeline?per_page=100": [],
+                     "issues/2/comments?per_page=100": [comment(21, 1, entries[0]["body"], source=2),
+                                                        comment(22, 2, "<!-- factory-input:v2:%s:%s -->" % revision(second), source=2)]})
+
+        def gh(args, **kw):
+            if args[0] == "ruby":
+                return "model"
+            if args[2] == "graphql":
+                n = next(x for x in args if x.startswith("n=")).removeprefix("n=")
+                data = {"data": {"repository": {"issue": read[f"graph:{n}"]}}}
+            else:
+                data = read[args[-1].removeprefix(f"repos/{REPO}/")]
+                if "--paginate" in args:
+                    data = [data]
+            return json.dumps(data).encode()
+
+        with patch("subprocess.check_output", side_effect=gh):
+            grant = a.select(REPO, frozenset([OWNER["login"]]), 1)
+            self.assertEqual(grant["batch"], [{"number": 2, "plan": 21}])
+
+            def verify(g):
+                with patch.dict(os.environ, GRANT=json.dumps(g), GITHUB_REPOSITORY=REPO, GITHUB_OUTPUT="out"), \
+                        patch("builtins.open", unittest.mock.mock_open()) as opened:
+                    exec(code, {})
+                    return opened.called
+
+            self.assertTrue(verify(grant))
+            partner = [k for k in grant["checks"] if k.startswith(("issues/2", "graph:2"))]
+            self.assertEqual(len(partner), 4)
+            for bad in [{"batch": [{"number": 5, "plan": 21}]}, {"batch": [{"number": 2, "plan": 99}]},
+                        {"batch": [{"number": 1, "plan": 11}]}, {"batch": [{"number": 2, "plan": 21}] * 3},
+                        {"batch": []}, {"role": "implementer_sensitive"},
+                        *[{"checks": {k: v for k, v in grant["checks"].items() if k != missing}} for missing in partner]]:
+                with self.subTest(bad=bad), self.assertRaises((ValueError, KeyError, IndexError)):
+                    verify(grant | bad)
+            second["assignees"] = [{"id": a.COPILOT}]
+            self.assertFalse(verify(grant))  # Partner changed since selection: wait for the next wake.
+
     def test_checkout_free_reader_requires_current_complete_bound_evidence(self):
         code = next(s["run"] for s in load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"]
                     if s.get("id") == "verify")
@@ -240,6 +334,26 @@ class AssignmentTests(unittest.TestCase):
             self.assertTrue(verify(major))
             with self.assertRaises(ValueError):
                 verify(major | {"head": "b" * 40})
+
+    def test_batched_task_marks_partners_first_then_assigns_once_with_every_plan(self):
+        code = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"][-1]["run"]
+        grant = {"number": 7, "model": "fixture-model", "batch": [{"number": 8, "plan": 81}, {"number": 9, "plan": 91}]}
+        with patch.dict(os.environ, GRANT=json.dumps(grant), GITHUB_REPOSITORY=REPO), \
+                patch("subprocess.check_output", return_value=b'{"assignees":[{"id":198982749}]}') as api:
+            exec(code, {})
+        paths = [c.args[0][4] for c in api.call_args_list]
+        self.assertEqual(paths, [f"repos/{REPO}/issues/8/comments", f"repos/{REPO}/issues/9/comments",
+                                 f"repos/{REPO}/issues/7/assignees"])  # Markers first: a failed assignment holds nothing.
+        self.assertEqual(json.loads(api.call_args_list[0].kwargs["input"])["body"], a.BATCHED.format(7, 7))
+        text = json.loads(api.call_args.kwargs["input"])["agent_assignment"]["custom_instructions"]
+        for part in (f"#8 (plan https://github.com/{REPO}/issues/8#issuecomment-81)", "#9 (plan", "`Fixes #7`, `Fixes #8`, `Fixes #9`",
+                     "`Part of #N`"):
+            self.assertIn(part, text)
+        for bad in ([{"number": 8, "plan": 0}], [{"number": 8}] , [{"number": 8, "plan": 1}] * 3):
+            with self.subTest(bad=bad), patch.dict(os.environ, GRANT=json.dumps(grant | {"batch": bad}), GITHUB_REPOSITORY=REPO), \
+                    patch("subprocess.check_output") as api, self.assertRaises(ValueError):
+                exec(code, {})
+            api.assert_not_called()
 
     def test_owner_writer_sends_one_fixed_rest_assignment_bound_to_decision(self):
         code = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"][-1]["run"]

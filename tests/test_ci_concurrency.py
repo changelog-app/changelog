@@ -65,7 +65,7 @@ class CIConcurrencyTests(unittest.TestCase):
             *) exit 2 ;;
           esac
         }
-        ''' + resolve["steps"][0]["run"]
+        ''' + next(step for step in resolve["steps"] if step.get("id") == "result")["run"]
         source = {"id": 1, "head_sha": "a" * 40, "head_branch": "main"}
         device, simulator = [
             {"name": "Changelog-unsigned-" + kind, "expired": False, "workflow_run": source}
@@ -86,6 +86,31 @@ class CIConcurrencyTests(unittest.TestCase):
                 })
                 self.assertEqual(output.read_text(), f"build={str(build).lower()}\n")
 
+    def test_factory_only_main_push_skips_the_unsigned_build_and_any_doubt_builds(self):
+        resolve = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["resolve"]
+        self.assertEqual(resolve["steps"][0]["if"], "github.event_name == 'push'")
+        run = next(step for step in resolve["steps"] if step.get("id") == "result")["run"]
+        repo = WORKFLOWS.parent.parent
+        for compare, build in [
+                ({"status": "ahead", "files": [{"filename": "scripts/factory/assignment.py"}]}, False),
+                ({"status": "ahead", "files": [{"filename": "docs/ARCHITECTURE.md"},
+                                               {"filename": "App/QuickLogView.swift"}]}, True),
+                ({"status": "ahead", "files": [{"filename": "docs/x.md", "previous_filename": "Widgets/x.swift"}]},
+                 True),
+                ({"status": "diverged", "files": []}, True),
+                (None, True)]:
+            with self.subTest(compare=compare), tempfile.TemporaryDirectory() as d:
+                fake = Path(d) / "gh"
+                body = f"echo '{json.dumps([compare])}'" if compare else "exit 1"
+                fake.write_text(f"#!/bin/sh\n{body}\n")
+                fake.chmod(0o755)
+                output = Path(d) / "output"
+                subprocess.run(["bash", "-eo", "pipefail", "-c", run], check=True, cwd=repo, env=os.environ | {
+                    "PATH": f"{d}:{os.environ['PATH']}", "EVENT_NAME": "push", "EVENT": "push",
+                    "GH_REPO": "fixture/repo", "BASE_SHA": "b" * 40, "HEAD_SHA": "a" * 40,
+                    "GITHUB_OUTPUT": str(output)}, stderr=subprocess.DEVNULL)
+                self.assertEqual(output.read_text(), f"build={str(build).lower()}\n")
+
     def test_only_pr_runs_cancel_and_other_runs_have_unique_groups(self):
         concurrency = load_workflow(WORKFLOWS / "ci.yml")["concurrency"]
         self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
@@ -97,7 +122,7 @@ class CIConcurrencyTests(unittest.TestCase):
         workflow = load_workflow(WORKFLOWS / "ci.yml")
         self.assertIsNone(workflow["true"]["pull_request"])
         self.assertEqual(workflow["true"]["merge_group"], {"types": ["checks_requested"]})
-        for job in ("ci-core", "ci-ios"):
+        for job in ("ci-core", "ci-ios-test", "ci-ios-screens"):
             with self.subTest(job=job):
                 checkout = next(step for step in workflow["jobs"][job]["steps"]
                                 if step.get("uses", "").startswith("actions/checkout@"))

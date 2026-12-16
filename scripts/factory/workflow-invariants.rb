@@ -5,6 +5,7 @@ require "yaml"
 
 module FactoryWorkflowInvariants
   CI = ".github/workflows/ci.yml"
+  SUPABASE = ".github/workflows/supabase-deploy.yml"
   CONTROLLER = ".github/workflows/factory-controller.yml"
   PLANNER = ".github/workflows/factory-planner.lock.yml"
   REVIEW = ".github/workflows/factory-review.lock.yml"
@@ -28,6 +29,7 @@ module FactoryWorkflowInvariants
   RELEASE_RUNNERS = [IOS_RUNNER, "macos-26"].freeze
   # Names only. A matching environment does not grant another job access.
   SECRET_JOBS = {
+    "supabase-deploy.yml" => { "deploy" => %w[supabase SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD] },
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "agent-qa.yml" => { "qa" => %w[factory COPILOT_GITHUB_TOKEN] },
     "factory-controller.yml" => {
@@ -127,10 +129,21 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "workflow privileges" unless workflow["permissions"] == {} && secrets(workflow.except("jobs")).empty?
     jobs = workflow.fetch("jobs")
     raise ArgumentError, "missing jobs" unless jobs.is_a?(Hash) && !jobs.empty?
+    if path == SUPABASE
+      raise ArgumentError, "untrusted Supabase deploy" unless
+        events == { "push" => { "branches" => ["main"], "paths" => ["supabase/**"] } } &&
+        workflow["concurrency"] == { "group" => "supabase-deploy", "cancel-in-progress" => false } &&
+        jobs.keys == ["deploy"] && jobs.dig("deploy", "runs-on") == "ubuntu-24.04" &&
+        jobs.dig("deploy", "permissions") == { "contents" => "read" } && jobs.dig("deploy", "environment") == "supabase"
+    end
     if path == CI
       raise ArgumentError, "required checks missing or filtered" unless (REQUIRED - jobs.keys).empty? &&
         events.key?("pull_request") && [nil, {}].include?(events["pull_request"]) &&
         events["merge_group"] == { "types" => ["checks_requested"] } && events["push"] == { "branches" => ["main"] }
+      # Coordinator 2026-12-16: required ci-ios gates parallel macOS shards; a soft shard softens the check.
+      shards = Array(jobs.dig("ci-ios", "needs")) - %w[proof paths]
+      soft = shards.reject { |id| jobs[id].is_a?(Hash) && jobs[id].fetch("continue-on-error", false) == false && !jobs[id].key?("strategy") }
+      raise ArgumentError, "required check shard softened" unless soft.empty?
     end
     planner = GH_AW.include?(path)
     raise ArgumentError, "untrusted planner run" if planner && !(events.keys - %w[issues workflow_dispatch]).empty?
@@ -210,6 +223,7 @@ module FactoryWorkflowInvariants
           refs = ["main", "refs/heads/main"]
           refs << "${{ github.workflow_sha }}" unless branch_event || path == CONTROLLER
           refs << "${{ github.sha }}" if release
+          refs = ["${{ github.sha }}"] if path == SUPABASE
           refs.concat([nil, "${{ github.sha }}"]) if planner && env == "factory"
           # gh-aw may narrow its config checkout (sparse); that never changes the ref.
           keys = %w[ref persist-credentials fetch-depth path] + (planner ? %w[sparse-checkout sparse-checkout-cone-mode] : [])
