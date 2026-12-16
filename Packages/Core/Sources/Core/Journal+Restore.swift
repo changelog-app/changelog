@@ -15,6 +15,8 @@ extension Journal {
   /// Merge complete histories without reordering either source's corrections or timer operations.
   @discardableResult
   public func restore(_ events: [CareEvent]) throws -> Int {
+    // Imported backups may contain real entries; practice sync accepts synthetic data only.
+    guard !isolatedPractice else { throw JournalError.invalidLocation }
     try prepareDirectory()
     var bytes = Data()
     if FileManager.default.fileExists(atPath: url.path) {

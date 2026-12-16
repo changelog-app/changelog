@@ -33,10 +33,8 @@ final class ShippedFlowsTests: XCTestCase {
     }
     tour.launch("light")
     tour.estimate("estimate-off", prefix: "Next feed estimate is off")
-    tour.step("two-caregiver-sync") {
-      throw QATour.Gap(
-        status: .notShipped, reason: "Two-caregiver sync is unchecked in PRODUCT.md.")
-    }
+    practiceSync(tour)
+    practiceStaleStop(tour)
     quickLog(tour)
 
     for mode in ["light", "night"] {
@@ -61,6 +59,61 @@ final class ShippedFlowsTests: XCTestCase {
     // Restore changes the shared display units; keep the milliliter scenarios ahead of it.
     backup(tour)
     try tour.finish()
+  }
+}
+
+extension ShippedFlowsTests {
+  @MainActor
+  private func practiceStaleStop(_ tour: QATour) {
+    tour.launch(
+      "light",
+      extra: [
+        "-syncPractice", "fake", "-qaPartnerStop", "YES", "-qaNow", "2026-01-05T03:10",
+      ])
+    tour.step("practice-already-stopped") {
+      try tour.press(tour.app.buttons["stopNursing"])
+      let banner = tour.element("alreadyStoppedBanner")
+      try tour.require(banner)
+      let words = banner.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      try tour.check(
+        words == "Already stopped by Partner at 3:10 AM", "Unexpected banner: \(words)")
+      try tour.requireProbe("announcement=\(banner.label);")
+      try tour.check(banner.isHittable, "Stale-stop banner not visible")
+    }
+  }
+
+  @MainActor
+  private func practiceSync(_ tour: QATour) {
+    tour.launch(
+      "light",
+      extra: [
+        "-syncPractice", "fake", "-qaNow", "2026-01-05T12:00", "-bottleVolumeUnit", "milliliters",
+      ])
+    let rows = tour.app.descendants(matching: .any).matching(identifier: "lastDiaper")
+    let partner = "by Partner. Synced."
+    let local = "by you. Synced."
+    tour.step("practice-today") {
+      let diaper = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", partner)).firstMatch
+      try tour.require(diaper)
+      try tour.reveal([diaper])
+    }
+    tour.step("practice-save") {
+      try tour.press(tour.app.buttons["logDiaper"])
+      try tour.press(tour.app.buttons["Mixed"])
+      try tour.require(tour.banner("Mixed diaper saved on this iPhone"))
+      try tour.require(rows.matching(NSPredicate(format: "label CONTAINS[c] %@", local)).firstMatch)
+    }
+    tour.step("practice-timeline") {
+      try tour.press(tour.tab("Timeline"))
+      try tour.require(tour.element("syncSummary"))
+      for (title, metadata) in [
+        ("Diaper, mixed", local), ("Bottle, 120 milliliters, formula", partner),
+      ] {
+        let row = tour.rows(title).matching(NSPredicate(format: "value CONTAINS[c] %@", metadata))
+          .firstMatch
+        try tour.require(row)
+      }
+    }
   }
 
   @MainActor

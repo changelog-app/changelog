@@ -30,7 +30,9 @@ struct BottleEntrySheet: View {
       ) {
         let event = CareEvent(kind: .bottle(amount: volume, milk: milk))
         Task {
-          if await store.save(event) || store.failures.contains(event) { dismiss() }
+          if await store.save(event) || store.failures.contains(where: { $0.id == event.id }) {
+            dismiss()
+          }
         }
       }
     }
@@ -153,7 +155,9 @@ struct PumpEntrySheet: View {
   private func save(_ kind: CareEvent.Kind, at date: Date = Date()) {
     let event = CareEvent(date: date, kind: kind)
     Task {
-      if await store.save(event) || store.failures.contains(event) { dismiss() }
+      if await store.save(event) || store.failures.contains(where: { $0.id == event.id }) {
+        dismiss()
+      }
     }
   }
 }

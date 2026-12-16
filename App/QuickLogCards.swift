@@ -66,8 +66,8 @@ struct EstimateBox: View {
 }
 
 struct FeedCard: View {
+  let store: QuickLogStore
   let summary: Summary
-  let journalIsEmpty: Bool
   let now: Date
   var pumping = false
   let switchSide: (UUID, Side) -> Void
@@ -104,7 +104,8 @@ struct FeedCard: View {
   @ViewBuilder private func running(_ open: CareEvent) -> some View {
     let side = summary.openSide
     let title = pumping ? "Pumping" : nursingTitle(side)
-    let started = "Started \(open.date.formatted(date: .omitted, time: .shortened))."
+    let startTime = "Started \(open.date.formatted(date: .omitted, time: .shortened))"
+    let started = RowSync(open.id, in: store)?.subtitle(after: startTime) ?? "\(startTime)."
     TimelineView(.periodic(from: open.date, by: 1)) { context in
       let seconds = max(0, Int(context.date.timeIntervalSince(open.date)))
       let duration = Duration.seconds(seconds).formatted(
@@ -180,7 +181,8 @@ struct FeedCard: View {
       let detail = "\(lines.duration), \(lines.side)"
       completedFeed(
         image: nursingGlyph(summary.lastNursingSide),
-        headline: lines.ended, date: end, spoken: detail
+        headline: lines.ended, spoken: detail,
+        status: savedStatus(at: end, sync: RowSync(nursing.id, in: store, ended: true))
       ) {
         Text(detail)
           .font(Pebble.TypeStyle.timerElapsedLabel)
@@ -190,7 +192,8 @@ struct FeedCard: View {
       let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
       completedFeed(
         image: Image("glyph-bottle"), headline: "Logged \(FeedText.ago(bottle.date, now: now))",
-        date: bottle.date, spoken: entry.logTitle(in: unit, spoken: true)
+        spoken: entry.logTitle(in: unit, spoken: true),
+        status: savedStatus(at: bottle.date, sync: RowSync(bottle.id, in: store))
       ) {
         if let amount {
           lastValue(
@@ -205,7 +208,7 @@ struct FeedCard: View {
     } else {
       header("Last feed", image: Image("glyph-nurse"))
       Text(
-        journalIsEmpty
+        store.entries.isEmpty
           ? "Nothing here yet. Your first entry starts the day." : "No feeds yet."
       )
       .font(Pebble.TypeStyle.rowSubtitle)
@@ -213,11 +216,16 @@ struct FeedCard: View {
     }
   }
 
+  private func savedStatus(at date: Date, sync: RowSync?) -> String {
+    let time = "At \(date.formatted(date: .omitted, time: .shortened))"
+    return sync?.subtitle(after: time, saved: true) ?? "\(time). Saved on this iPhone."
+  }
+
   private func completedFeed(
-    image: Image, headline: String, date: Date, spoken: String, @ViewBuilder detail: () -> some View
+    image: Image, headline: String, spoken: String, status: String,
+    @ViewBuilder detail: () -> some View
   ) -> some View {
-    let status = "At \(date.formatted(date: .omitted, time: .shortened)). Saved on this iPhone."
-    return VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
+    VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
       header("Last feed", image: image)
       VStack(alignment: .leading, spacing: 4) {
         Text(headline)
@@ -284,6 +292,7 @@ struct FeedCard: View {
 }
 
 struct RecordTray: View {
+  let store: QuickLogStore
   let summary: Summary
   let now: Date
   let addAmount: (TimelineEntry) -> Void
@@ -321,6 +330,7 @@ struct RecordTray: View {
 
   private struct Record {
     let id: String
+    let entryID: UUID
     let entry: Entry
     let glyph: String
     let date: Date
@@ -342,7 +352,7 @@ struct RecordTray: View {
     guard let feed = summary.lastNursing, let end = summary.lastNursingEnd else { return nil }
     let entry = Entry.nursing(start: feed.date, end: end, side: summary.lastNursingSide)
     return Record(
-      id: "lastNursing", entry: entry,
+      id: "lastNursing", entryID: feed.id, entry: entry,
       glyph: summary.lastNursingSide == .right ? "glyph-nurseR" : "glyph-nurse", date: end)
   }
 
@@ -350,27 +360,31 @@ struct RecordTray: View {
     guard let bottle = summary.lastBottle, case .bottle(let amount, let milk) = bottle.kind
     else { return nil }
     let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
-    return Record(id: "lastBottle", entry: entry, glyph: "glyph-bottle", date: bottle.date)
+    return Record(
+      id: "lastBottle", entryID: bottle.id, entry: entry, glyph: "glyph-bottle", date: bottle.date)
   }
 
   private var pumpRecord: Record? {
     guard let pump = summary.lastPump, case .pump(let end, _, _) = pump.value else { return nil }
-    return Record(id: "lastPump", entry: pump.value, glyph: "glyph-pump", date: end)
+    return Record(
+      id: "lastPump", entryID: pump.id, entry: pump.value, glyph: "glyph-pump", date: end)
   }
 
   private var diaperRecord: Record? {
     guard let diaper = summary.lastDiaper, case .diaper(let kind) = diaper.kind else { return nil }
     return Record(
-      id: "lastDiaper", entry: .diaper(date: diaper.date, kind: kind),
+      id: "lastDiaper", entryID: diaper.id, entry: .diaper(date: diaper.date, kind: kind),
       glyph: "glyph-diaper", date: diaper.date)
   }
 
   private func row(_ record: Record) -> some View {
-    HStack(spacing: Pebble.Spacing.rowChipToText) {
+    let age = FeedText.ago(record.date, now: now)
+    let subtitle = RowSync(record.entryID, in: store)?.subtitle(after: age, separator: ", ") ?? age
+    return HStack(spacing: Pebble.Spacing.rowChipToText) {
       GlyphChip(image: Image(record.glyph))
       VStack(alignment: .leading, spacing: 2) {
         Text(record.entry.logTitle(in: unit)).font(Pebble.TypeStyle.rowTitle)
-        Text(FeedText.ago(record.date, now: now))
+        Text(subtitle)
           .font(Pebble.TypeStyle.rowSubtitle)
           .foregroundStyle(palette.textSecondary)
       }
@@ -380,7 +394,6 @@ struct RecordTray: View {
     .frame(maxWidth: .infinity, minHeight: Pebble.Size.rowMinHeightToday, alignment: .leading)
     .padding(.horizontal, Pebble.Spacing.rowPaddingHorizontal)
     .accessibilityElement(children: .combine)
-    .accessibilityLabel(
-      "\(record.entry.logTitle(in: unit, spoken: true)), \(FeedText.ago(record.date, now: now))")
+    .accessibilityLabel("\(record.entry.logTitle(in: unit, spoken: true)), \(subtitle)")
   }
 }

@@ -127,7 +127,7 @@ extract() {
             ["backup-\($mode)-export", "backup-\($mode)-restore"] else [] end))
       | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | map(select(.page | test("^[1-8]$"))) as $pages
       | ($pages | group_by(.screen)) as $groups
@@ -137,12 +137,16 @@ extract() {
           else ["growth", "quick-log", "timeline"] end))
       | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
       | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
-      | (. - $pages | map(select(.screen == "quick-log") | .page) | sort) as $states
+      | map(select(.page == "practice")) as $practice
+      | select(($practice | map(.screen) | sort) ==
+          (if $mode == "night-ax" or ($mode | startswith("contrast-"))
+           then [] else ["quick-log", "timeline"] end))
+      | (. - $pages - $practice | map(select(.screen == "quick-log") | .page) | sort) as $states
       | select($states == (if $mode == "light" or $mode == "night" then
             ["both", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping"]
           elif $mode == "ax" then ["nursing"]
           else [] end))
-      | map(select(.screen == "quick-log" or (.page | test("^[1-8]$"))))
+      | map(select(.screen == "quick-log" or .page == "practice" or (.page | test("^[1-8]$"))))
       | (. + $backup)[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"
     while IFS=$'\t' read -r name filename; do

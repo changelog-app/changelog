@@ -62,6 +62,7 @@ public actor Journal {
   let url: URL
   let now: @Sendable () -> Date
   let readBack: @Sendable (URL, UInt64) throws -> Data
+  let isolatedPractice: Bool
   let staged: StagedWrite
 
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
@@ -72,6 +73,7 @@ public actor Journal {
     self.url = url
     self.now = Date.init
     self.readBack = readBack
+    self.isolatedPractice = false
     self.staged = StagedWrite()
   }
 
@@ -79,7 +81,16 @@ public actor Journal {
     self.url = url
     self.now = now
     self.readBack = Self.readSuffix
+    self.isolatedPractice = false
     self.staged = staged
+  }
+
+  init(practiceURL: URL, readBack: (@Sendable (URL, UInt64) throws -> Data)?) {
+    self.url = practiceURL
+    self.now = Date.init
+    self.readBack = readBack ?? Self.readSuffix
+    self.isolatedPractice = true
+    self.staged = StagedWrite()
   }
 
   public func load(recovering event: CareEvent? = nil) throws -> [CareEvent] {
@@ -324,6 +335,8 @@ extension Journal {
       try manager.attributesOfItem(atPath: directory.path)[.type] as? FileAttributeType
         == .typeDirectory
     else { throw JournalError.invalidLocation }
+
+    if isolatedPractice { try checkPracticeFiles(in: directory) }
 
     #if canImport(Darwin)
       let existing = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
