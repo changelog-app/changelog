@@ -21,7 +21,7 @@ def phone(name, number, available=True):
 
 
 class CIIOSSimulatorTests(unittest.TestCase):
-    def run_build(self, *inventories, capture=False, tour=False, boot_fails=False):
+    def run_build(self, *inventories, capture=False, boot_fails=False):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
         build = next(step for step in steps if step.get("name") == "Build and test simulator")
         self.assertEqual(build["shell"], "bash")
@@ -67,8 +67,7 @@ else:
                 env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "INVENTORIES": json.dumps(inventories),
-                    "CAPTURE_QUICK_LOG": str(capture).lower(), "CAPTURE_QA_TOUR": str(tour).lower(),
-                    "RUNNER_TEMP": directory, "GITHUB_SHA": "synthetic",
+                    "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": directory,
                     **({"BOOT_FAILS": "1"} if boot_fails else {}),
                 },
             )
@@ -81,7 +80,7 @@ else:
         self.assertEqual(args, [
             "-project", "Changelog.xcodeproj", "-scheme", "Changelog",
             "-destination", f"platform=iOS Simulator,id={device['udid']}",
-            "CODE_SIGNING_ALLOWED=NO", "build", "test",
+            "CODE_SIGNING_ALLOWED=NO", "-skip-testing:QATour", "build", "test",
         ])
 
     def test_prefers_iphone_17_on_newest_matching_ios_runtime(self):
@@ -98,9 +97,7 @@ else:
 
     def test_pull_request_sets_simulator_appearance_before_each_capture_run(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
-        result, _, _, args = self.run_build(
-            {"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True, tour=True
-        )
+        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         common = [
             "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination", "platform=iOS Simulator,id=FRESH-UDID",
@@ -110,29 +107,10 @@ else:
         # Build while the fresh simulator's first boot migrates data (~6 min, run 49653330748); test after boot.
         self.assertEqual(args, [
             *common[:7], "build-for-testing",
-            "appearance light", *common, f"-skip-testing:{test}",
+            "appearance light", *common, f"-skip-testing:{test}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
             "appearance dark", *common, f"-only-testing:{test}",
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
-            "appearance light", *common[:7], "-parallel-testing-enabled", "NO",
-            "-only-testing:QuickLogUITests/QATourTests",
-            "-resultBundlePath", "/runner-temp/QATour.xcresult", "test-without-building",
-        ])
-
-    def test_main_tour_uses_fresh_simulator_without_enabling_legacy_pr_captures(self):
-        result, _, _, args = self.run_build(
-            {"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, tour=True
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        common = [
-            "-project", "Changelog.xcodeproj", "-scheme", "Changelog",
-            "-destination", "platform=iOS Simulator,id=FRESH-UDID", "CODE_SIGNING_ALLOWED=NO",
-        ]
-        self.assertEqual(args, [
-            *common, "build-for-testing",
-            "appearance light", *common, "test-without-building",
-            *common, "-parallel-testing-enabled", "NO", "-only-testing:QuickLogUITests/QATourTests",
-            "-resultBundlePath", "/runner-temp/QATour.xcresult", "test-without-building",
         ])
 
     def test_failed_background_boot_stops_before_any_test(self):
@@ -229,11 +207,18 @@ esac
 
 
 class QATourManifestTests(unittest.TestCase):
+    def test_required_ios_leaves_tour_to_dedicated_job(self):
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        build = next(step for step in jobs["ci-ios"]["steps"] if step.get("name") == "Build and test simulator")
+        self.assertEqual(build["run"].count("-skip-testing:QATour"), 2)
+        self.assertNotIn("CAPTURE_QA_TOUR", build["env"])
+        self.assertTrue(any(step.get("run") == "bash scripts/qa-tour.sh" for step in jobs["qa-tour"]["steps"]))
+
     def validate(self, change=lambda steps, out: None):
-        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
+        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["qa-tour"]["steps"]
         validate = next(step for step in steps if step.get("name") == "Validate QA tour")
         repo = WORKFLOWS.parent.parent
-        expected = json.loads((repo / "QuickLogUITests/qa-tour-steps.json").read_text())
+        expected = json.loads((repo / "QATour/qa-tour-steps.json").read_text())
         png = base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
             "ScLbtAAAAABJRU5ErkJggg=="

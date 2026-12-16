@@ -335,26 +335,6 @@ TestFlight build, build number = run number. Runner pinned `macos-26`
 (not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
 green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 
-QA tour: CI `ci-ios` publishes `qa-tour` on PRs and merge groups that run
-iOS tests. When main reuses a merge-group pass, read the artifact from that
-run for the same SHA. A main push that runs iOS tests publishes its own.
-Open `manifest.json` beside its PNGs. `failed` includes missing selectors;
-`notShipped` means a planned feature; `notCovered` explains a capture limit.
-CI rejects missing steps or evidence, but keeps screenshots of failed flows.
-Shortcut replies come from the shipped intent handlers, not Siri speech
-recognition or lock-screen invocation. Inspect the inactive cover in the
-app switcher; Notification Center obscures it in automated screenshots.
-
-Run on a freshly created iPhone simulator after `xcodegen generate`:
-
-```sh
-TEST_RUNNER_QA_TOUR_DIR="$(mktemp -d)" \
-  xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-  -destination 'platform=iOS Simulator,id=<fresh-simulator-udid>' \
-  CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
-  -only-testing:QuickLogUITests/QATourTests test
-```
-
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
@@ -365,3 +345,13 @@ Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
 verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.
+
+QA tour: CI job `qa-tour` runs on scoped `main` pushes or dispatch, never
+as a required check. `scripts/qa-tour.sh` runs target `QATour` on a fresh
+simulator with synthetic entries. `ci-ios` builds the target without running it.
+Open `manifest.json` beside its PNGs in artifact `qa-tour` (14 days).
+`failed` includes missing selectors; `notShipped` means a planned feature;
+`notCovered` explains a capture limit. CI checks the step list and evidence.
+Shortcut replies come from the shipped handlers; no Siri voice activation.
+Inspect the inactive cover in the app switcher; Notification Center obscures it.
+`baseline/` keeps the wider palette captures, accessibility audits and timing.

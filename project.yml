@@ -120,6 +120,19 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Changelog
         SWIFT_VERSION: "6.0"
+  QATour:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - QATour
+    dependencies:
+      - target: Changelog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.qatour
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Changelog
+        SWIFT_VERSION: "6.0"
 schemes:
   Changelog:
     build:
@@ -129,8 +142,10 @@ schemes:
         ControlIntentTests: [test]
         CoreAppTests: [test]
         QuickLogUITests: [test]
+        QATour: [test]
     test:
       targets:
         - CoreAppTests
         - ControlIntentTests
         - QuickLogUITests
+        - QATour

@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-final class QATourTests: XCTestCase {
+final class ShippedFlowsTests: XCTestCase {
   @MainActor
   func testShippedFlows() throws {
     let tour = try QATour()

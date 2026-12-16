@@ -160,7 +160,6 @@ jobs:
         shell: bash
         env:
           CAPTURE_QUICK_LOG: ${{ github.event_name == 'pull_request' }}
-          CAPTURE_QA_TOUR: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push' }}
         run: |
           for attempt in 1 2 3; do
             if simulator="$(xcrun simctl list devices available -j | jq -er '
@@ -190,14 +189,12 @@ jobs:
           IFS=$'\t' read -r sim_udid sim_name sim_os sim_type <<< "$simulator"
           result_args=()
           dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
-          if [[ "$CAPTURE_QUICK_LOG" == true || "$CAPTURE_QA_TOUR" == true ]]; then
+          if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
             sim_udid="$(xcrun simctl create QuickLogEvidence "$sim_type" "com.apple.CoreSimulator.SimRuntime.iOS-${sim_os//./-}")"
             trap 'xcrun simctl delete "$sim_udid"' EXIT
             # A fresh simulator's first boot spends ~6 min in data migration (run 49653330748): build meanwhile.
             xcrun simctl bootstatus "$sim_udid" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
             boot=$!
-          fi
-          if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
             export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
             # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
             # PR runs only; merge group and main push stay single-shot.
@@ -206,80 +203,18 @@ jobs:
           echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
           build_args=(-project Changelog.xcodeproj -scheme Changelog
                       -destination "platform=iOS Simulator,id=$sim_udid" CODE_SIGNING_ALLOWED=NO)
-          if [[ "$CAPTURE_QUICK_LOG" == true || "$CAPTURE_QA_TOUR" == true ]]; then
+          if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
             xcodebuild "${build_args[@]}" build-for-testing
             wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
             tail -n 1 "$RUNNER_TEMP/boot.log"
             xcrun simctl ui "$sim_udid" appearance light
-          fi
-          if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" \
+            xcodebuild "${build_args[@]}" "${result_args[@]}" "-skip-testing:$dark_test" -skip-testing:QATour \
               -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
             xcrun simctl ui "$sim_udid" appearance dark
             xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
               -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
-          elif [[ "$CAPTURE_QA_TOUR" == true ]]; then
-            xcodebuild "${build_args[@]}" test-without-building
           else
-            xcodebuild "${build_args[@]}" build test
-          fi
-          if [[ "$CAPTURE_QA_TOUR" == true ]]; then
-            if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-              xcrun simctl ui "$sim_udid" appearance light
-            fi
-            export TEST_RUNNER_QA_TOUR_DIR="$RUNNER_TEMP/qa-tour"
-            export TEST_RUNNER_QA_TOUR_COMMIT="$GITHUB_SHA"
-            export TEST_RUNNER_QA_TOUR_DEVICE="$sim_name, iOS $sim_os"
-            xcodebuild "${build_args[@]}" -parallel-testing-enabled NO \
-              -only-testing:QuickLogUITests/QATourTests \
-              -resultBundlePath "$RUNNER_TEMP/QATour.xcresult" test-without-building
-          fi
-      - name: Validate QA tour
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
-        shell: bash
-        run: |
-          out="$RUNNER_TEMP/qa-tour"
-          screenshots="$(jq -er --slurpfile expected QuickLogUITests/qa-tour-steps.json '
-            select(.version == 1 and .caregiver == "Partner")
-            | select(([.steps[] | "\(.mode):\(.id)"] | sort) == ($expected[0] | flatten | sort))
-            | select(all(.steps[];
-                (.status | IN("passed", "failed", "notShipped", "notCovered"))
-                and (if .status == "passed" then .reason == null else (.reason | length > 0) end)
-                and (if .status == "notShipped" then .id == "two-caregiver-sync" else true end)
-                and (if .status == "notCovered" then (.id | startswith("privacy-")) else true end)
-                and (if (.id | startswith("privacy-")) and .status != "passed"
-                     then .screenshot == null and (.reason | length > 0)
-                     else .screenshot == "\(.mode)-\(.id).png" end)
-                and (if .status == "passed" and (.id | startswith("shortcut-"))
-                     then (.spokenReply | length > 0) else true end)))
-            | .steps[].screenshot // empty
-          ' "$out/manifest.json")"
-          while IFS= read -r screenshot; do
-            [[ "$(file -b --mime-type "$out/$screenshot")" == image/png ]]
-          done <<< "$screenshots"
-          jq -r '.steps | group_by(.status)[] | "- \(.[0].status): \(length)"' \
-            "$out/manifest.json" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
-        with:
-          name: qa-tour
-          path: |
-            ${{ runner.temp }}/qa-tour/manifest.json
-            ${{ runner.temp }}/qa-tour/*.png
-          if-no-files-found: error
-          retention-days: 7
-      - name: Verify Release excludes QA hooks
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/qa-release" CODE_SIGNING_ALLOWED=NO build
-          strings "$RUNNER_TEMP/qa-release/Build/Products/Release-iphonesimulator/Changelog.app/Changelog" \
-            > "$RUNNER_TEMP/qa-release-strings.txt"
-          if grep -Eq 'qa(Journal|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
-            echo "::error::QA hooks present in Release app"
-            exit 1
+            xcodebuild "${build_args[@]}" -skip-testing:QATour build test
           fi
       - name: Extract synthetic Today and Timeline screenshots
         if: github.event_name == 'pull_request'
@@ -335,7 +270,7 @@ jobs:
         if: failure() && github.event_name == 'pull_request'
         shell: bash
         run: |
-          for bundle in QuickLog QuickLogDark QATour; do
+          for bundle in QuickLog QuickLogDark; do
             if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
                 --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures
@@ -406,8 +341,10 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       build: ${{ steps.result.outputs.build }}
+      qa_tour: ${{ steps.qa.outputs.run }}
     steps:
       - name: Check for an existing build on scheduled sweeps
         id: result
@@ -434,6 +371,24 @@ jobs:
             done
           fi
           echo "build=true" >> "$GITHUB_OUTPUT"
+      - name: Check QA tour scope
+        id: qa
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          # macOS capacity: tour only when app code or the tour changed on main, or on dispatch.
+          run=false
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            run=true
+          elif [ "$EVENT_NAME" = push ]; then
+            run="$(gh api "repos/$GH_REPO/compare/$BEFORE...$HEAD_SHA" --jq '
+              [.files[].filename | select(test("^(App|Packages|QATour)/|^(project\\.yml|scripts/qa-tour\\.sh)$"))] | length > 0')" || run=true
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
   build:
     needs: resolve
@@ -519,6 +474,68 @@ jobs:
             "$SARIF" | tee "$RUNNER_TEMP/findings"
           echo "Swift CodeQL findings: $(wc -l < "$RUNNER_TEMP/findings" | tr -d ' ')" >> "$GITHUB_STEP_SUMMARY"
           test ! -s "$RUNNER_TEMP/findings"
+
+  qa-tour:
+    # Owner request 2026-12-15: QA pass of every shipped flow (QATour/). Evidence for daily review; never required.
+    needs: resolve
+    if: needs.resolve.outputs.qa_tour == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Run QA tour
+        env:
+          QA_TOUR_DIR: ${{ runner.temp }}/qa-tour
+        run: bash scripts/qa-tour.sh
+      - name: Validate QA tour
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/qa-tour"
+          screenshots="$(jq -er --slurpfile expected QATour/qa-tour-steps.json '
+            select(.version == 1 and .caregiver == "Partner")
+            | select(([.steps[] | "\(.mode):\(.id)"] | sort) == ($expected[0] | flatten | sort))
+            | select(all(.steps[];
+                (.status | IN("passed", "failed", "notShipped", "notCovered"))
+                and (if .status == "passed" then .reason == null else (.reason | length > 0) end)
+                and (if .status == "notShipped" then .id == "two-caregiver-sync" else true end)
+                and (if .status == "notCovered" then (.id | startswith("privacy-")) else true end)
+                and (if (.id | startswith("privacy-")) and .status != "passed"
+                     then .screenshot == null and (.reason | length > 0)
+                     else .screenshot == "\(.mode)-\(.id).png" end)
+                and (if .status == "passed" and (.id | startswith("shortcut-"))
+                     then (.spokenReply | length > 0) else true end)))
+            | .steps[].screenshot // empty
+          ' "$out/manifest.json")"
+          while IFS= read -r screenshot; do
+            [[ "$(file -b --mime-type "$out/$screenshot")" == image/png ]]
+          done <<< "$screenshots"
+          jq -r '.steps | group_by(.status)[] | "- \(.[0].status): \(length)"' \
+            "$out/manifest.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-tour
+          path: ${{ runner.temp }}/qa-tour
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Verify Release excludes QA hooks
+        shell: bash
+        run: |
+          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
+            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/qa-release" CODE_SIGNING_ALLOWED=NO build
+          strings "$RUNNER_TEMP/qa-release/Build/Products/Release-iphonesimulator/Changelog.app/Changelog" \
+            > "$RUNNER_TEMP/qa-release-strings.txt"
+          if grep -Eq 'qa(Journal|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
+            echo "::error::QA hooks present in Release app"
+            exit 1
+          fi
 
   testflight:
     # Owner decision 2026-12-14: TestFlight install path. Inactive until the testflight environment has its secrets.
