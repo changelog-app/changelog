@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Trust the Swift installer signing key
         run: gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys E813C892820A6FA13755B268F167DF1ACF9CE069
@@ -32,4 +33,7 @@ jobs:
           echo "LINUX_SOURCEKIT_LIB_PATH=$runtime_lib/../.." >> "$GITHUB_ENV"
       - name: Verify agent checks
         if: github.event_name == 'pull_request'
-        run: bash scripts/check.sh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/check.sh "$BASE_SHA" "$HEAD_SHA"
