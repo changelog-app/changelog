@@ -286,7 +286,8 @@ merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:
 
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 once per PR (build critic model, no tools, threat detection; collect sends
-failed-job log errors, annotations, files they name + `project.yml`, diff).
+failed-job log errors, annotations, files they name first (runner path stripped,
+deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
 Verified `Factory diagnosis (v1)` comment → repair links it in one owner
 `@copilot` round; that head gets no generic nudge. Red round on a later
 head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + #147
@@ -303,7 +304,8 @@ nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group)
 names failed jobs + first 5 failure annotations; round 2 adds "The previous
 attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed, #147 row only;
-green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake. Conflict: own budget, one nudge
+green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake; green = REST `clean`,
+or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
 per new `main` SHA, 3 per PR, never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 

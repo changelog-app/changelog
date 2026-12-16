@@ -69,35 +69,41 @@ class ParkingTests(unittest.TestCase):
                  "label": {"name": "factory:parked"}}
         notice = {"user": {"id": watchdog.BOT_ID}, "created_at": ago(2), "updated_at": ago(2),
                   "body": f"Parked: two repair requests did not fix this PR.\n\n<!-- factory-repair:parked:v1:{'b' * 40} -->"}
-        pr = {"state": "open", "draft": False, "base": {"ref": "main"}, "mergeable_state": "clean",
+        pr = {"state": "open", "draft": False, "base": {"ref": "main"}, "mergeable_state": "clean", "mergeable": True,
               "head": {"sha": head, "repo": {"full_name": repo}}, "labels": item["labels"]}
         owner = event | {"actor": {"id": 17}}
         nudges = [{"user": {"id": 17}, "created_at": ago(1), "updated_at": ago(1),
                    "body": f"@copilot x\n\n<!-- factory-watchdog:conflict:v1:{head}:{k * 40} -->"} for k in "cde"]
         same = notice | {"body": f"Parked: two repair requests did not fix this PR.\n\n<!-- factory-repair:parked:v1:{head} -->"}
-        for events, comments, live, unpark in (
-            ([event], [notice], pr, True),
-            ([event], [same], pr, False),  # #301: parked on this green head (merge group failed); wait for a push.
-            ([event], [notice | {"body": notice["body"].replace(".\n\n", ". Owner review needed.\n\n")}], pr, True),
-            ([event], [notice], pr | {"mergeable_state": "blocked"}, False),
-            ([event], [notice], pr | {"mergeable_state": "dirty"}, True),  # #291: parked 03:16Z while only DIRTY.
-            ([event], [notice, *nudges[:2]], pr | {"mergeable_state": "dirty"}, True),
-            ([event], [notice, *nudges], pr | {"mergeable_state": "dirty"}, False),  # Conflict budget spent.
-            ([event], [notice], pr | {"draft": True}, True),  # #296: Copilot PRs are drafts until admission.
-            ([event], [notice], pr | {"labels": item["labels"] + [{"name": "factory:halt"}]}, False),
-            ([event, owner | {"created_at": ago(1), "id": 41}], [notice], pr, False),  # Owner re-parked: stays.
-            ([event], [notice | {"updated_at": ago(1)}], pr, False),
-            ([event], [], pr, False),
+        draft = pr | {"draft": True, "mergeable_state": "blocked"}
+        for events, comments, live, unpark, green in (
+            ([event], [notice], pr, True, False),  # "clean" alone suffices.
+            ([event], [notice], draft, True, True),  # #296 11:35-11:44Z: green draft, REST not "clean" yet.
+            ([event], [notice], draft | {"mergeable_state": "unstable"}, True, True),
+            ([event], [notice], draft | {"mergeable": None}, False, True),  # Mergeability still computing.
+            ([event], [notice], draft, False, False),  # Blocked by red or pending CI.
+            ([event], [same], pr, False, False),  # #301: parked on this green head (merge group failed); wait for a push.
+            ([event], [notice | {"body": notice["body"].replace(".\n\n", ". Owner review needed.\n\n")}], pr, True, False),
+            ([event], [notice], pr | {"mergeable_state": "blocked"}, False, False),
+            ([event], [notice], pr | {"mergeable_state": "dirty"}, True, False),  # #291: parked 03:16Z while only DIRTY.
+            ([event], [notice, *nudges[:2]], pr | {"mergeable_state": "dirty"}, True, False),
+            ([event], [notice, *nudges], pr | {"mergeable_state": "dirty"}, False, False),  # Conflict budget spent.
+            ([event], [notice], pr | {"draft": True}, True, False),  # #296: Copilot PRs are drafts until admission.
+            ([event], [notice], pr | {"labels": item["labels"] + [{"name": "factory:halt"}]}, False, False),
+            ([event, owner | {"created_at": ago(1), "id": 41}], [notice], pr, False, False),  # Owner re-parked: stays.
+            ([event], [notice | {"updated_at": ago(1)}], pr, False, False),
+            ([event], [], pr, False, False),
         ):
             with self.subTest(events=len(events), live=live, notice=comments), \
                  patch.object(parking, "api", side_effect=[events, comments, live]), \
                  patch.object(parking.diagnose, "failures", return_value=[]), \
+                 patch.object(parking.diagnose, "green", return_value=green), \
                  patch.object(parking, "run") as run, patch.object(parking, "write_json") as write:
                 self.assertEqual(parking.resume_pr(repo, item), "unparked" if unpark else None)
                 if unpark:
                     run.assert_called_once_with("api", "--method", "DELETE", "repos/org/repo/issues/9/labels/factory%3Aparked")
-                    why = ("is green and clean" if live["mergeable_state"] == "clean"
-                           else "only conflicts with `main`; conflict repair applies")
+                    why = ("only conflicts with `main`; conflict repair applies" if live["mergeable_state"] == "dirty"
+                           else "is green and clean")
                     self.assertEqual(write.call_args.args[2]["body"],
                                      f"Unparked: head {head} {why}.\n\n<!-- factory-repair:unparked:v1:{head} -->")
                 else:
