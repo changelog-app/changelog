@@ -15,7 +15,7 @@ import sys
 TRIGGERS = (
     "App/", "Packages/", "Controls/", "Shared/", "Widgets/", "QATour/", "AppTests/", "QuickLogUITests/",
     "ControlIntentTests/", "Config/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
-    "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh",
+    "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh",
 )
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 

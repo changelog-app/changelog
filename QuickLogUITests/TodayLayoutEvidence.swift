@@ -91,7 +91,14 @@ extension QuickLogScreenshotTests {
       let banner = app.staticTexts["savedBanner"]
       XCTAssertTrue(banner.waitForExistence(timeout: 5))
       XCTAssertTrue(estimate.exists)
-      XCTAssertFalse(estimate.frame.intersects(banner.frame))
+      // The settled layout keeps them apart; the banner's insertion animation may still overlap at first
+      // (dark ran first on a migrating simulator in ci-ios-screens, run 49825215776).
+      var apart = !banner.exists || !estimate.frame.intersects(banner.frame)
+      for _ in 0..<10 where !apart {
+        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "layout settles")], timeout: 0.5)
+        apart = !banner.exists || !estimate.frame.intersects(banner.frame)
+      }
+      XCTAssertTrue(apart, "Estimate \(estimate.frame) overlaps banner \(banner.frame)")
       if !accessibility { XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1) }
     }
     if outlineRGB != nil {
@@ -134,8 +141,11 @@ extension QuickLogScreenshotTests {
     app.buttons["Wet"].tap()
     let banner = app.staticTexts["savedBanner"]
     XCTAssertTrue(banner.waitForExistence(timeout: 5))
+    // Read the banner first: it dismisses itself after 4 s, before later queries on a slow simulator
+    // (run 49825215776: "Failed to get matching snapshot" for savedBanner).
+    let bannerTop = banner.frame.minY
     XCTAssertTrue(estimate.isHittable)
     XCTAssertEqual(estimate.frame.maxY, before.maxY, accuracy: 1)
-    XCTAssertLessThanOrEqual(estimate.frame.maxY, banner.frame.minY)
+    XCTAssertLessThanOrEqual(estimate.frame.maxY, bannerTop)
   }
 }

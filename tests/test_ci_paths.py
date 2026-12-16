@@ -23,7 +23,8 @@ class CiPathsTests(unittest.TestCase):
                 roots.add(source["path"] if isinstance(source, dict) else source)
         for root in roots:
             self.assertTrue(ci_paths.touches([root.rstrip("/") + "/x"]) or ci_paths.touches([root]), root)
-        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios"]["steps"]
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        steps = jobs["ci-ios-test"]["steps"] + jobs["ci-ios-screens"]["steps"]
         scripts = {m for s in steps for m in re.findall(r"scripts/[\w./-]+", s.get("run", ""))}
         self.assertTrue(scripts)
         self.assertLessEqual(scripts, set(ci_paths.TRIGGERS))

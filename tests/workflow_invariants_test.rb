@@ -363,5 +363,13 @@ class WorkflowInvariantsTest < Minitest::Test
     j = reader
     j["steps"] << { "run" => "gh pr merge --admin 1" }
     refute_empty policy(workflow(j))
+    gate = { "needs" => %w[ci-ios-test], "if" => "always()", "steps" => [{ "run" => "test success = success" }] }
+    shard = { "steps" => [{ "run" => "echo shard" }] }
+    sharded = w.merge("jobs" => w["jobs"].merge("ci-ios" => gate, "ci-ios-test" => shard))
+    assert_empty policy(sharded, I::CI)
+    [{ "continue-on-error" => true }, { "strategy" => { "matrix" => { "x" => [1] } } }].each do |change|
+      refute_empty policy(sharded.merge("jobs" => sharded["jobs"].merge("ci-ios-test" => shard.merge(change))), I::CI)
+    end
+    refute_empty policy(sharded.merge("jobs" => sharded["jobs"].except("ci-ios-test")), I::CI)
   end
 end

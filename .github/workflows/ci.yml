@@ -145,14 +145,16 @@ jobs:
             echo "::warning::Complexity report was unavailable"
           fi
 
-  ci-ios:
-    name: ci-ios
+  # Coordinator 2026-12-16: PR ci-ios wall time <= 30 min with full coverage. One job took 32-38 min
+  # (#296 run 49777291030: ~10 min first-boot migration floor + ~20 min UI capture); #313 hit 50 min.
+  # Two macOS shards run in parallel; required `ci-ios` passes only when both did (ruleset unchanged).
+  ci-ios-test:
+    name: ci-ios-test
     # Main push reuses merge-group ci-ios by SHA (coordinator 2026-12-15): runs on main only without that proof.
     # Owner 2026-12-15: PRs and merge groups touching no TRIGGERS path (scripts/ci_paths.py) skip it.
     needs: [proof, paths]
     if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
     runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    # PR screenshot suite outgrew 30 min after #252/#253 (runs 49700580230, 49707660584, 49713613093 timed out).
     timeout-minutes: 50
     permissions:
       contents: read
@@ -168,126 +170,12 @@ jobs:
         if: github.event_name == 'pull_request'
         run: bash scripts/build-unsigned-device.sh -showBuildSettings
       - name: Build and test simulator
-        shell: bash
         env:
           CAPTURE_QUICK_LOG: ${{ github.event_name == 'pull_request' }}
-        run: |
-          for attempt in 1 2 3; do
-            if simulator="$(xcrun simctl list devices available -j | jq -er '
-              [
-                (.devices // {}) | to_entries[]
-                | (.key | capture("^com\\.apple\\.CoreSimulator\\.SimRuntime\\.iOS-(?<os>[0-9]+(-[0-9]+)*)$").os) as $os
-                | .value[]?
-                | select(.isAvailable != false and (.name | startswith("iPhone "))
-                          and (.udid // "" | test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"; "i")))
-                | {name, udid, deviceTypeIdentifier, os: ($os | split("-") | map(tonumber))}
-              ] as $phones
-              | ([$phones[] | select(.name == "iPhone 17")] | max_by(.os)) // $phones[0]
-              | select(. != null)
-              | [.udid, .name, (.os | join(".")), .deviceTypeIdentifier] | @tsv
-            ')"; then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "No available iPhone simulator found after $attempt attempts. Installed simulator runtimes:" >&2
-              xcrun simctl list runtimes >&2 || true
-              exit 1
-            fi
-            delay=$((attempt * 5))
-            echo "iPhone simulator not found (attempt $attempt/3); retrying in ${delay}s." >&2
-            sleep "$delay"
-          done
-          IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
-          result_args=()
-          dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
-          contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
-          if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-            # The image's phone has never run this app on an ephemeral runner: fresh for the journal.
-            export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
-            # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
-            # PR runs only; merge group and main push stay single-shot.
-            result_args=(-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2)
-          fi
-          echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
-          build_args=(-project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile
-                      -destination "platform=iOS Simulator,id=$sim_udid" CODE_SIGNING_ALLOWED=NO)
-          if [[ "$CAPTURE_QUICK_LOG" == true ]]; then
-            # Build first, then boot; tests start while data migration finishes. Merge groups do this:
-            # first test 1.7 min after the build (run 49780087643). Waiting on bootstatus beside the build
-            # took 8-10 min and slowed the build 1.2 -> 5.9 min (49693207978, 49777291030).
-            xcodebuild "${build_args[@]}" build-for-testing
-            xcrun simctl boot "$sim_udid"
-            xcrun simctl ui "$sim_udid" appearance light
-            xcodebuild "${build_args[@]}" "${result_args[@]}" \
-              "-skip-testing:$dark_test" "-skip-testing:$contrast_test" -skip-testing:QATour \
-              -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
-            xcrun simctl ui "$sim_udid" appearance dark
-            xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
-              -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
-            xcrun simctl ui "$sim_udid" increase_contrast enabled
-            contrast_status=0
-            TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
-              xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
-                -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building || contrast_status=$?
-            xcrun simctl ui "$sim_udid" increase_contrast disabled
-            exit "$contrast_status"
-          else
-            xcodebuild "${build_args[@]}" -skip-testing:QATour build test
-          fi
-      - name: Extract synthetic Today, Timeline and Growth screenshots
+        run: bash scripts/ci-ios.sh test
+      - name: Extract synthetic screenshots
         if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          attachments="$RUNNER_TEMP/quick-log-attachments"
-          screenshots="$RUNNER_TEMP/quick-log-shots"
-          mkdir -p "$screenshots"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLog.xcresult" \
-            --output-path "$attachments" >/dev/null
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLogDark.xcresult" \
-            --output-path "$attachments-dark" >/dev/null
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/QuickLogContrast.xcresult" \
-            --output-path "$attachments-contrast" >/dev/null
-          for mode in light dark night ax night-ax contrast-light contrast-night; do
-            source="$attachments"
-            test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
-            if [[ "$mode" == dark ]]; then
-              source="$attachments-dark"
-              test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark()"
-            elif [[ "$mode" == night ]]; then
-              test_id="QuickLogScreenshotTests/testSyntheticQuickLogNight()"
-            elif [[ "$mode" == night-ax ]]; then
-              test_id="QuickLogScreenshotTests/testSyntheticQuickLogNightAX()"
-            elif [[ "$mode" == contrast-* ]]; then
-              source="$attachments-contrast"
-              test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast()"
-            fi
-            pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
-              [.[] | select(.testIdentifier | endswith($test_id))
-               | .attachments[]
-               | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop))(?:_[^/]+\\.png|\\.png)?$")) as $shot
-               | $shot + {file: .exportedFileName}]
-              | map(select(.page | test("^[1-8]$"))) as $pages
-              | ($pages | group_by(.screen)) as $groups
-              | select(($groups | map(.[0].screen)) == (if $mode == "night-ax" then
-                    ["quick-log", "timeline"]
-                  elif $mode | startswith("contrast-") then ["quick-log"]
-                  else ["growth", "quick-log", "timeline"] end))
-              | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
-              | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
-              | (. - $pages | map(select(.screen == "quick-log") | .page) | sort) as $states
-              | select($states == (if $mode == "light" or $mode == "night" then
-                    ["both", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping"]
-                  elif $mode == "ax" then ["nursing"]
-                  else [] end))
-              | map(select(.screen == "quick-log" or (.page | test("^[1-8]$"))))
-              | .[] | [.name, .file] | @tsv
-            ' "$source/manifest.json")"
-            while IFS=$'\t' read -r name filename; do
-              [[ "$filename" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
-              [[ "$(file -b --mime-type "$source/$filename")" == image/png ]]
-              cp "$source/$filename" "$screenshots/$name.png"
-            done <<< "$pages"
-          done
+        run: bash scripts/ci-ios.sh extract test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request'
         with:
@@ -298,14 +186,7 @@ jobs:
       # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
       - name: Export failure screenshots
         if: failure() && github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          for bundle in QuickLog QuickLogDark QuickLogContrast; do
-            if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
-              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
-                --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures
-            fi
-          done
+        run: bash scripts/ci-ios.sh failures test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && github.event_name == 'pull_request'
         with:
@@ -315,6 +196,72 @@ jobs:
             ${{ runner.temp }}/ci-ios-failure/*/manifest.json
           if-no-files-found: ignore
           retention-days: 7
+
+  ci-ios-screens:
+    name: ci-ios-screens
+    # PR capture only: merge groups and main run the suite once in ci-ios-test, where capture tests skip.
+    needs: [paths]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build and test simulator
+        env:
+          CAPTURE_QUICK_LOG: "true"
+        run: bash scripts/ci-ios.sh screens
+      - name: Extract synthetic screenshots
+        if: github.event_name == 'pull_request'
+        run: bash scripts/ci-ios.sh extract screens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: quick-log-screenshots-screens
+          path: ${{ runner.temp }}/quick-log-shots/*.png
+          if-no-files-found: error
+          retention-days: 7
+      # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
+      - name: Export failure screenshots
+        if: failure() && github.event_name == 'pull_request'
+        run: bash scripts/ci-ios.sh failures screens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && github.event_name == 'pull_request'
+        with:
+          name: ci-ios-screens-failure
+          path: |
+            ${{ runner.temp }}/ci-ios-failure/*/*.png
+            ${{ runner.temp }}/ci-ios-failure/*/manifest.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ci-ios:
+    name: ci-ios
+    needs: [proof, paths, ci-ios-test, ci-ios-screens]
+    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require both iOS shards
+        env:
+          EVENT: ${{ github.event_name }}
+          TEST: ${{ needs.ci-ios-test.result }}
+          SCREENS: ${{ needs.ci-ios-screens.result }}
+        run: |
+          screens=skipped
+          if [ "$EVENT" = pull_request ]; then screens=success; fi
+          if [ "$TEST" != success ] || [ "$SCREENS" != "$screens" ]; then
+            echo "::error::ci-ios-test $TEST, ci-ios-screens $SCREENS (need success, $screens). See the shard jobs."
+            exit 1
+          fi
 
   proof:
     # The queue fast-forwards main to the merge-group commit it tested: same SHA, same tree.

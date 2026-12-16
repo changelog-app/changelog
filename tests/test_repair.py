@@ -128,14 +128,15 @@ class RepairTests(unittest.TestCase):
             comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
             return comments[-1]
         def runs(head):
-            return [{"check_runs": [{"id": 5, "name": "ci-ios", "app": {"id": 15368}, "head_sha": head,
-                                     "status": "completed", "conclusion": "failure"}]}]
+            failed = {"id": 5, "name": "ci-ios-test", "app": {"id": 15368}, "head_sha": head,
+                      "status": "completed", "conclusion": "failure"}
+            return [{"check_runs": [failed, failed | {"id": 6, "name": "ci-ios"}]}]  # The gate mirrors its shard.
         latest = PR | {"mergeable_state": "clean"}
         self.worker.update(api=api, queue=lambda *_: "clear", credential=post,
                            api_pages=lambda path: runs(path.split("/commits/")[1].split("/")[0]))
         self.worker["repair"](latest, REPO, [], 17, "synthetic")
         first = comments[0]["body"]
-        self.assertIn("\n\nFailed: ci-ios.\n- ci-ios QuickLogUITests/QuickLogScreenshotTests.swift:373: "
+        self.assertIn("\n\nFailed: ci-ios-test.\n- ci-ios-test QuickLogUITests/QuickLogScreenshotTests.swift:373: "
                       "XCTAssertTrue failed copilot x next\n\n<!-- factory-watchdog:nudge:", first)
         self.assertNotIn("Runner capacity", first)
         self.assertNotIn("previous attempt", first)
@@ -155,7 +156,7 @@ class RepairTests(unittest.TestCase):
         def post(path, token, body):
             comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
             return comments[-1]
-        run = {"id": 9, "name": "ci-ios", "app": {"id": 15368}, "head_sha": HEAD, "status": "completed",
+        run = {"id": 9, "name": "ci-ios-test", "app": {"id": 15368}, "head_sha": HEAD, "status": "completed",
                "conclusion": "cancelled"}
         latest = PR | {"mergeable_state": "blocked"}
         for check, nudged in ((run | {"id": 10}, False), (run, True)):
@@ -163,7 +164,7 @@ class RepairTests(unittest.TestCase):
                                api_pages=lambda _, check=check: [{"check_runs": [check]}])
             self.worker["repair"](latest, REPO, [], 17, "synthetic")
             self.assertEqual(len(comments), int(nudged))
-        self.assertIn("Failed: ci-ios.\n- ci-ios .github:1: The job has exceeded the maximum execution time of 30m0s",
+        self.assertIn("Failed: ci-ios-test.\n- ci-ios-test .github:1: The job has exceeded the maximum execution time of 30m0s",
                       comments[0]["body"])
 
     def test_build_critic_must_fix_gets_one_linked_copilot_round(self):
@@ -202,7 +203,7 @@ class RepairTests(unittest.TestCase):
             posts.append(body)
             comments.append({"user": OWNER | {"id": 17}, "body": body, "created_at": "t", "updated_at": "t"})
             return comments[-1]
-        red = [{"check_runs": [{"id": 5, "name": "ci-ios", "app": {"id": 15368}, "head_sha": HEAD,
+        red = [{"check_runs": [{"id": 5, "name": "ci-ios-test", "app": {"id": 15368}, "head_sha": HEAD,
                                 "status": "completed", "conclusion": "failure"}]}]
         self.worker.update(api=api, credential=post, queue=lambda *_: "clear", api_pages=lambda _: red)
         self.worker["repair"](PR | {"mergeable_state": "clean"}, REPO, [], 17, "synthetic")
@@ -228,9 +229,12 @@ class RepairTests(unittest.TestCase):
         def check(name, conclusion):
             return {"name": name, "conclusion": conclusion, "app": {"id": 15368}}
         paths = []
-        for runs, state in (([check("ci-core", "success"), check("ci-ios", "cancelled")], "wait"),
-                            ([check("ci-core", "success"), check("ci-ios", "failure")], "failed"),
-                            ([check("ci-core", "success"), check("ci-ios", "cancelled") | {"app": {"id": 9}}], "failed")):
+        gate = check("ci-ios", "failure")  # Mirrors a starved or failed shard.
+        for runs, state in (([check("ci-core", "success"), check("ci-ios-test", "cancelled"), gate], "wait"),
+                            ([check("ci-core", "success"), check("ci-ios-test", "failure"), gate], "failed"),
+                            ([check("ci-core", "success"), check("ci-ios-screens", "failure"), gate], "failed"),
+                            ([check("ci-core", "success"), check("ci-ios-test", "cancelled") | {"app": {"id": 9}}, gate],
+                             "failed")):
             self.worker.update(run=lambda *_: json.dumps(removed),
                                api_pages=lambda path, runs=runs: paths.append(path) or [{"check_runs": runs}])
             self.assertEqual(self.worker["queue"](REPO, 7, HEAD), state)
@@ -254,12 +258,14 @@ class StopTests(unittest.TestCase):
     RED = {"event": "pull_request", "path": ".github/workflows/ci.yml", "head_branch": "copilot/x", "id": 5,
            "head_repository": REPOSITORY, "head_sha": HEAD, "run_attempt": 1, "status": "completed",
            "conclusion": "failure", "pull_requests": [{"number": 7, "base": {"repo": {"id": 1}, "ref": "main"}}]}
-    FAILED = [{"conclusion": "success", "runner_name": "r1", "steps": [{}]},
-              {"conclusion": "failure", "runner_name": "r2", "steps": [{}]}]
+    # The required ci-ios gate (ubuntu) fails whenever a shard does, starved or not (coordinator 2026-12-16).
+    GATE = {"name": "ci-ios", "conclusion": "failure", "runner_name": "r3", "steps": [{}]}
+    FAILED = [{"name": "ci-core", "conclusion": "success", "runner_name": "r1", "steps": [{}]},
+              {"name": "ci-ios-test", "conclusion": "failure", "runner_name": "r2", "steps": [{}]}, GATE]
     # #241: ci-ios "not acquired by Runner of type hosted": cancelled, no runner, no steps; run conclusion failure.
-    STARVED = [{"conclusion": "success", "runner_name": "r1", "steps": [{}]},
-               {"conclusion": "cancelled", "runner_name": "", "steps": []},
-               {"conclusion": "skipped", "runner_name": None, "steps": []}]
+    STARVED = [{"name": "ci-core", "conclusion": "success", "runner_name": "r1", "steps": [{}]},
+               {"name": "ci-ios-test", "conclusion": "cancelled", "runner_name": "", "steps": []},
+               {"name": "testflight", "conclusion": "skipped", "runner_name": None, "steps": []}, GATE]
 
     notes = ()
     existing = ()
@@ -347,6 +353,15 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED,
                       main=[main | {"run_attempt": 3, "run_started_at": "2026-01-01T00:00:00Z"}])
         self.assertIn(f"<!-- factory-ci-rerun:v1:main:{HEAD}:3 -->", posts[1][1]["body"])
+        # A red qa-tour beside a starved testflight still re-runs: TestFlight must not wait for the next merge.
+        release = [{"name": "ci-core", "conclusion": "success", "runner_name": "r1", "steps": [{}]},
+                   {"name": "qa-tour", "conclusion": "failure", "runner_name": "r2", "steps": [{}]},
+                   {"name": "testflight", "conclusion": "cancelled", "runner_name": "", "steps": []}]
+        for later in (main | {"run_attempt": 2, "run_started_at": "2026-01-01T00:00:00Z"},
+                      main | {"conclusion": "cancelled", "run_attempt": 2, "run_started_at": "2026-01-01T00:00:00Z"}):
+            posts.clear()
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=release, main=[later])
+            self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/9/rerun-failed-jobs", {}))
         for later, jobs in ((main | {"run_attempt": 2, "run_started_at": recent}, self.STARVED),
                             (main | {"run_attempt": 4, "run_started_at": "2026-01-01T00:00:00Z"}, self.STARVED),
                             (main, self.FAILED)):
@@ -358,7 +373,8 @@ class StopTests(unittest.TestCase):
         # #301 49700580230, #296 49707660584, #300 49713613093: ci-ios hit 30 min, conclusion cancelled, 12 steps.
         timeout = {"annotation_level": "failure", "message": "The job has exceeded the maximum execution time of 30m0s"}
         jobs = [{"id": 8, "name": "ci-core", "conclusion": "success", "runner_name": "r1", "steps": [{}]},
-                {"id": 9, "name": "ci-ios", "conclusion": "cancelled", "runner_name": "r2", "steps": [{}] * 12}]
+                {"id": 9, "name": "ci-ios-test", "conclusion": "cancelled", "runner_name": "r2", "steps": [{}] * 12},
+                self.GATE | {"id": 10}]
         run = self.RED | {"conclusion": "cancelled", "run_started_at": "2026-12-16T03:52:52Z",
                           "updated_at": "2026-12-16T04:23:28Z"}
         for notes, minutes, rounds in (([timeout], "04:23:28", 1), ([{"annotation_level": "failure",
