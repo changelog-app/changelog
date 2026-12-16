@@ -34,6 +34,12 @@ Clean → admit. Nits never block. Review run is Actions-token dispatched, so
 its completion emits no `workflow_run`: `route` ends with one controller
 dispatch per review (event-driven, not polling; ADR 0010/0013 no
 self-dispatch stands, #213 stall 2026-12-14).
+Coordinator 2026-12-16: local idea PRs get the build critic. An
+allowlisted human's PR without Copilot whose body closes exactly one open
+`plan:posted` idea (`Fixes #N`) goes through green + critic like a
+managed PR, with no Copilot-session wait. Must-fix → the author's next
+head is the one fix round (no `@copilot`). Drafts wait until the author
+readies them. Factory-only PRs (no idea closed) unchanged.
 
 ## Consequences
 Fail open: missing critic line, or review run ended without a usable
