@@ -85,7 +85,25 @@ struct BackupTests {
       _ = try await Journal(url: destination).restore(Backup.decode(file).events)
       #expect(try await Journal(url: destination).load() == [event])
     }
+  }
 
+  @Test func legacyNoteAtLineLimitStillRestores() async throws {
+    let text = String(repeating: "👨‍👩‍👧‍👦", count: 160)
+    let id = "00000000-0000-4000-8000-000000000001"
+    let legacy = #"{"date":5,"id":"\#(id)","kind":{"note":{"_0":"\#(text)"}}}"#
+    try await withJournalFile { source in
+      let journal = Journal(url: source)
+      _ = try await journal.load()
+      try Data((legacy + "\n").utf8).write(to: source)
+      let events = try await journal.eventsForBackup()
+      let backup = Backup(events: events, volumeUnit: .milliliters, growthUnits: .metric)
+      let decoded = try Backup.decode(backup.encoded())
+      try await withJournalFile { destination async throws in
+        let target = Journal(url: destination)
+        #expect(try await target.restore(decoded.events) == 1)
+        #expect(try await target.load() == events)
+      }
+    }
   }
 
   @Test func largeHistoryRoundTripsWithoutAnImportOnlyLimit() async throws {

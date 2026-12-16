@@ -28,13 +28,12 @@ struct JournalRestoreTests {
       #expect(bytes.suffix(torn.count) == torn)
       #expect(try await journal.eventsForBackup() == incoming)
       #expect(try await journal.restore(incoming) == 0)
+      #expect(try await journal.restore(incoming.reversed()) == 0)
       #expect(try Data(contentsOf: url) == bytes)
     }
   }
 
-  @Test func interleavesBackdatedRecordsWithoutReorderingCorrectionsAcrossSharedAnchors()
-    async throws
-  {
+  @Test func backdatedCorrectionsKeepSharedAnchors() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)
       let earlier = event(1, .diaper(.wet))
@@ -75,6 +74,21 @@ struct JournalRestoreTests {
     }
   }
 
+  @Test func incompleteBackupCannotDeleteALocalOnlyEntry() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let local = event(1, .note("Keep this entry"))
+      try await journal.append(local)
+      let bytes = try Data(contentsOf: url)
+      let deletion = event(
+        3, .correction(entryID: local.id, replacement: nil, observed: [local.id]))
+      await #expect(throws: JournalError.restoreConflict) {
+        try await journal.restore([event(2, .diaper(.wet)), deletion])
+      }
+      #expect(try Data(contentsOf: url) == bytes)
+    }
+  }
+
   @Test func skippedFutureRecordBlocksExportAndRestore() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)
@@ -108,6 +122,21 @@ struct JournalRestoreTests {
       let files = try FileManager.default.contentsOfDirectory(
         atPath: url.deletingLastPathComponent().path)
       #expect(files == [url.lastPathComponent])
+    }
+  }
+
+  @Test func reopeningRemovesOnlyAbandonedRestoreStage() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let original = event(2, .diaper(.wet))
+      try await journal.append(original)
+      let sibling = url.deletingLastPathComponent().appendingPathComponent("unrelated")
+      let stage = await journal.stageURL
+      try Data("keep".utf8).write(to: sibling)
+      try Data("interrupted".utf8).write(to: stage)
+      #expect(try await Journal(url: url).load() == [original])
+      #expect(!FileManager.default.fileExists(atPath: stage.path))
+      #expect(try Data(contentsOf: sibling) == Data("keep".utf8))
     }
   }
 }

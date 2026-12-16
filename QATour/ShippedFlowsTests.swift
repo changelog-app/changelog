@@ -38,7 +38,6 @@ final class ShippedFlowsTests: XCTestCase {
         status: .notShipped, reason: "Two-caregiver sync is unchecked in PRODUCT.md.")
     }
     quickLog(tour)
-    backup(tour)
 
     for mode in ["light", "night"] {
       tour.launch(mode)
@@ -59,6 +58,8 @@ final class ShippedFlowsTests: XCTestCase {
     accessibilitySettings(tour)
     shortcuts(tour)
     privacy(tour)
+    // Restore changes the shared display units; keep the milliliter scenarios ahead of it.
+    backup(tour)
     try tour.finish()
   }
 

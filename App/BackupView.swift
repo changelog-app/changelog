@@ -15,8 +15,23 @@ struct BackupView: View {
     case export(BackupPreview)
     case restore(BackupPreview)
   }
+  private enum Operation: String {
+    case readJournal = "Reading journal…"
+    case prepareShare = "Preparing file…"
+    case readFile = "Reading backup…"
+    case restore = "Restoring backup…"
+
+    var failure: String {
+      switch self {
+      case .readJournal: "Couldn’t read your journal to make a backup."
+      case .prepareShare: "Couldn’t create the backup file. Check the free space on your iPhone."
+      case .readFile: "Couldn’t read the file. Check that you can open it in Files."
+      case .restore: "Couldn’t save the backup to this iPhone. Your journal hasn’t changed."
+      }
+    }
+  }
   @State private var page: Page = .home
-  @State private var busy: String?
+  @State private var busy: Operation?
   @State private var message: String?
   @State private var importing = false
   @State private var share: BackupExport?
@@ -26,7 +41,7 @@ struct BackupView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: Pebble.Spacing.cardPaddingHorizontal) {
           if let busy {
-            ProgressView(busy)
+            ProgressView(busy.rawValue)
           } else {
             content
           }
@@ -59,9 +74,11 @@ struct BackupView: View {
     .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
       switch result {
       case .success(let url):
-        run("Reading backup…") { try await showRestore(BackupFiles.shared.read(url)) }
+        run(.readFile) { try await showRestore(BackupFiles.shared.read(url)) }
       case .failure(let error):
-        if (error as? CocoaError)?.code != .userCancelled { report(Self.readError(error)) }
+        if (error as? CocoaError)?.code != .userCancelled {
+          report(Self.message(for: error, during: .readFile))
+        }
       }
     }
     .sheet(item: $share) { export in
@@ -85,7 +102,7 @@ struct BackupView: View {
     case .home:
       Text("Save a copy of your journal, or bring in a backup from Files.")
       action("Export backup", symbol: "square.and.arrow.up", id: "backupExport") {
-        run("Reading journal…") {
+        run(.readJournal) {
           let backup = try await store.backup(volumeUnit: volumeUnit, growthUnits: growthUnits)
           page = .export(await BackupFiles.shared.preview(backup))
         }
@@ -96,7 +113,7 @@ struct BackupView: View {
       Text("Anyone with this file can read your journal, including notes and entries you removed.")
         .accessibilityIdentifier("backupExportNotice")
       action("Share backup", symbol: "square.and.arrow.up", id: "backupShare") {
-        run("Preparing file…") { share = try await BackupFiles.shared.export(preview.backup) }
+        run(.prepareShare) { share = try await BackupFiles.shared.export(preview.backup) }
       }
       cancel
     case .restore(let preview):
@@ -173,7 +190,7 @@ struct BackupView: View {
     message = nil
     #if DEBUG && targetEnvironment(simulator)
       if let fixture = QAHooks.backupFixture {
-        run("Reading backup…") {
+        run(.readFile) {
           try await showRestore(BackupFiles.shared.fixturePreview(fixture))
         }
         return
@@ -190,7 +207,7 @@ struct BackupView: View {
   }
 
   private func apply(_ backup: Backup) {
-    run("Restoring backup…") {
+    run(.restore) {
       let changedUnits = unitsWillChange(backup)
       let count = try await store.restore(backup)
       page = .home
@@ -206,7 +223,7 @@ struct BackupView: View {
     }
   }
 
-  private func run(_ operation: String, work: @escaping @MainActor () async throws -> Void) {
+  private func run(_ operation: Operation, work: @escaping @MainActor () async throws -> Void) {
     guard busy == nil else { return }
     busy = operation
     message = nil
@@ -215,7 +232,7 @@ struct BackupView: View {
       do {
         try await work()
       } catch {
-        report(Self.readError(error))
+        report(Self.message(for: error, during: operation))
       }
     }
   }
@@ -225,31 +242,40 @@ struct BackupView: View {
     AccessibilityNotification.Announcement(text).post()
   }
 
-  private static func readError(_ error: any Error) -> String {
+  private static func message(for error: any Error, during operation: Operation) -> String {
     switch error {
     case BackupError.unsupportedVersion: "This backup needs a newer version of Changelog."
-    case BackupError.invalidFile: "This file isn’t a Changelog backup."
+    case BackupError.invalidFile where operation == .readFile: "This file isn’t a Changelog backup."
     case JournalError.unsupportedHistory:
       "Your journal contains events this version of Changelog can’t back up or restore."
     case JournalError.restoreConflict: "This backup conflicts with your journal. Nothing changed."
+    case JournalError.lineTooLong:
+      "An event in this backup is too large to restore. Nothing changed."
+    case JournalError.corrupted:
+      "Changelog couldn’t read the journal on this iPhone. Nothing changed."
+    case JournalError.verificationFailed:
+      "Changelog couldn’t verify the restored copy. Your original journal hasn’t changed."
     case BackupStoreError.notReady:
       "Return to Today and resolve any unsaved entries, then try again."
-    default: "Couldn’t finish. Check that the file is available and your iPhone has free space."
+    default: operation.failure
     }
   }
 }
 
 private struct BackupShareSheet: UIViewControllerRepresentable {
   let export: BackupExport
-  let finished: @MainActor (Bool) -> Void
+  let finished: @MainActor @Sendable (Bool) -> Void
 
   func makeUIViewController(context: Context) -> UIActivityViewController {
     let controller = UIActivityViewController(
       activityItems: [export.url], applicationActivities: nil)
-    controller.completionWithItemsHandler = { _, _, _, error in
+    let export = export
+    let finished = finished
+    controller.completionWithItemsHandler = { @Sendable _, _, _, error in
+      let failed = error != nil
       Task { @MainActor in
         await BackupFiles.shared.remove(export)
-        finished(error != nil)
+        finished(failed)
       }
     }
     return controller

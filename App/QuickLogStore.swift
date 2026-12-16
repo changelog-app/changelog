@@ -66,28 +66,31 @@ final class QuickLogStore {
   }
 
   func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
-    guard phase == .ready, failures.isEmpty else { throw BackupStoreError.notReady }
+    let canRestore = phase == .ready || phase == .unavailable
+    guard canRestore, failures.isEmpty else { throw BackupStoreError.notReady }
+    let previousPhase = phase
     phase = .working
     do {
       let (count, snapshot) = try await Self.restore(
         backup.events, journal: journal, publisher: publisher)
       defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
       defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
-      if count > 0 {
+      if count > 0 || banner == .unreadable {
         removedEntry = nil
         confirmedPumpStop = nil
         show(nil)
       }
       if let snapshot {
-        events = snapshot
-        project()
+        events = snapshot.events
+        timeline = snapshot.timeline
+        summary = snapshot.summary
         phase = .ready
       } else {
         unavailable()
       }
       return count
     } catch {
-      phase = .ready
+      phase = previousPhase
       throw error
     }
   }

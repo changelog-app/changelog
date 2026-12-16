@@ -1,5 +1,6 @@
 import Core
 import Foundation
+import Synchronization
 
 struct BackupPreview: Sendable {
   let backup: Backup
@@ -71,13 +72,15 @@ actor BackupFiles {
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
     var error: NSError?
-    var contents: Result<BackupPreview, any Error>?
-    NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { file in
-      contents = Result { try BackupPreview(Backup.decode(Data(contentsOf: file))) }
+    let contents = Mutex<Result<BackupPreview, any Error>?>(nil)
+    let coordinator = NSFileCoordinator(filePresenter: nil)
+    coordinator.coordinate(readingItemAt: url, options: [], error: &error) { @Sendable file in
+      let result = Result { try BackupPreview(Backup.decode(Data(contentsOf: file))) }
+      contents.withLock { $0 = result }
     }
     if let error { throw error }
-    guard let contents else { throw CocoaError(.fileReadUnknown) }
-    return try contents.get()
+    guard let result = contents.withLock({ $0 }) else { throw CocoaError(.fileReadUnknown) }
+    return try result.get()
   }
 
   #if DEBUG && targetEnvironment(simulator)

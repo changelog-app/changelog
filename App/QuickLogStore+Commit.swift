@@ -3,6 +3,18 @@ import Foundation
 
 enum BackupStoreError: Error { case notReady }
 
+struct RestoredSnapshot: Sendable {
+  let events: [CareEvent]
+  let timeline: Timeline
+  let summary: Summary
+
+  init(_ events: [CareEvent]) {
+    self.events = events
+    timeline = Timeline(events: events)
+    summary = Summary(timeline: timeline)
+  }
+}
+
 extension QuickLogStore {
   static func readBackup(
     journal: isolated Journal, volumeUnit: VolumeUnit, growthUnits: GrowthUnits
@@ -13,10 +25,12 @@ extension QuickLogStore {
 
   static func restore(
     _ events: [CareEvent], journal: isolated Journal, publisher: SnapshotPublisher
-  ) throws -> (Int, [CareEvent]?) {
+  ) throws -> (Int, RestoredSnapshot?) {
     let count = try journal.restore(events)
     // A later reload failure must not turn a verified restore into a failed write.
-    return (count, try? CareLog.load(journal: journal, publisher: publisher))
+    guard let snapshot = try? RestoredSnapshot(journal.load()) else { return (count, nil) }
+    publisher.publish(snapshot.summary)
+    return (count, snapshot)
   }
 
   static func snapshot(

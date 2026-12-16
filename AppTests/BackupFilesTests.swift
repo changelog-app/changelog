@@ -17,11 +17,12 @@ struct BackupFilesTests {
     #expect(!manager.fileExists(atPath: abandoned.path))
     let preview = try await files.read(active.url)
     #expect(preview.backup.events == backup.events)
-    let protection = try manager.attributesOfItem(atPath: active.url.path)[.protectionKey]
+    let attributes = try manager.attributesOfItem(atPath: active.url.path)
+    let protection = attributes[.protectionKey] as? FileProtectionType
     #if targetEnvironment(simulator)
-      if let protection { #expect(protection as? FileProtectionType == .complete) }
+      if let protection { #expect(protection == FileProtectionType.complete) }
     #else
-      #expect(protection as? FileProtectionType == .complete)
+      #expect(try #require(protection) == FileProtectionType.complete)
     #endif
     await files.remove(active)
     #expect(!manager.fileExists(atPath: active.url.deletingLastPathComponent().path))

@@ -4,6 +4,21 @@ import Testing
 
 @MainActor
 struct BackupStoreTests {
+  @Test func backupReadsTheJournalInsteadOfTheLastScreenSnapshot() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
+    await store.refresh()
+    let external = CareEvent(kind: .note("Sample note"))
+    try await journal.append(external)
+    let backup = try await store.backup(volumeUnit: .milliliters, growthUnits: .imperial)
+    #expect(store.entries.isEmpty)
+    #expect(backup.events == [external])
+    #expect(backup.volumeUnit == .milliliters)
+    #expect(backup.growthUnits == .imperial)
+  }
+
   @Test func verifiedRestoreRefreshesJournalAndUnitsIncludingOnRepeat() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))

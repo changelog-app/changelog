@@ -10,6 +10,18 @@ public enum BackupError: Error, Equatable {
 
 /// Keep submillisecond v1 timestamps (including correction payloads) when v2 would round them.
 struct BackupEvent: Codable {
+  private struct LegacyEvent: Encodable {
+    let id: UUID
+    let date: Date
+    let kind: CareEvent.Kind
+
+    init(_ event: CareEvent) {
+      id = event.id
+      date = event.date
+      kind = event.kind
+    }
+  }
+
   let event: CareEvent
 
   init(event: CareEvent) { self.event = event }
@@ -25,13 +37,28 @@ struct BackupEvent: Codable {
       legacyEntry = false
     }
     if legacyDate || legacyEntry {
-      var fields = encoder.container(keyedBy: EventKey.self)
-      try fields.encode(event.id, forKey: .id)
-      try fields.encode(event.date, forKey: .date)
-      try fields.encode(event.kind, forKey: .kind)
+      try LegacyEvent(event).encode(to: encoder)
     } else {
       try event.encode(to: encoder)
     }
+  }
+
+  static func journalLine(_ event: CareEvent, encoder: JSONEncoder) throws -> Data {
+    let record = BackupEvent(event: event)
+    let line = try encoder.encode(record)
+    guard line.count > Journal.maximumLineBytes else { return line }
+
+    let compact = JSONEncoder()
+    compact.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    let compactLine = try compact.encode(record)
+    if compactLine.count <= Journal.maximumLineBytes { return compactLine }
+
+    // A compact v1 record may fit where the v2 envelope does not. Never drop v2 metadata.
+    let legacy = try compact.encode(LegacyEvent(event))
+    guard legacy.count <= Journal.maximumLineBytes,
+      try JSONDecoder().decode(CareEvent.self, from: legacy) == event
+    else { throw JournalError.lineTooLong }
+    return legacy
   }
 }
 

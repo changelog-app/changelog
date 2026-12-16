@@ -1,11 +1,5 @@
 import Foundation
 
-#if canImport(Darwin)
-  import Darwin
-#else
-  import Glibc
-#endif
-
 public enum JournalError: Error, Equatable {
   case invalidLocation
   case protectionUnavailable
@@ -22,7 +16,7 @@ public enum JournalError: Error, Equatable {
 
 /// Share one journal per file. Its parent directory must be dedicated to the journal.
 public actor Journal {
-  private static let maximumLineBytes = 4096
+  static let maximumLineBytes = 4096
 
   private struct TimersStopped: Decodable {
     let date: Date
@@ -58,9 +52,9 @@ public actor Journal {
     }
   }
 
-  private let url: URL
+  let url: URL
   private let now: @Sendable () -> Date
-  private let readBack: @Sendable (URL, UInt64) throws -> Data
+  let readBack: @Sendable (URL, UInt64) throws -> Data
 
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
     self.url = url
@@ -96,7 +90,8 @@ public actor Journal {
     guard !history.events.contains(where: { $0.id == event.id }) else {
       throw JournalError.duplicateEvent
     }
-    try validate(event, expecting: value, events: history.events)
+    var timers: TimerState?
+    try validate(event, expecting: value, events: history.events, timers: &timers)
     try write([event], after: bytes, at: history.offset)
   }
 
@@ -113,9 +108,10 @@ public actor Journal {
     return history.events
   }
 
-  private func validate(_ event: CareEvent, expecting value: Entry?, events: [CareEvent]) throws {
+  func validate(
+    _ event: CareEvent, expecting value: Entry?, events: [CareEvent], timers: inout TimerState?
+  ) throws {
     lazy var timeline = Timeline(events: events)
-    lazy var summary = Summary(timeline: timeline)
     lazy var currentTime = CareEvent.roundedDate(now())
     switch event.kind {
     case .growth(let measurement):
@@ -131,36 +127,23 @@ public actor Journal {
       let error = CorrectionValidator.validate(
         entryID: id, replacement: replacement, timeline: timeline, now: currentTime)
       if let error { throw JournalError.invalidCorrection(error) }
-    case .nursingStart:
-      guard summary.openNursing == nil else { throw JournalError.invalidNursingTransition }
-    case .nursingStop(let startID), .nursingSwitch(let startID, _):
-      guard let open = summary.openNursing, open.id == startID else {
-        throw JournalError.invalidNursingTransition
-      }
-      if case .nursingStop = event.kind, event.date < open.date {
-        throw JournalError.invalidNursingTransition
-      }
-    case .pumpStart:
-      guard summary.openPump == nil else { throw JournalError.invalidPumpTransition }
-    case .pumpStop(let startID):
-      guard let open = summary.openPump, open.id == startID, event.date >= open.date else {
-        throw JournalError.invalidPumpTransition
-      }
-    case .pumpAmount(let target, let amount):
-      guard timeline.acceptsPumpAmount(target: target), amount.value > 0 else {
-        throw JournalError.invalidPumpTransition
-      }
+      timers = nil
+    case .nursingStart, .nursingStop, .nursingSwitch, .pumpStart, .pumpStop, .pumpAmount:
+      if timers == nil { timers = TimerState(timeline) }
+      try timers?.apply(event)
     case .pump(let amount, let duration):
       if let amount, amount.value <= 0 { throw JournalError.invalidPumpTransition }
       let error = CorrectionValidator.validateTimes(
         .pump(end: event.date, amount: amount, duration: duration),
         excluding: event.id, timeline: timeline, now: currentTime)
       if let error { throw JournalError.invalidCorrection(error) }
+      timers?.amountTargets.insert(event.id)
     case .stopUndone(let id):
       guard let open = timeline.undoReplacement(stopID: id),
         CorrectionValidator.validate(
           entryID: open.id, replacement: open.value, timeline: timeline, now: currentTime) == nil
       else { throw JournalError.invalidStopUndo }
+      timers = nil
     default: break
     }
   }
@@ -229,150 +212,7 @@ public actor Journal {
 }
 
 extension Journal {
-  /// Merge complete histories without reordering either source's corrections or timer operations.
-  @discardableResult
-  public func restore(_ events: [CareEvent]) throws -> Int {
-    try prepareDirectory()
-    var bytes = Data()
-    if FileManager.default.fileExists(atPath: url.path) {
-      try Self.verifyProtection(at: url)
-      bytes = try Data(contentsOf: url)
-    }
-
-    // A v1 combined stop represents two events with one indivisible line.
-    var originalLines: [UUID: Range<Int>] = [:]
-    let history = try Self.replay(bytes) { record, range in
-      for (index, event) in record.enumerated() {
-        originalLines[event.id] = index == 0 ? range : range.upperBound..<range.upperBound
-      }
-    }
-    guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
-    let merged = try Self.merge(history.events, with: events)
-    let inserted = merged.count - history.events.count
-    guard inserted > 0 else { return 0 }
-
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
-    var staged = Data()
-    var prefix: [CareEvent] = []
-    for event in merged {
-      guard Self.hasSafePayload(event) else { throw JournalError.restoreConflict }
-      do {
-        try validate(event, expecting: nil, events: prefix)
-      } catch {
-        throw JournalError.restoreConflict
-      }
-      prefix.append(event)
-      if let range = originalLines[event.id] {
-        staged.append(bytes[range])
-      } else {
-        let line = try encoder.encode(BackupEvent(event: event))
-        guard line.count <= Self.maximumLineBytes else { throw JournalError.lineTooLong }
-        staged.append(line)
-        staged.append(0x0A)
-      }
-    }
-    staged.append(bytes[history.offset...])
-    try installVerified(staged, events: merged)
-    return inserted
-  }
-
-  private func installVerified(_ bytes: Data, events: [CareEvent]) throws {
-    let stage = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
-    try Self.createEmptyFile(at: stage)
-    defer { try? FileManager.default.removeItem(at: stage) }
-    try Self.verifyProtection(at: stage)
-    let writer = try FileHandle(forWritingTo: stage)
-    do {
-      try writer.write(contentsOf: bytes)
-      try writer.synchronize()
-      try writer.close()
-    } catch {
-      try? writer.close()
-      throw error
-    }
-    let stored = try readBack(stage, 0)
-    guard stored == bytes, try Self.replay(stored).events == events else {
-      throw JournalError.verificationFailed
-    }
-    // POSIX rename atomically replaces the live inode on both Darwin and Linux.
-    guard rename(stage.path, url.path) == 0 else {
-      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-    }
-  }
-
-  private static func merge(_ local: [CareEvent], with incoming: [CareEvent]) throws -> [CareEvent]
-  {
-    var positions: [UUID: Int] = [:]
-    for (index, event) in local.enumerated() {
-      guard positions.updateValue(index, forKey: event.id) == nil else {
-        throw JournalError.restoreConflict
-      }
-    }
-
-    // Shared events anchor both histories. Between anchors, merge by time, keeping local ties.
-    var result: [CareEvent] = []
-    var localIndex = 0
-    var importIndex = 0
-    func mergeUntil(_ localEnd: Int, _ importEnd: Int) {
-      while localIndex < localEnd || importIndex < importEnd {
-        if localIndex < localEnd
-          && (importIndex == importEnd || local[localIndex].date <= incoming[importIndex].date)
-        {
-          result.append(local[localIndex])
-          localIndex += 1
-        } else {
-          result.append(incoming[importIndex])
-          importIndex += 1
-        }
-      }
-    }
-
-    var seen = Set<UUID>()
-    for (index, event) in incoming.enumerated() {
-      guard seen.insert(event.id).inserted else { throw JournalError.restoreConflict }
-      guard let anchor = positions[event.id] else { continue }
-      guard anchor >= localIndex, local[anchor] == event else { throw JournalError.restoreConflict }
-      mergeUntil(anchor, index)
-      result.append(event)
-      localIndex += 1
-      importIndex += 1
-    }
-    mergeUntil(local.count, incoming.count)
-    return result
-  }
-
-  private static func hasSafePayload(_ event: CareEvent) -> Bool {
-    func valid(_ volume: Volume?) -> Bool {
-      guard let volume else { return true }
-      return volume.value > 0 && volume.value.isFinite
-    }
-    func validPump(_ end: Date, _ volume: Volume?, _ duration: TimeInterval?) -> Bool {
-      valid(volume) && (duration ?? 0) >= 0
-        && CareEvent.milliseconds(end.addingTimeInterval(-(duration ?? 0))) != nil
-    }
-    guard CareEvent.milliseconds(event.date) != nil, event.hlc.counter >= 0 else { return false }
-    switch event.kind {
-    case .bottle(let amount, _): return valid(amount)
-    case .pumpAmount(_, let amount): return valid(amount)
-    case .pump(let amount, let duration): return validPump(event.date, amount, duration)
-    case .correction(_, let replacement?, _):
-      guard CareEvent.milliseconds(replacement.date) != nil else { return false }
-      switch replacement {
-      case .bottle(_, let amount, _): return valid(amount)
-      case .pump(let end, let amount, let duration):
-        return CareEvent.milliseconds(end) != nil && validPump(end, amount, duration)
-      case .nursing(_, let end?, _): return CareEvent.milliseconds(end) != nil
-      case .note(_, let text): return NoteText.normalized(text) == text
-      default: return true
-      }
-    default: return true
-    }
-  }
-}
-
-extension Journal {
-  private struct Replay {
+  struct Replay {
     var events: [CareEvent] = []
     var offset = 0
     var skipped = 0
@@ -405,7 +245,7 @@ extension Journal {
     return false
   }
 
-  private static func replay(
+  static func replay(
     _ data: Data, record: ([CareEvent], Range<Int>) -> Void = { _, _ in }
   ) throws -> Replay {
     let decoder = JSONDecoder()
@@ -431,7 +271,7 @@ extension Journal {
     return history
   }
 
-  private func prepareDirectory() throws {
+  func prepareDirectory() throws {
     guard url.isFileURL else { throw JournalError.invalidLocation }
     let manager = FileManager.default
     let directory = url.deletingLastPathComponent()
@@ -456,9 +296,17 @@ extension Journal {
         else { throw JournalError.protectionUnavailable }
       }
     #endif
+    // The shared journal actor owns this path. Remove only an abandoned restore file.
+    if manager.fileExists(atPath: stageURL.path) {
+      guard
+        try manager.attributesOfItem(atPath: stageURL.path)[.type] as? FileAttributeType
+          == .typeRegular
+      else { throw JournalError.invalidLocation }
+      try manager.removeItem(at: stageURL)
+    }
   }
 
-  private static func createEmptyFile(at url: URL) throws {
+  static func createEmptyFile(at url: URL) throws {
     var options: Data.WritingOptions = .withoutOverwriting
     #if os(iOS)
       options.insert(.completeFileProtectionUntilFirstUserAuthentication)
@@ -474,7 +322,7 @@ extension Journal {
     try Self.verifyProtection(at: url)
   }
 
-  private static func verifyProtection(at url: URL) throws {
+  static func verifyProtection(at url: URL) throws {
     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
     guard attributes[.type] as? FileAttributeType == .typeRegular else {
       throw JournalError.invalidLocation

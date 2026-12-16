@@ -30,7 +30,10 @@ their original event shape: `id`, `date` (Foundation seconds) and tagged `kind`.
 The preview counts events, including hidden history. Its range spans event dates,
 not the time the backup was shared. Importing matching IDs skips them; reusing an
 ID for different content rejects the merge. A restore never replaces the journal
-with only the imported entries. Apply units only after the merge succeeds.
+with only the imported entries. The backup must replay on its own: a correction
+cannot target an entry found only on the destination phone. Restore keeps each
+history’s replay order, using shared IDs as anchors and local events first on
+timestamp ties. Apply units only after the merge succeeds.
 
 New event kinds require a new backup version and round-trip tests. Keep readers
 for supported older versions. Reject unknown versions and kinds; never export a
