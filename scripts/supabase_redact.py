@@ -1,7 +1,7 @@
 """Redact Supabase CLI output before the public deploy log shows it.
 
-`mask`: print ::add-mask:: for each deploy value and its URL-encoded form (connection strings).
-default: copy stdin to stdout with those values, key/JWT shapes and URL credentials replaced by ***.
+Copies stdin to stdout with the deploy values (raw and URL-encoded), key/JWT shapes and URL
+credentials replaced by ***. The workflow adds ::add-mask:: in bash first.
 """
 
 import os
@@ -25,15 +25,11 @@ def redact(text, secrets):
     return SHAPES.sub("***", CREDENTIALS.sub("***@", text))
 
 
-def main(argv, env=os.environ):
+def main(env=os.environ):
     secrets = values(env)
-    if argv[1:] == ["mask"]:
-        for secret in secrets:
-            print(f"::add-mask::{secret}")
-        return
     for line in sys.stdin:
         sys.stdout.write(redact(line, secrets))
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    main()
