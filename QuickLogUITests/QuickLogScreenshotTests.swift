@@ -84,6 +84,16 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
+  func testSyntheticQuickLogIncreasedContrast() throws {
+    try XCTSkipUnless(
+      ProcessInfo.processInfo.environment["QUICK_LOG_INCREASED_CONTRAST"] == "1",
+      "Run with simulator Increase Contrast enabled."
+    )
+    try captureIncreasedContrastEstimate(.light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
+    try captureIncreasedContrastEstimate(.night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
+  }
+
+  @MainActor
   func testBottleSheetHidesWhileInactive() throws {
     let app = try launchOnFreshSimulator(.light)
     let bottle = app.buttons["logBottle"]
@@ -142,7 +152,7 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
+  func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
     let app = try launchOnFreshSimulator(palette, estimateEnabled: true)
     // Appearance runs and retries can reuse the journal; only a fresh journal has no feeds.
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
@@ -323,7 +333,8 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func capture(
-    _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette
+    _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette,
+    outline: (element: XCUIElement, rgb: UInt32)? = nil
   ) throws -> XCTAttachment {
     let screenshot = app.screenshot()
     let image = try XCTUnwrap(screenshot.image.cgImage)
@@ -351,36 +362,9 @@ extension QuickLogScreenshotTests {
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
     attachment.lifetime = .keepAlways
+    if let outline {
+      try assertEstimateOutline(outline.element, scale: scaleX, rgb: outline.rgb, named: name)
+    }
     return attachment
-  }
-}
-
-extension QuickLogScreenshotTests {
-  @MainActor
-  private func captureEstimate(
-    _ app: XCUIApplication, named name: String, palette: Palette
-  ) throws -> XCTAttachment {
-    let scroll = app.scrollViews.firstMatch
-    let stop = app.buttons["stopNursing"]
-    // After relaunch, wait for the journal before testing the idle state.
-    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
-    if stop.exists {
-      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
-      XCTAssertTrue(stop.isHittable)
-      stop.tap()
-      XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
-    }
-    let estimate = element("nextFeedEstimate", in: app)
-    for attempt in 0...8 {
-      let viewport = scroll.frame.intersection(app.frame)
-      if estimate.exists, viewport.contains(estimate.frame), estimate.isHittable {
-        XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-        XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
-        return try capture(app, scroll: scroll, named: name, palette: palette)
-      }
-      if attempt < 8 { drag(scroll, from: 0.75, to: 0.25) }
-    }
-    XCTFail("\(name) did not show the full estimate")
-    return try capture(app, scroll: scroll, named: name, palette: palette)
   }
 }

@@ -112,8 +112,11 @@ def resume_pr(repo, item):
     head = pr["head"]["sha"]
     phase = diagnose.state(comments)
     answered = any("<!-- factory-diagnose-fix:v1:" in c["body"] for c in comments)
+    # #296 stayed parked 11:35-11:44Z on a green draft: REST mergeable_state was not "clean" yet. Not dirty,
+    # mergeable and required CI green is enough; admission re-verifies everything before the queue.
+    clean = state == "clean" or state != "dirty" and pr.get("mergeable") is True and diagnose.green(repo, head)
     # Same head as the newest park: its merge group failed (#301 looped park → unpark → queue). Wait for a push.
-    if state == "clean" and head != parks[-1]:
+    if clean and head != parks[-1]:
         why = "is green and clean"
     elif state == "dirty" and len(spent) < 3:
         why = "only conflicts with `main`; conflict repair applies"
@@ -123,6 +126,7 @@ def resume_pr(repo, item):
     elif phase == "ready" and not answered and diagnose.diagnosis(comments, head):
         why = "has a factory diagnosis; one fix round"
     else:
+        print(f"#{number} stays parked: mergeable_state {state}, diagnosis {phase}.")
         return None
     run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
     write_json(f"{path}/comments", "POST", {"body": f"Unparked: head {head} {why}.\n\n"
