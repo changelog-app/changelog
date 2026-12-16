@@ -56,6 +56,25 @@ def state(comments):
     return ("pending", min(asked)) if asked else ("none", None)
 
 
+def reviewed_head(comments):
+    """Head of the newest verdict, else None."""
+    heads = [v[0] for c in comments if (v := verdict(c))]
+    return heads[-1] if heads else None
+
+
+def requested(comments):
+    """{head: first request time} for every build critic request."""
+    asked = {}
+    for c in comments:
+        if bot(c) and (m := re.fullmatch(r"<!-- factory-review-requested:v1:([a-f0-9]{40}) -->", c["body"])):
+            asked.setdefault(m[1], timestamp(c["created_at"]))
+    return asked
+
+
+def failed(comments, head):
+    return any(bot(c) and FAILED.search(c["body"]) and head in c["body"] for c in comments)
+
+
 def request(repo, n, head, write):
     """Marker first: a lost dispatch still starts the fail-open clock."""
     write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": REQUEST.format(head)})

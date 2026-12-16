@@ -184,6 +184,56 @@ class AdmissionTests(unittest.TestCase):
                 self.assertIsNone(REVIEW_GATE(7, self.head, self.p))  # request write fails -> fail open, never stuck
             printed.assert_called_once()
 
+    def test_build_critic_rereviews_once_when_app_paths_change_after_a_clean_verdict(self):
+        # #252: verdict on 618c8c37, then Copilot hand-merged pumping into 6 App files and queued unreviewed.
+        bot, reviewed, main, head = {"id": 41898282}, "a" * 40, "c" * 40, "d" * 40
+        stamp = "2026-01-01T10:00:00Z"
+        verdict = f"Factory review (v1) {reviewed}\n\nVerdict: clean\n\nMust-fix:\n- none\n\nNits:\n- none\n\n> footer"
+        comments = [{"user": bot, "body": REQUEST_MARK, "created_at": stamp, "updated_at": stamp},
+                    {"user": bot, "body": verdict, "created_at": stamp, "updated_at": stamp}]
+        writes, compare = [], {}
+        def api(path, **_):
+            return comments if path.startswith("issues/7/comments") else compare[path]
+        def write(*args, issue=False):
+            writes.append(args)
+            if args[3].endswith("/comments"):
+                comments.append({"user": bot, "body": args[5].removeprefix("body="), "created_at": stamp, "updated_at": stamp})
+            return "{}"
+        def history(*commits):
+            compare.clear()
+            compare[f"compare/{reviewed}...{head}"] = {"status": "ahead", "commits": [
+                {"sha": sha, "parents": [{"sha": p} for p in parents]} for sha, parents, _ in commits]}
+            for sha, parents, sides in commits:
+                for p, paths in zip(parents, sides):
+                    compare[f"compare/{p}...{sha}"] = {"files": [{"filename": f} for f in paths]}
+        clean_merge = ("e" * 40, [reviewed, main], [["App/Feed.swift"], ["docs/notes.md"]])
+        now = a.datetime(2026, 1, 1, 10, 29, tzinfo=a.timezone.utc)
+        clock = type("Clock", (), {"now": staticmethod(lambda tz=None: now)})
+        with patch.object(a, "api", api), patch.object(a, "gh", write), patch.object(a, "datetime", clock), \
+                patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"):
+            history(clean_merge, ("f" * 40, ["e" * 40], [["docs/notes.md"]]))
+            self.assertIsNone(REVIEW_GATE(7, head, self.p))  # Clean merge + docs commit: no re-review.
+            compare[f"compare/{reviewed}...{head}"]["status"] = "diverged"
+            self.assertEqual(REVIEW_GATE(7, head, self.p), "review_waiting")  # Rebase: doubt → re-review.
+            comments.pop(), writes.clear()
+            history(clean_merge, (head, ["e" * 40, main], [["App/Feed.swift", "docs/a.md"], ["App/Feed.swift"]]))
+            self.assertEqual(REVIEW_GATE(7, head, self.p), "review_waiting")  # Hand-resolved App file.
+            self.assertIn(f"inputs[head_sha]={head}", writes[1])
+            self.assertEqual(REVIEW_GATE(7, head, self.p), "review_waiting")
+            self.assertEqual(len(writes), 2)
+            comments.append({"user": bot, "body": f"x\n\n<!-- factory-review-failed:v1:{head} -->", "created_at": stamp, "updated_at": stamp})
+            self.assertIsNone(REVIEW_GATE(7, head, self.p))  # Failed re-review run: admit now.
+            comments.pop()
+            now = now.replace(minute=30)
+            self.assertIsNone(REVIEW_GATE(7, head, self.p))  # Fail open after WAIT.
+            history(("f" * 40, [reviewed], [["App/Feed.swift"]]))
+            self.assertIsNone(REVIEW_GATE(7, "f" * 40, self.p))  # One re-review per PR.
+            self.assertEqual(len(writes), 2)
+            del comments[2:]
+            self.assertEqual(REVIEW_GATE(7, "f" * 40, self.p), "review_waiting")  # Plain App commit.
+            comments[2:] = [{"user": bot, "body": verdict.replace(reviewed, "f" * 40), "created_at": stamp, "updated_at": stamp}]
+            self.assertIsNone(REVIEW_GATE(7, "f" * 40, self.p))
+
     def test_public_status_never_forwards_diagnostics_or_mismatched_revisions(self):
         bound = f"checks_failed:{self.head}:{self.base}"
         self.assertEqual(a.public_reason(self.p, bound), bound)

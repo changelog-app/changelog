@@ -37,6 +37,7 @@ struct QuickLogView: View {
         privacyCover.toolbar(.hidden, for: .navigationBar)
       }
     }
+    .modifier(AddNoteAction(store: store))
     .sheet(item: $sheet) { sheet in
       switch sheet {
       case .bottle: BottleEntrySheet(store: store)
@@ -108,14 +109,14 @@ struct QuickLogView: View {
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
     return VStack(spacing: Pebble.Size.runningCardGap) {
       if summary.openNursing != nil || summary.openPump == nil {
-        FeedCard(summary: summary) { startID, side in
+        FeedCard(summary: summary, journalIsEmpty: store.entries.isEmpty) { startID, side in
           save(.nursingSwitch(startID: startID, side: side))
         }
         .id(summary.openNursing?.id)
         .transition(insertion)
       }
       if let pump = summary.openPump {
-        FeedCard(summary: summary, pumping: true) { _, _ in }
+        FeedCard(summary: summary, journalIsEmpty: store.entries.isEmpty, pumping: true) { _, _ in }
           .id(pump.id)
           .transition(insertion)
       }
@@ -163,6 +164,8 @@ extension CareEvent {
     case .bottle: "Bottle saved on this iPhone"
     case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved on this iPhone"
     case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved on this iPhone"
+    case .growth: "Measurement saved on this iPhone"
+    case .note: "Note saved on this iPhone"
     case .pumpStart, .pumpStop, .pump: "Pump saved on this iPhone"
     case .pumpAmount: "Pump amount saved on this iPhone"
     case .stopUndone: "Session resumed"
@@ -180,6 +183,8 @@ extension CareEvent {
     switch kind {
     case .bottle: "the bottle"
     case .diaper: "the diaper"
+    case .growth: "the measurement"
+    case .note: "the note"
     case .nursingStart, .nursingSwitch, .nursingStop: "the feed"
     case .pumpStart, .pumpStop, .pumpAmount, .pump: "the pump"
     case .stopUndone, .correction: "your change"
@@ -192,6 +197,8 @@ extension CareEvent {
       case .bottle(let amount, let milk):
         Entry.bottle(date: date, amount: amount, milk: milk).logTitle(in: unit, spoken: true)
       case .diaper(let kind): "\(kind.rawValue.capitalized) diaper"
+      case .growth: "Measurement"
+      case .note: "Note"
       case .nursingStart(let side): side.map { "Start nursing, \($0.rawValue)" } ?? "Start nursing"
       case .nursingSwitch(_, let side): "Switch to \(side.rawValue)"
       case .nursingStop, .pumpStop: "Stop \(failureSubject)"
@@ -200,6 +207,7 @@ extension CareEvent {
       case .pump(let amount, let duration):
         Entry.pump(end: date, amount: amount, duration: duration).logTitle(in: unit, spoken: true)
       case .stopUndone: "Resume session"
+      case .correction(_, .note): "Edit note"
       case .correction(_, let replacement):
         replacement.map { "Edit: \($0.logTitle(in: unit, spoken: true))" } ?? "Remove entry"
       }

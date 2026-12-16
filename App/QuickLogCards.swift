@@ -66,6 +66,7 @@ struct EstimateBox: View {
 
 struct FeedCard: View {
   let summary: Summary
+  let journalIsEmpty: Bool
   var pumping = false
   let switchSide: (UUID, Side) -> Void
 
@@ -204,7 +205,7 @@ struct FeedCard: View {
     } else {
       header("Last feed", image: Image("glyph-nurse"))
       Text(
-        summary.lastDiaper == nil && summary.lastPump == nil
+        journalIsEmpty
           ? "Nothing here yet. Your first entry starts the day." : "No feeds yet."
       )
       .font(Pebble.TypeStyle.rowSubtitle)

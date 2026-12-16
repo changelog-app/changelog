@@ -2,6 +2,7 @@ import Foundation
 
 public enum CorrectionError: Error, Equatable, Sendable {
   case endBeforeStart, inFuture, overlapsNursing, overlapsPump, unknownEntry, entryChanged
+  case kindMismatch, invalidGrowth, invalidNote
 }
 
 public enum CorrectionValidator {
@@ -28,8 +29,24 @@ public enum CorrectionValidator {
   static func validate(
     entryID: UUID, replacement: Entry?, timeline: Timeline, now: Date
   ) -> CorrectionError? {
-    guard timeline.knowsEntry(entryID) else { return .unknownEntry }
+    guard let target = timeline.correctionTarget(entryID) else { return .unknownEntry }
+    if target.hidden {
+      switch target.value {
+      case .growth, .note:
+        guard replacement == target.value else { return .unknownEntry }
+      default: break
+      }
+    }
     guard let replacement else { return nil }
+    switch (target.value, replacement) {
+    case (.growth, .growth(_, let measurement)):
+      guard measurement.isValid else { return .invalidGrowth }
+    case (.note, .note(_, let text)):
+      guard NoteText.normalized(text) != nil else { return .invalidNote }
+    case (.growth, _), (.note, _), (_, .growth), (_, .note):
+      return .kindMismatch
+    default: break
+    }
     return validateTimes(replacement, excluding: entryID, timeline: timeline, now: now)
   }
 

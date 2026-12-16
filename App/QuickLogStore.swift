@@ -106,6 +106,9 @@ final class QuickLogStore {
     case .overlapsNursing: "This feed overlaps another nursing session."
     case .overlapsPump: "This pump overlaps another pumping session."
     case .unknownEntry: "This entry couldn't be found."
+    case .kindMismatch: "This entry can't change to that kind."
+    case .invalidGrowth: "Enter at least one measurement. Each value must be greater than zero."
+    case .invalidNote: "Enter a note of 1 to \(NoteText.maxLength) characters."
     case .entryChanged: "This entry changed. Reopen it to see the latest details."
     }
   }
@@ -197,7 +200,7 @@ final class QuickLogStore {
 extension QuickLogStore {
   private func finish(_ result: CommitResult, for event: CareEvent) async -> Bool {
     switch result {
-    case .invalidCorrection(let error):
+    case .invalidEntry(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
       forget(event.id)
       if error == .entryChanged {
@@ -282,7 +285,7 @@ extension QuickLogStore {
     if events[next...].contains(where: {
       overtakes($0.kind, pending: event.kind, amountOwner: amountOwner)
     }) {
-      if case .correction = event.kind { return (events, .invalidCorrection(.entryChanged)) }
+      if case .correction = event.kind { return (events, .invalidEntry(.entryChanged)) }
       return (events, .feedChanged)
     }
     let start: Entry? =
@@ -294,7 +297,7 @@ extension QuickLogStore {
     if let start {
       let error = CorrectionValidator.validateTimes(
         start, excluding: event.id, timeline: Timeline(events: events), now: .now)
-      if let error { return (events, .invalidCorrection(error)) }
+      if let error { return (events, .invalidEntry(error)) }
     }
     // Keep stale checks and append on the journal actor, including Shortcut writes.
     return (
