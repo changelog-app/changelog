@@ -146,29 +146,34 @@ struct QuickLogView: View {
   }
 
   private var actions: some View {
-    let reservesBannerSlot = !typeSize.isAccessibilitySize && store.summary != nil
-    return VStack(spacing: Pebble.Spacing.bannerAboveButtons) {
-      if reservesBannerSlot || store.banner != nil {
+    VStack(spacing: Pebble.Spacing.bannerAboveButtons) {
+      if !typeSize.isAccessibilitySize, store.summary != nil {
         ZStack {
-          if reservesBannerSlot {
-            Color.clear
-              .frame(height: max(Pebble.Size.bannerMinHeight, bannerSlotHeight))
-              .accessibilityHidden(true)
-              .allowsHitTesting(false)
-          }
-          if let banner = store.banner {
-            QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
-              Task { await store.refresh() }
-            }
-            .transition(mode.isStill(reduceMotion: reduceMotion) ? .identity : .opacity)
-          }
+          Color.clear
+            .frame(height: max(Pebble.Size.bannerMinHeight, bannerSlotHeight))
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+          feedback
         }
+      } else if store.banner != nil {
+        feedback
       }
       if store.summary != nil {
         QuickLogActions(
           store: store, showBottle: { sheet = .bottle }, showPastPump: { sheet = .pump }
         )
         .disabled(store.phase != .ready)
+      }
+    }
+  }
+
+  private var feedback: some View {
+    ZStack {
+      if let banner = store.banner {
+        QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
+          Task { await store.refresh() }
+        }
+        .transition(mode.isStill(reduceMotion: reduceMotion) ? .identity : .opacity)
       }
     }
     .animation(

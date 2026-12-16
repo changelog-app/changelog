@@ -1,21 +1,21 @@
 import SwiftUI
 
 struct NightTabStyle: UIViewControllerRepresentable {
-  let images: Images
+  let appearance: Appearance
   @Environment(\.pebbleMode) private var mode
 
-  func makeUIViewController(context: Context) -> Controller { Controller(images: images) }
+  func makeUIViewController(context: Context) -> Controller { Controller(appearance: appearance) }
 
   func updateUIViewController(_ controller: Controller, context: Context) {
     controller.update(mode: mode)
   }
 
   final class Controller: UIViewController {
-    let images: Images
+    let appearance: Appearance
     private var mode: PebbleMode?
 
-    init(images: Images) {
-      self.images = images
+    init(appearance: Appearance) {
+      self.appearance = appearance
       super.init(nibName: nil, bundle: nil)
     }
 
@@ -35,61 +35,50 @@ struct NightTabStyle: UIViewControllerRepresentable {
     func update(mode: PebbleMode) {
       self.mode = mode
       if let tabBar = tabBarController?.tabBar {
-        images.apply(to: tabBar, mode: mode)
+        appearance.apply(to: tabBar, mode: mode)
       }
     }
   }
 
-  private typealias Pair = (inactive: UIImage?, selected: UIImage?)
-
   @MainActor
-  final class Images {
-    private var originals: [UITabBarItem: Pair] = [:]
-    private var tinted: [UITabBarItem: Pair] = [:]
+  final class Appearance {
+    private var originals: (standard: UITabBarAppearance, scrollEdge: UITabBarAppearance?)?
 
     func apply(to tabBar: UITabBar, mode: PebbleMode) {
       guard mode == .night else {
-        tabBar.unselectedItemTintColor = nil
-        for item in tabBar.items ?? [] {
-          if let original = originals.removeValue(forKey: item) {
-            item.image = original.inactive
-            item.selectedImage = original.selected
-          }
-          tinted.removeValue(forKey: item)
-        }
+        guard let originals else { return }
+        tabBar.standardAppearance = originals.standard
+        tabBar.scrollEdgeAppearance = originals.scrollEdge
+        self.originals = nil
         return
       }
 
-      let palette = Pebble.palette(for: .night)
-      let inactive = UIColor(palette.tabInactive)
-      let selected = UIColor(palette.tabSelected)
-      tabBar.unselectedItemTintColor = inactive
-      for item in tabBar.items ?? [] {
-        if tinted[item] == nil, item.image != nil || item.selectedImage != nil {
-          originals[item] = Pair(inactive: item.image, selected: item.selectedImage)
-          tinted[item] = Pair(
-            inactive: monochrome(item.image, tint: inactive),
-            selected: monochrome(item.selectedImage ?? item.image, tint: selected))
-        }
-        if let pair = tinted[item] {
-          if item.image !== pair.inactive { item.image = pair.inactive }
-          if item.selectedImage !== pair.selected { item.selectedImage = pair.selected }
-        }
+      if originals == nil {
+        originals = (tabBar.standardAppearance, tabBar.scrollEdgeAppearance)
       }
+      guard let originals else { return }
+      let inactive = UIColor(Pebble.palette(for: .night).tabInactive)
+      tabBar.standardAppearance = tintedCopy(of: originals.standard, inactive: inactive)
+      tabBar.scrollEdgeAppearance = tintedCopy(
+        of: originals.scrollEdge ?? originals.standard, inactive: inactive)
     }
 
-    private func monochrome(_ image: UIImage?, tint: UIColor) -> UIImage? {
-      guard let image, image.size.width > 0, image.size.height > 0 else { return nil }
-      let symbol = image.applyingSymbolConfiguration(.preferringMonochrome()) ?? image
-      let bounds = CGRect(origin: .zero, size: symbol.size)
-      // Flatten to a tinted alpha mask so Liquid Glass cannot recolor symbol layers.
-      return UIGraphicsImageRenderer(size: bounds.size).image { context in
-        symbol.withRenderingMode(.alwaysOriginal).draw(in: bounds)
-        context.cgContext.setBlendMode(.sourceIn)
-        context.cgContext.setFillColor(tint.cgColor)
-        context.cgContext.fill(bounds)
+    private func tintedCopy(
+      of original: UITabBarAppearance, inactive: UIColor
+    ) -> UITabBarAppearance {
+      let appearance =
+        original.copy() as? UITabBarAppearance ?? UITabBarAppearance(barAppearance: original)
+      for layout in [
+        appearance.stackedLayoutAppearance,
+        appearance.inlineLayoutAppearance,
+        appearance.compactInlineLayoutAppearance,
+      ] {
+        layout.normal.iconColor = inactive
+        var attributes = layout.normal.titleTextAttributes
+        attributes[.foregroundColor] = inactive
+        layout.normal.titleTextAttributes = attributes
       }
-      .withRenderingMode(.alwaysOriginal)
+      return appearance
     }
   }
 }

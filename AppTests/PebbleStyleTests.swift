@@ -9,32 +9,42 @@ struct PebbleStyleTests {
     #expect(!PebbleMode.dark.isStill(reduceMotion: false))
   }
 
-  @MainActor @Test func dayRestoresDefaultTabTintFromAnotherTab() {
+  @MainActor @Test func dayRestoresDefaultTabTintFromAnotherTab() throws {
     let tabs = UITabBarController()
-    let images = NightTabStyle.Images()
-    let today = NightTabStyle.Controller(images: images)
-    let timeline = NightTabStyle.Controller(images: images)
+    let appearance = NightTabStyle.Appearance()
+    let today = NightTabStyle.Controller(appearance: appearance)
+    let timeline = NightTabStyle.Controller(appearance: appearance)
     today.tabBarItem.image = UIImage(systemName: "clock")
+    today.tabBarItem.selectedImage = UIImage(systemName: "clock.fill")
     timeline.tabBarItem.image = UIImage(systemName: "list.bullet")
     tabs.setViewControllers([today, timeline], animated: false)
-    let original = today.tabBarItem.image
+    let standard = UITabBarAppearance()
+    standard.stackedLayoutAppearance.normal.iconColor = .brown
+    standard.stackedLayoutAppearance.selected.iconColor = .systemOrange
+    tabs.tabBar.standardAppearance = standard
+    tabs.tabBar.scrollEdgeAppearance = nil
 
     today.update(mode: .night)
-    #expect(tabs.tabBar.unselectedItemTintColor == UIColor(Pebble.palette(for: .night).tabInactive))
-    for item in tabs.tabBar.items ?? [] {
-      #expect(item.image?.renderingMode == .alwaysOriginal)
-      #expect(item.selectedImage?.renderingMode == .alwaysOriginal)
-      #expect(item.image?.isSymbolImage == false)
-      #expect(item.selectedImage?.isSymbolImage == false)
-    }
-
     tabs.selectedIndex = 1
     timeline.update(mode: .night)
-    #expect(tabs.tabBar.unselectedItemTintColor == UIColor(Pebble.palette(for: .night).tabInactive))
+    let inactive = UIColor(Pebble.palette(for: .night).tabInactive)
+    let scrollEdge = try #require(tabs.tabBar.scrollEdgeAppearance)
+    for style in [tabs.tabBar.standardAppearance, scrollEdge] {
+      #expect(style.stackedLayoutAppearance.selected.iconColor == .systemOrange)
+      for layout in [
+        style.stackedLayoutAppearance, style.inlineLayoutAppearance,
+        style.compactInlineLayoutAppearance,
+      ] {
+        #expect(layout.normal.iconColor == inactive)
+        #expect(layout.normal.titleTextAttributes[.foregroundColor] as? UIColor == inactive)
+      }
+    }
+
     timeline.update(mode: .light)
-    #expect(tabs.tabBar.unselectedItemTintColor == nil)
-    #expect(today.tabBarItem.image === original)
-    #expect(today.tabBarItem.selectedImage == nil)
+    #expect(tabs.tabBar.standardAppearance.stackedLayoutAppearance.normal.iconColor == .brown)
+    #expect(tabs.tabBar.scrollEdgeAppearance == nil)
+    #expect(today.tabBarItem.image?.isSymbolImage == true)
+    #expect(today.tabBarItem.selectedImage?.isSymbolImage == true)
   }
 
   @MainActor @Test func todayChipGrowsAtAX5WithinCap() {

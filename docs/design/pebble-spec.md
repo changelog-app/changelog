@@ -392,7 +392,7 @@ the text in a banner, save announcement or Lock Screen surface.
 
 ### Tab bar
 - Native `TabView` with the `Tab` API: Today, Timeline and Growth. Add More only when implemented.
-- `.tint(palette.tabSelected)`. At night, draw monochrome tab glyphs in `tabSelected` when selected and `tabInactive` (`#A87244`) otherwise. Set inactive labels to `tabInactive`. Restore system glyphs and inactive label tint when leaving night. Keep the native glass background.
+- `.tint(palette.tabSelected)`. At night, set inactive icons and labels to `tabInactive` (`#A87244`) in all tab item layouts, for both standard and scroll-edge appearances. Restore both appearances when leaving night. Keep the native glass background.
 
 ### Home Screen widget (systemSmall)
 - Background: `.containerBackground(palette.surfaceRaised, for: .widget)`. Follow system light or dark appearance.
