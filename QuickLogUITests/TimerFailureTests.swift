@@ -14,13 +14,15 @@ import XCTest
       let start = app.buttons["logNursing"]
       XCTAssertTrue(start.waitForExistence(timeout: 10))
       start.tap()
-      app.buttons["Left"].tap()
+      // Menus and sheets appear late while a fresh simulator still migrates data (merge group 49806153859:
+      // `Failed to tap "Left" Button: No matches found`, 150 s; the PR run passed in 55 s).
+      tapWhenShown(app.buttons["Left"])
       XCTAssertTrue(stopNursing.waitForExistence(timeout: 10))
       app.buttons["logPump"].tap()
-      app.buttons["Start pumping"].tap()
+      tapWhenShown(app.buttons["Start pumping"])
       XCTAssertTrue(stopPumping.waitForExistence(timeout: 10))
       app.buttons["logDiaper"].tap()
-      app.buttons["Wet"].tap()
+      tapWhenShown(app.buttons["Wet"])
 
       let retry = app.buttons["Retry saving the diaper"]
       let discard = app.buttons["Discard the diaper"]
@@ -69,6 +71,11 @@ import XCTest
     }
 
     @MainActor
+    private func tapWhenShown(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+      XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
+      button.tap()
+    }
+
     private func assertActionable(
       _ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line
     ) {
