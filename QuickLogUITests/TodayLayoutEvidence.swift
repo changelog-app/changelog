@@ -74,7 +74,8 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func captureEstimate(
-    _ app: XCUIApplication, named name: String, palette: Palette, accessibility: Bool = false
+    _ app: XCUIApplication, named name: String, palette: Palette,
+    accessibility: Bool = false, outlineRGB: UInt32? = nil
   ) throws -> XCTAttachment {
     let scroll = app.scrollViews.firstMatch
     let stop = app.buttons["stopNursing"]
@@ -93,6 +94,9 @@ extension QuickLogScreenshotTests {
       XCTAssertFalse(estimate.frame.intersects(banner.frame))
       if !accessibility { XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1) }
     }
+    if outlineRGB != nil {
+      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+    }
     for attempt in 0...8 {
       let viewport = scroll.frame.intersection(app.frame)
       let bottom = accessibility ? viewport.maxY : min(viewport.maxY, dockTop(app))
@@ -100,7 +104,9 @@ extension QuickLogScreenshotTests {
       if estimate.exists, fullyVisible, estimate.isHittable {
         XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
         XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
-        let shot = try capture(app, scroll: scroll, named: name, palette: palette)
+        let shot = try capture(
+          app, scroll: scroll, named: name, palette: palette,
+          outline: outlineRGB.map { (estimate, $0) })
         if !accessibility { assertEstimateStaysVisibleOnSave(app, estimate: estimate) }
         return shot
       }
@@ -110,7 +116,9 @@ extension QuickLogScreenshotTests {
       }
     }
     XCTFail("\(name) did not show the full estimate")
-    return try capture(app, scroll: scroll, named: name, palette: palette)
+    return try capture(
+      app, scroll: scroll, named: name, palette: palette,
+      outline: outlineRGB.map { (estimate, $0) })
   }
 
   @MainActor
