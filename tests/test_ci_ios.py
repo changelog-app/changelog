@@ -157,6 +157,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
               ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore")]
+    shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1"]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
 
     def export(self, names):
@@ -198,7 +199,9 @@ esac
                         "-contrast": "testSyntheticQuickLogIncreasedContrast",
                         "": "testSyntheticQuickLog",
                     }[suffix]
-                    if not suffix and "-night-" in name:
+                    if not suffix and "-night-ax-" in name:
+                        test = "testSyntheticQuickLogNightAX"
+                    elif not suffix and "-night-" in name:
                         test = "testSyntheticQuickLogNight"
                     if name.startswith("backup-"):
                         _, mode, screen = name.split("-")

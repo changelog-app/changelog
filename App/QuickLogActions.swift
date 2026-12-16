@@ -88,24 +88,47 @@ struct QuickLogActions: View {
 }
 
 struct NursingSwitchButton: View {
-  let destination: Side
-  let action: () -> Void
+  let current: Side?
+  var fillsWidth = false
+  let action: (Side) -> Void
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .subheadline) private var glyphSize = Pebble.Size.pillGlyph
 
   var body: some View {
-    Button(action: action) {
-      HStack(spacing: 7) {
-        Image(systemName: "arrow.left.arrow.right")
-          .font(.system(size: Pebble.Size.pillGlyph))
-          .accessibilityHidden(true)
-        Text("Switch to \(destination.rawValue)").font(Pebble.TypeStyle.pillLabel)
+    let sideAction = FeedText.sideAction(current: current?.rawValue)
+    switch sideAction {
+    case .switchLeft, .switchRight:
+      let destination: Side = sideAction == .switchLeft ? .left : .right
+      Button {
+        action(destination)
+      } label: {
+        face(Text("Switch to \(destination.rawValue)"))
       }
-      .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-      .frame(
-        maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, minHeight: Pebble.Size.pillHeight)
+      .buttonStyle(PebbleButtonStyle())
+      .accessibilityIdentifier("switchSide")
+    case .set:
+      Menu {
+        Button("Left") { action(.left) }
+        Button("Right") { action(.right) }
+      } label: {
+        face(Text("Set side"))
+      }
+      .buttonStyle(PebbleButtonStyle())
+      .accessibilityIdentifier("switchSide")
     }
-    .buttonStyle(PebbleButtonStyle())
-    .accessibilityIdentifier("switchSide")
+  }
+
+  private func face(_ title: Text) -> some View {
+    HStack(spacing: 7) {
+      Image(systemName: "arrow.left.arrow.right")
+        .font(.system(size: min(glyphSize, Pebble.Size.pillGlyphMax)))
+        .accessibilityHidden(true)
+      title.font(Pebble.TypeStyle.pillLabel)
+    }
+    .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+    .frame(
+      maxWidth: fillsWidth || typeSize.isAccessibilitySize ? .infinity : nil,
+      minHeight: fillsWidth ? Pebble.Size.TimelineSwitchInRow.height : Pebble.Size.pillHeight)
   }
 }
 
@@ -128,6 +151,7 @@ struct SessionSlot: View {
   private var stopTitle: String { kind == .nursing ? "Stop nursing" : "Stop pumping" }
 
   var body: some View {
+    let still = mode.isStill(reduceMotion: reduceMotion)
     Group {
       if let open {
         Button {
@@ -167,9 +191,7 @@ struct SessionSlot: View {
         .transition(.opacity)
       }
     }
-    .animation(
-      mode == .night || reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.9),
-      value: open?.id)
+    .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: open?.id)
   }
 
   private var stopHint: String {
@@ -206,10 +228,16 @@ private struct SlotFace: View {
   var accessory = false
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .body) private var logGlyphSize = Pebble.Size.LogButtonGrid.glyph
+  @ScaledMetric(relativeTo: .body) private var stopGlyphSize = Pebble.Size.LogButtonGrid.stopGlyph
+  @ScaledMetric(relativeTo: .subheadline) private var accessoryGlyphSize = Pebble.Size.pillGlyph
   private typealias GridSize = Pebble.Size.LogButtonGrid
 
   var body: some View {
-    let size = accessory ? Pebble.Size.pillGlyph : (stop ? GridSize.stopGlyph : GridSize.glyph)
+    let logSize =
+      stop ? min(stopGlyphSize, GridSize.stopGlyphMax) : min(logGlyphSize, GridSize.glyphMax)
+    let size =
+      accessory ? min(accessoryGlyphSize, Pebble.Size.pillGlyphMax) : logSize
     let vertical = !accessory && typeSize.isAccessibilitySize
     HStack(spacing: accessory ? 7 : GridSize.glyphGap) {
       Image(glyph).resizable().scaledToFit()

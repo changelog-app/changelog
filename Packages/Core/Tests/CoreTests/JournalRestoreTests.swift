@@ -91,6 +91,35 @@ struct JournalRestoreTests {
     }
   }
 
+  @Test func syncedConcurrentSessionsSurviveBackupAndRepeatedStop() async throws {
+    try await withJournalFile { source in
+      let first = event(2, .nursingStart(side: .left))
+      let second = event(3, .nursingStart(side: .right))
+      let earlyStop = event(1, .nursingStop(startID: first.id))
+      let journal = Journal(url: source)
+      try await journal.append(first)
+      let lines = try [second, earlyStop].map { record in
+        let data = try JSONEncoder().encode(record)
+        return try #require(String(data: data, encoding: .utf8))
+      }
+      #expect(try await journal.merge(lines).appended == 2)
+      let original = try await journal.eventsForBackup()
+      let file = try Backup(events: original, volumeUnit: .milliliters, growthUnits: .metric)
+        .encoded()
+      try await withJournalFile { destination async throws in
+        let restored = Journal(url: destination)
+        let events = try Backup.decode(file).events
+        #expect(try await restored.restore(events) == 3)
+        #expect(try await restored.restore(events) == 0)
+        let stop = event(4, .nursingStop(startID: first.id))
+        #expect(try await restored.append(stop) == .alreadyStopped(by: nil, at: first.date))
+        let history = try await restored.load()
+        #expect(history.elementsEqual(original, by: CareEvent.sameRecord))
+        #expect(Timeline(events: history).openSessions.map(\.id) == [second.id])
+      }
+    }
+  }
+
   @Test func skippedFutureRecordBlocksExportAndRestore() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)

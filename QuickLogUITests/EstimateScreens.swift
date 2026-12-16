@@ -12,40 +12,6 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func captureEstimate(
-    _ app: XCUIApplication, named name: String, palette: Palette, outlineRGB: UInt32? = nil
-  ) throws -> XCTAttachment {
-    let scroll = app.scrollViews.firstMatch
-    let stop = app.buttons["stopNursing"]
-    // After relaunch, wait for the journal before testing the idle state.
-    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
-    if stop.exists {
-      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
-      XCTAssertTrue(stop.isHittable)
-      stop.tap()
-      XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
-    }
-    if outlineRGB != nil {
-      // #296: the saved banner covers the estimate's top edge until it dismisses.
-      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
-    }
-    let estimate = element("nextFeedEstimate", in: app)
-    for attempt in 0...8 {
-      let viewport = scroll.frame.intersection(app.frame)
-      if estimate.exists, viewport.contains(estimate.frame), estimate.isHittable {
-        XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-        XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
-        return try capture(
-          app, scroll: scroll, named: name, palette: palette,
-          outline: outlineRGB.map { (estimate, $0) })
-      }
-      if attempt < 8 { drag(scroll, from: 0.75, to: 0.25) }
-    }
-    XCTFail("\(name) did not show the full estimate")
-    return try capture(app, scroll: scroll, named: name, palette: palette)
-  }
-
-  @MainActor
   func assertEstimateOutline(
     _ estimate: XCUIElement, scale: CGFloat, rgb: UInt32, named name: String
   ) throws {

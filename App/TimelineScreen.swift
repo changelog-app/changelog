@@ -114,19 +114,12 @@ struct TimelineScreen: View {
   }
 
   private func switchButton(id: UUID, current: Side?) -> some View {
-    let side: Side = current == .left ? .right : .left
-    return Button {
+    NursingSwitchButton(current: current, fillsWidth: true) { side in
       Task { _ = await store.save(.nursingSwitch(startID: id, side: side)) }
-    } label: {
-      Label("Switch to \(side.rawValue)", systemImage: "arrow.left.arrow.right")
-        .font(Pebble.TypeStyle.pillLabel)
-        .frame(maxWidth: .infinity, minHeight: Pebble.Size.TimelineSwitchInRow.height)
     }
-    .buttonStyle(PebbleButtonStyle())
     .padding(.leading, Pebble.Size.TimelineSwitchInRow.leadingInset)
     .padding(.trailing, 12)
     .padding(.bottom, 8)
-    .accessibilityIdentifier("switchSide")
     .disabled(store.phase != .ready)
   }
 
@@ -218,18 +211,21 @@ struct TimelineRow: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.pebbleMode) private var mode
 
   var body: some View {
     let time = entry.date.formatted(date: showsDate ? .abbreviated : .omitted, time: .shortened)
     if running {
       TimelineView(.periodic(from: entry.date, by: 1)) { context in
         let seconds = max(0, Int(context.date.timeIntervalSince(entry.date)))
+        let still = mode.isStill(reduceMotion: reduceMotion)
         HStack(spacing: Pebble.Spacing.rowChipToText) {
           chip
           VStack(alignment: .leading, spacing: 2) {
             Text(title()).font(Pebble.TypeStyle.cardTitle)
             Text("\(elapsed(seconds)) elapsed").font(Pebble.TypeStyle.timelineElapsed)
-              .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
+              .contentTransition(still ? .identity : .numericText(countsDown: false))
+              .animation(still ? nil : .default, value: seconds)
             Text("Started \(time)").font(Pebble.TypeStyle.rowSubtitleTimeline)
               .foregroundStyle(palette.textSecondary)
           }
@@ -335,9 +331,8 @@ struct RunningFeedAccessory: View {
       }
     }
     if includesSwitch, let open = summary.openNursing {
-      let destination: Side = summary.openSide == .left ? .right : .left
-      NursingSwitchButton(destination: destination) {
-        Task { _ = await store.save(.nursingSwitch(startID: open.id, side: destination)) }
+      NursingSwitchButton(current: summary.openSide) { side in
+        Task { _ = await store.save(.nursingSwitch(startID: open.id, side: side)) }
       }
     }
   }

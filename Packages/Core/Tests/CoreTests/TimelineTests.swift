@@ -7,8 +7,13 @@ private func time(_ seconds: Int) -> Date {
   Date(timeIntervalSinceReferenceDate: Double(seconds))
 }
 
-private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent {
-  CareEvent(kind: .correction(entryID: original.id, replacement: replacement))
+private func correct(
+  _ original: CareEvent, _ replacement: Entry?, after history: [CareEvent] = []
+) -> CareEvent {
+  // Like the App: an edit records what it saw, so same-millisecond edits stay ordered.
+  let observed = Timeline.observedIDs(for: original.id, in: history)
+  return CareEvent(
+    kind: .correction(entryID: original.id, replacement: replacement, observed: observed))
 }
 
 @Test func observationsIncludeOnlyTheTargetHistoryEvenAfterDeletionOrUndo() {
@@ -64,12 +69,12 @@ private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent 
   #expect(Summary(timeline: timeline).lastPump?.id == long.id)
   let volume = Volume(value: 3, unit: .fluidOunces)
   let revised = Entry.pump(end: time(150), amount: volume, duration: 20)
-  events.append(correct(long, revised))
+  events.append(correct(long, revised, after: events))
   #expect(Summary(events: events).lastPump?.id == recent.id)
   #expect(Timeline(events: events).entries.last?.value == revised)
-  events.append(correct(long, nil))
+  events.append(correct(long, nil, after: events))
   #expect(Summary(events: events).lastPumpAmount == nil)
-  events.append(correct(long, revised))
+  events.append(correct(long, revised, after: events))
   #expect(Summary(events: events).lastPumpAmount == volume)
 }
 
@@ -94,18 +99,19 @@ private func correct(_ original: CareEvent, _ replacement: Entry?) -> CareEvent 
   let start = CareEvent(date: time(0), kind: .nursingStart(side: .left))
   let change = CareEvent(date: time(60), kind: .nursingSwitch(startID: start.id, side: .right))
   let finished = Entry.nursing(start: time(10), end: time(120), side: .right)
-  var events = [start, change, correct(start, finished)]
+  var events = [start, change, correct(start, finished, after: [start, change])]
   let edited = Summary(events: events)
   #expect(edited.openNursing == nil)
   #expect(edited.lastNursing?.kind == .nursingStart(side: .left))
   #expect(edited.lastNursing?.date == time(10))
   #expect(edited.lastNursingEnd == time(120))
   #expect(edited.lastNursingSide == .right)
-  events.append(correct(start, nil))
+  events.append(correct(start, nil, after: events))
   #expect(Timeline(events: events).entries.isEmpty)
-  events.append(correct(start, finished))
+  events.append(correct(start, finished, after: events))
   #expect(Timeline(events: events).nursingSwitches(for: start.id) == [change])
-  events.append(correct(start, .nursing(start: time(10), end: time(120), side: .both)))
+  events.append(
+    correct(start, .nursing(start: time(10), end: time(120), side: .both), after: events))
   #expect(Timeline(events: events).nursingSwitches(for: start.id).isEmpty)
   #expect(Summary(events: events).lastNursing?.kind == .nursingStart(side: .both))
   #expect(Summary(events: events).lastNursingSide == .both)

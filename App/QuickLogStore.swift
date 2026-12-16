@@ -110,7 +110,7 @@ final class QuickLogStore {
   }
 
   func save(_ kind: CareEvent.Kind, at date: Date = Date()) async -> Bool {
-    await save(CareEvent(date: date, kind: kind))
+    await save(CareEvent(date: CareLog.eventDate(date, for: kind, in: journal), kind: kind))
   }
 
   func save(_ event: CareEvent) async -> Bool {
@@ -259,7 +259,7 @@ extension QuickLogStore {
         savedCount += 1
       }
       return true
-    case .alreadyRunning, .notRunning, .feedChanged:
+    case .alreadyRunning, .notRunning, .feedChanged, .alreadyStopped:
       let wasPending = failures.contains { $0.id == event.id }
       forget(event.id)
       if await load() {

@@ -14,12 +14,14 @@ import WidgetKit
 
     static let current = SyntheticSaveScenario(arguments: ProcessInfo.processInfo.arguments)
     let journal: Journal
+    private let backdateNursingStart: Bool
     private let fault: Mutex<Fault?>
 
     private init?(arguments: [String]) {
       guard arguments.contains("-syntheticJournal") else { return nil }
       journal = Journal(
         url: FileManager.default.temporaryDirectory.appending(path: "\(UUID())/events.jsonl"))
+      backdateNursingStart = arguments.contains("-syntheticThreeMinuteFeed")
       let options = zip(arguments, arguments.dropFirst())
       if options.contains(where: { $0 == ("-syntheticSaveFailure", "diaper") }) {
         fault = Mutex(.beforeAppend)
@@ -37,6 +39,11 @@ import WidgetKit
         return pending
       }
     }
+
+    func eventDate(_ date: Date, for kind: CareEvent.Kind, in target: Journal) -> Date {
+      guard target === journal, backdateNursingStart, case .nursingStart = kind else { return date }
+      return date.addingTimeInterval(-180)
+    }
   }
 #endif
 
@@ -51,6 +58,8 @@ enum CommitResult: Equatable, Sendable {
   case alreadyRunning(CareEvent)
   case notRunning
   case feedChanged
+  /// The session ended first elsewhere (sync-design §3.4); nothing was written.
+  case alreadyStopped(by: UUID?, at: Date)  // swiftlint:disable:this identifier_name
   case invalidEntry(CorrectionError)
   case needsFirstUnlock
   case notConfirmed
@@ -83,6 +92,15 @@ struct SnapshotPublisher: Sendable {
 }
 
 enum CareLog {
+  /// Simulator UI tests may backdate a synthetic save; every other build keeps `date`.
+  static func eventDate(_ date: Date, for kind: CareEvent.Kind, in journal: Journal) -> Date {
+    #if DEBUG && targetEnvironment(simulator)
+      return SyntheticSaveScenario.current?.eventDate(date, for: kind, in: journal) ?? date
+    #else
+      return date
+    #endif
+  }
+
   static func saveBottle(
     amount: Volume?, milk: MilkType?, journal: isolated Journal,
     publisher: SnapshotPublisher = .live,
@@ -130,10 +148,13 @@ enum CareLog {
           let fault = SyntheticSaveScenario.current?.takeFault(for: event, in: journal)
           if fault == .beforeAppend { return .notConfirmed }
         #endif
-        try journal.append(event, expecting: value)
+        let outcome = try journal.append(event, expecting: value)
         #if DEBUG && targetEnvironment(simulator)
           if fault == .afterAppend { return .notConfirmed }
         #endif
+        if case .alreadyStopped(let author, let end) = outcome {
+          return .alreadyStopped(by: author, at: end)
+        }
         _ = try? load(journal: journal, publisher: publisher)
         return .saved
       } catch JournalError.invalidCorrection(let reason) {

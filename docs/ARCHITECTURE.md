@@ -45,9 +45,12 @@ share sheet, Files picker, preview and local unit preferences.
 Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
-Timeline folds events by original ID into current entries.
-Summary reads that projection for last-logged times and independent open
-sessions. Only bottles and nursing affect the next-feed estimate.
+Timeline folds the event set in any arrival order: sessions by start ID,
+earliest stop, held follow-ups, causal corrections
+([§3.3](sync-design.md#33-projection)). `append` checks sessions by ID; a stop
+on a closed session writes nothing and returns `alreadyStopped`.
+Summary reads that projection for last-logged times and `openSessions`; newest
+open per kind fills Today. Only bottles and nursing affect the next-feed estimate.
 Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.
 Keep cloud replaceable so another client stays possible.
 Planned sync: every phone keeps full journal; Supabase = replica + relay, never
@@ -279,7 +282,9 @@ Copilot-managed or ready Dependabot. Native merge queue
 merge-group SHA against `main`; PR branches need no update. Holds cancel
 auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 `factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`,
-`factory:stalled`.
+`factory:stalled`. GitHub's closing references must equal the PR body's
+`Fixes #N` lines, else hold `closing_mismatch` (coordinator 2026-12-16: #323's
+prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → Factory status; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
 steps; #209, #249) → re-enqueue up to 3× per head, 30 min apart (PR marker,

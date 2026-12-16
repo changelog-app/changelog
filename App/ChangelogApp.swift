@@ -32,6 +32,7 @@ private struct PebbleRoot: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
+  @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
@@ -187,6 +188,9 @@ private struct PebbleRoot: View {
         .background {
           PebbleBackground()
           NavigationTitleStyle(color: UIColor(palette.textPrimary))
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+          NightTabStyle(appearance: nightTabAppearance)
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
         }

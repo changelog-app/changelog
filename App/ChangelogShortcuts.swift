@@ -20,7 +20,7 @@ struct ShortcutEnvironment {
     _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now,
     includeStartTime: Bool = true
   ) async throws -> String {
-    let result: CommitResult
+    var result: CommitResult
     if case .bottle(let amount, let milk) = kind {
       result = await CareLog.saveBottle(
         amount: amount, milk: milk, journal: journal, publisher: publisher,
@@ -29,6 +29,12 @@ struct ShortcutEnvironment {
       result = await CareLog.commit(
         CareEvent(date: date, kind: kind), journal: journal, publisher: publisher,
         protectedDataAvailable: protectedDataAvailable)
+    }
+    if case .alreadyStopped = result {
+      // Siri and control replies keep their copy; the "already stopped" banner lands in idea 5.
+      let summary = try? await Core.Summary(events: journal.load())
+      let open = if case .pumpStop = kind { summary?.openPump } else { summary?.openNursing }
+      result = open == nil ? .notRunning : .feedChanged
     }
     return switch (kind, result) {
     case (_, .saved): "\(label) saved on this iPhone."
@@ -40,7 +46,8 @@ struct ShortcutEnvironment {
         ? "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
         : "A feed is already running."
     case (_, .notRunning): "No feed is running."
-    case (_, .feedChanged): "The running feed changed. Open Changelog to check."
+    case (_, .feedChanged), (_, .alreadyStopped):
+      "The running feed changed. Open Changelog to check."
     case (_, .invalidEntry), (_, .notConfirmed):
       throw CareIntentError(message: "Couldn't save the \(noun). Open Changelog to check.")
     }
@@ -300,14 +307,14 @@ struct LastFeedIntent: AppIntent {
         return "\(nursingTitle(summary.openSide)), started \(time), still running."
       }
       if let end, end >= (bottle?.date ?? .distantPast) {
-        return "\(nursingTitle(summary.lastNursingSide)), ended \(relativeTime(end))."
+        return "\(nursingTitle(summary.lastNursingSide)), ended \(FeedText.ago(end, now: .now))."
       }
       if let bottle, case .bottle(let volume, _) = bottle.kind {
         let amount =
           volume.map {
             ", \($0.value.formatted()) \($0.unit == .milliliters ? "mL" : "fl oz")"
           } ?? ""
-        return "Last feed: bottle\(amount), \(relativeTime(bottle.date))."
+        return "Last feed: bottle\(amount), \(FeedText.ago(bottle.date, now: .now))."
       }
       return "No feeds yet."
     } catch {
@@ -323,21 +330,6 @@ struct LastFeedIntent: AppIntent {
     case .both: "Nursing, both sides"
     case nil: "Nursing"
     }
-  }
-
-  private func relativeTime(_ date: Date) -> String {
-    let now = Date.now
-    let interval = now.timeIntervalSince(date)
-    guard abs(interval) < 86_400 else {
-      return RelativeDateTimeFormatter().localizedString(for: date, relativeTo: now)
-    }
-    let minutes = Int(abs(interval)) / 60
-    guard minutes > 0 else { return "just now" }
-    let hours = minutes / 60
-    let remainder = minutes % 60
-    let parts = [hours > 0 ? "\(hours) h" : nil, remainder > 0 ? "\(remainder) min" : nil]
-    let duration = parts.compactMap { $0 }.joined(separator: " ")
-    return interval >= 0 ? "\(duration) ago" : "in \(duration)"
   }
 
   @MainActor

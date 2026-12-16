@@ -6,6 +6,10 @@ enum NightSetting: String {
 
 enum PebbleMode {
   case light, dark, night
+
+  func isStill(reduceMotion: Bool) -> Bool {
+    self == .night || reduceMotion
+  }
 }
 
 extension EnvironmentValues {
@@ -181,8 +185,10 @@ enum Pebble {
   enum Size {
     static let minTapTarget: CGFloat = 44
     static let chipToday: CGFloat = 40
+    static let chipTodayMax: CGFloat = 64
     static let chipTimeline: CGFloat = 34
     static let chipGlyphToday: CGFloat = 21
+    static let chipGlyphTodayMax: CGFloat = 34
     static let chipGlyphTimeline: CGFloat = 18
   }
 }
@@ -193,8 +199,10 @@ extension Pebble.Size {
     static let columnGap: CGFloat = 12
     static let rowGap: CGFloat = 12
     static let glyph: CGFloat = 26
+    static let glyphMax: CGFloat = 44
     static let glyphGap: CGFloat = 10
     static let stopGlyph: CGFloat = 24
+    static let stopGlyphMax: CGFloat = 40
     static let aboveTabBar: CGFloat = 24
   }
 
@@ -253,6 +261,7 @@ extension Pebble.Size {
   static let pillHeight: CGFloat = 44
   static let pillPaddingHorizontal: CGFloat = 16
   static let pillGlyph: CGFloat = 17
+  static let pillGlyphMax: CGFloat = 28
   static let rowMinHeightToday: CGFloat = 68
   static let rowMinHeightTimeline: CGFloat = 52
   static let runningRowMinHeightTimeline: CGFloat = 68

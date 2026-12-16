@@ -37,7 +37,14 @@ extension Journal {
     let merged = try Self.merge(history.events, events)
     let inserted = merged.count - history.events.count
     guard inserted > 0 else { return 0 }
-    if !history.events.isEmpty { try validateRestoreHistory(merged) }
+    if !history.events.isEmpty {
+      let local = Set(history.events.map(\.id))
+      let incoming = Set(events.map(\.id))
+      try validateRestoreHistory(merged) { first, second in
+        (local.contains(first) && local.contains(second))
+          || (incoming.contains(first) && incoming.contains(second))
+      }
+    }
 
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
@@ -56,13 +63,26 @@ extension Journal {
     return inserted
   }
 
-  private func validateRestoreHistory(_ events: [CareEvent]) throws {
+  private func validateRestoreHistory(
+    _ events: [CareEvent], sharedHistory: (UUID, UUID) -> Bool = { _, _ in true }
+  ) throws {
     var prefix: [CareEvent] = []
-    var timers: TimerState? = TimerState()
     for event in events {
       guard Self.hasSafePayload(event) else { throw JournalError.restoreConflict }
       do {
-        try validate(event, expecting: nil, events: prefix, timers: &timers)
+        switch event.kind {
+        case .nursingStart, .pumpStart:
+          // Sync can record concurrent starts. Preserve them, but don't introduce a race
+          // between unrelated histories during restore.
+          let kind: Timeline.SessionKind = event.kind.isNursingStart ? .nursing : .pumping
+          let open = Timeline(events: prefix, now: now()).openSessions
+          guard open.allSatisfy({ $0.kind != kind || sharedHistory($0.id, event.id) }) else {
+            throw JournalError.restoreConflict
+          }
+        default:
+          // An already-stopped outcome suppresses a new append, not a stored sync record.
+          _ = try validate(event, expecting: nil, events: prefix)
+        }
       } catch {
         throw JournalError.restoreConflict
       }
@@ -171,48 +191,4 @@ extension Journal {
     }
   }
 
-  /// Carry ordinary transitions through a batch. Corrections and stop undos invalidate this state.
-  struct TimerState {
-    var nursing: CareEvent?
-    var pump: CareEvent?
-    var amountTargets = Set<UUID>()
-
-    init() {}
-
-    init(_ timeline: Timeline) {
-      let summary = Summary(timeline: timeline)
-      nursing = summary.openNursing
-      pump = summary.openPump
-      amountTargets = Set(timeline.entries.compactMap { timeline.pumpAmountTarget(for: $0.id) })
-    }
-
-    mutating func apply(_ event: CareEvent) throws {
-      switch event.kind {
-      case .nursingStart:
-        guard nursing == nil else { throw JournalError.invalidNursingTransition }
-        nursing = event
-      case .nursingSwitch(let startID, _):
-        guard nursing?.id == startID else { throw JournalError.invalidNursingTransition }
-      case .nursingStop(let startID):
-        guard let open = nursing, open.id == startID, event.date >= open.date else {
-          throw JournalError.invalidNursingTransition
-        }
-        nursing = nil
-      case .pumpStart:
-        guard pump == nil else { throw JournalError.invalidPumpTransition }
-        pump = event
-      case .pumpStop(let startID):
-        guard let open = pump, open.id == startID, event.date >= open.date else {
-          throw JournalError.invalidPumpTransition
-        }
-        pump = nil
-        amountTargets.insert(event.id)
-      case .pumpAmount(let target, let amount):
-        guard amountTargets.contains(target), amount.value > 0 else {
-          throw JournalError.invalidPumpTransition
-        }
-      default: break
-      }
-    }
-  }
 }

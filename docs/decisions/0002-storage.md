@@ -63,6 +63,8 @@ undo a journal save. Widgets follow system appearance. Defer the estimate row.
 Append corrections against the original entry ID (start ID for timed sessions).
 Edits carry a replacement. Delete hides the entry; Undo appends its prior
 value. Replay corrections before computing the timeline or summary.
+Delete wins over concurrent or later edits; only that Undo restores it
+([recorded choice A on #279](https://github.com/changelog-app/changelog/issues/279#issuecomment-7751070179)).
 Earlier builds cannot read journals containing corrections.
 
 [Recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307):
