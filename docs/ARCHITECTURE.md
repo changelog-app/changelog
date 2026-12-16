@@ -416,10 +416,11 @@ Owner ideas still use gh-aw sanitized text.
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
-job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/night/AX
+job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX
 capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
-`ci-ios-screens` (PR only: Home/Lock widgets, dark + Increase Contrast capture;
-skipped elsewhere).
+`ci-ios-screens` (PR only: Home/Lock widgets, night/night-AX, dark, Increase
+Contrast capture; skipped elsewhere). Night moved to screens: test shard ran
+36.7 min with it vs screens 20.1 min (run on e9ff12c).
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =

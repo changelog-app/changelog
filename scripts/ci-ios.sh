@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # iOS CI shards (coordinator 2026-12-16: PR ci-ios wall time <= 30 min, full coverage; one job took 32-38 min).
-#   ci-ios.sh test      unit tests + light capture (PR), or the whole suite without capture (merge group, main)
-#   ci-ios.sh screens   Home/Lock widgets + dark + Increase Contrast capture (PR only)
+#   ci-ios.sh test      unit tests + light/AX capture (PR), or the whole suite without capture (merge group, main)
+#   ci-ios.sh screens   Home/Lock widgets, night/night-AX, dark + Increase Contrast capture (PR only)
 #   ci-ios.sh extract test|screens    copy each shard's validated screenshots to $RUNNER_TEMP/quick-log-shots
 #   ci-ios.sh failures test|screens   export XCTest failure attachments to $RUNNER_TEMP/ci-ios-failure
 set -euo pipefail
 
+night_tests=(QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNight
+             QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX)
 dark_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDark
 contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
 
 bundles() {
   case "$1" in
     test) echo QuickLog ;;
-    screens) echo Widget QuickLogDark QuickLogContrast ;;
+    screens) echo Widget QuickLogNight QuickLogDark QuickLogContrast ;;
     *) exit 2 ;;
   esac
 }
@@ -97,20 +99,26 @@ run_shard() {
   xcodebuild "${build_args[@]}" build-for-testing
   if [[ "$shard" == screens ]]; then check_app_group; fi
   xcrun simctl boot "$sim_udid"
+  xcrun simctl ui "$sim_udid" appearance light
   if [[ "$shard" == test ]]; then
-    xcrun simctl ui "$sim_udid" appearance light
     xcodebuild "${build_args[@]}" "${result_args[@]}" \
+      "-skip-testing:${night_tests[0]}" "-skip-testing:${night_tests[1]}" \
       "-skip-testing:$dark_test" "-skip-testing:$contrast_test" -skip-testing:QATour \
       -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
     return
   fi
   # Widgets first, on the untouched phone: the test places them once and captures light, then dark (each
   # extra fresh simulator costs a 7-11 min migration). No retry: a second attempt finds them placed.
-  xcrun simctl ui "$sim_udid" appearance light
   widget_status=0
   TEST_RUNNER_FRESH_WIDGET_SIMULATOR=1 xcodebuild "${build_args[@]}" -parallel-testing-enabled NO \
     -only-testing:QuickLogUITests/WidgetScreenshotTests \
     -resultBundlePath "$RUNNER_TEMP/Widget.xcresult" test-without-building || widget_status=$?
+  # Night and night-AX moved here to balance the shards (#333 run 49825215776: test shard 36.7 min).
+  # The widget pass leaves the phone dark.
+  xcrun simctl ui "$sim_udid" appearance light
+  xcodebuild "${build_args[@]}" "${result_args[@]}" \
+    "-only-testing:${night_tests[0]}" "-only-testing:${night_tests[1]}" \
+    -resultBundlePath "$RUNNER_TEMP/QuickLogNight.xcresult" test-without-building
   xcrun simctl ui "$sim_udid" appearance dark
   xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_test" \
     -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
@@ -131,7 +139,7 @@ extract() {
     xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
       --output-path "$attachments-$bundle" >/dev/null
   done
-  if [[ "$shard" == test ]]; then modes="light night ax night-ax"; else modes="dark contrast-light contrast-night"; fi
+  if [[ "$shard" == test ]]; then modes="light ax"; else modes="night night-ax dark contrast-light contrast-night"; fi
   for mode in $modes; do
     source="$attachments-QuickLog"
     test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
@@ -139,8 +147,10 @@ extract() {
       source="$attachments-QuickLogDark"
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark()"
     elif [[ "$mode" == night ]]; then
+      source="$attachments-QuickLogNight"
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogNight()"
     elif [[ "$mode" == night-ax ]]; then
+      source="$attachments-QuickLogNight"
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogNightAX()"
     elif [[ "$mode" == contrast-* ]]; then
       source="$attachments-QuickLogContrast"
