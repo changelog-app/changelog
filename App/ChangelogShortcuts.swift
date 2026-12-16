@@ -304,14 +304,14 @@ struct LastFeedIntent: AppIntent {
         return "\(nursingTitle(summary.openSide)), started \(time), still running."
       }
       if let end, end >= (bottle?.date ?? .distantPast) {
-        return "\(nursingTitle(summary.lastNursingSide)), ended \(relativeTime(end))."
+        return "\(nursingTitle(summary.lastNursingSide)), ended \(FeedText.ago(end, now: .now))."
       }
       if let bottle, case .bottle(let volume, _) = bottle.kind {
         let amount =
           volume.map {
             ", \($0.value.formatted()) \($0.unit == .milliliters ? "mL" : "fl oz")"
           } ?? ""
-        return "Last feed: bottle\(amount), \(relativeTime(bottle.date))."
+        return "Last feed: bottle\(amount), \(FeedText.ago(bottle.date, now: .now))."
       }
       return "No feeds yet."
     } catch {
@@ -327,21 +327,6 @@ struct LastFeedIntent: AppIntent {
     case .both: "Nursing, both sides"
     case nil: "Nursing"
     }
-  }
-
-  private func relativeTime(_ date: Date) -> String {
-    let now = Date.now
-    let interval = now.timeIntervalSince(date)
-    guard abs(interval) < 86_400 else {
-      return RelativeDateTimeFormatter().localizedString(for: date, relativeTo: now)
-    }
-    let minutes = Int(abs(interval)) / 60
-    guard minutes > 0 else { return "just now" }
-    let hours = minutes / 60
-    let remainder = minutes % 60
-    let parts = [hours > 0 ? "\(hours) h" : nil, remainder > 0 ? "\(remainder) min" : nil]
-    let duration = parts.compactMap { $0 }.joined(separator: " ")
-    return interval >= 0 ? "\(duration) ago" : "in \(duration)"
   }
 
   @MainActor

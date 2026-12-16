@@ -94,6 +94,7 @@ targets:
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
       - App/EntryLogTitle.swift
+      - App/FeedText.swift
       - App/LogBottleIntent.swift
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift

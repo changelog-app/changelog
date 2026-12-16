@@ -34,6 +34,7 @@ final class QATourTests: TourCase {
       estimate()
       planned()
       siri()
+      nursingLastFeedOrder()
     }
     finishTour()
   }

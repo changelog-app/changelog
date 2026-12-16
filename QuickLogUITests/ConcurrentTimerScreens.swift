@@ -25,13 +25,15 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["logPump"].isHittable)
     XCTAssertFalse(pump.exists)
-    let setSide = app.buttons["setSide"]
+    let setSide = app.buttons["switchSide"]
     XCTAssertEqual(setSide.label, "Set side")
     XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
     try captureState("nursing")
     setSide.tap()
     app.buttons["Left"].tap()
-    XCTAssertTrue(app.buttons["switchSide"].waitForExistence(timeout: 10))
+    let switchLabel = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label == %@", "Switch to right"), object: setSide)
+    XCTAssertEqual(XCTWaiter.wait(for: [switchLabel], timeout: 10), .completed)
     XCTAssertEqual(feed.label, "Nursing, left side")
 
     app.buttons["logPump"].tap()

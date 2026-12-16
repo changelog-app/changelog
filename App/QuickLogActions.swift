@@ -94,8 +94,10 @@ struct NursingSwitchButton: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    if let current {
-      let destination: Side = current == .left ? .right : .left
+    let sideAction = FeedText.sideAction(current: current?.rawValue)
+    switch sideAction {
+    case .switchLeft, .switchRight:
+      let destination: Side = sideAction == .switchLeft ? .left : .right
       Button {
         action(destination)
       } label: {
@@ -103,7 +105,7 @@ struct NursingSwitchButton: View {
       }
       .buttonStyle(PebbleButtonStyle())
       .accessibilityIdentifier("switchSide")
-    } else {
+    case .set:
       Menu {
         Button("Left") { action(.left) }
         Button("Right") { action(.right) }
@@ -111,7 +113,7 @@ struct NursingSwitchButton: View {
         face(Text("Set side"))
       }
       .buttonStyle(PebbleButtonStyle())
-      .accessibilityIdentifier("setSide")
+      .accessibilityIdentifier("switchSide")
     }
   }
 

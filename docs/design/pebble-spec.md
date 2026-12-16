@@ -266,7 +266,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
   - Header: chip and "Last feed".
   - Time since the feed ended: "Ended 12 min ago".
   - Duration and side: "3 min, nursing, right side". For feeds shorter than a minute, use "under 1 min".
-  - Status line: "Ended 3:20 AM. Saved on this iPhone."
+  - Status line: "At 3:20 AM. Saved on this iPhone."
   - For a bottle, show "Logged 12 min ago" before the amount and bottle type.
   - VoiceOver reads the time ago before the duration or amount.
 - The **Nursing** button offers Left, Right, Both, and No side before starting the timer.
@@ -451,7 +451,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Side pill: "Set side" when no side is set; "Switch to right" / "Switch to left" otherwise.
 - Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
 - Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2 h 5 min ago, by Partner"; "45 min ago, by you".
-- Idle card: "Last feed"; "Ended 12 min ago"; "3 min, nursing, right side"; "Ended 3:20 AM. Saved on this iPhone."
+- Idle card: "Last feed"; "Ended 12 min ago"; "3 min, nursing, right side"; "At 3:20 AM. Saved on this iPhone." Use "under 1 min" for a duration below 60 seconds.
 - Log buttons: "Bottle", "Nursing", "Diaper".
 
 **Estimate**
@@ -530,6 +530,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Test at AX5 and on the smallest supported iPhone.
 
 ### VoiceOver
+- Last feed: one element. Read "Last feed", time since the feed ended, duration and side (or bottle details), then save status.
 - Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
 - Don't announce every second. The elapsed value is read on focus.
 - Estimate box: combine both lines into one element. Hide the decorative clock from VoiceOver.
@@ -568,7 +569,8 @@ All are iPhone 17 Pro size (402 × 874 pt) rendered at 3x, and all use the same 
 | `mockups/pebble-quicklog-dark.png` | The same in dark mode |
 | `mockups/pebble-quicklog-night.png` | Tonight at 3:12 AM, night palette. Nursing right running 6m 15s, started 3:06 AM by you, waiting to sync. Bottle 90 mL 2 h 40 min ago by Partner. Diaper wet 8 min ago by you. Estimate around 5:50 AM |
 | `mockups/pebble-timeline-light.png` / `-dark` / `-night` | Timeline for the same moments, with the bottom accessory showing Switch and Stop nursing |
-| `mockups/pebble-quicklog-night-saved.png` | Historical mockup after Stop. For current Last feed order and copy, see the `nursing-last-feed-short` QA tour screenshot. |
-| `mockups/pebble-quicklog-night-failed.png` | The same moment with the failed banner and Retry |
+| `mockups/pebble-quicklog-night-saved.png` | Tonight after Stop: "Ended 1 min ago", then "14 min, nursing, right side"; saved banner |
+| `mockups/pebble-quicklog-night-failed.png` | Same Last feed order, with the failed banner and Retry |
+| `mockups/pump/quicklog-light-idle.png` / `quicklog-night-idle.png` | Synthetic Today captures: relative end time above the nursing duration |
 
 Synthetic data only. Use "Partner" as the placeholder caregiver name in previews and tests. Never use real names.

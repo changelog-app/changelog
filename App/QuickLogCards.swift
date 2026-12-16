@@ -175,29 +175,28 @@ struct FeedCard: View {
     let end = summary.lastNursingEnd
     let bottleDate = summary.lastBottle?.date ?? .distantPast
     if let nursing = summary.lastNursing, let end, end >= bottleDate {
-      let minutes = max(0, Int(end.timeIntervalSince(nursing.date)) / 60)
-      let duration =
-        minutes == 0
-        ? Text("under 1 min")
-        : minutes >= 60 ? Text("\(minutes / 60) h \(minutes % 60) min") : Text("\(minutes) min")
-      let detail = nursingTitle(summary.lastNursingSide).lowercased()
+      let lines = FeedText.lastFeedLines(
+        start: nursing.date, end: end, now: now, side: summary.lastNursingSide?.rawValue)
+      let detail = "\(lines.duration), \(lines.side)"
       completedFeed(
-        image: nursingGlyph(summary.lastNursingSide), verb: "Ended", date: end
+        image: nursingGlyph(summary.lastNursingSide),
+        headline: lines.ended, date: end, spoken: detail
       ) {
-        Text("\(duration), \(detail)")
+        Text(detail)
           .font(Pebble.TypeStyle.timerElapsedLabel)
           .foregroundStyle(palette.textSecondary)
       }
     } else if let bottle = summary.lastBottle, case .bottle(let amount, let milk) = bottle.kind {
       let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
-      completedFeed(image: Image("glyph-bottle"), verb: "Logged", date: bottle.date) {
+      completedFeed(
+        image: Image("glyph-bottle"), headline: "Logged \(FeedText.ago(bottle.date, now: now))",
+        date: bottle.date, spoken: entry.logTitle(in: unit, spoken: true)
+      ) {
         if let amount {
           lastValue(
             quantity(amount.formattedValue(in: unit), unit: unit.displayName),
             detail: milk.map { "\($0.displayName.lowercased()) bottle" } ?? "bottle"
           )
-          .accessibilityElement(children: .ignore)
-          .accessibilityLabel(entry.logTitle(in: unit, spoken: true))
         } else {
           Text(entry.logTitle(in: unit))
             .font(Pebble.TypeStyle.cardTitle)
@@ -215,20 +214,22 @@ struct FeedCard: View {
   }
 
   private func completedFeed(
-    image: Image, verb: String, date: Date, @ViewBuilder detail: () -> some View
+    image: Image, headline: String, date: Date, spoken: String, @ViewBuilder detail: () -> some View
   ) -> some View {
+    let status = "At \(date.formatted(date: .omitted, time: .shortened)). Saved on this iPhone."
     VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
       header("Last feed", image: image)
       VStack(alignment: .leading, spacing: 4) {
-        Text("\(verb) \(relativeTime(date, now: now))")
+        Text(headline)
           .font(Pebble.TypeStyle.cardTitle)
         detail()
       }
-      Text("\(verb) \(date.formatted(date: .omitted, time: .shortened)). Saved on this iPhone.")
+      Text(status)
         .font(Pebble.TypeStyle.rowSubtitle)
         .foregroundStyle(palette.textSecondary)
     }
-    .accessibilityElement(children: .combine)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Last feed, \(headline), \(spoken). \(status)")
     .accessibilityIdentifier("lastFeed")
   }
 
@@ -369,7 +370,7 @@ struct RecordTray: View {
       GlyphChip(image: Image(record.glyph))
       VStack(alignment: .leading, spacing: 2) {
         Text(record.entry.logTitle(in: unit)).font(Pebble.TypeStyle.rowTitle)
-        Text(relativeTime(record.date, now: now))
+        Text(FeedText.ago(record.date, now: now))
           .font(Pebble.TypeStyle.rowSubtitle)
           .foregroundStyle(palette.textSecondary)
       }
@@ -380,21 +381,6 @@ struct RecordTray: View {
     .padding(.horizontal, Pebble.Spacing.rowPaddingHorizontal)
     .accessibilityElement(children: .combine)
     .accessibilityLabel(
-      "\(record.entry.logTitle(in: unit, spoken: true)), \(relativeTime(record.date, now: now))")
+      "\(record.entry.logTitle(in: unit, spoken: true)), \(FeedText.ago(record.date, now: now))")
   }
-}
-
-private func relativeTime(_ date: Date, now: Date) -> String {
-  let interval = now.timeIntervalSince(date)
-  let minutes = Int(abs(interval)) / 60
-  guard minutes > 0 else { return "just now" }
-  if minutes >= 24 * 60 {
-    let formatter = RelativeDateTimeFormatter()
-    return formatter.localizedString(for: date, relativeTo: now)
-  }
-  let hours = minutes / 60
-  let remainder = minutes % 60
-  let parts = [hours > 0 ? "\(hours) h" : nil, remainder > 0 ? "\(remainder) min" : nil]
-  let value = parts.compactMap { $0 }.joined(separator: " ")
-  return interval >= 0 ? "\(value) ago" : "in \(value)"
 }
