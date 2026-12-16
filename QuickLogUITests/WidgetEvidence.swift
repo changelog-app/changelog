@@ -55,9 +55,9 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func widgetShots(on springboard: XCUIApplication, row: String, family: String) throws
-    -> [XCTAttachment]
-  {
+  private func widgetShots(
+    on springboard: XCUIApplication, row: String, family: String
+  ) throws -> [XCTAttachment] {
     let rows = "label CONTAINS %@ AND label CONTAINS %@"
     let times = "label CONTAINS %@ AND NOT (label CONTAINS %@)"
     let widget = springboard.descendants(matching: .any)
