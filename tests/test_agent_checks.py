@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import string
 import subprocess
 import tempfile
 import unittest
@@ -38,7 +39,10 @@ class AgentChecksTests(unittest.TestCase):
             Path(directory, "app.py").write_text("VALUE = 1\n")
             git("add", "."), git("commit", "--quiet", "-m", "clean")
             git("checkout", "--quiet", "-b", "other")
-            Path(directory, "app.py").write_text(f'api_key = "{secrets.token_hex(20)}"\n')
+            # Pattern rule, not entropy: a random hex `api_key` missed gitleaks 9 of 120 times (merge group
+            # 49921739209). Built at runtime, so the repository holds no token literal.
+            token = "ghp_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+            Path(directory, "app.py").write_text(f'token = "{token}"\n')
             git("commit", "--quiet", "-am", "flagged")
             def scanned(ref):
                 git("checkout", "--quiet", ref)
