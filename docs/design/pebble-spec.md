@@ -234,7 +234,7 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 
 ### Today (Quick log), with a feed running
 
-Local journal version: omit the Caregivers button. Show
+Local journal version: show "Add note" instead of the Caregivers button. Show
 the start time and record ages without attribution or sync status. Records
 stay read-only except a pump missing its amount: tap it to add the amount.
 Bottle opens a sheet for volume and milk type. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
@@ -276,8 +276,9 @@ The content scrolls under the log buttons. There are no other bottom controls on
 
 ### Timeline, with a feed running
 
-Local journal version: log from Today. Omit Add entry, estimate, attribution
-and sync status. Tap any entry, including the running feed, to edit it.
+Local journal version: "Add entry" offers a note or measurement. Log feeds
+and diapers from Today. Omit the estimate, attribution and sync status.
+Tap any entry, including the running feed, to edit it.
 Confirm removal before hiding an entry; explain that the journal and backups
 keep it. Offer Undo after the write succeeds.
 
@@ -303,6 +304,18 @@ Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
 Section rules:
 - Morning is 5:00 to 11:59, Afternoon 12:00 to 4:59 PM, Evening 5:00 to 11:59 PM, and After midnight 12:00 to 4:59 AM.
 - A section from the previous calendar day gets the weekday in front, for example "SUNDAY EVENING".
+
+### Growth and notes
+
+[Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
+Growth lists measurements newest first. Show only the recorded weight, length
+and head circumference. Use kg/cm or lb/in according to the caregiver's
+choice. No charts, percentiles or judgments. Use the `plus` button to add
+a measurement; tap a row to edit or remove it.
+
+Today and Timeline can add a note. Timeline shows the text inline and wraps
+it at larger text sizes. Notes allow up to 500 characters. Never repeat
+the text in a banner, save announcement or Lock Screen surface.
 
 ## 11. Components
 
@@ -375,7 +388,7 @@ Section rules:
 - Label "Caregivers" on Today and "Add entry" on Timeline.
 
 ### Tab bar
-- Native `TabView` with the `Tab` API: Today and Timeline. Add Growth and More only when implemented.
+- Native `TabView` with the `Tab` API: Today, Timeline and Growth. Add More only when implemented.
 - `.tint(palette.tabSelected)`. Don't restyle the glass bar.
 
 ### Home Screen widget (systemSmall)
@@ -461,6 +474,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 **Empty states**
 - Today: "Nothing here yet. Your first entry starts the day."
 - Timeline: "No entries yet."
+- Growth: "No measurements yet."
 
 **Formatting rules**
 - Running durations: "8m 42s". Past durations: "14 min", "2 h 5 min".

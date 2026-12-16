@@ -5,6 +5,7 @@ public enum JournalError: Error, Equatable {
   case protectionUnavailable
   case duplicateEvent
   case invalidNursingTransition
+  case invalidGrowth, invalidNote
   case invalidPumpTransition
   case invalidStopUndo
   case invalidCorrection(CorrectionError)
@@ -64,9 +65,20 @@ public actor Journal {
     let bytes = try Data(contentsOf: url)
     let (events, offset) = try Self.replay(bytes)
     guard !events.contains(where: { $0.id == event.id }) else { throw JournalError.duplicateEvent }
+    try validate(event, expecting: value, events: events)
+    try write(event, projecting: [event], at: offset, repairingTail: offset < bytes.count)
+  }
+
+  private func validate(_ event: CareEvent, expecting value: Entry?, events: [CareEvent]) throws {
     lazy var timeline = Timeline(events: events)
     lazy var summary = Summary(timeline: timeline)
     switch event.kind {
+    case .growth(let measurement):
+      guard measurement.isValid else { throw JournalError.invalidGrowth }
+      guard event.date <= now() else { throw JournalError.invalidCorrection(.inFuture) }
+    case .note(let text):
+      guard NoteText.normalized(text) == text else { throw JournalError.invalidNote }
+      guard event.date <= now() else { throw JournalError.invalidCorrection(.inFuture) }
     case .correction(let id, let replacement):
       if let value, timeline.entries.first(where: { $0.id == id })?.value != value {
         throw JournalError.invalidCorrection(.entryChanged)
@@ -108,8 +120,6 @@ public actor Journal {
       else { throw JournalError.invalidStopUndo }
     default: break
     }
-
-    try write(event, projecting: [event], at: offset, repairingTail: offset < bytes.count)
   }
 
   /// Stops only the sessions observed by the caller. A torn final line never commits half a pair.

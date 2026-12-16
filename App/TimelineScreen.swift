@@ -8,25 +8,38 @@ struct TimelineScreen: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
   @State private var selection: TimelineEntry?
+  @State private var creation: EntryEditor.Creation?
 
   var body: some View {
-    @Bindable var store = store
     Group {
       if scenePhase == .active {
         journalContent
           .navigationTitle("Timeline")
           .navigationBarTitleDisplayMode(.large)
+          .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+              Menu {
+                Button("Add note") { creation = .note }
+                Button("Add measurement") { creation = .measurement }
+              } label: {
+                Label("Add entry", systemImage: "plus")
+              }
+              .accessibilityIdentifier("addEntry")
+              .disabled(store.phase != .ready)
+            }
+          }
       } else {
         palette.background.ignoresSafeArea().accessibilityHidden(true)
           .toolbar(.hidden, for: .navigationBar)
       }
     }
+    .sheet(item: $creation) { kind in
+      EntryEditor(store: store, creating: kind)
+        .presentationBackground(palette.background)
+    }
     .sheet(item: $selection) { entry in
       EntryEditor(store: store, entry: entry)
         .presentationBackground(palette.background)
-    }
-    .sheet(isPresented: $store.timelinePastPumpPresented) {
-      PumpEntrySheet(mode: .past, store: store)
     }
   }
 
@@ -63,7 +76,7 @@ struct TimelineScreen: View {
       .padding(.horizontal, Pebble.Spacing.screenMargin)
       .padding(.vertical, Pebble.Spacing.sectionGapTimeline)
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) { feedback }
+    .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
     .foregroundStyle(palette.textPrimary)
   }
 
@@ -87,6 +100,7 @@ struct TimelineScreen: View {
       case .bottle, .nursing: feeds += 1
       case .pump, .pumping: pumps += 1
       case .diaper: diapers += 1
+      case .growth, .note: break
       }
     }
     let count = [store.summary?.openNursing, store.summary?.openPump].compactMap { $0 }.count
@@ -150,8 +164,17 @@ struct TimelineScreen: View {
     .accessibilityIdentifier("timelineRow")
     .disabled(store.phase != .ready)
   }
+}
 
-  @ViewBuilder private var feedback: some View {
+extension EntryEditor.Creation: Identifiable {
+  var id: Self { self }
+}
+
+struct JournalFeedback: View {
+  let store: QuickLogStore
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
     if store.banner != nil || store.undoEntry != nil {
       VStack(spacing: 4) {
         if let banner = store.banner {
@@ -178,6 +201,7 @@ struct TimelineScreen: View {
       }
       .padding(.horizontal, Pebble.Spacing.screenMargin)
       .padding(.vertical, 4)
+      .foregroundStyle(palette.textPrimary)
       .background(palette.background)
     }
   }
@@ -188,23 +212,25 @@ struct TimelineScreen: View {
   }
 }
 
-private struct TimelineRow: View {
+struct TimelineRow: View {
   let entry: Entry
   let running: Bool
+  var showsDate = false
+  @AppStorage("growthUnits") private var growthUnits: GrowthUnits = .metric
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let time = entry.date.formatted(date: .omitted, time: .shortened)
+    let time = entry.date.formatted(date: showsDate ? .abbreviated : .omitted, time: .shortened)
     if running {
       TimelineView(.periodic(from: entry.date, by: 1)) { context in
         let seconds = max(0, Int(context.date.timeIntervalSince(entry.date)))
         HStack(spacing: Pebble.Spacing.rowChipToText) {
           chip
           VStack(alignment: .leading, spacing: 2) {
-            Text(entry.logTitle(in: unit)).font(Pebble.TypeStyle.cardTitle)
+            Text(title()).font(Pebble.TypeStyle.cardTitle)
             Text("\(elapsed(seconds)) elapsed").font(Pebble.TypeStyle.timelineElapsed)
               .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
             Text("Started \(time)").font(Pebble.TypeStyle.rowSubtitleTimeline)
@@ -219,7 +245,7 @@ private struct TimelineRow: View {
         )
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(entry.logTitle(in: unit, spoken: true))
+        .accessibilityLabel(title(spoken: true))
         .accessibilityValue(
           "\(Duration.seconds(seconds).formatted(.units(width: .wide))) elapsed. Started \(time)."
         )
@@ -227,12 +253,12 @@ private struct TimelineRow: View {
       }
     } else {
       let layout =
-        typeSize.isAccessibilitySize
+        typeSize.isAccessibilitySize || showsDate
         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
       HStack(spacing: Pebble.Spacing.rowChipToText) {
         chip
         layout {
-          Text(entry.logTitle(in: unit))
+          Text(title())
             .font(Pebble.TypeStyle.rowTitleTimeline)
             .frame(maxWidth: .infinity, alignment: .leading)
           Text(time).font(Pebble.TypeStyle.rowTrailingTime).foregroundStyle(palette.textSecondary)
@@ -243,7 +269,7 @@ private struct TimelineRow: View {
       .frame(maxWidth: .infinity, minHeight: Pebble.Size.rowMinHeightTimeline)
       .contentShape(Rectangle())
       .accessibilityElement(children: .combine)
-      .accessibilityLabel(entry.logTitle(in: unit, spoken: true))
+      .accessibilityLabel(title(spoken: true))
       .accessibilityValue(time)
     }
   }
@@ -253,11 +279,17 @@ private struct TimelineRow: View {
     return "\(seconds / 3600)h \(String(format: "%02d", seconds / 60 % 60))m"
   }
 
+  private func title(spoken: Bool = false) -> String {
+    entry.logTitle(in: unit, growthUnits: growthUnits, spoken: spoken)
+  }
+
   private var chip: some View {
     let image: Image =
       switch entry {
       case .bottle: Image("glyph-bottle")
       case .diaper: Image("glyph-diaper")
+      case .note: Image(systemName: "note.text")
+      case .growth: Image(systemName: "ruler")
       case .pump, .pumping: Image("glyph-pump")
       case .nursing(_, _, .right): Image("glyph-nurseR")
       case .nursing(_, _, .left): Image("glyph-nurse")

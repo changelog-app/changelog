@@ -96,6 +96,9 @@ final class QuickLogStore {
     case .overlapsNursing: "This feed overlaps another nursing session."
     case .overlapsPump: "This pump overlaps another pumping session."
     case .unknownEntry: "This entry couldn't be found."
+    case .kindMismatch: "This entry can't change to that kind."
+    case .invalidGrowth: "Enter at least one measurement. Each value must be greater than zero."
+    case .invalidNote: "Enter a note of 1 to \(NoteText.maxLength) characters."
     case .entryChanged: "This entry changed. Reopen it to see the latest details."
     }
   }
@@ -139,7 +142,7 @@ final class QuickLogStore {
     let result = await CareLog.commit(
       event, expecting: expectedEntry, journal: journal, publisher: publisher)
     switch result {
-    case .invalidCorrection(let error):
+    case .invalidEntry(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
       pendingRemoval = nil
       expectedEntry = nil

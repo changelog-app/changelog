@@ -10,135 +10,131 @@ func withJournalFile(_ body: (URL) async throws -> Void) async throws {
   try await body(directory.appendingPathComponent("events.jsonl"))
 }
 
-struct PumpJournalTests {
-  @Test func stalePumpEditorCannotReopenStoppedSessionOrDeleteIt() async throws {
+struct JournalTests {
+  @Test func invalidGrowthAndNotesNeverAppend() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)
-      let pump = CareEvent(kind: .pumpStart)
-      try await journal.append(pump)
-      let observed = Entry.pumping(start: pump.date)
-      let stop = CareEvent(kind: .pumpStop(startID: pump.id))
-      try await journal.append(stop)
-      for replacement in [observed, nil] {
-        let edit = CareEvent(kind: .correction(entryID: pump.id, replacement: replacement))
-        await #expect(throws: JournalError.invalidCorrection(.entryChanged)) {
-          try await journal.append(edit, expecting: observed)
+      let weight = Weight(value: 9, unit: .pounds)
+      let growth = CareEvent(kind: .growth(GrowthMeasurement(weight: weight)))
+      let limit = String(repeating: "🌤️", count: 500)
+      let note = CareEvent(kind: .note("\n \(limit) \t"))
+      try await journal.append(note)
+      try await journal.append(growth)
+      for invalid in [
+        GrowthMeasurement(),
+        GrowthMeasurement(weight: Weight(value: 0, unit: .kilograms)),
+        GrowthMeasurement(weight: weight, length: Length(value: -.infinity, unit: .inches)),
+        GrowthMeasurement(headCircumference: Length(value: .nan, unit: .centimeters)),
+        GrowthMeasurement(length: Length(value: -1, unit: .centimeters)),
+        GrowthMeasurement(weight: Weight(value: .greatestFiniteMagnitude, unit: .kilograms)),
+        GrowthMeasurement(length: Length(value: .greatestFiniteMagnitude, unit: .inches)),
+      ] {
+        await #expect(throws: JournalError.invalidGrowth) {
+          try await journal.append(CareEvent(kind: .growth(invalid)))
+        }
+        await #expect(throws: JournalError.invalidCorrection(.invalidGrowth)) {
+          try await journal.append(
+            CareEvent(
+              kind: .correction(
+                entryID: growth.id, replacement: .growth(date: growth.date, measurement: invalid))))
         }
       }
-      #expect(try await journal.load() == [pump, stop])
-      let finished = try #require(try await Summary(events: journal.load()).lastPump?.value)
-      let delete = CareEvent(kind: .correction(entryID: pump.id, replacement: nil))
-      try await journal.append(delete, expecting: finished)
-      #expect(try await Timeline(events: journal.load()).entries.isEmpty)
+      for text in [" \n\t ", limit + "a"] {
+        await #expect(throws: JournalError.invalidNote) {
+          try await journal.append(CareEvent(kind: .note(text)))
+        }
+        await #expect(throws: JournalError.invalidCorrection(.invalidNote)) {
+          try await journal.append(
+            CareEvent(
+              kind: .correction(entryID: note.id, replacement: .note(date: note.date, text: text))))
+        }
+      }
+      let events = try await journal.load()
+      #expect(events == [note, growth])
+      #expect(events[0].kind == .note(limit))
+      let earlierClock = Journal(url: url, now: { note.date.addingTimeInterval(-60) })
+      for kind in [note.kind, growth.kind] {
+        await #expect(throws: JournalError.invalidCorrection(.inFuture)) {
+          try await earlierClock.append(CareEvent(date: note.date, kind: kind))
+        }
+      }
+      #expect(try await earlierClock.load() == events)
     }
   }
 
-  @Test func concurrentPumpAndNursingPersistAndUndoIndependently() async throws {
+  @Test func growthAndNoteCorrectionsReplayWithLegacyJournal() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)
-      let pump = CareEvent(kind: .pumpStart)
-      let nurse = CareEvent(kind: .nursingStart(side: .left))
-      try await journal.append(pump)
-      try await journal.append(nurse)
-      await #expect(throws: JournalError.invalidPumpTransition) {
-        try await journal.append(CareEvent(kind: .pumpStart))
+      _ = try await journal.load()
+      let legacy =
+        #"{"id":"00000000-0000-0000-0000-000000000001","date":0,"kind":{"diaper":{"_0":"wet"}}}"#
+      let originalBytes = Data((legacy + "\n").utf8)
+      try originalBytes.write(to: url)
+      let date = Date(timeIntervalSinceReferenceDate: 60)
+      let original = GrowthMeasurement(length: Length(value: 20.25, unit: .inches))
+      let revised = GrowthMeasurement(headCircumference: Length(value: 36.5, unit: .centimeters))
+      let growth = CareEvent(date: date, kind: .growth(original))
+      let note = CareEvent(date: date, kind: .note("First draft"))
+      let finalNote = Entry.note(date: date, text: "Revised draft")
+      func correction(_ id: UUID, _ value: Entry?) -> CareEvent {
+        CareEvent(kind: .correction(entryID: id, replacement: value))
       }
-      let reopened = Journal(url: url)
-      let running = try await Timeline(events: reopened.load())
-      #expect(running.entries.map(\.id) == [nurse.id, pump.id])
-      #expect(Summary(timeline: running).openNursing == nurse)
-      #expect(Summary(timeline: running).openPump == pump)
-      let end = Date()
-      let stops = try await reopened.stopObserved(nursingID: nurse.id, pumpID: pump.id, at: end)
-      #expect(stops.map(\.kind) == [.nursingStop(startID: nurse.id), .pumpStop(startID: pump.id)])
-      #expect(try Data(contentsOf: url).split(separator: 0x0A).count == 3)
-      let finished = try await Summary(events: journal.load())
-      #expect(finished.openNursing == nil && finished.openPump == nil)
-      #expect(finished.lastNursingEnd == end)
-      let elapsed = end.timeIntervalSince(pump.date)
-      #expect(finished.lastPump?.value == .pump(end: end, amount: nil, duration: elapsed))
-      try await journal.append(CareEvent(kind: .stopUndone(stopID: stops[1].id)))
-      #expect(try await Summary(events: reopened.load()).openPump == pump)
-      await #expect(throws: JournalError.invalidStopUndo) {
-        try await journal.append(CareEvent(kind: .stopUndone(stopID: stops[1].id)))
-      }
-      try await journal.append(CareEvent(kind: .stopUndone(stopID: stops[0].id)))
-      #expect(try await Summary(events: reopened.load()).openNursing == nurse)
-      let accepted = try await journal.stopObserved(nursingID: UUID(), pumpID: pump.id, at: Date())
-      #expect(accepted.map(\.kind) == [.pumpStop(startID: pump.id)])
-      let replacement = CareEvent(kind: .pumpStart)
-      try await journal.append(replacement)
-      await #expect(throws: JournalError.invalidStopUndo) {
-        try await journal.append(CareEvent(kind: .stopUndone(stopID: accepted[0].id)))
-      }
-      #expect(try await journal.stopObserved(nursingID: nil, pumpID: pump.id, at: Date()).isEmpty)
-      #expect(try await Summary(events: reopened.load()).openPump == replacement)
-    }
-  }
+      for event in [
+        growth, note, correction(note.id, .note(date: date, text: "Second draft")),
+        correction(note.id, .note(date: date, text: "\nRevised draft  ")),
+        correction(growth.id, .growth(date: date, measurement: revised)), correction(note.id, nil),
+      ] { try await journal.append(event) }
 
-  @Test func pairStopRequiresVerifiedReadbackAndTornPairClosesNeither() async throws {
-    try await withJournalFile { url in
-      let journal = Journal(url: url)
-      let pump = CareEvent(kind: .pumpStart)
-      let nurse = CareEvent(kind: .nursingStart(side: nil))
-      try await journal.append(pump)
-      try await journal.append(nurse)
-      let faulty = Journal(url: url, readBack: { _, _ in Data() })
-      await #expect(throws: JournalError.verificationFailed) {
-        try await faulty.stopObserved(nursingID: nurse.id, pumpID: pump.id, at: Date())
+      let hidden = try await Journal(url: url).load()
+      let legacyID = try #require(hidden.first?.id)
+      #expect(Timeline(events: hidden).entries.map(\.id) == [growth.id, legacyID])
+      for (id, value) in [
+        (growth.id, Entry.diaper(date: date, kind: .wet)), (growth.id, finalNote),
+        (legacyID, .growth(date: date, measurement: revised)),
+      ] {
+        await #expect(throws: JournalError.invalidCorrection(.kindMismatch)) {
+          try await journal.append(correction(id, value))
+        }
       }
-      let committed = try await journal.load()
-      #expect(committed.count == 4)
-      let handle = try FileHandle(forWritingTo: url)
-      try handle.truncate(atOffset: try handle.seekToEnd() - 1)
-      try handle.close()
-      #expect(try await journal.load() == [pump, nurse])
-      let stops = try await journal.stopObserved(nursingID: nurse.id, pumpID: pump.id, at: Date())
-      #expect(try await journal.load() == [pump, nurse] + stops)
-    }
-  }
-
-  @Test func pumpAmountsAreBoundToActiveStopAndRetainedAfterRelaunch() async throws {
-    try await withJournalFile { url in
-      let journal = Journal(url: url)
-      let start = CareEvent(kind: .pumpStart)
-      try await journal.append(start)
-      let stop = CareEvent(kind: .pumpStop(startID: start.id))
-      try await journal.append(stop)
-      let amount = Volume(value: 90, unit: .milliliters)
-      func attach(_ id: UUID, _ value: Volume) -> CareEvent {
-        CareEvent(kind: .pumpAmount(stopID: id, amount: value))
+      for stale in [nil, Entry.note(date: date, text: "Second draft")] {
+        await #expect(throws: JournalError.invalidCorrection(.unknownEntry)) {
+          try await journal.append(correction(note.id, stale))
+        }
       }
-      await #expect(throws: JournalError.invalidPumpTransition) {
-        try await journal.append(attach(start.id, amount))
-      }
-      try await journal.append(CareEvent(kind: .stopUndone(stopID: stop.id)))
-      let final = CareEvent(kind: .pumpStop(startID: start.id))
-      try await journal.append(final)
-      await #expect(throws: JournalError.invalidPumpTransition) {
-        try await journal.append(attach(stop.id, amount))
-      }
-      let later = CareEvent(kind: .pump(amount: nil, duration: nil))
-      try await journal.append(later)
-      try await journal.append(attach(final.id, Volume(value: 2, unit: .fluidOunces)))
-      try await journal.append(attach(final.id, amount))
+      try await journal.append(correction(note.id, finalNote))
       let timeline = try await Timeline(events: Journal(url: url).load())
-      #expect(timeline.pumpAmountTarget(for: start.id) == final.id)
-      #expect(timeline.pumpAmountTarget(for: later.id) == later.id)
+      #expect(timeline.entries.map(\.id) == [note.id, growth.id, legacyID])
+      #expect(timeline.entries[0].value == finalNote)
+      #expect(timeline.entries[1].value == .growth(date: date, measurement: revised))
+      let sections = TimelineSections.group(timeline.entries, now: date, calendar: .current)
+      #expect(sections.flatMap(\.entries) == timeline.entries)
       let summary = Summary(timeline: timeline)
-      #expect(summary.lastPump?.id == later.id)
-      #expect(summary.lastPump?.value == .pump(end: later.date, amount: nil, duration: nil))
-      #expect(summary.lastPumpAmount == amount)
-      try await journal.append(CareEvent(kind: .correction(entryID: start.id, replacement: nil)))
-      await #expect(throws: JournalError.invalidPumpTransition) {
-        try await journal.append(attach(final.id, amount))
+      #expect(summary.lastDiaper?.kind == .diaper(.wet))
+      #expect(summary.lastBottle == nil && summary.openNursing == nil && summary.lastNursing == nil)
+      #expect(try Data(contentsOf: url).starts(with: originalBytes))
+    }
+  }
+
+  @Test func unverifiedNoteEditsAndDeletionRecoverByOriginalEventID() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url) { _, _ in Data() }
+      let note = CareEvent(kind: .note("Synthetic note"))
+      let edit = CareEvent(
+        kind: .correction(entryID: note.id, replacement: .note(date: note.date, text: "Edited")))
+      let deletion = CareEvent(kind: .correction(entryID: note.id, replacement: nil))
+      for event in [note, edit, deletion] {
+        await #expect(throws: JournalError.verificationFailed) { try await journal.append(event) }
+        let recovered = try await journal.load(recovering: event)
+        #expect(recovered.last == event)
       }
+      let replay = try await journal.load()
+      #expect(Timeline(events: replay).entries.isEmpty)
     }
   }
 
 }
 
-struct JournalTests {
+extension JournalTests {
   @Test func correctionsAppendWithoutRewritingHistoryAndRestoreDeletedIDs() async throws {
     try await withJournalFile { url in
       let now = Date(timeIntervalSinceReferenceDate: 60)

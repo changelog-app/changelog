@@ -1,4 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
+Quick log, Timeline, Growth and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Quick log, Timeline and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) remains planned.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
@@ -32,10 +33,11 @@ flowchart LR
 ```
 
 App records bottles with optional milk type, nursing and pumping timers,
-side switches, past pumps, pump amounts, diapers and corrections.
+side switches, past pumps, pump amounts, diapers, measurements, notes and corrections.
 Core verifies appends. Its Timeline folds events by original ID into current entries.
 Summary reads that projection for last-logged times and independent open
 sessions. Only bottles and nursing affect the next-feed estimate.
+Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.
 Keep cloud replaceable so another client stays possible.
 Planned sync: every phone keeps full journal; Supabase = replica + relay, never
 source of truth. Event insert → push job → APNs wakes other phone (background

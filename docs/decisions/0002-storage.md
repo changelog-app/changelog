@@ -57,6 +57,15 @@ retain deleted payloads in the journal and device backups for now. Tell
 caregivers this before deletion. Follow-up: design a purge for deleted
 data, including what happens to existing backups.
 
+## Growth and notes
+[Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
+keep measurements in their entered units in the same journal. Store only
+the growth unit preference in `UserDefaults`. Convert for display. Notes
+and measurements use Timeline corrections and the same deletion policy:
+removal hides the entry, but does not erase its original or edited values.
+Never include notes in Siri replies, widgets or Lock Screen content.
+Earlier builds cannot read journals containing these new event kinds.
+
 ## Siri and Shortcuts
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/235#issuecomment-7732019657):
 run care App Intents in the app target with direct journal access. No
