@@ -29,7 +29,7 @@ There are three palettes:
 | `night` | Night palette active | App-owned. Flat, warm amber on black |
 
 Night setting: Settings > Display > Night palette, with **Off**, **On** and **Automatic** (default). Automatic is active from 10:00 PM to 6:00 AM local time. Store it in `@AppStorage("nightPalette")`.
-Until Changelog has a Settings screen, use iOS Settings > Apps > Changelog > Display > Night palette.
+Until Changelog has a Settings screen, use iOS Settings › Apps › Changelog › Display › Night palette.
 Feed interval sits beside Night palette. Default: Off.
 
 Resolve the mode once at the root and pass it down:
@@ -248,7 +248,7 @@ Top to bottom inside a `ScrollView`, 16 pt side margins:
    - Timer row, baseline aligned: "8m 42s" in `timerValue` with the units at 0.42 size, then "elapsed" (`timerElapsedLabel`, `textSecondary`), 10 pt apart.
    - Footer row:
      - Leading, filling the space: the status line "Started 2:32 PM by you. Synced." (`rowSubtitle`, `textSecondary`, up to 2 lines).
-     - Trailing: the Switch pill "Switch to right" (raised capsule, 44 tall).
+     - Trailing: "Switch to right" (raised capsule, 44 tall), or "Set side" if no side is set.
 3. **Record tray** (recessed, radius 34). Two rows:
    - Bottle: chip with the bottle glyph, "Bottle, 120 mL" (`rowTitle`), "2 h 5 min ago, by Partner" (`rowSubtitle`), and a trailing `chevron.right` in `textSecondary`.
    - Diaper: the same layout, "Diaper, wet", "45 min ago, by Partner".
@@ -264,10 +264,12 @@ The content scrolls under the log buttons. There are no other bottom controls on
 
 - The running card becomes a **Last feed** card (recessed, same size):
   - Header: chip and "Last feed".
-  - Value row: "14 min" in `textPrimary` (digits 40 pt bold, "min" at half size), then "nursing, right side".
-  - Status line: "Ended 3:20 AM by you. Saved on this iPhone. Waiting to sync."
-  - If the last feed was a bottle, the value is "90 mL" and the label is "bottle".
-- The middle log button becomes **Nursing** (`circle.lefthalf.filled` glyph, normal log button style). Tapping it asks for the side (Left, Right, Both) in a small menu, then starts the timer.
+  - Time since the feed ended: "Ended 12 min ago".
+  - Duration and side: "3 min, nursing, right side". For feeds shorter than a minute, use "under 1 min".
+  - Status line: "At 3:20 AM. Saved on this iPhone."
+  - For a bottle, show "Logged 12 min ago" before the amount and bottle type.
+  - VoiceOver reads the time ago before the duration or amount.
+- The **Nursing** button offers Left, Right, Both, and No side before starting the timer.
 - **Estimate box**, after the record tray:
   - Dashed `estimateOutline`, 1.5 pt, dash [5, 4], radius 22, no fill.
   - Leading `clock` icon. Padding: 12 pt vertical, 16 pt horizontal. Icon gap: 12 pt.
@@ -353,6 +355,7 @@ the text in a banner, save announcement or Lock Screen surface.
 ### Switch
 - On Today: a raised capsule, 44 tall, with `arrow.left.arrow.right` and "Switch to right" or "Switch to left" (`pillLabel`, `textPrimary`).
 - On Timeline: a raised capsule in the nursing row. See [pump addendum §5](pump-addendum.md#5-timeline).
+- If no side is set, the pill says "Set side" and offers Left and Right. Choosing a side records the change and brings back the Switch pill.
 - Switching records the side change at the tap time. The timer keeps running.
   Link each side change to the open start ID
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/222#issuecomment-7719489826)).
@@ -447,17 +450,17 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
   - "Started 3:06 AM by you. Waiting to sync."
   - "Started 3:06 AM by Partner. Synced."
   - "Started 3:06 AM by you. Couldn't sync. Tap to retry."
-- Switch: "Switch to right" / "Switch to left".
+- Side pill: "Set side" when no side is set; "Switch to right" / "Switch to left" otherwise.
 - Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
 - Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2 h 5 min ago, by Partner"; "45 min ago, by you".
-- Idle card: "Last feed"; "14 min" + "nursing, right side"; "Ended 3:20 AM by you. Saved on this iPhone. Waiting to sync."
+- Idle card: "Last feed"; "Ended 12 min ago"; "3 min, nursing, right side"; "At 3:20 AM. Saved on this iPhone." Use "under 1 min" for a duration below 60 seconds.
 - Log buttons: "Bottle", "Nursing", "Diaper".
 
 **Estimate**
 - "Next feed estimate: around 5:15 PM"
 - "Every 2 h 30 min, from your setting"
 - "Next feed estimate is off"
-- "Turn it on in Settings › Changelog › Feed interval."
+- "Turn it on in Settings › Apps › Changelog › Feed interval."
 - "Next feed estimate: after the first feed"
 
 **Timeline**
@@ -529,6 +532,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with both timers running.
 
 ### VoiceOver
+- Last feed: one element. Read "Last feed", time since the feed ended, duration and side (or bottle details), then save status.
 - Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
 - Don't announce every second. The elapsed value is read on focus.
 - Estimate box: combine both lines into one element. Hide the decorative clock from VoiceOver.
@@ -567,7 +571,8 @@ All are iPhone 17 Pro size (402 × 874 pt) rendered at 3x, and all use the same 
 | `mockups/pebble-quicklog-dark.png` | The same in dark mode |
 | `mockups/pebble-quicklog-night.png` | Tonight at 3:12 AM, night palette. Nursing right running 6m 15s, started 3:06 AM by you, waiting to sync. Bottle 90 mL 2 h 40 min ago by Partner. Diaper wet 8 min ago by you. Estimate around 5:50 AM |
 | `mockups/pebble-timeline-light.png` / `-dark` / `-night` | Timeline for the same moments, with the bottom accessory showing Switch and Stop nursing |
-| `mockups/pebble-quicklog-night-saved.png` | 3:21 AM after Stop: Last feed card (14 min, nursing right, ended 3:20 AM), saved banner, Nursing button back in the middle |
-| `mockups/pebble-quicklog-night-failed.png` | The same moment with the failed banner and Retry |
+| `mockups/pebble-quicklog-night-saved.png` | Tonight after Stop: "Ended 1 min ago", then "14 min, nursing, right side"; saved banner |
+| `mockups/pebble-quicklog-night-failed.png` | Same Last feed order, with the failed banner and Retry |
+| `mockups/pump/quicklog-light-idle.png` / `quicklog-night-idle.png` | Synthetic Today captures: relative end time above the nursing duration |
 
 Synthetic data only. Use "Partner" as the placeholder caregiver name in previews and tests. Never use real names.

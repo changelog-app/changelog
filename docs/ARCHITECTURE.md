@@ -315,14 +315,16 @@ cards). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
 (#291). Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = up to 3
 automatic re-runs per head, 30 min apart (Actions token, #147 log + PR note),
-never a round or stall. Same for the newest `main` push CI run. Owner-PAT
+never a round or stall. Same for the newest `main` push CI run, also when
+only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
+failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour). Owner-PAT
 nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);
 names failed jobs + first 5 failure annotations; round 2 adds "The previous
 attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed, #147 row only;
 green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake; green = REST `clean`,
 or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
-per new `main` SHA, 3 per PR, never parks. No other
+per new `main` SHA, 3 per head (#328: 3 resolved, then silent), never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
 ### Privacy scan

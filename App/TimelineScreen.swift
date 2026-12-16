@@ -114,19 +114,12 @@ struct TimelineScreen: View {
   }
 
   private func switchButton(id: UUID, current: Side?) -> some View {
-    let side: Side = current == .left ? .right : .left
-    return Button {
+    NursingSwitchButton(current: current, fillsWidth: true) { side in
       Task { _ = await store.save(.nursingSwitch(startID: id, side: side)) }
-    } label: {
-      Label("Switch to \(side.rawValue)", systemImage: "arrow.left.arrow.right")
-        .font(Pebble.TypeStyle.pillLabel)
-        .frame(maxWidth: .infinity, minHeight: Pebble.Size.TimelineSwitchInRow.height)
     }
-    .buttonStyle(PebbleButtonStyle())
     .padding(.leading, Pebble.Size.TimelineSwitchInRow.leadingInset)
     .padding(.trailing, 12)
     .padding(.bottom, 8)
-    .accessibilityIdentifier("switchSide")
     .disabled(store.phase != .ready)
   }
 
@@ -338,9 +331,8 @@ struct RunningFeedAccessory: View {
       }
     }
     if includesSwitch, let open = summary.openNursing {
-      let destination: Side = summary.openSide == .left ? .right : .left
-      NursingSwitchButton(destination: destination) {
-        Task { _ = await store.save(.nursingSwitch(startID: open.id, side: destination)) }
+      NursingSwitchButton(current: summary.openSide) { side in
+        Task { _ = await store.save(.nursingSwitch(startID: open.id, side: side)) }
       }
     }
   }
