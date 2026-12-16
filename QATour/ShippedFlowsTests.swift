@@ -159,7 +159,7 @@ final class ShippedFlowsTests: XCTestCase {
   private func retryStop(_ tour: QATour) {
     let app = tour.app
     let stop = app.buttons["stopNursing"]
-    let retry = app.buttons["Retry"]
+    let retry = app.buttons["Retry saving the feed"]
     tour.step("feed-save-failed") {
       try tour.reveal([app.buttons["logNursing"]])
       try tour.press(app.buttons["logNursing"])

@@ -28,8 +28,10 @@ struct BottleEntrySheet: View {
         title: "Log bottle", id: "saveBottle",
         enabled: initialized && store.phase == .ready && (amount.isEmpty || volume != nil)
       ) {
-        let kind = CareEvent.Kind.bottle(amount: volume, milk: milk)
-        Task { if await store.save(kind) { dismiss() } }
+        let event = CareEvent(kind: .bottle(amount: volume, milk: milk))
+        Task {
+          if await store.save(event) || store.failures.contains(event) { dismiss() }
+        }
       }
     }
     .task {
@@ -149,7 +151,10 @@ struct PumpEntrySheet: View {
   }
 
   private func save(_ kind: CareEvent.Kind, at date: Date = Date()) {
-    Task { if await store.save(kind, at: date) { dismiss() } }
+    let event = CareEvent(date: date, kind: kind)
+    Task {
+      if await store.save(event) || store.failures.contains(event) { dismiss() }
+    }
   }
 }
 
@@ -310,7 +315,6 @@ private struct LogSheet<Content: View, Actions: View>: View {
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.dismiss) private var dismiss
-  @State private var retryID: UUID?
 
   var body: some View {
     Group {
@@ -327,8 +331,10 @@ private struct LogSheet<Content: View, Actions: View>: View {
             VStack(spacing: 4) {
               if let banner = store.banner {
                 switch banner {
-                case .failed, .rejected, .unreadable:
-                  QuickLogBanner(banner: banner, phase: store.phase, retry: retry)
+                case .rejected, .unreadable:
+                  QuickLogBanner(banner: banner, phase: store.phase) {
+                    Task { await store.refresh() }
+                  }
                 default: EmptyView()
                 }
               }
@@ -368,10 +374,6 @@ private struct LogSheet<Content: View, Actions: View>: View {
     .presentationDragIndicator(.visible)
     .presentationBackground(palette.sheetBackground)
     .interactiveDismissDisabled(store.phase == .working)
-    .onChange(of: store.banner) {
-      if case .failed(let event) = store.banner { retryID = event.id }
-      if case .saved(let event) = store.banner, retryID == event.id { dismiss() }
-    }
   }
 
   private var sheetBackground: some View {
@@ -380,15 +382,5 @@ private struct LogSheet<Content: View, Actions: View>: View {
         Image(decorative: "PebbleGrain").resizable(resizingMode: .tile)
       }
     }.ignoresSafeArea().accessibilityHidden(true)
-  }
-
-  private func retry() {
-    Task {
-      if store.phase == .unavailable {
-        await store.refresh()
-      } else if await store.retry() {
-        dismiss()
-      }
-    }
   }
 }

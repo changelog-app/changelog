@@ -47,7 +47,9 @@ after owner's practice trial. Server deploys from `main` via env `supabase`.
 ## Invariants
 
 - Core imports no UI, storage or backend frameworks; zero dependencies.
-- UI reports a save only after a locally verified write.
+- UI reports a save only after a locally verified write. Unconfirmed entries stay in memory by event ID.
+  Other entries can still save. Retry checks the journal before appending.
+  [Discard](https://github.com/changelog-app/changelog/issues/262#issuecomment-7750072097) drops the retry immediately; it never appends or undoes a journal entry.
 - `App/Pebble` owns shared [Pebble tokens and styles](design/pebble-spec.md).
   The root resolves the palette ([ADR 0016](decisions/0016-design-language.md)).
 - Quick log and App Intents share one `Journal` actor. The bottle control extension has no journal.
@@ -197,7 +199,8 @@ retry. Parking rules: `AGENTS.md`.
 
 Read-only preflight picks one candidate per run; checkout-free `assign` job
 re-reads every hashed input before one assignment or major review. Queue:
-FIFO; `factory:unblocker` jumps the line, no extra slot.
+FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
+(`canary.canary_day`) goes first and may take one slot above the cap.
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
@@ -225,10 +228,12 @@ Repair: two red CI rounds → `factory:stalled` + #147 row, no @mention
 from failed or timed-out jobs; jobs cancelled before any runner = up to 3
 automatic re-runs per head, 30 min apart (Actions token, #147 log + PR note),
 never a round or stall. Same for the newest `main` push CI run. Owner-PAT
-nudge: one per head, two per PR (red CI, conflict, failed merge group);
+nudge: one per head, two per PR (red CI, failed merge group);
 names failed jobs + first 5 failure annotations; round 2 adds "The previous
 attempt did not fix this failure.";
-never during an active session; then PR parked, slot freed. No other
+never during an active session; then PR parked, slot freed, #147 row only;
+green + CLEAN head (or DIRTY, conflict budget left) unparks itself next wake. Conflict: own budget, one nudge
+per new `main` SHA, 3 per PR, never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
 
 ### Privacy scan
@@ -293,6 +298,11 @@ laptop recovery until all three hold:
 3. Preceding 72 hours: zero human or laptop dispatches. Missing history =
    unknown, not zero.
 
+Coordinator 2026-12-16: canary jumps queue; gate measures liveness, not
+queue depth. A verified canary skips assignment FIFO and may take one seat
+above `FACTORY_MAX_IN_FLIGHT` (#293 sat unassigned behind 5 ideas). Gate
+criteria unchanged; logged manual interventions still count.
+
 Only then report **verified autonomous**. Ordinary merged PR ≠ daily canary.
 Owner decision 2026-12-14: canary daily until #84 gets a PASS verdict, then
 Mondays (UTC) only, never reverting. Weekly mode: streak = three latest
@@ -344,10 +354,12 @@ green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
-partner, every shipped flow and edge case. Artifact `agent-qa` (14 days):
-`report.json` verdict per flow, `report.md`, PNGs. Shell tool denied.
+partner, areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
+item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
+days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
+`agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
-(structured fields), one #147 summary. Planner admits them only after API
+(structured fields), one #147 summary with `Last covered` per area. Planner admits them only after API
 verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.

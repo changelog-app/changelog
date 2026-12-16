@@ -40,8 +40,7 @@ run() {
     env: {IDB_UDID: $udid, IOS_SIMULATOR_MCP_DEFAULT_OUTPUT_DIR: $dir}}}}' > "$RUNNER_TEMP/agent-qa-mcp.json"
   prompt="$(cat .github/agent-qa/prompt.md
     echo
-    echo "## Shipped and planned features (docs/PRODUCT.md)"
-    sed -n '/^## MVP checklist/,/^## Non-goals/p' docs/PRODUCT.md | sed '$d'
+    cat "$RUNNER_TEMP/agent-qa-coverage.md"
     echo
     echo "Output directory: $out"
     echo "Simulator: $DEVICE ($UDID). Bundle ID: com.kivarsha.changelog.")"
@@ -67,14 +66,16 @@ import json, pathlib, re, sys
 
 out, summary = pathlib.Path(sys.argv[1]), sys.argv[2]
 VERDICTS = {"works", "needs improvement", "needs redesign", "broken", "not covered"}
+AREAS = {a["area"] for a in json.loads(pathlib.Path(".github/agent-qa/areas.json").read_text())["areas"]}
 report = json.loads((out / "report.json").read_text())
 assert report.get("version") == 1 and isinstance(report.get("flows"), list) and 0 < len(report["flows"]) <= 40
 assert (out / "report.md").is_file(), "report.md missing"
 def text(value, limit):
     assert isinstance(value, str) and 0 < len(value) <= limit, value
 for flow in report["flows"]:
-    assert set(flow) <= {"flow", "persona", "verdict", "steps", "expected", "actual", "screenshots", "notes"}, flow
+    assert set(flow) <= {"flow", "area", "persona", "verdict", "steps", "expected", "actual", "screenshots", "notes"}, flow
     text(flow["flow"], 80)
+    assert flow.get("area") in AREAS, flow
     assert flow["persona"] in {"parent", "partner"} and flow["verdict"] in VERDICTS, flow
     assert isinstance(flow["steps"], list) and len(flow["steps"]) <= 20
     for step in flow["steps"]:

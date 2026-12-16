@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ from scripts.factory import autonomy, canary as c, qa_judge as q
 from scripts.factory.planner import admitted_issue, form_requires_decision
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
+ROOT = Path(__file__).resolve().parents[1]
 REPO = "example/factory"
 JUDGE_RUN, QA_RUN = "700", "600"
 BOT = {"id": c.ACTIONS_ID, "login": c.ACTIONS_LOGIN, "type": "Bot"}
@@ -96,9 +98,83 @@ class JudgeSupportTests(unittest.TestCase):
             self.assertIn("Screenshots: 07-bottle.png", text)
             self.assertIn("- QA: Timeline", text)
             self.assertNotIn("- PR", text)
+            self.assertIn("Last covered (data, copy verbatim under `Last covered:`):\nunavailable", text)
+            report["flows"][0]["area"] = "Bottle"
+            archive.seek(0), archive.truncate()
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("report.json", json.dumps(report))
+            done.stdout = archive.getvalue()
+            replies[root] = RUNS[QA_RUN] | {"created_at": "2026-12-16T02:10:02Z"}
+            with patch.object(q, "covered", return_value={"Bottle": ("2026-12-15", 3), "Diaper": ("2026-12-15", 3)}):
+                text = q.collect(REPO, QA_RUN)
+            self.assertIn(f"| Bottle | 2026-12-16 | {QA_RUN} |", text)  # Dispatching run may still be in progress.
+            self.assertIn("| Diaper | 2026-12-15 | 3 |", text)
             replies[root] = RUNS[QA_RUN] | {"head_branch": "feature"}
             with self.assertRaises(ValueError):
                 q.collect(REPO, QA_RUN)
+
+    def test_coverage_list_maps_every_shipped_product_item(self):
+        # Coordinator 2026-12-16: the agent's coverage list is built from docs/PRODUCT.md shipped items.
+        shipped = re.findall(r"(?m)^- \[x\] (.+)$", (ROOT / "docs/PRODUCT.md").read_text())
+        listed = q.areas(ROOT / q.AREAS)
+        self.assertTrue(shipped)
+        for item in shipped:
+            self.assertTrue(any(item.startswith(a["product"]) for a in listed), item)
+        for a in listed:
+            self.assertTrue(a["product"] == "Cross-cutting" or any(i.startswith(a["product"]) for i in shipped), a)
+            self.assertTrue(a["check"] and len(a["area"]) <= 40, a)
+
+    def test_coverage_rotates_least_recently_covered_first_from_verified_runs(self):
+        # #147 judge 49699068711: 7 of 18 flows not covered; pump and growth never reached.
+        def flow(area, verdict="works"):
+            return {"flow": f"{area} flow", "area": area, "persona": "parent", "verdict": verdict, "steps": []}
+        reports = {1: [flow("Bottle"), flow("Widgets", "not covered")], 2: [flow("Diaper", "broken")],
+                   3: [flow("Bottle"), flow("Nursing")], 4: "not json", 5: [flow("Nursing")]}
+        runs = [{"id": 1, "created_at": "2026-12-16T02:10:02Z"},
+                {"id": 2, "created_at": "2026-12-15T23:00:00Z", "path": ".github/workflows/agent-qa-copy.yml"},
+                {"id": 3, "created_at": "2026-12-15T15:48:23Z"}, {"id": 4, "created_at": "2026-12-15T09:00:00Z"},
+                {"id": 5, "created_at": "2026-12-14T09:00:00Z", "head_branch": "feature"}]
+        runs = [{"path": c.QA, "head_branch": "main", "event": "workflow_dispatch"} | r for r in runs]
+        def api(path, **_):
+            if "/actions/workflows/agent-qa.yml/runs?" in path:
+                return {"workflow_runs": runs}
+            run = int(path.split("/runs/")[1].split("/")[0])
+            return {"artifacts": [{"name": "agent-qa", "expired": False, "id": run},
+                                  {"name": q.REPORT, "expired": False, "id": run}]}
+        def fetch(artifact):
+            data = reports[artifact["id"]]
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("report.json", data if isinstance(data, str) else json.dumps(
+                    {"version": 1, "flows": data}))
+            return zipfile.ZipFile(archive)
+        listed = q.areas(ROOT / q.AREAS)
+        with patch.object(q, "api", api):
+            seen = q.covered(REPO, {a["area"] for a in listed}, fetch)
+        self.assertEqual(seen, {"Bottle": ("2026-12-16", 1), "Nursing": ("2026-12-15", 3)})
+        names = [a["area"] for a in q.order(listed, seen)]
+        self.assertEqual(names[-2:], ["Nursing", "Bottle"])
+        self.assertEqual(names[0], "Diaper")  # Unverified run's coverage does not count; never covered comes first.
+        prompt = q.coverage_prompt(listed, seen)
+        self.assertIn("1. Diaper (last covered: never): Log wet, dirty and mixed.", prompt)
+        self.assertIn(f"{len(listed)}. Bottle (last covered: 2026-12-16):", prompt)
+        rows = q.table(listed, seen)
+        self.assertIn("| Bottle | 2026-12-16 | 1 |", rows)
+        self.assertIn("| Widgets | not in 14 days | none |", rows)
+
+    def test_report_check_requires_a_listed_area(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "agent-qa")
+            out.mkdir()
+            (out / "report.md").write_text("| Flow | Persona | Verdict | Reason |\n")
+            env = os.environ | {"RUNNER_TEMP": tmp, "GITHUB_STEP_SUMMARY": f"{tmp}/summary"}
+            for area, code in (("Bottle", 0), (None, 1), ("Billing", 1)):
+                flow = {"flow": "Bottle in fl oz", "persona": "parent", "verdict": "works", "steps": []}
+                (out / "report.json").write_text(json.dumps({"version": 1, "flows": [
+                    flow | ({"area": area} if area else {})]}))
+                result = subprocess.run(["bash", "scripts/agent-qa.sh", "check"], cwd=ROOT, env=env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode != 0, bool(code), (area, result.stderr[-300:]))
 
     def test_judge_dispatch_names_the_owner_for_the_role_check(self):
         # Run 49691576703: no aw_context, so gh-aw checked github-actions (permission none) and skipped the judge.

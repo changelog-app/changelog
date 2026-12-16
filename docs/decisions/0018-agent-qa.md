@@ -9,7 +9,8 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
 
 ## Decision
 - Eyes and hands: workflow `agent-qa.yml`, job `qa`. `main` only,
-  `workflow_dispatch` only, `macos-26`, env `factory`, `contents: read`.
+  `workflow_dispatch` only, `macos-26`, env `factory`, `contents: read`,
+  `actions: read` (coverage history).
   One Copilot CLI session (`--model` = `qa_agent` in
   `.github/factory/models.yml`) drives a fresh simulator through pinned
   `ios-simulator-mcp` + idb. Tools: simulator + file write; shell denied, so
@@ -19,6 +20,15 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
 - Output: artifact `agent-qa` (14 days): `report.json` (verdict per flow:
   works, needs improvement, needs redesign, broken, not covered),
   `report.md`, PNGs. `check` validates the schema; never blocks merges.
+- Coverage (coordinator 2026-12-16): `.github/agent-qa/areas.json` lists
+  areas; each shipped `docs/PRODUCT.md` item maps to one (test-pinned), plus
+  cross-cutting checks. Every flow names its `area`. Step `Order coverage`
+  reads `agent-qa-report` artifacts (`report.json` only, 14 days) of verified
+  earlier runs and lists areas never or least recently covered first; agent
+  works down the list in its 25 min budget, unreached = `not covered` (time
+  box). Uncovered areas lead next run: each area within 3 runs while a run
+  reaches a third of the list. Judge summary on #147 carries `Last covered`
+  per area (table built by `collect`, display only).
 - Invariants pin the shape: only this job may hold a secret on a macOS
   runner besides `testflight`; only `COPILOT_GITHUB_TOKEN`; only checkout +
   upload-artifact.
