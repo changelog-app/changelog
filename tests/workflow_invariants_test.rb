@@ -67,12 +67,17 @@ class WorkflowInvariantsTest < Minitest::Test
     check = ->(change) { policy(deploy.merge(change), I::SUPABASE) }
     assert_empty check.call({})
     refute_empty policy(deploy, I::SUPABASE, VERIFIED - ["supabase"])
-    %w[pull_request workflow_run workflow_dispatch].each do |trigger|
+    %w[pull_request workflow_run schedule].each do |trigger|
       refute_empty check.call("on" => deploy["on"].merge(trigger => nil))
     end
+    # Dispatch re-runs the self-test on current main only: no inputs, job pinned to main.
+    assert_empty check.call("on" => deploy["on"].merge("workflow_dispatch" => {}))
+    refute_empty check.call("on" => deploy["on"].merge("workflow_dispatch" => { "inputs" => { "ref" => { "type" => "string" } } }))
+    refute_empty check.call("jobs" => { "deploy" => job.except("if") })
+    refute_empty check.call("jobs" => { "deploy" => job.merge("if" => "always()") })
     [{ "branches" => ["main"] }, { "paths" => ["supabase/**"] },
      { "branches" => ["main"], "paths" => ["**"] }].each do |push|
-      refute_empty check.call("on" => { "push" => push })
+      refute_empty check.call("on" => { "push" => push, "workflow_dispatch" => nil })
     end
     refute_empty check.call("concurrency" => { "group" => "supabase-deploy", "cancel-in-progress" => true })
     [{ "permissions" => { "issues" => "write", "contents" => "read" } }, { "environment" => "factory" },
