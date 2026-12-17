@@ -40,10 +40,6 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.terminate()
     app.launchArguments.removeLast(2)
     app.launch()
-    let estimate = app.buttons["nextFeedEstimate"]
-    XCTAssertTrue(estimate.waitForExistence(timeout: 10))
-    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate is off"))
-    XCTAssertTrue(estimate.label.contains("Open Settings to turn it on."))
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
     (light + [lightEstimate] + entriesLight).forEach(add)
     (accessibility + [axEstimate, axNursing] + entriesAX).forEach(add)
@@ -51,6 +47,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     try capturePractice(app, mode: "light", palette: .light)
     try capturePractice(app, mode: "ax", palette: .light)
     try captureFailedSave(.light)
+    try captureSettings(.light)
   }
 
   @MainActor
@@ -63,6 +60,7 @@ final class QuickLogScreenshotTests: XCTestCase {
       app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
     (pages + [estimate] + entries).forEach(add)
     try capturePractice(app, mode: "dark", palette: .dark)
+    try captureSettings(.dark)
   }
 
   @MainActor
@@ -82,6 +80,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     (pages + [estimate] + entries + timers).forEach(add)
     try capturePractice(app, mode: "night", palette: .night)
     try captureFailedSave(.night)
+    try captureSettings(.night)
   }
 
   @MainActor
@@ -248,6 +247,7 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(feed.label, "Nursing, right side")
     XCTAssertFalse((feed.value as? String ?? "").isEmpty)
     XCTAssertFalse(element("nextFeedEstimate", in: app).exists)
+    XCTAssertFalse(app.buttons["estimateSettings"].exists)
     let bottle = element("lastBottle", in: app)
     let diaper = element("lastDiaper", in: app)
 

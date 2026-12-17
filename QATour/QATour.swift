@@ -55,15 +55,17 @@ final class QATour {
 
   func launch(
     _ mode: String, journal: UUID = UUID(), interval: Int? = 0, night: String? = nil,
-    hour: String? = nil, extra: [String] = []
+    useStoredNight: Bool = false, hour: String? = nil, extra: [String] = []
   ) {
     self.mode = mode
     app.launchArguments =
       [
         "-qaJournal", journal.uuidString,
-        "-nightPalette", night ?? (mode == "night" ? "on" : "off"),
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       ] + extra
+    if !useStoredNight {
+      app.launchArguments += ["-nightPalette", night ?? (mode == "night" ? "on" : "off")]
+    }
     if let interval { app.launchArguments += ["-nextFeedIntervalMinutes", String(interval)] }
     if let hour { app.launchArguments += ["-qaNow", "2026-12-15T\(hour):00"] }
     if mode == "ax5" {

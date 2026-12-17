@@ -10,69 +10,24 @@ struct SettingsView: View {
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
   @AccessibilityFocusState private var estimateFocused: Bool
-  @AppStorage("nextFeedIntervalMinutes") private var intervalMinutes = 0
-  @AppStorage("lastNextFeedIntervalMinutes") private var lastInterval = 180
-  @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
-  @AppStorage("bottleVolumeUnit") private var volumeUnit = VolumeUnit.milliliters
-  @AppStorage("growthUnits") private var growthUnits = GrowthUnits.metric
-  @AppStorage("lastBackupTime") private var lastBackupTime = 0.0
+  private var preferences = SettingsPreferences()
+  @State private var lastBackupSharedAt: Date?
   @State private var copied = false
+  @State private var didFocusEstimate = false
 
   var body: some View {
     NavigationStack {
-      ScrollView {
-        VStack(alignment: .leading, spacing: Pebble.Spacing.cardPaddingHorizontal) {
-          section("Next feed estimate") {
-            Toggle("Show next feed estimate", isOn: estimateEnabled)
-              .frame(minHeight: Pebble.Size.minTapTarget)
-              .accessibilityIdentifier("estimateEnabled")
-              .accessibilityFocused($estimateFocused)
-            if intervalMinutes > 0 {
-              picker("Feed interval", id: "feedInterval", selection: $intervalMinutes) {
-                Text("2 h").tag(120)
-                Text("2 h 30 min").tag(150)
-                Text("3 h").tag(180)
-                Text("3 h 30 min").tag(210)
-                Text("4 h").tag(240)
-              }
-            }
+      ScrollViewReader { proxy in
+        settingsScroll
+          .task {
+            guard focusEstimate, !didFocusEstimate else { return }
+            proxy.scrollTo("settingsEstimate", anchor: .top)
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            estimateFocused = true
+            didFocusEstimate = true
           }
-          section("Display") {
-            picker("Night palette", id: "nightPalette", selection: $nightSetting) {
-              Text("Off").tag(NightSetting.off)
-              Text("On").tag(NightSetting.on)
-              Text("Automatic").tag(NightSetting.automatic)
-            }
-          }
-          section("Units") {
-            picker("Bottle volume", id: "bottleVolumeUnit", selection: $volumeUnit) {
-              Text("Milliliters").tag(VolumeUnit.milliliters)
-              Text("Fluid ounces").tag(VolumeUnit.fluidOunces)
-            }
-            picker("Growth units", id: "growthUnits", selection: $growthUnits) {
-              Text("kg, cm").accessibilityLabel("Kilograms and centimeters").tag(GrowthUnits.metric)
-              Text("lb, in").accessibilityLabel("Pounds and inches").tag(GrowthUnits.imperial)
-            }
-          }
-          section("Data") {
-            BackupView(store: store)
-            if !store.syncEnabled { HuckleberryImportButton(store: store) }
-          }
-          section("About") {
-            Text(version).accessibilityIdentifier("appVersion")
-            if let syncStatus { Text(syncStatus) }
-            if lastBackupTime > 0 {
-              let date = Date(timeIntervalSince1970: lastBackupTime)
-              Text("Last backup: \(date.formatted(date: .abbreviated, time: .shortened))")
-            }
-            SettingsAction("Copy diagnostics", symbol: "doc.on.doc", action: copyDiagnostics)
-              .accessibilityIdentifier("copyDiagnostics")
-            if copied { Text("Diagnostics copied.") }
-          }
-        }
-        .padding(Pebble.Spacing.screenMargin)
       }
-      .accessibilityIdentifier("settingsScroll")
       .foregroundStyle(palette.textPrimary)
       .background { PebbleBackground() }
       .navigationTitle("Settings")
@@ -83,9 +38,7 @@ struct SettingsView: View {
             .accessibilityIdentifier("settingsDone")
         }
       }
-      .onAppear {
-        if focusEstimate { estimateFocused = true }
-      }
+      .onAppear { lastBackupSharedAt = SettingsPreferences.lastBackupSharedAt() }
     }
     .presentationBackground(palette.background)
     .accessibilityHidden(scenePhase != .active)
@@ -94,23 +47,80 @@ struct SettingsView: View {
     }
   }
 
+  private var settingsScroll: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: Pebble.Spacing.cardPaddingHorizontal) {
+        section("Next feed estimate") {
+          Toggle("Show next feed estimate", isOn: estimateEnabled)
+            .frame(minHeight: Pebble.Size.minTapTarget)
+            .accessibilityIdentifier("estimateEnabled")
+            .accessibilityFocused($estimateFocused)
+          if preferences.intervalMinutes != 0 {
+            picker("Feed interval", id: "feedInterval", selection: preferences.$intervalMinutes) {
+              Text("2 h").tag(120)
+              Text("2 h 30 min").tag(150)
+              Text("3 h").tag(180)
+              Text("3 h 30 min").tag(210)
+              Text("4 h").tag(240)
+            }
+          }
+        }
+        .id("settingsEstimate")
+        section("Display") {
+          picker("Night palette", id: "nightPalette", selection: preferences.$nightSetting) {
+            Text("Off").tag(NightSetting.off)
+            Text("On").tag(NightSetting.on)
+            Text("Automatic").tag(NightSetting.automatic)
+          }
+        }
+        section("Units") {
+          picker("Bottle volume", id: "bottleVolumeUnit", selection: preferences.$volumeUnit) {
+            Text("Milliliters").tag(VolumeUnit.milliliters)
+            Text("Fluid ounces").tag(VolumeUnit.fluidOunces)
+          }
+          picker("Growth units", id: "growthUnits", selection: preferences.$growthUnits) {
+            Text("kg, cm").accessibilityLabel("Kilograms and centimeters").tag(GrowthUnits.metric)
+            Text("lb, in").accessibilityLabel("Pounds and inches").tag(GrowthUnits.imperial)
+          }
+        }
+        section("Data") {
+          backupLink(.export, symbol: "square.and.arrow.up", id: "settingsExport")
+          if !store.syncEnabled {
+            backupLink(.restore, symbol: "folder", id: "settingsRestore")
+            HuckleberryImportButton(store: store)
+          }
+        }
+        section("About") {
+          Text("Version \(version) (\(build))").accessibilityIdentifier("versionFooter")
+          if let syncStatus { Text(syncStatus) }
+          if let date = lastBackupSharedAt {
+            Text("Last backup shared: \(date.formatted(date: .abbreviated, time: .shortened))")
+          }
+          SettingsAction("Copy diagnostics", symbol: "doc.on.doc", action: copyDiagnostics)
+            .accessibilityIdentifier("copyDiagnostics")
+          if copied { Text("Diagnostics copied.") }
+        }
+      }
+      .padding(Pebble.Spacing.screenMargin)
+    }
+    .accessibilityIdentifier("settingsScroll")
+  }
+
   private var estimateEnabled: Binding<Bool> {
     Binding {
-      intervalMinutes > 0
+      preferences.intervalMinutes != 0
     } set: { enabled in
-      if enabled {
-        intervalMinutes = lastInterval
-      } else {
-        lastInterval = intervalMinutes
-        intervalMinutes = 0
-      }
+      preferences.intervalMinutes = SettingsPreferences.estimateInterval(
+        enabled: enabled, current: preferences.intervalMinutes)
     }
   }
 
   private var version: String {
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-    return "Version \(version ?? "unknown") (\(build ?? "unknown"))"
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+  }
+
+  private var build: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
   }
 
   private var syncStatus: String? {
@@ -124,12 +134,34 @@ struct SettingsView: View {
   }
 
   private func copyDiagnostics() {
-    let diagnostics = ["Changelog", version] + (syncStatus.map { [$0] } ?? [])
+    let sync: DiagnosticsReport.SyncState =
+      if store.syncEnabled {
+        switch store.aggregateSyncStatus {
+        case .synced: .synced
+        case .failed: .failed
+        case .waiting, nil: .waiting
+        }
+      } else {
+        .off
+      }
+    let report = DiagnosticsReport(
+      version: version, build: build, iOSVersion: UIDevice.current.systemVersion,
+      syncState: sync, backupShared: lastBackupSharedAt != nil)
     UIPasteboard.general.setItems(
-      [["public.utf8-plain-text": diagnostics.joined(separator: "\n")]],
-      options: [.localOnly: true])
+      [["public.utf8-plain-text": report.text]],
+      options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(600)])
     copied = true
     AccessibilityNotification.Announcement("Diagnostics copied.").post()
+  }
+
+  private func backupLink(_ start: BackupContent.Start, symbol: String, id: String) -> some View {
+    NavigationLink {
+      BackupContent(store: store, start: start)
+    } label: {
+      SettingsActionLabel(start == .export ? "Export backup" : "Restore backup", symbol: symbol)
+    }
+    .buttonStyle(PebbleButtonStyle(radius: Pebble.Radius.estimateBox))
+    .accessibilityIdentifier(id)
   }
 
   private func section<Content: View>(
@@ -173,13 +205,27 @@ struct SettingsAction: View {
 
   var body: some View {
     Button(action: action) {
-      Label(title, systemImage: symbol)
-        .font(.headline)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget, alignment: .leading)
-        .padding(.horizontal)
-        .contentShape(Rectangle())
+      SettingsActionLabel(title, symbol: symbol)
     }
     .buttonStyle(PebbleButtonStyle(radius: Pebble.Radius.estimateBox))
+  }
+}
+
+private struct SettingsActionLabel: View {
+  let title: LocalizedStringKey
+  let symbol: String
+
+  init(_ title: LocalizedStringKey, symbol: String) {
+    self.title = title
+    self.symbol = symbol
+  }
+
+  var body: some View {
+    Label(title, systemImage: symbol)
+      .font(.headline)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget, alignment: .leading)
+      .padding(.horizontal)
+      .contentShape(Rectangle())
   }
 }

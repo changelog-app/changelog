@@ -68,7 +68,7 @@ extension QuickLogScreenshotTests {
     diaper.tap()
     app.buttons["Dirty"].tap()
     assertSaved("Dirty diaper saved on this iPhone", in: app)
-    openSettingsAction(screen == .export ? "backupExport" : "backupImport", in: app)
+    openSettingsAction(screen == .export ? "settingsExport" : "settingsRestore", in: app)
     let scroll = app.scrollViews.containing(.staticText, identifier: "backupCount").firstMatch
     XCTAssertTrue(scroll.waitForExistence(timeout: 10))
     let viewport = scroll.frame.intersection(app.frame)

@@ -11,7 +11,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["Dirty"])
       try tour.require(tour.banner("Dirty diaper saved on this iPhone"))
       try tour.press(settings)
-      try tour.pressSettingsAction("backupExport")
+      try tour.pressSettingsAction("settingsExport")
       try tour.require(tour.element("backupExportNotice"))
       try tour.require(app.buttons["backupShare"])
     }
@@ -31,30 +31,32 @@ extension ShippedFlowsTests {
       // Leave the system share sheet without choosing a destination.
       tour.relaunch()
       try tour.press(settings)
-      try tour.pressSettingsAction("backupImport")
-      let count = tour.element("backupCount")
-      try tour.require(count)
-      try tour.check(count.label == "2 events", "Wrong event count")
+      try tour.pressSettingsAction("settingsRestore")
+      try checkRestorePreview(tour)
       try tour.require(tour.element("backupRange"))
       try tour.require(tour.element("backupMergeNotice"))
-      try tour.require(confirm)
     }
-    tour.step("backup-cancel") {
+    tour.step("restore-via-settings-cancel") {
       try tour.press(app.buttons["backupCancel"])
+      try tour.check(
+        confirm.waitForNonExistence(timeout: 5), "Cancel did not dismiss the preview")
+      try tour.press(app.navigationBars["Restore backup"].buttons.firstMatch)
       try tour.press(app.buttons["settingsDone"])
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.row("Diaper, dirty"))
       try tour.check(tour.rows("").count == 1, "Cancel changed the journal")
     }
-    tour.step("backup-restore") {
+    tour.step("restore-via-settings-confirm") {
       try tour.press(tour.tab("Today"))
       try tour.press(settings)
-      try tour.pressSettingsAction("backupImport")
+      try tour.pressSettingsAction("settingsRestore")
+      try checkRestorePreview(tour)
       try tour.press(confirm)
       try tour.require(tour.labeled("Restored 2 events."))
     }
     tour.step("backup-import-again") {
-      try tour.pressSettingsAction("backupImport")
+      try tour.press(app.buttons["backupImport"])
+      try checkRestorePreview(tour)
       try tour.press(confirm)
       try tour.require(tour.labeled("Already up to date."))
     }
@@ -66,5 +68,14 @@ extension ShippedFlowsTests {
         try tour.check(tour.rows(prefix).count == 1, "Expected one \(prefix)")
       }
     }
+  }
+
+  @MainActor
+  private func checkRestorePreview(_ tour: QATour) throws {
+    try tour.require(tour.app.navigationBars["Restore preview"])
+    let count = tour.element("backupCount")
+    try tour.require(count)
+    try tour.check(count.label == "2 events", "Wrong event count")
+    try tour.require(tour.app.buttons["backupConfirm"])
   }
 }

@@ -5,7 +5,6 @@ extension ShippedFlowsTests {
   func settings(_ tour: QATour) {
     let app = tour.app
     let gear = app.buttons["settings"]
-    let estimate = app.buttons["nextFeedEstimate"]
     let enabled = app.switches["estimateEnabled"]
     let interval = app.buttons["feedInterval"]
     let done = app.buttons["settingsDone"]
@@ -15,17 +14,18 @@ extension ShippedFlowsTests {
       try tour.require(app.navigationBars["Today"])
       try tour.require(gear)
       try tour.check(gear.isHittable && gear.label == "Settings", "Settings gear unavailable")
+      try tour.check(!tour.element("versionFooter").exists, "Version is still on Today")
     }
-    tour.step("estimate-off") {
-      try tour.require(estimate)
-      try tour.reveal([estimate])
-      try tour.check(
-        estimate.label.contains("Open Settings to turn it on."), "Estimate link missing")
-    }
-    tour.step("settings-estimate") {
-      try tour.press(estimate)
+    tour.step("settings-open") {
+      try tour.press(gear)
       try tour.require(app.navigationBars["Settings"])
-      try tour.check(enabled.isHittable, "Estimate toggle is not visible on entry")
+      try tour.require(enabled)
+      try tour.check(enabled.isHittable, "Estimate toggle is not visible in Settings")
+      if interval.exists { try tour.press(enabled) }
+    }
+    estimateOffTap(tour, fromSettings: true)
+    tour.step("settings-estimate-on") {
+      try tour.check(!interval.exists, "Interval is visible before enabling the estimate")
       try tour.press(enabled)
       try tour.press(interval)
       try tour.press(app.buttons["2 h 30 min"])
@@ -39,14 +39,58 @@ extension ShippedFlowsTests {
       tour.relaunch()
       let around = tour.element("nextFeedEstimate")
       try tour.require(around)
+      try tour.reveal([around])
+      try tour.check(around.label.hasPrefix("Next feed estimate: around "), "Estimate is not on")
       try tour.check(around.label.contains("Every 2 h 30 min"), "Feed interval did not persist")
-      try tour.press(gear)
-      try tour.press(enabled)
-      try tour.check(!interval.exists, "Interval is visible with the estimate off")
-      try tour.press(done)
-      try tour.require(estimate)
     }
+    tour.launch("ax5", hour: "12")
+    estimateOffTap(tour)
+    nightOn(tour)
+  }
 
+  @MainActor
+  private func estimateOffTap(_ tour: QATour, fromSettings: Bool = false) {
+    let app = tour.app
+    let estimate = app.buttons["estimateSettings"]
+    tour.step("estimate-off-tap") {
+      if fromSettings { try tour.press(app.buttons["settingsDone"]) }
+      try tour.require(estimate)
+      try tour.reveal([estimate])
+      try tour.check(
+        estimate.label.contains("Next feed estimate is off")
+          && estimate.label.contains("Turn it on in Settings."), "Estimate link missing")
+      try tour.check(
+        estimate.frame.height >= 44 && estimate.frame.width >= 44, "Tap target too small")
+      try tour.press(estimate)
+      try tour.require(app.navigationBars["Settings"])
+      try tour.require(app.staticTexts["Next feed estimate"])
+      let enabled = app.switches["estimateEnabled"]
+      try tour.require(enabled)
+      try tour.check(enabled.isHittable, "Estimate toggle is not visible on entry")
+      tour.note = "Manual VoiceOver check: double-tap the off card; expect focus on the toggle."
+    }
+  }
+
+  @MainActor
+  private func nightOn(_ tour: QATour) {
+    let app = tour.app
+    tour.launch("light", useStoredNight: true, hour: "12")
+    tour.step("settings-night-on", mode: "night") {
+      try tour.press(app.buttons["settings"])
+      try tour.pressSettingsAction("nightPalette")
+      try tour.press(app.buttons["Off"])
+      try tour.press(app.buttons["settingsDone"])
+      try tour.require(app.navigationBars["Today"])
+      try tour.press(app.buttons["settings"])
+      try tour.pressSettingsAction("nightPalette")
+      try tour.press(app.buttons["On"])
+      try tour.press(app.buttons["settingsDone"])
+      try tour.require(app.navigationBars["Today"])
+      try tour.requireNightPixels()
+      tour.relaunch()
+      try tour.require(app.navigationBars["Today"])
+      try tour.requireNightPixels()
+    }
   }
 }
 
@@ -67,7 +111,7 @@ extension QATourTests {
       XCTAssertTrue(scroll.waitForExistence(timeout: 10))
       for _ in 0..<6 where !copy.isHittable { scroll.swipeUp() }
       press(copy)
-      XCTAssertTrue(element("appVersion").exists)
+      XCTAssertTrue(element("versionFooter").exists)
       XCTAssertTrue(app.staticTexts["Diagnostics copied."].exists)
     }
   }

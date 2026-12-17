@@ -15,12 +15,14 @@ struct EstimateBox: View {
       Button(action: openSettings) {
         card(
           Text("Next feed estimate is off"),
-          detail: Text("Open Settings to turn it on.")
+          detail: Text("Turn it on in Settings.")
         )
+        .frame(minHeight: Pebble.Size.minTapTarget)
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityIdentifier("nextFeedEstimate")
+      .accessibilityHint("Opens Settings")
+      .accessibilityIdentifier("estimateSettings")
     case .noFeed:
       card(Text("Next feed estimate: after the first feed"))
         .accessibilityIdentifier("nextFeedEstimate")
