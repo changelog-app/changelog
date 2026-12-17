@@ -341,6 +341,33 @@ class AdmissionTests(unittest.TestCase):
                     self.assertEqual((gates, self.writes), ([], ["enqueue"]))  # Factory-only PR: unchanged path.
                     idea.clear(), idea.update(saved)
 
+    def test_build_critic_starts_beside_ci_and_screenshots_link_once_green(self):
+        # Retro 2026-12-17: request the critic at the first finished head, not after green.
+        idea, gates, posted = {"number": 9, "state": "open", "labels": [{"name": "plan:posted"}]}, [], []
+        url = f"https://github.com/{self.repo}/actions/runs/5/artifacts/6"
+        def api(path, **kw):
+            return idea if path == "issues/9" else self.api(path, **kw)
+        def gate(n, head, p):
+            gates.append(n)
+            return None
+        def write(path, method, body):
+            posted.append(body["body"])
+            self.comments.append({"body": body["body"]})
+        self.p["body"], self.closes = "Fixes #9", [(9, None)]
+        with patch.object(a, "api", api), patch.object(a, "review_gate", gate), patch.object(a, "issue_write", write), \
+                patch.object(a.review, "screenshot_status", return_value=url):
+            with patch.object(a, "green", return_value=False):
+                self.assertEqual(a.reconcile(7), f"checks_waiting:{self.head}:{self.base}")
+            with patch.object(a, "required", return_value=[{"state": "FAILURE", "name": "ci-core"}]):
+                self.assertEqual(a.reconcile(7), f"checks_failed:{self.head}:{self.base}")
+            self.assertEqual((gates, posted, self.writes), ([7, 7], [], []))
+            with patch.object(a, "green", return_value=True):
+                self.assertIsNone(a.reconcile(7))
+                self.q["mergeQueueEntry"] = None
+                self.assertIsNone(a.reconcile(7))
+        self.assertEqual(posted, [f"Factory review screenshots (v1) {self.head}: {url}"])
+        self.assertEqual(self.writes, ["enqueue", "enqueue"])
+
     def test_local_idea_author_push_after_must_fix_is_the_one_fix_round(self):
         bot, old, new = {"id": 41898282}, "c" * 40, "d" * 40
         verdict = {"user": bot, "created_at": "t", "updated_at": "t",

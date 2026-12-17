@@ -297,9 +297,11 @@ jobs:
 
   paths:
     # Owner 2026-12-15: factory/docs-only PRs skip ci-ios. Any doubt or failure → ci-ios runs.
+    # Retro 2026-12-17: PR shards wait here (4 min, then while Copilot still works, ≤60 min) so a newer push
+    # cancels the run before it takes a Mac.
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 70
     permissions:
       contents: read
       pull-requests: read
@@ -319,6 +321,13 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: python3 -I scripts/ci_paths.py skip | tee -a "$GITHUB_OUTPUT"
+      - name: Wait for the last push and Copilot's session
+        if: github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 -I scripts/ci_paths.py debounce
 
   resolve:
     if: >-
@@ -437,7 +446,9 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'push' }}
     # Literal macos-26 (Xcode 26): CodeQL can't trace Swift under Xcode 27.
     runs-on: macos-26
-    timeout-minutes: 45
+    # 45 min cut every main build since #338 (supabase-swift under CodeQL tracing): simulator 29-35 min,
+    # then the device build hit the limit (runs 49952526769, 49973716778, 49987385145, 49994919553).
+    timeout-minutes: 60
     permissions:
       contents: read
       security-events: read
@@ -447,37 +458,13 @@ jobs:
           persist-credentials: false
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
-      # Swift CodeQL on main push rides the simulator build (#97 gap: default setup saw only Packages/Core).
-      # No upload: code scanning rejects advanced CodeQL while default setup is on (run 49530766262).
-      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        if: github.event_name == 'push'
-        with:
-          languages: swift
-          build-mode: manual
-      - name: Build unsigned simulator app
+      # Device build before CodeQL init (retro 2026-12-17): untraced 2.3 min, traced 5-11 (runs 49994919553,
+      # 50014633904). A warm simulator build can't help: the tracer's CODEQL_* env changes the build description,
+      # so the traced build re-resolves and recompiles every target anyway (probe 50014633904: 32.8 min).
+      - name: Build unsigned iPhone app
         run: |
           xcodegen generate
-          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-            -onlyUsePackageVersionsFromResolvedFile -sdk iphonesimulator -configuration Debug \
-            -derivedDataPath "$RUNNER_TEMP/derived" \
-            CODE_SIGNING_ALLOWED=NO build
-          ditto -c -k --sequesterRsrc --keepParent \
-            "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" \
-            "$RUNNER_TEMP/Changelog-simulator.zip"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Changelog-unsigned-simulator
-          path: ${{ runner.temp }}/Changelog-simulator.zip
-          if-no-files-found: error
-          retention-days: 7
-      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        if: github.event_name == 'push'
-        with:
-          category: /language:swift
-          upload: never
-          output: ${{ runner.temp }}/codeql
-      - name: Build unsigned iPhone app
-        run: bash scripts/build-unsigned-device.sh build
+          bash scripts/build-unsigned-device.sh build
       - name: Package device IPA
         run: |
           mkdir -p "$RUNNER_TEMP/device-ipa/Payload"
@@ -505,6 +492,34 @@ jobs:
           path: ${{ runner.temp }}/Changelog-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
+      # Swift CodeQL on main push rides the simulator build (#97 gap: default setup saw only Packages/Core).
+      # No upload: code scanning rejects advanced CodeQL while default setup is on (run 49530766262).
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: github.event_name == 'push'
+        with:
+          languages: swift
+          build-mode: manual
+      - name: Build unsigned simulator app
+        run: |
+          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
+            -onlyUsePackageVersionsFromResolvedFile -sdk iphonesimulator -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO build
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" \
+            "$RUNNER_TEMP/Changelog-simulator.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Changelog-unsigned-simulator
+          path: ${{ runner.temp }}/Changelog-simulator.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: github.event_name == 'push'
+        with:
+          category: /language:swift
+          upload: never
+          output: ${{ runner.temp }}/codeql
       - name: Fail on Swift findings
         if: github.event_name == 'push'
         env:
@@ -525,7 +540,8 @@ jobs:
       group: ${{ github.event_name == 'push' && 'main-qa-tour' || format('qa-tour-{0}', github.run_id) }}
       cancel-in-progress: ${{ github.event_name == 'push' }}
     runs-on: macos-26
-    timeout-minutes: 45
+    # 36-42 min before #354 added the growth and notes tour; 45 min cut runs 49952526769, 49994919553.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -583,7 +599,7 @@ jobs:
           fi
 
   testflight:
-    # Owner decision 2026-12-14: TestFlight install path. Inactive until the testflight environment has its secrets.
+    # Owner decision 2026-12-14: TestFlight install path. Missing settings fail the job; never a silent skip (#338 outage).
     # Upload only a tested tree: merge-group ci-ios passed on this SHA, or ci-ios ran here first.
     needs: [proof, ci-ios]
     if: >-
@@ -599,37 +615,13 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check TestFlight settings
-        id: ready
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-        run: |
-          if [[ -z "$ASC_KEY_ID" || -z "$ASC_ISSUER_ID" || -z "$ASC_KEY_P8" || -z "$TEAM_ID" ||
-                -z "$ASC_APP_ID" || -z "$SUPABASE_URL" || -z "$SUPABASE_PUBLISHABLE_KEY" ]]; then
-            echo "::notice::TestFlight upload skipped. Check ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID, ASC_APP_ID, SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in the testflight environment."
-            exit 0
-          fi
-          if [[ ! "$ASC_APP_ID" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::ASC_APP_ID must be the numeric App Store Connect app ID."
-            exit 1
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.ready.outputs.ready == 'true'
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Install pinned XcodeGen
-        if: steps.ready.outputs.ready == 'true'
         run: bash scripts/install-xcodegen.sh
       - name: Archive, cloud-sign and upload to TestFlight
-        if: steps.ready.outputs.ready == 'true'
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

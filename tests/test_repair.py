@@ -190,6 +190,48 @@ class RepairTests(unittest.TestCase):
             comments[:] = [verdict | forged]
             self.assertIsNone(self.worker["review_fix"](comments, REPO, 7, HEAD, 17))
 
+    def test_critic_must_fix_and_red_ci_on_one_head_share_one_round(self):
+        # Retro 2026-12-17: the critic now runs beside CI; Copilot fixes both in one round.
+        ago = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        url = f"https://github.com/{REPO}/pull/7#issuecomment-55"
+        verdict = {"user": {"id": 41898282}, "created_at": ago(5), "updated_at": ago(5), "html_url": url,
+                   "body": f"Factory review (v1) {HEAD}\n\nVerdict: must-fix\n\nMust-fix:\n- x\n\nNits:\n- none"}
+        comments, posts, runs = [verdict], [], []
+        def api(path, **_):
+            return (comments if "/comments?" in path else [] if "/timeline?" in path or "/annotations?" in path
+                    else PR | {"mergeable_state": "clean"})
+        def post(path, token, body):
+            posts.append(body)
+            comments.append({"user": OWNER | {"id": 17}, "body": body, "created_at": ago(0), "updated_at": ago(0)})
+            return comments[-1]
+        def job(name, status, conclusion=None):
+            return {"id": 5, "name": name, "app": {"id": 15368}, "head_sha": HEAD, "status": status, "conclusion": conclusion}
+        self.worker.update(api=api, credential=post, queue=lambda *_: "clear", api_pages=lambda _: [{"check_runs": runs}])
+        repair = lambda: self.worker["repair"](PR | {"mergeable_state": "clean"}, REPO, [], 17, "synthetic")
+        runs[:] = [job("ci-core", "completed", "success"), job("ci-ios-test", "in_progress")]
+        repair()
+        self.assertEqual(posts, [])  # Must-fix waits for this head's CI.
+        runs[:] = [job("ci-core", "completed", "success"), job("ci-ios-test", "completed", "failure")]
+        for _ in range(2):
+            repair()
+        self.assertEqual(posts, [f"@copilot Fix the must-fix items in the factory review: {url} Also fix the failed "
+                                 f"required checks on this head.\n\nFailed: ci-ios-test.\n\n<!-- factory-review-fix:v1:{HEAD} -->"])
+        # No verdict yet: a red head waits for its pending critic, then nudges alone.
+        asked = {"user": {"id": 41898282}, "body": f"<!-- factory-review-requested:v1:{HEAD} -->"}
+        comments[:], posts[:] = [asked | {"created_at": ago(10), "updated_at": ago(10)}], []
+        repair()
+        self.assertEqual(posts, [])
+        comments[:] = [asked | {"created_at": ago(31), "updated_at": ago(31)}]
+        repair()
+        self.assertEqual(len(posts), 1)
+        self.assertIn("<!-- factory-watchdog:nudge:v1:", posts[0])
+        # A verdict older than the hold goes alone rather than wait on starved CI.
+        comments[:], posts[:] = [verdict | {"created_at": ago(46), "updated_at": ago(46)}], []
+        runs[:] = [job("ci-core", "queued")]
+        repair()
+        self.assertEqual(posts, [f"@copilot Fix the must-fix items in the factory review: {url}\n\n"
+                                 f"<!-- factory-review-fix:v1:{HEAD} -->"])
+
     def test_diagnosis_gets_one_linked_copilot_round_and_replaces_the_generic_nudge(self):
         from scripts.factory import diagnose
         url = f"https://github.com/{REPO}/pull/7#issuecomment-77"

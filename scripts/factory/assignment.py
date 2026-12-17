@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 
+from scripts.ci_paths import touches
 from scripts.factory import decisions as d
 from scripts.factory.canary import canary_day
 from scripts.factory.owner_identity import is_owner
@@ -30,6 +31,10 @@ PATHS = re.compile(r"`((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLog
 # Never batch: sync rollout, data or journal format (Core), signing and entitlements, control plane.
 NEVER = re.compile(r"sync|^supabase/|^Packages/Core/Sources/|\.entitlements$|\.plist$|^scripts/testflight-upload\.sh$"
                    r"|^\.github/", re.I)
+# Retro 2026-12-17: 0.7 conflict merges per idea PR. Prefer the first ready plain idea whose plan touches no app
+# path an in-flight idea touches; all overlap -> FIFO head. Bounded look-ahead keeps the queue fair.
+LOOKAHEAD = 5
+FRESH_MAX = 10
 QUERY = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
 lastEditedAt timelineItems(last:100,itemTypes:[ASSIGNED_EVENT]){
 nodes{... on AssignedEvent{createdAt assignee{... on Bot{login} ... on User{login}}}}}
@@ -267,6 +272,36 @@ def partners(read, issues, seats, primary, paths, allowed):
     return found
 
 
+def unrecorded(read, fn, *args):
+    """Ordering reads only: kept out of the evidence the verifier replays; any failure → None (plain FIFO)."""
+    saved, read.checks = read.checks, {}
+    try:
+        return fn(*args)
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+        return None
+    finally:
+        read.checks = saved
+
+
+def plan_paths(read, number, plan=None):
+    """App paths (ci_paths TRIGGERS) named in the idea's plan comment, or its latest bot plan."""
+    plans = [c for c in read.comments(number)
+             if (c["id"] == plan if plan else d.bot(c) and c["body"].startswith("Factory plan (v1)"))]
+    return {p for c in plans[-1:] for p in PATHS.findall(c["body"]) if touches([p])}
+
+
+def in_flight(read, seats, pulls):
+    """App paths of seated work: an open PR's changed files, else a reserved idea's plan."""
+    numbers = {p["number"] for p in pulls}
+    found = set()
+    for n in seats:
+        if n in numbers:
+            found |= {f["filename"] for f in read(f"pulls/{n}/files?per_page=100") if touches([f["filename"]])}
+        else:
+            found |= plan_paths(read, n)
+    return found
+
+
 def select(repo, allowed, limit):
     if not 1 <= limit <= 999999999:
         raise ValueError("invalid assignment limit")
@@ -277,6 +312,7 @@ def select(repo, allowed, limit):
     seats = occupied(issues, [p for p in pulls if majors.get(p["number"]) != "expired"],
                      {n for n, state in majors.items() if state == "occupied"}, read)
     shared = read.checks.copy()
+    head, busy, looked = None, None, 0
     # FIFO; an unblocker jumps the line but never gets an extra seat. A verified canary jumps first and may take
     # one seat above the limit (coordinator 2026-12-16: canary jumps queue; gate measures liveness, not queue depth).
     for issue in sorted(issues, key=lambda i: (not canary_day(i), UNBLOCKER not in labels(i), i["created_at"], i["number"])):
@@ -310,15 +346,62 @@ def select(repo, allowed, limit):
             if "role" in grant:
                 grant["model"] = subprocess.check_output(["ruby", "scripts/factory/models.rb",
                     ".github/factory/models.yml", grant["role"]], text=True).strip()
-            return grant | {"number": n, "checks": read.checks, "role": grant.get("role", "major")} | (
+            result = grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")} | (
                 {"batch": batch} if batch else {})
+            # Canary, unblocker and major launches keep their FIFO place; only plain ideas yield to avoid overlap.
+            plain = "head" not in grant and not canary_day(issue) and UNBLOCKER not in labels(issue)
+            if head is None and (not plain or not seats):
+                return result
+            if not plain:
+                continue
+            head = head or result
+            busy = unrecorded(read, in_flight, read, seats, pulls) if busy is None else busy
+            if busy is None:
+                return head
+            mine = unrecorded(read, plan_paths, read, n, grant.get("plan"))
+            if mine is not None and not mine & busy:
+                return result
+            looked += 1
+            if looked >= LOOKAHEAD:
+                break
+    return head
+
+
+def freshness(repo, plan_id):
+    """Plan paths main changed or removed since the plan was posted (retro 2026-12-17: #343 step 5 named ci.yml
+    after #333 moved its extract step to ci-ios.sh). Advisory: paths only, never part of the replayed evidence."""
+    try:
+        plan = api(f"repos/{repo}/issues/comments/{int(plan_id)}")
+        paths = set(PATHS.findall(plan["body"]))
+        base = api(f"repos/{repo}/commits?sha=main&until={plan['created_at']}&per_page=1")[0]["sha"]
+        if not paths or not re.fullmatch(r"[a-f0-9]{40}", base):
+            return None
+        files = api(f"repos/{repo}/compare/{base}...main").get("files") or []
+    except (ValueError, KeyError, IndexError, TypeError, OSError, subprocess.SubprocessError):
+        return None
+    changed, removed = set(), set()
+    for f in files:
+        status, name, before = f.get("status"), f.get("filename"), f.get("previous_filename")
+        if name in paths:
+            (removed if status == "removed" else changed).add(name)
+        if status == "renamed" and before in paths:
+            removed.add(before)
+    fresh = {k: sorted(v)[:FRESH_MAX] for k, v in (("changed", changed - removed), ("removed", removed)) if v}
+    return fresh or None
+
+
+def annotate(repo, grant):
+    if grant and grant.get("plan") and (fresh := freshness(repo, grant["plan"])):
+        grant["fresh"] = fresh
+    return grant
 
 
 if __name__ == "__main__":
     allowed = json.loads(os.environ["ALLOWED_AUTHORS"])
     if not isinstance(allowed, list):
         raise ValueError("invalid author allowlist")
-    grant = select(os.environ["GITHUB_REPOSITORY"], frozenset(allowed), int(os.environ["ASSIGN_LIMIT"]))
+    grant = annotate(os.environ["GITHUB_REPOSITORY"],
+                     select(os.environ["GITHUB_REPOSITORY"], frozenset(allowed), int(os.environ["ASSIGN_LIMIT"])))
     if grant:
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print("grant=" + json.dumps(grant, separators=(",", ":")), file=out)

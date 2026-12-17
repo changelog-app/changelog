@@ -4,10 +4,15 @@
 # archive-time automatic signing wants a Development profile and fails on a team without devices.
 set -euo pipefail
 set +x
-: "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_KEY_P8:?}" "${TEAM_ID:?}" "${BUILD_NUMBER:?}"
+# Main pushes must upload: missing settings fail red, naming only the setting.
+missing=""
+for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM_ID:APPLE_TEAM_ID SUPABASE_URL SUPABASE_PUBLISHABLE_KEY BUILD_NUMBER; do
+  [[ -n "$(printenv "${name%%:*}" || true)" ]] || missing+=" ${name##*:}"
+done
+[[ -z "$missing" ]] || { echo "::error::TestFlight upload needs these testflight environment settings:$missing."; exit 1; }
 [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ && "$TEAM_ID" =~ ^[A-Z0-9]{10}$ && "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ &&
    "$ASC_ISSUER_ID" =~ ^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$ &&
-   "${ASC_APP_ID:-}" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Invalid TestFlight configuration format."; exit 1; }
+   "${ASC_APP_ID:-1}" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Invalid TestFlight configuration format."; exit 1; }
 
 umask 077
 dir="$RUNNER_TEMP/asc"
@@ -16,6 +21,11 @@ trap 'rm -rf "$dir"' EXIT
 key="$dir/AuthKey_$ASC_KEY_ID.p8"
 printf '%s\n' "$ASC_KEY_P8" > "$key"
 unset ASC_KEY_P8
+# Optional vars.ASC_APP_ID override; otherwise App Store Connect resolves the bundle ID to exactly one app.
+if [[ -z "${ASC_APP_ID:-}" ]]; then
+  ASC_APP_ID="$(python3 -I scripts/testflight_sync_gate.py app-id "$key")"
+  export ASC_APP_ID
+fi
 auth=(-allowProvisioningUpdates -authenticationKeyPath "$key"
       -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 

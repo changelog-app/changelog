@@ -2,6 +2,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import subprocess
 import tempfile
@@ -12,6 +13,18 @@ from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 IOS = "com.apple.CoreSimulator.SimRuntime.iOS-"
 SCRIPT = WORKFLOWS.parent.parent / "scripts" / "ci-ios.sh"
+GROUP = ["group.com.kivarsha.changelog"]
+
+
+def entitlement_dump(groups):
+    """llvm-objdump --macho --section=__TEXT,__entitlements rows: arm64 little-endian words, tail as bytes."""
+    plist = plistlib.dumps({"com.apple.security.application-groups": groups})
+    rows = []
+    for i in range(0, len(plist), 16):
+        words = [plist[j:j + 4] for j in range(i, min(i + 16, len(plist)), 4)]
+        hex_words = [word[::-1].hex() if len(word) == 4 else word.hex(" ") for word in words]
+        rows.append(f"{i:016x}\t{' '.join(hex_words)}\n")
+    return "".join(rows)
 
 
 def phone(name, number, available=True):
@@ -23,7 +36,7 @@ def phone(name, number, available=True):
 
 
 class CIIOSSimulatorTests(unittest.TestCase):
-    def run_build(self, *inventories, capture=False, boot_fails=False, shard="test"):
+    def run_build(self, *inventories, capture=False, boot_fails=False, shard="test", groups=(GROUP, GROUP)):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
         self.assertEqual(build["run"], f"bash scripts/ci-ios.sh {shard}")
@@ -54,6 +67,12 @@ elif sys.argv[1:3] == ["simctl", "boot"]:
     with open("build-args", "a") as log:
         print("boot", file=log)
     sys.exit(1 if os.environ.get("BOOT_FAILS") else 0)
+elif sys.argv[1:3] == ["llvm-objdump", "--macho"] and sys.argv[4:6] == [
+        "--no-leading-headers", "--section=__TEXT,__entitlements"]:
+    name = sys.argv[6].rsplit("/", 1)[1]
+    with open("build-args", "a") as log:
+        print(f"entitlements {name}", file=log)
+    sys.stdout.write(open("widget.hex" if name == "ChangelogWidgets" else "app.hex").read())
 else:
     sys.exit("Unexpected xcrun arguments")
 """,
@@ -62,12 +81,18 @@ else:
 if [ "$TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST" = 1 ]; then
     echo "capture increased contrast" >> build-args
 fi
+if [ "$TEST_RUNNER_FRESH_WIDGET_SIMULATOR" = 1 ]; then
+    echo "capture widgets" >> build-args
+fi
 printf '%s\\n' "$@" >> build-args
 """,
+                "codesign": '#!/bin/sh\n[ "$1" = --verify ] && printf "verify %s\\n" "${2##*/}" >> build-args\n',
             }.items():
                 stub = root / command
                 stub.write_text(script)
                 stub.chmod(0o755)
+            for bundle, entitlements in zip(("app", "widget"), groups):
+                (root / f"{bundle}.hex").write_text(entitlement_dump(entitlements))
             result = subprocess.run(
                 ["bash", str(SCRIPT), shard],
                 cwd=root, text=True, capture_output=True,
@@ -75,6 +100,7 @@ printf '%s\\n' "$@" >> build-args
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "INVENTORIES": json.dumps(inventories),
                     "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": directory,
+                    "GITHUB_OUTPUT": str(root / "output"),
                     **({"BOOT_FAILS": "1"} if boot_fails else {}),
                 },
             )
@@ -106,46 +132,62 @@ printf '%s\\n' "$@" >> build-args
         image = phone("iPhone 17", 1)  # The image's iPhone as is: the stub fails on `simctl create` or `delete`.
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [image]}}, capture=True, shard=shard)
         self.assertEqual(result.returncode, 0, result.stderr)
-        build = [
-            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
-            "-destination", f"platform=iOS Simulator,id={image['udid']}", "CODE_SIGNING_ALLOWED=NO",
-        ]
+        build = ["-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
+                 "-destination", f"platform=iOS Simulator,id={image['udid']}"]
+        if shard == "screens":  # Ad-hoc signed so the widget extension gets its App Group (#313).
+            build += ["-derivedDataPath", "/runner-temp/derived", "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-",
+                      "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM="]
+            checks = ["verify Changelog.app", "entitlements Changelog",
+                      "verify ChangelogWidgets.appex", "entitlements ChangelogWidgets"]
+        else:
+            build, checks = build + ["CODE_SIGNING_ALLOWED=NO"], []
         common = [*build, "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2"]
         # Build, then boot without waiting on data migration (stub fails on bootstatus); then test.
-        startup = [*build, "build-for-testing", "boot"]
-        self.assertEqual(args[:len(startup)], startup)
-        return common, args[len(startup):]
+        head = [*build, "build-for-testing", *checks, "boot"]
+        self.assertEqual(args[:len(head)], head)
+        return common, args[len(head):]
 
-    def test_pull_request_test_shard_captures_light_and_leaves_night_dark_and_contrast_to_screens(self):
+    def test_pull_request_test_shard_captures_light_and_night_and_leaves_night_ax_dark_and_contrast_to_screens(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
         common, args = self.capture_args("test")
-        night = [f"QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLog{m}" for m in ("Night", "NightAX")]
-        night += [f"QuickLogUITests/QuickLogScreenshotTests/testBackup{screen}Night" for screen in ("Export", "Restore", "Huckleberry")]
+        night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
                 ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         self.assertEqual(args, [
-            "appearance light", *common, *(f"-skip-testing:{t}" for t in night),
+            "appearance light", *common, f"-skip-testing:{night_ax}",
             *(f"-skip-testing:{t}" for t in dark), f"-skip-testing:{contrast}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
         ])
 
-    def test_pull_request_screens_shard_captures_night_then_dark_then_increased_contrast(self):
+    def test_pull_request_screens_shard_captures_night_ax_then_dark_then_increased_contrast_then_widgets(self):
         common, args = self.capture_args("screens")
-        night = [f"QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLog{m}" for m in ("Night", "NightAX")]
-        night += [f"QuickLogUITests/QuickLogScreenshotTests/testBackup{screen}Night" for screen in ("Export", "Restore", "Huckleberry")]
+        night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
                 ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
+        # Night-AX first: its retry absorbs a fresh-simulator launch timeout (#214). Widgets last and once, never
+        # retried (a retry finds them placed); their SpringBoard appearance switch left later launches light.
         self.assertEqual(args, [
-            "appearance light", *common, *(f"-only-testing:{t}" for t in night),
-            "-resultBundlePath", "/runner-temp/QuickLogNight.xcresult", "test-without-building",
+            "appearance light", *common, f"-only-testing:{night_ax}",
+            "-resultBundlePath", "/runner-temp/QuickLogNightAX.xcresult", "test-without-building",
             "appearance dark", *common, *(f"-only-testing:{t}" for t in dark),
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
             "increase_contrast enabled", "capture increased contrast", *common, f"-only-testing:{contrast}",
             "-resultBundlePath", "/runner-temp/QuickLogContrast.xcresult", "test-without-building",
-            "increase_contrast disabled",
+            "increase_contrast disabled", "appearance light",
+            "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests",
+            "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
         ])
+
+    def test_missing_app_group_stops_screens_before_any_test(self):
+        for groups, bundle in (((GROUP, []), "ChangelogWidgets.appex"), (([], GROUP), "Changelog.app")):
+            with self.subTest(bundle=bundle):
+                result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}},
+                                                    capture=True, shard="screens", groups=groups)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{bundle} lacks the widget App Group in its simulator entitlements", result.stdout)
+                self.assertNotIn("test-without-building", args)
 
     def test_screens_shard_never_runs_without_capture(self):
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, shard="screens")
@@ -182,7 +224,7 @@ printf '%s\\n' "$@" >> build-args
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True, shard="screens")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(args[-2:], ["build-for-testing", "boot"])
+        self.assertEqual(args[-2:], ["entitlements ChangelogWidgets", "boot"])
 
     def test_retries_then_uses_first_available_ios_iphone(self):
         fallback = phone("iPhone 16", 1)
@@ -207,11 +249,15 @@ printf '%s\\n' "$@" >> build-args
 class QuickLogScreenshotExportTests(unittest.TestCase):
     shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
              for mode in ("light", "dark", "night", "ax")]
-    shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
-              ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop", "save-failed")]
+    shots += [f"quick-log-{mode}-{state}" for mode in ("light", "dark", "night") for state in
+              ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
+               "bottle-sheet", "pump-sheet", "pump-after-stop")]
+    shots += [f"quick-log-{mode}-save-failed" for mode in ("light", "night")]
     shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
+    shots += ["quick-log-night-ax-both-bottom", "quick-log-night-ax-idle-bottom"]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
+    shots += [f"widget-home-{mode}" for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "night", "ax")]
 
@@ -228,7 +274,8 @@ case "$5:$7" in
     "$RUNNER_TEMP/QuickLog.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLog"|\
 "$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogDark"|\
 "$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogContrast"|\
-"$RUNNER_TEMP/QuickLogNight.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogNight") exit 0 ;;
+"$RUNNER_TEMP/QuickLogNightAX.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogNightAX"|\
+"$RUNNER_TEMP/Widget.xcresult:$RUNNER_TEMP/quick-log-attachments-Widget") exit 0 ;;
     *) exit 1 ;;
 esac
 """)
@@ -238,15 +285,17 @@ esac
                 "ScLbtAAAAABJRU5ErkJggg=="
             )
             def bundle(name):
+                if name.startswith("widget-"):
+                    return "-Widget"
                 if name.startswith(("quick-log-contrast-", "timeline-contrast-")):
                     return "-QuickLogContrast"
-                if "-night-" in name:
-                    return "-QuickLogNight"
+                if "-night-ax-" in name:
+                    return "-QuickLogNightAX"
                 if "-dark-" in name:
                     return "-QuickLogDark"
                 return "-QuickLog"
 
-            for suffix in ("-QuickLog", "-QuickLogNight", "-QuickLogDark", "-QuickLogContrast"):
+            for suffix in ("-QuickLog", "-QuickLogNightAX", "-QuickLogDark", "-QuickLogContrast", "-Widget"):
                 attachments = root / f"quick-log-attachments{suffix}"
                 attachments.mkdir()
                 by_test = {}
@@ -258,10 +307,11 @@ esac
                         "-QuickLogDark": "testSyntheticQuickLogDark",
                         "-QuickLogContrast": "testSyntheticQuickLogIncreasedContrast",
                         "-QuickLog": "testSyntheticQuickLog",
-                        "-QuickLogNight": "testSyntheticQuickLogNight",
+                        "-QuickLogNightAX": "testSyntheticQuickLogNightAX",
+                        "-Widget": "testSyntheticWidgets",
                     }[suffix]
-                    if "-night-ax-" in name:
-                        test = "testSyntheticQuickLogNightAX"
+                    if suffix == "-QuickLog" and "-night-" in name:
+                        test = "testSyntheticQuickLogNight"
                     if name.startswith("backup-"):
                         _, mode, screen = name.split("-")
                         test = f"testBackup{screen.title()}{mode.title()}"
@@ -269,7 +319,8 @@ esac
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
                     })
                 (attachments / "manifest.json").write_text(json.dumps([
-                    {"testIdentifier": f"QuickLogScreenshotTests/{test}()", "attachments": entries}
+                    {"testIdentifier": f"{'WidgetScreenshotTests' if test == 'testSyntheticWidgets' else 'QuickLogScreenshotTests'}/{test}()",
+                     "attachments": entries}
                     for test, entries in by_test.items()
                 ]))
             results = [subprocess.run(
@@ -295,6 +346,7 @@ esac
                 result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
+                        "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
                         "quick-log-contrast-night-2", "backup-night-export"):
             with self.subTest(invalid=invalid):

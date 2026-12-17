@@ -83,7 +83,7 @@ struct QuickLogView: View {
         }
       } else {
         journalScroll
-          .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+          .safeAreaInset(edge: .bottom, spacing: Pebble.Spacing.sectionGapToday) { dock }
           .scrollEdgeEffectStyle(.soft, for: .bottom)
       }
     }
@@ -94,6 +94,9 @@ struct QuickLogView: View {
     actions
       .padding(.horizontal, Pebble.Spacing.screenMargin)
       .padding(.bottom, Pebble.Size.LogButtonGrid.aboveTabBar)
+      .fixedSize(horizontal: false, vertical: true)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("logTray")
   }
 
   private var journalScroll: some View {
@@ -122,7 +125,8 @@ struct QuickLogView: View {
         }
       }
       .padding(.horizontal, Pebble.Spacing.screenMargin)
-      .padding(.vertical, Pebble.Spacing.sectionGapToday)
+      .padding(.top, Pebble.Spacing.sectionGapToday)
+      .padding(.bottom, typeSize.isAccessibilitySize ? Pebble.Spacing.sectionGapToday : 0)
     }
   }
 
