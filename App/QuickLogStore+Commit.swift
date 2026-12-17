@@ -16,6 +16,9 @@ struct RestoredSnapshot: Sendable {
 }
 
 extension QuickLogStore {
+  typealias JournalWrite =
+    @MainActor (Journal, SnapshotPublisher) async throws -> (Int, RestoredSnapshot?)
+
   func validation(for id: UUID, replacement: Entry?) -> String? {
     CorrectionValidator.validate(
       entryID: id, replacement: replacement, events: events, now: Date()
@@ -47,7 +50,20 @@ extension QuickLogStore {
     _ events: [CareEvent], journal: isolated Journal, publisher: SnapshotPublisher
   ) throws -> (Int, RestoredSnapshot?) {
     let count = try journal.restore(events)
-    // A later reload failure must not turn a verified restore into a failed write.
+    return snapshotAfterWrite(count, journal: journal, publisher: publisher)
+  }
+
+  static func confirmImport(
+    _ preview: HuckleberryPreview, journal: isolated Journal, publisher: SnapshotPublisher
+  ) throws -> (Int, RestoredSnapshot?) {
+    let count = try journal.confirmImport(preview)
+    return snapshotAfterWrite(count, journal: journal, publisher: publisher)
+  }
+
+  private static func snapshotAfterWrite(
+    _ count: Int, journal: isolated Journal, publisher: SnapshotPublisher
+  ) -> (Int, RestoredSnapshot?) {
+    // A later reload failure must not turn a verified write into a failed write.
     guard let snapshot = try? RestoredSnapshot(journal.load()) else { return (count, nil) }
     publisher.publish(snapshot.summary)
     return (count, snapshot)
@@ -87,6 +103,20 @@ extension QuickLogStore {
   func closedSessionBanner(_ result: CommitResult) -> Banner? {
     guard case .alreadyStopped(let author, let end) = result else { return nil }
     return session?.attribution(for: author).map { .alreadyStopped(by: $0, at: end) }
+  }
+
+  func staleStopMessage(for startID: UUID) -> String {
+    guard let value = entries.first(where: { $0.id == startID })?.value else {
+      return "This session is no longer running."
+    }
+    let end: Date?
+    switch value {
+    case .nursing(_, let date, _): end = date
+    case .pump(let date, _, _): end = date
+    default: end = nil
+    }
+    guard let end else { return "The running session changed. Check Timeline." }
+    return "Already stopped at \(end.formatted(date: .omitted, time: .shortened))."
   }
 
   func syncStatus(for entryID: UUID) -> SyncStatus? {

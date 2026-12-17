@@ -86,15 +86,29 @@ final class QuickLogStore {
   }
 
   func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
-    let canRestore = phase == .ready || phase == .unavailable
-    guard canRestore, failures.isEmpty else { throw BackupStoreError.notReady }
+    let count = try await updateJournal {
+      try await Self.restore(backup.events, journal: $0, publisher: $1)
+    }
+    defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
+    defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
+    return count
+  }
+
+  func previewImport(_ file: HuckleberryFile) async throws -> HuckleberryPreview {
+    try await journal.previewImport(file)
+  }
+
+  func confirmImport(_ preview: HuckleberryPreview) async throws -> Int {
+    try await updateJournal { try await Self.confirmImport(preview, journal: $0, publisher: $1) }
+  }
+
+  private func updateJournal(_ write: JournalWrite) async throws -> Int {
+    let canWrite = phase == .ready || phase == .unavailable
+    guard canWrite, failures.isEmpty else { throw BackupStoreError.notReady }
     let previousPhase = phase
     phase = .working
     do {
-      let (count, snapshot) = try await Self.restore(
-        backup.events, journal: journal, publisher: publisher)
-      defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
-      defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
+      let (count, snapshot) = try await write(journal, publisher)
       if count > 0 || banner == .unreadable {
         removedEntry = nil
         confirmedPumpStop = nil
@@ -367,20 +381,6 @@ extension QuickLogStore {
     show(.saved(event), id: event.id)
     phase = .ready
     savedCount += 1
-  }
-
-  private func staleStopMessage(for startID: UUID) -> String {
-    guard let value = entries.first(where: { $0.id == startID })?.value else {
-      return "This session is no longer running."
-    }
-    let end: Date?
-    switch value {
-    case .nursing(_, let date, _): end = date
-    case .pump(let date, _, _): end = date
-    default: end = nil
-    }
-    guard let end else { return "The running session changed. Check Timeline." }
-    return "Already stopped at \(end.formatted(date: .omitted, time: .shortened))."
   }
 
   private func updateUndo(for event: CareEvent) {

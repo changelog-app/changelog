@@ -4,6 +4,32 @@ import Testing
 
 @MainActor
 struct BackupStoreTests {
+  @Test func csvPreviewChangesNothingUntilConfirmedAndThenPublishes() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    let probe = SnapshotProbe()
+    let store = QuickLogStore(journal: journal, publisher: probe.publisher())
+    await store.refresh()
+    let originalCalls = probe.calls
+    let export = """
+      Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By
+      Diaper,2026-01-05 15:20,,,,,Pee:large,,
+      """
+    let file = try HuckleberryCSV.parse(Data(export.utf8), timeZone: .gmt)
+    let preview = try await store.previewImport(file)
+    #expect(preview.count == 1)
+    #expect(store.entries.isEmpty)
+    #expect(try await journal.load().isEmpty)
+    #expect(probe.calls == originalCalls)
+
+    #expect(try await store.confirmImport(preview) == 1)
+    let diaper = try #require(store.summary?.lastDiaper)
+    #expect(store.entries.map(\.id) == [diaper.id])
+    #expect(probe.calls.suffix(2) == [.write(feed: nil, diaper: diaper.date), .reload])
+    #expect(try await store.previewImport(file).count == 0)
+  }
+
   @Test func backupReadsTheJournalInsteadOfTheLastScreenSnapshot() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
