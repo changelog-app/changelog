@@ -106,6 +106,9 @@ private struct PebbleRoot: View {
       if scenePhase == .active {
         AccessibilityNotification.Announcement(announcement(for: event)).post()
       }
+      #if DEBUG && targetEnvironment(simulator)
+        if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
+      #endif
       do {
         let delay: Duration = if case .nursingStop = event.kind { .seconds(8) } else { .seconds(4) }
         try await Task.sleep(for: delay)

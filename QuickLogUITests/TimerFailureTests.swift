@@ -6,7 +6,9 @@ import XCTest
     func testTimerControlsPreserveFailedDiaperUntilRetry() {
       continueAfterFailure = false
       let app = XCUIApplication()
-      app.launchArguments = ["-syntheticJournal", "-syntheticSaveFailure", "diaper"]
+      app.launchArguments = [
+        "-syntheticJournal", "-syntheticSaveFailure", "diaper", "-syntheticKeepSavedBanner",
+      ]
       app.launch()
 
       let stopNursing = app.buttons["stopNursing"]
@@ -38,7 +40,9 @@ import XCTest
       stopNursing.tap()
       XCTAssertTrue(stopNursing.waitForNonExistence(timeout: 10))
       XCTAssertTrue(start.exists)
-      XCTAssertEqual(app.staticTexts["savedBanner"].label, "Feed saved on this iPhone")
+      XCTAssertTrue(
+        app.staticTexts["savedBanner"].wait(
+          for: \.label, toEqual: "Feed saved on this iPhone", timeout: 10))
       reveal(retry, in: scroll, towardTop: false)
       assertActionable(discard)
       assertActionable(stopPumping)
