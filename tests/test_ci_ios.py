@@ -183,7 +183,7 @@ printf '%s\\n' "$@" >> build-args
     def test_missing_app_group_stops_screens_before_any_test(self):
         for groups, bundle in (((GROUP, []), "ChangelogWidgets.appex"), (([], GROUP), "Changelog.app")):
             with self.subTest(bundle=bundle):
-                result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}},
+                result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}},
                                                     capture=True, shard="screens", groups=groups)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"{bundle} lacks the widget App Group in its simulator entitlements", result.stdout)
