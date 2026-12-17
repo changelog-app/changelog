@@ -14,7 +14,8 @@ struct MoreScreen: View {
           } else {
             SettingsPage(title: "Caregivers") {
               if store.syncEnabled {
-              Text("You and Partner share this practice journal. Your own journal stays separate.")
+                Text(
+                  "You and Partner share this practice journal. Your own journal stays separate.")
               } else {
                 Text("Sharing isn't available for this journal.")
               }

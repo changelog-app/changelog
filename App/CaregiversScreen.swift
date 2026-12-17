@@ -1,0 +1,203 @@
+import Core
+import CryptoKit
+import SwiftUI
+
+struct CaregiversScreen: View {
+  @State private var flow: CaregiverFlow
+  @State private var scanner = false
+  @State private var name = "You"
+  @FocusState private var editingName: Bool
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.pebbleMode) private var mode
+  @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.minTapTarget
+
+  init(store: QuickLogStore, account: any AccountService, directory: URL) {
+    var client: (any MembershipClient)?
+    var failUpgrade = false
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.enabled {
+        client = CaregiverQA.client(directory: directory)
+        failUpgrade = CaregiverQA.failUpgrade
+      } else {
+        client = LiveMembershipClient()
+      }
+    #else
+      client = LiveMembershipClient()
+    #endif
+    let project: String
+    switch SyncConfig.current {
+    case .configured(let url, _):
+      project = SHA256.hash(data: Data(url.absoluteString.utf8)).map {
+        String(format: "%02x", $0)
+      }.joined()
+    case .notConfigured:
+      project = "unconfigured"
+    }
+    _flow = State(
+      initialValue: CaregiverFlow(
+        account: account, client: client, directory: directory, project: project,
+        realJournal: store.sharingSourceJournal, failUpgrade: failUpgrade,
+        refreshJournal: store.refresh))
+  }
+
+  var body: some View {
+    SettingsPage(title: "Caregivers") {
+      if !SyncPolicy.realDataEnabled {
+        Label("Practice journal", systemImage: "book.closed")
+          .font(.headline)
+        Text("Only practice entries are used here. Your own journal stays on this iPhone.")
+      }
+      switch flow.account.state {
+      case .notConfigured:
+        Text("Sync isn't set up in this build.")
+      case .recoveryUnavailable, .deletionRecovery:
+        Text("Open Account to finish your account request before sharing.")
+      case .signedOut, .signedIn:
+        content
+      }
+      if flow.busy { ProgressView("Please wait") }
+      if let message = flow.message {
+        Text(message).accessibilityIdentifier("caregiverError")
+      }
+    }
+    .buttonStyle(.bordered)
+    .controlSize(.large)
+    .disabled(flow.busy)
+    .navigationBarBackButtonHidden(flow.busy)
+    .refreshable { await flow.refresh() }
+    .task(id: scenePhase) {
+      if scenePhase == .active { await flow.refresh() }
+    }
+    .onChange(of: flow.currentUser) {
+      Task { await flow.refresh() }
+    }
+    .onChange(of: flow.message) {
+      if let message = flow.message { AccessibilityNotification.Announcement(message).post() }
+    }
+    .sheet(isPresented: $scanner) {
+      CaregiverScanner { value in flow.scan(value) }
+    }
+  }
+
+  @ViewBuilder private var content: some View {
+    switch flow.page {
+    case .opening:
+      if flow.message != nil { refreshButton } else { ProgressView("Checking sharing") }
+    case .home:
+      Button(
+        SyncPolicy.realDataEnabled ? "Create a shared log" : "Try sharing with practice entries"
+      ) {
+        flow.startCreate()
+      }
+      .accessibilityIdentifier("caregiverCreate")
+      Button("Join a partner’s log") { scanner = true }
+        .accessibilityIdentifier("caregiverJoin")
+    case .create: profile(joining: false)
+    case .join: profile(joining: true)
+    case .owner:
+      owner
+    case .waiting:
+      heading("Waiting for approval", id: "caregiverWaiting")
+      Text(
+        "Ask your partner to open Caregivers and approve your request. Your entries haven’t been shared."
+      )
+      refreshButton
+    case .choice(let summary):
+      heading(Self.prompt(summary), id: "caregiverSummary")
+      Text("Add includes these entries in the shared log.")
+      Text(
+        "Archive keeps a copy on this iPhone for export and hides the entries from the shared timeline."
+      )
+      action("Add", id: "caregiverAdd") { await flow.choose(.add) }
+      action("Archive", id: "caregiverArchive") { await flow.choose(.archive) }
+    case .resuming(let choice):
+      Text(choice == .add ? "Finish adding your entries." : "Finish archiving your entries.")
+      action("Continue", id: "caregiverResume") { await flow.choose(choice) }
+    case .joined(let count):
+      heading("You’ve joined the log.", id: "caregiverJoined")
+      Text(
+        count == 1
+          ? "1 entry in this log on your iPhone." : "\(count) entries in this log on your iPhone."
+      )
+      .accessibilityIdentifier("caregiverPracticeCount")
+      refreshButton
+    }
+  }
+
+  @ViewBuilder private func profile(joining: Bool) -> some View {
+    if flow.account.state != .signedIn {
+      Text(joining ? "Sign in to ask to join your partner’s log." : "Sign in to create your log.")
+      AppleSignInControl(style: mode == .light ? .black : .white) {
+        Task { await flow.signIn() }
+      }
+      .id(mode == .light)
+      .frame(height: max(signInHeight, Pebble.Size.minTapTarget))
+    } else {
+      Text("What should your partner call you?")
+        .font(.headline)
+      TextField("Display name", text: $name)
+        .textFieldStyle(.roundedBorder)
+        .accessibilityIdentifier("caregiverName")
+        .focused($editingName)
+        .submitLabel(.done)
+        .onSubmit { editingName = false }
+      Text("Use 1 to 40 characters. A nickname is fine.")
+      action(joining ? "Ask to join" : "Create log", id: "caregiverSubmit") {
+        editingName = false
+        await flow.submit(name: name)
+      }
+      .disabled(
+        !(1...40).contains(
+          name.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count))
+    }
+    Button("Cancel") { flow.cancelProfile() }
+  }
+
+  @ViewBuilder private var owner: some View {
+    heading("You own this log.", id: "caregiverOwner")
+    if let invite = flow.invite {
+      CaregiverInviteCode(invite: invite) { Task { await flow.makeInvite() } }
+    } else {
+      action("Invite partner", id: "caregiverInvite") { await flow.makeInvite() }
+    }
+    ForEach(flow.requests) { member in
+      heading("\(member.displayName) wants to join", id: "caregiverRequest")
+      Text("Check that this is your partner before you approve.")
+      action("Approve", id: "caregiverApprove") { await flow.decide(member, approve: true) }
+        .accessibilityLabel("Approve \(member.displayName)")
+      action("Decline", id: "caregiverDecline") { await flow.decide(member, approve: false) }
+        .accessibilityLabel("Decline \(member.displayName)")
+    }
+    refreshButton
+  }
+
+  private var refreshButton: some View {
+    action("Refresh", id: "caregiverRefresh") { await flow.refresh() }
+  }
+
+  private func heading(_ title: String, id: String) -> some View {
+    Text(title).font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier(id)
+  }
+
+  private func action(
+    _ title: String, id: String, perform: @escaping @MainActor () async -> Void
+  ) -> some View {
+    Button(title) { Task { await perform() } }
+      .accessibilityIdentifier(id)
+  }
+
+  private static func prompt(_ summary: JoinSummary) -> String {
+    guard let first = summary.firstDay, let last = summary.lastDay else {
+      return "This iPhone has no entries. How would you like to join?"
+    }
+    let style = Date.FormatStyle().month(.abbreviated).day()
+    let dateStyle =
+      Calendar.current.isDate(first, equalTo: last, toGranularity: .year) ? style : style.year()
+    let range =
+      first == last
+      ? "on \(first.formatted(dateStyle))"
+      : "from \(first.formatted(dateStyle)) to \(last.formatted(dateStyle))"
+    let entries = summary.count == 1 ? "entry" : "entries"
+    return "This iPhone has \(summary.count) \(entries) \(range). Add them to the shared log?"
+  }
+}

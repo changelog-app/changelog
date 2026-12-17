@@ -1,0 +1,70 @@
+import Core
+import Foundation
+import Testing
+
+#if DEBUG
+  @MainActor
+  struct CaregiverFlowTests {
+    @Test
+    func spentInviteRecoversWithoutHistoryAccessUntilApprovalAndChoice() async throws {
+      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let real = Journal(url: directory.appending(path: "private/events.jsonl"))
+      let journal = try SharingJournal.select(directory: directory, realJournal: real)
+      let caregiverID = try await journal.prepareSharing()
+      let hub = InMemoryMembershipHub()
+      let ownerID = UUID()
+      let userID = UUID()
+      let owner = hub.endpoint(userID: ownerID)
+      let guest = hub.endpoint(userID: userID)
+      let logID = UUID()
+      let entry = CareEvent(kind: .note("Sample shared entry"))
+      let line = try #require(String(data: JSONEncoder().encode(entry), encoding: .utf8))
+      hub.seed(logID: logID, ownerID: ownerID, lines: [line])
+      let invite = try await owner.createInvite(logID: logID)
+      _ = try await guest.acceptInvite(
+        code: invite.code, displayName: "Sample", caregiverID: caregiverID)
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+      func launch() -> CaregiverFlow {
+        CaregiverFlow(
+          account: account, client: guest, directory: directory, project: "test", realJournal: real)
+      }
+
+      // No app response or membership file survived redemption.
+      let flow = launch()
+      await flow.refresh()
+      guard case .waiting = flow.page else {
+        Issue.record("Did not recover pending request")
+        return
+      }
+      await flow.choose(.add)
+      #expect(!(try await journal.load()).contains(where: { $0.id == entry.id }))
+
+      try await owner.approve(logID: logID, userID: userID)
+      await flow.refresh()
+      guard case .choice(let summary) = flow.page else {
+        Issue.record("Missing history choice")
+        return
+      }
+      #expect(summary.count == 2)
+      #expect(!(try await journal.load()).contains(where: { $0.id == entry.id }))
+      await flow.choose(.archive)
+      expectArchived(flow)
+
+      try CaregiverMembershipFile(directory: directory, project: "test", userID: userID).clear()
+      let resumed = launch()
+      await resumed.refresh()
+      expectArchived(resumed)
+      #expect(!(FileManager.default.fileExists(atPath: directory.appending(path: "private").path)))
+    }
+
+    private func expectArchived(_ flow: CaregiverFlow) {
+      guard case .joined(let count) = flow.page else {
+        Issue.record("Expected joined log after Archive")
+        return
+      }
+      #expect(count == 1)
+    }
+  }
+#endif

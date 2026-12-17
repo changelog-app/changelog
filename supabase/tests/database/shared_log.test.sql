@@ -11,6 +11,9 @@ select no_plan();
 \set third_cg '10000000-0000-4000-8000-000000000003'
 
 insert into auth.users(id) values (:'owner'), (:'guest'), (:'third');
+insert into auth.identities(user_id, provider_id, provider, identity_data)
+select id, id::text, 'apple', jsonb_build_object('sub', id)
+from auth.users where id in (:'owner', :'guest', :'third');
 select json_build_object('sub', :'owner', 'role', 'authenticated')::text as owner_claims,
        json_build_object('sub', :'guest', 'role', 'authenticated')::text as guest_claims,
        json_build_object('sub', :'third', 'role', 'authenticated')::text as third_claims \gset
@@ -22,9 +25,14 @@ select is((select owner_id from logs where id = :'log' and practice), :'owner'::
 select ok(is_member(:'log'), 'owner starts active');
 select is((select caregiver_id from members where log_id = :'log' and role = 'owner'), :'owner_cg'::uuid,
           'owner has supplied caregiver ID');
-select create_invite(:'log') as code, create_invite(:'log') as expired, create_invite(:'log') as spare \gset
+select create_invite(:'log', true) as issued, create_invite(:'log', true)->>'code' as expired,
+       create_invite(:'log', true)->>'code' as spare \gset
+select :'issued'::jsonb->>'code' as code \gset
 
 reset role;
+select is((:'issued'::jsonb->>'expires_at')::timestamptz,
+          (select expires_at from invites where code_hash = sha256(convert_to(:'code', 'UTF8'))),
+          'owner sees exact server expiry');
 select ok((select expires_at between now() + interval '10 minutes'
                                  and clock_timestamp() + interval '10 minutes'
            from invites where code_hash = sha256(convert_to(:'code', 'UTF8'))),
@@ -33,7 +41,7 @@ update invites set expires_at = now() - interval '1 second' where code_hash = sh
 
 set local role authenticated;
 set local request.jwt.claims to :'owner_claims';
-select throws_ok(format('select accept_invite(%L, %L, %L)', :'spare', 'Owner', :'owner_cg'),
+select throws_ok(format('select accept_invite(%L, %L, %L, true)', :'spare', 'Owner', :'owner_cg'),
                  '22023', null, 'existing member cannot accept another invite');
 select ($$ {"v":2,"id":"20000000-0000-4000-8000-000000000001","type":"bottle","at":100,$$ ||
         $$"by":"10000000-0000-4000-8000-000000000001","hlc":[101,3]} $$)::text as line \gset
@@ -71,11 +79,21 @@ select is_empty('select * from logs', 'stranger cannot read log');
 select is_empty('select * from events', 'stranger cannot read events');
 select is_empty('select * from summary', 'stranger cannot read summary');
 select is_empty('select * from members', 'stranger cannot read members');
-select throws_ok(format('select accept_invite(%L, %L, %L)', 'not-a-code', 'Guest', :'guest_cg'),
+select throws_ok(format('select accept_invite(%L, %L, %L, true)', 'not-a-code', 'Guest', :'guest_cg'),
                  '22023', null, 'unknown invite denied');
-select throws_ok(format('select accept_invite(%L, %L, %L)', :'expired', 'Guest', :'guest_cg'),
+select throws_ok(format('select accept_invite(%L, %L, %L, true)', :'expired', 'Guest', :'guest_cg'),
                  '22023', null, 'expired invite denied');
-select is(accept_invite(:'code', 'Guest', :'guest_cg'), :'log'::uuid, 'invite returns joined log');
+select throws_ok(format('select accept_invite(%L, %L, %L, false)', :'code', 'Guest', :'guest_cg'),
+                 '22023', null, 'real journal cannot accept practice invitation');
+select is(accept_invite(:'code', 'Guest', :'guest_cg', true), :'log'::uuid,
+          'scope mismatch did not consume invite');
+select is(membership_status(:'log', true), 'pending', 'own pending status visible');
+select is(membership_status(:'log', false), 'removed', 'wrong scope does not expose status');
+select is((select log_id from membership_for_caregiver(:'guest_cg', true)), :'log'::uuid,
+          'pending member recovers spent invite');
+select is((select log_id from membership_for_caregiver(:'guest_cg', false)), null::uuid, 'recovery checks journal scope');
+select is((select log_id from membership_for_caregiver(:'owner_cg', true)), null::uuid,
+          'recovery cannot impersonate caregiver ID');
 select is((select status from members), 'pending', 'pending user sees only own membership');
 select ok(not is_member(:'log'), 'pending user not active');
 select is_empty('select * from logs', 'pending user cannot read log');
@@ -89,9 +107,9 @@ select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log'
                  '42501', null, 'pending user cannot append');
 
 set local request.jwt.claims to :'third_claims';
-select throws_ok(format('select accept_invite(%L,%L,%L)', :'code', 'Third', :'third_cg'),
+select throws_ok(format('select accept_invite(%L,%L,%L,true)', :'code', 'Third', :'third_cg'),
                  '22023', null, 'different user cannot reuse consumed invite');
-select accept_invite(:'spare', 'Third', :'third_cg') as pending_log \gset
+select accept_invite(:'spare', 'Third', :'third_cg', true) as pending_log \gset
 set local request.jwt.claims to :'owner_claims';
 select approve_member(:'log', :'guest');
 set local request.jwt.claims to :'guest_claims';
@@ -109,7 +127,7 @@ select is_empty(format('update members set display_name = %L where user_id = %L 
                 'cannot edit another display name');
 select throws_ok('update members set role = ''owner''', '42501', null, 'cannot grant self owner role');
 select create_log('Guest', gen_random_uuid(), false) as separate_log \gset
-select throws_ok(format('select create_invite(%L)', :'log'), '42501', null, 'owner of another log cannot invite here');
+select throws_ok(format('select create_invite(%L, true)', :'log'), '42501', null, 'owner of another log cannot invite here');
 select throws_ok(format('select approve_member(%L,%L)', :'log', :'third'), '42501', null,
                  'owner of another log cannot approve here');
 select is_empty(format('delete from members where log_id = %L and user_id = %L returning 1', :'log', :'third'),
