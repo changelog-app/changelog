@@ -1,0 +1,4 @@
+{"id":"00000000-0000-4000-8000-000000000341","date":818391600,"kind":{"growth":{"_0":{"weight":{"unit":"kilograms","value":4.1},"length":{"unit":"centimeters","value":53}}}}}
+{"id":"00000000-0000-4000-8000-000000000342","date":818478000,"kind":{"growth":{"_0":{"weight":{"unit":"kilograms","value":4.2},"length":{"unit":"centimeters","value":54}}}}}
+{"id":"00000000-0000-4000-8000-000000000343","date":818564400,"kind":{"nursingStart":{"side":"left"}}}
+{"id":"00000000-0000-4000-8000-000000000344","date":818564460,"kind":{"pumpStart":{}}}
