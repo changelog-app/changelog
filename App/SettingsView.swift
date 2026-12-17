@@ -15,6 +15,11 @@ struct SettingsView: View {
   @State private var copied = false
   @State private var didFocusEstimate = false
 
+  init(store: QuickLogStore, focusEstimate: Bool) {
+    self.store = store
+    self.focusEstimate = focusEstimate
+  }
+
   var body: some View {
     NavigationStack {
       ScrollViewReader { proxy in
