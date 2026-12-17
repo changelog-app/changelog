@@ -8,6 +8,8 @@
     "ax5:growth-open",
     "ax5:measurement-editor",
     "ax5:measurement-save",
+    "ax5:settings",
+    "ax5:settings-about",
     "ax5:tab-title-today"
   ],
   [
@@ -21,6 +23,8 @@
     "dark:note-edit",
     "dark:note-editor",
     "dark:note-save",
+    "dark:settings",
+    "dark:settings-about",
     "dark:timeline-add-menu"
   ],
   [
@@ -69,6 +73,10 @@
     "light:privacy-today",
     "light:pump-stop-amount",
     "light:reduce-motion",
+    "light:settings",
+    "light:settings-about",
+    "light:settings-estimate",
+    "light:settings-gear",
     "light:shortcut-bottle",
     "light:shortcut-diaper",
     "light:shortcut-last-feed",
@@ -96,6 +104,8 @@
     "night:note-edit",
     "night:note-editor",
     "night:note-save",
+    "night:settings",
+    "night:settings-about",
     "night:tab-title-growth",
     "night:tab-title-timeline",
     "night:tab-title-today",

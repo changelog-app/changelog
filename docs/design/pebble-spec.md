@@ -28,9 +28,13 @@ There are three palettes:
 | `dark` | System dark appearance, night off | Depth, no grain |
 | `night` | Night palette active | App-owned. Flat, warm amber on black |
 
-Night setting: Settings > Display > Night palette, with **Off**, **On** and **Automatic** (default). Automatic is active from 10:00 PM to 6:00 AM local time. Store it in `@AppStorage("nightPalette")`.
-Until Changelog has a Settings screen, use iOS Settings › Apps › Changelog › Display › Night palette.
-Feed interval sits beside Night palette. Default: Off.
+Open Settings with the gear at the top left of Today. Sections: Next feed estimate, Display, Units, Data, About. iOS Settings keeps system permissions such as notifications and Siri.
+
+Next feed estimate defaults to Off. Turning it on uses the last chosen interval, or 3 h if none. Store Off as `0` in `nextFeedIntervalMinutes`.
+
+Display > Night palette: **Off**, **On** or **Automatic** (default). Automatic is active from 10:00 PM to 6:00 AM local time. Store it in `@AppStorage("nightPalette")`.
+
+Units uses the bottle and growth preferences that backup exports and restores. Data opens backup export, restore and Huckleberry import. About shows version and build, sync status when enabled and the last successful backup share when known. Copy diagnostics includes only app version, build and sync status when enabled.
 
 Resolve the mode once at the root and pass it down:
 
@@ -473,7 +477,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - "Next feed estimate: around 5:15 PM"
 - "Every 2 h 30 min, from your setting"
 - "Next feed estimate is off"
-- "Turn it on in Settings › Apps › Changelog › Feed interval."
+- "Open Settings to turn it on." The whole card opens Settings at Next feed estimate.
 - "Next feed estimate: after the first feed"
 
 **Timeline**

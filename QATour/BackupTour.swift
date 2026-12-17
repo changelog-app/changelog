@@ -5,14 +5,13 @@ extension ShippedFlowsTests {
   func backup(_ tour: QATour) {
     let app = tour.app
     tour.launch("light", extra: ["-qaBackupFixture", "YES"])
-    let settings = app.buttons["backupSettings"]
+    let settings = app.buttons["settings"]
     tour.step("backup-export") {
       try tour.press(app.buttons["logDiaper"])
       try tour.press(app.buttons["Dirty"])
       try tour.require(tour.banner("Dirty diaper saved on this iPhone"))
-      try tour.press(app.buttons["journalMenu"])
       try tour.press(settings)
-      try tour.press(app.buttons["backupExport"])
+      try tour.pressSettingsAction("backupExport")
       try tour.require(tour.element("backupExportNotice"))
       try tour.require(app.buttons["backupShare"])
     }
@@ -26,15 +25,13 @@ extension ShippedFlowsTests {
   @MainActor
   private func restore(_ tour: QATour) {
     let app = tour.app
-    let settings = app.buttons["backupSettings"]
-    let choose = app.buttons["backupImport"]
+    let settings = app.buttons["settings"]
     let confirm = app.buttons["backupConfirm"]
     tour.step("backup-preview") {
       // Leave the system share sheet without choosing a destination.
       tour.relaunch()
-      try tour.press(app.buttons["journalMenu"])
       try tour.press(settings)
-      try tour.press(choose)
+      try tour.pressSettingsAction("backupImport")
       let count = tour.element("backupCount")
       try tour.require(count)
       try tour.check(count.label == "2 events", "Wrong event count")
@@ -44,21 +41,20 @@ extension ShippedFlowsTests {
     }
     tour.step("backup-cancel") {
       try tour.press(app.buttons["backupCancel"])
-      try tour.press(app.buttons["backupDone"])
+      try tour.press(app.buttons["settingsDone"])
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.row("Diaper, dirty"))
       try tour.check(tour.rows("").count == 1, "Cancel changed the journal")
     }
     tour.step("backup-restore") {
       try tour.press(tour.tab("Today"))
-      try tour.press(app.buttons["journalMenu"])
       try tour.press(settings)
-      try tour.press(choose)
+      try tour.pressSettingsAction("backupImport")
       try tour.press(confirm)
       try tour.require(tour.labeled("Restored 2 events."))
     }
     tour.step("backup-import-again") {
-      try tour.press(choose)
+      try tour.pressSettingsAction("backupImport")
       try tour.press(confirm)
       try tour.require(tour.labeled("Already up to date."))
     }

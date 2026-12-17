@@ -31,8 +31,7 @@ final class ShippedFlowsTests: XCTestCase {
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.app.staticTexts["No entries yet."])
     }
-    tour.launch("light")
-    tour.estimate("estimate-off", prefix: "Next feed estimate is off")
+    settings(tour)
     practiceSync(tour)
     practiceStaleStop(tour)
     quickLog(tour)

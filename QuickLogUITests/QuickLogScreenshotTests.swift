@@ -40,10 +40,10 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.terminate()
     app.launchArguments.removeLast(2)
     app.launch()
-    let estimate = element("nextFeedEstimate", in: app)
+    let estimate = app.buttons["nextFeedEstimate"]
     XCTAssertTrue(estimate.waitForExistence(timeout: 10))
     XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate is off"))
-    XCTAssertTrue(estimate.label.contains("Settings › Apps › Changelog › Feed interval"))
+    XCTAssertTrue(estimate.label.contains("Open Settings to turn it on."))
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
     (light + [lightEstimate] + entriesLight).forEach(add)
     (accessibility + [axEstimate, axNursing] + entriesAX).forEach(add)
@@ -251,12 +251,11 @@ extension QuickLogScreenshotTests {
     let bottle = element("lastBottle", in: app)
     let diaper = element("lastDiaper", in: app)
 
-    let footer = element("versionFooter", in: app)
     let scroll = app.scrollViews.firstMatch
     let controls = ["logBottle", "stopNursing", "logDiaper", "logPump", "switchSide"].map {
       app.buttons[$0]
     }
-    var remaining = [feed, bottle, diaper, footer] + controls
+    var remaining = [feed, bottle, diaper] + controls
     var attachments: [XCTAttachment] = []
     for page in 1...7 {
       attachments.append(

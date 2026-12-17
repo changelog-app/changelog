@@ -18,6 +18,7 @@ final class QATourTests: TourCase {
       pinnedControls()
       bottleSheet()
       growthAndNotes()
+      captureSettings(mode)
       return finishTour()
     }
     home()
@@ -41,6 +42,7 @@ final class QATourTests: TourCase {
       siri()
       nursingLastFeedOrder()
     }
+    captureSettings(mode)
     finishTour()
   }
 

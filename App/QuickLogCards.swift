@@ -4,6 +4,7 @@ import SwiftUI
 struct EstimateBox: View {
   let estimate: NextFeedEstimate
   let intervalMinutes: Int
+  let openSettings: () -> Void
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.colorSchemeContrast) private var contrast
@@ -11,17 +12,24 @@ struct EstimateBox: View {
   var body: some View {
     switch estimate {
     case .off:
-      card(
-        Text("Next feed estimate is off"),
-        detail: Text("Turn it on in Settings › Apps › Changelog › Feed interval.")
-      )
+      Button(action: openSettings) {
+        card(
+          Text("Next feed estimate is off"),
+          detail: Text("Open Settings to turn it on.")
+        )
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("nextFeedEstimate")
     case .noFeed:
       card(Text("Next feed estimate: after the first feed"))
+        .accessibilityIdentifier("nextFeedEstimate")
     case .running:
       EmptyView()
     case .around(let date):
       let time = Text(date.formatted(date: .omitted, time: .shortened)).bold()
       card(Text("Next feed estimate: around \(time)"), detail: intervalFootnote)
+        .accessibilityIdentifier("nextFeedEstimate")
     }
   }
 
@@ -61,7 +69,6 @@ struct EstimateBox: View {
         )
     }
     .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("nextFeedEstimate")
   }
 }
 
