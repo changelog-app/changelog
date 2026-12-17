@@ -303,6 +303,10 @@ class AssignmentTests(unittest.TestCase):
                     return opened.called
 
             self.assertTrue(verify(grant))
+            self.assertTrue(verify(grant | {"fresh": {"changed": ["App/QuickLogView.swift"]}}))
+            for bad in ({}, {"changed": []}, {"changed": ["docs/x.md"]}, {"gone": ["App/x.swift"]}, {"changed": ["App/x.swift"] * 11}):
+                with self.subTest(fresh=bad), self.assertRaises(ValueError):
+                    verify(grant | {"fresh": bad})
             for bad in [{"checks": {}}, {"number": 2}, {"plan": 15}, {"role": "major"}, {"query": a.QUERY},
                         *[{"checks": {k: v for k, v in grant["checks"].items() if k != missing}} for missing in grant["checks"]]]:
                 with self.subTest(bad=bad), self.assertRaises((ValueError, KeyError)):
@@ -351,6 +355,39 @@ class AssignmentTests(unittest.TestCase):
             self.assertIn(part, text)
         for bad in ([{"number": 8, "plan": 0}], [{"number": 8}] , [{"number": 8, "plan": 1}] * 3):
             with self.subTest(bad=bad), patch.dict(os.environ, GRANT=json.dumps(grant | {"batch": bad}), GITHUB_REPOSITORY=REPO), \
+                    patch("subprocess.check_output") as api, self.assertRaises(ValueError):
+                exec(code, {})
+            api.assert_not_called()
+
+    def test_plan_freshness_names_paths_main_changed_or_removed_since_the_plan(self):
+        # Retro 2026-12-17: #343 step 5 named the ci.yml extract after #333 moved it to scripts/ci-ios.sh.
+        base = "c" * 40
+        plan = {"created_at": "2026-12-16T02:00:00Z",
+                "body": "Factory plan (v1)\n`.github/workflows/ci.yml` `scripts/ci-ios.sh` `App/Old.swift` `App/Gone.swift`"}
+        files = [{"filename": ".github/workflows/ci.yml", "status": "modified"},
+                 {"filename": "App/New.swift", "previous_filename": "App/Old.swift", "status": "renamed"},
+                 {"filename": "App/Gone.swift", "status": "removed"}, {"filename": "docs/x.md", "status": "modified"}]
+        reads = {f"repos/{REPO}/issues/comments/11": plan, f"repos/{REPO}/compare/{base}...main": {"files": files},
+                 f"repos/{REPO}/commits?sha=main&until=2026-12-16T02:00:00Z&per_page=1": [{"sha": base}]}
+        with patch.object(a, "api", side_effect=lambda path: reads[path]):
+            fresh = {"changed": [".github/workflows/ci.yml"], "removed": ["App/Gone.swift", "App/Old.swift"]}
+            self.assertEqual(a.freshness(REPO, 11), fresh)
+            self.assertEqual(a.annotate(REPO, {"number": 1, "plan": 11}), {"number": 1, "plan": 11, "fresh": fresh})
+            self.assertEqual(a.annotate(REPO, {"number": 8, "head": SHA}), {"number": 8, "head": SHA})
+            reads[f"repos/{REPO}/compare/{base}...main"] = {"files": files[3:]}
+            self.assertIsNone(a.freshness(REPO, 11))
+            del reads[f"repos/{REPO}/compare/{base}...main"]
+            self.assertIsNone(a.freshness(REPO, 11))  # Advisory: a failed read never blocks assignment.
+        code = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"][-1]["run"]
+        grant = {"number": 7, "model": "fixture-model", "fresh": fresh}
+        with patch.dict(os.environ, GRANT=json.dumps(grant), GITHUB_REPOSITORY=REPO), \
+                patch("subprocess.check_output", return_value=b'{"assignees":[{"id":198982749}]}') as api:
+            exec(code, {})
+        self.assertEqual(json.loads(api.call_args.kwargs["input"])["agent_assignment"]["custom_instructions"],
+                         "Plan freshness: since the plan was posted, main changed `.github/workflows/ci.yml`; removed "
+                         "`App/Gone.swift`, `App/Old.swift`. Re-check plan steps that name them against current main.")
+        for bad in ({"changed": ["docs/x.md"]}, {"changed": ["App/`x`.swift"]}, {"other": ["App/x.swift"]}, ["App/x.swift"]):
+            with self.subTest(bad=bad), patch.dict(os.environ, GRANT=json.dumps(grant | {"fresh": bad}), GITHUB_REPOSITORY=REPO), \
                     patch("subprocess.check_output") as api, self.assertRaises(ValueError):
                 exec(code, {})
             api.assert_not_called()

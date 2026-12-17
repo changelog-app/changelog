@@ -30,6 +30,7 @@ PATHS = re.compile(r"`((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLog
 # Never batch: sync rollout, data or journal format (Core), signing and entitlements, control plane.
 NEVER = re.compile(r"sync|^supabase/|^Packages/Core/Sources/|\.entitlements$|\.plist$|^scripts/testflight-upload\.sh$"
                    r"|^\.github/", re.I)
+FRESH_MAX = 10
 QUERY = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
 lastEditedAt timelineItems(last:100,itemTypes:[ASSIGNED_EVENT]){
 nodes{... on AssignedEvent{createdAt assignee{... on Bot{login} ... on User{login}}}}}
@@ -314,11 +315,41 @@ def select(repo, allowed, limit):
                 {"batch": batch} if batch else {})
 
 
+def freshness(repo, plan_id):
+    """Plan paths main changed or removed since the plan was posted (retro 2026-12-17: #343 step 5 named ci.yml
+    after #333 moved its extract step to ci-ios.sh). Advisory: paths only, never part of the replayed evidence."""
+    try:
+        plan = api(f"repos/{repo}/issues/comments/{int(plan_id)}")
+        paths = set(PATHS.findall(plan["body"]))
+        base = api(f"repos/{repo}/commits?sha=main&until={plan['created_at']}&per_page=1")[0]["sha"]
+        if not paths or not re.fullmatch(r"[a-f0-9]{40}", base):
+            return None
+        files = api(f"repos/{repo}/compare/{base}...main").get("files") or []
+    except (ValueError, KeyError, IndexError, TypeError, OSError, subprocess.SubprocessError):
+        return None
+    changed, removed = set(), set()
+    for f in files:
+        status, name, before = f.get("status"), f.get("filename"), f.get("previous_filename")
+        if name in paths:
+            (removed if status == "removed" else changed).add(name)
+        if status == "renamed" and before in paths:
+            removed.add(before)
+    fresh = {k: sorted(v)[:FRESH_MAX] for k, v in (("changed", changed - removed), ("removed", removed)) if v}
+    return fresh or None
+
+
+def annotate(repo, grant):
+    if grant and grant.get("plan") and (fresh := freshness(repo, grant["plan"])):
+        grant["fresh"] = fresh
+    return grant
+
+
 if __name__ == "__main__":
     allowed = json.loads(os.environ["ALLOWED_AUTHORS"])
     if not isinstance(allowed, list):
         raise ValueError("invalid author allowlist")
-    grant = select(os.environ["GITHUB_REPOSITORY"], frozenset(allowed), int(os.environ["ASSIGN_LIMIT"]))
+    grant = annotate(os.environ["GITHUB_REPOSITORY"],
+                     select(os.environ["GITHUB_REPOSITORY"], frozenset(allowed), int(os.environ["ASSIGN_LIMIT"])))
     if grant:
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print("grant=" + json.dumps(grant, separators=(",", ":")), file=out)

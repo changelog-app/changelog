@@ -204,6 +204,16 @@ jobs:
           for b in batch:
               required |= {f"issues/{b['number']}", f"issues/{b['number']}/timeline?per_page=100", f"graph:{b['number']}"}
           required |= partner_comments.keys()
+          # Retro 2026-12-17: advisory plan freshness for the Copilot task; paths only, never evidence.
+          if "fresh" in grant:
+              fields.add("fresh")
+              fresh = grant["fresh"]
+              if (role not in ("implementer", "implementer_sensitive") or not isinstance(fresh, dict) or not fresh
+                      or not set(fresh) <= {"changed", "removed"} or not all(
+                          isinstance(v, list) and 0 < len(v) <= 10 and all(
+                              isinstance(x, str) and re.fullmatch(r"(?:(?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests|QATour|scripts|tests|supabase|\.github)/[\w+./-]+|project\.yml)", x) for x in v)
+                          for v in fresh.values())):
+                  raise ValueError("invalid freshness")
           if set(grant) != fields or not required <= checks.keys():
               raise ValueError("incomplete assignment grant")
           query = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
@@ -341,6 +351,16 @@ jobs:
                       subprocess.check_output(["gh", "api", "--method", "POST", f"repos/{repo}/issues/{b['number']}/comments",
                           "--input", "-"], input=json.dumps({"body": f"Batched into #{n}'s Copilot task (factory).\n\n"
                                                                     f"<!-- factory-batch:v1:{n} -->"}).encode())
+              fresh = g.get("fresh") or {}
+              if not isinstance(fresh, dict) or not set(fresh) <= {"changed", "removed"} or not all(
+                      isinstance(v, list) and len(v) <= 10 and all(
+                          isinstance(x, str) and re.fullmatch(r"(?:(?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests|QATour|scripts|tests|supabase|\.github)/[\w+./-]+|project\.yml)", x) for x in v) for v in fresh.values()):
+                  raise ValueError("invalid freshness")
+              parts = [f"{kind} " + ", ".join(f"`{x}`" for x in fresh[kind]) for kind in ("changed", "removed") if fresh.get(kind)]
+              if parts:
+                  note = ("Plan freshness: since the plan was posted, main " + "; ".join(parts)
+                          + ". Re-check plan steps that name them against current main.")
+                  agent["custom_instructions"] = "\n\n".join(t for t in (agent.get("custom_instructions"), note) if t)
               resource, body = "assignees", {"assignees": ["copilot-swe-agent[bot]"], "agent_assignment": agent}
           response = json.loads(subprocess.check_output(["gh", "api", "--method", "POST",
               f"repos/{repo}/issues/{n}/{resource}", "--input", "-"], input=json.dumps(body).encode()))
