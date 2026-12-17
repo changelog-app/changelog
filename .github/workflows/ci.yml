@@ -480,6 +480,17 @@ jobs:
         run: bash scripts/require-xcode.sh 26.6
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
+      # Swift CodeQL dependency cache (coordinator 2026-12-17, option A): reuse package outputs from an earlier traced
+      # build; every repo target still compiles under the tracer (purge + tripwire below). One entry per
+      # Package.resolved + Xcode, ~0.75-1.5 GB of the 10 GB repo cache. Probes 50061967373, 50166801559: traced
+      # build 1742 s cold, 1100-1367 s warm; repo SwiftCompile 78/16/16/56 and 16,850 baseline LoC every run.
+      - name: Restore Swift dependency build cache
+        id: deps
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/derived
+          key: codeql-deps-${{ hashFiles('Changelog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-xcode-26.6
       # Device build before CodeQL init (retro 2026-12-17): untraced 2.3 min, traced 5-11 (runs 49994919553,
       # 50014633904). A warm simulator build can't help: the tracer's CODEQL_* env changes the build description,
       # so the traced build re-resolves and recompiles every target anyway (probe 50014633904: 32.8 min).
@@ -516,6 +527,13 @@ jobs:
           retention-days: 30
       # Swift CodeQL on main push rides the simulator build (#97 gap: default setup saw only Packages/Core).
       # No upload: code scanning rejects advanced CodeQL while default setup is on (run 49530766262).
+      - name: Drop repo targets' simulator outputs
+        if: github.event_name == 'push'
+        run: |
+          build="$RUNNER_TEMP/derived/Build"
+          rm -rf "$build/Intermediates.noindex/Changelog.build" "$build/Intermediates.noindex/Core.build" \
+            "$build/Products/Debug-iphonesimulator/Changelog.app" "$build/Products/Debug-iphonesimulator"/Core.* \
+            "$build/Products/Debug-iphonesimulator"/*.appex
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: github.event_name == 'push'
         with:
@@ -523,13 +541,26 @@ jobs:
           build-mode: manual
       - name: Build unsigned simulator app
         run: |
+          set -o pipefail
+          # Packages resolved by the device build; the traced build must not re-resolve them.
           xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-            -onlyUsePackageVersionsFromResolvedFile -sdk iphonesimulator -configuration Debug \
-            -derivedDataPath "$RUNNER_TEMP/derived" \
-            CODE_SIGNING_ALLOWED=NO build
+            -onlyUsePackageVersionsFromResolvedFile -disableAutomaticPackageResolution \
+            -sdk iphonesimulator -configuration Debug -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/simulator-build.log"
+          # Tripwire: a cache that skipped a repo target would silently drop it from CodeQL.
+          for target in Changelog ChangelogWidgets ChangelogControls Core; do
+            grep -qE "^SwiftCompile normal [a-z0-9_]+ .*\(in target '$target'" "$RUNNER_TEMP/simulator-build.log" ||
+              { echo "::error::$target compiled no Swift file in this build."; exit 1; }
+          done
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" \
             "$RUNNER_TEMP/Changelog-simulator.zip"
+      - name: Save Swift dependency build cache
+        if: github.event_name == 'push' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/derived
+          key: ${{ steps.deps.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Changelog-unsigned-simulator

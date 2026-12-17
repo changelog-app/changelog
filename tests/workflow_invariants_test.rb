@@ -216,6 +216,24 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call("ci-ios-test", test.merge("runs-on" => "${{ vars.IOS_RUNNER || 'xcode-27' }}"))
   end
 
+  def test_codeql_cache_keeps_every_repo_target_under_the_tracer
+    ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__))).transform_keys { |key| key == true ? "on" : key }
+    build = ci["jobs"]["build"]
+    check = ->(job, id = "build") { policy(ci.merge("jobs" => ci["jobs"].merge(id => job)), I::CI) }
+    purge = build["steps"].find { |s| s["name"] == "Drop repo targets' simulator outputs" }
+    traced = build["steps"].find { |s| s["name"] == "Build unsigned simulator app" }
+    assert_empty check.call(build)
+    refute_empty check.call(build.merge("steps" => build["steps"] - [purge]))
+    late = build["steps"] - [purge]
+    refute_empty check.call(build.merge("steps" => late.insert(late.index(traced), purge)))
+    refute_empty check.call(build.merge("steps" => build["steps"].map do |s|
+      s.equal?(traced) ? s.merge("run" => s["run"].sub(/# Tripwire.*\z/m, "")) : s
+    end))
+    test = ci["jobs"]["ci-ios-test"]
+    cache = build["steps"].find { |s| s["uses"].to_s.start_with?("actions/cache/restore") }
+    refute_empty check.call(test.merge("steps" => [cache, *test["steps"]]), "ci-ios-test")
+  end
+
   def test_testflight_public_settings_only_reach_unconditional_upload
     ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__)))
       .transform_keys { |key| key == true ? "on" : key }

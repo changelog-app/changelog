@@ -8,7 +8,11 @@ behind `#if compiler(>=6.4)` and go unscanned; revisit when CodeQL supports Swif
 move `build` to `xcode-27`, drop the guards. CodeQL manual mode traces the XcodeGen + `xcodebuild`
 simulator build of App and Core, read-only token; any finding fails job as annotation;
 no upload: code scanning rejects advanced CodeQL while default setup is on);
-default-setup autobuild saw only `Packages/Core` (#97). Findings → controller
+default-setup autobuild saw only `Packages/Core` (#97). Package outputs come from an
+`actions/cache` entry (key: `Package.resolved` hash + Xcode 26.6, ~0.75–1.5 GB) saved by the
+first traced build; repo targets are purged before `codeql init` and a tripwire fails the job
+if any of Changelog, ChangelogWidgets, ChangelogControls, Core compiled no Swift file (invariant
+pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline LoC. Findings → controller
 (`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
 (rule, file:line, short message; exact text verified like the canary) →
 planner → Copilot. Old Swift shadow never uploaded
