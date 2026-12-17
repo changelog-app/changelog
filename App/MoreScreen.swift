@@ -74,6 +74,9 @@ extension AccountState {
     case .notConfigured: "Sync isn't set up in this build"
     case .signedOut: "Not signed in"
     case .signedIn: "Signed in with Apple"
+    case .deletionRecovery(let confirmed, _, _):
+      confirmed ? "Local cleanup pending" : "Deletion not confirmed"
+    case .recoveryUnavailable: "Can't verify the deletion request"
     }
   }
 }
@@ -106,8 +109,19 @@ private struct AccountScreen: View {
   let account: any AccountService
   @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.minTapTarget
-  @State private var showingDelete = false
-  @State private var confirmedErase: Bool?
+  private enum Confirmation: Hashable, Identifiable {
+    case delete(allowErase: Bool, retrying: Bool)
+    case localErase(remoteConfirmed: Bool)
+    var id: Self { self }
+  }
+
+  private enum ConfirmedAction {
+    case delete(erase: Bool)
+    case localErase(remoteConfirmed: Bool)
+  }
+
+  @State private var confirmation: Confirmation?
+  @State private var confirmedAction: ConfirmedAction?
   @State private var busy = false
   @State private var result: String?
 
@@ -137,13 +151,12 @@ private struct AccountScreen: View {
         .buttonStyle(.bordered)
         .controlSize(.large)
         .accessibilityIdentifier("accountSignOut")
-        Button("Delete account", role: .destructive) {
-          result = nil
-          showingDelete = true
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .accessibilityIdentifier("accountDelete")
+        deleteButton(allowErase: true, retrying: false)
+      case .deletionRecovery(let confirmed, let eraseRequested, let canRetryRemote):
+        recovery(
+          confirmed: confirmed, eraseRequested: eraseRequested, canRetryRemote: canRetryRemote)
+      case .recoveryUnavailable:
+        Text("Changelog can't verify the account for this request. Local cleanup is unavailable.")
       }
       if busy { ProgressView("Please wait") }
       if let result {
@@ -152,24 +165,104 @@ private struct AccountScreen: View {
     }
     .disabled(busy)
     .navigationBarBackButtonHidden(busy)
-    .sheet(isPresented: $showingDelete, onDismiss: deleteIfConfirmed) {
-      DeleteAccountSheet { erase in
-        confirmedErase = erase
-        showingDelete = false
+    .sheet(item: $confirmation, onDismiss: finishConfirmation) { sheet in
+      switch sheet {
+      case .delete(let allowErase, let retrying):
+        DeleteAccountSheet(allowErase: allowErase, retrying: retrying) { erase in
+          confirmedAction = .delete(erase: erase)
+          confirmation = nil
+        }
+      case .localErase(let remoteConfirmed):
+        LocalEraseSheet(remoteConfirmed: remoteConfirmed) {
+          confirmedAction = .localErase(remoteConfirmed: remoteConfirmed)
+          confirmation = nil
+        }
       }
     }
   }
 
-  private func deleteIfConfirmed() {
-    guard let erase = confirmedErase else { return }
-    confirmedErase = nil
-    run(
-      success: erase
-        ? "Account deleted. The journal was erased from this iPhone."
-        : "Account deleted. Your journal is still on this iPhone.",
-      failure: "Couldn't finish deleting your account. Try again."
-    ) {
-      try await account.deleteAccount(eraseThisIPhone: erase)
+  private func deleteButton(allowErase: Bool, retrying: Bool) -> some View {
+    Button(retrying ? "Retry account deletion" : "Delete account", role: .destructive) {
+      result = nil
+      confirmation = .delete(allowErase: allowErase, retrying: retrying)
+    }
+    .buttonStyle(.bordered)
+    .controlSize(.large)
+    .accessibilityIdentifier(retrying ? "retryAccountDelete" : "accountDelete")
+  }
+
+  @ViewBuilder private func recovery(
+    confirmed: Bool, eraseRequested: Bool, canRetryRemote: Bool
+  ) -> some View {
+    if !confirmed && canRetryRemote {
+      Text(
+        "Changelog didn't receive confirmation from the server. You can try deleting your account again."
+      )
+      deleteButton(allowErase: eraseRequested, retrying: true)
+      Button("Sign out and keep journals") {
+        run(
+          success: "Signed out on this iPhone. Server deletion wasn't confirmed.",
+          failure: "Couldn't finish signing out. Try again."
+        ) {
+          try await account.finishDeletionLocally(eraseThisIPhone: false)
+        }
+      }
+      .buttonStyle(.bordered)
+      .controlSize(.large)
+      .accessibilityIdentifier("recoverySignOut")
+    } else {
+      if confirmed {
+        Text("Your account was deleted. Choose what to keep on this iPhone.")
+      } else {
+        Text(
+          "Changelog can't confirm whether your account was deleted. These choices affect only this iPhone."
+        )
+        Text("Apple will ask you to verify the account that requested deletion.")
+      }
+      Button("Clear account data and keep journals") {
+        finishLocally(erase: false, remoteConfirmed: confirmed)
+      }
+      .buttonStyle(.bordered)
+      .controlSize(.large)
+      .accessibilityIdentifier("accountKeepJournals")
+    }
+    if eraseRequested {
+      Button("Erase journals from this iPhone", role: .destructive) {
+        result = nil
+        confirmation = .localErase(remoteConfirmed: confirmed)
+      }
+      .buttonStyle(.bordered)
+      .controlSize(.large)
+      .accessibilityIdentifier("accountLocalErase")
+    }
+  }
+
+  private func finishConfirmation() {
+    guard let action = confirmedAction else { return }
+    confirmedAction = nil
+    switch action {
+    case .delete(let erase):
+      run(
+        success: erase
+          ? "Account deleted. The journal was erased from this iPhone."
+          : "Account deleted. Your journal is still on this iPhone.",
+        failure: "Couldn't finish deleting your account. Try again."
+      ) {
+        try await account.deleteAccount(eraseThisIPhone: erase)
+      }
+    case .localErase(let remoteConfirmed):
+      finishLocally(erase: true, remoteConfirmed: remoteConfirmed)
+    }
+  }
+
+  private func finishLocally(erase: Bool, remoteConfirmed: Bool) {
+    let localResult =
+      erase
+      ? "Journals erased from this iPhone."
+      : "Account data cleared. No journal entries were erased in this step."
+    let success = remoteConfirmed ? localResult : localResult + " Server deletion wasn't confirmed."
+    run(success: success, failure: "Couldn't finish clearing data on this iPhone. Try again.") {
+      try await account.finishDeletionLocally(eraseThisIPhone: erase)
     }
   }
 
@@ -195,6 +288,8 @@ private struct AccountScreen: View {
 }
 
 private struct DeleteAccountSheet: View {
+  let allowErase: Bool
+  let retrying: Bool
   let confirm: (Bool) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var erase = false
@@ -203,13 +298,19 @@ private struct DeleteAccountSheet: View {
     NavigationStack {
       SettingsPage(title: "Delete account?") {
         Text(
-          "This deletes your account and any shared logs you own. Other caregivers keep the entries already on their phones. You'll leave any logs you joined."
+          "This deletes your account and any shared logs you own. You'll leave any logs you joined."
         )
-        Text("Your journal stays on this iPhone unless you choose to erase it.")
-        Toggle("Also erase this iPhone", isOn: $erase)
-          .accessibilityIdentifier("eraseThisIPhone")
+        Text("Other caregivers keep the entries already on their phones.")
+        if allowErase {
+          Text("Your journal stays on this iPhone unless you choose to erase it.")
+          Toggle("Also erase this iPhone", isOn: $erase)
+            .accessibilityIdentifier("eraseThisIPhone")
+        } else {
+          Text("Your journal stays on this iPhone.")
+        }
         if erase {
           Text("This permanently erases your journal and any practice journal from this iPhone.")
+          if retrying { Text("This includes entries added since your first request.") }
         }
         Text("Apple will ask you to confirm it's you.")
         Button("Delete account", role: .destructive) { confirm(erase) }
@@ -221,6 +322,38 @@ private struct DeleteAccountSheet: View {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") { dismiss() }
             .accessibilityIdentifier("cancelAccountDelete")
+        }
+      }
+    }
+  }
+}
+
+private struct LocalEraseSheet: View {
+  let remoteConfirmed: Bool
+  let confirm: () -> Void
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      SettingsPage(title: "Erase local journals?") {
+        Text(
+          "This permanently erases your journal and any practice journal from this iPhone."
+        )
+        Text("This includes entries added since your deletion request.")
+        Text("Other caregivers keep the entries on their phones.")
+        if !remoteConfirmed {
+          Text("This doesn't delete your account on the server.")
+          Text("Apple will ask you to verify the account that requested deletion.")
+        }
+        Button("Erase journals from this iPhone", role: .destructive, action: confirm)
+          .buttonStyle(.borderedProminent)
+          .controlSize(.large)
+          .accessibilityIdentifier("confirmLocalErase")
+      }
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { dismiss() }
+            .accessibilityIdentifier("cancelLocalErase")
         }
       }
     }

@@ -33,9 +33,9 @@ struct AccountJournalFilesTests {
     let account = SessionAccountService(
       state: .signedIn, authenticate: {}, logout: {},
       deleteRemote: {
-        if exit == .cancel { throw CancellationError() }
         if exit == .failure { throw AccountRequestError.deletionStatus(502) }
-      }, cleanup: { try await store.cleanUpAccount(eraseThisIPhone: $0) })
+      }, cleanup: { try await store.cleanUpAccount(eraseThisIPhone: $0) },
+      cancelAuthorization: exit == .cancel)
     switch exit {
     case .signOut:
       try await account.signOut()

@@ -34,6 +34,7 @@
     "light:account-journal-erased",
     "light:account-journal-kept",
     "light:account-more",
+    "light:account-recover-local-cleanup",
     "light:account-sign-in",
     "light:account-sign-out",
     "light:account-unavailable",

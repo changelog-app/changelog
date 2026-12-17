@@ -516,11 +516,18 @@ Live Activity payloads (`timestamp` = server now, seconds):
   refresh token at `/auth/revoke`. With service credentials it deletes owned
   logs and memberships, then the Auth user. Devices and spent invitations
   cascade; spent invitations never reopen. Each retry starts with a fresh Apple
-  code. If Auth confirms the user is already gone, `410` lets the app finish
-  local cleanup.
-- Signing out or deleting the account keeps both journals. Only confirmed
-  account deletion with "Also erase this iPhone" removes both local journals,
-  their upgrade copies and the widget snapshot. Other phones keep their copies.
+  code. The app also matches the fresh Apple identity to its session before
+  sending the request. A `410` means the original Auth user is already gone;
+  it does not identify the person holding the phone.
+- Signing out or deleting the account keeps both journals by default. "Also
+  erase this iPhone" removes both journals, their upgrade copies and the
+  widget snapshot. Other phones keep their copies.
+- A protected, backup-excluded file records an unfinished deletion. The app
+  keeps the account binding and erase choice, not the Apple code or token.
+  After interruption, More → Account offers cleanup separately. If the
+  server result is unknown, local-only erase requires the original erase
+  choice, another confirmation and the same Apple identity.
+  Local cleanup alone never proves the server deleted the account.
 
 ## 12. Free plan behavior and limits
 

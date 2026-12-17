@@ -1,7 +1,9 @@
+import Foundation
 import Observation
 
-enum AccountState {
-  case notConfigured, signedOut, signedIn
+enum AccountState: Equatable {
+  case notConfigured, signedOut, signedIn, recoveryUnavailable
+  case deletionRecovery(confirmed: Bool, eraseRequested: Bool, canRetryRemote: Bool)
 }
 
 @MainActor
@@ -10,6 +12,7 @@ protocol AccountService: AnyObject, Observable {
   func signIn() async throws
   func signOut() async throws
   func deleteAccount(eraseThisIPhone: Bool) async throws
+  func finishDeletionLocally(eraseThisIPhone: Bool) async throws
 }
 
 enum AccountRequestError: Error {
@@ -20,88 +23,141 @@ enum AccountRequestError: Error {
 typealias AccountCleanup = @MainActor (_ eraseThisIPhone: Bool) async throws -> Void
 
 @MainActor @Observable
+final class UnconfiguredAccountService: AccountService {
+  let state = AccountState.notConfigured
+
+  func signIn() async throws { throw AccountRequestError.unavailable }
+  func signOut() async throws { throw AccountRequestError.unavailable }
+  func deleteAccount(eraseThisIPhone: Bool) async throws { throw AccountRequestError.unavailable }
+  func finishDeletionLocally(eraseThisIPhone: Bool) async throws {
+    throw AccountRequestError.unavailable
+  }
+}
+
+@MainActor @Observable
 final class SessionAccountService: AccountService {
   private(set) var state: AccountState
   private let authenticate: @MainActor () async throws -> Void
   private let logout: @MainActor () async throws -> Void
-  private let deleteRemote: @MainActor () async throws -> Void
+  private let deletion: AccountDeletion
   private let cleanup: AccountCleanup
   private var busy = false
-  @ObservationIgnored private var currentSession: (@MainActor () -> Bool)?
   @ObservationIgnored private var sessionTask: Task<Void, Never>?
 
   init(
-    state: AccountState,
-    authenticate: @escaping @MainActor () async throws -> Void,
-    logout: @escaping @MainActor () async throws -> Void,
-    deleteRemote: @escaping @MainActor () async throws -> Void,
-    cleanup: @escaping AccountCleanup
+    deletion: AccountDeletion, authenticate: @escaping @MainActor () async throws -> Void,
+    logout: @escaping @MainActor () async throws -> Void, cleanup: @escaping AccountCleanup
   ) {
-    self.state = state
+    self.deletion = deletion
     self.authenticate = authenticate
     self.logout = logout
-    self.deleteRemote = deleteRemote
     self.cleanup = cleanup
+    self.state = (try? deletion.state()) ?? .recoveryUnavailable
   }
+
+  #if DEBUG
+    // Synthetic sessions never acquire a real credential or use the live recovery store.
+    convenience init(
+      state: AccountState,
+      authenticate: @escaping @MainActor () async throws -> Void,
+      logout: @escaping @MainActor () async throws -> Void,
+      deleteRemote: @escaping @MainActor () async throws -> Void,
+      cleanup: @escaping AccountCleanup,
+      store: AccountDeletionStore = AccountDeletionStore(),
+      cancelAuthorization: Bool = false
+    ) {
+      var signedIn = state == .signedIn
+      let subject = "synthetic-apple"
+      let id = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1))
+      let deletion = AccountDeletion(
+        store: store,
+        session: { signedIn ? .init(id: id, appleSubjects: [subject], canInvoke: true) : nil },
+        authorize: {
+          if cancelAuthorization { throw CancellationError() }
+          return (subject, "synthetic")
+        }, submit: { _, _ in try await deleteRemote() })
+      self.init(
+        deletion: deletion,
+        authenticate: {
+          try await authenticate()
+          signedIn = true
+        },
+        logout: {
+          try await logout()
+          signedIn = false
+        }, cleanup: cleanup)
+    }
+  #endif
 
   deinit {
     sessionTask?.cancel()
   }
 
-  func observeSession<Event: Sendable>(
-    changes: AsyncStream<Event>, signedIn: @escaping @MainActor () -> Bool
-  ) {
+  func observeSession<Event: Sendable>(changes: AsyncStream<Event>) {
     sessionTask?.cancel()
-    currentSession = signedIn
     sessionTask = Task { [weak self] in
       for await _ in changes {
         guard let self, !Task.isCancelled else { return }
-        if !busy { updateSession() }
+        if !busy { updateState() }
       }
     }
   }
 
-  private func updateSession() {
-    guard let currentSession else { return }
-    state = currentSession() ? .signedIn : .signedOut
+  private func updateState() {
+    if state != .notConfigured {
+      state = (try? deletion.state()) ?? .recoveryUnavailable
+    }
   }
 
-  private func finishOperation() {
-    busy = false
-    updateSession()
+  private func run(_ operation: @MainActor () async throws -> Void) async throws {
+    guard !busy, state != .notConfigured else { throw AccountRequestError.unavailable }
+    busy = true
+    updateState()
+    defer {
+      busy = false
+      updateState()
+    }
+    try await operation()
   }
 
   func signIn() async throws {
-    guard state == .signedOut, !busy else { throw AccountRequestError.unavailable }
-    busy = true
-    defer { finishOperation() }
-    try await authenticate()
-    state = .signedIn
+    try await run {
+      guard state == .signedOut else { throw AccountRequestError.unavailable }
+      try await authenticate()
+    }
   }
 
   func signOut() async throws {
-    guard state == .signedIn, !busy else { throw AccountRequestError.unavailable }
-    busy = true
-    defer { finishOperation() }
-    try await finish(erase: false)
+    try await run {
+      guard state == .signedIn, let id = deletion.session()?.id else {
+        throw AccountRequestError.unavailable
+      }
+      try await cleanup(false)
+      guard deletion.session()?.id == id else { throw AccountRequestError.unavailable }
+      try await logout()
+    }
   }
 
   func deleteAccount(eraseThisIPhone: Bool) async throws {
-    guard state == .signedIn, !busy else { throw AccountRequestError.unavailable }
-    busy = true
-    defer { finishOperation() }
-    do {
-      try await deleteRemote()
-    } catch AccountRequestError.deletionStatus(410) {
-      // The server may have deleted the account before its previous response arrived.
+    try await run {
+      let intent = try await deletion.request(erase: eraseThisIPhone)
+      try await finish(intent)
     }
-    try await finish(erase: eraseThisIPhone)
   }
 
-  private func finish(erase: Bool) async throws {
-    // Keep credentials available for a retry if local storage fails to clear.
-    try await cleanup(erase)
-    try await logout()
-    state = .signedOut
+  func finishDeletionLocally(eraseThisIPhone: Bool) async throws {
+    try await run {
+      let intent = try await deletion.localChoice(erase: eraseThisIPhone)
+      try await finish(intent)
+    }
+  }
+
+  private func finish(_ intent: AccountDeletionIntent) async throws {
+    try deletion.checkOwner(intent)
+    try await cleanup(intent.eraseRequested)
+    try deletion.checkOwner(intent)
+    if deletion.session() != nil { try await logout() }
+    try deletion.checkOwner(intent)
+    try deletion.store.save(nil)
   }
 }

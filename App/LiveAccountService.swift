@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Supabase
 
@@ -7,22 +8,21 @@ enum AccountServices {
     #if DEBUG && targetEnvironment(simulator)
       let arguments = ProcessInfo.processInfo.arguments
       if QAHooks.enabled {
-        return fake(arguments: arguments, cleanup: cleanup)
+        return fake(cleanup: cleanup)
       }
-      if SyntheticSaveScenario.current != nil
-        || arguments.contains(where: {
-          $0.hasPrefix("--fake-account-")
-        })
-      {
-        return disabled()
+      let fakeRequested = arguments.contains { $0.hasPrefix("--fake-account-") }
+      if SyntheticSaveScenario.current != nil || fakeRequested {
+        return UnconfiguredAccountService()
       }
     #endif
     #if DEBUG
-      if PracticeLaunch.requested { return disabled() }
+      if PracticeLaunch.requested { return UnconfiguredAccountService() }
     #endif
-    guard let client = SyncClient.shared else { return disabled() }
+    guard let client = SyncClient.shared,
+      case .configured(let url, let key) = SyncConfig.current
+    else { return UnconfiguredAccountService() }
     let service = SessionAccountService(
-      state: client.auth.currentSession == nil ? .signedOut : .signedIn,
+      deletion: deletion(client: client, url: url, key: key),
       authenticate: {
         let credential = try await AppleAccountAuthorization.signInCredential()
         try Task.checkCancellation()
@@ -38,47 +38,109 @@ enum AccountServices {
           guard client.auth.currentSession == nil else { throw error }
         }
         guard client.auth.currentSession == nil else { throw AccountRequestError.unavailable }
-      },
-      deleteRemote: {
-        let code = try await AppleAccountAuthorization.deletionCode()
-        try Task.checkCancellation()
-        do {
-          try await client.functions.invoke(
-            "delete-account", options: .init(body: ["authorizationCode": code]))
-        } catch FunctionsError.httpError(let status, _) {
-          throw AccountRequestError.deletionStatus(status)
-        }
       }, cleanup: cleanup)
-    service.observeSession(changes: client.auth.authStateChanges) {
-      client.auth.currentSession != nil
-    }
+    service.observeSession(changes: client.auth.authStateChanges)
     return service
   }
 
-  private static func disabled() -> any AccountService {
-    SessionAccountService(
-      state: .notConfigured, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+  private static func deletion(client: SupabaseClient, url: URL, key: String) -> AccountDeletion {
+    let store = AccountDeletionStore(
+      url: URL.applicationSupportDirectory.appending(path: "AccountRecovery/deletion.json"))
+    // SupabaseClient.functions replaces authorization with the latest session at send time.
+    // Pin each request to the original account, even if SDK auth changes mid-request.
+    let functions = FunctionsClient(
+      url: url.appending(path: "functions/v1"), headers: ["apikey": key])
+    return AccountDeletion(
+      project: digest(url.absoluteString), store: store,
+      session: {
+        guard let session = client.auth.currentSession else { return nil }
+        return DeletionSession(
+          id: session.user.id, appleSubjects: subjects(of: session.user),
+          canInvoke: session.expiresAt > Date.now.timeIntervalSince1970
+            || !session.refreshToken.isEmpty)
+      },
+      authorize: {
+        let apple = try await AppleAccountAuthorization.deletionCredential()
+        return (digest(apple.subject), apple.code)
+      },
+      verifyLink: { id, subject in
+        let jwt = try await token(client: client, id: id)
+        let user = try await client.auth.user(jwt: jwt)
+        guard user.id == id, subjects(of: user).contains(subject) else {
+          throw AccountRequestError.incompleteAuthorization
+        }
+      },
+      submit: { id, code in
+        let jwt = try await token(client: client, id: id)
+        do {
+          try await functions.invoke(
+            "delete-account",
+            options: .init(
+              headers: ["Authorization": ["Bearer", jwt].joined(separator: " ")],
+              body: ["authorizationCode": code]))
+        } catch FunctionsError.httpError(let status, _) {
+          throw AccountRequestError.deletionStatus(status)
+        }
+      })
+  }
+
+  private static func subjects(of user: User) -> Set<String> {
+    Set(
+      (user.identities ?? []).compactMap { identity in
+        guard identity.provider == "apple", identity.userId == user.id, !identity.id.isEmpty else {
+          return nil
+        }
+        return digest(identity.id)
+      })
+  }
+
+  private static func token(client: SupabaseClient, id: UUID) async throws -> String {
+    guard let stored = client.auth.currentSession, stored.user.id == id else {
+      throw AccountRequestError.unavailable
+    }
+    let session =
+      stored.expiresAt > Date.now.timeIntervalSince1970 ? stored : try await client.auth.session
+    guard session.user.id == id, client.auth.currentUser?.id == id else {
+      throw AccountRequestError.unavailable
+    }
+    return session.accessToken
+  }
+
+  private static func digest(_ value: String) -> String {
+    SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
   }
 
   #if DEBUG && targetEnvironment(simulator)
-    private static func fake(arguments: [String], cleanup: @escaping AccountCleanup)
-      -> any AccountService
-    {
-      if arguments.contains("--fake-account-signed-out") {
-        return SessionAccountService(
-          state: .signedOut, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: cleanup)
-      }
+    private static func fake(cleanup: @escaping AccountCleanup) -> any AccountService {
+      let arguments = ProcessInfo.processInfo.arguments
+      guard let name = UserDefaults.standard.string(forKey: "qaJournal"),
+        UUID(uuidString: name) != nil
+      else { return UnconfiguredAccountService() }
+      let store = AccountDeletionStore(
+        url: FileManager.default.temporaryDirectory.appending(
+          path: "QATour/\(name)/AccountRecovery/deletion.json"))
+      let signedOut = arguments.contains("--fake-account-signed-out")
       let fails = arguments.contains("--fake-account-delete-failure")
       let cancels = arguments.contains("--fake-account-delete-cancel")
-      guard fails || cancels || arguments.contains("--fake-account-signed-in") else {
-        return disabled()
+      var failCleanup = arguments.contains("--fake-account-cleanup-failure")
+      guard
+        signedOut || fails || cancels || failCleanup
+          || arguments.contains("--fake-account-signed-in")
+      else {
+        return UnconfiguredAccountService()
       }
       return SessionAccountService(
-        state: .signedIn, authenticate: {}, logout: {},
+        state: signedOut ? .signedOut : .signedIn, authenticate: {}, logout: {},
         deleteRemote: {
-          if cancels { throw CancellationError() }
-          if fails { throw AccountRequestError.deletionStatus(503) }
-        }, cleanup: cleanup)
+          if fails { throw AccountRequestError.deletionStatus(403) }
+        },
+        cleanup: { erase in
+          if failCleanup {
+            failCleanup = false
+            throw AccountRequestError.unavailable
+          }
+          try await cleanup(erase)
+        }, store: store, cancelAuthorization: cancels)
     }
   #endif
 }

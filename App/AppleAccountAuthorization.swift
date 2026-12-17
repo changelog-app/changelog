@@ -4,10 +4,9 @@ import Security
 import UIKit
 
 @MainActor
-final class AppleAccountAuthorization: NSObject, ASAuthorizationControllerDelegate,
-  ASAuthorizationControllerPresentationContextProviding
-{
+final class AppleAccountAuthorization: NSObject, ASAuthorizationControllerDelegate {
   private struct Credential: Sendable {
+    let subject: String
     let identityToken: Data?
     let authorizationCode: Data?
   }
@@ -34,12 +33,13 @@ final class AppleAccountAuthorization: NSObject, ASAuthorizationControllerDelega
     return (token, raw)
   }
 
-  static func deletionCode() async throws -> String {
+  static func deletionCredential() async throws -> (subject: String, code: String) {
     let credential = try await request(nonce: nil)
     guard let data = credential.authorizationCode,
       let code = String(data: data, encoding: .utf8), !code.isEmpty
     else { throw AccountRequestError.incompleteAuthorization }
-    return code
+    guard !credential.subject.isEmpty else { throw AccountRequestError.incompleteAuthorization }
+    return (credential.subject, code)
   }
 
   private static func hex(_ bytes: some Sequence<UInt8>) -> String {
@@ -68,10 +68,6 @@ final class AppleAccountAuthorization: NSObject, ASAuthorizationControllerDelega
     }
   }
 
-  func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-    anchor
-  }
-
   func authorizationController(
     controller: ASAuthorizationController,
     didCompleteWithAuthorization authorization: ASAuthorization
@@ -80,10 +76,12 @@ final class AppleAccountAuthorization: NSObject, ASAuthorizationControllerDelega
       complete(.failure(AccountRequestError.incompleteAuthorization))
       return
     }
+
     complete(
       .success(
         Credential(
-          identityToken: credential.identityToken, authorizationCode: credential.authorizationCode))
+          subject: credential.user, identityToken: credential.identityToken,
+          authorizationCode: credential.authorizationCode))
     )
   }
 
@@ -101,5 +99,11 @@ final class AppleAccountAuthorization: NSObject, ASAuthorizationControllerDelega
     continuation?.resume(with: result)
     continuation = nil
     controller = nil
+  }
+}
+
+extension AppleAccountAuthorization: ASAuthorizationControllerPresentationContextProviding {
+  func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+    anchor
   }
 }

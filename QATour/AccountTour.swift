@@ -52,7 +52,43 @@ extension ShippedFlowsTests {
       try tour.require(tour.row("Diaper, wet"))
     }
     deletion(tour, journal: journal, erase: false)
+    recoverLocalCleanup(tour, journal: journal)
     deletion(tour, journal: journal, erase: true)
+  }
+
+  @MainActor
+  private func recoverLocalCleanup(_ tour: QATour, journal: UUID) {
+    let app = tour.app
+    tour.launch("light", journal: journal, extra: ["--fake-account-cleanup-failure"])
+    tour.step("account-recover-local-cleanup", audit: true) {
+      try openAccount(tour)
+      try tour.press(app.buttons["accountDelete"])
+      try tour.press(app.switches["eraseThisIPhone"])
+      try tour.press(app.buttons["confirmAccountDelete"])
+      try requireAccountState("Local cleanup pending", in: tour)
+
+      tour.launch("light", journal: journal, extra: ["--fake-account-signed-out"])
+      try openAccount(tour)
+      try requireAccountState("Local cleanup pending", in: tour)
+      try tour.check(
+        !app.buttons["retryAccountDelete"].exists, "Remote retry offered after confirmed deletion")
+      try tour.require(app.buttons["accountKeepJournals"])
+      tour.preserveEvidence()
+      try tour.press(app.buttons["accountLocalErase"])
+      try tour.press(app.buttons["cancelLocalErase"])
+      try requireAccountState("Local cleanup pending", in: tour)
+      try tour.press(app.buttons["accountKeepJournals"])
+      try requireAccountState("Not signed in", in: tour)
+      let result = tour.element("accountResult")
+      try tour.require(result)
+      try tour.check(
+        result.label == "Account data cleared. No journal entries were erased in this step.",
+        "Local recovery reported the wrong result")
+
+      tour.relaunch()
+      try tour.press(tour.tab("Timeline"))
+      try tour.require(tour.row("Diaper, wet"))
+    }
   }
 
   @MainActor
