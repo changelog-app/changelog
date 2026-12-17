@@ -437,7 +437,9 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'push' }}
     # Literal macos-26 (Xcode 26): CodeQL can't trace Swift under Xcode 27.
     runs-on: macos-26
-    timeout-minutes: 45
+    # 45 min cut every main build since #338 (supabase-swift under CodeQL tracing): simulator 29-35 min,
+    # then the device build hit the limit (runs 49952526769, 49973716778, 49987385145, 49994919553).
+    timeout-minutes: 60
     permissions:
       contents: read
       security-events: read
@@ -525,7 +527,8 @@ jobs:
       group: ${{ github.event_name == 'push' && 'main-qa-tour' || format('qa-tour-{0}', github.run_id) }}
       cancel-in-progress: ${{ github.event_name == 'push' }}
     runs-on: macos-26
-    timeout-minutes: 45
+    # 36-42 min before #354 added the growth and notes tour; 45 min cut runs 49952526769, 49994919553.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
