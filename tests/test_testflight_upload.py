@@ -14,6 +14,8 @@ KEY = "sb_publishable_test"
 APP = "Changelog.app"
 WIDGET = "ChangelogWidgets.appex"
 CONTROLS = "ChangelogControls.appex"
+CONTROLS_ID = "com.kivarsha.changelog.controls"
+APP_GROUP = "group.com.kivarsha.changelog"
 GROUP = "com.apple.security.application-groups"
 APPLE = "com.apple.developer.applesignin"
 PUSH = "aps-environment"
@@ -28,12 +30,15 @@ targets = json.loads(os.environ["TARGET_ENTITLEMENTS"])
 if "archive" in args:
     app = Path(args[args.index("-archivePath") + 1], "Products/Applications/Changelog.app")
     (app / "PlugIns/ChangelogWidgets.appex").mkdir(parents=True)
-    if os.environ.get("CONTROLS"):
+    if os.environ["EMBED_CONTROLS"] == "true":
         (app / "PlugIns/ChangelogControls.appex").mkdir()
 elif "-showBuildSettings" in args:
     print(json.dumps([{"buildSettings": {"FULL_PRODUCT_NAME": name, "CODE_SIGN_ENTITLEMENTS": ent}}
                       for name, ent in targets.items() if "-alltargets" in args or name == "Changelog.app"]))
 elif "-exportArchive" in args:
+    if error := os.environ.get("EXPORT_ERROR"):
+        print(error, file=sys.stderr)
+        sys.exit(70)
     export = Path(args[args.index("-exportPath") + 1]); export.mkdir()
     options = plistlib.loads(Path(args[args.index("-exportOptionsPlist") + 1]).read_bytes())
     assert options["destination"] == "export" and options["testFlightInternalTestingOnly"]
@@ -79,6 +84,7 @@ assert Path(os.environ["API_PRIVATE_KEYS_DIR"], "AuthKey_ABCDEFGHIJ.p8").is_file
 assert Path(sys.argv[sys.argv.index("--upload-package") + 1]).is_file()
 if os.environ.get("FAIL_ALTOOL"):
     print(sys.argv, file=sys.stderr)
+    print(os.environ.get("ALTOOL_ERROR", ""), file=sys.stderr)
     sys.exit(3)
 '''
 
@@ -105,6 +111,9 @@ class TestFlightUploadTests(unittest.TestCase):
                 "ASC_KEY_P8": "synthetic", "TEAM_ID": "ABCDEFGHIJ", "BUILD_NUMBER": "7",
                 "SUPABASE_URL": URL, "SUPABASE_PUBLISHABLE_KEY": KEY, "ASC_APP_ID": "123456789",
                 "ENT_CHANGES": json.dumps(ent or {}), "INFO_CHANGES": json.dumps(info or {}),
+                "EMBED_CONTROLS": json.dumps(
+                    {"target": "ChangelogControls", "embed": True} in self.targets["Changelog"]["dependencies"]
+                ),
                 "APP_INFO_PLIST": self.targets["Changelog"]["settings"]["base"]["INFOPLIST_FILE"],
                 "TARGET_ENTITLEMENTS": json.dumps({
                     name: self.targets[Path(name).stem]["settings"]["base"]["CODE_SIGN_ENTITLEMENTS"]
@@ -135,7 +144,7 @@ class TestFlightUploadTests(unittest.TestCase):
     def test_device_free_archive_and_single_inspected_upload(self):
         config_file = self.targets["Changelog"]["configFiles"]["Release"]
         self.assertIn('#include? "Sync.xcconfig"', (ROOT / config_file).read_text().splitlines())
-        status, output, calls, config = self.run_upload(CONTROLS="1")
+        status, output, calls, config = self.run_upload()
         self.assertEqual(status, 0, output)
         self.assertEqual(config, f"CHANGELOG_SYNC_URL = https:/$()/synthetic-project.supabase.co\n"
                                  f"CHANGELOG_SYNC_KEY = {KEY}\n")
@@ -152,14 +161,42 @@ class TestFlightUploadTests(unittest.TestCase):
         self.assertNotIn("--api-key", output)
         self.assertNotIn("Uploaded build", output)
 
+    def test_controls_app_group_rejection_names_capability(self):
+        error = f"Provisioning profile for {CONTROLS_ID} doesn't support the App Groups capability"
+        cases = (
+            {"ent": {CONTROLS: {GROUP: None}}},
+            {"EXPORT_ERROR": error},
+            {"FAIL_ALTOOL": "1", "ALTOOL_ERROR": error},
+        )
+        for inputs in cases:
+            with self.subTest(inputs=inputs):
+                status, output, _, _ = self.run_upload(**inputs)
+                self.assertNotEqual(status, 0)
+                self.assertIn(f"Enable the App Groups capability for App ID {CONTROLS_ID} and assign {APP_GROUP}", output)
+                if "EXPORT_ERROR" in inputs:
+                    self.assertIn(error, output)
+                self.assertNotIn("--api-key", output)
+
+    def test_unrelated_export_error_has_no_app_group_hint(self):
+        error = f"error: exportArchive No signing certificate for {CONTROLS_ID}"
+        status, output, _, _ = self.run_upload(EXPORT_ERROR=error)
+        self.assertNotEqual(status, 0)
+        self.assertIn(error, output)
+        self.assertNotIn("Enable the App Groups capability", output)
+
+    def test_missing_exported_controls_block_upload(self):
+        status, output, _, _ = self.run_upload(OMIT_BUNDLE=CONTROLS)
+        self.assertNotEqual(status, 0)
+        self.assertIn(f"Missing exported {CONTROLS}", output)
+
     def test_wrong_distribution_entitlements_block_upload(self):
         for bundle, key, wrong in (
-            (APP, GROUP, None), (WIDGET, GROUP, ["another.group"]), (CONTROLS, GROUP, None),
+            (APP, GROUP, None), (WIDGET, GROUP, ["another.group"]),
             (APP, PUSH, "development"), (WIDGET, PUSH, None), (WIDGET, PUSH, "development"),
             (APP, APPLE, None), (APP, APPLE, ["Other"]), (WIDGET, APPLE, ["Default"]),
         ):
             with self.subTest(bundle=bundle, key=key, wrong=wrong):
-                status, output, _, _ = self.run_upload(ent={bundle: {key: wrong}}, CONTROLS="1")
+                status, output, _, _ = self.run_upload(ent={bundle: {key: wrong}})
                 self.assertNotEqual(status, 0)
                 self.assertIn(bundle, output)
 

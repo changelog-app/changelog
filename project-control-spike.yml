@@ -1,7 +1,0 @@
-include: project.yml
-name: ChangelogControlSpike
-targets:
-  Changelog:
-    dependencies:
-      - target: ChangelogControls
-        embed: true

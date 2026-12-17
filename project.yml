@@ -25,6 +25,8 @@ targets:
         product: Supabase
       - target: ChangelogWidgets
         embed: true
+      - target: ChangelogControls
+        embed: true
     configFiles:
       Debug: Config/Base.xcconfig
       Release: Config/Base.xcconfig
@@ -185,7 +187,6 @@ schemes:
     build:
       targets:
         Changelog: all
-        ChangelogControls: [test]
         ControlIntentTests: [test]
         ControlIntentAppTests: [test]
         CoreAppTests: [test]
