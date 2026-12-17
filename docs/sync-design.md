@@ -578,7 +578,9 @@ check):
 
 Deploy: `.github/workflows/supabase-deploy.yml`
 
-- `on: push: branches: [main]`, `paths: ['supabase/**']`. No PR trigger, no
+- `on: push: branches: [main]`, `paths: ['supabase/**']`, plus `workflow_dispatch`
+  without inputs; job `if: github.ref == 'refs/heads/main'` (2026-12-17: re-run the
+  self-test on current main after an owner secret change). No PR trigger, no
   `workflow_run`.
 - One job `deploy`, `environment: supabase` (deployment branches: `main` only,
   no reviewers), `runs-on: ubuntu-24.04`, `permissions: contents: read`,

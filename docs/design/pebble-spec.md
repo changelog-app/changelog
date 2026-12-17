@@ -243,7 +243,7 @@ the start time and record ages without attribution or sync status. Debug
 practice mode adds the caregiver and sync state to each entry. Records
 stay read-only except a pump missing its amount: tap it to add the amount.
 Bottle opens a sheet for volume and milk type. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
-side. Keep the existing version footer at the end of the scroll content.
+side.
 
 Top to bottom inside a `ScrollView`, 16 pt side margins:
 

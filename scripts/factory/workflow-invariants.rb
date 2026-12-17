@@ -155,9 +155,11 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "missing jobs" unless jobs.is_a?(Hash) && !jobs.empty?
     if path == SUPABASE
       raise ArgumentError, "untrusted Supabase deploy" unless
-        events == { "push" => { "branches" => ["main"], "paths" => ["supabase/**"] } } &&
+        events.except("workflow_dispatch") == { "push" => { "branches" => ["main"], "paths" => ["supabase/**"] } } &&
+        [nil, {}].include?(events["workflow_dispatch"]) &&
         workflow["concurrency"] == { "group" => "supabase-deploy", "cancel-in-progress" => false } &&
-        jobs.keys == ["deploy"] && jobs.dig("deploy", "runs-on") == "ubuntu-24.04" &&
+        jobs.keys == ["deploy"] && jobs.dig("deploy", "if") == "github.ref == 'refs/heads/main'" &&
+        jobs.dig("deploy", "runs-on") == "ubuntu-24.04" &&
         jobs.dig("deploy", "permissions") == { "contents" => "read" } && jobs.dig("deploy", "environment") == "supabase"
     end
     if path == CI

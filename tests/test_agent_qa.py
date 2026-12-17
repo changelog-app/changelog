@@ -77,6 +77,22 @@ class JudgeIdeaTests(unittest.TestCase):
         self.assertEqual(c.planner_output(issue(labels=[]), out, self.runs), 1)
         self.assertEqual(out.getvalue(), "")
 
+    def test_gh_aw_normalized_judge_ideas_verify(self):
+        # #303, #353: gh-aw spaced the step list, linked artifact URLs and added `model:` to its marker.
+        url = f"https://github.com/{REPO}/actions/runs/{QA_RUN}/artifacts/9"
+        marked = MARK.replace("engine: copilot, ", "engine: copilot, model: gpt-6.2-astra, ")
+        normal = body(shot=f"07-bottle.png in [{url}]({url})").replace("Steps:\n", "Steps:\n\n").replace(
+            "\nExpected:", "\n\nExpected:").replace(MARK, marked)
+        for text in (normal, normal.replace("07-bottle.png in", "none in"), body(shot=f"none in {url}")):
+            with self.subTest(text=text[150:330]):
+                self.assertEqual(c.qa_finding(issue(body=text), self.runs), "Bottle in fl oz")
+        other = f"https://github.com/other/repo/actions/runs/{QA_RUN}/artifacts/9"
+        for text in (normal.replace(f"]({url})", f"]({other})"), normal.replace(f"[{url}]({url})", f"[{other}]({other})"),
+                     normal.replace(f" in [{url}]({url})", ""), normal.replace("Steps:\n\n", "Steps:\n\n\n"),
+                     normal.replace("model: gpt-6.2-astra, ", "model: x, y, ")):
+            with self.subTest(spoof=text[150:330]):
+                self.assertIsNone(c.qa_finding(issue(body=text), self.runs))
+
 
 class JudgeSupportTests(unittest.TestCase):
     def test_collect_reads_the_qa_artifact_and_open_titles(self):
