@@ -66,7 +66,7 @@ tab_titles() {
   app="$RUNNER_TEMP/qa-derived/Build/Products/Debug-iphonesimulator/Changelog.app"
   xcrun simctl install "$compact_udid" "$app"
   container="$(xcrun simctl get_app_container "$compact_udid" com.kivarsha.changelog data)"
-  journal="$container/tmp/QATour/00000000-0000-4000-8000-000000000346"
+  journal="$container/tmp/QATour/00000000-0000-4000-8000-000000000346/CareJournal"
   mkdir -p "$journal"
   cp QATour/tab-title-journal.jsonl "$journal/events.jsonl"
 

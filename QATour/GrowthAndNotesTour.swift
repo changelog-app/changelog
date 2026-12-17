@@ -102,11 +102,12 @@ extension QATourTests {
       "note-save", flow: "note", restore: { self.closeEditor() },
       {
         try saveEditor("Add note")
+        // One equality wait, no label re-reads of the 4 s banner (flake sweep 2026-12-17). Equality also
+        // proves the banner does not repeat the note text.
         let banner = app.staticTexts.matching(identifier: "savedBanner")
-          .matching(NSPredicate(format: "label BEGINSWITH %@", "Note saved")).firstMatch
-        try require(banner.waitForExistence(timeout: 10), "Note save banner missing")
-        XCTAssertEqual(banner.label, "Note saved on this iPhone")
-        XCTAssertFalse(banner.label.contains(original), "Save banner repeats note text")
+          .matching(NSPredicate(format: "label == %@", "Note saved on this iPhone")).firstMatch
+        try require(
+          banner.waitForExistence(timeout: 10), "Note save banner missing or echoes the note")
       })
     step(
       "note-edit", flow: "note", restore: { self.closeEditor() },

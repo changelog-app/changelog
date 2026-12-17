@@ -126,6 +126,15 @@ delete from members where user_id = :'guest';
 select ok(not is_member(:'log'), 'non-owner can leave');
 select ok(is_member(:'separate_log'), 'leaving shared log preserves separate log membership');
 select is_empty('select * from events', 'leaving revokes event reads');
+reset role;
+select is((select consumed_by from invites where code_hash = sha256(convert_to(:'code', 'UTF8'))),
+          :'guest'::uuid, 'leaving does not reopen a spent invite');
+delete from auth.users where id = :'guest';
+select is_empty(format('select 1 from invites where code_hash = sha256(convert_to(%L, ''UTF8''))', :'code'),
+                'deleting the consumer removes the spent invite even while the shared log exists');
+select is((select consumed_by from invites where code_hash = sha256(convert_to(:'spare', 'UTF8'))),
+          :'third'::uuid, 'another consumer retains their spent invite');
+set local role authenticated;
 set local request.jwt.claims to :'owner_claims';
 delete from logs where id = :'log';
 reset role;

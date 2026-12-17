@@ -80,7 +80,9 @@ extension XCTestCase {
     assertSavedRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
 
     app.buttons["logDiaper"].tap()
-    app.buttons["Wet"].tap()
+    let wet = app.buttons["Wet"]
+    XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    wet.tap()
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
 

@@ -506,13 +506,28 @@ Live Activity payloads (`timestamp` = server now, seconds):
 - Disable the Email provider in Supabase (no email sign-ups).
 - Delete account (App Review 5.1.1(v)): app asks for a fresh Apple authorization
   (for `authorizationCode`) and calls `delete-account` (`verify_jwt = true`).
-  The function builds a `client_secret` JWT (ES256, `kid: SIWA_KEY_ID`, `iss:
-  APPLE_TEAM_ID`, `aud: https://appleid.apple.com`, `sub:
-  com.kivarsha.changelog`, `exp` = now + 5 min), exchanges the code at
-  `https://appleid.apple.com/auth/token`, revokes the refresh token at
-  `/auth/revoke` (doc), deletes owned logs, memberships and devices, then
-  `auth.admin.deleteUser`. The local journal stays unless the user also erases
-  this iPhone.
+  The function checks the caller with Supabase Auth's user endpoint and
+  requires a linked Apple identity. It builds a `client_secret` JWT
+  (ES256, `kid: SIWA_KEY_ID`, `iss: APPLE_TEAM_ID`,
+  `aud: https://appleid.apple.com`, `sub: com.kivarsha.changelog`,
+  `iat` = now, `exp` = now + 5 min). It exchanges the
+  code at `https://appleid.apple.com/auth/token` and matches the returned
+  `id_token.sub` to the linked Apple identity. Only then does it revoke the
+  refresh token at `/auth/revoke`. With service credentials it deletes owned
+  logs and memberships, then the Auth user. Devices and spent invitations
+  cascade; spent invitations never reopen. Each retry starts with a fresh Apple
+  code. The app also matches the fresh Apple identity to its session before
+  sending the request. A `410` means the original Auth user is already gone;
+  it does not identify the person holding the phone.
+- Signing out or deleting the account keeps both journals by default. "Also
+  erase this iPhone" removes both journals, their upgrade copies and the
+  widget snapshot. Other phones keep their copies.
+- A protected, backup-excluded file records an unfinished deletion. The app
+  keeps the account binding and erase choice, not the Apple code or token.
+  After interruption, More → Account offers cleanup separately. If the
+  server result is unknown, local-only erase requires the original erase
+  choice, another confirmation and the same Apple identity.
+  Local cleanup alone never proves the server deleted the account.
 
 ## 12. Free plan behavior and limits
 
@@ -598,7 +613,8 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   (main-only push, environment `supabase`, read-only contents, no PR trigger).
 - TestFlight build: `testflight` job writes `Config/Sync.xcconfig` from
   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; Info.plist keys
-  `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values and no sync notice.
+  `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values; Account
+  and Diagnostics show "Sync isn't set up in this build".
 - Signing: archive embeds target entitlements. After distribution export,
   `codesign -d --entitlements -` must show production push and the shared App
   Group on app and widget. Only the app gets Sign in with Apple

@@ -252,7 +252,7 @@ extension QuickLogScreenshotTests {
         let shot = try capture(
           app, scroll: scroll, named: name, palette: palette,
           outline: outlineRGB.map { (estimate, $0) })
-        if !accessibility { assertEstimateStaysVisibleOnSave(app, estimate: estimate) }
+        if !accessibility { try assertEstimateStaysVisibleOnSave(app, estimate: estimate) }
         return shot
       }
       if attempt < 8 {
@@ -288,16 +288,20 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func assertEstimateStaysVisibleOnSave(_ app: XCUIApplication, estimate: XCUIElement) {
+  private func assertEstimateStaysVisibleOnSave(
+    _ app: XCUIApplication, estimate: XCUIElement
+  ) throws {
     XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
     let before = estimate.frame
     app.buttons["logDiaper"].tap()
-    app.buttons["Wet"].tap()
+    let wet = app.buttons["Wet"]
+    XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    wet.tap()
     let banner = app.staticTexts["savedBanner"]
     XCTAssertTrue(banner.waitForExistence(timeout: 5))
-    // Read the banner first: it dismisses itself after 4 s, before later queries on a slow simulator
-    // (run 49825215776: "Failed to get matching snapshot" for savedBanner).
-    let bannerTop = banner.frame.minY
+    // One snapshot: the banner dismisses itself after 4 s; a second query missed it on a slow
+    // simulator (run 49825215776: "Failed to get matching snapshot" for savedBanner).
+    let bannerTop = try banner.snapshot().frame.minY
     XCTAssertTrue(estimate.isHittable)
     XCTAssertEqual(estimate.frame.maxY, before.maxY, accuracy: 1)
     XCTAssertLessThanOrEqual(estimate.frame.maxY, bannerTop)

@@ -167,6 +167,11 @@ extract() {
        | {name: $name, file: .exportedFileName}] as $backup
       | select(($backup | map(.name) | sort) == (if $mode == "light" or $mode == "dark" or $mode == "night" then
             ["backup-\($mode)-export", "backup-\($mode)-huckleberry", "backup-\($mode)-restore"] else [] end))
+      | [.[] | select(.testIdentifier | endswith($test_id)) | .attachments[]
+       | (.suggestedHumanReadableName | capture("^(?<name>account-" + $mode + "-(?:signin|delete))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | $shot + {file: .exportedFileName}] as $account
+      | select(($account | map(.name) | sort) == (if $mode | IN("light", "dark", "night", "ax") then
+            ["account-\($mode)-delete", "account-\($mode)-signin"] else [] end))
       | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle(?:-bottom)?|nursing|pumping(?:-bottom)?|both(?:-bottom)?|bottle-sheet|pump-sheet|pump-after-stop|save-failed|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot
@@ -189,7 +194,7 @@ extract() {
           elif $mode == "night-ax" then ["both-bottom", "idle-bottom"]
           else [] end))
       | map(select(.screen == "quick-log" or .page == "practice" or (.page | test("^[1-8]$"))))
-      | (. + $backup)[] | [.name, .file] | @tsv
+      | (. + $backup + $account)[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"
     copy "$source" "$pages"
   done

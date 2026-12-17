@@ -362,6 +362,11 @@ class AssignmentTests(unittest.TestCase):
             self.assertTrue(verify(written))
             with self.assertRaises(ValueError):
                 verify(written | {"choice": "A"})
+            # #284: the planner may title the header line; selection took it and every assign run then failed.
+            entries[0]["body"] = entries[0]["body"].replace("Factory plan (v1)\n", "Factory plan (v1): QR invite\n", 1)
+            titled = a.select(REPO, frozenset([OWNER["login"]]), 1)
+            self.assertEqual(titled["plan"], 11)
+            self.assertTrue(verify(titled))
             pull = issue(8, "factory:major-pending") | {"user": {"id": 49699333, "login": "dependabot[bot]"},
                 "draft": False, "base": {"ref": "main", "repo": {"full_name": REPO}}, "head": {"sha": SHA, "ref": "dependabot/pkg", "repo": {"full_name": REPO}}}
             item = pull | {"pull_request": {}}

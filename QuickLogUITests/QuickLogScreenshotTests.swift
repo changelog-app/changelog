@@ -47,6 +47,8 @@ final class QuickLogScreenshotTests: XCTestCase {
     try capturePractice(app, mode: "light", palette: .light)
     try capturePractice(app, mode: "ax", palette: .light)
     try captureFailedSave(.light)
+    try captureAccount(.light)
+    try captureAccount(.light, accessibility: true)
   }
 
   @MainActor
@@ -62,6 +64,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let timers = try exerciseConcurrentTimers(app, mode: "dark", palette: .dark)
     (pages + [estimate] + entries + timers).forEach(add)
     try capturePractice(app, mode: "dark", palette: .dark)
+    try captureAccount(.dark)
   }
 
   @MainActor
@@ -81,6 +84,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     (pages + [estimate] + entries + timers).forEach(add)
     try capturePractice(app, mode: "night", palette: .night)
     try captureFailedSave(.night)
+    try captureAccount(.night)
   }
 
   @MainActor
@@ -90,7 +94,10 @@ final class QuickLogScreenshotTests: XCTestCase {
 
   @MainActor
   func testTimelineNoteCanBeEditedAndRemoved() throws {
-    let app = try launchOnFreshSimulator(.light)
+    // Kept banners: each save's banner stays until the next save replaces it, so slow simulators
+    // cannot miss the 4 s window (flake sweep 2026-12-17).
+    let app = try launchOnFreshSimulator(
+      .light, arguments: ["-syntheticJournal", "-syntheticKeepSavedBanner"])
     exerciseTimelineNote(app)
   }
 

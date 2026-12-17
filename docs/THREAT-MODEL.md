@@ -102,7 +102,18 @@ proof of enforcement.
   neither client role has table privileges. Check output excludes keys,
   tokens and channel IDs.
 
-### Planned caregiver sync (not active)
+- `delete-account` requires a gateway-verified JWT. Supabase Auth identifies
+  the caller; the request body cannot choose the account. Before deleting any
+  rows, the function exchanges a fresh Apple code, matches Apple's subject to
+  the caller's linked identity and revokes the refresh token. Neither the app
+  nor the function logs codes or tokens. Deletion does not erase another
+  caregiver's phone or earlier device backups.
+- A missing Auth user does not authorize local erasure. The app checks the
+  fresh Apple identity against the original session. The app never resumes
+  interrupted local erasure automatically. Losing the session does not
+  count as proof of server deletion.
+
+### Journal sync (real entries disabled)
 
 - `SyncPolicy.realDataEnabled` is false. Only Debug launches with
   `-syncPractice fake` connect a separate practice journal to an in-memory

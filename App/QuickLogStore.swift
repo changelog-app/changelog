@@ -5,22 +5,9 @@ import Observation
 @MainActor
 @Observable
 final class QuickLogStore {
-  enum Phase {
-    case unloaded, working, ready, unavailable
-  }
-
-  enum Banner: Equatable {
-    case saved(CareEvent)
-    case failed(CareEvent)
-    case rejected(String)
-    case staleStop(String)
-    case alreadyStopped(by: String, at: Date)  // swiftlint:disable:this identifier_name
-    case alreadySaved
-    case unreadable
-  }
-
   private let journal: Journal
   private let publisher: SnapshotPublisher
+  let accountFiles: AccountJournalFiles?
   let session: SyncSession?
   private(set) var events: [CareEvent] = []
   var syncState: SyncStateSnapshot?
@@ -57,27 +44,20 @@ final class QuickLogStore {
     @ObservationIgnored var qaBeforeNursingStop: (@MainActor (UUID) async throws -> Void)?
   #endif
 
-  var lastMilkType: MilkType? { summary?.lastMilkType }
-
-  func pumpAmountTarget(for entryID: UUID) -> UUID? {
-    timeline.pumpAmountTarget(for: entryID)
-  }
-
-  enum Source {
-    case local(Journal)
-    case practice(SyncSession)
-  }
-
-  init(source: Source, widgetPublisher: SnapshotPublisher) {
+  init(
+    source: Source, widgetPublisher: SnapshotPublisher, accountFiles: AccountJournalFiles? = nil
+  ) {
     switch source {
     case .local(let journal):
       self.journal = journal
       publisher = widgetPublisher
+      self.accountFiles = accountFiles ?? (journal === CareJournal.shared ? .live : nil)
       session = nil
     case .practice(let session):
       journal = session.journal
       publisher = SnapshotPublisher(write: { _ in }, reload: {})
       self.session = session
+      self.accountFiles = nil
     }
   }
 
@@ -277,6 +257,28 @@ final class QuickLogStore {
 }
 
 extension QuickLogStore {
+  func cleanUpAccount(eraseThisIPhone: Bool) async throws {
+    guard let accountFiles, phase != .working else { throw BackupStoreError.notReady }
+    let previousPhase = phase
+    phase = .working
+    do {
+      try await accountFiles.cleanUp(erase: eraseThisIPhone, journal: journal)
+    } catch {
+      phase = previousPhase
+      throw error
+    }
+    if eraseThisIPhone {
+      for event in failures { forget(event.id) }
+      removedEntry = nil
+      confirmedPumpStop = nil
+      resumedNursing = false
+      timelinePastPumpPresented = false
+      show(nil)
+      project([])
+    }
+    phase = eraseThisIPhone ? .ready : previousPhase
+  }
+
   private func finish(_ result: CommitResult, for event: CareEvent) async -> Bool {
     switch result {
     case .invalidEntry(let error):
