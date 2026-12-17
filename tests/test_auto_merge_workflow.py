@@ -20,6 +20,7 @@ class AdmissionTests(unittest.TestCase):
                       head=dict(sha=self.head, ref="feat/sample", repo={"full_name": self.repo}),
                       base=dict(sha=self.base, ref="main"), user=dict(id=1, type="User", login="maintainer"))
         self.comments, self.writes, self.files, self.closes = [], [], [], []
+        self.timelines, self.issue_comments = {}, {}
         self.enterContext(patch.dict(os.environ, FACTORY_APP_ID="123"))
         for key, value in dict(queue=lambda _: self.q, api=self.api, check_runs=lambda _: [],
                                gh=self.gh, required=lambda _: [{"state": "SUCCESS", "name": "ci-core"}],
@@ -33,6 +34,11 @@ class AdmissionTests(unittest.TestCase):
             return self.comments
         if path.startswith("pulls/7/files?"):
             return self.files
+        if path.startswith("issues/") and "/timeline?" in path:
+            return self.timelines.get(int(path.split("/")[1]), [])
+        if path.startswith("issues/") and "/comments?" in path:
+            self.assertNotEqual(path.split("/")[1], "147")
+            return self.issue_comments.get(int(path.split("/")[1]), [])
         self.fail(path)
 
     def gh(self, *args):
@@ -84,6 +90,43 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(self.writes, [] if reason else ["enqueue"])
                 if reason:
                     self.assertEqual(a.public_reason(self.p, reason), reason)
+
+    def test_batch_pr_names_every_open_partner_on_its_own_line(self):
+        # #352 (host #299 + partner #346) merged with `Fixes #299` only; #346 would have re-entered FIFO.
+        hold = f"batch_incomplete:{self.head}:{self.base}"
+        def mention(n, state="open", repo=None, pr=False, labels=("plan:posted",)):
+            issue = {"number": n, "state": state, "repository": {"full_name": repo or self.repo},
+                     "labels": [{"name": label} for label in labels]}
+            return {"event": "cross-referenced", "source": {"issue": issue | ({"pull_request": {}} if pr else {})}}
+        marker = "Batched into #299's Copilot task (factory).\n\n<!-- factory-batch:v1:299 -->"
+        owner = {"user": {"login": "kivarsha"}, "created_at": "t", "updated_at": "t", "body": marker}
+        self.timelines = {299: [mention(346), mention(352, pr=True), mention(8, repo="other/repo"), mention(9),
+                                mention(147, labels=())]}  # Status issue: never read.
+        self.issue_comments = {346: [owner], 9: [owner | {"user": {"login": "someone"}}]}
+        self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"))
+        for body, closes, reason in (
+            ("Fixes #299", [(299, None)], hold),
+            ("Fixes #299\nFixes #346", [(299, None), (346, None)], None),
+            ("Fixes #299\nPart of #346", [(299, None)], None),          # Undelivered partner stays open.
+            ("Fixes #4", [(4, None)], None),                             # Not a batch.
+            ("Factory change.", [], None),
+        ):
+            with self.subTest(body=body), patch.object(a, "local_idea", return_value=False):
+                self.p["body"], self.closes = body, closes
+                self.writes.clear()
+                self.q["mergeQueueEntry"] = None
+                self.assertEqual(a.reconcile(7), reason)
+                if reason:
+                    self.assertEqual(a.public_reason(self.p, reason), reason)
+        self.enterContext(patch.object(a, "local_idea", return_value=False))
+        self.timelines[299] = [mention(346, state="closed")]                 # Closed by hand (#346): no hold.
+        self.p["body"], self.closes = "Fixes #299", [(299, None)]
+        self.q["mergeQueueEntry"] = None
+        self.assertIsNone(a.reconcile(7))
+        owner_edited = owner | {"updated_at": "later"}
+        self.timelines[299], self.issue_comments[346] = [mention(346)], [owner_edited]
+        self.q["mergeQueueEntry"] = None
+        self.assertIsNone(a.reconcile(7))                                    # Edited marker binds nothing.
 
     def test_conflict_dequeue_without_merge_group_readmits_only_after_a_newer_push(self):
         self.q["timelineItems"]["nodes"] = [{"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",

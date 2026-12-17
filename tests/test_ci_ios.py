@@ -2,6 +2,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -31,6 +32,7 @@ class CIIOSSimulatorTests(unittest.TestCase):
             for command, script in {
                 "xcrun": """#!/usr/bin/env python3
 import json
+import re
 import os
 import sys
 
@@ -208,6 +210,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "dark", "night") for state in
               ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
                "bottle-sheet", "pump-sheet", "pump-after-stop")]
+    shots += [f"quick-log-{mode}-save-failed" for mode in ("light", "night")]
     shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
     shots += ["quick-log-night-ax-both-bottom", "quick-log-night-ax-idle-bottom"]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
@@ -296,6 +299,7 @@ esac
                 self.assertNotEqual(result.returncode, 0)
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
                         "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
+                        "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
                         "quick-log-contrast-night-2", "backup-night-export"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
@@ -310,6 +314,13 @@ class QATourManifestTests(unittest.TestCase):
             build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
             self.assertNotIn("CAPTURE_QA_TOUR", build["env"])
         self.assertTrue(any(step.get("run") == "bash scripts/qa-tour.sh" for step in jobs["qa-tour"]["steps"]))
+
+    def test_tour_status_bar_override_uses_values_simctl_accepts(self):
+        # Main run 49973716778: `--batteryState unplugged` → "Invalid batteryState", exit 117 after a green tour.
+        tour = (WORKFLOWS.parent.parent / "scripts" / "qa-tour.sh").read_text()
+        states = re.findall(r"--batteryState (\S+)", tour)
+        self.assertTrue(states)
+        self.assertLessEqual(set(states), {"charging", "charged", "discharging"})
 
     def validate(self, change=lambda steps, out: None):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["qa-tour"]["steps"]

@@ -25,6 +25,8 @@ targets:
         product: Supabase
       - target: ChangelogWidgets
         embed: true
+      - target: ChangelogControls
+        embed: true
     configFiles:
       Debug: Config/Base.xcconfig
       Release: Config/Base.xcconfig
@@ -137,6 +139,7 @@ targets:
       - App/ChangelogShortcuts.swift
       - App/EntryLogTitle.swift
       - App/FeedText.swift
+      - App/GrowthEntryFields.swift
       - App/LogBottleIntent.swift
       - App/Pebble
       - App/PumpShortcuts.swift
@@ -185,7 +188,6 @@ schemes:
     build:
       targets:
         Changelog: all
-        ChangelogControls: [test]
         ControlIntentTests: [test]
         ControlIntentAppTests: [test]
         CoreAppTests: [test]

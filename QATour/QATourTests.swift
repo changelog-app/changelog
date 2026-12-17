@@ -5,6 +5,7 @@ import XCTest
 /// night run every flow; AX5 runs the main screens. Planned flows probe for their element and
 /// record `skipped` until it ships, then `uncovered` until the feature PR adds steps here (AGENTS.md).
 /// Bottle and pumping follow the #253 sheets (amount stepper, chips, milk type, pump amount).
+/// Growth covers both unit systems; notes cover add, edit and delete. AX5 adds one measurement.
 final class QATourTests: TourCase {
   @MainActor
   func testTour() throws {
@@ -16,6 +17,7 @@ final class QATourTests: TourCase {
       nursingStart()
       pinnedControls()
       bottleSheet()
+      growthAndNotes()
       return finishTour()
     }
     home()
@@ -25,14 +27,16 @@ final class QATourTests: TourCase {
     privacy()
     timeline()
     pumping()
+    growthAndNotes()
     if mode == .light {
+      launch(.light)
       bottleOptions()
       nightAuto()
       estimate()
       planned()
       step("locked-control-center-and-action-button", flow: "controls") {
         let check = "docs/ARCHITECTURE.md#locked-device-check-for-controls"
-        throw Skip(reason: "Opt-in build and locked iPhone required. See \(check).")
+        throw Skip(reason: "Locked iPhone required. See \(check).")
       }
       siri()
       nursingLastFeedOrder()
@@ -239,8 +243,12 @@ extension QATourTests {
   }
 
   @MainActor
-  private func closeEditor() {
-    if app.navigationBars["Edit entry"].exists { app.buttons["Cancel"].firstMatch.tap() }
+  func closeEditor() {
+    let titles = ["Edit entry", "Add measurement", "Edit measurement", "Add note", "Edit note"]
+    let cancel = app.buttons["Cancel"].firstMatch
+    if titles.contains(where: { app.navigationBars[$0].exists }), cancel.isHittable, cancel.isEnabled {
+      cancel.tap()
+    }
   }
 
   @MainActor

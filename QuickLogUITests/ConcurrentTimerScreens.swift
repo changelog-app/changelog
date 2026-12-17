@@ -55,6 +55,40 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
+  func captureFailedSave(_ palette: Palette) throws {
+    let app = try launchOnFreshSimulator(
+      palette, arguments: ["-syntheticJournal", "-syntheticSaveFailure", "diaper"])
+    let start = app.buttons["logNursing"]
+    XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    start.tap()
+    let left = app.buttons["Left"]
+    XCTAssertTrue(left.waitForExistence(timeout: 10))
+    left.tap()
+
+    let stop = app.buttons["stopNursing"]
+    XCTAssertTrue(stop.waitForExistence(timeout: 10))
+    let diaper = app.buttons["logDiaper"]
+    XCTAssertTrue(diaper.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    diaper.tap()
+    let wet = app.buttons["Wet"]
+    XCTAssertTrue(wet.waitForExistence(timeout: 10))
+    wet.tap()
+
+    let retry = app.buttons["Retry saving the diaper"]
+    XCTAssertTrue(retry.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    let discard = app.buttons["Discard the diaper"]
+    XCTAssertTrue(element("runningFeed", in: app).exists)
+    for button in [retry, discard, stop] {
+      XCTAssertTrue(button.isHittable)
+      XCTAssertTrue(button.isEnabled)
+    }
+    add(
+      try capture(
+        app, scroll: app.scrollViews.firstMatch, named: "quick-log-\(palette.rawValue)-save-failed",
+        palette: palette))
+  }
+
+  @MainActor
   private func exerciseEntrySheets(
     _ app: XCUIApplication, capture: (String) throws -> Void
   ) throws {
@@ -83,8 +117,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
     XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Nursing"))
     XCTAssertTrue(rows.element(boundBy: 1).label.hasPrefix("Pump"))
-    XCTAssertTrue(stopNursing.isHittable)
-    XCTAssertTrue(stopPump.isHittable)
+    XCTAssertTrue(stopNursing.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    XCTAssertTrue(stopPump.wait(for: \.isHittable, toEqual: true, timeout: 10))
     app.tabBars.buttons["Today"].tap()
 
     let pump = element("runningPump", in: app)
