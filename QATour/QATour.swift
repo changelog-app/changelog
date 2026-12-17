@@ -19,6 +19,9 @@ final class QATour {
     let reason: String?
     let screenshot: String?
     let spokenReply: String?
+    let note: String?
+    let audit: [String]?
+    let flow: String?
   }
 
   private struct Manifest: Encodable {
@@ -34,7 +37,9 @@ final class QATour {
   private var manifest: Manifest
   private(set) var mode = "light"
   private var stepScreenshot: XCUIScreenshot?
+  private var stepAudit: [String]?
   var reply: String?
+  var note: String?
   var afterCapture: (() -> Void)?
 
   init() throws {
@@ -75,10 +80,16 @@ final class QATour {
     app.launch()
   }
 
-  func step(_ id: String, mode: String? = nil, capture: Bool = true, _ body: () throws -> Void) {
+  func step(
+    _ id: String, mode: String? = nil, capture: Bool = true, audit: Bool = false,
+    flow: String? = nil,
+    _ body: () throws -> Void
+  ) {
     let mode = mode ?? self.mode
     reply = nil
+    note = nil
     stepScreenshot = nil
+    stepAudit = nil
     var status = Status.passed
     var reason: String?
     var screenshot: String?
@@ -103,9 +114,30 @@ final class QATour {
     manifest.steps.append(
       Step(
         id: id, mode: mode, status: status, reason: reason, screenshot: screenshot,
-        spokenReply: reply))
+        spokenReply: reply, note: note, audit: audit ? (stepAudit ?? accessibilityAudit()) : nil,
+        flow: flow))
     afterCapture?()
     afterCapture = nil
+  }
+
+  func preserveEvidence() {
+    stepScreenshot = XCUIScreen.main.screenshot()
+    stepAudit = accessibilityAudit()
+  }
+
+  func accessibilityAudit() -> [String] {
+    var issues: [String] = []
+    do {
+      try app.performAccessibilityAudit { issue in
+        let target = issue.element.map { $0.identifier.isEmpty ? $0.label : $0.identifier } ?? ""
+        issues.append(
+          target.isEmpty ? issue.compactDescription : "\(issue.compactDescription) (\(target))")
+        return true
+      }
+    } catch {
+      issues.append("Audit failed: \(error.localizedDescription)")
+    }
+    return issues
   }
 
   func finish() throws {
@@ -215,6 +247,9 @@ final class QATour {
     try check(red < 8, "Expected black night gutter; red channel was \(red)")
   }
 
+}
+
+extension QATour {
   func checkInactiveCover() throws {
     let screen = app.frame
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

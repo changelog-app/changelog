@@ -3,26 +3,59 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func captureNightAX() throws {
-    let app = try launchWithSyntheticJournal(.night)
+  func relaunchAtAX5(_ app: XCUIApplication) {
     app.terminate()
     app.launchArguments += [
       "-UIPreferredContentSizeCategoryName",
       UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
     ]
     app.launch()
+  }
+
+  @MainActor
+  func captureNightAX() throws {
+    let app = try launchWithSyntheticJournal(.night)
+    relaunchAtAX5(app)
     XCTAssertTrue(element("runningFeed", in: app).waitForExistence(timeout: 10))
     assertPinned(app, "stopNursing", "switchSide")
     let today = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-night-ax-1", palette: .night)
+      app, scroll: app.scrollViews.firstMatch, named: "quick-log-night-ax-1", palette: .night,
+      pinnedTray: true)
     let tabs = app.tabBars.buttons
     tabs["Timeline"].tap()
     XCTAssertTrue(app.navigationBars["Timeline"].exists)
     let timeline = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "timeline-night-ax-1", palette: .night)
+      app, scroll: app.scrollViews.firstMatch, named: "timeline-night-ax-1", palette: .night,
+      pinnedTray: true)
+    tabs["Growth"].tap()
+    XCTAssertTrue(app.navigationBars["Growth"].exists)
+    let growth = try capture(
+      app, scroll: app.scrollViews.firstMatch, named: "growth-night-ax-1", palette: .night,
+      pinnedTray: true)
     tabs["Today"].tap()
     let bottom = try exerciseAXPumpStops(app)
-    ([today, timeline] + bottom).forEach(add)
+    ([today, timeline, growth] + bottom).forEach(add)
+  }
+
+  @MainActor
+  func checkDarkAXTray(_ app: XCUIApplication) throws {
+    let arguments = app.launchArguments
+    relaunchAtAX5(app)
+    XCTAssertTrue(
+      element("runningFeed", in: app).waitForExistence(timeout: 10),
+      "The seeded nursing session must survive the dark AX5 relaunch.")
+    for title in ["Today", "Timeline", "Growth"] {
+      if title != "Today" {
+        app.tabBars.buttons[title].tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
+      }
+      XCTAssertTrue(element("pinnedTray", in: app).waitForExistence(timeout: 10))
+      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      try assertAXTray(app, image: image, palette: .dark, named: "\(title) dark AX5")
+    }
+    app.terminate()
+    app.launchArguments = arguments
+    app.launch()
   }
 
   @MainActor
@@ -31,7 +64,10 @@ extension QuickLogScreenshotTests {
       let buttons = app.buttons.matching(identifier: id)
       XCTAssertEqual(buttons.count, 1, id)
       XCTAssertTrue(buttons.firstMatch.isHittable, id)
-      XCTAssertLessThanOrEqual(buttons.firstMatch.frame.maxY, app.tabBars.firstMatch.frame.minY, id)
+      let frame = buttons.firstMatch.frame
+      XCTAssertGreaterThanOrEqual(frame.width, 44, id)
+      XCTAssertGreaterThanOrEqual(frame.height, 44, id)
+      XCTAssertLessThanOrEqual(frame.maxY, app.tabBars.firstMatch.frame.minY, id)
     }
   }
 
@@ -110,7 +146,7 @@ extension QuickLogScreenshotTests {
     let scroll = app.scrollViews.firstMatch
     let footer = element("versionFooter", in: app)
     let estimate = element("nextFeedEstimate", in: app)
-    let tray = element("logTray", in: app)
+    let tray = todayTray(in: app)
 
     func viewport() -> CGRect {
       let top = max(scroll.frame.minY, app.navigationBars.firstMatch.frame.maxY)
@@ -223,8 +259,14 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func dockTop(_ app: XCUIApplication) -> CGFloat {
-    let tray = element("logTray", in: app)
+    let tray = todayTray(in: app)
     return tray.exists ? tray.frame.minY : app.tabBars.firstMatch.frame.minY
+  }
+
+  @MainActor
+  private func todayTray(in app: XCUIApplication) -> XCUIElement {
+    let tray = element("logTray", in: app)
+    return tray.exists ? tray : element("pinnedTray", in: app)
   }
 
   @MainActor

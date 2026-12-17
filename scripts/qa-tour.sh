@@ -16,8 +16,81 @@ IFS=$'\t' read -r sim_type runtime sim_name sim_os < <(xcrun simctl list devices
    | {type: .deviceTypeIdentifier, $runtime, name, v: $v}]
   | (map(select(.name == "iPhone 17")) | max_by(.v)) // max_by(.v)
   | [.type, .runtime, .name, (.v | map(tostring) | join("."))] | @tsv')
+udid=""
+compact_udid=""
+cleanup() {
+  if [[ -n "$compact_udid" ]]; then xcrun simctl delete "$compact_udid" >/dev/null 2>&1 || true; fi
+  if [[ -n "$udid" ]]; then xcrun simctl delete "$udid" >/dev/null 2>&1 || true; fi
+}
+trap cleanup EXIT
+
+compact_simulator() {
+  local model type
+  # Rank smaller screen widths first; create also checks that the type supports this runtime.
+  local -a models=("iPhone SE (3rd generation)" "iPhone 13 mini" "iPhone 12 mini"
+    "iPhone SE (2nd generation)" "iPhone 17e" "iPhone 16e" "iPhone 14" "iPhone 13"
+    "iPhone 12" "iPhone 16" "iPhone 15" "$sim_name")
+  local types
+  types="$(xcrun simctl list devicetypes -j)"
+  for model in "${models[@]}"; do
+    type="$(jq -r --arg name "$model" '.devicetypes[] | select(.name == $name) | .identifier' <<< "$types")"
+    [[ -n "$type" ]] || continue
+    if compact_udid="$(xcrun simctl create QATourTabTitles "$type" "$runtime" 2>/dev/null)" &&
+      xcrun simctl bootstatus "$compact_udid" -b >/dev/null 2>&1; then
+      compact_name="$model"
+      return
+    fi
+    if [[ -n "$compact_udid" ]]; then xcrun simctl delete "$compact_udid" >/dev/null 2>&1 || true; fi
+  done
+  compact_name="$sim_name"
+  compact_udid="$(xcrun simctl create QATourTabTitles "$sim_type" "$runtime")"
+  xcrun simctl bootstatus "$compact_udid" -b >/dev/null
+}
+
+tab_titles() {
+  local destination="$1" app container journal
+  local compact_name
+  compact_simulator
+  xcrun simctl status_bar "$compact_udid" override --time "9:41" --dataNetwork wifi \
+    --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 \
+    --batteryState unplugged --batteryLevel 100
+  local -a compact_args=(-project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile
+    -destination "platform=iOS Simulator,id=$compact_udid"
+    -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO)
+  # Both iPhones use the same simulator runtime and architecture.
+  if [[ "${QA_TOUR_TAB_TITLES_ONLY:-0}" == 1 ]]; then
+    xcodebuild "${compact_args[@]}" -quiet build-for-testing
+  fi
+  app="$RUNNER_TEMP/qa-derived/Build/Products/Debug-iphonesimulator/Changelog.app"
+  xcrun simctl install "$compact_udid" "$app"
+  container="$(xcrun simctl get_app_container "$compact_udid" com.kivarsha.changelog data)"
+  journal="$container/tmp/QATour/00000000-0000-4000-8000-000000000346"
+  mkdir -p "$journal"
+  cp QATour/tab-title-journal.jsonl "$journal/events.jsonl"
+
+  local capture_only="${QA_TOUR_TAB_TITLES_CAPTURE_ONLY:-0}"
+  export TEST_RUNNER_QA_TOUR_COMMIT="${QA_TOUR_COMMIT:-${GITHUB_SHA:-local}}"
+  xcrun simctl ui "$compact_udid" appearance light
+  TEST_RUNNER_QA_TOUR_DIR="$destination" TEST_RUNNER_QA_TOUR_DEVICE="$compact_name, iOS $sim_os" \
+    TEST_RUNNER_QA_TOUR_TAB_TITLES_CAPTURE_ONLY="$capture_only" \
+    xcodebuild "${compact_args[@]}" -parallel-testing-enabled NO \
+      -only-testing:QATour/TabTitlesTour/testEvidence \
+      -resultBundlePath "$RUNNER_TEMP/QATour-tab-titles.xcresult" test-without-building
+  if [[ "$capture_only" != 1 ]]; then
+    xcrun simctl ui "$compact_udid" appearance dark
+    TEST_RUNNER_QA_TOUR_DIR="$destination" xcodebuild "${compact_args[@]}" \
+      -parallel-testing-enabled NO -only-testing:QATour/TabTitlesTour/testDarkTitleColor \
+      -resultBundlePath "$RUNNER_TEMP/QATour-tab-titles-dark.xcresult" test-without-building
+  fi
+}
+
+# For before evidence, keep this harness and fixture; build the base App with capture-only set.
+if [[ "${QA_TOUR_TAB_TITLES_ONLY:-0}" == 1 ]]; then
+  tab_titles "$out"
+  exit
+fi
+
 udid="$(xcrun simctl create QATour "$sim_type" "$runtime")"
-trap 'xcrun simctl delete "$udid" >/dev/null 2>&1 || true' EXIT
 xcrun simctl bootstatus "$udid" -b >/dev/null
 # Siri step: enable the assistant on the fresh simulator; the step records a failure if Siri still can't answer.
 xcrun simctl spawn "$udid" defaults write com.apple.assistant.support "Assistant Enabled" -bool true || true
@@ -32,6 +105,15 @@ xcrun simctl ui "$udid" appearance light
 TEST_RUNNER_QA_TOUR_DIR="$out" xcodebuild "${args[@]}" -parallel-testing-enabled NO \
   -only-testing:QATour/ShippedFlowsTests \
   -resultBundlePath "$RUNNER_TEMP/QATour-shipped.xcresult" test-without-building
+
+tab_titles "$out/tab-titles"
+jq --slurpfile tab "$out/tab-titles/manifest.json" '
+  .steps += [$tab[0].steps[] | . + {device: $tab[0].device}]
+' "$out/manifest.json" > "$out/manifest-merged.json"
+mv "$out/manifest-merged.json" "$out/manifest.json"
+mv "$out"/tab-titles/*.png "$out/"
+rm "$out/tab-titles/manifest.json"
+rmdir "$out/tab-titles"
 
 export TEST_RUNNER_QA_TOUR_DIR="$out/baseline"
 status=0

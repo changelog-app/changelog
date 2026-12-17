@@ -33,7 +33,7 @@ struct QuickLogView: View {
           .navigationTitle(
             (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
           )
-          .navigationBarTitleDisplayMode(.large)
+          .navigationBarTitleDisplayMode(.inline)
       } else {
         privacyCover.toolbar(.hidden, for: .navigationBar)
       }
@@ -62,12 +62,7 @@ struct QuickLogView: View {
           journalScroll.clipped()
           if summary?.openNursing != nil || summary?.openPump != nil {
             RunningFeedAccessory(store: store, includesSwitch: true)
-              .frame(maxWidth: .infinity)
-              .background {
-                if mode == .night { palette.background } else { Rectangle().fill(.bar) }
-              }
-              .accessibilityElement(children: .contain)
-              .accessibilityIdentifier("logTray")
+              .pinnedFeedTray()
           }
         }
       } else {
