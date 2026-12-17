@@ -238,9 +238,12 @@ Adversarial review ([ADR 0015](decisions/0015-adversarial-review.md)): Opus
 planner calls inline Astra `plan-critic` once, folds must-fix, publishes one
 plan with a `Critic (plan-critic):` line (missing → `factory:critic-skipped`,
 plan still publishes). Build: admission dispatches `factory-review` (Sonnet)
-once per managed PR when green and finished, and per local idea PR
+once per managed PR when finished, and per local idea PR
 (allowlisted human, no Copilot, `Fixes #N` of one open `plan:posted` idea)
-when green (coordinator 2026-12-16: local idea PRs get the build critic);
+when ready (coordinator 2026-12-16: local idea PRs get the build critic),
+beside CI, not after green (retro 2026-12-17). Repair holds a must-fix ≤45 min
+for this head's CI and folds red checks into that round; a red nudge waits ≤30
+min for a pending verdict. Green head → admission links its screenshots;
 must-fix → one `@copilot` round via repair, or the local author's next head; run ends without usable verdict → admit at once, no
 verdict in 30 min → admit; both + `factory:critic-skipped`. Diff over 150 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
