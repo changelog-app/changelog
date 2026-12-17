@@ -291,7 +291,11 @@ retry. Parking rules: `AGENTS.md`.
 ### Assign and merge
 
 Read-only preflight picks one candidate per run; checkout-free `assign` job
-re-reads every hashed input before one assignment or major review. Queue:
+re-reads every hashed input before one assignment or major review. Plan
+freshness (retro 2026-12-17; #343 step 5 named `ci.yml` after #333 moved the
+extract to `ci-ios.sh`): selector compares main at plan time with main now;
+plan paths changed or removed → one advisory line in the Copilot task (paths
+only, verifier-checked shape, not evidence; read errors → no line). Queue:
 FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
 (`canary.canary_day`) goes first and may take one slot above the cap.
 Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
