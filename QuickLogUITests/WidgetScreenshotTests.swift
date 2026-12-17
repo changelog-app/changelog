@@ -54,7 +54,9 @@ final class WidgetScreenshotTests: XCTestCase {
     let done = label("Done", on: springboard)
     _ = done.wait(for: \.isHittable, toEqual: true, timeout: 10)
     try requireVisible(done, "Done", on: springboard, family: "home", wait: false)
-    try openMenu("Edit", revealing: "Add Widget", on: springboard, family: "home")
+    let addWidget = label("Add Widget", on: springboard)
+    try openMenu("Edit", revealing: addWidget, step: "Add Widget", on: springboard, family: "home")
+    addWidget.tap()
     let search = springboard.searchFields.firstMatch
     try requireVisible(search, "widget gallery search", on: springboard, family: "home")
     search.tap()
@@ -77,15 +79,30 @@ final class WidgetScreenshotTests: XCTestCase {
     showCoverSheet(on: springboard)
     let center = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
     center.press(forDuration: 1.5)
-    try openMenu("Customize", revealing: "Lock Screen", on: springboard, family: "lock")
-    try tap("Add Widgets", on: springboard, family: "lock")
+    let reticleID = "grouped-widgets-reticle-view"
+    let reticle = springboard.buttons[reticleID]
+    let editorOrChoice = springboard.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier == %@ OR label MATCHES %@", reticleID, #"\s*Lock Screen\s*"#)
+    ).firstMatch
+    try openMenu(
+      "Customize", revealing: editorOrChoice, step: "Lock Screen editor or choice",
+      on: springboard, family: "lock")
+    let choice = label("Lock Screen", on: springboard)
+    if !reticle.exists, choice.exists {
+      try requireVisible(choice, "Lock Screen", on: springboard, family: "lock", wait: false)
+      choice.tap()
+    }
+    try requireVisible(reticle, "widget reticle", on: springboard, family: "lock")
+    reticle.tap()
     try tapGalleryResult(on: springboard, family: "lock")
     let preview = springboard.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", "Last change")).firstMatch
     try requireVisible(preview, "accessoryRectangular preview", on: springboard, family: "lock")
     preview.tap()
     try tap("Close", on: springboard, family: "lock")
-    try tap("Done", on: springboard, family: "lock")
+    let done = springboard.buttons["editing-done"]
+    try requireVisible(done, "editor Done", on: springboard, family: "lock")
+    done.tap()
     center.tap()
   }
 
@@ -167,10 +184,10 @@ final class WidgetScreenshotTests: XCTestCase {
 
   @MainActor
   private func openMenu(
-    _ name: String, revealing item: String, on springboard: XCUIApplication, family: String
+    _ name: String, revealing destination: XCUIElement, step: String,
+    on springboard: XCUIApplication, family: String
   ) throws {
     let trigger = label(name, on: springboard)
-    let destination = label(item, on: springboard)
     _ = trigger.wait(for: \.isHittable, toEqual: true, timeout: 10)
     try requireVisible(trigger, name, on: springboard, family: family, wait: false)
     settle()
@@ -180,8 +197,7 @@ final class WidgetScreenshotTests: XCTestCase {
       trigger.tap()
       if destination.waitForExistence(timeout: 5) { break }
     }
-    try requireVisible(destination, item, on: springboard, family: family, wait: false)
-    destination.tap()
+    try requireVisible(destination, step, on: springboard, family: family, wait: false)
   }
 
   @MainActor
