@@ -26,6 +26,10 @@ final class WidgetScreenshotTests: XCTestCase {
     XCUIDevice.shared.appearance = .dark
     settle()
     try capture(on: springboard, row: "Diaper", family: "home", mode: "dark", since: seedStart)
+    // Leave the phone light; ci-ios-screens switches it to dark for the dark pass. Ending dark here
+    // failed every dark background check after it (run 49981680020); ending light passed (49953167641).
+    XCUIDevice.shared.appearance = .light
+    settle()
   }
 
   /// Let SpringBoard finish redrawing after an editor, appearance, or screen change.

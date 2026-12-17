@@ -286,9 +286,10 @@ extension QuickLogScreenshotTests {
     let gutter = try XCTUnwrap(image.cropping(to: strip.integral))
     let red = try evidenceRGB(in: gutter)[0]
     switch palette {
-    case .light: XCTAssertGreaterThan(red, 180, "\(name) missing light background")
-    case .dark: XCTAssertTrue((12...60).contains(red), "\(name) missing dark background")
-    case .night: XCTAssertLessThan(red, 8, "\(name) missing black night background")
+    case .light: XCTAssertGreaterThan(red, 180, "\(name) missing light background (red \(red))")
+    case .dark:
+      XCTAssertTrue((12...60).contains(red), "\(name) missing dark background (red \(red))")
+    case .night: XCTAssertLessThan(red, 8, "\(name) missing black night background (red \(red))")
     }
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
