@@ -271,7 +271,13 @@ verdict in 30 min → admit; both + `factory:critic-skipped`. Diff over 150 KB
 After verdict verification, the route job posts a separate comment with the
 bound PR head's `quick-log-screenshots` and `quick-log-screenshots-screens`
 artifact URLs when available.
-Models per role: `.github/factory/models.yml`.
+Models per role: `.github/factory/models.yml` (role → family → pinned version, ADR 0015).
+`factory-models.yml` (autonomy dispatch once per UTC day on a sweep wake; also after a failed
+planner, review, diagnose or QA judge run): `resolve` (env `factory`) lists and probes models,
+`build` (no secrets) runs `models.rb --set/--write` + `gh-aw compile`, `propose` (env
+`factory-write`) opens App PR `factory/models-*`. Admission authorizes it only with a
+github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-core recompiles all
+four locks. A closed bump PR is not reopened for the same change set.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
 as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL or

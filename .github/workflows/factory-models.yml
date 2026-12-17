@@ -1,0 +1,98 @@
+name: Factory models
+# Owner 2026-12-17: always latest. Roles pin a family (.github/factory/models.yml); this moves each family to its
+# newest GA model the factory token can call. The pin stays in git: every run is reproducible, every switch shows in
+# history. Daily dispatch from the controller's autonomy job (sweep wake); a failed agent run re-checks the pins, so
+# a pin that stopped answering falls back to the newest model that still answers.
+on:
+  workflow_dispatch:
+  workflow_run: # zizmor: ignore[dangerous-triggers] - signal only; checks out workflow_sha, never triggering code or artifacts.
+    workflows: [Factory Planner, Factory Review, Factory Diagnose, Factory Qa Judge]
+    types: [completed]
+permissions: {}
+concurrency:
+  group: factory-models
+  cancel-in-progress: false
+jobs:
+  resolve:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure')
+    environment: factory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read}
+    outputs:
+      current: ${{ steps.resolve.outputs.current }}
+      changes: ${{ steps.resolve.outputs.changes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: '${{ github.workflow_sha }}', persist-credentials: false}
+      - id: resolve
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -m scripts.factory.model_resolver resolve
+
+  # No secrets here: the pinned gh-aw compiles the locks from the regenerated .md pins.
+  build:
+    needs: resolve
+    if: github.ref == 'refs/heads/main' && needs.resolve.outputs.changes != '{}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read}
+    outputs:
+      patch: ${{ steps.compile.outputs.patch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: '${{ github.workflow_sha }}', persist-credentials: false}
+      - name: Install pinned gh-aw
+        run: bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
+      - id: compile
+        env:
+          CHANGES: ${{ needs.resolve.outputs.changes }}
+        run: |
+          export PATH="$RUNNER_TEMP/ci-tools:$PATH"
+          ruby scripts/factory/models.rb .github/factory/models.yml --set "$CHANGES"
+          ruby scripts/factory/models.rb .github/factory/models.yml --write .
+          for workflow in factory-planner factory-review factory-diagnose factory-qa-judge; do
+            gh-aw compile "$workflow" \
+              --action-tag 8320375318b28229673a6b518c5208d774f7f30c \
+              --no-check-update --no-logo --actionlint=false --zizmor=false
+          done
+          sed -i 's|github/gh-aw/actions/setup@8320375318b28229673a6b518c5208d774f7f30c # 8320375318b28229673a6b518c5208d774f7f30c|github/gh-aw/actions/setup@8320375318b28229673a6b518c5208d774f7f30c|g' \
+            .github/workflows/*.lock.yml
+          git diff --stat
+          echo "patch=$(git diff | gzip -9 | base64 -w0)" >> "$GITHUB_OUTPUT"
+
+  propose:
+    needs: [resolve, build]
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.patch != ''
+    environment: factory-write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Actions token: the receipt comment admission trusts, and the #147 line on a revert.
+    permissions: {contents: read, issues: write, pull-requests: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: '${{ github.workflow_sha }}', persist-credentials: false}
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name || '!' }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+      - env:
+          PATCH: ${{ needs.build.outputs.patch }}
+          CURRENT: ${{ needs.resolve.outputs.current }}
+          CHANGES: ${{ needs.resolve.outputs.changes }}
+          APP_TOKEN: ${{ steps.token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE: ${{ github.workflow_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '%s' "$PATCH" | base64 -d | gunzip | git apply
+          python3 -m scripts.factory.model_resolver propose

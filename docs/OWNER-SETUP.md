@@ -61,16 +61,22 @@ and [inference](https://github.github.com/gh-aw/reference/auth/#copilot_github_t
 
 ## Which models do the work
 
-Each step has one pinned model in `.github/factory/models.yml`. A second
-model from a different family reviews the first one's work.
+Each step uses a model family, set in `.github/factory/models.yml`. A model
+from a different family reviews the first one's work.
 
-| Step | Model |
+| Step | Family |
 | --- | --- |
-| Planning | Claude Opus 5.5, high reasoning |
-| Plan review | GPT-6.2 Astra |
-| Building | GPT-6.2 Sol (Astra for sensitive ideas) |
-| Build review | Claude Sonnet 5.5 |
-| Safety scan of agent output | GPT-6.2 Astra |
+| Planning | Claude Opus, high reasoning |
+| Plan review | GPT Astra |
+| Building | GPT Sol (Astra for sensitive ideas) |
+| Build review | Claude Sonnet |
+| Safety scan of agent output | GPT Astra |
+
+Once a day the factory checks whether a newer version of each family is
+available to its Copilot token. If one is, it opens a pull request that
+switches to it, and that pull request merges on its own once CI passes. If a
+version stops working, the factory switches back to the last one that works
+and says so on Factory status. To refuse a switch, close its pull request.
 
 The plan comment ends its header with a `Critic (plan-critic):` line saying
 what the review changed. On a Copilot pull request, the build review posts

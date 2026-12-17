@@ -141,6 +141,16 @@ def dispatch_agent_qa(repo, now):
     return head
 
 
+def dispatch_models(repo, now):
+    """Owner 2026-12-17: always latest. Sweep wake, once per UTC day: the model resolver (factory-models.yml)."""
+    root = f"repos/{repo}"
+    runs = api(f"{root}/actions/workflows/factory-models.yml/runs?branch=main&event=workflow_dispatch&per_page=1")
+    if any(run["created_at"][:10] == now.date().isoformat() for run in runs["workflow_runs"]):
+        return False
+    write_json(f"{root}/actions/workflows/factory-models.yml/dispatches", "POST", {"ref": "main"})
+    return True
+
+
 def drill_log(repo):
     log = {}
     for c in bot_comments(repo, STATUS):
@@ -327,6 +337,11 @@ def main(argv):
         print(f"Agent QA redesign cards: {qa_judge.redesigns(repo, runs)}")
     except ERRORS:
         print("::warning::Agent QA dispatch or redesign cards skipped.")
+    try:
+        if os.environ.get("SWEEP") == "true":
+            print(f"Model resolver dispatched: {dispatch_models(repo, now)}")
+    except ERRORS:
+        print("::warning::Model resolver dispatch skipped.")
     marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
     if os.environ.get("SWEEP") == "true" or not any(
             marker in c["body"] for c in bot_comments(repo, STATUS)):

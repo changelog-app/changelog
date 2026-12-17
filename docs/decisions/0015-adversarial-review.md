@@ -7,16 +7,27 @@ One model plans, one implements; nothing challenges either before merge.
 Old trusted `factory/review` check deadlocked the queue (removed 2026-12-13).
 
 ## Decision
-Cross-family critic at plan and build stage. Models pinned per role in
-`.github/factory/models.yml`; `models.rb` fails CI if a workflow drifts.
+Cross-family critic at plan and build stage. Owner decision 2026-12-17
+(relayed, "always latest"): roles pin a family, not a version.
+`.github/factory/models.yml` maps role → family and family → pinned version;
+`models.rb` fails CI if a workflow drifts. No cheap tiers.
 
-| Role | Model |
+| Role | Family |
 | --- | --- |
-| planner | claude-opus-5.5 (high reasoning) |
-| plan_critic | gpt-6.2-astra |
-| implementer | gpt-6.2-sol (sensitive: gpt-6.2-astra) |
-| build_critic | claude-sonnet-5.5 (also `factory-diagnose`, coordinator 2026-12-16) |
-| threat_detection, rest | gpt-6.2-astra |
+| planner | Opus (high reasoning) |
+| plan_critic | Astra |
+| implementer | Sol (sensitive: Astra) |
+| build_critic | Sonnet (also `factory-diagnose`, coordinator 2026-12-16) |
+| threat_detection, qa_judge, rest | Astra |
+| qa_agent | Sonnet |
+
+Resolver (`factory-models.yml`, daily + after a failed agent run): lists the
+factory token's Copilot models; per family, newest GA (no preview, internal,
+experimental or `-fast`) that answers one tiny request. Change → factory App
+PR with `models.yml`, regenerated `.md` pins and compiled locks; auto-merges
+on a resolver receipt for its head when only pin lines change. Pin stops
+answering → falls back to newest older model that answers, + #147 line. Pins
+stay in git: runs reproducible, every switch in history.
 
 Plan: planner run drafts, calls inline `plan-critic` sub-agent once, folds
 must-fix into the one published plan; comment line `Critic (plan-critic): …`.

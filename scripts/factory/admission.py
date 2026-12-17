@@ -141,8 +141,32 @@ def local_idea(p):
     issue = api(f"issues/{int(links[0])}")
     return "pull_request" not in issue and issue["state"] == "open" and "plan:posted" in labels(issue)
 
+# Owner 2026-12-17: always latest. The factory App's model bump PR (factory-models.yml) changes pins only; ci-core
+# recompiles every lock from its .md, so a lock can't carry anything the pins don't produce.
+MODEL_FILES = {".github/factory/models.yml", *(f".github/workflows/factory-{w}.{ext}"
+               for w in ("planner", "review", "diagnose", "qa-judge") for ext in ("md", "lock.yml"))}
+MODEL_LINE = re.compile(r"[-+](?:\s*model: |  (?:opus|sonnet|astra|sol): )[a-z0-9][a-z0-9.?=-]*")
+
+def model_bump(p):
+    if not (p["user"]["type"] == "Bot" and p["user"]["id"] == 368122559 and p["head"]["ref"].startswith("factory/models-")):
+        return False
+    files = api(f"pulls/{p['number']}/files?per_page=100", pages=True)
+    if not files or any(f["filename"] not in MODEL_FILES or f["status"] != "modified" for f in files):
+        return False
+    for f in files:
+        if f["filename"].endswith(".lock.yml"):
+            continue
+        lines = [line for line in (f.get("patch") or "").splitlines() if line[:1] in "+-"]
+        if not lines or not all(MODEL_LINE.fullmatch(line) for line in lines):
+            return False
+    receipt = f"<!-- factory-models-ready:v1:{p['head']['sha']} -->"
+    return any(c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"] and c["body"] == receipt
+               for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True))
+
 def authorized(p):
     u, tags = p["user"], labels(p)
+    if u["type"] == "Bot" and u["id"] == 368122559:
+        return model_bump(p)
     if u["type"] == "Bot" and u["id"] == 49699333:
         receipt = f"<!-- factory-dependabot-ready:v2:{p['head']['sha']} -->"
         return "factory:dependabot-ready" in tags and any(
