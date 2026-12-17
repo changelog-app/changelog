@@ -219,7 +219,7 @@ Pebble's capsule and tray rules:
 | Waiting to sync | `icloud.and.arrow.up` |
 | Sync failed / save failed | `exclamationmark.circle` |
 | Retry | `arrow.counterclockwise` |
-| Caregivers (More) | `person.2` |
+| Caregivers (More): invite a partner or scan their QR | `person.2` |
 | Add entry (Timeline nav) | `plus` |
 | Disclosure | `chevron.right` |
 | Tabs | Today `clock`, Timeline `list.bullet`, Growth `chart.line.uptrend.xyaxis`, More `ellipsis` |

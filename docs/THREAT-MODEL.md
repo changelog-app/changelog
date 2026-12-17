@@ -132,7 +132,11 @@ proof of enforcement.
   Apple key theft: attacker revokes users' Apple tokens. Both: revoke at Apple,
   replace.
 - Push content passes through Apple: times and random IDs only.
-- Invites: in-person QR, 10 min, single use, owner approval. No links.
+- Invites: the camera reads a code in person. The QR contains no link, journal
+  data or account identifier. Keep the code in memory and out of diagnostics.
+  Redemption checks the practice flag and consumes the code once within ten
+  minutes. A pending member cannot read entries or approve their own request.
+  Archive keeps pre-join history outside the shared journal.
 - Paused project: availability loss only; phones keep data.
 
 ## Credentials and admission

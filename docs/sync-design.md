@@ -220,6 +220,9 @@ legacy `null` shows no attribution. "By" means who logged it.
 
 ## 5. Deletion semantics
 
+- Join: show the count and date range of visible local entries after approval.
+  Add merges by event ID. Archive retains the pre-join journal for export on
+  this iPhone. Archived entries stay off the timeline and never upload.
 - Delete one entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave: stop syncing; delete this user's `devices` rows and membership. The
