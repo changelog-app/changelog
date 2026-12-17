@@ -51,6 +51,26 @@ class DecisionTests(unittest.TestCase):
                 patch.object(d.sys, "argv", ["decisions", "reconcile"]):
             d.main()
 
+    def test_verified_judge_idea_gets_a_card_and_an_unverified_one_does_not(self):
+        # #303: plan:posted + needs:decision since 11:14Z, no card: reconcile admitted allowlisted authors only.
+        from tests import test_agent_qa as qa
+        self.issue = {"number": 2, "user": qa.BOT, "title": "QA: Bottle in fl oz", "created_at": "2026-12-16T10:05:00Z",
+                      "body": qa.body().replace(qa.REPO, REPO), "repository_url": f"https://api.github.com/repos/{REPO}",
+                      "labels": [{"name": "plan:posted"}, {"name": "needs:decision"}, {"name": "factory:qa"}]}
+        runs = {f"repos/{REPO}/actions/runs/{n}": run for n, run in qa.RUNS.items()}
+        base = self.api
+        self.api = lambda path, paginate=False: runs[path] if path in runs else base(path, paginate)
+        self.poll()
+        self.assertEqual([(method, path) for method, path, _ in self.writes], [("POST", "issues/79/comments")])
+        runs[f"repos/{REPO}/actions/runs/{qa.JUDGE_RUN}"] = qa.RUNS[qa.JUDGE_RUN] | {"head_branch": "feature"}
+        self.poll()
+        self.assertEqual(self.writes, [])
+        del runs[f"repos/{REPO}/actions/runs/{qa.JUDGE_RUN}"]
+        with patch("builtins.print") as printed:
+            self.poll()  # Unreadable run: skipped with a warning, never a card.
+        self.assertEqual(self.writes, [])
+        printed.assert_called_once()
+
     def test_card_then_latest_owner_emoji_records_one_final_receipt(self):
         self.poll()
         [(method, path, body)] = self.writes
