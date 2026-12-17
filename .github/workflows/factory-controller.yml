@@ -387,6 +387,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
           ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: python3 -m scripts.factory.admission
 
   dependabot:

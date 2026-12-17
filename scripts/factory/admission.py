@@ -10,6 +10,7 @@ from urllib.parse import quote
 from scripts import ci_paths
 
 from . import review
+from .owner_identity import is_owner
 
 
 holds = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected",
@@ -104,6 +105,29 @@ def closing_mismatch(n, p):
     closes = {(i["repository"]["owner"]["login"] + "/" + i["repository"]["name"]).lower() + f"#{int(i['number'])}"
               for i in links["closingIssuesReferences"]}
     return closes != {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(p.get("body") or "")}
+
+PART = re.compile(r"(?im)^\s*(?:- )?part of +#([1-9]\d*)[. \t]*$")
+
+def batch_gap(n, p):
+    """#352 closed host #299 with `Fixes #299` only; partner #346 stayed open and, its host closed, would have
+    re-entered FIFO as a duplicate build (coordinator 2026-12-16). Every open idea batched into a linked host
+    needs its own `Fixes #P` or `Part of #P` line. Partners mention the host, so its timeline lists them."""
+    body = p.get("body") or ""
+    named = {int(m) for m in FIXES.findall(body) + PART.findall(body)}
+    for host in sorted(named):
+        marker = f"Batched into #{host}'s Copilot task (factory).\n\n<!-- factory-batch:v1:{host} -->"
+        for event in api(f"issues/{host}/timeline?per_page=100", pages=True):
+            source = (event.get("source") or {}).get("issue") or {}
+            # Partners are planned ideas; the label skips status issues like #147 and their long comment lists.
+            if (event.get("event") != "cross-referenced" or "pull_request" in source or source.get("state") != "open"
+                    or (source.get("repository") or {}).get("full_name", "").lower() != repo.lower()
+                    or "plan:posted" not in {label["name"] for label in source.get("labels", [])}
+                    or int(source["number"]) in named):
+                continue
+            if any(is_owner(c["user"]) and c["created_at"] == c["updated_at"] and c["body"] == marker
+                   for c in api(f"issues/{int(source['number'])}/comments?per_page=100", pages=True)):
+                return True
+    return False
 
 def local_idea(p):
     """Coordinator 2026-12-16: local idea PRs get the build critic. An allowlisted human's PR without Copilot whose
@@ -472,6 +496,8 @@ def reconcile(n):
         elif not reason:
             if verify(closing_mismatch, n, p):
                 reason = f"closing_mismatch:{head}:{base}"
+            elif verify(batch_gap, n, p):
+                reason = f"batch_incomplete:{head}:{base}"
             elif draft and not managed(p) or managed(p) and not verify(finished, n, p):
                 reason = f"session_waiting:{head}:{base}"
             elif red(checks):
@@ -537,7 +563,8 @@ def public_reason(row, reason):
     if reason in (f"queue_failed:{head}", f"queue_starved:{head}"):
         return reason
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
-                                                  "review_waiting", "review_fix", "closing_mismatch")]
+                                                  "review_waiting", "review_fix", "closing_mismatch",
+                                                  "batch_incomplete")]
     return reason if reason in codes else "stale_revision"
 
 

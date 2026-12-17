@@ -137,7 +137,7 @@ SF Pro Rounded everywhere: apply `.fontDesign(.rounded)` once at the root. Use t
 
 | Token | Default size / line height | Weight | SwiftUI | Used for |
 |---|---|---|---|---|
-| `screenTitle` | 34/41 | Bold | `.largeTitle.bold()` | "Today", "Tonight", "Timeline" |
+| `screenTitle` | 34/41 | Bold | `.largeTitle.bold()` | Tab titles use the system inline title in `textPrimary` |
 | `timerValue` | 54/60 | Bold | `.system(size: timerSize, weight: .bold)` + `.monospacedDigit()`, with `@ScaledMetric(relativeTo: .largeTitle) var timerSize = 54`, capped at 76 | Running timer digits on Today |
 | (units inside timer) | 0.42 × timer size (about 23) | Bold | Same font at `timerSize * 0.42` | "m", "s" after the digits |
 | `timerElapsedLabel` | 17/22 | Medium | `.body.weight(.medium)` | "elapsed" next to the timer |
@@ -243,7 +243,7 @@ side. Keep the existing version footer at the end of the scroll content.
 
 Top to bottom inside a `ScrollView`, 16 pt side margins:
 
-1. **Nav bar.** Large title "Today" (or "Tonight" from 8 PM to 6 AM), plus a top-trailing glass button with `person.2` (label "Caregivers"). For the rounded large title, use `UINavigationBarAppearance` with a bold 34 pt `UIFont` whose descriptor is `.withDesign(.rounded)`.
+1. **Nav bar.** Inline "Today" (or "Tonight" from 8 PM to 6 AM). Journal options (`ellipsis.circle`) leads; Add note (`square.and.pencil`) trails. Owner decision 2026-12-16 (A, [#346](https://github.com/changelog-app/changelog/issues/346)).
 2. **Running-feed card** (recessed, radius 34):
    - Header row: a 40 pt chip with the side glyph, then "Nursing, left side" (`cardTitle`).
    - Timer row, baseline aligned: "8m 42s" in `timerValue` with the units at 0.42 size, then "elapsed" (`timerElapsedLabel`, `textSecondary`), 10 pt apart.
@@ -288,7 +288,7 @@ keep it. Offer Undo after the write succeeds.
 
 Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
 
-1. **Nav bar.** Large title "Timeline", plus a top-trailing glass `plus` button (label "Add entry").
+1. **Nav bar.** Inline "Timeline". Add entry (`plus`) trails.
 2. **Running row** (recessed, radius 30, min height 68, padding 8, leading 12):
    - A 34 pt chip.
    - Three lines:
@@ -310,6 +310,8 @@ Section rules:
 - A section from the previous calendar day gets the weekday in front, for example "SUNDAY EVENING".
 
 ### Growth and notes
+
+**Growth nav bar.** Inline "Growth". Add measurement (`plus`) trails.
 
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
 Growth lists measurements newest first. Show only the recorded weight, length
@@ -539,6 +541,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
 - **Bottom accessory:** pin Switch and the active Stop controls above the tab bar. Stack them when they do not fit side by side. Keep them tappable without scrolling, including when nursing and pumping run together.
+- **AX tray:** Today, Timeline and Growth use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
 - **Tab bar:** native, with Large Content Viewer.
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with both timers running.
 
@@ -575,6 +578,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 ## 17. Mockups
 
 All are iPhone 17 Pro size (402 × 874 pt) rendered at 3x, and all use the same synthetic data.
+Mockups predate inline tab titles. Follow the spec.
 
 | File | Shows |
 |---|---|

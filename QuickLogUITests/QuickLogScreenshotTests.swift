@@ -12,18 +12,14 @@ final class QuickLogScreenshotTests: XCTestCase {
     exerciseCorrections(app)
     let entriesLight = try captureEntries(app, mode: "light", palette: .light)
 
-    app.terminate()
-    app.launchArguments += [
-      "-UIPreferredContentSizeCategoryName",
-      UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
-    ]
-    app.launch()
+    relaunchAtAX5(app)
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(feed.frame.height, standardFeedHeight)
     let stop = app.buttons["stopNursing"]
     assertPinned(app, "stopNursing", "switchSide")
     let axNursing = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light)
+      app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light,
+      pinnedTray: true)
     XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standardButtonWidth)
     let accessibility = try captureJournal(
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
@@ -55,6 +51,7 @@ final class QuickLogScreenshotTests: XCTestCase {
   @MainActor
   func testSyntheticQuickLogDark() throws {
     let app = try launchWithSyntheticJournal(.dark)
+    try checkDarkAXTray(app)
     let pages = try captureJournal(app, named: "quick-log-dark", palette: .dark)
     let entries = try captureEntries(app, mode: "dark", palette: .dark)
     let estimate = try captureEstimate(
@@ -268,10 +265,16 @@ extension QuickLogScreenshotTests {
   @MainActor
   func capture(
     _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette,
-    outline: (element: XCUIElement, rgb: UInt32)? = nil
+    outline: (element: XCUIElement, rgb: UInt32)? = nil, pinnedTray: Bool = false
   ) throws -> XCTAttachment {
+    if pinnedTray {
+      XCTAssertTrue(element("pinnedTray", in: app).waitForExistence(timeout: 10), name)
+    }
     let screenshot = app.screenshot()
     let image = try XCTUnwrap(screenshot.image.cgImage)
+    if pinnedTray {
+      try assertAXTray(app, image: image, palette: palette, named: name)
+    }
     let window = app.frame
     let viewport = scroll.frame.intersection(window)
     let scaleX = CGFloat(image.width) / window.width
@@ -281,13 +284,7 @@ extension QuickLogScreenshotTests {
       x: (viewport.minX - window.minX + 2) * scaleX, y: (viewport.midY - window.minY) * scaleY,
       width: 8 * scaleX, height: 8 * scaleY)
     let gutter = try XCTUnwrap(image.cropping(to: strip.integral))
-    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-    let pixels = try XCTUnwrap(
-      CGContext(
-        data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
-        bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
-    pixels.draw(gutter, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-    let red = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self).pointee
+    let red = try evidenceRGB(in: gutter)[0]
     switch palette {
     case .light: XCTAssertGreaterThan(red, 180, "\(name) missing light background")
     case .dark: XCTAssertTrue((12...60).contains(red), "\(name) missing dark background")

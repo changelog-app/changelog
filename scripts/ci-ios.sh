@@ -170,9 +170,7 @@ extract() {
        | $shot + {file: .exportedFileName}]
       | map(select(.page | test("^[1-8]$"))) as $pages
       | ($pages | group_by(.screen)) as $groups
-      | select(($groups | map(.[0].screen)) == (if $mode == "night-ax" then
-            ["quick-log", "timeline"]
-          elif $mode | startswith("contrast-") then ["quick-log"]
+      | select(($groups | map(.[0].screen)) == (if $mode | startswith("contrast-") then ["quick-log"]
           else ["growth", "quick-log", "timeline"] end))
       | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
       | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))

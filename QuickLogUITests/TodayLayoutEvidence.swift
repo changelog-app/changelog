@@ -3,26 +3,59 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func captureNightAX() throws {
-    let app = try launchWithSyntheticJournal(.night)
+  func relaunchAtAX5(_ app: XCUIApplication) {
     app.terminate()
     app.launchArguments += [
       "-UIPreferredContentSizeCategoryName",
       UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
     ]
     app.launch()
+  }
+
+  @MainActor
+  func captureNightAX() throws {
+    let app = try launchWithSyntheticJournal(.night)
+    relaunchAtAX5(app)
     XCTAssertTrue(element("runningFeed", in: app).waitForExistence(timeout: 10))
     assertPinned(app, "stopNursing", "switchSide")
     let today = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-night-ax-1", palette: .night)
+      app, scroll: app.scrollViews.firstMatch, named: "quick-log-night-ax-1", palette: .night,
+      pinnedTray: true)
     let tabs = app.tabBars.buttons
     tabs["Timeline"].tap()
     XCTAssertTrue(app.navigationBars["Timeline"].exists)
     let timeline = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "timeline-night-ax-1", palette: .night)
+      app, scroll: app.scrollViews.firstMatch, named: "timeline-night-ax-1", palette: .night,
+      pinnedTray: true)
+    tabs["Growth"].tap()
+    XCTAssertTrue(app.navigationBars["Growth"].exists)
+    let growth = try capture(
+      app, scroll: app.scrollViews.firstMatch, named: "growth-night-ax-1", palette: .night,
+      pinnedTray: true)
     tabs["Today"].tap()
     exerciseAXPumpStops(app)
-    [today, timeline].forEach(add)
+    [today, timeline, growth].forEach(add)
+  }
+
+  @MainActor
+  func checkDarkAXTray(_ app: XCUIApplication) throws {
+    let arguments = app.launchArguments
+    relaunchAtAX5(app)
+    XCTAssertTrue(
+      element("runningFeed", in: app).waitForExistence(timeout: 10),
+      "The seeded nursing session must survive the dark AX5 relaunch.")
+    for title in ["Today", "Timeline", "Growth"] {
+      if title != "Today" {
+        app.tabBars.buttons[title].tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
+      }
+      XCTAssertTrue(element("pinnedTray", in: app).waitForExistence(timeout: 10))
+      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      try assertAXTray(app, image: image, palette: .dark, named: "\(title) dark AX5")
+    }
+    app.terminate()
+    app.launchArguments = arguments
+    app.launch()
   }
 
   @MainActor
@@ -31,7 +64,10 @@ extension QuickLogScreenshotTests {
       let buttons = app.buttons.matching(identifier: id)
       XCTAssertEqual(buttons.count, 1, id)
       XCTAssertTrue(buttons.firstMatch.isHittable, id)
-      XCTAssertLessThanOrEqual(buttons.firstMatch.frame.maxY, app.tabBars.firstMatch.frame.minY, id)
+      let frame = buttons.firstMatch.frame
+      XCTAssertGreaterThanOrEqual(frame.width, 44, id)
+      XCTAssertGreaterThanOrEqual(frame.height, 44, id)
+      XCTAssertLessThanOrEqual(frame.maxY, app.tabBars.firstMatch.frame.minY, id)
     }
   }
 
@@ -93,12 +129,18 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(estimate.exists)
       // The settled layout keeps them apart; the banner's insertion animation may still overlap at first
       // (dark ran first on a migrating simulator in ci-ios-screens, run 49825215776).
-      var apart = !banner.exists || !estimate.frame.intersects(banner.frame)
-      for _ in 0..<10 where !apart {
-        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "layout settles")], timeout: 0.5)
-        apart = !banner.exists || !estimate.frame.intersects(banner.frame)
+      // One snapshot per read: the banner can vanish between `exists` and `frame` (#349 run 49934693769:
+      // "Failed to get matching snapshot" for savedBanner). Gone counts as apart.
+      func apart() -> Bool {
+        guard let shown = try? banner.snapshot().frame else { return true }
+        return !estimate.frame.intersects(shown)
       }
-      XCTAssertTrue(apart, "Estimate \(estimate.frame) overlaps banner \(banner.frame)")
+      var settled = apart()
+      for _ in 0..<10 where !settled {
+        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "layout settles")], timeout: 0.5)
+        settled = apart()
+      }
+      XCTAssertTrue(settled, "Estimate \(estimate.frame) overlaps the saved banner")
       if !accessibility { XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1) }
     }
     if outlineRGB != nil {

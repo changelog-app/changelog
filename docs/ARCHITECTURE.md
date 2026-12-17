@@ -296,7 +296,10 @@ verifier binds each partner's issue, plan, timeline and history. The
 assign step posts an owner marker on each partner (holds it out of FIFO
 while the host is Copilot-assigned), then assigns once with every plan link
 and `Fixes #A`, `Fixes #B` per line (`Part of #N` for undelivered; that
-issue stays open and re-enters FIFO).
+issue stays open and re-enters FIFO). Admission holds `batch_incomplete`
+until every open partner of a linked host has its own `Fixes`/`Part of`
+line (#352 closed host #299 with `Fixes #299` only; partner #346 would have
+re-entered FIFO).
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
