@@ -119,18 +119,13 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(save.exists)
     XCTAssertTrue(title.exists)
 
-    // Pull down Notification Center from the left edge of the status bar.
-    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
-    let down = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9))
+    // Pull down Control Center from the right edge of the status bar. iOS 27.2 backgrounds the app under
+    // Notification Center after the shard's earlier tests (state 3 in runs 50057802771, 50148218472);
+    // Control Center keeps it inactive in the foreground there (50148218472).
+    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0))
+    let down = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6))
     top.press(forDuration: 0.1, thenDragTo: down)
     XCTAssertTrue(amount.waitForNonExistence(timeout: 10))
-    if app.state != .runningForeground {
-      // Loaded iOS 27 shard saw state 3 twice (run 50037184520); fresh simulator stays 4 (run 50054582340).
-      let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-      shot.name = "inactive-state-\(app.state.rawValue)"
-      shot.lifetime = .keepAlways
-      add(shot)
-    }
     XCTAssertEqual(app.state, .runningForeground)
     XCTAssertTrue(app.windows.firstMatch.exists)
     XCTAssertFalse(save.exists)
