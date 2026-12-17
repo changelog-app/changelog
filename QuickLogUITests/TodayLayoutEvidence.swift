@@ -33,8 +33,8 @@ extension QuickLogScreenshotTests {
       app, scroll: app.scrollViews.firstMatch, named: "growth-night-ax-1", palette: .night,
       pinnedTray: true)
     tabs["Today"].tap()
-    exerciseAXPumpStops(app)
-    [today, timeline, growth].forEach(add)
+    let bottom = try exerciseAXPumpStops(app)
+    ([today, timeline, growth] + bottom).forEach(add)
   }
 
   @MainActor
@@ -72,7 +72,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func exerciseAXPumpStops(_ app: XCUIApplication) {
+  private func exerciseAXPumpStops(_ app: XCUIApplication) throws -> [XCTAttachment] {
     let logPump = app.buttons["logPump"]
     let scroll = app.scrollViews.firstMatch
     let stopPump = app.buttons["stopPumping"]
@@ -96,6 +96,9 @@ extension QuickLogScreenshotTests {
 
     startPump()
     assertPinned(app, "stopPumping", "stopNursing", "switchSide")
+    assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
+    let both = try capture(
+      app, scroll: scroll, named: "quick-log-night-ax-both-bottom", palette: .night)
     stopPump.tap()
     let skip = app.buttons["skipPumpAmount"]
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
@@ -111,6 +114,95 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
     skip.tap()
     XCTAssertTrue(stopPump.waitForNonExistence(timeout: 10))
+    assertTodayBottom(
+      app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true, pinned: false)
+    let idle = try capture(
+      app, scroll: scroll, named: "quick-log-night-ax-idle-bottom", palette: .night)
+    return [both, idle]
+  }
+
+  @MainActor
+  func assertPumpBannerClearance(_ app: XCUIApplication) throws {
+    XCTAssertTrue(app.staticTexts["savedBanner"].waitForExistence(timeout: 10))
+    let tree = try app.snapshot()
+    func find(
+      _ node: any XCUIElementSnapshot, matching matches: (any XCUIElementSnapshot) -> Bool
+    ) -> (any XCUIElementSnapshot)? {
+      if matches(node) { return node }
+      for child in node.children {
+        if let match = find(child, matching: matches) { return match }
+      }
+      return nil
+    }
+
+    XCTAssertNotNil(
+      find(tree) { $0.identifier == "savedBanner" && $0.label == "Pump saved on this iPhone" },
+      "Pump-stop banner disappeared before the clearance check")
+    let scrollFrame = try XCTUnwrap(find(tree) { $0.elementType == .scrollView }?.frame)
+    let viewport = scrollFrame.intersection(tree.frame)
+    let trayFrame = try XCTUnwrap(find(tree) { $0.identifier == "logTray" }?.frame)
+    let estimateFrame = try XCTUnwrap(find(tree) { $0.identifier == "nextFeedEstimate" }?.frame)
+    XCTAssertFalse(trayFrame.isEmpty)
+    XCTAssertFalse(estimateFrame.isEmpty)
+    XCTAssertTrue(viewport.contains(estimateFrame))
+    XCTAssertLessThanOrEqual(estimateFrame.maxY + 12, trayFrame.minY + 1)
+  }
+
+  @MainActor
+  func assertTodayBottom(
+    _ app: XCUIApplication, rows: [String], showsEstimate: Bool, pinned: Bool = true
+  ) {
+    let scroll = app.scrollViews.firstMatch
+    let estimate = element("nextFeedEstimate", in: app)
+    let tray = todayTray(in: app)
+    let ids = rows + (showsEstimate ? ["nextFeedEstimate"] : [])
+    guard let bottomID = ids.last else { return XCTFail("No bottom content to check") }
+    let bottom = element(bottomID, in: app)
+
+    func viewport() -> CGRect {
+      let top = max(scroll.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+      let bottom = min(scroll.frame.maxY, dockTop(app))
+      return CGRect(
+        x: scroll.frame.minX, y: top, width: scroll.frame.width, height: bottom - top)
+    }
+
+    func scrollTowardBottom() {
+      let bounds = viewport()
+      guard bounds.height > 0 else { return }
+      let start = (bounds.minY + bounds.height * 0.88 - scroll.frame.minY) / scroll.frame.height
+      let end = (bounds.minY + bounds.height * 0.12 - scroll.frame.minY) / scroll.frame.height
+      drag(scroll, from: start, to: end)
+    }
+
+    func clearsTray(_ target: XCUIElement) -> Bool {
+      guard target.exists else { return false }
+      let frame = target.frame
+      return !frame.isEmpty && viewport().contains(frame) && target.isHittable
+        && frame.maxY + 12 <= (tray.exists ? tray.frame.minY : viewport().maxY) + 1
+    }
+
+    XCTAssertEqual(tray.exists, pinned)
+    for _ in 0..<8 {
+      let before = bottom.exists ? bottom.frame : .null
+      scrollTowardBottom()
+      if clearsTray(bottom), bottom.frame == before { break }
+    }
+    XCTAssertTrue(clearsTray(bottom), "\(bottomID) does not clear the log tray")
+    XCTAssertEqual(estimate.exists, showsEstimate)
+    for id in ids.reversed() {
+      let target = element(id, in: app)
+      for _ in 0..<8 {
+        guard target.exists, !clearsTray(target) else { break }
+        let bounds = viewport()
+        let offset = (bounds.midY - target.frame.midY) / scroll.frame.height
+        let start = (bounds.midY - scroll.frame.minY) / scroll.frame.height
+        let limit = bounds.height * 0.38 / scroll.frame.height
+        drag(scroll, from: start, to: start + min(limit, max(-limit, offset)))
+      }
+      XCTAssertTrue(clearsTray(target), "\(id) does not clear the log tray")
+    }
+    for _ in 0..<8 where !clearsTray(bottom) { scrollTowardBottom() }
+    XCTAssertTrue(clearsTray(bottom))
   }
 
   @MainActor
@@ -128,9 +220,9 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(stop.isHittable)
       let before = scroll.frame
       stop.tap()
-      XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
       let banner = app.staticTexts["savedBanner"]
       XCTAssertTrue(banner.waitForExistence(timeout: 5))
+      XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
       XCTAssertTrue(estimate.exists)
       // The settled layout keeps them apart; the banner's insertion animation may still overlap at first
       // (dark ran first on a migrating simulator in ci-ios-screens, run 49825215776).
@@ -154,7 +246,7 @@ extension QuickLogScreenshotTests {
     for attempt in 0...8 {
       let viewport = scroll.frame.intersection(app.frame)
       let bottom = accessibility ? viewport.maxY : min(viewport.maxY, dockTop(app))
-      let fullyVisible = viewport.contains(estimate.frame) && estimate.frame.maxY <= bottom
+      let fullyVisible = viewport.contains(estimate.frame) && estimate.frame.maxY + 12 <= bottom + 1
       if estimate.exists, fullyVisible, estimate.isHittable {
         assertEstimateContent(estimate, in: scroll)
         let shot = try capture(
@@ -185,7 +277,14 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func dockTop(_ app: XCUIApplication) -> CGFloat {
-    app.buttons["logBottle"].frame.minY - 56 - 16
+    let tray = todayTray(in: app)
+    return tray.exists ? tray.frame.minY : app.tabBars.firstMatch.frame.minY
+  }
+
+  @MainActor
+  private func todayTray(in app: XCUIApplication) -> XCUIElement {
+    let tray = element("logTray", in: app)
+    return tray.exists ? tray : element("pinnedTray", in: app)
   }
 
   @MainActor
@@ -202,5 +301,6 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(estimate.isHittable)
     XCTAssertEqual(estimate.frame.maxY, before.maxY, accuracy: 1)
     XCTAssertLessThanOrEqual(estimate.frame.maxY, bannerTop)
+    XCTAssertLessThanOrEqual(estimate.frame.maxY + 12, dockTop(app) + 1)
   }
 }

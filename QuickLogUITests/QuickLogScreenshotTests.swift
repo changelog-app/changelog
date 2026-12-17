@@ -57,7 +57,10 @@ final class QuickLogScreenshotTests: XCTestCase {
     let entries = try captureEntries(app, mode: "dark", palette: .dark)
     let estimate = try captureEstimate(
       app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
-    (pages + [estimate] + entries).forEach(add)
+    app.terminate()
+    app.launch()
+    let timers = try exerciseConcurrentTimers(app, mode: "dark", palette: .dark)
+    (pages + [estimate] + entries + timers).forEach(add)
     try capturePractice(app, mode: "dark", palette: .dark)
   }
 
@@ -222,7 +225,7 @@ extension QuickLogScreenshotTests {
     diaper.tap()
     XCTAssertTrue(app.buttons["Dirty"].exists)
     app.buttons["Mixed"].tap()
-    assertSaved("Mixed diaper saved on this iPhone", in: app)
+    assertSavedRow("lastDiaper", prefix: "Diaper, mixed", in: app)
   }
 
   @MainActor
