@@ -202,16 +202,18 @@ def withdrawn(n, q):
         if q["autoMergeRequest"] is not None or q["mergeQueueEntry"] is not None:
             raise RuntimeError("Auto-merge withdrawal not verified")
 
-REQUEUES = 3
-REQUEUE_GAP = timedelta(minutes=30)
+# Coordinator 2026-12-16: "not acquired" costs no runner minutes. Re-queue every REQUEUE_GAP for REQUEUE_WINDOW per
+# head (was 3×, 30 min apart), then one notice; a #147 line every third re-queue.
+REQUEUE_GAP = timedelta(minutes=5)
+REQUEUE_WINDOW = timedelta(hours=6)
 
 def utcnow():
     return datetime.now(timezone.utc)
 
 def requeue_starved(p, group, removed_at, rules):
     """Merge group removed only because required jobs never got a runner (cancelled, no runner, no steps):
-    re-enqueue up to REQUEUES times per head, REQUEUE_GAP apart. Returns True (re-enqueue), "wait" (gap not
-    over) or False (normal hold: any failure, timeout, missing check, job that ran, or budget spent)."""
+    re-enqueue REQUEUE_GAP apart for REQUEUE_WINDOW per head. Returns True (re-enqueue), "wait" (gap not over) or
+    False (normal hold: any failure, timeout, missing check, job that ran, or window spent)."""
     if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
         return False
     runs = check_runs(group)
@@ -237,19 +239,27 @@ def requeue_starved(p, group, removed_at, rules):
     head = p["head"]["sha"]
     prefix = f"<!-- factory-requeue:v1:{head}:"
     marker = f"{prefix}{removed_at} -->"
-    seen = [c for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True)
-            if c["user"]["id"] == 41898282 and prefix in (c["body"] or "")]
+    ours = [c for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True) if c["user"]["id"] == 41898282]
+    seen = [c for c in ours if prefix in (c["body"] or "")]
     if any(marker in c["body"] for c in seen):
         return True
-    if len(seen) >= REQUEUES:
+    stamps = [datetime.fromisoformat(c["created_at"]) for c in seen]
+    if stamps and utcnow() - min(stamps) >= REQUEUE_WINDOW:
+        stop = f"<!-- factory-requeue-stopped:v1:{head} -->"
+        if not any(stop in (c["body"] or "") for c in ours):
+            notice = (f"Merge queue never got a runner for #{p['number']} at {head[:7]} in "
+                      f"{REQUEUE_WINDOW.seconds // 3600} h of re-queues; re-queues stopped. A push starts a new window.")
+            issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{notice}\n\n{stop}"})
+            issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": notice})
         return False
-    if seen and utcnow() - max(datetime.fromisoformat(c["created_at"]) for c in seen) < REQUEUE_GAP:
+    if stamps and utcnow() - max(stamps) < REQUEUE_GAP:
         return "wait"
-    count = f"{len(seen) + 1}/{REQUEUES}"
+    count = f"re-queue {len(seen) + 1}"
     issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": (
         f"A required merge queue job never got a runner. Re-queued ({count}).\n\n{marker}")})
-    issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": (
-        f"Re-queued #{p['number']} at {head[:7]} ({count}): a required merge queue job never got a runner.")})
+    if len(seen) % 3 == 0:
+        issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": (
+            f"Re-queued #{p['number']} at {head[:7]} ({count}): a required merge queue job never got a runner.")})
     return True
 
 def removal_gate(p, q, rules):

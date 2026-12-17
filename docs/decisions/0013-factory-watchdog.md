@@ -71,8 +71,10 @@ head, not per PR (coordinator ask 2026-12-16): #328 resolved 3 nudges, then
 sat DIRTY 74 min unnudged; a resolved nudge is progress, not a loop. Unrelated red
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
-not a red round; `stop` re-runs failed jobs up to 3 times per head, 30 min
-apart (Actions token, logged on #147). Same for the newest `main` push CI run
+not a red round; `stop` re-runs failed jobs every 5 min for 6 h per run, then
+posts one notice on the PR and #147 (Actions token; coordinator 2026-12-16: was
+3×, 30 min apart, but "not acquired" costs no runner minutes, and a spent cap
+left #341 silent). Same for the newest `main` push CI run
 and starved merge groups (re-queue); never a stall (coordinator relay
 2026-12-15, #249, #253). Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
@@ -100,7 +102,7 @@ serializes runs. Verified plan, incomplete publish → controller finishes it
 (input marker, decision label, `plan:posted`).
 
 Recovery limits, not a promise a retry runs. Controller automates only
-missing-plan retries and up to 3 retries of runner-starved CI; other reruns,
+missing-plan retries and 6 h of runner-starved CI re-runs; other reruns,
 stuck-session restarts and date-based
 unparking are manual. Stuck Copilot assignment: check session timeline,
 linked PRs and pushes. Allow one reassignment after 30 minutes without

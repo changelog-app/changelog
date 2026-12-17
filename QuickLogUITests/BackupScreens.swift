@@ -19,6 +19,45 @@ extension QuickLogScreenshotTests {
   @MainActor
   func testBackupRestoreNight() throws { try captureBackup(.restore, palette: .night) }
 
+  @MainActor
+  func testBackupHuckleberryLight() throws { try captureHuckleberry(.light) }
+
+  @MainActor
+  func testBackupHuckleberryDark() throws { try captureHuckleberry(.dark) }
+
+  @MainActor
+  func testBackupHuckleberryNight() throws { try captureHuckleberry(.night) }
+
+  @MainActor
+  private func captureHuckleberry(_ palette: Palette) throws {
+    let app = try launchOnFreshSimulator(
+      palette,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-qaImportFixture", "YES", "-AppleLocale", "en_US",
+      ])
+    let menu = app.buttons["journalMenu"]
+    XCTAssertTrue(menu.waitForExistence(timeout: 10))
+    menu.tap()
+    let choose = app.buttons["huckleberryImport"]
+    XCTAssertTrue(choose.waitForExistence(timeout: 10))
+    choose.tap()
+    let scroll = app.scrollViews.containing(.button, identifier: "huckleberryConfirm").firstMatch
+    XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+    for id in [
+      "huckleberryCount", "huckleberryRange", "huckleberryKinds", "huckleberrySkipped",
+      "huckleberryConfirm",
+    ] {
+      let target = element(id, in: app)
+      XCTAssertTrue(target.waitForExistence(timeout: 10), id)
+      XCTAssertTrue(target.isHittable && scroll.frame.contains(target.frame), id)
+    }
+    XCTAssertEqual(element("huckleberryCount", in: app).label, "2 entries to import")
+    XCTAssertTrue(app.buttons["huckleberryCancel"].isHittable)
+    add(
+      try capture(
+        app, scroll: scroll, named: "backup-\(palette.rawValue)-huckleberry", palette: palette))
+  }
+
   private enum Screen: String { case export, restore }
 
   @MainActor
@@ -34,6 +73,7 @@ extension QuickLogScreenshotTests {
     diaper.tap()
     app.buttons["Dirty"].tap()
     assertSaved("Dirty diaper saved on this iPhone", in: app)
+    app.buttons["journalMenu"].tap()
     app.buttons["backupSettings"].tap()
     let action = app.buttons[screen == .export ? "backupExport" : "backupImport"]
     XCTAssertTrue(action.waitForExistence(timeout: 10))

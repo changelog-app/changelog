@@ -23,6 +23,17 @@
 
     static var enabled: Bool { journal != nil }
 
+    static var importFixture: Data? {
+      guard enabled, defaults.bool(forKey: "qaImportFixture") else { return nil }
+      let diaper =
+        #"Diaper,2026-01-05 21:40,,yellow,Loose,,"Both, pee:medium poo:small",Sample import note,"#
+      return Data(
+        [
+          "Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By",
+          diaper, diaper, "Feed,2026-01-05 20:10,,,00:10R,Breast,,,",
+        ].joined(separator: "\n").utf8)
+    }
+
     static var backupFixture: Backup? {
       guard enabled, defaults.bool(forKey: "qaBackupFixture"),
         let diaperID = UUID(uuidString: "00000000-0000-4000-8000-000000000101"),
