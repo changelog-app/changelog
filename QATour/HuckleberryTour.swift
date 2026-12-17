@@ -47,13 +47,18 @@ extension ShippedFlowsTests {
       try tour.check(!confirm.isEnabled, "Repeat import enabled confirmation")
     }
     tour.step("huckleberry-persisted") {
-      tour.relaunch()
-      try tour.press(tour.tab("Timeline"))
-      for prefix in ["Diaper, dirty", "Diaper, mixed", "Note: Sample import note"] {
-        try tour.require(tour.row(prefix))
-      }
-      try tour.check(tour.rows("").count == 3, "Import added extra entries")
+      try checkHuckleberryPersistence(tour)
     }
+  }
+
+  @MainActor
+  private func checkHuckleberryPersistence(_ tour: QATour) throws {
+    tour.relaunch()
+    try tour.press(tour.tab("Timeline"))
+    for prefix in ["Diaper, dirty", "Diaper, mixed", "Note: Sample import note"] {
+      try tour.require(tour.row(prefix))
+    }
+    try tour.check(tour.rows("").count == 3, "Import added extra entries")
   }
 
   @MainActor
