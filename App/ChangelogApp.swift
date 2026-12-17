@@ -154,12 +154,21 @@ struct PebbleRoot: View {
     _ palette: PebblePalette, @ViewBuilder content: () -> Content
   ) -> some View {
     navigation(palette) {
-      content()
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-          if !useNativeAccessory, showsAccessory {
-            RunningFeedAccessory(store: store).background(.bar)
+      if typeSize.isAccessibilitySize {
+        VStack(spacing: 0) {
+          content().clipped()
+          if showsAccessory {
+            RunningFeedAccessory(store: store).pinnedFeedTray()
           }
         }
+      } else {
+        content()
+          .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !useNativeAccessory, showsAccessory {
+              RunningFeedAccessory(store: store).background(.bar)
+            }
+          }
+      }
     }
   }
 

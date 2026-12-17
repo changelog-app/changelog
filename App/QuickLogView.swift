@@ -34,7 +34,7 @@ struct QuickLogView: View {
           .navigationTitle(
             (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
           )
-          .navigationBarTitleDisplayMode(.large)
+          .navigationBarTitleDisplayMode(.inline)
           .toolbar {
             ToolbarItem(placement: .topBarLeading) {
               Button("Journal backup", systemImage: "externaldrive") { sheet = .backup }
@@ -69,10 +69,7 @@ struct QuickLogView: View {
           journalScroll.clipped()
           if summary?.openNursing != nil || summary?.openPump != nil {
             RunningFeedAccessory(store: store, includesSwitch: true)
-              .frame(maxWidth: .infinity)
-              .background {
-                if mode == .night { palette.background } else { Rectangle().fill(.bar) }
-              }
+              .pinnedFeedTray()
           }
         }
       } else {

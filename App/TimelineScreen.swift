@@ -15,7 +15,7 @@ struct TimelineScreen: View {
       if scenePhase == .active {
         journalContent
           .navigationTitle("Timeline")
-          .navigationBarTitleDisplayMode(.large)
+          .navigationBarTitleDisplayMode(.inline)
           .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
               Menu {
@@ -325,6 +325,15 @@ struct RunningFeedAccessory: View {
   let store: QuickLogStore
   var includesSwitch = false
   @Environment(\.dynamicTypeSize) private var typeSize
+
+  func pinnedFeedTray() -> some View {
+    frame(maxWidth: .infinity)
+      .pebbleRecessed(radius: Pebble.Radius.tray)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("pinnedTray")
+      .padding(.horizontal, Pebble.Spacing.screenMargin)
+      .padding(.vertical, Pebble.Spacing.accessoryButtonGap)
+  }
 
   var body: some View {
     if let summary = store.summary {

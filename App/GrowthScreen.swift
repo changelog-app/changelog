@@ -13,7 +13,7 @@ struct GrowthScreen: View {
       if scenePhase == .active {
         content
           .navigationTitle("Growth")
-          .navigationBarTitleDisplayMode(.large)
+          .navigationBarTitleDisplayMode(.inline)
           .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
               Button("Add measurement", systemImage: "plus") { adding = true }
