@@ -94,7 +94,10 @@ final class QuickLogScreenshotTests: XCTestCase {
 
   @MainActor
   func testTimelineNoteCanBeEditedAndRemoved() throws {
-    let app = try launchOnFreshSimulator(.light)
+    // Kept banners: each save's banner stays until the next save replaces it, so slow simulators
+    // cannot miss the 4 s window (flake sweep 2026-12-17).
+    let app = try launchOnFreshSimulator(
+      .light, arguments: ["-syntheticJournal", "-syntheticKeepSavedBanner"])
     exerciseTimelineNote(app)
   }
 
