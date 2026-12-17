@@ -1,0 +1,42 @@
+import Foundation
+import Testing
+
+@testable import Core
+
+struct HuckleberryHistoryTests {
+  @Test func importedHistorySurvivesBackupWithoutResurrectingADeletedNote() async throws {
+    let csv = """
+      Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By
+      Feed,2026-01-05 20:10,2026-01-05 20:35,00:25,00:10R,Breast,00:15L,Sample note,
+      Pump,2026-01-05 07:30,2026-01-05 07:45,00:15,120ml,,,,
+      """
+    let input = try HuckleberryCSV.parse(Data(csv.utf8), timeZone: .gmt)
+    try await withJournalFile { source in
+      let journal = Journal(url: source)
+      let preview = try await journal.previewImport(input)
+      #expect(preview.counts == [.nursing: 1, .pump: 1, .note: 1])
+      let first = try Date("2026-01-05T07:30:00Z", strategy: .iso8601)
+      let last = try Date("2026-01-05T20:35:00Z", strategy: .iso8601)
+      #expect(preview.dateRange == first...last)
+      #expect(try await journal.confirmImport(preview) == 3)
+
+      let entries = Timeline(events: try await journal.load()).entries
+      let note = try #require(entries.first { if case .note = $0.value { true } else { false } })
+      try await journal.append(
+        CareEvent(kind: .correction(entryID: note.id, replacement: nil, observed: [note.id])))
+      let backup = try Backup(
+        events: await journal.eventsForBackup(), volumeUnit: .milliliters, growthUnits: .metric
+      ).encoded()
+      try await withJournalFile { destination async throws in
+        let restored = Journal(url: destination)
+        try await restored.restore(Backup.decode(backup).events)
+        let again = try await restored.previewImport(input)
+        #expect(again.count == 0 && again.alreadyImported == 3)
+        #expect(try await restored.confirmImport(again) == 0)
+        let visible = Timeline(events: try await restored.load())
+        #expect(visible.entries.count == 2 && visible.openSessions.isEmpty)
+        #expect(!visible.entries.contains { $0.id == note.id })
+      }
+    }
+  }
+}

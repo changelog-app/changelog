@@ -13,14 +13,13 @@ struct QuickLogView: View {
   @AppStorage("nextFeedIntervalMinutes") private var intervalMinutes = 0
   @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
   private enum Sheet: Identifiable {
-    case bottle, pump, backup
+    case bottle, pump
     case addAmount(UUID, TimelineEntry)
 
     var id: String {
       switch self {
       case .bottle: "bottle"
       case .pump: "pastPump"
-      case .backup: "backup"
       case .addAmount(let target, _): target.uuidString
       }
     }
@@ -35,22 +34,16 @@ struct QuickLogView: View {
             (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
           )
           .navigationBarTitleDisplayMode(.inline)
-          .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-              Button("Journal backup", systemImage: "externaldrive") { sheet = .backup }
-                .accessibilityIdentifier("backupSettings")
-            }
-          }
       } else {
         privacyCover.toolbar(.hidden, for: .navigationBar)
       }
     }
     .modifier(AddNoteAction(store: store))
+    .modifier(JournalOptions(store: store))
     .sheet(item: $sheet) { sheet in
       switch sheet {
       case .bottle: BottleEntrySheet(store: store)
       case .pump: PumpEntrySheet(mode: .past, store: store)
-      case .backup: BackupView(store: store)
       case .addAmount(let target, let entry):
         PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
       }

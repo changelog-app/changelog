@@ -20,8 +20,8 @@ struct BackupExport: Identifiable, Sendable {
 }
 
 actor BackupFiles {
-  private final class CoordinatedRead: Sendable {
-    let result = Mutex<Result<BackupPreview, any Error>?>(nil)
+  private final class CoordinatedRead<Value: Sendable>: Sendable {
+    let result = Mutex<Result<Value, any Error>?>(nil)
   }
 
   static let shared = BackupFiles()
@@ -73,13 +73,35 @@ actor BackupFiles {
   }
 
   func read(_ url: URL) throws -> BackupPreview {
+    try coordinatedRead(url) { try BackupPreview(Backup.decode(Data(contentsOf: $0))) }
+  }
+
+  func readCSV(_ url: URL, timeZone: TimeZone) throws -> HuckleberryFile {
+    let data: Data = try coordinatedRead(url) { file in
+      let handle = try FileHandle(forReadingFrom: file)
+      defer { try? handle.close() }
+      var data = Data()
+      while true {
+        let remaining = HuckleberryCSV.maxBytes - data.count
+        let size = min(64 * 1024, remaining + 1)
+        guard let chunk = try handle.read(upToCount: size), !chunk.isEmpty else { return data }
+        guard chunk.count <= remaining else { throw HuckleberryError.tooLarge }
+        data.append(chunk)
+      }
+    }
+    return try HuckleberryCSV.parse(data, timeZone: timeZone)
+  }
+
+  private func coordinatedRead<Value: Sendable>(
+    _ url: URL, transform: @escaping @Sendable (URL) throws -> Value
+  ) throws -> Value {
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
     var error: NSError?
-    let read = CoordinatedRead()
+    let read = CoordinatedRead<Value>()
     let coordinator = NSFileCoordinator(filePresenter: nil)
     coordinator.coordinate(readingItemAt: url, options: [], error: &error) { @Sendable file in
-      let result = Result { try BackupPreview(Backup.decode(Data(contentsOf: file))) }
+      let result = Result { try transform(file) }
       read.result.withLock { $0 = result }
     }
     if let error { throw error }
@@ -88,6 +110,13 @@ actor BackupFiles {
   }
 
   #if DEBUG && targetEnvironment(simulator)
+    func readFixtureCSV(_ data: Data, timeZone: TimeZone) throws -> HuckleberryFile {
+      let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).csv")
+      defer { try? FileManager.default.removeItem(at: file) }
+      try data.write(to: file, options: [.atomic, .completeFileProtection])
+      return try readCSV(file, timeZone: timeZone)
+    }
+
     func fixturePreview(_ fixture: Backup) throws -> BackupPreview {
       let file = try export(fixture)
       defer { remove(file) }

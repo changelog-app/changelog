@@ -243,7 +243,7 @@ side. Keep the existing version footer at the end of the scroll content.
 
 Top to bottom inside a `ScrollView`, 16 pt side margins:
 
-1. **Nav bar.** Inline "Today" (or "Tonight" from 8 PM to 6 AM). Journal backup (`externaldrive`) leads; Add note (`square.and.pencil`) trails. Owner decision 2026-12-16 (A, [#346](https://github.com/changelog-app/changelog/issues/346)).
+1. **Nav bar.** Inline "Today" (or "Tonight" from 8 PM to 6 AM). Journal options (`ellipsis.circle`) leads; Add note (`square.and.pencil`) trails. Owner decision 2026-12-16 (A, [#346](https://github.com/changelog-app/changelog/issues/346)).
 2. **Running-feed card** (recessed, radius 34):
    - Header row: a 40 pt chip with the side glyph, then "Nursing, left side" (`cardTitle`).
    - Timer row, baseline aligned: "8m 42s" in `timerValue` with the units at 0.42 size, then "elapsed" (`timerElapsedLabel`, `textSecondary`), 10 pt apart.
@@ -322,6 +322,15 @@ a measurement; tap a row to edit or remove it.
 Today and Timeline can add a note. Timeline shows the text inline and wraps
 it at larger text sizes. Notes allow up to 500 characters. Never repeat
 the text in a banner, save announcement or Lock Screen surface.
+
+### Huckleberry import
+
+Today’s Journal options menu opens Files. The preview shows the number of new
+entries and their date range first. Two recessed sections separate entry counts
+from skipped rows and details. Each count has a text label; use one column at
+accessibility sizes. Keep Cancel available while reading and previewing.
+Disable Import when there are no new entries. Show the verified count after
+confirmation. Use the active Pebble palette throughout.
 
 ## 11. Components
 
