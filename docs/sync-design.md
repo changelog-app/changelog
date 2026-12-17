@@ -349,11 +349,14 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 
 - `create_log(display_name, caregiver_id, practice bool) returns uuid`: log +
   owner membership (`active`).
-- `create_invite(log_id) returns text`: owner only; random 128-bit code, stores
-  `sha256(code)`, `expires_at = now() + 10 min`; returns code for an in-person QR.
-  Single use. No links.
-- `accept_invite(code, display_name, caregiver_id) returns uuid`: hash matches,
-  unexpired, unconsumed; inserts `pending` member; consumes.
+- `create_invite(log_id, practice)` returns `code` and `expires_at` to the owner.
+  Store only `sha256(code)` and the ten-minute expiry. The in-person QR holds
+  only the random 128-bit code.
+- `accept_invite(code, display_name, caregiver_id, practice) returns uuid`:
+  require a matching practice flag and an unexpired, unused code. Consume it
+  and insert a `pending` member in the same statement.
+- `membership_status(log_id, practice)` returns the caller's status without
+  granting pending members access to journal lines.
 - `approve_member(log_id, user_id)`: owner only; `pending` → `active`.
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
   `(hlc_w, hlc_c)` is greater than stored.

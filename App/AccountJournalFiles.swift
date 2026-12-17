@@ -15,7 +15,10 @@ struct AccountJournalFiles: Sendable {
   // Serialize with app and shortcut writes to the real journal.
   func cleanUp(erase: Bool, journal: isolated Journal) throws {
     if erase { try eraseWidget() }
-    for folder in erase ? ["PracticeJournal", "CareJournal"] : ["CareJournal"] {
+    try removeIfPresent(directory.appending(path: "CaregiverMembership"))
+    var folders = ["MembershipPracticeJournal", "CareJournal"]
+    if erase { folders.append("PracticeJournal") }
+    for folder in folders {
       let location = directory.appending(path: folder, directoryHint: .isDirectory)
       do {
         let attributes = try FileManager.default.attributesOfItem(atPath: location.path)
@@ -28,7 +31,10 @@ struct AccountJournalFiles: Sendable {
       if erase {
         try removeIfPresent(location)
       } else {
-        for sidecar in ["sync-state.json", "confirmed-ids.json"] {
+        let receipts = try FileManager.default.contentsOfDirectory(atPath: location.path).filter {
+          $0.hasPrefix("join-") && $0.hasSuffix(".json")
+        }
+        for sidecar in ["sync-state.json", "confirmed-ids.json"] + receipts {
           try removeIfPresent(location.appending(path: sidecar))
         }
       }

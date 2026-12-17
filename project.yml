@@ -145,6 +145,8 @@ targets:
       - App/GrowthEntryFields.swift
       - App/LogBottleIntent.swift
       - App/Pebble
+      - App/MembershipClient.swift
+      - App/InMemoryMembershipHub.swift
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
