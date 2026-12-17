@@ -449,8 +449,9 @@ jobs:
           persist-credentials: false
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
-      # Untraced first (retro 2026-12-17): traced, package resolve took 7 min and package compiles 16 of a
-      # 31 min simulator build (run 49994919553); the device build ran under the tracer too.
+      # Device build before CodeQL init (retro 2026-12-17): untraced 2.3 min, traced 5-11 (runs 49994919553,
+      # 50014633904). A warm simulator build can't help: the tracer's CODEQL_* env changes the build description,
+      # so the traced build re-resolves and recompiles every target anyway (probe 50014633904: 32.8 min).
       - name: Build unsigned iPhone app
         run: |
           xcodegen generate
@@ -482,9 +483,6 @@ jobs:
           path: ${{ runner.temp }}/Changelog-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
-      - name: Warm simulator build
-        if: github.event_name == 'push'
-        run: bash scripts/build-unsigned-simulator.sh
       # Swift CodeQL on main push rides the simulator build (#97 gap: default setup saw only Packages/Core).
       # No upload: code scanning rejects advanced CodeQL while default setup is on (run 49530766262).
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
@@ -492,11 +490,12 @@ jobs:
         with:
           languages: swift
           build-mode: manual
-      # Traced: only first-party sources recompile, so CodeQL extracts our code, not packages.
       - name: Build unsigned simulator app
         run: |
-          find App Controls Shared Widgets Packages/Core/Sources -name '*.swift' -exec touch {} +
-          bash scripts/build-unsigned-simulator.sh
+          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
+            -onlyUsePackageVersionsFromResolvedFile -sdk iphonesimulator -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO build
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" \
             "$RUNNER_TEMP/Changelog-simulator.zip"
