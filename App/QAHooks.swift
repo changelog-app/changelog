@@ -22,6 +22,7 @@
     }()
 
     static var enabled: Bool { journal != nil }
+    static var failShare: Bool { enabled && defaults.bool(forKey: "qaFailShare") }
 
     static var importFixture: Data? {
       guard enabled, defaults.bool(forKey: "qaImportFixture") else { return nil }
