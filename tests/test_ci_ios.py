@@ -257,6 +257,9 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += ["quick-log-night-ax-both-bottom", "quick-log-night-ax-idle-bottom"]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
     shots += [f"account-{mode}-{screen}" for mode in ("light", "dark", "night", "ax") for screen in ("signin", "delete")]
+    # #366 run 50159071357 dropped every Settings capture.
+    shots += ["settings-gear", "settings-light", "settings-estimate-off-tap", "settings-ax5", "settings-estimate-off-tap-ax5",
+              "settings-dark", "settings-night"]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
     shots += [f"widget-home-{mode}" for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
@@ -292,7 +295,7 @@ esac
                     return "-QuickLogContrast"
                 if "-night-ax-" in name:
                     return "-QuickLogNightAX"
-                if "-dark-" in name:
+                if "-dark-" in name + "-":
                     return "-QuickLogDark"
                 return "-QuickLog"
 
@@ -311,7 +314,7 @@ esac
                         "-QuickLogNightAX": "testSyntheticQuickLogNightAX",
                         "-Widget": "testSyntheticWidgets",
                     }[suffix]
-                    if suffix == "-QuickLog" and "-night-" in name:
+                    if suffix == "-QuickLog" and "-night-" in name + "-":
                         test = "testSyntheticQuickLogNight"
                     if name.startswith("backup-"):
                         _, mode, screen = name.split("-")
@@ -349,7 +352,7 @@ esac
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
                         "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
-                        "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete"):
+                        "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete", "settings-night"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)

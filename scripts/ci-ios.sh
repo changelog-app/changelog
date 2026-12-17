@@ -158,7 +158,12 @@ extract() {
       source="$attachments-QuickLogContrast"
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast()"
     fi
+    # Named sets: exact PNG names per mode from this mode's test; adding a set is one line here.
     pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
+      def named($mode): [
+        (if $mode | IN("light", "dark", "night", "ax") then ["account-\($mode)-delete", "account-\($mode)-signin"] else [] end),
+        ({light: ["settings-gear", "settings-light", "settings-estimate-off-tap", "settings-ax5", "settings-estimate-off-tap-ax5"], dark: ["settings-dark"], night: ["settings-night"]}[$mode] // [])
+      ] | add;
       [.[] | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore|Huckleberry)(?<mode>Light|Dark|Night)\\(\\)$")) as $test
        | select(($test.mode | ascii_downcase) == $mode)
        | ("backup-" + $mode + "-" + ($test.screen | ascii_downcase)) as $name
@@ -167,10 +172,9 @@ extract() {
       | select(($backup | map(.name) | sort) == (if $mode == "light" or $mode == "dark" or $mode == "night" then
             ["backup-\($mode)-export", "backup-\($mode)-huckleberry", "backup-\($mode)-restore"] else [] end))
       | [.[] | select(.testIdentifier | endswith($test_id)) | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>account-" + $mode + "-(?:signin|delete))(?:_[^/]+\\.png|\\.png)?$")) as $shot
-       | $shot + {file: .exportedFileName}] as $account
-      | select(($account | map(.name) | sort) == (if $mode | IN("light", "dark", "night", "ax") then
-            ["account-\($mode)-delete", "account-\($mode)-signin"] else [] end))
+       | (.suggestedHumanReadableName | capture("^(?<name>[a-z0-9-]+)(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | select($shot.name | IN(named($mode)[])) | $shot + {file: .exportedFileName}] as $named
+      | select(($named | map(.name) | sort) == (named($mode) | sort))
       | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle(?:-bottom)?|nursing|pumping(?:-bottom)?|both(?:-bottom)?|bottle-sheet|pump-sheet|pump-after-stop|save-failed|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot
@@ -193,7 +197,7 @@ extract() {
           elif $mode == "night-ax" then ["both-bottom", "idle-bottom"]
           else [] end))
       | map(select(.screen == "quick-log" or .page == "practice" or (.page | test("^[1-8]$"))))
-      | (. + $backup + $account)[] | [.name, .file] | @tsv
+      | (. + $backup + $named)[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"
     copy "$source" "$pages"
   done
