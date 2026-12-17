@@ -132,7 +132,8 @@ if ! jq -e '.steps | length > 0' "$manifest" >/dev/null 2>&1; then
 fi
 jq --slurpfile baseline "$manifest" '
   .steps += [$baseline[0].steps[]
-    | select(.flow == "growth" or .flow == "note" or .id == "timeline-add-menu")
+    | select(.flow == "growth" or .flow == "note" or .flow == "settings"
+        or .flow == "backup" or .id == "timeline-add-menu")
     | {id, mode, audit, source: .screenshot, screenshot: "\(.mode)-\(.id).png",
        status: (if .status == "pass" then "passed" else "failed" end),
        reason: (if .status == "pass" then null else ((.failures + [.note // empty]) | join("; ")) end)}]

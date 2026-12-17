@@ -15,12 +15,14 @@ struct QuickLogView: View {
   private enum Sheet: Identifiable {
     case bottle, pump
     case addAmount(UUID, TimelineEntry)
+    case settings(focusEstimate: Bool)
 
     var id: String {
       switch self {
       case .bottle: "bottle"
       case .pump: "pastPump"
       case .addAmount(let target, _): target.uuidString
+      case .settings: "settings"
       }
     }
   }
@@ -39,13 +41,27 @@ struct QuickLogView: View {
       }
     }
     .modifier(AddNoteAction(store: store))
-    .modifier(JournalOptions(store: store))
+    .toolbar {
+      if scenePhase == .active {
+        ToolbarItem(placement: .topBarLeading) {
+          Button {
+            sheet = .settings(focusEstimate: false)
+          } label: {
+            Label("Settings", systemImage: "gearshape")
+              .labelStyle(.iconOnly)
+          }
+          .accessibilityIdentifier("settings")
+          .accessibilityShowsLargeContentViewer { Label("Settings", systemImage: "gearshape") }
+        }
+      }
+    }
     .sheet(item: $sheet) { sheet in
       switch sheet {
       case .bottle: BottleEntrySheet(store: store)
       case .pump: PumpEntrySheet(mode: .past, store: store)
       case .addAmount(let target, let entry):
         PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
+      case .settings(let focusEstimate): SettingsView(store: store, focusEstimate: focusEstimate)
       }
     }
   }
@@ -103,7 +119,9 @@ struct QuickLogView: View {
           EstimateBox(
             estimate: summary.nextFeedEstimate(intervalMinutes: intervalMinutes),
             intervalMinutes: intervalMinutes
-          )
+          ) {
+            sheet = .settings(focusEstimate: true)
+          }
         }
       }
       .padding(.horizontal, Pebble.Spacing.screenMargin)

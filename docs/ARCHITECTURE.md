@@ -33,6 +33,10 @@ flowchart LR
     APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
 
+| App view | Responsibility |
+|---|---|
+| `App/SettingsView.swift` | Pebble Settings sheet on Today. Uses existing app preferences and shared backup screens. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past pumps, pump amounts, diapers, measurements, notes and corrections.
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
