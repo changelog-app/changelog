@@ -6,7 +6,7 @@ import re
 
 from scripts.factory.planner import (
     ACTION_BOT_ID, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, admitted_issue, check_plan,
-    form_requires_decision, parse_comment, retry_context, revision, verify_comment,
+    form_requires_decision, parse_comment, retry_actor, retry_context, revision, verify_comment,
 )
 
 
@@ -56,7 +56,7 @@ def retry(repo, issue, comments, reason, write_json):
     write_json(f"{path}/comments", "POST", {"body": f"{PREFIX}{spent + 1}:{title}:{body} -->"})
     write_json(f"repos/{repo}/{WORKFLOW}/dispatches", "POST", {"ref": "main", "inputs": {
         "issue_number": str(number), "reason": reason, "title_hash": title, "input_hash": body,
-        "aw_context": json.dumps(retry_context(number, issue["user"]["login"])),
+        "aw_context": json.dumps(retry_context(number, retry_actor(issue["user"]["login"]))),
     }})
     return True
 
