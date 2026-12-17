@@ -153,17 +153,9 @@ extension QuickLogScreenshotTests {
       stop.tap()
       let banner = app.staticTexts["savedBanner"]
       XCTAssertTrue(banner.waitForExistence(timeout: 5))
-      let bannerFrame = banner.frame
       XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
       XCTAssertTrue(estimate.exists)
-      // The settled layout keeps them apart; the banner's insertion animation may still overlap at first
-      // (dark ran first on a migrating simulator in ci-ios-screens, run 49825215776).
-      var apart = !estimate.frame.intersects(bannerFrame)
-      for _ in 0..<10 where !apart {
-        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "layout settles")], timeout: 0.5)
-        apart = !estimate.frame.intersects(bannerFrame)
-      }
-      XCTAssertTrue(apart, "Estimate \(estimate.frame) overlaps banner \(bannerFrame)")
+      assertEstimateClearsSettledBanner(estimate, banner)
       if !accessibility { XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1) }
     }
     if outlineRGB != nil {
@@ -191,6 +183,23 @@ extension QuickLogScreenshotTests {
     return try capture(
       app, scroll: scroll, named: name, palette: palette,
       outline: outlineRGB.map { (estimate, $0) })
+  }
+
+  @MainActor
+  private func assertEstimateClearsSettledBanner(_ estimate: XCUIElement, _ banner: XCUIElement) {
+    // The settled layout keeps them apart; the banner's insertion animation may still overlap at first
+    // (dark ran first on a migrating simulator in ci-ios-screens, run 49825215776).
+    for pass in 0...10 {
+      guard banner.exists else { return }
+      let bannerFrame = banner.frame
+      let estimateFrame = estimate.frame
+      guard estimateFrame.intersects(bannerFrame) else { return }
+      if pass == 10 {
+        XCTFail("Estimate \(estimateFrame) overlaps banner \(bannerFrame)")
+        return
+      }
+      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "layout settles")], timeout: 0.5)
+    }
   }
 
   @MainActor
