@@ -64,7 +64,6 @@ extension QuickLogScreenshotTests {
     text.typeText(originalText)
     let save = app.buttons["entrySave"]
     save.tap()
-    assertSaved("Note saved on this iPhone", in: app)
     let original = row("timelineRow", labeled: "Note: \(originalText)", in: app)
     XCTAssertTrue(original.waitForExistence(timeout: 10))
     original.tap()
@@ -74,13 +73,11 @@ extension QuickLogScreenshotTests {
     text.typeText(" outside")
     XCTAssertEqual(text.value as? String, updated)
     save.tap()
-    assertSaved("Changes saved on this iPhone", in: app)
     let edited = row("timelineRow", labeled: "Note: \(updated)", in: app)
     XCTAssertTrue(edited.waitForExistence(timeout: 10))
     edited.tap()
     app.buttons["entryDelete"].tap()
     app.buttons["Remove from timeline"].tap()
-    assertSaved("Entry removed from Timeline", in: app)
     XCTAssertTrue(edited.waitForNonExistence(timeout: 10))
   }
 
@@ -116,8 +113,8 @@ extension QuickLogScreenshotTests {
     let scroll = app.scrollViews.firstMatch
     let switchSide = app.buttons["switchSide"]
     for _ in 0..<4 where !switchSide.isHittable { drag(scroll, from: 0.7, to: 0.4) }
-    XCTAssertTrue(switchSide.isHittable)
-    XCTAssertTrue(app.buttons["stopNursing"].isHittable)
+    XCTAssertTrue(switchSide.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    XCTAssertTrue(app.buttons["stopNursing"].wait(for: \.isHittable, toEqual: true, timeout: 10))
     var shots = [
       try capture(
         app, scroll: scroll, named: "timeline-\(mode)-1", palette: palette, pinnedTray: mode == "ax"

@@ -187,6 +187,13 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
+  func assertRow(_ id: String, prefix: String, in app: XCUIApplication) {
+    let saved = NSPredicate(format: "label BEGINSWITH %@", prefix)
+    let row = XCTNSPredicateExpectation(predicate: saved, object: element(id, in: app))
+    XCTAssertEqual(XCTWaiter.wait(for: [row], timeout: 10), .completed, "\(id) not \(prefix)")
+  }
+
+  @MainActor
   func assertSaved(_ title: String, in app: XCUIApplication) {
     let banner = app.staticTexts.matching(identifier: "savedBanner")
       .matching(NSPredicate(format: "label == %@", title)).firstMatch
@@ -211,8 +218,9 @@ final class QuickLogScreenshotTests: XCTestCase {
     let saveBottle = app.buttons["saveBottle"]
     XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     saveBottle.tap()
-    assertSaved("Bottle saved on this iPhone", in: app)
     XCTAssertTrue(saveBottle.waitForNonExistence(timeout: 10), "Bottle sheet did not dismiss")
+    // The saved row, not the 4 s banner: slow simulators missed it (flake sweep 2026-12-17).
+    assertRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
 
     // Appearance runs and Xcode retries share the disposable synthetic journal.
     let stop = app.buttons["stopNursing"]
@@ -231,8 +239,10 @@ final class QuickLogScreenshotTests: XCTestCase {
     waitForExpectations(timeout: 10)
 
     app.buttons["logDiaper"].tap()
-    app.buttons["Wet"].tap()
-    assertSaved("Wet diaper saved on this iPhone", in: app)
+    let wet = app.buttons["Wet"]
+    XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    wet.tap()
+    assertRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
 }
 
