@@ -128,7 +128,7 @@ extract() {
             ["backup-\($mode)-export", "backup-\($mode)-huckleberry", "backup-\($mode)-restore"] else [] end))
       | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop|save-failed|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | map(select(.page | test("^[1-8]$"))) as $pages
       | ($pages | group_by(.screen)) as $groups
@@ -142,7 +142,7 @@ extract() {
            then [] else ["quick-log", "timeline"] end))
       | (. - $pages - $practice | map(select(.screen == "quick-log") | .page) | sort) as $states
       | select($states == (if $mode == "light" or $mode == "night" then
-            ["both", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping"]
+            ["both", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping", "save-failed"]
           elif $mode == "ax" then ["nursing"]
           else [] end))
       | map(select(.screen == "quick-log" or .page == "practice" or (.page | test("^[1-8]$"))))

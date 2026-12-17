@@ -206,7 +206,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
              for mode in ("light", "dark", "night", "ax")]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
-              ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
+              ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop", "save-failed")]
     shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]

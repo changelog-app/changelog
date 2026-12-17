@@ -50,6 +50,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     timers.forEach(add)
     try capturePractice(app, mode: "light", palette: .light)
     try capturePractice(app, mode: "ax", palette: .light)
+    try captureFailedSave(.light)
   }
 
   @MainActor
@@ -80,6 +81,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let timers = try exerciseConcurrentTimers(app, mode: "night", palette: .night)
     (pages + [estimate] + entries + timers).forEach(add)
     try capturePractice(app, mode: "night", palette: .night)
+    try captureFailedSave(.night)
   }
 
   @MainActor
