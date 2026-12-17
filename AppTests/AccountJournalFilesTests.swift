@@ -11,7 +11,8 @@ struct AccountJournalFilesTests {
     let manager = FileManager.default
     let directory = manager.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? manager.removeItem(at: directory) }
-    let files = AccountJournalFiles(directory: directory)
+    let widget = directory.appending(path: "group")
+    let files = AccountJournalFiles(directory: directory) { try CareWidgetFile.erase(in: widget) }
     let realURL = directory.appending(path: "CareJournal/events.jsonl")
     let practiceURL = directory.appending(path: "PracticeJournal/events.jsonl")
     let real = Journal(url: realURL)
@@ -19,6 +20,8 @@ struct AccountJournalFilesTests {
     let event = CareEvent(kind: .diaper(.wet))
     try await real.append(event)
     try await practice.append(event)
+    try CareWidgetFile.write(
+      WidgetSnapshot(summary: Summary(events: [event]), generatedAt: .now), in: widget)
     let store = QuickLogStore(
       source: .local(real), widgetPublisher: .discarding, accountFiles: files)
     await store.refresh()
@@ -45,6 +48,7 @@ struct AccountJournalFilesTests {
     }
 
     let erase = exit == .erase
+    #expect((try CareWidgetFile.read(in: widget) == nil) == erase)
     #expect(store.entries.isEmpty == erase)
     #expect(manager.fileExists(atPath: sidecar.path) == (exit == .cancel || exit == .failure))
     #expect(manager.fileExists(atPath: upgrade.path) != erase)

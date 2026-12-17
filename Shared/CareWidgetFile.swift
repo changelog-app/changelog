@@ -17,6 +17,10 @@ enum CareWidgetFile {
   }
 
   static func erase() throws {
+    try erase(in: container)
+  }
+
+  static func erase(in container: URL?) throws {
     guard let container else { throw CocoaError(.fileWriteNoPermission) }
     do {
       try FileManager.default.removeItem(at: directory(in: container))
