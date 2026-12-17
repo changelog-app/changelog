@@ -13,7 +13,7 @@ import sys
 
 from scripts.factory import parking
 from scripts.factory.owner_identity import is_owner, owner_login
-from scripts.factory.planner import PLAN_HEADER, parse_comment, recommendation_letter
+from scripts.factory.planner import PLAN_HEADER, admitted_issue, parse_comment, recommendation_letter
 from scripts.factory.watchdog import BOT_ID, api, run, write_json
 
 
@@ -355,13 +355,22 @@ def main():
         return
     cards = comments(repo, INBOX)
     issues = []
+    def runs(run_id):
+        return api(f"repos/{repo}/actions/runs/{int(run_id)}")
+
     for issue in api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True):
         labels = {label["name"] for label in issue["labels"]}
-        if not ("pull_request" in issue or issue["user"]["login"].casefold() not in allowed
-                or "plan:posted" not in labels or labels & HOLDS
+        if ("pull_request" in issue or "plan:posted" not in labels or labels & HOLDS
                 or not labels & {"needs:decision", "decision:made"}
                 or "factory:parked" in labels and "needs:decision" not in labels):
-            issues.append((issue, labels))
+            continue
+        # Same admission as assignment: allowlisted authors, verified canary and CodeQL ideas, and Agent QA judge
+        # ideas whose runs verify (#303 sat with needs:decision and no card).
+        try:
+            if admitted_issue(issue["user"]["login"], issue, frozenset(allowed), runs):
+                issues.append((issue, labels))
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+            print(f"::warning::Decision admission check failed for issue #{issue['number']}.")
     waiting, since = pending(repo, cards, {i["number"] for i, labels in issues if "needs:decision" in labels})
     answers, notes = replies(cards, waiting, since, {i["number"] for i, labels in issues if "decision:made" in labels})
     for comment_id, kind, text in notes:
