@@ -36,6 +36,7 @@ final class ShippedFlowsTests: XCTestCase {
     practiceSync(tour)
     practiceStaleStop(tour)
     quickLog(tour)
+    todayEnd(tour)
 
     for mode in ["light", "night"] {
       tour.launch(mode)
@@ -169,6 +170,70 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["savePump"])
       try tour.require(tour.banner("Pump saved on this iPhone"))
     }
+  }
+
+  @MainActor
+  private func todayEnd(_ tour: QATour) {
+    let journal = UUID()
+    let app = tour.app
+    for mode in ["light", "night"] {
+      tour.launch(mode, journal: journal, interval: 150, hour: "12")
+      tour.step("today-end") {
+        let bottle = app.buttons["logBottle"]
+        try tour.require(bottle)
+        let stop = app.buttons["stopNursing"]
+        if mode == "light", !stop.exists {
+          try tour.press(app.buttons["logNursing"])
+          try tour.press(app.buttons["Left"])
+          try tour.require(stop)
+        }
+        if stop.exists {
+          try tour.press(stop)
+          let saved = tour.banner("Feed saved on this iPhone")
+          try tour.require(saved)
+          try tour.check(saved.waitForNonExistence(timeout: 12), "Feed banner still visible.")
+        }
+        let estimate = tour.element("nextFeedEstimate")
+        try tour.require(estimate)
+        try tour.check(estimate.label.hasPrefix("Next feed estimate: around "), "No finished feed.")
+        try assertTodayBottom(tour, estimate: estimate, bottle: bottle)
+        let version = app.staticTexts
+          .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
+        try tour.check(!version.firstMatch.exists, "Today must not show the app version.")
+      }
+    }
+  }
+
+  @MainActor
+  private func assertTodayBottom(
+    _ tour: QATour, estimate: XCUIElement, bottle: XCUIElement
+  ) throws {
+    let app = tour.app
+    let scroll = app.scrollViews.firstMatch
+    try tour.require(scroll)
+    let viewport = scroll.frame.intersection(app.frame)
+    let top = max(viewport.minY, app.navigationBars.firstMatch.frame.maxY)
+    let bottom = min(viewport.maxY, bottle.frame.minY)
+    try tour.check(bottom > top, "No scrollable area above the log buttons.")
+    let visible = CGRect(x: viewport.minX, y: top, width: viewport.width, height: bottom - top)
+    let origin = scroll.coordinate(withNormalizedOffset: .zero)
+    let start = origin.withOffset(
+      CGVector(
+        dx: visible.midX - scroll.frame.minX,
+        dy: visible.minY + 0.8 * visible.height - scroll.frame.minY))
+    let end = start.withOffset(CGVector(dx: 0, dy: -0.6 * visible.height))
+    for _ in 0..<8 {
+      let before = estimate.frame
+      start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+      let after = estimate.frame
+      if !after.isEmpty, abs(after.minY - before.minY) < 1 {
+        try tour.check(
+          visible.contains(after) && estimate.isHittable,
+          "Estimate not fully visible above the log buttons at the bottom of Today.")
+        return
+      }
+    }
+    try tour.check(false, "Could not reach the bottom of Today.")
   }
 
   @MainActor

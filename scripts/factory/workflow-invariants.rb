@@ -108,12 +108,11 @@ module FactoryWorkflowInvariants
   end
 
   def self.check_testflight_steps(steps)
-    ready = steps.select { |s| s["id"] == "ready" }
+    # Unguarded: missing settings must fail the upload step, never skip it (#338 outage).
     upload = steps.select { |s| s["run"] == "bash scripts/testflight-upload.sh" }
-    raise ArgumentError, "missing guarded TestFlight upload" unless ready.size == 1 && upload.size == 1 &&
-      upload.first["if"] == "steps.ready.outputs.ready == 'true'"
+    raise ArgumentError, "missing unconditional TestFlight upload" unless upload.size == 1 && !upload.first.key?("if")
     steps.each do |s|
-      if [ready.first, upload.first].include?(s)
+      if s.equal?(upload.first)
         vars = s.fetch("env", {})
         raise ArgumentError, "missing TestFlight variable" unless TESTFLIGHT_VARS.all? { |key| vars[key] == "${{ vars.#{key} }}" }
         s = s.merge("env" => vars.except(*TESTFLIGHT_VARS))
@@ -155,9 +154,11 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "missing jobs" unless jobs.is_a?(Hash) && !jobs.empty?
     if path == SUPABASE
       raise ArgumentError, "untrusted Supabase deploy" unless
-        events == { "push" => { "branches" => ["main"], "paths" => ["supabase/**"] } } &&
+        events.except("workflow_dispatch") == { "push" => { "branches" => ["main"], "paths" => ["supabase/**"] } } &&
+        [nil, {}].include?(events["workflow_dispatch"]) &&
         workflow["concurrency"] == { "group" => "supabase-deploy", "cancel-in-progress" => false } &&
-        jobs.keys == ["deploy"] && jobs.dig("deploy", "runs-on") == "ubuntu-24.04" &&
+        jobs.keys == ["deploy"] && jobs.dig("deploy", "if") == "github.ref == 'refs/heads/main'" &&
+        jobs.dig("deploy", "runs-on") == "ubuntu-24.04" &&
         jobs.dig("deploy", "permissions") == { "contents" => "read" } && jobs.dig("deploy", "environment") == "supabase"
     end
     if path == CI

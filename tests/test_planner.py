@@ -57,6 +57,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertIn("needs.detection.result == 'success'", jobs["route"]["if"])
         dedupe = jobs["deduplicate"]
         self.assertIn("needs.pre_activation.outputs.activated == 'true'", dedupe["if"])
+        self.assertTrue(jobs["activation"]["if"].strip().endswith("&& (needs.deduplicate.outputs.admit == 'true')"))
         self.assertEqual(dedupe["environment"], "factory")
         # actions: read verifies Agent QA judge runs behind factory:qa ideas (ADR 0018).
         self.assertEqual(dedupe["permissions"], {"actions": "read", "contents": "read", "issues": "read"})
@@ -190,22 +191,31 @@ class PlanTests(unittest.TestCase):
             mock.write_text('#!/bin/sh\ncase "$*" in *comments*) cat "$FIXTURE_ROOT/comments.json" ;; '
                             '*) cat "$FIXTURE_ROOT/issue.json" ;; esac\n')
             mock.chmod(0o755)
+            output = root / "output"
             env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
-                                "GH_REPO": REPO, "ISSUE_NUMBER": "7"}
+                                "GH_REPO": REPO, "ISSUE_NUMBER": "7", "GITHUB_OUTPUT": str(output)}
             comments = root / "comments.json"
             issue = root / "issue.json"
+
+            def admit():
+                output.write_text("")
+                result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env=env, capture_output=True)
+                return result.returncode, output.read_text()
+
             issue.write_text('{"labels":[]}')
             comments.write_text("[[]]")
-            self.assertEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
-                                            env=env, capture_output=True).returncode, 0)
-            for body in ("<!-- factory-decision:v2:42 -->", "<!-- factory-inbox:v1:42:79:43 -->"):
+            self.assertEqual(admit(), (0, "admit=true\n"))
+            # A refusal skips planning without a red run (#358, #360).
+            for body in ("Factory plan (v1)", "<!-- factory-decision:v2:42 -->", "<!-- factory-inbox:v1:42:79:43 -->"):
                 comments.write_text(json.dumps([[{"user": {"id": 41898282}, "body": body}]]))
-                self.assertNotEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
-                                                   env=env, capture_output=True).returncode, 0)
+                self.assertEqual(admit(), (0, "admit=false\n"))
             comments.write_text("[[]]")
-            issue.write_text('{"labels":[{"name":"factory:plan-failed"}]}')
-            self.assertNotEqual(subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
-                                               env=env, capture_output=True).returncode, 0)
+            for labels in ('{"labels":[{"name":"factory:plan-failed"}]}',
+                           '{"labels":[],"issue_dependencies_summary":{"blocked_by":1}}'):
+                issue.write_text(labels)
+                self.assertEqual(admit(), (0, "admit=false\n"))
+            issue.write_text("not json")
+            self.assertNotEqual(admit()[0], 0)
 
     def test_rejects_duplicate_keys_and_large_or_malformed_output(self):
         for raw, reason in (('{"risk":"low","risk":"high"}', "bad_keys"),

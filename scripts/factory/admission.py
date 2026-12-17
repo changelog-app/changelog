@@ -386,6 +386,18 @@ def review_gate(n, head, p):
             print(f"::warning::Could not label #{n} {review.SKIPPED}.")
     return None
 
+def link_screenshots(n, head):
+    """The critic now runs before CI ends, so its route rarely finds screenshots: link them once the head is green."""
+    try:
+        comments = api(f"issues/{n}/comments?per_page=100", pages=True)
+        if any(c["body"].startswith(f"Factory review screenshots (v1) {head}: ") for c in comments):
+            return
+        url = review.screenshot_status(repo, n, head)
+        if url and url != "pending":
+            issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": f"Factory review screenshots (v1) {head}: {url}"})
+    except errors:
+        print(f"::warning::Could not link screenshots on #{n}.")
+
 def blocked(p):
     return managed(p) and (p["title"] or "").startswith("Blocked:")
 
@@ -500,14 +512,21 @@ def reconcile(n):
                 reason = f"batch_incomplete:{head}:{base}"
             elif draft and not managed(p) or managed(p) and not verify(finished, n, p):
                 reason = f"session_waiting:{head}:{base}"
-            elif red(checks):
-                reason = f"checks_failed:{head}:{base}"
-            elif (critic := managed(p) or verify(local_idea, p)) and not verify(green, head, rules, checks):
-                reason = f"checks_waiting:{head}:{base}"
-            elif critic and (gate := verify(review_gate, n, head, p)):
-                reason = f"{gate}:{head}:{base}"
-            elif q["mergeQueueEntry"] is None:
-                reason = verify(removal_gate, p, q, rules)
+            else:
+                # Retro 2026-12-17: the build critic starts at the first finished head, beside CI, so its must-fix
+                # and any red CI share one Copilot round (repair). Reasons keep their order.
+                critic = managed(p) or verify(local_idea, p)
+                gate = verify(review_gate, n, head, p) if critic else None
+                if red(checks):
+                    reason = f"checks_failed:{head}:{base}"
+                elif critic and not verify(green, head, rules, checks):
+                    reason = f"checks_waiting:{head}:{base}"
+                elif gate:
+                    reason = f"{gate}:{head}:{base}"
+                elif q["mergeQueueEntry"] is None:
+                    if critic:
+                        link_screenshots(n, head)
+                    reason = verify(removal_gate, p, q, rules)
         if not reason:
             # Recheck the PR after the slower session and queue reads.
             live = verify(api, f"pulls/{n}")

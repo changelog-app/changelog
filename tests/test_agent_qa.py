@@ -57,6 +57,36 @@ class JudgeIdeaTests(unittest.TestCase):
         self.assertEqual(c.planner_output(issue(), out, self.runs), 0)
         self.assertIn("Flow: Bottle in fl oz", out.getvalue())
 
+    def test_recovery_names_the_owner_for_the_role_gate_and_admits_on_the_judge_runs(self):
+        # Run 50023707175: recovery named github-actions[bot] (permission none); gh-aw skipped #303 at pre_activation.
+        from scripts.factory import planner_followup as followup
+        from scripts.factory import planner_recovery as recovery
+        writes = []
+        env = {"GITHUB_REPOSITORY": REPO, "FACTORY_OWNER_LOGIN": "lead", "ISSUE_NUMBER": "31",
+               "FACTORY_ALLOWED_AUTHORS": '["lead"]'}
+        with patch.dict(os.environ, env):
+            recovery.retry(REPO, issue(), [], "missing_plan", lambda path, method, body: writes.append(body))
+            inputs = writes[-1]["inputs"]
+            self.assertEqual(json.loads(inputs["aw_context"])["actor"], "lead")
+            owned = issue(user={"login": "lead", "id": 9, "type": "User"})
+            recovery.retry(REPO, owned, [], "missing_plan", lambda path, method, body: writes.append(body))
+            self.assertEqual(json.loads(writes[-1]["inputs"]["aw_context"])["actor"], "lead")
+            def check(actor_inputs, runs=RUNS):
+                event = {"inputs": actor_inputs, "sender": {"id": followup.ACTION_BOT_ID}}
+                with patch.object(followup, "event_payload", return_value=event), \
+                        patch.object(followup, "live_issue", return_value=issue(state="open")), \
+                        patch.object(followup, "api", side_effect=lambda path: runs[path.rsplit("/", 1)[1]]), \
+                        patch.object(followup, "output") as out:
+                    followup.check_retry()
+                    return out.call_args.kwargs
+            self.assertEqual(check(inputs), {"reason": ""})
+            other = inputs | {"aw_context": json.dumps(json.loads(inputs["aw_context"]) | {"actor": "someone"})}
+            with self.assertRaises(ValueError):
+                check(other)
+            branch = RUNS | {JUDGE_RUN: RUNS[JUDGE_RUN] | {"head_branch": "feature"}}
+            with self.assertRaises(ValueError):
+                check(inputs, branch)  # Naming the owner never skips the judge-run verification.
+
     def test_spoofed_or_unverified_judge_ideas_are_not_planned(self):
         late = RUNS | {JUDGE_RUN: RUNS[JUDGE_RUN] | {"updated_at": "2026-12-16T10:01:00Z"}}
         branch = RUNS | {JUDGE_RUN: RUNS[JUDGE_RUN] | {"head_branch": "feature"}}
@@ -76,6 +106,22 @@ class JudgeIdeaTests(unittest.TestCase):
         out = io.StringIO()
         self.assertEqual(c.planner_output(issue(labels=[]), out, self.runs), 1)
         self.assertEqual(out.getvalue(), "")
+
+    def test_gh_aw_normalized_judge_ideas_verify(self):
+        # #303, #353: gh-aw spaced the step list, linked artifact URLs and added `model:` to its marker.
+        url = f"https://github.com/{REPO}/actions/runs/{QA_RUN}/artifacts/9"
+        marked = MARK.replace("engine: copilot, ", "engine: copilot, model: gpt-6.2-astra, ")
+        normal = body(shot=f"07-bottle.png in [{url}]({url})").replace("Steps:\n", "Steps:\n\n").replace(
+            "\nExpected:", "\n\nExpected:").replace(MARK, marked)
+        for text in (normal, normal.replace("07-bottle.png in", "none in"), body(shot=f"none in {url}")):
+            with self.subTest(text=text[150:330]):
+                self.assertEqual(c.qa_finding(issue(body=text), self.runs), "Bottle in fl oz")
+        other = f"https://github.com/other/repo/actions/runs/{QA_RUN}/artifacts/9"
+        for text in (normal.replace(f"]({url})", f"]({other})"), normal.replace(f"[{url}]({url})", f"[{other}]({other})"),
+                     normal.replace(f" in [{url}]({url})", ""), normal.replace("Steps:\n\n", "Steps:\n\n\n"),
+                     normal.replace("model: gpt-6.2-astra, ", "model: x, y, ")):
+            with self.subTest(spoof=text[150:330]):
+                self.assertIsNone(c.qa_finding(issue(body=text), self.runs))
 
 
 class JudgeSupportTests(unittest.TestCase):

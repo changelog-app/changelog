@@ -67,12 +67,17 @@ class WorkflowInvariantsTest < Minitest::Test
     check = ->(change) { policy(deploy.merge(change), I::SUPABASE) }
     assert_empty check.call({})
     refute_empty policy(deploy, I::SUPABASE, VERIFIED - ["supabase"])
-    %w[pull_request workflow_run workflow_dispatch].each do |trigger|
+    %w[pull_request workflow_run schedule].each do |trigger|
       refute_empty check.call("on" => deploy["on"].merge(trigger => nil))
     end
+    # Dispatch re-runs the self-test on current main only: no inputs, job pinned to main.
+    assert_empty check.call("on" => deploy["on"].merge("workflow_dispatch" => {}))
+    refute_empty check.call("on" => deploy["on"].merge("workflow_dispatch" => { "inputs" => { "ref" => { "type" => "string" } } }))
+    refute_empty check.call("jobs" => { "deploy" => job.except("if") })
+    refute_empty check.call("jobs" => { "deploy" => job.merge("if" => "always()") })
     [{ "branches" => ["main"] }, { "paths" => ["supabase/**"] },
      { "branches" => ["main"], "paths" => ["**"] }].each do |push|
-      refute_empty check.call("on" => { "push" => push })
+      refute_empty check.call("on" => { "push" => push, "workflow_dispatch" => nil })
     end
     refute_empty check.call("concurrency" => { "group" => "supabase-deploy", "cancel-in-progress" => true })
     [{ "permissions" => { "issues" => "write", "contents" => "read" } }, { "environment" => "factory" },
@@ -192,49 +197,25 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(release, "ci-ios")
   end
 
-  def test_testflight_public_settings_only_reach_readiness_and_upload
+  def test_testflight_public_settings_only_reach_unconditional_upload
     ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__)))
       .transform_keys { |key| key == true ? "on" : key }
     release = ci["jobs"]["testflight"]
     check = ->(job, id = "testflight") { policy(ci.merge("jobs" => ci["jobs"].merge(id => job)), I::CI) }
-    ready = release["steps"].find { |step| step["id"] == "ready" }
     upload = release["steps"].find { |step| step["run"] == "bash scripts/testflight-upload.sh" }
-    [ready, upload].each do |step|
-      %w[SUPABASE_URL SUPABASE_PUBLISHABLE_KEY ASC_APP_ID].each do |name|
-        assert_equal "${{ vars.#{name} }}", step["env"][name]
-        changed = step.merge("env" => step["env"].except(name))
-        refute_empty check.call(release.merge("steps" => release["steps"].map { |s| s == step ? changed : s }))
-      end
+    with_upload = ->(step) { release.merge("steps" => release["steps"].map { |s| s.equal?(upload) ? step : s }) }
+    assert_empty check.call(release)
+    %w[SUPABASE_URL SUPABASE_PUBLISHABLE_KEY ASC_APP_ID].each do |name|
+      assert_equal "${{ vars.#{name} }}", upload["env"][name]
+      refute_empty check.call(with_upload.call(upload.merge("env" => upload["env"].except(name))))
     end
+    # #338 outage: a readiness gate skipped every upload while the job stayed green.
+    refute_empty check.call(with_upload.call(upload.merge("if" => "steps.ready.outputs.ready == 'true'")))
     copy = { "COPY" => "${{ vars.SUPABASE_URL }}" }
     refute_empty check.call(release.merge("env" => copy))
     refute_empty check.call(release.merge("steps" => release["steps"] + [{ "env" => copy, "run" => "true" }]))
     refute_empty check.call(ci["jobs"]["ci-ios"].merge("env" => copy), "ci-ios")
     refute_empty policy(ci.merge("env" => { "COPY" => "${{ toJSON(vars) }}" }), I::CI)
-  end
-
-  def test_testflight_readiness_requires_all_settings_and_numeric_app_id
-    ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__)))
-    ready = ci.dig("jobs", "testflight", "steps").find { |s| s["id"] == "ready" }
-    env = ready.fetch("env").keys.to_h { |name| [name, "synthetic-#{name}"] }
-    env.merge!("ASC_APP_ID" => "123456", "GITHUB_OUTPUT" => "/dev/stdout")
-    run = ->(settings) { Open3.capture2(settings, "bash", "-eu", "-c", ready["run"], unsetenv_others: true) }
-    output, status = run.call(env)
-    assert status.success?
-    assert_equal "ready=true\n", output
-    ready["env"].each_key do |name|
-      output, status = run.call(env.merge(name => ""))
-      assert status.success?
-      assert_match(/::notice::/, output)
-      refute_includes output, "ready=true"
-      refute_includes output, "synthetic-"
-    end
-    %w[0 0123456 123invalid].each do |invalid|
-      output, status = run.call(env.merge("ASC_APP_ID" => invalid))
-      refute status.success?
-      refute_includes output, "ready=true"
-      refute_includes output, invalid
-    end
   end
 
   def test_agent_qa_holds_copilot_token_only_in_main_dispatch_job

@@ -89,7 +89,8 @@ proof of enforcement.
 ## Sync backend
 
 - `supabase-deploy.yml` deploys migrations and Edge Functions on `main`
-  pushes touching `supabase/**`. The `supabase` environment holds deploy
+  pushes touching `supabase/**`, or on an input-free dispatch whose job runs
+  only on `main` (self-test re-run). The `supabase` environment holds deploy
   credentials. The deploy job masks the project secret key before use.
   CLI output reaches the log only on a failed step: last 20 lines through
   `scripts/supabase_redact.py` (token, DB password raw and URL-encoded,
