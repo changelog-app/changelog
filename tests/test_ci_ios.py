@@ -150,7 +150,7 @@ printf '%s\\n' "$@" >> build-args
         common, args = self.capture_args("test")
         night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
-                ("SyntheticQuickLog", "BackupExport", "BackupRestore")]
+                ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         self.assertEqual(args, [
             "appearance light", *common, f"-skip-testing:{night_ax}",
@@ -162,7 +162,7 @@ printf '%s\\n' "$@" >> build-args
         common, args = self.capture_args("screens")
         night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
-                ("SyntheticQuickLog", "BackupExport", "BackupRestore")]
+                ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         # Night-AX first: its retry absorbs a fresh-simulator launch timeout (#214). Widgets once, never retried
         # (a retry finds them placed).
@@ -250,7 +250,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "night") for state in
               ("idle", "nursing", "pumping", "both", "bottle-sheet", "pump-sheet", "pump-after-stop")]
     shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1"]
-    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore")]
+    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
     shots += [f"widget-{family}-{mode}" for family in ("home", "lock") for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")

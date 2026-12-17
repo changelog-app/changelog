@@ -1,5 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log, Timeline, Growth and Siri use one app-private journal. Widgets read a local dates-only snapshot.
+Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) uses an in-memory transport in practice mode. The server self-test uses no journal data.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 on main push (`macos-26`, CodeQL manual mode traces the XcodeGen + `xcodebuild`
@@ -41,6 +41,18 @@ timers atomically replaces the file with its complete prefix and two v2 stop lin
 Manual [backup and restore](backup-format.md) uses the same event codec. Core
 validates the file and merges IDs in the journal actor. The app handles the
 share sheet, Files picker, preview and local unit preferences.
+
+Huckleberry CSV import uses the existing pump, growth, note and milk type entries
+([owner answer on #244](https://github.com/changelog-app/changelog/issues/244#issuecomment-7750073629)).
+A finished nursing session has a start and a matching stop. Core counts the pair
+once. IDs depend on the nine decoded fields and record role, not row order or
+file name. Preview excludes IDs already in the journal, including hidden entries.
+Confirm rechecks the IDs before writing; Cancel writes nothing.
+
+CSV timestamps have no zone. Read them in the device time zone at import.
+If the clock repeats a minute, use its earlier occurrence. Reject a minute
+that never occurred when the clock moved forward.
+
 Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
@@ -302,8 +314,8 @@ auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → Factory status; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
-steps; #209, #249) → re-enqueue up to 3× per head, 30 min apart (PR marker,
-#147 log), then hold; repair never nudges Copilot for it. Dequeue without a
+steps; #209, #249) → re-enqueue every 5 min for 6 h per head (PR marker, #147
+line every third), then one notice (PR + #147) and hold; repair never nudges Copilot for it. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
@@ -320,9 +332,9 @@ diagnosis (parked stays parked until it is ready) (coordinator decision
 cards). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
 `Stem.swift` listed explicitly in a `project.yml` target must be listed too
 (#291). Run red only
-from failed or timed-out jobs; jobs cancelled before any runner = up to 3
-automatic re-runs per head, 30 min apart (Actions token, #147 log + PR note),
-never a round or stall. Same for the newest `main` push CI run, also when
+from failed or timed-out jobs; jobs cancelled before any runner = automatic
+re-runs every 5 min for 6 h per run (Actions token; #147 log + PR note on retries 1, 4, 7, …),
+then one notice (PR + #147); never a round or stall (coordinator 2026-12-16: was 3×). Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
 failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour). Owner-PAT
 nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);
@@ -449,7 +461,11 @@ merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = 2 macOS jobs (`build` + `testflight`). `build` skips a push whose
+`ci-ios`. Main push = up to 3 macOS jobs: `testflight` first, then `build` + `qa-tour`
+(coordinator 2026-12-16: testflight starved 12 of 18 behind them) via ubuntu `release-gate`, which on a
+re-run skips one that already passed (re-running testflight re-runs dependents). Push `build` and `qa-tour` coalesce
+to the newest `main` SHA (a newer push cancels an older one; sweeps never cancel a push build);
+`testflight` runs one at a time, newest pending wins. `build` skips a push whose
 `before...sha` diff has no `TRIGGERS` path (2026-12-16: 5 factory-only main builds queued ahead of app
 `ci-ios` on 2 macOS slots); any doubt builds. 6-hourly schedule rebuilds both unsigned
 artifacts if either is missing or expired for latest `main` SHA. Artifact

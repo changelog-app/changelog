@@ -6,7 +6,7 @@ public enum CorrectionError: Error, Equatable, Sendable {
 }
 
 public enum CorrectionValidator {
-  private struct SessionInterval {
+  struct SessionInterval {
     let conflict: CorrectionError
     let start: Date
     let end: Date?
@@ -68,7 +68,7 @@ public enum CorrectionValidator {
     return nil
   }
 
-  private static func interval(_ value: Entry) -> SessionInterval? {
+  static func interval(_ value: Entry) -> SessionInterval? {
     switch value {
     case .nursing(let start, let end, _):
       SessionInterval(conflict: .overlapsNursing, start: start, end: end)

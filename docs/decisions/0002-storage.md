@@ -81,6 +81,15 @@ removal hides the entry, but does not erase its original or edited values.
 Never include notes in Siri replies, widgets or Lock Screen content.
 Earlier builds cannot read journals containing these new event kinds.
 
+## Importing history
+[Owner answer on #244](https://github.com/changelog-app/changelog/issues/244#issuecomment-7750073629):
+use the pump, growth, note and milk type entries from #243 and #233.
+Huckleberry import adds no separate event kinds. Derive event IDs from the
+decoded CSV fields and record role so a second import cannot restore a hidden
+entry or overwrite an edit. Interpret timestamps in the device time zone:
+take the earlier occurrence of a repeated minute; reject nonexistent minutes.
+Verify all new records together before installing the updated journal.
+
 ## Siri and Shortcuts
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/235#issuecomment-7732019657):
 run care App Intents in the app target with direct journal access. No

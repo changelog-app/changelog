@@ -10,6 +10,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["logDiaper"])
       try tour.press(app.buttons["Dirty"])
       try tour.require(tour.banner("Dirty diaper saved on this iPhone"))
+      try tour.press(app.buttons["journalMenu"])
       try tour.press(settings)
       try tour.press(app.buttons["backupExport"])
       try tour.require(tour.element("backupExportNotice"))
@@ -31,6 +32,7 @@ extension ShippedFlowsTests {
     tour.step("backup-preview") {
       // Leave the system share sheet without choosing a destination.
       tour.relaunch()
+      try tour.press(app.buttons["journalMenu"])
       try tour.press(settings)
       try tour.press(choose)
       let count = tour.element("backupCount")
@@ -49,6 +51,7 @@ extension ShippedFlowsTests {
     }
     tour.step("backup-restore") {
       try tour.press(tour.tab("Today"))
+      try tour.press(app.buttons["journalMenu"])
       try tour.press(settings)
       try tour.press(choose)
       try tour.press(confirm)

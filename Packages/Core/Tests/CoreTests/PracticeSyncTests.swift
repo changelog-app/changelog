@@ -121,6 +121,27 @@ struct AttributionTests {
 }
 
 struct SyncPolicyTests {
+  @Test func practiceRejectsCSVEvenWhenPreviewedInALocalJournal() async throws {
+    try await withJournalFile { url in
+      let hub = InMemorySyncHub()
+      let practice = try SyncSession.practice(
+        directory: url.deletingLastPathComponent(),
+        transport: hub.endpoint(phone: SyncSession.youID))
+      let csv = """
+        Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By
+        Diaper,2026-01-05 15:20,,,,,Pee:large,,
+        """
+      let file = try HuckleberryCSV.parse(Data(csv.utf8), timeZone: .gmt)
+      let preview = try await Journal(url: url).previewImport(file)
+      await #expect(throws: JournalError.invalidLocation) {
+        try await practice.journal.previewImport(file)
+      }
+      await #expect(throws: JournalError.invalidLocation) {
+        try await practice.journal.confirmImport(preview)
+      }
+    }
+  }
+
   @Test func practiceUploadsOnlyItsOwnJournalAndRealSyncIsBlocked() async throws {
     try await withJournalFile { url in
       let directory = url.deletingLastPathComponent()

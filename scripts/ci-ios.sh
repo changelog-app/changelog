@@ -8,7 +8,8 @@ set -euo pipefail
 
 suite=QuickLogUITests/QuickLogScreenshotTests
 night_ax_test=$suite/testSyntheticQuickLogNightAX
-dark_tests=("$suite/testSyntheticQuickLogDark" "$suite/testBackupExportDark" "$suite/testBackupRestoreDark")
+dark_tests=("$suite/testSyntheticQuickLogDark" "$suite/testBackupExportDark" "$suite/testBackupRestoreDark"
+            "$suite/testBackupHuckleberryDark")
 contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
 
 bundles() {
@@ -155,13 +156,13 @@ extract() {
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast()"
     fi
     pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
-      [.[] | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore)(?<mode>Light|Dark|Night)\\(\\)$")) as $test
+      [.[] | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore|Huckleberry)(?<mode>Light|Dark|Night)\\(\\)$")) as $test
        | select(($test.mode | ascii_downcase) == $mode)
        | ("backup-" + $mode + "-" + ($test.screen | ascii_downcase)) as $name
        | .attachments[] | select(.suggestedHumanReadableName | test("^" + $name + "(?:_[^/]+\\.png|\\.png)?$"))
        | {name: $name, file: .exportedFileName}] as $backup
       | select(($backup | map(.name) | sort) == (if $mode == "light" or $mode == "dark" or $mode == "night" then
-            ["backup-\($mode)-export", "backup-\($mode)-restore"] else [] end))
+            ["backup-\($mode)-export", "backup-\($mode)-huckleberry", "backup-\($mode)-restore"] else [] end))
       | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle|nursing|pumping|both|bottle-sheet|pump-sheet|pump-after-stop|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot

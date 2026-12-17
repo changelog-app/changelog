@@ -118,6 +118,40 @@ class CIConcurrencyTests(unittest.TestCase):
                          "${{ github.workflow }}-${{ github.ref }}-"
                          "${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}")
 
+    def test_main_release_jobs_wait_for_testflight_and_coalesce_only_pushes(self):
+        # Coordinator 2026-12-16: testflight starved 12 of 18 behind build and qa-tour on 5 macOS slots.
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        for name, sweep in (("build", "format('unsigned-build-{0}', github.sha)"),
+                            ("qa-tour", "format('qa-tour-{0}', github.run_id)")):
+            job = jobs[name]
+            self.assertEqual(job["needs"], "release-gate")
+            self.assertTrue(job["if"].startswith("${{ !cancelled() && "), name)  # Skipped testflight never skips it.
+            # Only pushes cancel: a sweep or dispatch never cancels a push build (Swift CodeQL) or tour.
+            self.assertEqual(job["concurrency"], {
+                "group": f"${{{{ github.event_name == 'push' && 'main-{name}' || {sweep} }}}}",
+                "cancel-in-progress": "${{ github.event_name == 'push' }}"})
+        self.assertEqual(jobs["testflight"]["concurrency"], {"group": "testflight-upload", "cancel-in-progress": False})
+        gate = jobs["release-gate"]
+        self.assertEqual(gate["needs"], ["resolve", "testflight"])
+        script = gate["steps"][0]["run"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "gh").write_text('#!/bin/sh\n[ -z "$FAIL" ] || exit 1\ncase "$2" in *attempts/1/*) echo "$PASSED" ;; esac\n')
+            (root / "gh").chmod(0o755)
+            def gate_for(attempt, passed, build="true", qa="true", fail=""):
+                out = root / "out"
+                out.write_text("")
+                subprocess.run(["bash", "-e", "-c", script], check=True, env=os.environ | {
+                    "PATH": f"{root}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out), "PASSED": passed,
+                    "ATTEMPT": str(attempt), "BUILD": build, "QA_TOUR": qa, "GH_REPO": "o/r", "RUN_ID": "1",
+                    "FAIL": fail})
+                return out.read_text()
+            self.assertEqual(gate_for(1, "build qa-tour"), "build=true\nqa_tour=true\n")
+            # Re-run of a starved testflight: the passed build stays done; the tour that never passed runs.
+            self.assertEqual(gate_for(2, "resolve build"), "build=false\nqa_tour=true\n")
+            self.assertEqual(gate_for(2, "resolve", qa="false"), "build=true\nqa_tour=false\n")
+            self.assertEqual(gate_for(2, "build", fail="1"), "build=true\nqa_tour=true\n")  # API doubt: fail open.
+
     def test_queue_checks_use_event_checkout(self):
         workflow = load_workflow(WORKFLOWS / "ci.yml")
         self.assertIsNone(workflow["true"]["pull_request"])
