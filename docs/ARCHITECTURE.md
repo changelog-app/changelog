@@ -232,7 +232,9 @@ rejected text, and deletes its own unverified plan. Max 2 retries per issue
 revision; budget gone → `factory:plan-failed`: clear it before replanning.
 Allowlisted author adds a label to retry planning. Prior plan or brief
 blocks replanning, so an old reply cannot authorize a new plan; use a new
-issue.
+issue. Refusal (plan, brief, inbox link, `factory:plan-failed`, open blocker) →
+notice + `admit=false`; activation skips, run stays green (2026-12-17: duplicate
+open/label events showed red, #358, #360). API error → red.
 
 Adversarial review ([ADR 0015](decisions/0015-adversarial-review.md)): Opus
 planner calls inline Astra `plan-critic` once, folds must-fix, publishes one
@@ -486,7 +488,8 @@ item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
 days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
 `agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
-(structured fields), one #147 summary with `Last covered` per area. Planner admits them only after API
+(structured fields), one #147 summary with `Last covered` per area. Verifier takes gh-aw's normalized body
+(spaced step list, `[url](url)` artifact link, `model:` in marker; #303, #353 sat unplanned 30 h). Planner admits them only after API
 verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.

@@ -69,6 +69,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      admit: ${{ steps.dedupe.outputs.admit }}
       reason: ${{ steps.retry.outputs.reason }}
       canary: ${{ steps.canary.outputs.text }}
       answers: ${{ steps.answers.outputs.text }}
@@ -79,34 +80,49 @@ jobs:
       issues: read
     steps:
       - name: Refuse to reuse a plan, decision brief or inbox link
+        id: dedupe
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
         run: |
           [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          issue="$(gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER")"
+          comments="$(gh api --paginate --slurp "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100")"
           # Just-in-time planning: wait while a native blocked_by is open; recovery plans it once the last closes.
-          gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER" |
-            jq -e 'all(.labels[]; .name != "factory:plan-failed") and
-              ((.issue_dependencies_summary.blocked_by // 0) == 0)' >/dev/null
-          gh api --paginate --slurp "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100" |
-            jq -e '[.[][] | select(.user.id == 41898282 and
-              ((.body | contains("Factory plan (v1)")) or
-               (.body | contains("<!-- factory-decision:v")) or
-               (.body | contains("<!-- factory-inbox:v1:"))))] | length == 0' >/dev/null
+          open="$(jq 'all(.labels[]; .name != "factory:plan-failed") and
+            ((.issue_dependencies_summary.blocked_by // 0) == 0)' <<< "$issue")"
+          fresh="$(jq '[.[][] | select(.user.id == 41898282 and
+            ((.body | contains("Factory plan (v1)")) or
+             (.body | contains("<!-- factory-decision:v")) or
+             (.body | contains("<!-- factory-inbox:v1:"))))] | length == 0' <<< "$comments")"
+          reason=""
+          [[ "$open" == true ]] || reason="plan failed or blocked"
+          [[ "$fresh" == true ]] || reason="plan, decision brief or inbox link exists"
+          # A refusal skips activation quietly: duplicate open/label events turned planner runs red (#358, #360).
+          if [[ -n "$reason" ]]; then
+            echo "::notice::Planner skipped #$ISSUE_NUMBER: $reason."
+            echo "admit=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "admit=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: steps.dedupe.outputs.admit == 'true'
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Supply recorded owner answers
         id: answers
+        if: steps.dedupe.outputs.admit == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 -m scripts.factory.decisions answers
       - name: Verify and supply the exact controller idea (canary or CodeQL finding)
         id: canary
-        if: github.event_name == 'workflow_dispatch' || github.event.issue.user.id == 368122559
+        if: >-
+          steps.dedupe.outputs.admit == 'true' &&
+          (github.event_name == 'workflow_dispatch' || github.event.issue.user.id == 368122559)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -114,7 +130,7 @@ jobs:
         run: gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER" | python3 -I scripts/factory/canary.py
       - name: Verify retry admission and revision
         id: retry
-        if: github.event_name == 'workflow_dispatch'
+        if: steps.dedupe.outputs.admit == 'true' && github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
@@ -122,6 +138,7 @@ jobs:
         run: python3 -m scripts.factory.planner_followup --check-retry
   activation:
     needs: [deduplicate]
+    if: needs.deduplicate.outputs.admit == 'true'
     permissions:
       issues: read
     steps:
