@@ -10,6 +10,7 @@ struct BackupContent: View {
 
   let store: QuickLogStore
   let start: Start
+  @Environment(\.dismiss) private var dismiss
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
   private var preferences = SettingsPreferences()
@@ -46,6 +47,7 @@ struct BackupContent: View {
   @State private var importing = false
   @State private var share: BackupExport?
   @State private var didStart = false
+  @State private var didShare = false
 
   init(store: QuickLogStore, start: Start) {
     self.store = store
@@ -59,7 +61,7 @@ struct BackupContent: View {
           ProgressView(busy.rawValue)
         } else if let page {
           content(page)
-        } else {
+        } else if !didShare {
           restartAction
         }
         result
@@ -69,15 +71,20 @@ struct BackupContent: View {
     }
     .foregroundStyle(palette.textPrimary)
     .background { PebbleBackground() }
-    .navigationTitle(page?.title ?? start.rawValue)
+    .navigationTitle(didShare ? "Journal backup" : (page?.title ?? start.rawValue))
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(busy != nil)
     .toolbar {
       if page != nil {
         ToolbarItem(placement: .topBarTrailing) {
-          Button("Cancel", action: closePreview)
+          Button("Cancel") { dismiss() }
             .accessibilityIdentifier("backupCancel")
             .disabled(busy != nil)
+        }
+      } else if didShare {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") { dismiss() }
+            .accessibilityIdentifier("backupDone")
         }
       }
     }
@@ -97,11 +104,7 @@ struct BackupContent: View {
       }
     }
     .sheet(item: $share) { export in
-      BackupShareSheet(export: export) { completed, failed in
-        share = nil
-        SettingsPreferences.recordBackupShare(completed: completed, failed: failed)
-        if failed { report("Couldn’t share the backup. Try again.") }
-      }
+      BackupShareSheet(export: export) { finishShare($0) }
     }
     .task(id: scenePhase) {
       guard scenePhase == .active, !didStart else { return }
@@ -145,7 +148,7 @@ struct BackupContent: View {
       Text("Anyone with this file can read your journal, including notes and entries you removed.")
         .accessibilityIdentifier("backupExportNotice")
       SettingsAction("Share backup", symbol: "square.and.arrow.up") {
-        run(.prepareShare) { share = try await BackupFiles.shared.export(preview.backup) }
+        run(.prepareShare) { try await prepareShare(preview.backup) }
       }
       .accessibilityIdentifier("backupShare")
     case .restore(let preview):
@@ -194,11 +197,6 @@ struct BackupContent: View {
 
   private func unitsWillChange(_ backup: Backup) -> Bool {
     preferences.volumeUnit != backup.volumeUnit || preferences.growthUnits != backup.growthUnits
-  }
-
-  private func closePreview() {
-    page = nil
-    message = nil
   }
 
   private func readJournal() {
@@ -289,9 +287,40 @@ extension BackupContent {
   }
 }
 
+extension BackupContent {
+  private func prepareShare(_ backup: Backup) async throws {
+    let export = try await BackupFiles.shared.export(backup)
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.failShare {
+        await BackupFiles.shared.remove(export)
+        finishShare(.failed)
+        return
+      }
+    #endif
+    share = export
+  }
+
+  private func finishShare(_ outcome: BackupShareOutcome) {
+    share = nil
+    switch outcome {
+    case .failed: report("Couldn’t share the backup. Try again.")
+    case .shared:
+      SettingsPreferences.recordBackupShare(completed: true, failed: false)
+      page = nil
+      didShare = true
+      report("Backup shared.")
+    case .cancelled: break
+    }
+  }
+}
+
+private enum BackupShareOutcome: Sendable {
+  case shared, cancelled, failed
+}
+
 private struct BackupShareSheet: UIViewControllerRepresentable {
   let export: BackupExport
-  let finished: @MainActor @Sendable (Bool, Bool) -> Void
+  let finished: @MainActor @Sendable (BackupShareOutcome) -> Void
 
   func makeUIViewController(context: Context) -> UIActivityViewController {
     let controller = UIActivityViewController(
@@ -299,10 +328,15 @@ private struct BackupShareSheet: UIViewControllerRepresentable {
     let export = export
     let finished = finished
     controller.completionWithItemsHandler = { @Sendable _, completed, _, error in
-      let failed = error != nil
+      let outcome: BackupShareOutcome
+      if error != nil {
+        outcome = .failed
+      } else {
+        outcome = completed ? .shared : .cancelled
+      }
       Task { @MainActor in
         await BackupFiles.shared.remove(export)
-        finished(completed, failed)
+        finished(outcome)
       }
     }
     return controller

@@ -14,6 +14,8 @@
     "ax5:tab-title-today"
   ],
   [
+    "dark:backup-export-sheet",
+    "dark:backup-restore-sheet",
     "dark:growth-list",
     "dark:growth-open",
     "dark:measurement-editor",
@@ -30,10 +32,15 @@
   ],
   [
     "light:backup-export",
+    "light:backup-export-sheet",
     "light:backup-import-again",
     "light:backup-persisted",
     "light:backup-preview",
+    "light:backup-restore-sheet",
     "light:backup-share",
+    "light:backup-share-cancelled",
+    "light:backup-share-failed",
+    "light:backup-shared",
     "light:bottle-saved",
     "light:bottle-sheet",
     "light:concurrent-timers",
@@ -97,6 +104,8 @@
   ],
   [
     "night:automatic-night",
+    "night:backup-export-sheet",
+    "night:backup-restore-sheet",
     "night:growth-list",
     "night:growth-open",
     "night:measurement-editor",

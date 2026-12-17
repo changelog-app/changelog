@@ -29,6 +29,7 @@ final class QATourTests: TourCase {
     timeline()
     pumping()
     growthAndNotes()
+    backupSheets()
     if mode == .light {
       launch(.light)
       bottleOptions()
