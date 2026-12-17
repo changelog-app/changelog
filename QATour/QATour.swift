@@ -252,6 +252,9 @@ final class QATour {
     try check(red < 8, "Expected black night gutter; red channel was \(red)")
   }
 
+}
+
+extension QATour {
   func checkInactiveCover() throws {
     let screen = app.frame
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

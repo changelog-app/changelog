@@ -20,9 +20,9 @@ func pixelCounts(in image: CGImage, excluding skipped: [CGRect] = []) throws -> 
     let green = Int(bytes[offset + 1])
     let blue = Int(bytes[offset + 2])
     // Night tabInactive A87244 or tabSelected E8A15E.
-    if (abs(red - 0xA8) <= 24 && abs(green - 0x72) <= 24 && abs(blue - 0x44) <= 24)
-      || (abs(red - 0xE8) <= 24 && abs(green - 0xA1) <= 24 && abs(blue - 0x5E) <= 24)
-    {
+    let inactive = abs(red - 0xA8) <= 24 && abs(green - 0x72) <= 24 && abs(blue - 0x44) <= 24
+    let selected = abs(red - 0xE8) <= 24 && abs(green - 0xA1) <= 24 && abs(blue - 0x5E) <= 24
+    if inactive || selected {
       counts.amber += 1
     }
     if min(red, green, blue) > 200 {

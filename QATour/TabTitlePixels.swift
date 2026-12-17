@@ -4,6 +4,16 @@ import XCTest
 /// Measures decorative card edges and title ink that XCUI does not expose.
 @MainActor
 struct TabTitlePixels {
+  private struct RGB {
+    let red: Int
+    let green: Int
+    let blue: Int
+
+    func differences(from other: Self) -> Self {
+      Self(red: abs(red - other.red), green: abs(green - other.green), blue: abs(blue - other.blue))
+    }
+  }
+
   private let screen: CGRect
   private let scale: CGFloat
   private let context: CGContext
@@ -24,22 +34,22 @@ struct TabTitlePixels {
 
   func assertTextPrimary(in frame: CGRect, mode: String, title: String, tour: QATour) throws {
     // Independent expectations from Pebble's sRGB textPrimary tokens.
-    let expected: (Int, Int, Int)
+    let expected: RGB
     switch mode {
-    case "dark": expected = (0xF5, 0xEA, 0xDB)
-    case "night": expected = (0xE8, 0xA1, 0x5E)
-    default: expected = (0x2E, 0x24, 0x18)
+    case "dark": expected = RGB(red: 0xF5, green: 0xEA, blue: 0xDB)
+    case "night": expected = RGB(red: 0xE8, green: 0xA1, blue: 0x5E)
+    default: expected = RGB(red: 0x2E, green: 0x24, blue: 0x18)
     }
-    let x0 = max(0, column(frame.minX))
-    let x1 = min(context.width, column(frame.maxX))
-    let y0 = max(0, row(frame.minY))
-    let y1 = min(context.height, row(frame.maxY))
-    try tour.check(x0 < x1 && y0 < y1, "No pixels in the \(title) frame.")
+    let left = max(0, column(frame.minX))
+    let right = min(context.width, column(frame.maxX))
+    let top = max(0, row(frame.minY))
+    let bottom = min(context.height, row(frame.maxY))
+    try tour.check(left < right && top < bottom, "No pixels in the \(title) frame.")
     var matchCount = 0
-    for y in y0..<y1 {
-      for x in x0..<x1 {
-        let (r, g, b) = rgb(x, y)
-        if max(abs(r - expected.0), abs(g - expected.1), abs(b - expected.2)) <= 6 {
+    for pixelRow in top..<bottom {
+      for pixelColumn in left..<right {
+        let difference = rgb(pixelColumn, pixelRow).differences(from: expected)
+        if max(difference.red, difference.green, difference.blue) <= 6 {
           matchCount += 1
         }
       }
@@ -72,19 +82,17 @@ struct TabTitlePixels {
     let card = [0.55, 0.65, 0.75].map { column(screen.minX + screen.width * $0) }
     var ranges: [Range<Int>] = []
     var first: Int?
-    for y in start..<end {
-      let background = rgb(gutter, y)
+    for pixelRow in start..<end {
+      let background = rgb(gutter, pixelRow)
       let inside =
         card.filter {
-          let sample = rgb($0, y)
-          return
-            (abs(sample.0 - background.0) + abs(sample.1 - background.1)
-            + abs(sample.2 - background.2)) >= 24
+          let difference = rgb($0, pixelRow).differences(from: background)
+          return difference.red + difference.green + difference.blue >= 24
         }.count >= 2
       if inside {
-        if first == nil { first = y }
+        if first == nil { first = pixelRow }
       } else if let beginning = first {
-        ranges.append(beginning..<y)
+        ranges.append(beginning..<pixelRow)
         first = nil
       }
     }
@@ -92,12 +100,15 @@ struct TabTitlePixels {
     return ranges
   }
 
-  private func row(_ y: CGFloat) -> Int { Int(((y - screen.minY) * scale).rounded()) }
-  private func column(_ x: CGFloat) -> Int { Int(((x - screen.minX) * scale).rounded()) }
+  private func row(_ pointY: CGFloat) -> Int { Int(((pointY - screen.minY) * scale).rounded()) }
+  private func column(_ pointX: CGFloat) -> Int { Int(((pointX - screen.minX) * scale).rounded()) }
 
-  private func rgb(_ x: Int, _ y: Int) -> (Int, Int, Int) {
-    guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return (0, 0, 0) }
-    let offset = y * context.bytesPerRow + x * 4
-    return (Int(pixels[offset]), Int(pixels[offset + 1]), Int(pixels[offset + 2]))
+  private func rgb(_ pixelColumn: Int, _ pixelRow: Int) -> RGB {
+    guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else {
+      return RGB(red: 0, green: 0, blue: 0)
+    }
+    let offset = pixelRow * context.bytesPerRow + pixelColumn * 4
+    return RGB(
+      red: Int(pixels[offset]), green: Int(pixels[offset + 1]), blue: Int(pixels[offset + 2]))
   }
 }
