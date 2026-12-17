@@ -38,13 +38,7 @@ final class ShippedFlowsTests: XCTestCase {
       tour.app.open(url)
       try tour.require(tour.app.buttons["logBottle"])
       try tour.check(tour.tab("Today").isSelected, "Widget URL did not select Today")
-      try tour.press(tour.app.buttons["settings"])
-      let done = tour.app.buttons["settingsDone"]
-      try tour.require(done)
-      XCUIDevice.shared.press(.home)
-      tour.app.open(url)
-      try tour.check(done.waitForNonExistence(timeout: 10), "Widget URL left Settings open")
-      try tour.require(tour.app.buttons["logBottle"])
+      try widgetFromSheet(tour, url: url)
     }
     settings(tour)
     account(tour)

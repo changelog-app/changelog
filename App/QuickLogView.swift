@@ -64,9 +64,6 @@ struct QuickLogView: View {
       case .settings(let focusEstimate): SettingsView(store: store, focusEstimate: focusEstimate)
       }
     }
-    .onReceive(NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)) { _ in
-      if case .settings = sheet { sheet = nil }
-    }
   }
 
   private var privacyCover: some View {

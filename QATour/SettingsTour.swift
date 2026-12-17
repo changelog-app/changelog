@@ -2,6 +2,27 @@ import XCTest
 
 extension ShippedFlowsTests {
   @MainActor
+  func widgetFromSheet(_ tour: QATour, url: URL) throws {
+    let app = tour.app
+    try tour.press(app.buttons["settings"])
+    let done = app.buttons["settingsDone"]
+    try tour.require(done)
+    XCUIDevice.shared.press(.home)
+    app.open(url)
+    try tour.check(done.waitForNonExistence(timeout: 10), "Widget URL left Settings open")
+    try tour.press(app.buttons["logBottle"])
+    try tour.press(app.buttons["Milliliters"])
+    try tour.press(app.buttons["amountChip120"])
+    XCUIDevice.shared.press(.home)
+    app.open(url)
+    let amount = tour.element("amountValue")
+    try tour.require(amount)
+    try tour.check((amount.value as? String)?.contains("120") == true, "Bottle draft changed")
+    try tour.press(app.buttons["Cancel"])
+    try tour.require(app.buttons["logBottle"])
+  }
+
+  @MainActor
   func settings(_ tour: QATour) {
     let app = tour.app
     let gear = app.buttons["settings"]

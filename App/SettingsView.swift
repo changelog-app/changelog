@@ -21,6 +21,7 @@ struct SettingsView: View {
   }
 
   var body: some View {
+    let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     NavigationStack {
       ScrollViewReader { proxy in
         settingsScroll
@@ -46,6 +47,7 @@ struct SettingsView: View {
       .onAppear { lastBackupSharedAt = SettingsPreferences.lastBackupSharedAt() }
     }
     .presentationBackground(palette.background)
+    .onReceive(openToday) { _ in dismiss() }
     .accessibilityHidden(scenePhase != .active)
     .overlay {
       if scenePhase != .active { palette.background.ignoresSafeArea() }
