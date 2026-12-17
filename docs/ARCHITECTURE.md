@@ -18,7 +18,7 @@ flowchart LR
     Person[Caregiver] --> App[SwiftUI app]
     Person --> Siri[Siri and Shortcuts]
     Siri --> Intent[App Intents in app target]
-    Controls[Opt-in bottle, nursing and diaper controls] -. background intents .-> Intent
+    Controls[Bottle, nursing and diaper controls] -. background intents .-> Intent
     App --> Save[CareLog commit]
     Intent --> Save
     Save --> Core[Core package]
@@ -110,48 +110,51 @@ that hiding locked-screen data redacts them.
 
 ### Locked-device check for controls
 
-The default app does not embed the controls extension.
-[#249](https://github.com/changelog-app/changelog/pull/249#issuecomment-7737044463)
-records no locked-device result. Use synthetic entries on an Action-button iPhone.
+Use an Action-button iPhone and synthetic entries only. Test with no real feed running.
 
-1. Follow [signing setup](OWNER-SETUP.md). Run `xcodegen generate --spec project-control-spike.yml`.
-   With the iOS 27 SDK, install the Changelog scheme from `ChangelogControlSpike.xcodeproj` in Debug.
+1. In TestFlight, install the internal Changelog build that includes the controls.
+   Note the TestFlight build number and iOS build.
 2. Find Log bottle, Nursing and Log diaper in both the Control Center gallery and
-   Settings > Action Button > Controls. Allow Control Center access while locked.
-3. Run each row below from **each surface on each OS** (iOS 26.0 and iOS 27).
-   Configure the control first, including diaper kind. Record the baseline, restart, unlock once,
-   then lock without opening Changelog. Press once, away from Face ID.
-   The phone must stay locked, without opening Changelog or asking for input.
-4. Unlock to check each result. Compare `Library/Application Support/CareJournal/events.jsonl`
-   before and after the press (download the Debug app container in Xcode).
-   Inspect it locally; never attach a journal to a report. A stop updates the existing Timeline row,
-   so counting visible rows alone cannot verify the stop.
+   **Settings > Action Button > Controls**. Allow Control Center access while locked.
+3. Run each row below on **both surfaces on both OS versions** (iOS 26.0 and iOS 27).
+   Set up the starting state and configure the control, including diaper kind.
+   Note the relevant Timeline rows and times privately. Restart, unlock once, and
+   lock again without opening Changelog. Press once, away from Face ID.
+4. Before unlocking, note any error, prompt, unlock, app launch or toggle refresh.
+   The phone must stay locked, and Changelog must not open or ask for input.
+5. Unlock and open **Timeline**. For a new entry, confirm exactly one new row
+   with the expected kind and a start time matching the press. For a stop,
+   open the existing nursing entry in the editor. Check that kind and start
+   time are unchanged, **Feed has ended** is on, and **End** matches the press.
+   Cancel without saving. Check that no new row appeared. For a no-op, confirm
+   the rows and the relevant entry's end state are unchanged.
 
-| Control and starting state | Expected journal change |
+| Control and starting state | Expected result |
 | --- | --- |
 | Log bottle | One bottle without an amount |
 | Nursing off, no open feed; request on | One nursing start without a side; toggle refreshes to on |
 | Request on again with that feed still running | No event; same feed stays open |
-| Nursing on, feed running; request off | One nursing stop matching that start ID; toggle refreshes to off |
+| Nursing on, feed running; request off | Existing nursing entry gets an end time; toggle refreshes to off |
 | Request off again with no open feed | No event; no open feed |
 | Wet diaper | One wet diaper |
 | Dirty diaper | One dirty diaper |
 | Mixed diaper | One mixed diaper |
 
-A second press on a refreshed toggle requests the **opposite** value. For repeat-value rows,
-stage a stale display before the restart: in the app debugger, set only the shared `nursingRunning`
-Boolean to `false` while the feed is open (or `true` while idle), then request a reload of
-`com.kivarsha.changelog.nursing`. Leave the journal unchanged.
-Check the stale display before pressing the locked control. If it refreshes first, record
-“repeat not exercised”; do not count a normal toggle as a pass.
-Use normal app state for all other rows.
+A second press on a refreshed toggle requests the **opposite** value. Run a
+repeat-value row only if the locked surface still shows the stale state needed
+for it: off with a feed running, or on with no feed running. If you cannot
+observe that state, record “repeat not exercised” for that row and surface.
+Do not count a normal toggle as a pass.
 
-Record OS build, surface, control, expected and actual event delta, and any unlock prompt
-or foreground launch. Keep [Product](PRODUCT.md) unchecked until all four OS/surface runs pass.
+Report TestFlight build, OS build, surface, control and result, including any
+error, prompt, unlock or app launch. Do not share timestamps or screenshots.
+Keep [Product](PRODUCT.md) unchecked until the owner reports all four
+OS/surface runs passed or overrides the gate. CI does not count as a device pass.
 Only iOS 27 has an explicit
 main-process execution target. On iOS 26, [control intents normally run in the
 extension](https://developer.apple.com/documentation/appintents/configuring-the-runtime-behavior-of-your-app-intents),
-where all three intents refuse writes. If any OS or surface confirms this failure,
+where all three intents refuse writes and report an error. A refusal with no
+Timeline change is a safe failure, not a pass. If any OS or surface confirms this failure,
 stop and file a `needs:decision` issue and a #79 card for #229 plan B.
 A pass elsewhere does not clear the failure
 ([#267 choice A](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678)).

@@ -32,7 +32,7 @@ final class QATourTests: TourCase {
       planned()
       step("locked-control-center-and-action-button", flow: "controls") {
         let check = "docs/ARCHITECTURE.md#locked-device-check-for-controls"
-        throw Skip(reason: "Opt-in build and locked iPhone required. See \(check).")
+        throw Skip(reason: "Locked iPhone required. See \(check).")
       }
       siri()
       nursingLastFeedOrder()

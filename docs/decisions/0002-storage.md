@@ -112,6 +112,11 @@ then reloads `com.kivarsha.changelog.nursing`. An unreadable journal leaves the 
 The same group holds the separate widget snapshot above; controls do not read it.
 Keep the product item unchecked until locked-device checks pass on both surfaces.
 
+[Coordinator decision, 2026-12-16](https://github.com/changelog-app/changelog/issues/318):
+internal TestFlight replaces the opt-in project as the owner's test channel.
+The app-only journal boundary and locked-device product gate stay unchanged.
+Only the owner can override the gate.
+
 ## Consequences
 Offline reconciliation and privacy: [sync design](../sync-design.md).
 Phase 1A shipped no backend.
