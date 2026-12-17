@@ -154,6 +154,40 @@ class AssignmentTests(unittest.TestCase):
             read["pulls?state=open&per_page=100"] = [issue(10) | {"user": {"id": a.COPILOT}}]
             self.assertIsNone(a.select(REPO, frozenset([OWNER["login"]]), 1))
 
+    def test_fifo_skips_to_a_ready_idea_that_does_not_overlap_in_flight_app_paths(self):
+        # Retro 2026-12-17: 0.7 conflict merges per idea PR; Today ideas all edited App/QuickLogView.swift.
+        view, other = "App/QuickLogView.swift", "App/GrowthScreen.swift"
+        def plan(n, files):
+            body = ("Factory plan (v1)\n" + " ".join(f"`{f}`" for f in files) + "\n```json\n"
+                    + json.dumps({"risk": "high", "decision_needed": False}) + "\n```")
+            return [comment(100 + n, 1, body, source=n)]
+        ideas = [issue(n, "plan:posted") | {"created_at": f"2026-01-0{n}"} for n in (1, 2, 3)]
+        flight = issue(10) | {"user": {"id": a.COPILOT}, "body": ""}
+        read = Reads({"pulls?state=open&per_page=100": [flight], "issues?state=open&per_page=100": ideas,
+                      "pulls/10/files?per_page=100": [{"filename": view}, {"filename": "docs/ARCHITECTURE.md"}]})
+        for item, files in zip(ideas, ([view], [view, "tests/test_x.py"], [other, "scripts/ci_paths.py"])):
+            read[f"issues/{item['number']}"] = item
+            read[f"issues/{item['number']}/comments?per_page=100"] = plan(item["number"], files)
+        def pick():
+            read.checks = {}
+            with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"), \
+                    patch.object(a, "eligible", side_effect=lambda r, i, al: {"role": "implementer", "plan": 100 + i["number"]}):
+                return a.select(REPO, frozenset([OWNER["login"]]), 3)
+        got = pick()
+        self.assertEqual(got["number"], 3)
+        self.assertFalse([k for k in got["checks"] if "/files" in k or k.startswith("issues/1")])
+        read["issues/3/comments?per_page=100"] = plan(3, [view])
+        self.assertEqual(pick()["number"], 1)  # All overlap: FIFO head.
+        read["pulls?state=open&per_page=100"] = []
+        self.assertEqual(pick()["number"], 1)  # Nothing in flight: plain FIFO.
+        read["pulls?state=open&per_page=100"] = [flight]
+        read["issues/3/comments?per_page=100"] = plan(3, [other])
+        del read["pulls/10/files?per_page=100"]
+        self.assertEqual(pick()["number"], 1)  # Unreadable in-flight files: plain FIFO.
+        read["pulls/10/files?per_page=100"] = [{"filename": view}]
+        ideas[1]["labels"].append({"name": a.UNBLOCKER})
+        self.assertEqual(pick()["number"], 2)  # An unblocker keeps its place even when it overlaps.
+
     def test_verified_canary_jumps_the_queue_and_may_take_one_seat_above_the_cap(self):
         # #293: canary opened 00:00:57Z sat behind 5 ideas in FIFO; the gate's 2 h traversal was impossible.
         from scripts.factory import canary as c
