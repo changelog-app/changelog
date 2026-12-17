@@ -124,6 +124,13 @@ final class QuickLogScreenshotTests: XCTestCase {
     let down = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9))
     top.press(forDuration: 0.1, thenDragTo: down)
     XCTAssertTrue(amount.waitForNonExistence(timeout: 10))
+    if app.state != .runningForeground {
+      // Loaded iOS 27 shard saw state 3 twice (run 50037184520); fresh simulator stays 4 (run 50054582340).
+      let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+      shot.name = "inactive-state-\(app.state.rawValue)"
+      shot.lifetime = .keepAlways
+      add(shot)
+    }
     XCTAssertEqual(app.state, .runningForeground)
     XCTAssertTrue(app.windows.firstMatch.exists)
     XCTAssertFalse(save.exists)
