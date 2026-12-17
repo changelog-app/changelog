@@ -40,6 +40,7 @@ final class ShippedFlowsTests: XCTestCase {
     for mode in ["light", "night"] {
       tour.launch(mode)
       corrections(tour)
+      growthAndNotes(tour, mode: mode)
     }
     for mode in ["light", "ax5"] {
       tour.launch(mode, interval: 150, extra: ["-qaFailSaves", "YES"])

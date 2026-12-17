@@ -137,6 +137,7 @@ targets:
       - App/ChangelogShortcuts.swift
       - App/EntryLogTitle.swift
       - App/FeedText.swift
+      - App/GrowthEntryFields.swift
       - App/LogBottleIntent.swift
       - App/Pebble
       - App/PumpShortcuts.swift
