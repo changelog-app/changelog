@@ -548,7 +548,7 @@ repo, agents, logs or artifacts.
 | | `SUPABASE_PROJECT_ID` | variable | project reference ID |
 | GitHub environment `testflight` (exists) | `SUPABASE_URL` | variable | project URL |
 | | `SUPABASE_PUBLISHABLE_KEY` | variable | publishable key (ships in the app; RLS protects data) |
-| | `ASC_APP_ID` | variable | numeric Apple ID of the app for IPA upload |
+| | `ASC_APP_ID` | variable | optional override; unset → CI looks up the numeric Apple ID by bundle ID |
 
 Bundle ID and APNs hosts are constants in code. `supabase/config.toml` sets
 `[functions.apns-selftest] verify_jwt = false`. The function checks the project

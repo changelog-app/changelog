@@ -474,9 +474,11 @@ export with cloud-managed Apple Distribution via App Store Connect API key
 (no registered devices needed), then inspects the exported IPA. App and widget
 need production push and the shared App Group; only the app needs Sign in with
 Apple. The app's bundled sync settings must match the release environment.
-CI uploads that IPA for internal testing, build number = run number. Runner pinned `macos-26`
-(not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
-green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
+CI uploads that IPA for internal testing, build number = run number. altool app ID: optional
+`vars.ASC_APP_ID`, else App Store Connect API `GET /v1/apps?filter[bundleId]=` with the same key
+(JWT via `openssl`, token on curl stdin); ≠1 exact match → red. Runner pinned `macos-26`
+(not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
+readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session

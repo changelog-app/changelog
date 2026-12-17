@@ -207,8 +207,8 @@ after hardening.
 ## Install Changelog with TestFlight
 
 Once the steps below are done, every green build of `main` goes to
-TestFlight for internal testing. Until then the upload step skips itself
-with a one-line notice and CI stays green.
+TestFlight for internal testing. If a setting is missing, the TestFlight job
+on `main` fails and names the setting it needs.
 
 1. Finish enrolling in the Apple Developer Program.
 2. In App Store Connect, create the app: **Apps > + > New App**, platform
@@ -229,10 +229,7 @@ with a one-line notice and CI stays green.
    allow only the `main` branch, with no tag rules. Add the secrets
    `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (paste the whole `.p8`
    file), and the variable `APPLE_TEAM_ID` from your membership details.
-   Delete the `.p8` from your Mac afterwards. In App Store Connect, open
-   **Apps > Changelog > App Information**. Copy the numeric **Apple ID**
-   to a `testflight` environment variable named `ASC_APP_ID`. This identifies
-   the app when CI uploads the checked IPA. Add the two Supabase variables
+   Delete the `.p8` from your Mac afterwards. Add the two Supabase variables
    under O2 below if they're missing.
 5. In App Store Connect, open **TestFlight > Internal Testing**, create a
    group with automatic distribution, and add yourself. Invite your partner

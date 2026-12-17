@@ -583,7 +583,7 @@ jobs:
           fi
 
   testflight:
-    # Owner decision 2026-12-14: TestFlight install path. Inactive until the testflight environment has its secrets.
+    # Owner decision 2026-12-14: TestFlight install path. Missing settings fail the job; never a silent skip (#338 outage).
     # Upload only a tested tree: merge-group ci-ios passed on this SHA, or ci-ios ran here first.
     needs: [proof, ci-ios]
     if: >-
@@ -599,37 +599,13 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check TestFlight settings
-        id: ready
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-        run: |
-          if [[ -z "$ASC_KEY_ID" || -z "$ASC_ISSUER_ID" || -z "$ASC_KEY_P8" || -z "$TEAM_ID" ||
-                -z "$ASC_APP_ID" || -z "$SUPABASE_URL" || -z "$SUPABASE_PUBLISHABLE_KEY" ]]; then
-            echo "::notice::TestFlight upload skipped. Check ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID, ASC_APP_ID, SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in the testflight environment."
-            exit 0
-          fi
-          if [[ ! "$ASC_APP_ID" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::ASC_APP_ID must be the numeric App Store Connect app ID."
-            exit 1
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.ready.outputs.ready == 'true'
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Install pinned XcodeGen
-        if: steps.ready.outputs.ready == 'true'
         run: bash scripts/install-xcodegen.sh
       - name: Archive, cloud-sign and upload to TestFlight
-        if: steps.ready.outputs.ready == 'true'
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
