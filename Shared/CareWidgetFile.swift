@@ -16,6 +16,15 @@ enum CareWidgetFile {
     try write(snapshot, in: container)
   }
 
+  static func erase() throws {
+    guard let container else { throw CocoaError(.fileWriteNoPermission) }
+    do {
+      try FileManager.default.removeItem(at: directory(in: container))
+    } catch CocoaError.fileNoSuchFile {
+      return
+    }
+  }
+
   private static func directory(in container: URL) -> URL {
     container.appending(
       path: "Library/Application Support/WidgetSnapshot", directoryHint: .isDirectory)

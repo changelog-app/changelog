@@ -407,7 +407,9 @@ confirmation. Use the active Pebble palette throughout.
 - Label "Caregivers" on Today and "Add entry" on Timeline.
 
 ### Tab bar
-- Native `TabView` with the `Tab` API: Today, Timeline and Growth. Add More only when implemented.
+- Native `TabView` with the `Tab` API: Today, Timeline, Growth and More.
+  More holds Caregivers, Account and Diagnostics
+  ([owner choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040)).
 - `.tint(palette.tabSelected)`. At night, set inactive icons and labels to `tabInactive` (`#A87244`) in all tab item layouts, for both standard and scroll-edge appearances. Restore both appearances when leaving night. Keep the native glass background.
 - iOS 26 Liquid Glass ignores `unselectedItemTintColor` and normal-state appearance colours. Unselected items keep system vibrancy, near-white over the night background. #300 measured 3600 near-white pixels in Timeline and Growth, unchanged across image swap, glyph tint and appearance. The night tab check covers app-drawn pixels: the selected item is amber, and the bar outside unselected items has no near-white.
 

@@ -1,0 +1,55 @@
+import Core
+import Foundation
+import Testing
+
+@MainActor
+struct AccountJournalFilesTests {
+  enum Exit: CaseIterable { case signOut, cancel, failure, keep, erase }
+
+  @Test(arguments: Exit.allCases)
+  func journalsAfterAccountExit(exit: Exit) async throws {
+    let manager = FileManager.default
+    let directory = manager.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? manager.removeItem(at: directory) }
+    let files = AccountJournalFiles(directory: directory)
+    let realURL = directory.appending(path: "CareJournal/events.jsonl")
+    let practiceURL = directory.appending(path: "PracticeJournal/events.jsonl")
+    let real = Journal(url: realURL)
+    let practice = Journal(url: practiceURL)
+    let event = CareEvent(kind: .diaper(.wet))
+    try await real.append(event)
+    try await practice.append(event)
+    let store = QuickLogStore(
+      source: .local(real), widgetPublisher: .discarding, accountFiles: files)
+    await store.refresh()
+    let sidecar = realURL.deletingLastPathComponent().appending(path: "confirmed-ids.json")
+    try Data("[]".utf8).write(to: sidecar)
+    let upgrade = realURL.deletingLastPathComponent().appending(path: "v1-history-copy")
+    try manager.copyItem(at: realURL, to: upgrade)
+
+    let account = SessionAccountService(
+      state: .signedIn, authenticate: {}, logout: {},
+      deleteRemote: {
+        if exit == .cancel { throw CancellationError() }
+        if exit == .failure { throw AccountRequestError.deletionStatus(502) }
+      }, cleanup: { try await store.cleanUpAccount(eraseThisIPhone: $0) })
+    switch exit {
+    case .signOut:
+      try await account.signOut()
+    case .cancel, .failure:
+      await #expect(throws: (any Error).self) {
+        try await account.deleteAccount(eraseThisIPhone: true)
+      }
+    case .keep, .erase:
+      try await account.deleteAccount(eraseThisIPhone: exit == .erase)
+    }
+
+    let erase = exit == .erase
+    #expect(store.entries.isEmpty == erase)
+    #expect(manager.fileExists(atPath: sidecar.path) == (exit == .cancel || exit == .failure))
+    #expect(manager.fileExists(atPath: upgrade.path) != erase)
+    for url in [realURL, practiceURL] {
+      #expect(try await Journal(url: url).load().map(\.id) == (erase ? [] : [event.id]))
+    }
+  }
+}
