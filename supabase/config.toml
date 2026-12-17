@@ -3,3 +3,6 @@ project_id = "changelog-sync"
 
 [functions.apns-selftest]
 verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = true

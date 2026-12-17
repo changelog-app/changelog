@@ -259,7 +259,7 @@ create table invites (
   log_id uuid not null references logs on delete cascade,
   code_hash bytea not null unique,
   expires_at timestamptz not null,
-  consumed_by uuid references auth.users
+  consumed_by uuid references auth.users on delete cascade
 );
 create table events (
   log_id uuid references logs on delete cascade,
@@ -274,12 +274,13 @@ create table events (
 create index events_log_created on events (log_id, created_at);
 create table devices (
   id uuid primary key,                 -- random install ID
-  log_id uuid not null references logs on delete cascade,
-  user_id uuid not null references auth.users on delete cascade,
+  log_id uuid not null,
+  user_id uuid not null,
   apns_token text, pts_token text, widget_token text,
-  widget_key_hash bytea unique,
+  widget_key_hash bytea unique check (octet_length(widget_key_hash) = 32),
   last_bg_push_at timestamptz, bg_dirty boolean not null default false,
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  foreign key (log_id, user_id) references members on delete cascade
 );
 create table activity_tokens (
   device_id uuid references devices on delete cascade,
@@ -300,7 +301,8 @@ create table push_jobs (
   lease_until timestamptz, created_at timestamptz not null default now()
 );
 create table push_deliveries (
-  id bigserial primary key, event_id uuid not null, device_id uuid,
+  id bigserial primary key, event_id uuid not null references push_jobs on delete cascade,
+  device_id uuid references devices on delete cascade,
   kind text not null check (kind in ('background','widget','la_start','la_update','la_end','channel_create','channel_delete')),
   state text not null default 'pending', attempts int not null default 0,
   last_status int, last_reason text,
@@ -318,6 +320,7 @@ create table la_sessions (
 create table apns_token_cache (id int primary key check (id = 1), jwt text not null, issued_at timestamptz not null);
 ```
 
+Clients insert only `log_id` and `line`. The server sets `created_by` and `created_at`.
 `events` BEFORE INSERT trigger (`security definer`): parse `line::jsonb`; require
 `v = 2`, `id` and `type` present; set `id`, `type`, `at_ms`, `by_caregiver`,
 `hlc_w`, `hlc_c` from it; reject if `by` isn't the caller's `caregiver_id` in an
@@ -330,11 +333,11 @@ RLS enabled on every table. Helper `is_member(log uuid) returns boolean`
 
 | Table | Select | Insert | Update | Delete |
 |---|---|---|---|---|
-| `logs` | `is_member(id)` | via RPC only | none | owner, via RPC |
-| `members` | `is_member(log_id)` or own row | via RPC only | own `display_name` | own row (leave); owner, via RPC |
+| `logs` | `is_member(id)` | via RPC only | none | owner |
+| `members` | `is_member(log_id)` or own row | via RPC only | own `display_name` (column grant) | non-owner row: self or log owner |
 | `invites` | none | via RPC only | none | none |
 | `events` | `is_member(log_id)` | `is_member(log_id)` and `created_by = auth.uid()` | none | none |
-| `devices` | own rows | own rows, `is_member(log_id)` | own rows | own rows |
+| `devices` | own rows | own rows, `is_member(log_id)` | own APNs, push-to-start and widget tokens | own rows |
 | `activity_tokens` | own (via device) | own | own | own |
 | `summary` | `is_member(log_id)` | via RPC `put_summary` | via RPC | none |
 | `push_*`, `la_sessions`, `apns_token_cache` | none | none | none | none |
@@ -349,11 +352,13 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 - `accept_invite(code, display_name, caregiver_id) returns uuid`: hash matches,
   unexpired, unconsumed; inserts `pending` member; consumes.
 - `approve_member(log_id, user_id)`: owner only; `pending` → `active`.
-- `remove_member(log_id, user_id)`: owner only; not self.
-- `delete_log(log_id)`: owner only.
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
   `(hlc_w, hlc_c)` is greater than stored.
 - `register_widget_key(device_id, key_hash)`: own device.
+
+Leave, removal and log deletion use table DELETE policies, not RPCs
+([owner choice A](https://github.com/changelog-app/changelog/issues/282#issuecomment-7751066215)).
+An owner cannot leave without deleting the log.
 
 ## 8. Realtime and transport
 
@@ -501,13 +506,28 @@ Live Activity payloads (`timestamp` = server now, seconds):
 - Disable the Email provider in Supabase (no email sign-ups).
 - Delete account (App Review 5.1.1(v)): app asks for a fresh Apple authorization
   (for `authorizationCode`) and calls `delete-account` (`verify_jwt = true`).
-  The function builds a `client_secret` JWT (ES256, `kid: SIWA_KEY_ID`, `iss:
-  APPLE_TEAM_ID`, `aud: https://appleid.apple.com`, `sub:
-  com.kivarsha.changelog`, `exp` = now + 5 min), exchanges the code at
-  `https://appleid.apple.com/auth/token`, revokes the refresh token at
-  `/auth/revoke` (doc), deletes owned logs, memberships and devices, then
-  `auth.admin.deleteUser`. The local journal stays unless the user also erases
-  this iPhone.
+  The function checks the caller with Supabase Auth's user endpoint and
+  requires a linked Apple identity. It builds a `client_secret` JWT
+  (ES256, `kid: SIWA_KEY_ID`, `iss: APPLE_TEAM_ID`,
+  `aud: https://appleid.apple.com`, `sub: com.kivarsha.changelog`,
+  `iat` = now, `exp` = now + 5 min). It exchanges the
+  code at `https://appleid.apple.com/auth/token` and matches the returned
+  `id_token.sub` to the linked Apple identity. Only then does it revoke the
+  refresh token at `/auth/revoke`. With service credentials it deletes owned
+  logs and memberships, then the Auth user. Devices and spent invitations
+  cascade; spent invitations never reopen. Each retry starts with a fresh Apple
+  code. The app also matches the fresh Apple identity to its session before
+  sending the request. A `410` means the original Auth user is already gone;
+  it does not identify the person holding the phone.
+- Signing out or deleting the account keeps both journals by default. "Also
+  erase this iPhone" removes both journals, their upgrade copies and the
+  widget snapshot. Other phones keep their copies.
+- A protected, backup-excluded file records an unfinished deletion. The app
+  keeps the account binding and erase choice, not the Apple code or token.
+  After interruption, More → Account offers cleanup separately. If the
+  server result is unknown, local-only erase requires the original erase
+  choice, another confirmation and the same Apple identity.
+  Local cleanup alone never proves the server deleted the account.
 
 ## 12. Free plan behavior and limits
 
@@ -561,9 +581,9 @@ Future functions: `push` and `widget-summary` use `verify_jwt = false`;
 PR and merge-group checks (inside required `ci-core`, Ubuntu; no new required
 check):
 
-- Deno binary pinned by SHA-256. Deploy installs a separate SHA-256-pinned
+- Deno binary pinned by SHA-256. CI and deploy use the same SHA-256-pinned
   Supabase CLI. No additional trusted action.
-- Later, with the sync schema: `supabase start` (local stack), `supabase db reset`, `supabase test db`
+- `supabase start` (local stack), `supabase db reset`, `supabase test db`
   (pgTAP in `supabase/tests/database/`): RLS allow and deny cases for every table
   and RPC, invite expiry and single use, events append-only, function-only tables
   unreadable.
@@ -593,7 +613,8 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   (main-only push, environment `supabase`, read-only contents, no PR trigger).
 - TestFlight build: `testflight` job writes `Config/Sync.xcconfig` from
   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; Info.plist keys
-  `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values and no sync notice.
+  `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values; Account
+  and Diagnostics show "Sync isn't set up in this build".
 - Signing: archive embeds target entitlements. After distribution export,
   `codesign -d --entitlements -` must show production push and the shared App
   Group on app and widget. Only the app gets Sign in with Apple

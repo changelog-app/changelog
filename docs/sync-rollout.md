@@ -136,6 +136,18 @@ Owner setup: O3. blocked_by: 6, 7.
 - In-app "Delete account" with confirmation and fresh Apple authorization;
   journal kept unless "Erase this iPhone" is also chosen.
 - Signing out keeps the journal; Diagnostics shows account state.
+- Server cleanup uses the [shared-log migration](../supabase/migrations/20261217140000_shared_log.sql):
+  deleting the Auth user cascades to `invites.consumed_by`. Never set it to
+  `NULL`; an unexpired invite would become usable again.
+- On sign-out or deletion, clear the app's Keychain session and the real
+  journal's `sync-state.json` and `confirmed-ids.json`. Keep the local widget
+  snapshot with the journal unless the caregiver chooses erase.
+- Idea 8 stores no membership cache, device ID, widget credential or upload
+  queue on the phone. The widget reads dates from the snapshot; it has no
+  account key. Practice computes pending IDs from its separate journal and
+  confirmations. The real journal has no transport. When later ideas add
+  account-bound storage, clear it on **both** sign-out and deletion, even
+  when the journal stays. Test each store after reopening.
 - Synthetic screenshots.
 
 ## 9. Invite your partner in person
@@ -167,7 +179,8 @@ Owner setup: none. blocked_by: 9.
 Owner setup: none. blocked_by: 10.
 
 - Flows and copy per §5; each says what stays where.
-- Leaving or removal deletes that user's `devices` and `activity_tokens` rows.
+- Leave or remove another caregiver by deleting the non-owner `members` row.
+  Its `devices` and `activity_tokens` rows cascade. Only the owner can delete the `logs` row.
 - "Sharing ended. Entries stay on this iPhone." on other phones.
 - pgTAP: a removed member can't read the log.
 - Synthetic screenshots.

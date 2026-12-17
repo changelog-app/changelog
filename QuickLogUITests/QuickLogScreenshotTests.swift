@@ -44,6 +44,8 @@ final class QuickLogScreenshotTests: XCTestCase {
     try capturePractice(app, mode: "ax", palette: .light)
     try captureFailedSave(.light)
     try captureSettings(.light)
+    try captureAccount(.light)
+    try captureAccount(.light, accessibility: true)
   }
 
   @MainActor
@@ -60,6 +62,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     (pages + [estimate] + entries + timers).forEach(add)
     try capturePractice(app, mode: "dark", palette: .dark)
     try captureSettings(.dark)
+    try captureAccount(.dark)
   }
 
   @MainActor
@@ -80,6 +83,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     try capturePractice(app, mode: "night", palette: .night)
     try captureFailedSave(.night)
     try captureSettings(.night)
+    try captureAccount(.night)
   }
 
   @MainActor

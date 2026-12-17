@@ -16,6 +16,31 @@ struct RestoredSnapshot: Sendable {
 }
 
 extension QuickLogStore {
+  enum Phase {
+    case unloaded, working, ready, unavailable
+  }
+
+  enum Banner: Equatable {
+    case saved(CareEvent)
+    case failed(CareEvent)
+    case rejected(String)
+    case staleStop(String)
+    case alreadyStopped(by: String, at: Date)  // swiftlint:disable:this identifier_name
+    case alreadySaved
+    case unreadable
+  }
+
+  enum Source {
+    case local(Journal)
+    case practice(SyncSession)
+  }
+
+  var lastMilkType: MilkType? { summary?.lastMilkType }
+
+  func pumpAmountTarget(for entryID: UUID) -> UUID? {
+    timeline.pumpAmountTarget(for: entryID)
+  }
+
   typealias JournalWrite =
     @MainActor (Journal, SnapshotPublisher) async throws -> (Int, RestoredSnapshot?)
 

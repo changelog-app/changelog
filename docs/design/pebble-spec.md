@@ -219,7 +219,7 @@ Pebble's capsule and tray rules:
 | Waiting to sync | `icloud.and.arrow.up` |
 | Sync failed / save failed | `exclamationmark.circle` |
 | Retry | `arrow.counterclockwise` |
-| Caregivers (Today nav) | `person.2` |
+| Caregivers (More) | `person.2` |
 | Add entry (Timeline nav) | `plus` |
 | Disclosure | `chevron.right` |
 | Tabs | Today `clock`, Timeline `list.bullet`, Growth `chart.line.uptrend.xyaxis`, More `ellipsis` |
@@ -234,7 +234,7 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 
 ### Today (Quick log), with a feed running
 
-Local journal version: show "Add note" instead of the Caregivers button. Show
+Today offers "Add note". Find Caregivers in More. Show
 the start time and record ages without attribution or sync status. Debug
 practice mode adds the caregiver and sync state to each entry. Records
 stay read-only except a pump missing its amount: tap it to add the amount.
@@ -445,10 +445,12 @@ confirmation. Use the active Pebble palette throughout.
 
 ### Nav buttons
 - 44 pt glass circles in the toolbar (`ToolbarItem(placement: .topBarTrailing)`).
-- Label "Caregivers" on Today and "Add entry" on Timeline.
+- Label "Add note" on Today and "Add entry" on Timeline.
 
 ### Tab bar
-- Native `TabView` with the `Tab` API: Today, Timeline and Growth. Add More only when implemented.
+- Native `TabView` with the `Tab` API: Today, Timeline, Growth and More.
+  More holds Caregivers, Account and Diagnostics
+  ([owner choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040)).
 - `.tint(palette.tabSelected)`. At night, set inactive icons and labels to `tabInactive` (`#A87244`) in all tab item layouts, for both standard and scroll-edge appearances. Restore both appearances when leaving night. Keep the native glass background.
 - iOS 26 Liquid Glass ignores `unselectedItemTintColor` and normal-state appearance colours. Unselected items keep system vibrancy, near-white over the night background. #300 measured 3600 near-white pixels in Timeline and Growth, unchanged across image swap, glyph tint and appearance. The night tab check covers app-drawn pixels: the selected item is amber, and the bar outside unselected items has no near-white.
 
@@ -591,7 +593,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
 - Don't announce every second. The elapsed value is read on focus.
 - Estimate box: combine both lines into one element. Hide the decorative clock from VoiceOver.
-- Icon-only nav buttons are labelled "Caregivers" and "Add entry".
+- Icon-only entry buttons are labelled "Add note" on Today and "Add entry" on Timeline.
 - Section headers get `.accessibilityAddTraits(.isHeader)`.
 - Sync and save results are announced once with `AccessibilityNotification.Announcement`.
 

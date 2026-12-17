@@ -5,11 +5,12 @@
   @MainActor
   enum QAHooks {
     private static let defaults = UserDefaults.standard
-    private static let journal = defaults.string(forKey: "qaJournal").flatMap { name -> Journal? in
+    private static let directory = defaults.string(forKey: "qaJournal").flatMap { name -> URL? in
       guard UUID(uuidString: name) != nil else { return nil }
-      return Journal(
-        url: FileManager.default.temporaryDirectory
-          .appending(path: "QATour").appending(path: name).appending(path: "events.jsonl"))
+      return FileManager.default.temporaryDirectory.appending(path: "QATour").appending(path: name)
+    }
+    private static let journal = directory.map {
+      Journal(url: $0.appending(path: "CareJournal/events.jsonl"))
     }
     private static let publisher = SnapshotPublisher(write: { _ in }, reload: {})
     private static let fixedDate: Date? = {
@@ -50,8 +51,10 @@
     }
 
     static func makeStore() -> QuickLogStore {
-      guard let journal else { return QuickLogStore(journal: CareJournal.shared) }
-      let store = QuickLogStore(journal: journal, publisher: publisher)
+      guard let journal, let directory else { return QuickLogStore(journal: CareJournal.shared) }
+      let store = QuickLogStore(
+        source: .local(journal), widgetPublisher: publisher,
+        accountFiles: AccountJournalFiles(directory: directory))
       store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
       return store
     }

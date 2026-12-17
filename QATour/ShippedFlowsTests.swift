@@ -32,6 +32,7 @@ final class ShippedFlowsTests: XCTestCase {
       try tour.require(tour.app.staticTexts["No entries yet."])
     }
     settings(tour)
+    account(tour)
     practiceSync(tour)
     practiceStaleStop(tour)
     quickLog(tour)

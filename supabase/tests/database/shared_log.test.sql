@@ -1,0 +1,145 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+select no_plan();
+
+\set owner '00000000-0000-4000-8000-000000000001'
+\set guest '00000000-0000-4000-8000-000000000002'
+\set third '00000000-0000-4000-8000-000000000003'
+\set owner_cg '10000000-0000-4000-8000-000000000001'
+\set guest_cg '10000000-0000-4000-8000-000000000002'
+\set third_cg '10000000-0000-4000-8000-000000000003'
+
+insert into auth.users(id) values (:'owner'), (:'guest'), (:'third');
+select json_build_object('sub', :'owner', 'role', 'authenticated')::text as owner_claims,
+       json_build_object('sub', :'guest', 'role', 'authenticated')::text as guest_claims,
+       json_build_object('sub', :'third', 'role', 'authenticated')::text as third_claims \gset
+
+set local role authenticated;
+set local request.jwt.claims to :'owner_claims';
+select create_log('Owner', :'owner_cg', true) as log \gset
+select is((select owner_id from logs where id = :'log' and practice), :'owner'::uuid, 'creator owns practice log');
+select ok(is_member(:'log'), 'owner starts active');
+select is((select caregiver_id from members where log_id = :'log' and role = 'owner'), :'owner_cg'::uuid,
+          'owner has supplied caregiver ID');
+select create_invite(:'log') as code, create_invite(:'log') as expired, create_invite(:'log') as spare \gset
+
+reset role;
+select ok((select expires_at between now() + interval '10 minutes'
+                                 and clock_timestamp() + interval '10 minutes'
+           from invites where code_hash = sha256(convert_to(:'code', 'UTF8'))),
+          'invite stored by hash with ten-minute lifetime');
+update invites set expires_at = now() - interval '1 second' where code_hash = sha256(convert_to(:'expired', 'UTF8'));
+
+set local role authenticated;
+set local request.jwt.claims to :'owner_claims';
+select throws_ok(format('select accept_invite(%L, %L, %L)', :'spare', 'Owner', :'owner_cg'),
+                 '22023', null, 'existing member cannot accept another invite');
+select ($$ {"v":2,"id":"20000000-0000-4000-8000-000000000001","type":"bottle","at":100,$$ ||
+        $$"by":"10000000-0000-4000-8000-000000000001","hlc":[101,3]} $$)::text as line \gset
+insert into events(log_id,line) values (:'log', :'line');
+select results_eq(format('select id, type, at_ms, by_caregiver, hlc_w, hlc_c, created_by, line from events where log_id = %L', :'log'),
+                  format('values (%L::uuid, %L::text, 100::bigint, %L::uuid, 101::bigint, 3, %L::uuid, %L::text)',
+                         '20000000-0000-4000-8000-000000000001', 'bottle', :'owner_cg', :'owner', :'line'),
+                  'trigger projects the envelope, retaining exact line and caller');
+select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log', :'line'),
+                 '23505', null, 'duplicate event ID rejected in same log');
+-- Use a fresh ID for every invalid envelope so uniqueness cannot cause a false pass.
+select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log',
+                        ((:'line'::jsonb || jsonb_build_object('id', gen_random_uuid())) || patch)::text),
+                 state, null, label)
+from (values (jsonb_build_object('by', :'guest_cg'), '42501', 'wrong caregiver rejected'),
+             ('{"by":null}'::jsonb, '42501', 'null caregiver rejected'),
+             ('{"v":1}'::jsonb, '22023', 'v1 rejected')) t(patch, state, label);
+select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log',
+                        ((:'line'::jsonb || jsonb_build_object('id', gen_random_uuid())) - field)::text),
+                 '22023', null, 'missing event ' || field || ' rejected')
+from (values ('id'), ('type')) t(field);
+select throws_ok(format('insert into events(log_id,line,created_by) values (%L,%L,%L)', :'log',
+                        (:'line'::jsonb || jsonb_build_object('id', gen_random_uuid()))::text, :'guest'),
+                 '42501', null, 'cannot append on behalf of another user');
+select put_summary(:'log', '{"last_feed_at_ms":90}', 100, 1);
+select put_summary(:'log', '{"last_feed_at_ms":91}', 100, 2);
+select put_summary(:'log', '{"last_feed_at_ms":92}', 99, 99);
+select put_summary(:'log', '{"last_feed_at_ms":93}', 100, 2);
+select is((select last_feed_at_ms from summary where log_id = :'log'), 91::bigint,
+          'larger counter wins; older wall and equal HLC ignored');
+
+set local request.jwt.claims to :'guest_claims';
+select ok(not is_member(:'log'), 'stranger not a member');
+select is_empty('select * from logs', 'stranger cannot read log');
+select is_empty('select * from events', 'stranger cannot read events');
+select is_empty('select * from summary', 'stranger cannot read summary');
+select is_empty('select * from members', 'stranger cannot read members');
+select throws_ok(format('select accept_invite(%L, %L, %L)', 'not-a-code', 'Guest', :'guest_cg'),
+                 '22023', null, 'unknown invite denied');
+select throws_ok(format('select accept_invite(%L, %L, %L)', :'expired', 'Guest', :'guest_cg'),
+                 '22023', null, 'expired invite denied');
+select is(accept_invite(:'code', 'Guest', :'guest_cg'), :'log'::uuid, 'invite returns joined log');
+select is((select status from members), 'pending', 'pending user sees only own membership');
+select ok(not is_member(:'log'), 'pending user not active');
+select is_empty('select * from logs', 'pending user cannot read log');
+select is_empty('select * from events', 'pending user cannot read events');
+select is_empty('select * from summary', 'pending user cannot read summary');
+select throws_ok(format('select put_summary(%L,%L,200,0)', :'log', '{}'), '42501', null, 'pending user cannot write summary');
+select throws_ok(format('select approve_member(%L,%L)', :'log', :'guest'), '42501', null, 'pending user cannot self-approve');
+select (:'line'::jsonb || jsonb_build_object('id', '20000000-0000-4000-8000-000000000002',
+                                           'by', :'guest_cg'))::text as guest_line \gset
+select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log', :'guest_line'),
+                 '42501', null, 'pending user cannot append');
+
+set local request.jwt.claims to :'third_claims';
+select throws_ok(format('select accept_invite(%L,%L,%L)', :'code', 'Third', :'third_cg'),
+                 '22023', null, 'different user cannot reuse consumed invite');
+select accept_invite(:'spare', 'Third', :'third_cg') as pending_log \gset
+set local request.jwt.claims to :'owner_claims';
+select approve_member(:'log', :'guest');
+set local request.jwt.claims to :'guest_claims';
+select ok(is_member(:'log'), 'approved user active');
+select is((select count(*) from logs), 1::bigint, 'active user sees shared log');
+select is((select count(*) from members), 3::bigint, 'active user sees all members');
+select is((select line from events), :'line', 'active user sees owner event');
+insert into events(log_id,line) values (:'log', :'guest_line');
+select is((select created_by from events where by_caregiver = :'guest_cg'), :'guest'::uuid, 'active user can append');
+select put_summary(:'log', '{"last_feed_at_ms":94}', 101, 0);
+select is((select last_feed_at_ms from summary), 94::bigint, 'active user can advance shared summary');
+update members set display_name = 'Renamed' where user_id = :'guest';
+select is((select display_name from members where user_id = :'guest'), 'Renamed', 'own display name editable');
+select is_empty(format('update members set display_name = %L where user_id = %L returning 1', 'No', :'owner'),
+                'cannot edit another display name');
+select throws_ok('update members set role = ''owner''', '42501', null, 'cannot grant self owner role');
+select create_log('Guest', gen_random_uuid(), false) as separate_log \gset
+select throws_ok(format('select create_invite(%L)', :'log'), '42501', null, 'owner of another log cannot invite here');
+select throws_ok(format('select approve_member(%L,%L)', :'log', :'third'), '42501', null,
+                 'owner of another log cannot approve here');
+select is_empty(format('delete from members where log_id = %L and user_id = %L returning 1', :'log', :'third'),
+                'owner of another log cannot remove peer here');
+select is_empty(format('delete from members where user_id = %L returning 1', :'owner'), 'member cannot remove owner');
+select is_empty(format('delete from logs where id = %L returning 1', :'log'), 'member cannot delete log');
+
+set local request.jwt.claims to :'owner_claims';
+select is_empty(format('delete from members where user_id = %L returning 1', :'owner'), 'owner cannot leave');
+delete from members where user_id = :'third';
+select is_empty(format('select 1 from members where user_id = %L', :'third'), 'owner can remove pending member');
+set local request.jwt.claims to :'guest_claims';
+delete from members where user_id = :'guest';
+select ok(not is_member(:'log'), 'non-owner can leave');
+select ok(is_member(:'separate_log'), 'leaving shared log preserves separate log membership');
+select is_empty('select * from events', 'leaving revokes event reads');
+reset role;
+select is((select consumed_by from invites where code_hash = sha256(convert_to(:'code', 'UTF8'))),
+          :'guest'::uuid, 'leaving does not reopen a spent invite');
+delete from auth.users where id = :'guest';
+select is_empty(format('select 1 from invites where code_hash = sha256(convert_to(%L, ''UTF8''))', :'code'),
+                'deleting the consumer removes the spent invite even while the shared log exists');
+select is((select consumed_by from invites where code_hash = sha256(convert_to(:'spare', 'UTF8'))),
+          :'third'::uuid, 'another consumer retains their spent invite');
+set local role authenticated;
+set local request.jwt.claims to :'owner_claims';
+delete from logs where id = :'log';
+reset role;
+select is_empty(format('select 1 from logs where id = %L', :'log'), 'owner can delete log');
+select is_empty(format('select 1 from events where log_id = %L', :'log'), 'log deletion cascades to events');
+
+select * from finish();
+rollback;
