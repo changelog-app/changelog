@@ -25,8 +25,10 @@ struct AccountJournalFilesTests {
     let store = QuickLogStore(
       source: .local(real), widgetPublisher: .discarding, accountFiles: files)
     await store.refresh()
-    let sidecar = realURL.deletingLastPathComponent().appending(path: "confirmed-ids.json")
-    try Data("[]".utf8).write(to: sidecar)
+    let confirmed = realURL.deletingLastPathComponent().appending(path: "confirmed-ids.json")
+    try JSONEncoder().encode([event.id.uuidString]).write(to: confirmed)
+    let clock = realURL.deletingLastPathComponent().appending(path: "sync-state.json")
+    #expect(manager.fileExists(atPath: clock.path))
     let upgrade = realURL.deletingLastPathComponent().appending(path: "v1-history-copy")
     try manager.copyItem(at: realURL, to: upgrade)
 
@@ -50,7 +52,9 @@ struct AccountJournalFilesTests {
     let erase = exit == .erase
     #expect((try CareWidgetFile.read(in: widget) == nil) == erase)
     #expect(store.entries.isEmpty == erase)
-    #expect(manager.fileExists(atPath: sidecar.path) == (exit == .cancel || exit == .failure))
+    for url in [confirmed, clock] {
+      #expect(manager.fileExists(atPath: url.path) == (exit == .cancel || exit == .failure))
+    }
     #expect(manager.fileExists(atPath: upgrade.path) != erase)
     for url in [realURL, practiceURL] {
       #expect(try await Journal(url: url).load().map(\.id) == (erase ? [] : [event.id]))
