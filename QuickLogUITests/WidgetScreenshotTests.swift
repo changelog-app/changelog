@@ -22,14 +22,11 @@ final class WidgetScreenshotTests: XCTestCase {
     try capture(on: springboard, row: "Diaper", family: "home", mode: "light", since: seedStart)
     // Place once, capture both appearances: a second fresh simulator costs a 7-11 min
     // first-boot migration (coordinator 2026-12-16: widgets run in ci-ios-screens).
-    // Widgets follow the system.
+    // Widgets follow the system. ci-ios-screens runs this pass last: after this switch, later
+    // app launches stayed light (runs 49981680020, 49992068582).
     XCUIDevice.shared.appearance = .dark
     settle()
     try capture(on: springboard, row: "Diaper", family: "home", mode: "dark", since: seedStart)
-    // Leave the phone light; ci-ios-screens switches it to dark for the dark pass. Ending dark here
-    // failed every dark background check after it (run 49981680020); ending light passed (49953167641).
-    XCUIDevice.shared.appearance = .light
-    settle()
   }
 
   /// Let SpringBoard finish redrawing after an editor, appearance, or screen change.

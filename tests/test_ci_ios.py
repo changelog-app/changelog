@@ -160,24 +160,24 @@ printf '%s\\n' "$@" >> build-args
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
         ])
 
-    def test_pull_request_screens_shard_captures_night_ax_then_widgets_then_dark_then_increased_contrast(self):
+    def test_pull_request_screens_shard_captures_night_ax_then_dark_then_increased_contrast_then_widgets(self):
         common, args = self.capture_args("screens")
         night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
                 ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
-        # Night-AX first: its retry absorbs a fresh-simulator launch timeout (#214). Widgets once, never retried
-        # (a retry finds them placed).
+        # Night-AX first: its retry absorbs a fresh-simulator launch timeout (#214). Widgets last and once, never
+        # retried (a retry finds them placed); their SpringBoard appearance switch left later launches light.
         self.assertEqual(args, [
             "appearance light", *common, f"-only-testing:{night_ax}",
             "-resultBundlePath", "/runner-temp/QuickLogNightAX.xcresult", "test-without-building",
-            "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests",
-            "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
             "appearance dark", *common, *(f"-only-testing:{t}" for t in dark),
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
             "increase_contrast enabled", "capture increased contrast", *common, f"-only-testing:{contrast}",
             "-resultBundlePath", "/runner-temp/QuickLogContrast.xcresult", "test-without-building",
-            "increase_contrast disabled",
+            "increase_contrast disabled", "appearance light",
+            "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests",
+            "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
         ])
 
     def test_missing_app_group_stops_screens_before_any_test(self):
