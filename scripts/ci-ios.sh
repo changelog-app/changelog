@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # iOS CI shards (coordinator 2026-12-16: PR ci-ios wall time <= 30 min, full coverage; one job took 32-38 min).
 #   ci-ios.sh test      unit tests + light/AX/night capture (PR), or the whole suite without capture (merge group, main)
-#   ci-ios.sh screens   night-AX, Home/Lock widgets, dark + Increase Contrast capture (PR only)
+#   ci-ios.sh screens   night-AX, Home Screen widget, dark + Increase Contrast capture (PR only)
 #   ci-ios.sh extract test|screens    copy each shard's validated screenshots to $RUNNER_TEMP/quick-log-shots
 #   ci-ios.sh failures test|screens   export XCTest failure attachments to $RUNNER_TEMP/ci-ios-failure
 set -euo pipefail
@@ -193,13 +193,13 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testSyntheticWidgets()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-(home|lock)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-home-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
-      | select(map(.name) == ["widget-home-dark", "widget-home-light", "widget-lock-dark", "widget-lock-light"])
+      | select(map(.name) == ["widget-home-dark", "widget-home-light"])
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need one Home and one Lock PNG per appearance."
+      echo "::error::Widget evidence blocked: need one Home Screen PNG per appearance (Lock Screen: #358)."
       exit 1
     fi
     copy "$source" "$shots"

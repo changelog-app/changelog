@@ -10,26 +10,20 @@ final class WidgetScreenshotTests: XCTestCase {
 
     XCUIDevice.shared.press(.home)
     assertNoWidget(on: springboard, row: "Diaper")
-    showCoverSheet(on: springboard)
-    assertNoWidget(on: springboard, row: "Last change")
 
     app.activate()
     let seedStart = Date()
     seedJournal(app)
     XCUIDevice.shared.press(.home)
 
+    // Home Screen only (coordinator 2026-12-17): the Lock Screen posterboard editor failed at a
+    // different SpringBoard step each CI run, so its capture is re-filed as #358.
     try addHomeWidget(on: springboard)
     try capture(on: springboard, row: "Diaper", family: "home", mode: "light", since: seedStart)
-    try addLockWidget(on: springboard)
-    try capture(
-      on: springboard, row: "Last change", family: "lock", mode: "light", since: seedStart)
     // Place once, capture both appearances: a second fresh simulator costs a 7-11 min
     // first-boot migration (coordinator 2026-12-16: widgets run in ci-ios-screens).
     // Widgets follow the system.
     XCUIDevice.shared.appearance = .dark
-    settle()
-    try capture(on: springboard, row: "Last change", family: "lock", mode: "dark", since: seedStart)
-    XCUIDevice.shared.press(.home)
     settle()
     try capture(on: springboard, row: "Diaper", family: "home", mode: "dark", since: seedStart)
   }
@@ -65,45 +59,6 @@ final class WidgetScreenshotTests: XCTestCase {
     // Changelog offers only systemSmall in the Home Screen gallery.
     try tap("Add Widget", on: springboard, family: "home")
     try tap("Done", on: springboard, family: "home")
-  }
-
-  @MainActor
-  private func showCoverSheet(on springboard: XCUIApplication) {
-    let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
-    let end = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9))
-    top.press(forDuration: 0.1, thenDragTo: end)
-  }
-
-  @MainActor
-  private func addLockWidget(on springboard: XCUIApplication) throws {
-    showCoverSheet(on: springboard)
-    let center = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-    center.press(forDuration: 1.5)
-    let reticleID = "grouped-widgets-reticle-view"
-    let reticle = springboard.buttons[reticleID]
-    let editorOrChoice = springboard.descendants(matching: .any).matching(
-      NSPredicate(format: "identifier == %@ OR label MATCHES %@", reticleID, #"\s*Lock Screen\s*"#)
-    ).firstMatch
-    try openMenu(
-      "Customize", revealing: editorOrChoice, step: "Lock Screen editor or choice",
-      on: springboard, family: "lock")
-    let choice = label("Lock Screen", on: springboard)
-    if !reticle.exists, choice.exists {
-      try requireVisible(choice, "Lock Screen", on: springboard, family: "lock", wait: false)
-      choice.tap()
-    }
-    try requireVisible(reticle, "widget reticle", on: springboard, family: "lock")
-    reticle.tap()
-    try tapGalleryResult(on: springboard, family: "lock")
-    let preview = springboard.descendants(matching: .any)
-      .matching(NSPredicate(format: "label CONTAINS %@", "Last change")).firstMatch
-    try requireVisible(preview, "accessoryRectangular preview", on: springboard, family: "lock")
-    preview.tap()
-    try tap("Close", on: springboard, family: "lock")
-    let done = springboard.buttons["editing-done"]
-    try requireVisible(done, "editor Done", on: springboard, family: "lock")
-    done.tap()
-    center.tap()
   }
 
   @MainActor

@@ -111,12 +111,14 @@ PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
 once and without retry, after night-AX (whose retry absorbs the #214 first
 launch timeout). Widgets are never placed before it. The shard signs
 the app and widget ad hoc and checks both App Group entitlements before any
-test. The test places each widget through SpringBoard once, checks for fresh
-synthetic times, and captures the real Home and Lock surfaces in light, then
-switches the system to dark and captures both again (a second fresh simulator
-costs a 7–11 min migration). `quick-log-screenshots-screens` must hold all four
-widget PNGs. See `ci-ios-screens-failure` and the job log if placement fails.
-Preview renders do not count.
+test. The test places the Home Screen widget through SpringBoard once, checks
+for fresh synthetic times, and captures it in light, then switches the system to
+dark and captures it again (a second fresh simulator costs a 7–11 min migration).
+`quick-log-screenshots-screens` must hold both widget PNGs. See
+`ci-ios-screens-failure` and the job log if placement fails. Preview renders do
+not count. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
+posterboard editor failed at a different SpringBoard step in each of 3 CI runs;
+the Lock Screen widget stays a manual check until then.
 
 ### Locked-device check for controls
 
@@ -445,7 +447,7 @@ completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
-`ci-ios-screens` (PR only: night-AX, Home/Lock widgets, dark, Increase
+`ci-ios-screens` (PR only: night-AX, Home Screen widget, dark, Increase
 Contrast capture; skipped elsewhere). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5.
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
