@@ -377,9 +377,8 @@ confirmation. Use the active Pebble palette throughout.
 - Dashed outline only. Not tappable on Today; a tap may open an explanation sheet later, but it must never set an alarm or reminder.
 - Hide the box while nursing. When idle, show the off or no-feed copy below if needed.
 
-### Bottom accessory (while a timer runs)
-- At AX sizes, pin the controls on Today, Timeline and Growth in a `surfaceRecessed` tray, radius 34, inset by `screenMargin`. Leave the gaps and corners clear; no bar backing.
-- At standard sizes, attach `.tabViewBottomAccessory { ... }` to the `TabView` for Timeline and Growth.
+### Bottom accessory (every tab except Today, only while a feed runs)
+- Attach `.tabViewBottomAccessory { ... }` to the `TabView`.
 - Content: two equal capsules, 46 tall, 8 apart, with 7 pt inner padding:
   - "Switch to right" (outlined).
   - "Stop nursing" (`stopFill`, `stopLabel`, `stop.fill` glyph). At night it also gets the `controlOutline` stroke.
@@ -541,7 +540,8 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
   - Then show records and the estimate.
 - **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
-- **Bottom accessory:** pin Switch and the active Stop controls above the tab bar in the recessed tray (see section 11). Stack them when they do not fit side by side. Keep them tappable without scrolling, including when nursing and pumping run together.
+- **Bottom accessory:** pin Switch and the active Stop controls above the tab bar. Stack them when they do not fit side by side. Keep them tappable without scrolling, including when nursing and pumping run together.
+- **AX tray:** Today, Timeline and Growth use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
 - **Tab bar:** native, with Large Content Viewer.
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with both timers running.
 

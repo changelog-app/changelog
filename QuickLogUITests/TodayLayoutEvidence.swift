@@ -41,6 +41,9 @@ extension QuickLogScreenshotTests {
   func checkDarkAXTray(_ app: XCUIApplication) throws {
     let arguments = app.launchArguments
     relaunchAtAX5(app)
+    XCTAssertTrue(
+      element("runningFeed", in: app).waitForExistence(timeout: 10),
+      "The seeded nursing session must survive the dark AX5 relaunch.")
     for title in ["Today", "Timeline", "Growth"] {
       if title != "Today" {
         app.tabBars.buttons[title].tap()
