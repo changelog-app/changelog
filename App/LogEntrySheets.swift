@@ -18,7 +18,7 @@ struct BottleEntrySheet: View {
       if initialized {
         MilkTypeControl(milk: $milk)
         AmountControl(
-          amount: $amount, unit: $unit, kind: .bottle, caption: caption,
+          amount: $amount, unit: $unit, kind: .bottle, validation: validation, caption: caption,
           fieldID: "bottleAmount", editing: $editingAmount)
       } else if store.phase != .unavailable {
         ProgressView("Opening journal")
@@ -26,9 +26,9 @@ struct BottleEntrySheet: View {
     } actions: {
       SheetPrimaryButton(
         title: "Log bottle", id: "saveBottle",
-        enabled: initialized && store.phase == .ready && (amount.isEmpty || volume != nil)
+        enabled: initialized && store.phase == .ready && validation.hint == nil
       ) {
-        let event = CareEvent(kind: .bottle(amount: volume, milk: milk))
+        let event = CareEvent(kind: .bottle(amount: validation.volume, milk: milk))
         Task {
           if await store.save(event) || store.failures.contains(where: { $0.id == event.id }) {
             dismiss()
@@ -46,7 +46,9 @@ struct BottleEntrySheet: View {
 
   private func loadDraftIfReady() {
     guard !initialized, store.phase == .ready else { return }
-    if case .bottle(let saved, _) = store.summary?.lastBottle?.kind, let saved {
+    if case .bottle(let last, _) = store.summary?.lastBottle?.kind,
+      let saved = SheetVolume.suggested(last, in: unit)
+    {
       previousAmount = saved
       amount = SheetVolume.text(saved, in: unit, locale: locale)
     }
@@ -55,9 +57,9 @@ struct BottleEntrySheet: View {
     initialized = true
   }
 
-  private var volume: Volume? {
+  private var validation: SheetVolume.Validation {
     if let previousAmount, previousAmount.unit == unit, matchesPreviousAmount {
-      return previousAmount
+      return .valid(previousAmount)
     }
     return SheetVolume.parse(amount, unit: unit, locale: locale)
   }
@@ -101,7 +103,8 @@ struct PumpEntrySheet: View {
           .font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
       }
       AmountControl(
-        amount: $amount, unit: $unit, kind: .pump, suggestion: store.summary?.lastPumpAmount,
+        amount: $amount, unit: $unit, kind: .pump, validation: validation,
+        suggestion: store.summary?.lastPumpAmount,
         caption: isPast ? "Total from both sides." : nil, fieldID: "pumpAmount",
         editing: $editingAmount)
       if isPast {
@@ -113,7 +116,8 @@ struct PumpEntrySheet: View {
     } actions: {
       SheetPrimaryButton(
         title: isPast ? "Log pump" : "Add amount", id: isPast ? "savePump" : "addPumpAmount",
-        enabled: store.phase == .ready && ((isPast && amount.isEmpty) || volume != nil)
+        enabled: store.phase == .ready
+          && ((isPast && validation == .empty) || validation.volume != nil)
       ) { submit() }
       if isAfterStop {
         Button {
@@ -133,9 +137,12 @@ struct PumpEntrySheet: View {
 
   private var isPast: Bool { if case .past = mode { true } else { false } }
   private var isAfterStop: Bool { if case .afterStop = mode { true } else { false } }
-  private var volume: Volume? { SheetVolume.parse(amount, unit: unit, locale: locale) }
+  private var validation: SheetVolume.Validation {
+    SheetVolume.parse(amount, unit: unit, locale: locale)
+  }
 
   private func submit() {
+    let volume = validation.volume
     switch mode {
     case .past:
       let now = Date()
