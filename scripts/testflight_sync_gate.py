@@ -1,13 +1,18 @@
 """Write sync settings, then check the signed export before handing it to altool."""
 
+import base64
+import json
 import os
 from pathlib import Path
 import plistlib
 import re
 import subprocess
 import sys
+import time
+from urllib.parse import urlencode
 from xml.parsers.expat import ExpatError
 
+BUNDLE_ID = "com.kivarsha.changelog"
 APP_GROUP = "group.com.kivarsha.changelog"
 CONTROLS = "ChangelogControls.appex"
 CONTROLS_ID = "com.kivarsha.changelog.controls"
@@ -40,6 +45,58 @@ def write_config():
     url = url.replace("://", ":/$()/")
     with Path("Config/Sync.xcconfig").open("x", encoding="ascii") as config:
         config.write(f"CHANGELOG_SYNC_URL = {url}\nCHANGELOG_SYNC_KEY = {key}\n")
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def es256(key, message):
+    # openssl returns DER ECDSA-Sig-Value: SEQUENCE { INTEGER r, INTEGER s }. JWT wants r || s, 32 bytes each.
+    der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key], input=message,
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout
+    if len(der) < 8 or der[0] != 0x30 or der[1] != len(der) - 2:
+        raise ValueError("signature")
+    parts, i = [], 2
+    for _ in range(2):
+        size = der[i + 1]
+        if der[i] != 0x02 or not 0 < size <= 33 or i + 2 + size > len(der):
+            raise ValueError("signature")
+        parts.append(int.from_bytes(der[i + 2:i + 2 + size], "big").to_bytes(32, "big"))
+        i += 2 + size
+    if i != len(der):
+        raise ValueError("signature")
+    return b"".join(parts)
+
+
+def asc_token(key, now=None):
+    now = int(time.time() if now is None else now)
+    header = {"alg": "ES256", "kid": os.environ["ASC_KEY_ID"], "typ": "JWT"}
+    claims = {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"}
+    signed = ".".join(b64url(json.dumps(part, separators=(",", ":")).encode()) for part in (header, claims))
+    return f"{signed}.{b64url(es256(key, signed.encode()))}"
+
+
+def app_id(key):
+    # The numeric Apple ID altool needs. curl reads the bearer token from stdin, never argv.
+    try:
+        query = urlencode({"filter[bundleId]": BUNDLE_ID, "fields[apps]": "bundleId", "limit": 200})
+        config = (f'url = "https://api.appstoreconnect.apple.com/v1/apps?{query}"\n'
+                  f'header = "Authorization: Bearer {asc_token(key)}"\n')
+        result = subprocess.run(["curl", "--silent", "--fail", "--max-time", "60", "--config", "-"],
+                                input=config, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        if result.returncode:
+            stop(f"App Store Connect app lookup failed (curl exit {result.returncode})")
+        apps = json.loads(result.stdout)["data"]
+        ids = [app["id"] for app in apps if app.get("attributes", {}).get("bundleId") == BUNDLE_ID]
+    except (OSError, ValueError, OverflowError, KeyError, TypeError, AttributeError,
+            subprocess.CalledProcessError):
+        stop("App Store Connect app lookup failed")
+    if len(ids) != 1:
+        stop(f"Expected one App Store Connect app for {BUNDLE_ID}, found {len(ids)}")
+    if not re.fullmatch(r"[1-9][0-9]*", str(ids[0])):
+        stop("App Store Connect returned a non-numeric app ID")
+    return ids[0]
 
 
 def check_signature(bundle, *, push=False, apple=False):
@@ -82,7 +139,7 @@ def upload(ipa, payload):
     bundle = info.get("CFBundleIdentifier")
     build = info.get("CFBundleVersion")
     version = info.get("CFBundleShortVersionString")
-    if (bundle != "com.kivarsha.changelog" or build != os.environ["BUILD_NUMBER"]
+    if (bundle != BUNDLE_ID or build != os.environ["BUILD_NUMBER"]
             or not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", version)):
         stop("Unexpected exported app identity or version")
     result = subprocess.run([
@@ -100,6 +157,8 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["write-config"]:
             write_config()
+        elif len(sys.argv) == 3 and sys.argv[1] == "app-id":
+            print(app_id(sys.argv[2]))
         elif sys.argv[1:] == ["export-error"]:
             check_controls_group_error(sys.stdin.read())
         elif len(sys.argv) == 4 and sys.argv[1] == "upload":
