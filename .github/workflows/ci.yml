@@ -76,6 +76,14 @@ jobs:
           scripts/check-migrations.sh "$BASE_SHA" "$HEAD_SHA"
           deno check --no-remote --no-npm supabase/functions
           deno test --no-remote --no-npm supabase/functions
+      - name: Check commit identities
+        # Coordinator 2026-12-16 (#347: a laptop merge used a private address): every PR and merge-group commit
+        # carries GitHub noreply author and committer addresses. SHAs only, never an address.
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: python3 -m scripts.factory.privacy_scan identities
       - name: Scan secrets and workflows
         run: |
           # Tested commit's history only: fetch-depth 0 fetches every branch, and gitleaks defaults to --all, so
@@ -121,7 +129,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/Packages/Core/Sources"
           canary="$RUNNER_TEMP/Packages/Core/Sources/BoundaryCanary.swift"
           trap 'rm -f "$canary"' EXIT
-          for content in 'import SwiftUI' $'#if canImport(UIKit)\n#endif'; do
+          for content in 'import SwiftUI' 'import Supabase' $'#if canImport(UIKit)\n#endif'; do
             printf '%s\n' "$content" > "$canary"
             if swiftlint lint --strict "$canary" > "$RUNNER_TEMP/boundary-check.log" 2>&1; then
               echo "Core boundary rule did not reject its test input" >&2
@@ -450,7 +458,7 @@ jobs:
         run: |
           xcodegen generate
           xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-            -sdk iphonesimulator -configuration Debug \
+            -onlyUsePackageVersionsFromResolvedFile -sdk iphonesimulator -configuration Debug \
             -derivedDataPath "$RUNNER_TEMP/derived" \
             CODE_SIGNING_ALLOWED=NO build
           ditto -c -k --sequesterRsrc --keepParent \
@@ -565,7 +573,7 @@ jobs:
         shell: bash
         run: |
           xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -onlyUsePackageVersionsFromResolvedFile -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/qa-release" CODE_SIGNING_ALLOWED=NO build
           strings "$RUNNER_TEMP/qa-release/Build/Products/Release-iphonesimulator/Changelog.app/Changelog" \
             > "$RUNNER_TEMP/qa-release-strings.txt"
@@ -591,19 +599,27 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Skip until App Store Connect secrets exist
+      - name: Check TestFlight settings
         id: ready
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$TEAM_ID" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::TestFlight upload skipped: the testflight environment needs ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID."
+          if [[ -z "$ASC_KEY_ID" || -z "$ASC_ISSUER_ID" || -z "$ASC_KEY_P8" || -z "$TEAM_ID" ||
+                -z "$ASC_APP_ID" || -z "$SUPABASE_URL" || -z "$SUPABASE_PUBLISHABLE_KEY" ]]; then
+            echo "::notice::TestFlight upload skipped. Check ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID, ASC_APP_ID, SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in the testflight environment."
+            exit 0
           fi
+          if [[ ! "$ASC_APP_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::ASC_APP_ID must be the numeric App Store Connect app ID."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.ready.outputs.ready == 'true'
         with:
@@ -619,6 +635,9 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: bash scripts/testflight-upload.sh
       - name: Delete the API key file

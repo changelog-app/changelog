@@ -16,8 +16,9 @@ class CiPathsTests(unittest.TestCase):
                  "project.yml", "Package.resolved", ".github/workflows/ci.yml"}
         self.assertLessEqual(owner, set(ci_paths.TRIGGERS))
         project = load_workflow(ROOT / "project.yml")
-        roots = {project["packages"][name]["path"] for name in project["packages"]}
+        roots = {package["path"] for package in project["packages"].values() if "path" in package}
         for target in project["targets"].values():
+            roots.update(target.get("configFiles", {}).values())
             for source in target.get("sources", []):
                 roots.add(source["path"] if isinstance(source, dict) else source)
         for root in roots:

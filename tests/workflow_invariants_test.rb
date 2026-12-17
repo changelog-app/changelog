@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "open3"
 require_relative "../scripts/factory/workflow-invariants"
 require_relative "../scripts/factory/models"
 require_relative "../scripts/supabase-deploy-proof"
@@ -182,12 +183,58 @@ class WorkflowInvariantsTest < Minitest::Test
     assert_empty check.call(release)
     refute_empty check.call(release.merge("if" => "needs.ci-ios.result == 'success'"))
     refute_empty check.call(release.merge("if" => release["if"].sub("github.event_name == 'push'", "true")))
+    refute_empty check.call(release.merge("if" => release["if"].sub("github.event_name == 'push'", "(github.event_name == 'push' || true)")))
     refute_empty check.call(release.merge("runs-on" => "self-hosted"))
     refute_empty check.call(release.merge("runs-on" => "macos-latest"))
     assert_equal "macos-26", release["runs-on"]
     refute_empty check.call(release.merge("container" => "example/image"))
     refute_empty check.call(release.merge("permissions" => { "contents" => "write" }))
     refute_empty check.call(release, "ci-ios")
+  end
+
+  def test_testflight_public_settings_only_reach_readiness_and_upload
+    ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__)))
+      .transform_keys { |key| key == true ? "on" : key }
+    release = ci["jobs"]["testflight"]
+    check = ->(job, id = "testflight") { policy(ci.merge("jobs" => ci["jobs"].merge(id => job)), I::CI) }
+    ready = release["steps"].find { |step| step["id"] == "ready" }
+    upload = release["steps"].find { |step| step["run"] == "bash scripts/testflight-upload.sh" }
+    [ready, upload].each do |step|
+      %w[SUPABASE_URL SUPABASE_PUBLISHABLE_KEY ASC_APP_ID].each do |name|
+        assert_equal "${{ vars.#{name} }}", step["env"][name]
+        changed = step.merge("env" => step["env"].except(name))
+        refute_empty check.call(release.merge("steps" => release["steps"].map { |s| s == step ? changed : s }))
+      end
+    end
+    copy = { "COPY" => "${{ vars.SUPABASE_URL }}" }
+    refute_empty check.call(release.merge("env" => copy))
+    refute_empty check.call(release.merge("steps" => release["steps"] + [{ "env" => copy, "run" => "true" }]))
+    refute_empty check.call(ci["jobs"]["ci-ios"].merge("env" => copy), "ci-ios")
+    refute_empty policy(ci.merge("env" => { "COPY" => "${{ toJSON(vars) }}" }), I::CI)
+  end
+
+  def test_testflight_readiness_requires_all_settings_and_numeric_app_id
+    ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__)))
+    ready = ci.dig("jobs", "testflight", "steps").find { |s| s["id"] == "ready" }
+    env = ready.fetch("env").keys.to_h { |name| [name, "synthetic-#{name}"] }
+    env.merge!("ASC_APP_ID" => "123456", "GITHUB_OUTPUT" => "/dev/stdout")
+    run = ->(settings) { Open3.capture2(settings, "bash", "-eu", "-c", ready["run"], unsetenv_others: true) }
+    output, status = run.call(env)
+    assert status.success?
+    assert_equal "ready=true\n", output
+    ready["env"].each_key do |name|
+      output, status = run.call(env.merge(name => ""))
+      assert status.success?
+      assert_match(/::notice::/, output)
+      refute_includes output, "ready=true"
+      refute_includes output, "synthetic-"
+    end
+    %w[0 0123456 123invalid].each do |invalid|
+      output, status = run.call(env.merge("ASC_APP_ID" => invalid))
+      refute status.success?
+      refute_includes output, "ready=true"
+      refute_includes output, invalid
+    end
   end
 
   def test_agent_qa_holds_copilot_token_only_in_main_dispatch_job

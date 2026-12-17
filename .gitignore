@@ -4,6 +4,13 @@
 DerivedData/
 *.xcodeproj/
 *.xcworkspace/
+!/Changelog.xcodeproj/
+/Changelog.xcodeproj/**
+!/Changelog.xcodeproj/project.xcworkspace/
+!/Changelog.xcodeproj/project.xcworkspace/xcshareddata/
+!/Changelog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+!/Changelog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+/Config/Sync.xcconfig
 *.xcuserstate
 xcuserdata/
 __pycache__/

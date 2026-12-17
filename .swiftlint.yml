@@ -9,6 +9,6 @@ custom_rules:
   core_framework_boundary:
     included: "Packages/Core/Sources/.*\\.swift"
     name: Core framework boundary
-    regex: '(?m)^\s*(?:@\w+\s+)*import\s+(?:(?:class|struct|enum|protocol|func|var|let|typealias)\s+)?(?:UIKit|SwiftUI|Firebase\w*|Firestore)(?:\b|\.)|canImport\s*\(\s*(?:UIKit|SwiftUI|Firebase\w*|Firestore)\s*\)'
+    regex: '(?m)^\s*(?:@\w+\s+)*import\s+(?:(?:class|struct|enum|protocol|func|var|let|typealias)\s+)?(?:UIKit|SwiftUI|Firebase\w*|Firestore|Supabase)(?:\b|\.)|canImport\s*\(\s*(?:UIKit|SwiftUI|Firebase\w*|Firestore|Supabase)\s*\)'
     message: Core cannot import or conditionally import UI or backend frameworks.
     severity: error

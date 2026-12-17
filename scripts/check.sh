@@ -67,7 +67,7 @@ boundary="$(mktemp -d)"
 trap 'rm -rf "$boundary"' EXIT
 mkdir -p "$boundary/Packages/Core/Sources"
 canary="$boundary/Packages/Core/Sources/BoundaryCanary.swift"
-for content in 'import SwiftUI' $'#if canImport(UIKit)\n#endif'; do
+for content in 'import SwiftUI' $'#if canImport(UIKit)\n#endif' 'import Supabase'; do
   printf '%s\n' "$content" > "$canary"
   if swiftlint lint --strict "$canary" > "$boundary/output" 2>&1; then
     echo "Core boundary rule did not reject its test input" >&2
