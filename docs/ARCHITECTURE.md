@@ -277,6 +277,11 @@ Read-only preflight picks one candidate per run; checkout-free `assign` job
 re-reads every hashed input before one assignment or major review. Queue:
 FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
 (`canary.canary_day`) goes first and may take one slot above the cap.
+Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
+flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
+`TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
+plan); all overlap or unreadable → FIFO head. Canary, unblocker, major keep
+their place. Ordering reads stay out of the hashed grant evidence.
 Batch (coordinator decision 2026-12-16, owner asked; measured: an app PR
 costs 1–2 Mac-hours, #296/#300/#301 conflicted with each other and main):
 the selected idea takes up to 2 more ready ideas, FIFO, into one Copilot
