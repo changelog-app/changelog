@@ -454,7 +454,10 @@ this app), builds, then boots and tests while migration finishes; waiting on
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
-scripts ci-ios runs; pinned by test, grows only); any doubt runs it. Main push reuses
+scripts ci-ios runs; pinned by test, grows only); any doubt runs it. PR shards wait
+on ubuntu `paths` (retro 2026-12-17: 878 Mac-min/2 days on superseded pushes): 4 min,
+then while Copilot's session still works (≤60 min); a newer push cancels the run
+before any Mac. Session check fails → start. Main push reuses
 merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
