@@ -262,7 +262,10 @@ configured. Never include matched content in reports.
   can manage the whole team, so revoke on suspicion. `.p8` written mode 600
   under `RUNNER_TEMP`, deleted by trap and `always()` step; never in logs,
   artifacts or arguments beyond its path. Uploads serialize (no cancel);
-  builds internal-only; rollback = expire build in TestFlight.
+  builds internal-only; rollback = expire build in TestFlight. CI checks the
+  distribution entitlements and bundled sync settings before uploading that IPA.
+  Only the app links the pinned Supabase SDK. Its publishable key is public;
+  row-level security must protect journal data. Never bundle a service-role key.
 
 ## Public-release gate and incident response
 

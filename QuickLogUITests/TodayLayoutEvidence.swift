@@ -189,9 +189,10 @@ extension QuickLogScreenshotTests {
   private func assertEstimateClearsSettledBanner(_ estimate: XCUIElement, _ banner: XCUIElement) {
     // The settled layout keeps them apart; the banner's insertion animation may still overlap at first
     // (dark ran first on a migrating simulator in ci-ios-screens, run 49825215776).
+    // One snapshot per read: the banner can vanish between `exists` and `frame` (#349 run 49934693769:
+    // "Failed to get matching snapshot" for savedBanner). Gone counts as apart.
     for pass in 0...10 {
-      guard banner.exists else { return }
-      let bannerFrame = banner.frame
+      guard let bannerFrame = try? banner.snapshot().frame else { return }
       let estimateFrame = estimate.frame
       guard estimateFrame.intersects(bannerFrame) else { return }
       if pass == 10 {

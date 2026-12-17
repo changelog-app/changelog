@@ -24,7 +24,7 @@ xcrun simctl spawn "$udid" defaults write com.apple.assistant.support "Assistant
 echo "QA tour on $sim_name, iOS $sim_os ($udid)"
 
 args=(-project Changelog.xcodeproj -scheme Changelog -destination "platform=iOS Simulator,id=$udid"
-      -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO)
+      -onlyUsePackageVersionsFromResolvedFile -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO)
 xcodebuild "${args[@]}" -quiet build-for-testing
 export TEST_RUNNER_QA_TOUR_COMMIT="${GITHUB_SHA:-local}"
 export TEST_RUNNER_QA_TOUR_DEVICE="$sim_name, iOS $sim_os"
