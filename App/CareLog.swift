@@ -14,11 +14,13 @@ import WidgetKit
 
     static let current = SyntheticSaveScenario(arguments: ProcessInfo.processInfo.arguments)
     let journal: Journal
+    let keepSavedBanner: Bool
     private let backdateNursingStart: Bool
     private let fault: Mutex<Fault?>
 
     private init?(arguments: [String]) {
       guard arguments.contains("-syntheticJournal") else { return nil }
+      keepSavedBanner = arguments.contains("-syntheticKeepSavedBanner")
       journal = Journal(
         url: FileManager.default.temporaryDirectory.appending(path: "\(UUID())/events.jsonl"))
       backdateNursingStart = arguments.contains("-syntheticThreeMinuteFeed")

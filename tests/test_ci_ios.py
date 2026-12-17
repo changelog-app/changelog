@@ -109,7 +109,7 @@ printf '%s\\n' "$@" >> build-args
 
     def assert_build(self, args, device):
         self.assertEqual(args, [
-            "-project", "Changelog.xcodeproj", "-scheme", "Changelog",
+            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
             "-destination", f"platform=iOS Simulator,id={device['udid']}",
             "CODE_SIGNING_ALLOWED=NO", "-skip-testing:QATour", "build", "test",
         ])
@@ -130,7 +130,7 @@ printf '%s\\n' "$@" >> build-args
         image = phone("iPhone 17", 1)  # The image's iPhone as is: the stub fails on `simctl create` or `delete`.
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [image]}}, capture=True, shard=shard)
         self.assertEqual(result.returncode, 0, result.stderr)
-        build = ["-project", "Changelog.xcodeproj", "-scheme", "Changelog",
+        build = ["-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
                  "-destination", f"platform=iOS Simulator,id={image['udid']}"]
         if shard == "screens":  # Ad-hoc signed so the widget extension gets its App Group (#313).
             build += ["-derivedDataPath", "/runner-temp/derived", "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-",

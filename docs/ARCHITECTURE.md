@@ -82,6 +82,8 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 ## Invariants
 
 - Core imports no UI, storage or backend frameworks; zero dependencies.
+- Only the app links the pinned `supabase-swift` client. TestFlight supplies its
+  project URL and publishable key. Without them, the client stays unconfigured.
 - UI reports a save only after a locally verified write. Unconfirmed entries stay in memory by event ID.
   Other entries can still save. Retry checks the journal before appending.
   [Discard](https://github.com/changelog-app/changelog/issues/262#issuecomment-7750072097) drops the retry immediately; it never appends or undoes a journal entry.
@@ -471,11 +473,12 @@ to the newest `main` SHA (a newer push cancels an older one; sweeps never cancel
 artifacts if either is missing or expired for latest `main` SHA. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs
-each bundle with its target entitlements (App Group), signs at
+each bundle with its target entitlements, signs at
 export with cloud-managed Apple Distribution via App Store Connect API key
-(no registered devices needed), stops if the exported app or widget lacks the
-App Group, and uploads an internal-only
-TestFlight build, build number = run number. Runner pinned `macos-26`
+(no registered devices needed), then inspects the exported IPA. App and widget
+need production push and the shared App Group; only the app needs Sign in with
+Apple. The app's bundled sync settings must match the release environment.
+CI uploads that IPA for internal testing, build number = run number. Runner pinned `macos-26`
 (not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
 green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 

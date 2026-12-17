@@ -78,7 +78,8 @@ run_shard() {
   pick_simulator
   IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
   echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
-  build_args=(-project Changelog.xcodeproj -scheme Changelog -destination "platform=iOS Simulator,id=$sim_udid")
+  build_args=(-project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile
+              -destination "platform=iOS Simulator,id=$sim_udid")
   if [[ "$shard" == screens ]]; then
     build_args+=(-derivedDataPath "$RUNNER_TEMP/derived"
                  CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)

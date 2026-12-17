@@ -16,6 +16,7 @@ module FactoryWorkflowInvariants
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
   MAIN = "github.ref == 'refs/heads/main'"
+  TESTFLIGHT_VARS = %w[ASC_APP_ID SUPABASE_URL SUPABASE_PUBLISHABLE_KEY].freeze
   APP_TOKEN = "actions/create-github-app-token"
   CI_GUARDS = [
     "!cancelled()", "always()",
@@ -87,14 +88,37 @@ module FactoryWorkflowInvariants
     value
   end
 
-  def self.secrets(value, implicit: false)
+  def self.references(value, context, implicit: false)
     case value
     when String
       expressions = implicit ? [value] : value.scan(/\$\{\{((?:'(?:''|[^'])*'|[^'}]|\}(?!\}))*+)\}\}/m).flatten
-      expressions.flat_map { |e| e.scan(/\bsecrets\b(?:\s*\.\s*([a-z_]\w*))?/i).flatten.map { |s| s&.upcase } }
-    when Hash then value.flat_map { |k, v| secrets(k) + secrets(v, implicit: k == "if") }
-    when Array then value.flat_map { |v| secrets(v) }
+      expressions.flat_map { |e| e.scan(/\b#{context}\b(?:\s*\.\s*([a-z_]\w*))?/i).flatten.map { |s| s&.upcase } }
+    when Hash then value.flat_map { |k, v| references(k, context) + references(v, context, implicit: k == "if") }
+    when Array then value.flat_map { |v| references(v, context) }
     else []
+    end
+  end
+
+  def self.secrets(value)
+    references(value, "secrets")
+  end
+
+  def self.testflight_vars?(value)
+    !(references(value, "vars") & (TESTFLIGHT_VARS + [nil])).empty?
+  end
+
+  def self.check_testflight_steps(steps)
+    ready = steps.select { |s| s["id"] == "ready" }
+    upload = steps.select { |s| s["run"] == "bash scripts/testflight-upload.sh" }
+    raise ArgumentError, "missing guarded TestFlight upload" unless ready.size == 1 && upload.size == 1 &&
+      upload.first["if"] == "steps.ready.outputs.ready == 'true'"
+    steps.each do |s|
+      if [ready.first, upload.first].include?(s)
+        vars = s.fetch("env", {})
+        raise ArgumentError, "missing TestFlight variable" unless TESTFLIGHT_VARS.all? { |key| vars[key] == "${{ vars.#{key} }}" }
+        s = s.merge("env" => vars.except(*TESTFLIGHT_VARS))
+      end
+      raise ArgumentError, "unexpected TestFlight variable reference" if testflight_vars?(s)
     end
   end
 
@@ -103,7 +127,7 @@ module FactoryWorkflowInvariants
   end
 
   # Require a top-level conjunct. A nested guard or `guard || true` is not a guard.
-  def self.main_only?(job)
+  def self.main_only?(job, *other_guards)
     parts = [+""]
     depth = 0
     condition(job).scan(/'(?:''|[^'])*'|&&|\|\||./m).each do |token|
@@ -117,7 +141,7 @@ module FactoryWorkflowInvariants
         parts.last << token
       end
     end
-    depth.zero? && parts.map(&:strip).include?(MAIN)
+    depth.zero? && ([MAIN, *other_guards] - parts.map(&:strip)).empty?
   end
 
   def self.validate(path, text, trusted)
@@ -137,6 +161,7 @@ module FactoryWorkflowInvariants
         jobs.dig("deploy", "permissions") == { "contents" => "read" } && jobs.dig("deploy", "environment") == "supabase"
     end
     if path == CI
+      raise ArgumentError, "TestFlight variables outside release steps" if testflight_vars?(workflow.except("jobs"))
       raise ArgumentError, "required checks missing or filtered" unless (REQUIRED - jobs.keys).empty? &&
         events.key?("pull_request") && [nil, {}].include?(events["pull_request"]) &&
         events["merge_group"] == { "types" => ["checks_requested"] } && events["push"] == { "branches" => ["main"] }
@@ -173,10 +198,13 @@ module FactoryWorkflowInvariants
       end
       raise ArgumentError, "secret outside allowlist" unless (secrets(job) - allowed).empty? && secrets(job.except("steps")).empty?
       privileged = env || !writes.empty?
-      main_push = path == CI && main_only?(job) && condition(job).include?("github.event_name == 'push'") &&
+      main_push = path == CI && main_only?(job, "github.event_name == 'push'") &&
         RELEASE_RUNNERS.include?(job["runs-on"])
       # Owner decision 2026-12-14: one main-push TestFlight job may hold App Store Connect secrets on the iOS runner.
       release = main_push && id == "testflight" && env == "testflight" && writes.empty?
+      if path == CI
+        raise ArgumentError, "TestFlight variables outside release steps" if testflight_vars?(release ? job.except("steps") : job)
+      end
       # Agent QA (owner request 2026-12-15): Copilot Requests token on the iOS runner; dispatch on main only, no writes.
       release ||= path == AGENT_QA && id == "qa" && env == "factory" && writes.empty? && main_only?(job) &&
         events.keys == ["workflow_dispatch"] && job["runs-on"] == "macos-26"
@@ -202,6 +230,7 @@ module FactoryWorkflowInvariants
         !(planner && job["cache-mode"] == "read")
       steps = job.fetch("steps")
       raise ArgumentError, "invalid steps" unless steps.is_a?(Array) && !steps.empty?
+      check_testflight_steps(steps) if path == CI && release
       steps.each do |step|
         mapping(step)
         action = step["uses"]
