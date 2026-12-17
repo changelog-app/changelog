@@ -1,6 +1,45 @@
 import Core
 import Foundation
+import Synchronization
 import Testing
+
+final class SnapshotProbe: Sendable {
+  enum Call: Equatable {
+    case write(feed: Date?, diaper: Date?)
+    case reload
+  }
+
+  private let storage = Mutex<[Call]>([])
+  private let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  private let written = Mutex<WidgetSnapshot?>(nil)
+  var calls: [Call] { storage.withLock { $0 } }
+  var snapshot: WidgetSnapshot? { written.withLock { $0 } }
+
+  deinit { try? FileManager.default.removeItem(at: container) }
+
+  func publisher(failingWrite: Bool = false, suite: String? = nil) -> SnapshotPublisher {
+    SnapshotPublisher(
+      write: { snapshot in
+        self.storage.withLock {
+          $0.append(.write(feed: snapshot.lastFeedStart, diaper: snapshot.lastDiaper))
+        }
+        if failingWrite { throw CocoaError(.fileWriteOutOfSpace) }
+        try CareWidgetFile.write(snapshot, in: self.container)
+        self.written.withLock { $0 = snapshot }
+      },
+      reload: {
+        do {
+          let readable = try #require(try CareWidgetFile.read(in: self.container))
+          #expect(readable == self.snapshot)
+        } catch { Issue.record(error) }
+        self.storage.withLock { $0.append(.reload) }
+      },
+      preferences: {
+        SnapshotPublisher.preferences(
+          in: suite.flatMap { UserDefaults(suiteName: $0) } ?? .standard)
+      })
+  }
+}
 
 struct CareWidgetFileTests {
   @Test func missingSnapshotIsEmptyButCorruptSnapshotIsUnavailable() throws {

@@ -66,12 +66,12 @@ final class QuickLogStore {
   }
 
   func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
-    let count = try await updateJournal {
-      try await Self.restore(backup.events, journal: $0, publisher: $1)
+    try await updateJournal { journal, publisher in
+      let count = try await journal.restore(backup.events)
+      defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
+      defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
+      return await Self.snapshotAfterWrite(count, journal: journal, publisher: publisher)
     }
-    defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
-    defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
-    return count
   }
 
   func previewImport(_ file: HuckleberryFile) async throws -> HuckleberryPreview {
@@ -122,7 +122,7 @@ final class QuickLogStore {
       unavailable()
       return
     }
-    guard await load(recovering: pending, publish: summary == nil || !pending.isEmpty) else {
+    guard await load(recovering: pending, publish: true) else {
       return
     }
     if let session {

@@ -68,6 +68,33 @@ struct SettingsTests {
     #expect(defaults.object(forKey: "lastBackupSharedAt") as? Date == first)
   }
 
+  @Test func activeRefreshUsesCurrentWidgetPreferencesWithoutAnotherSave() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: folder)
+    }
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    let bottle = CareEvent(kind: .bottle(amount: Volume(value: 2, unit: .fluidOunces)))
+    try await journal.append(bottle)
+    let probe = SnapshotProbe()
+    let store = QuickLogStore(journal: journal, publisher: probe.publisher(suite: suite))
+    await store.refresh()
+    let original = try #require(probe.snapshot)
+    #expect(original.nextFeedAround == nil)
+    #expect(original.volumeUnit == .milliliters)
+
+    defaults.set(150, forKey: "nextFeedIntervalMinutes")
+    defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
+    await store.refresh()
+    let updated = try #require(probe.snapshot)
+    #expect(updated.nextFeedAround == bottle.date.addingTimeInterval(150 * 60))
+    #expect(updated.volumeUnit == .fluidOunces)
+    #expect(try await journal.load() == [bottle])
+  }
+
   @Test func diagnosticsContainOnlyTheFiveAllowedFields() {
     let report = DiagnosticsReport(
       version: "1.2", build: "7", iOSVersion: "26.0", syncState: .waiting, backupShared: true)

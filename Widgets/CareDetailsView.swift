@@ -118,7 +118,9 @@ struct CareDetailsView: View {
   }
 
   private func feedTotals(_ today: WidgetSnapshot.Today) -> Text {
-    Text("\(today.feeds) \(today.feeds == 1 ? "feed" : "feeds") · \(volume(today.bottleTotal))")
+    Text(
+      "\(today.feeds) \(today.feeds == 1 ? "feed" : "feeds") · \(volume(today.bottleTotal)) by bottle"
+    )
   }
 
   private func diaperTotals(_ today: WidgetSnapshot.Today) -> Text {

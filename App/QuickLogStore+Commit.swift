@@ -71,13 +71,6 @@ extension QuickLogStore {
       events: journal.eventsForBackup(), volumeUnit: volumeUnit, growthUnits: growthUnits)
   }
 
-  static func restore(
-    _ events: [CareEvent], journal: isolated Journal, publisher: SnapshotPublisher
-  ) throws -> (Int, RestoredSnapshot?) {
-    let count = try journal.restore(events)
-    return snapshotAfterWrite(count, journal: journal, publisher: publisher)
-  }
-
   static func confirmImport(
     _ preview: HuckleberryPreview, journal: isolated Journal, publisher: SnapshotPublisher
   ) throws -> (Int, RestoredSnapshot?) {
@@ -85,7 +78,7 @@ extension QuickLogStore {
     return snapshotAfterWrite(count, journal: journal, publisher: publisher)
   }
 
-  private static func snapshotAfterWrite(
+  static func snapshotAfterWrite(
     _ count: Int, journal: isolated Journal, publisher: SnapshotPublisher
   ) -> (Int, RestoredSnapshot?) {
     // A later reload failure must not turn a verified write into a failed write.

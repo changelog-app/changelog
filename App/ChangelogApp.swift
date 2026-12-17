@@ -36,12 +36,17 @@ private struct LocalJournalRoot: View {
 
 struct PebbleRoot: View {
   private enum Page { case today, timeline, growth, more }
+  private struct RefreshTrigger: Equatable {
+    let phase: ScenePhase
+    let intervalMinutes: Int
+    let volumeUnit: VolumeUnit
+  }
 
   let store: QuickLogStore
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
-  @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
+  private var preferences = SettingsPreferences()
   @State private var page: Page = .today
   @State private var account: (any AccountService)?
   @State private var nightTabAppearance = NightTabStyle.Appearance()
@@ -64,7 +69,7 @@ struct PebbleRoot: View {
         let now = context.date
       #endif
       let hour = Calendar.current.component(.hour, from: now)
-      let mode = nightSetting.mode(system: colorScheme, hour: hour)
+      let mode = preferences.nightSetting.mode(system: colorScheme, hour: hour)
       let palette = Pebble.palette(for: mode)
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
@@ -99,7 +104,11 @@ struct PebbleRoot: View {
         if QAHooks.enabled { QAProbe(reply: qaReply, announcement: lastFailureAnnouncement) }
       }
     #endif
-    .task(id: scenePhase) {
+    .task(
+      id: RefreshTrigger(
+        phase: scenePhase, intervalMinutes: preferences.intervalMinutes,
+        volumeUnit: preferences.volumeUnit)
+    ) {
       guard scenePhase == .active else { return }
       #if DEBUG && targetEnvironment(simulator)
         if qaReply == nil { qaReply = await QAHooks.shortcutReply() }
@@ -109,6 +118,9 @@ struct PebbleRoot: View {
     .task { await BackupFiles.shared.cleanStaleExports() }
     .onReceive(openToday) { _ in
       page = .today
+    }
+    .onOpenURL { url in
+      if url == CareWidgetFile.todayURL { page = .today }
     }
     .sensoryFeedback(.success, trigger: store.savedCount)
     .sensoryFeedback(.warning, trigger: store.failedCount)

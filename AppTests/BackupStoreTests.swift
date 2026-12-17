@@ -55,7 +55,7 @@ struct BackupStoreTests {
     }
     let journal = Journal(url: folder.appending(path: "events.jsonl"))
     let probe = SnapshotProbe()
-    let store = QuickLogStore(journal: journal, publisher: probe.publisher())
+    let store = QuickLogStore(journal: journal, publisher: probe.publisher(suite: suite))
     await store.refresh()
     let diaper = CareEvent(kind: .diaper(.wet))
     let backup = Backup(events: [diaper], volumeUnit: .fluidOunces, growthUnits: .imperial)
@@ -63,6 +63,7 @@ struct BackupStoreTests {
     #expect(store.entries.map(\.id) == [diaper.id])
     #expect(store.summary?.lastDiaper == diaper)
     #expect(probe.calls.suffix(2) == [.write(feed: nil, diaper: diaper.date), .reload])
+    #expect(probe.snapshot?.volumeUnit == .fluidOunces)
 
     defaults.set(VolumeUnit.milliliters.rawValue, forKey: "bottleVolumeUnit")
     defaults.set(GrowthUnits.metric.rawValue, forKey: "growthUnits")

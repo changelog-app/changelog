@@ -71,6 +71,16 @@ struct SnapshotPublisher: Sendable {
   let write: @Sendable (WidgetSnapshot) throws -> Void
   let reload: @Sendable () -> Void
   var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
+  var preferences: @Sendable () -> (intervalMinutes: Int, volumeUnit: VolumeUnit) = {
+    Self.preferences(in: .standard)
+  }
+
+  static func preferences(in defaults: UserDefaults) -> (
+    intervalMinutes: Int, volumeUnit: VolumeUnit
+  ) {
+    let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
+    return (defaults.integer(forKey: "nextFeedIntervalMinutes"), unit ?? .milliliters)
+  }
 
   static let live = Self(
     write: { try CareWidgetFile.write($0) },
@@ -83,7 +93,10 @@ struct SnapshotPublisher: Sendable {
 
   func publish(_ summary: Core.Summary) {
     publishNursingRunning(summary.openNursing != nil)
-    let snapshot = WidgetSnapshot(summary: summary, generatedAt: .now)
+    let settings = preferences()
+    let snapshot = WidgetSnapshot(
+      summary: summary, generatedAt: .now, intervalMinutes: settings.intervalMinutes,
+      volumeUnit: settings.volumeUnit)
     do {
       try write(snapshot)
       reload()
