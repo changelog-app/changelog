@@ -1,0 +1,3 @@
+CHANGELOG_SYNC_URL =
+CHANGELOG_SYNC_KEY =
+#include? "Sync.xcconfig"

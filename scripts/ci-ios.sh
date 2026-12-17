@@ -54,7 +54,7 @@ run_shard() {
   pick_simulator
   IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
   echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
-  build_args=(-project Changelog.xcodeproj -scheme Changelog
+  build_args=(-project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile
               -destination "platform=iOS Simulator,id=$sim_udid" CODE_SIGNING_ALLOWED=NO)
   if [[ "${CAPTURE_QUICK_LOG:-}" != true ]]; then
     [[ "$shard" == test ]] || { echo "::error::ci-ios-screens captures on pull requests only." >&2; exit 1; }

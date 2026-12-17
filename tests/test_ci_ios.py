@@ -83,7 +83,7 @@ printf '%s\\n' "$@" >> build-args
 
     def assert_build(self, args, device):
         self.assertEqual(args, [
-            "-project", "Changelog.xcodeproj", "-scheme", "Changelog",
+            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
             "-destination", f"platform=iOS Simulator,id={device['udid']}",
             "CODE_SIGNING_ALLOWED=NO", "-skip-testing:QATour", "build", "test",
         ])
@@ -104,13 +104,15 @@ printf '%s\\n' "$@" >> build-args
         image = phone("iPhone 17", 1)  # The image's iPhone as is: the stub fails on `simctl create` or `delete`.
         result, _, _, args = self.run_build({"devices": {IOS + "26-10": [image]}}, capture=True, shard=shard)
         self.assertEqual(result.returncode, 0, result.stderr)
-        common = [
-            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-destination", f"platform=iOS Simulator,id={image['udid']}",
-            "CODE_SIGNING_ALLOWED=NO", "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2",
+        build = [
+            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
+            "-destination", f"platform=iOS Simulator,id={image['udid']}", "CODE_SIGNING_ALLOWED=NO",
         ]
+        common = [*build, "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2"]
         # Build, then boot without waiting on data migration (stub fails on bootstatus); then test.
-        self.assertEqual(args[:9], [*common[:7], "build-for-testing", "boot"])
-        return common, args[9:]
+        startup = [*build, "build-for-testing", "boot"]
+        self.assertEqual(args[:len(startup)], startup)
+        return common, args[len(startup):]
 
     def test_pull_request_test_shard_captures_light_and_leaves_night_dark_and_contrast_to_screens(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
