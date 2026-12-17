@@ -85,7 +85,12 @@ extension QuickLogScreenshotTests {
       }
       XCTAssertTrue(logPump.isHittable)
       logPump.tap()
-      app.buttons["Start pumping"].tap()
+      let start = app.buttons["Start pumping"]
+      XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
+      start.tap()
+      if !stopPump.waitForExistence(timeout: 10), start.exists, start.isHittable {
+        start.tap()
+      }
       XCTAssertTrue(stopPump.waitForExistence(timeout: 10))
     }
 

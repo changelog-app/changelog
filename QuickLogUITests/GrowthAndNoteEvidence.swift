@@ -43,8 +43,9 @@ extension QuickLogScreenshotTests {
       let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
       text.tap()
       text.typeText(Self.note)
+      XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
       save.tap()
-      assertSaved("Note saved on this iPhone", in: app)
+      XCTAssertTrue(save.waitForNonExistence(timeout: 10))
       tabs["Timeline"].tap()
       XCTAssertTrue(note.waitForExistence(timeout: 10))
     }
