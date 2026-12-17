@@ -168,7 +168,7 @@ final class QATourTests: TourCase {
   private func estimate() {
     step("estimate-off", flow: "estimate") {
       launch(.light, arguments: ["-nextFeedIntervalMinutes", "0"])
-      let off = app.buttons["estimateSettings"]
+      let off = app.buttons["nextFeedEstimate"]
       XCTAssertTrue(off.waitForExistence(timeout: 10), "Off card missing")
       XCTAssertTrue(off.label.hasPrefix("Next feed estimate is off"))
     }

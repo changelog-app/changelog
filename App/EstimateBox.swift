@@ -22,7 +22,7 @@ struct EstimateBox: View {
       }
       .buttonStyle(.plain)
       .accessibilityHint("Opens Settings")
-      .accessibilityIdentifier("estimateSettings")
+      .accessibilityIdentifier("nextFeedEstimate")
     case .noFeed:
       card(Text("Next feed estimate: after the first feed"))
         .accessibilityIdentifier("nextFeedEstimate")

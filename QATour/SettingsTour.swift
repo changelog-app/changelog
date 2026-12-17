@@ -51,7 +51,7 @@ extension ShippedFlowsTests {
   @MainActor
   private func estimateOffTap(_ tour: QATour, fromSettings: Bool = false) {
     let app = tour.app
-    let estimate = app.buttons["estimateSettings"]
+    let estimate = app.buttons["nextFeedEstimate"]
     tour.step("estimate-off-tap") {
       if fromSettings { try tour.press(app.buttons["settingsDone"]) }
       try tour.require(estimate)

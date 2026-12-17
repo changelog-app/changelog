@@ -175,7 +175,7 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(feed.label, "Nursing, right side")
     XCTAssertFalse((feed.value as? String ?? "").isEmpty)
     XCTAssertFalse(element("nextFeedEstimate", in: app).exists)
-    XCTAssertFalse(app.buttons["estimateSettings"].exists)
+    XCTAssertFalse(app.buttons["nextFeedEstimate"].exists)
     let bottle = element("lastBottle", in: app)
     let diaper = element("lastDiaper", in: app)
 

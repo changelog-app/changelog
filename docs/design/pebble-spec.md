@@ -412,7 +412,7 @@ confirmation. Use the active Pebble palette throughout.
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/222#issuecomment-7719489826)).
 
 ### Estimate box
-- Dashed outline only. The off card is one button (`estimateSettings`) at
+- Dashed outline only. The off card is one button (`nextFeedEstimate`) at
   least 44 pt high. Tap anywhere on it to open Settings at Next feed estimate.
   Use the VoiceOver hint "Opens Settings" and move focus to the toggle.
 - Other states are not tappable. Never set an alarm or reminder.

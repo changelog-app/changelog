@@ -36,7 +36,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func captureEstimateSettings(in app: XCUIApplication, named name: String) throws {
-    let estimate = app.buttons["estimateSettings"]
+    let estimate = app.buttons["nextFeedEstimate"]
     XCTAssertTrue(estimate.waitForExistence(timeout: 10))
     XCTAssertTrue(estimate.label.contains("Next feed estimate is off"))
     XCTAssertTrue(estimate.label.contains("Turn it on in Settings."))
