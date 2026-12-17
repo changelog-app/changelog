@@ -66,7 +66,7 @@ Behavior:
   - Fewer if a kind has no entries yet.
   - Pump row title: "Pump, 110 mL, 15 min". Subtitle: "1 h 6 min ago, by you", measured from the end time.
 - **With both running,** the record rows can start below the fold. Scroll to read them above the dock. Don't shrink the timer cards to fit.
-- **Estimate:** hidden while nursing runs. Pumping alone leaves it visible. Scroll to read the full estimate and version footer above the dock.
+- **Estimate:** hidden while nursing runs. Pumping alone leaves it visible. Scroll to read the full estimate above the dock.
 
 ## 4. Stopping, in the app
 

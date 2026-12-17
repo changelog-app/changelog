@@ -20,16 +20,20 @@ Cross-family critic at plan and build stage. Models pinned per role in
 
 Plan: planner run drafts, calls inline `plan-critic` sub-agent once, folds
 must-fix into the one published plan; comment line `Critic (plan-critic): …`.
-Build: first time a managed PR is green with Copilot finished, admission
-posts a request marker and dispatches `factory-review` (+1 workflow, no new
-secrets). Critic gets plan, PR description, changed-file list, screenshot
+Build: first time a managed PR has Copilot finished, admission posts a
+request marker and dispatches `factory-review` (+1 workflow, no new secrets).
+Coordinator decision 2026-12-17 (efficiency retro, owner asked 08:34Z): the
+critic runs beside CI, not after green; a must-fix waits ≤45 min for this
+head's CI, and one round carries the must-fix plus any red CI. A red-CI nudge
+waits ≤30 min for a pending verdict. Admission still needs green + verdict. Critic gets plan, PR description, changed-file list, screenshot
 artifact presence and up to 150 KB of whole-file diffs (app code first;
 generated/binary listed only; two env-sized chunks). Files left out →
 `factory:critic-partial` + #147 row, never a must-fix (#223). Checks each
 acceptance criterion and evidence requirement (tests, screenshots); missing
 or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Verdict
 comment lists must-fix and nits; route verifies or deletes it. Must-fix →
-one owner-PAT `@copilot` round linking the verdict → next green head admits.
+one owner-PAT `@copilot` round linking the verdict (plus this head's failed
+checks when red) → next green head admits.
 Clean → admit. Nits never block. Review run is Actions-token dispatched, so
 its completion emits no `workflow_run`: `route` ends with one controller
 dispatch per review (event-driven, not polling; ADR 0010/0013 no

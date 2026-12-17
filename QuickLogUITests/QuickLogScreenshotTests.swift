@@ -2,10 +2,6 @@ import UIKit
 import XCTest
 
 final class QuickLogScreenshotTests: XCTestCase {
-  enum Palette: String {
-    case light, dark, night
-  }
-
   @MainActor
   func testSyntheticQuickLog() throws {
     let app = try launchWithSyntheticJournal(.light)
@@ -150,23 +146,6 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  func launchOnFreshSimulator(
-    _ palette: Palette, estimateEnabled: Bool = false, arguments: [String] = []
-  ) throws -> XCUIApplication {
-    try XCTSkipUnless(
-      ProcessInfo.processInfo.environment["FRESH_QUICK_LOG_SIMULATOR"] == "1",
-      "Capture only on a fresh synthetic simulator."
-    )
-    continueAfterFailure = false
-    let app = XCUIApplication()
-    app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"] + arguments
-    if estimateEnabled { app.launchArguments += ["-nextFeedIntervalMinutes", "150"] }
-    XCUIDevice.shared.appearance = palette == .dark ? .dark : .light
-    app.launch()
-    return app
-  }
-
-  @MainActor
   func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
     let app = try launchOnFreshSimulator(palette, estimateEnabled: true)
     // Appearance runs and retries can reuse the journal; only a fresh journal has no feeds.
@@ -182,67 +161,6 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
     return app
-  }
-
-  @MainActor
-  func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(identifier: id).firstMatch
-  }
-
-  @MainActor
-  func assertSaved(_ title: String, in app: XCUIApplication) {
-    let banner = app.staticTexts.matching(identifier: "savedBanner")
-      .matching(NSPredicate(format: "label == %@", title)).firstMatch
-    XCTAssertTrue(banner.waitForExistence(timeout: 10), title)
-  }
-
-  @MainActor
-  private func assertSavedRow(_ id: String, prefix: String, in app: XCUIApplication) {
-    let row = app.descendants(matching: .any).matching(identifier: id)
-      .matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-    XCTAssertTrue(row.waitForExistence(timeout: 10), "Missing saved row: \(prefix)")
-  }
-
-  @MainActor
-  private func seedJournal(_ app: XCUIApplication) {
-    let bottle = app.buttons["logBottle"]
-    XCTAssertTrue(bottle.waitForExistence(timeout: 10))
-    // A previous capture attempt might have stopped inside the concurrent-timer test.
-    if app.buttons["stopPumping"].exists {
-      app.buttons["stopPumping"].tap()
-      app.buttons["skipPumpAmount"].tap()
-    }
-    XCTAssertTrue(bottle.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    bottle.tap()
-    let formula = app.buttons["Formula"]
-    XCTAssertTrue(formula.waitForExistence(timeout: 10), "Bottle sheet did not finish loading")
-    if !formula.isSelected { formula.tap() }
-    app.buttons["amountChip120"].tap()
-    let saveBottle = app.buttons["saveBottle"]
-    XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-    saveBottle.tap()
-    XCTAssertTrue(saveBottle.waitForNonExistence(timeout: 10), "Bottle sheet did not dismiss")
-
-    // Appearance runs and Xcode retries share the disposable synthetic journal.
-    let stop = app.buttons["stopNursing"]
-    if stop.exists { stop.tap() }
-    let start = app.buttons["logNursing"]
-    XCTAssertTrue(start.waitForExistence(timeout: 10))
-    start.tap()
-    app.buttons["Left"].tap()
-    XCTAssertTrue(stop.waitForExistence(timeout: 10))
-    let feed = element("runningFeed", in: app)
-    XCTAssertEqual(feed.label, "Nursing, left side")
-    let switchSide = app.buttons["switchSide"]
-    switchSide.tap()
-    let switched = NSPredicate(format: "label == %@", "Nursing, right side")
-    expectation(for: switched, evaluatedWith: feed)
-    waitForExpectations(timeout: 10)
-    assertSavedRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
-
-    app.buttons["logDiaper"].tap()
-    app.buttons["Wet"].tap()
-    assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
 }
 
@@ -261,12 +179,11 @@ extension QuickLogScreenshotTests {
     let bottle = element("lastBottle", in: app)
     let diaper = element("lastDiaper", in: app)
 
-    let footer = element("versionFooter", in: app)
     let scroll = app.scrollViews.firstMatch
     let controls = ["logBottle", "stopNursing", "logDiaper", "logPump", "switchSide"].map {
       app.buttons[$0]
     }
-    var remaining = [feed, bottle, diaper, footer] + controls
+    var remaining = [feed, bottle, diaper] + controls
     var attachments: [XCTAttachment] = []
     for page in 1...7 {
       attachments.append(
@@ -350,14 +267,6 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func drag(_ scroll: XCUIElement, from startY: CGFloat, to endY: CGFloat) {
-    let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
-    let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
-    // Hold at the end of the drag to prevent momentum before measuring or capturing.
-    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
-  }
-
-  @MainActor
   func capture(
     _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette,
     outline: (element: XCUIElement, rgb: UInt32)? = nil, pinnedTray: Bool = false
@@ -381,9 +290,10 @@ extension QuickLogScreenshotTests {
     let gutter = try XCTUnwrap(image.cropping(to: strip.integral))
     let red = try evidenceRGB(in: gutter)[0]
     switch palette {
-    case .light: XCTAssertGreaterThan(red, 180, "\(name) missing light background")
-    case .dark: XCTAssertTrue((12...60).contains(red), "\(name) missing dark background")
-    case .night: XCTAssertLessThan(red, 8, "\(name) missing black night background")
+    case .light: XCTAssertGreaterThan(red, 180, "\(name) missing light background (red \(red))")
+    case .dark:
+      XCTAssertTrue((12...60).contains(red), "\(name) missing dark background (red \(red))")
+    case .night: XCTAssertLessThan(red, 8, "\(name) missing black night background (red \(red))")
     }
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name

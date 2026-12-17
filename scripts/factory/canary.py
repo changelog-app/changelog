@@ -14,17 +14,20 @@ FINDING = re.compile(rf"<!-- factory-codeql:v1:({RULE}):({FILE}) -->\Z")
 # auto-planned; redesigns go to #79). Structured fields only; the run is verified through the API.
 ACTIONS_ID, ACTIONS_LOGIN, QA_LABEL = 41898282, "github-actions[bot]", "factory:qa"
 JUDGE, QA = ".github/workflows/factory-qa-judge.lock.yml", ".github/workflows/agent-qa.yml"
+# gh-aw output normalizes the judge's template: blank lines around the step list, artifact URLs as
+# [url](url) links, and `none in <url>` (#303, #353 never verified).
+ARTIFACT = r"https://github\.com/(?P<{0}>[\w.-]+/[\w.-]+)/actions/runs/(?P=run)/artifacts/[1-9]\d{{0,15}}"
 QA_BODY = re.compile(
     r"\A### Problem\n\nFlow: (?P<flow>[^\n`<>@]{1,80})\nPersona: (?:parent|partner)\nVerdict: (?:broken|needs improvement)\n"
-    r"Steps:\n(?:[1-9]\d?\. [^\n`<>@]{1,200}\n){1,20}Expected: [^\n`<>@]{1,400}\nActual: [^\n`<>@]{1,400}\n"
+    r"Steps:\n\n?(?:[1-9]\d?\. [^\n`<>@]{1,200}\n){1,20}\n?Expected: [^\n`<>@]{1,400}\nActual: [^\n`<>@]{1,400}\n"
     r"QA run: (?P<run>[1-9]\d{0,15})\n"
-    r"Screenshot: (?:none|[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.png in https://github\.com/(?P<repo>[\w.-]+/[\w.-]+)"
-    r"/actions/runs/(?P=run)/artifacts/[1-9]\d{0,15})\n\n"
+    r"Screenshot: (?P<shot>none|[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.png)"
+    rf"(?: in (?:{ARTIFACT.format('repo')}|\[(?P<link>{ARTIFACT.format('lrepo')})\]\((?P=link)\)))?\n\n"
     r"### Desired outcome\n\n(?P=flow) works for a tired parent: the expected result above\.\n\n"
     r"### Acceptance criteria\n\n- The expected result above holds\.\n- A `QATour` step covers this flow\.\n\n"
     r"### Sensitive areas\n\n- \[ \] Data or privacy\n- \[ \] Money or billing\n- \[ \] Authentication or authorization\n"
     r"(?:\n|>[^\n]*\n|<!-- gh-aw-[a-z-]+: [^\n]* -->\n)*\Z")
-JUDGE_MARK = re.compile(r"<!-- gh-aw-agentic-workflow: [^,\n]+, engine: [a-z]+, id: ([1-9]\d{0,15}), "
+JUDGE_MARK = re.compile(r"<!-- gh-aw-agentic-workflow: [^,\n]+, engine: [a-z]+, (?:model: [^,\n]+, )?id: ([1-9]\d{0,15}), "
                         r"workflow_id: factory-qa-judge, run: https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/\1 -->")
 PROBLEM = re.compile(rf"\A### Problem\n\nCodeQL Swift scan of `main` flags `({RULE})` at `({FILE})` line ([1-9]\d{{0,5}}): (.*?)\n\n###")
 
@@ -100,7 +103,9 @@ def qa_finding(issue, runs):
             or not shape or len(marks) != 1 or issue.get("title") != f"QA: {shape['flow']}"):
         return None
     judge_id, repo = marks[0]
-    if not str(issue.get("repository_url") or "").endswith(f"/repos/{repo}") or shape["repo"] not in (None, repo):
+    linked = shape["repo"] or shape["lrepo"]
+    if (not str(issue.get("repository_url") or "").endswith(f"/repos/{repo}") or linked not in (None, repo)
+            or (shape["shot"] != "none" and linked is None)):
         return None
     judge, qa = runs(judge_id), runs(shape["run"])
     created = str(issue.get("created_at") or "")

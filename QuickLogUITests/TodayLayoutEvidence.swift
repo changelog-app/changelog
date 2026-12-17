@@ -141,14 +141,11 @@ extension QuickLogScreenshotTests {
     let scrollFrame = try XCTUnwrap(find(tree) { $0.elementType == .scrollView }?.frame)
     let viewport = scrollFrame.intersection(tree.frame)
     let trayFrame = try XCTUnwrap(find(tree) { $0.identifier == "logTray" }?.frame)
-    let footerFrame = try XCTUnwrap(find(tree) { $0.identifier == "versionFooter" }?.frame)
     let estimateFrame = try XCTUnwrap(find(tree) { $0.identifier == "nextFeedEstimate" }?.frame)
     XCTAssertFalse(trayFrame.isEmpty)
-    for frame in [footerFrame, estimateFrame] {
-      XCTAssertFalse(frame.isEmpty)
-      XCTAssertTrue(viewport.contains(frame))
-      XCTAssertLessThanOrEqual(frame.maxY + 12, trayFrame.minY + 1)
-    }
+    XCTAssertFalse(estimateFrame.isEmpty)
+    XCTAssertTrue(viewport.contains(estimateFrame))
+    XCTAssertLessThanOrEqual(estimateFrame.maxY + 12, trayFrame.minY + 1)
   }
 
   @MainActor
@@ -156,9 +153,11 @@ extension QuickLogScreenshotTests {
     _ app: XCUIApplication, rows: [String], showsEstimate: Bool, pinned: Bool = true
   ) {
     let scroll = app.scrollViews.firstMatch
-    let footer = element("versionFooter", in: app)
     let estimate = element("nextFeedEstimate", in: app)
     let tray = todayTray(in: app)
+    let ids = rows + (showsEstimate ? ["nextFeedEstimate"] : [])
+    guard let bottomID = ids.last else { return XCTFail("No bottom content to check") }
+    let bottom = element(bottomID, in: app)
 
     func viewport() -> CGRect {
       let top = max(scroll.frame.minY, app.navigationBars.firstMatch.frame.maxY)
@@ -184,13 +183,12 @@ extension QuickLogScreenshotTests {
 
     XCTAssertEqual(tray.exists, pinned)
     for _ in 0..<8 {
-      let before = footer.exists ? footer.frame : .null
+      let before = bottom.exists ? bottom.frame : .null
       scrollTowardBottom()
-      if clearsTray(footer), footer.frame == before { break }
+      if clearsTray(bottom), bottom.frame == before { break }
     }
-    XCTAssertTrue(clearsTray(footer), "Version footer does not clear the log tray")
+    XCTAssertTrue(clearsTray(bottom), "\(bottomID) does not clear the log tray")
     XCTAssertEqual(estimate.exists, showsEstimate)
-    let ids = rows + (showsEstimate ? ["nextFeedEstimate"] : [])
     for id in ids.reversed() {
       let target = element(id, in: app)
       for _ in 0..<8 {
@@ -203,8 +201,8 @@ extension QuickLogScreenshotTests {
       }
       XCTAssertTrue(clearsTray(target), "\(id) does not clear the log tray")
     }
-    for _ in 0..<8 where !clearsTray(footer) { scrollTowardBottom() }
-    XCTAssertTrue(clearsTray(footer))
+    for _ in 0..<8 where !clearsTray(bottom) { scrollTowardBottom() }
+    XCTAssertTrue(clearsTray(bottom))
   }
 
   @MainActor
@@ -250,8 +248,7 @@ extension QuickLogScreenshotTests {
       let bottom = accessibility ? viewport.maxY : min(viewport.maxY, dockTop(app))
       let fullyVisible = viewport.contains(estimate.frame) && estimate.frame.maxY + 12 <= bottom + 1
       if estimate.exists, fullyVisible, estimate.isHittable {
-        XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-        XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
+        assertEstimateContent(estimate, in: scroll)
         let shot = try capture(
           app, scroll: scroll, named: name, palette: palette,
           outline: outlineRGB.map { (estimate, $0) })
@@ -267,6 +264,15 @@ extension QuickLogScreenshotTests {
     return try capture(
       app, scroll: scroll, named: name, palette: palette,
       outline: outlineRGB.map { (estimate, $0) })
+  }
+
+  @MainActor
+  private func assertEstimateContent(_ estimate: XCUIElement, in scroll: XCUIElement) {
+    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
+    XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
+    let version = scroll.staticTexts
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
+    XCTAssertFalse(version.firstMatch.exists, "Today must not show the app version.")
   }
 
   @MainActor

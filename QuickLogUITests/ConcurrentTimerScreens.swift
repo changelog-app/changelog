@@ -18,7 +18,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(skip.wait(for: \.isHittable, toEqual: true, timeout: 10))
     skip.tap()
 
-    if !element("versionFooter", in: app).isHittable { app.scrollViews.firstMatch.swipeUp() }
+    if !element("nextFeedEstimate", in: app).isHittable { app.scrollViews.firstMatch.swipeUp() }
     try assertPumpBannerClearance(app)
   }
 
@@ -160,7 +160,6 @@ extension QuickLogScreenshotTests {
     try capture("pumping")
     assertTodayBottom(app, rows: ["lastNursing", "lastBottle", "lastDiaper"], showsEstimate: true)
     try capture("pumping-bottom")
-    if !element("versionFooter", in: app).isHittable { app.scrollViews.firstMatch.swipeUp() }
     stopPump.tap()
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
     skip.tap()

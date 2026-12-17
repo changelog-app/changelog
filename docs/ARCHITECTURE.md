@@ -104,9 +104,21 @@ Use a clean iPhone simulator with the App Group available. Add **Care times**
 to the Home Screen. Check for “No entries yet.” Start a synthetic nursing
 session and log a diaper through Siri. Check that both times appear without
 reopening Changelog. The Lock Screen should still have no Changelog widget.
-Add **Care times** below the clock. Capture each widget on its own screen in
-system light and dark appearance. Check that VoiceOver reads both times and
-that hiding locked-screen data redacts them.
+Add **Care times** below the clock. Check that VoiceOver reads both times and
+that hiding locked-screen data redacts them. These checks stay manual.
+
+PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
+once and without retry, after night-AX (whose retry absorbs the #214 first
+launch timeout). Widgets are never placed before it. The shard signs
+the app and widget ad hoc and checks both App Group entitlements before any
+test. The test places the Home Screen widget through SpringBoard once, checks
+for fresh synthetic times, and captures it in light, then switches the system to
+dark and captures it again (a second fresh simulator costs a 7–11 min migration).
+`quick-log-screenshots-screens` must hold both widget PNGs. See
+`ci-ios-screens-failure` and the job log if placement fails. Preview renders do
+not count. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
+posterboard editor failed at a different SpringBoard step in each of 3 CI runs;
+the Lock Screen widget stays a manual check until then.
 
 ### Locked-device check for controls
 
@@ -232,15 +244,20 @@ rejected text, and deletes its own unverified plan. Max 2 retries per issue
 revision; budget gone → `factory:plan-failed`: clear it before replanning.
 Allowlisted author adds a label to retry planning. Prior plan or brief
 blocks replanning, so an old reply cannot authorize a new plan; use a new
-issue.
+issue. Refusal (plan, brief, inbox link, `factory:plan-failed`, open blocker) →
+notice + `admit=false`; activation skips, run stays green (2026-12-17: duplicate
+open/label events showed red, #358, #360). API error → red.
 
 Adversarial review ([ADR 0015](decisions/0015-adversarial-review.md)): Opus
 planner calls inline Astra `plan-critic` once, folds must-fix, publishes one
 plan with a `Critic (plan-critic):` line (missing → `factory:critic-skipped`,
 plan still publishes). Build: admission dispatches `factory-review` (Sonnet)
-once per managed PR when green and finished, and per local idea PR
+once per managed PR when finished, and per local idea PR
 (allowlisted human, no Copilot, `Fixes #N` of one open `plan:posted` idea)
-when green (coordinator 2026-12-16: local idea PRs get the build critic);
+when ready (coordinator 2026-12-16: local idea PRs get the build critic),
+beside CI, not after green (retro 2026-12-17). Repair holds a must-fix ≤45 min
+for this head's CI and folds red checks into that round; a red nudge waits ≤30
+min for a pending verdict. Green head → admission links its screenshots;
 must-fix → one `@copilot` round via repair, or the local author's next head; run ends without usable verdict → admit at once, no
 verdict in 30 min → admit; both + `factory:critic-skipped`. Diff over 150 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
@@ -277,6 +294,11 @@ Read-only preflight picks one candidate per run; checkout-free `assign` job
 re-reads every hashed input before one assignment or major review. Queue:
 FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
 (`canary.canary_day`) goes first and may take one slot above the cap.
+Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
+flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
+`TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
+plan); all overlap or unreadable → FIFO head. Canary, unblocker, major keep
+their place. Ordering reads stay out of the hashed grant evidence.
 Batch (coordinator decision 2026-12-16, owner asked; measured: an app PR
 costs 1–2 Mac-hours, #296/#300/#301 conflicted with each other and main):
 the selected idea takes up to 2 more ready ideas, FIFO, into one Copilot
@@ -436,11 +458,11 @@ Owner ideas still use gh-aw sanitized text.
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
-job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX
+job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
-`ci-ios-screens` (PR only: night/night-AX, dark, Increase Contrast capture;
-skipped elsewhere). Night moved to screens: test shard ran 36.7 min with it
-vs screens 20.1 min (run on e9ff12c).
+`ci-ios-screens` (PR only: night-AX, dark, Increase Contrast, then Home Screen
+widget capture last, since its appearance switch left later launches light; skipped elsewhere). Balance: with both night tests in
+screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5.
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
@@ -474,9 +496,11 @@ export with cloud-managed Apple Distribution via App Store Connect API key
 (no registered devices needed), then inspects the exported IPA. App and widget
 need production push and the shared App Group; only the app needs Sign in with
 Apple. The app's bundled sync settings must match the release environment.
-CI uploads that IPA for internal testing, build number = run number. Runner pinned `macos-26`
-(not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing secrets → notice,
-green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
+CI uploads that IPA for internal testing, build number = run number. altool app ID: optional
+`vars.ASC_APP_ID`, else App Store Connect API `GET /v1/apps?filter[bundleId]=` with the same key
+(JWT via `openssl`, token on curl stdin); ≠1 exact match → red. Runner pinned `macos-26`
+(not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
+readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session
@@ -486,7 +510,9 @@ item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
 days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
 `agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
-(structured fields), one #147 summary with `Last covered` per area. Planner admits them only after API
+(structured fields), one #147 summary with `Last covered` per area. Verifier takes gh-aw's normalized body
+(spaced step list, `[url](url)` artifact link, `model:` in marker; #303, #353 sat unplanned 30 h). Recovery names the
+owner in `aw_context` for gh-aw's role gate (judge author github-actions has none; run 50023707175). Planner admits them only after API
 verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.

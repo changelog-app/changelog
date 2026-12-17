@@ -105,17 +105,6 @@ struct QuickLogView: View {
             intervalMinutes: intervalMinutes
           )
         }
-        let version =
-          Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        if let version, let build {
-          Text("Version \(version) (\(build))")
-            .font(.footnote)
-            .foregroundStyle(palette.textSecondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .accessibilityIdentifier("versionFooter")
-        }
       }
       .padding(.horizontal, Pebble.Spacing.screenMargin)
       .padding(.top, Pebble.Spacing.sectionGapToday)
