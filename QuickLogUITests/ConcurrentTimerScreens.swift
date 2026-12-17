@@ -105,10 +105,11 @@ extension QuickLogScreenshotTests {
     try capture("pumping")
     assertTodayBottom(app, rows: ["lastNursing", "lastBottle", "lastDiaper"], showsEstimate: true)
     try capture("pumping-bottom")
+    if !element("versionFooter", in: app).isHittable { app.scrollViews.firstMatch.swipeUp() }
     stopPump.tap()
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
     skip.tap()
-    assertPumpBannerClearance(app)
+    try assertPumpBannerClearance(app)
     XCTAssertTrue(app.buttons["logPump"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["logNursing"].isHittable)
     XCTAssertFalse(pump.exists)

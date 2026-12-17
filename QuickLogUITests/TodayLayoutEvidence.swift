@@ -117,20 +117,27 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func assertPumpBannerClearance(_ app: XCUIApplication) {
-    let banner = app.staticTexts.matching(identifier: "savedBanner")
-      .matching(NSPredicate(format: "label == %@", "Pump saved on this iPhone")).firstMatch
-    let scroll = app.scrollViews.firstMatch
-    let footer = element("versionFooter", in: app)
-    let estimate = element("nextFeedEstimate", in: app)
-    let tray = element("logTray", in: app)
-    XCTAssertTrue(banner.waitForExistence(timeout: 5))
-    if !footer.isHittable { scroll.swipeUp() }
-    let viewport = scroll.frame.intersection(app.frame)
-    let trayFrame = tray.frame
-    let footerFrame = footer.frame
-    let estimateFrame = estimate.frame
-    XCTAssertTrue(banner.exists, "Pump-stop banner disappeared before the clearance check")
+  func assertPumpBannerClearance(_ app: XCUIApplication) throws {
+    XCTAssertTrue(app.staticTexts["savedBanner"].waitForExistence(timeout: 10))
+    let tree = try app.snapshot()
+    func find(
+      _ node: any XCUIElementSnapshot, matching matches: (any XCUIElementSnapshot) -> Bool
+    ) -> (any XCUIElementSnapshot)? {
+      if matches(node) { return node }
+      for child in node.children {
+        if let match = find(child, matching: matches) { return match }
+      }
+      return nil
+    }
+
+    XCTAssertNotNil(
+      find(tree) { $0.identifier == "savedBanner" && $0.label == "Pump saved on this iPhone" },
+      "Pump-stop banner disappeared before the clearance check")
+    let scrollFrame = try XCTUnwrap(find(tree) { $0.elementType == .scrollView }?.frame)
+    let viewport = scrollFrame.intersection(tree.frame)
+    let trayFrame = try XCTUnwrap(find(tree) { $0.identifier == "logTray" }?.frame)
+    let footerFrame = try XCTUnwrap(find(tree) { $0.identifier == "versionFooter" }?.frame)
+    let estimateFrame = try XCTUnwrap(find(tree) { $0.identifier == "nextFeedEstimate" }?.frame)
     XCTAssertFalse(trayFrame.isEmpty)
     for frame in [footerFrame, estimateFrame] {
       XCTAssertFalse(frame.isEmpty)
