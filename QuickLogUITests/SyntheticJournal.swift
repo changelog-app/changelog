@@ -36,6 +36,13 @@ extension XCTestCase {
   }
 
   @MainActor
+  func assertSavedRow(_ id: String, prefix: String, in app: XCUIApplication) {
+    let row = app.descendants(matching: .any).matching(identifier: id)
+      .matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 10), "Missing saved row: \(prefix)")
+  }
+
+  @MainActor
   func seedJournal(_ app: XCUIApplication) {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
@@ -53,7 +60,6 @@ extension XCTestCase {
     let saveBottle = app.buttons["saveBottle"]
     XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     saveBottle.tap()
-    assertSaved("Bottle saved on this iPhone", in: app)
     XCTAssertTrue(saveBottle.waitForNonExistence(timeout: 10), "Bottle sheet did not dismiss")
 
     // Appearance runs and Xcode retries share the disposable synthetic journal.
@@ -71,10 +77,11 @@ extension XCTestCase {
     let switched = NSPredicate(format: "label == %@", "Nursing, right side")
     expectation(for: switched, evaluatedWith: feed)
     waitForExpectations(timeout: 10)
+    assertSavedRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
 
     app.buttons["logDiaper"].tap()
     app.buttons["Wet"].tap()
-    assertSaved("Wet diaper saved on this iPhone", in: app)
+    assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
 
   @MainActor

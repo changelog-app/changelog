@@ -2,6 +2,27 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
+  func testPumpStopBannerKeepsEstimateAboveTray() throws {
+    let app = try launchOnFreshSimulator(
+      .light, estimateEnabled: true, arguments: ["-syntheticJournal", "-syntheticKeepSavedBanner"])
+    let logPump = app.buttons["logPump"]
+    XCTAssertTrue(logPump.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    logPump.tap()
+    let start = app.buttons["Start pumping"]
+    XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    start.tap()
+    let stop = app.buttons["stopPumping"]
+    XCTAssertTrue(stop.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    stop.tap()
+    let skip = app.buttons["skipPumpAmount"]
+    XCTAssertTrue(skip.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    skip.tap()
+
+    if !element("nextFeedEstimate", in: app).isHittable { app.scrollViews.firstMatch.swipeUp() }
+    try assertPumpBannerClearance(app)
+  }
+
+  @MainActor
   func exerciseConcurrentTimers(
     _ app: XCUIApplication, mode: String, palette: Palette
   ) throws -> [XCTAttachment] {
@@ -47,6 +68,8 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(app.buttons["stopNursing"].label, "Stop nursing")
     XCTAssertEqual(app.buttons["stopPumping"].label, "Stop pumping")
     try captureState("both")
+    assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
+    try captureState("both-bottom")
     try exerciseIndependentStops(app, capture: captureState)
     exerciseDeferredPumpAmount(app)
     return attachments
@@ -135,6 +158,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(pump.exists)
     XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
     try capture("pumping")
+    assertTodayBottom(app, rows: ["lastNursing", "lastBottle", "lastDiaper"], showsEstimate: true)
+    try capture("pumping-bottom")
     stopPump.tap()
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
     skip.tap()
@@ -142,6 +167,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.buttons["logNursing"].isHittable)
     XCTAssertFalse(pump.exists)
     XCTAssertFalse(feed.exists)
+    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+    assertTodayBottom(app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true)
   }
 
   @MainActor
