@@ -7,11 +7,11 @@ extension QATourTests {
     step("pinned-timer-controls", flow: "nursing") {
       assertPinned("switchSide", "stopNursing")
       assertTrayInset()
-      tab("Timeline").tap()
+      app.tabBars.buttons["Timeline"].tap()
       XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
       assertPinned("stopNursing")
       assertTrayInset()
-      tab("Today").tap()
+      app.tabBars.buttons["Today"].tap()
       app.buttons["switchSide"].tap()
       let switched = XCTNSPredicateExpectation(
         predicate: NSPredicate(format: "label == %@", "Nursing, right side"),
