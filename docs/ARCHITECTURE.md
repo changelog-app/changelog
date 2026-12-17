@@ -107,9 +107,21 @@ Use a clean iPhone simulator with the App Group available. Add **Care times**
 to the Home Screen. Check for “No entries yet.” Start a synthetic nursing
 session and log a diaper through Siri. Check that both times appear without
 reopening Changelog. The Lock Screen should still have no Changelog widget.
-Add **Care times** below the clock. Capture each widget on its own screen in
-system light and dark appearance. Check that VoiceOver reads both times and
-that hiding locked-screen data redacts them.
+Add **Care times** below the clock. Check that VoiceOver reads both times and
+that hiding locked-screen data redacts them. These checks stay manual.
+
+PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
+once and without retry, after night-AX (whose retry absorbs the #214 first
+launch timeout). Widgets are never placed before it. The shard signs
+the app and widget ad hoc and checks both App Group entitlements before any
+test. The test places the Home Screen widget through SpringBoard once, checks
+for fresh synthetic times, and captures it in light, then switches the system to
+dark and captures it again (a second fresh simulator costs a 7–11 min migration).
+`quick-log-screenshots-screens` must hold both widget PNGs. See
+`ci-ios-screens-failure` and the job log if placement fails. Preview renders do
+not count. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
+posterboard editor failed at a different SpringBoard step in each of 3 CI runs;
+the Lock Screen widget stays a manual check until then.
 
 ### Locked-device check for controls
 
@@ -281,7 +293,11 @@ retry. Parking rules: `AGENTS.md`.
 ### Assign and merge
 
 Read-only preflight picks one candidate per run; checkout-free `assign` job
-re-reads every hashed input before one assignment or major review. Queue:
+re-reads every hashed input before one assignment or major review. Plan
+freshness (retro 2026-12-17; #343 step 5 named `ci.yml` after #333 moved the
+extract to `ci-ios.sh`): selector compares main at plan time with main now;
+plan paths changed or removed → one advisory line in the Copilot task (paths
+only, verifier-checked shape, not evidence; read errors → no line). Queue:
 FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
 (`canary.canary_day`) goes first and may take one slot above the cap.
 Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
@@ -448,11 +464,11 @@ Owner ideas still use gh-aw sanitized text.
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
-job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX
+job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
-`ci-ios-screens` (PR only: night/night-AX, dark, Increase Contrast capture;
-skipped elsewhere). Night moved to screens: test shard ran 36.7 min with it
-vs screens 20.1 min (run on e9ff12c).
+`ci-ios-screens` (PR only: night-AX, dark, Increase Contrast, then Home Screen
+widget capture last, since its appearance switch left later launches light; skipped elsewhere). Balance: with both night tests in
+screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5.
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
@@ -507,7 +523,8 @@ days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
 `agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
 (structured fields), one #147 summary with `Last covered` per area. Verifier takes gh-aw's normalized body
-(spaced step list, `[url](url)` artifact link, `model:` in marker; #303, #353 sat unplanned 30 h). Planner admits them only after API
+(spaced step list, `[url](url)` artifact link, `model:` in marker; #303, #353 sat unplanned 30 h). Recovery names the
+owner in `aw_context` for gh-aw's role gate (judge author github-actions has none; run 50023707175). Planner admits them only after API
 verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.

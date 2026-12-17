@@ -8,7 +8,7 @@ import sys
 
 from scripts.factory.planner import (
     ACTION_BOT_ID, InvalidPlan, PlanReason, admitted_issue, check_plan, form_requires_decision, parse_comment,
-    repository, retry_context, revision, verify_comment,
+    repository, retry_actor, retry_context, revision, verify_comment,
 )
 from scripts.factory.planner_recovery import retry
 from scripts.factory.watchdog import api, run, write_json
@@ -53,6 +53,9 @@ def check_retry():
     issue_number = int(os.environ["ISSUE_NUMBER"])
     inputs, actor = retry_input(event_payload(), issue_number)
     issue = live_issue(issue_number)
+    author = (issue.get("user") or {}).get("login")
+    if actor != author and actor == retry_actor(author):
+        actor = author  # Owner named only for gh-aw's role gate; admit on the author's own verification.
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if (issue_number <= 0 or not isinstance(allowed, list)
             or not admitted_issue(actor, issue, frozenset(allowed),
