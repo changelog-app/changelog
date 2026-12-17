@@ -33,6 +33,7 @@ final class ShippedFlowsTests: XCTestCase {
     }
     tour.launch("light")
     tour.estimate("estimate-off", prefix: "Next feed estimate is off")
+    account(tour)
     practiceSync(tour)
     practiceStaleStop(tour)
     quickLog(tour)

@@ -133,6 +133,9 @@ targets:
     platform: iOS
     sources:
       - Packages/Core/Tests/CoreTests
+      - App/AccountDeletion.swift
+      - App/AccountJournalFiles.swift
+      - App/AccountService.swift
       - App/BackupFiles.swift
       - App/CareControlIntents.swift
       - App/CareLog.swift

@@ -1,0 +1,63 @@
+import Core
+import Foundation
+import Testing
+
+@MainActor
+struct AccountJournalFilesTests {
+  enum Exit: CaseIterable { case signOut, cancel, failure, keep, erase }
+
+  @Test(arguments: Exit.allCases)
+  func journalsAfterAccountExit(exit: Exit) async throws {
+    let manager = FileManager.default
+    let directory = manager.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? manager.removeItem(at: directory) }
+    let widget = directory.appending(path: "group")
+    let files = AccountJournalFiles(directory: directory) { try CareWidgetFile.erase(in: widget) }
+    let realURL = directory.appending(path: "CareJournal/events.jsonl")
+    let practiceURL = directory.appending(path: "PracticeJournal/events.jsonl")
+    let real = Journal(url: realURL)
+    let practice = Journal(url: practiceURL)
+    let event = CareEvent(kind: .diaper(.wet))
+    try await real.append(event)
+    try await practice.append(event)
+    try CareWidgetFile.write(
+      WidgetSnapshot(summary: Summary(events: [event]), generatedAt: .now), in: widget)
+    let store = QuickLogStore(
+      source: .local(real), widgetPublisher: .discarding, accountFiles: files)
+    await store.refresh()
+    let confirmed = realURL.deletingLastPathComponent().appending(path: "confirmed-ids.json")
+    try JSONEncoder().encode([event.id.uuidString]).write(to: confirmed)
+    let clock = realURL.deletingLastPathComponent().appending(path: "sync-state.json")
+    #expect(manager.fileExists(atPath: clock.path))
+    let upgrade = realURL.deletingLastPathComponent().appending(path: "v1-history-copy")
+    try manager.copyItem(at: realURL, to: upgrade)
+
+    let account = SessionAccountService(
+      state: .signedIn, authenticate: {}, logout: {},
+      deleteRemote: {
+        if exit == .failure { throw AccountRequestError.deletionStatus(502) }
+      }, cleanup: { try await store.cleanUpAccount(eraseThisIPhone: $0) },
+      cancelAuthorization: exit == .cancel)
+    switch exit {
+    case .signOut:
+      try await account.signOut()
+    case .cancel, .failure:
+      await #expect(throws: (any Error).self) {
+        try await account.deleteAccount(eraseThisIPhone: true)
+      }
+    case .keep, .erase:
+      try await account.deleteAccount(eraseThisIPhone: exit == .erase)
+    }
+
+    let erase = exit == .erase
+    #expect((try CareWidgetFile.read(in: widget) == nil) == erase)
+    #expect(store.entries.isEmpty == erase)
+    for url in [confirmed, clock] {
+      #expect(manager.fileExists(atPath: url.path) == (exit == .cancel || exit == .failure))
+    }
+    #expect(manager.fileExists(atPath: upgrade.path) != erase)
+    for url in [realURL, practiceURL] {
+      #expect(try await Journal(url: url).load().map(\.id) == (erase ? [] : [event.id]))
+    }
+  }
+}

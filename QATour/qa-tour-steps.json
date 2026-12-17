@@ -26,6 +26,18 @@
     "dark:timeline-add-menu"
   ],
   [
+    "light:account-caregivers",
+    "light:account-delete-cancel",
+    "light:account-delete-confirmation",
+    "light:account-diagnostics",
+    "light:account-erase-confirmation",
+    "light:account-journal-erased",
+    "light:account-journal-kept",
+    "light:account-more",
+    "light:account-recover-local-cleanup",
+    "light:account-sign-in",
+    "light:account-sign-out",
+    "light:account-unavailable",
     "light:backup-cancel",
     "light:backup-export",
     "light:backup-export-sheet",

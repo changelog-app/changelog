@@ -7,9 +7,9 @@ import {
   channelDelete,
   createProviderTokenCache,
   sendAPNs,
-  signJWT,
   widgets,
 } from "../_shared/apns.ts";
+import { APPLE_ID, signClientSecret } from "../_shared/siwa.ts";
 
 const zeroToken = "0".repeat(64);
 const publicReasons = new Set([
@@ -193,20 +193,13 @@ export function createHandler(env: Env, fetcher: typeof fetch = fetch) {
       );
     }
     await probe("siwa-client-secret", 400, "invalid_grant", async () => {
-      const iss = required("APPLE_TEAM_ID");
-      const aud = "https://appleid.apple.com";
-      const jwt = await signJWT(
+      const jwt = await signClientSecret(
+        required("APPLE_TEAM_ID"),
         required("SIWA_KEY_ID"),
         required("SIWA_PRIVATE_KEY"),
-        {
-          iss,
-          sub: BUNDLE_ID,
-          aud,
-          iat: now,
-          exp: now + 300,
-        },
+        now,
       );
-      const response = await fetcher(`${aud}/auth/token`, {
+      const response = await fetcher(`${APPLE_ID}/auth/token`, {
         method: "POST",
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
