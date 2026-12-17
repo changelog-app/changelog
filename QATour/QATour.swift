@@ -54,17 +54,19 @@ final class QATour {
   }
 
   func launch(
-    _ mode: String, journal: UUID = UUID(), interval: Int = 0, night: String? = nil,
-    hour: String? = nil, extra: [String] = []
+    _ mode: String, journal: UUID = UUID(), interval: Int? = 0, night: String? = nil,
+    useStoredNight: Bool = false, hour: String? = nil, extra: [String] = []
   ) {
     self.mode = mode
     app.launchArguments =
       [
         "-qaJournal", journal.uuidString,
-        "-nightPalette", night ?? (mode == "night" ? "on" : "off"),
-        "-nextFeedIntervalMinutes", String(interval),
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       ] + extra
+    if !useStoredNight {
+      app.launchArguments += ["-nightPalette", night ?? (mode == "night" ? "on" : "off")]
+    }
+    if let interval { app.launchArguments += ["-nextFeedIntervalMinutes", String(interval)] }
     if let hour { app.launchArguments += ["-qaNow", "2026-12-15T\(hour):00"] }
     if mode == "ax5" {
       app.launchArguments += [
@@ -181,6 +183,14 @@ final class QATour {
     try require(element)
     try check(element.isHittable && element.isEnabled, "Control not available: \(element)")
     element.tap()
+  }
+
+  func pressSettingsAction(_ id: String) throws {
+    let target = app.buttons[id]
+    let scroll = app.scrollViews["settingsScroll"]
+    try require(scroll)
+    for _ in 0..<4 where !target.isHittable { scroll.swipeUp() }
+    try press(target)
   }
 
   func reveal(_ targets: [XCUIElement], clearingLogTray: Bool = false) throws {

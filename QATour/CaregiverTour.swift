@@ -142,8 +142,7 @@ extension QATourTests {
   private func archivePreview() {
     step("caregiver-archive-export", flow: "caregivers") {
       press(app.tabBars.buttons["Today"])
-      press(app.buttons["journalMenu"])
-      press(app.buttons["backupSettings"])
+      openBackupFromSettings("settingsExport")
       press(app.buttons["backupArchivedEntries"])
       XCTAssertTrue(app.buttons["backupShare"].waitForExistence(timeout: 5))
       XCTAssertEqual(element("backupCount").label, "132 events")

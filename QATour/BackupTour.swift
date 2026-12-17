@@ -32,9 +32,8 @@ extension ShippedFlowsTests {
 
   @MainActor
   private func openBackupExport(_ tour: QATour) throws {
-    try tour.press(tour.app.buttons["journalMenu"])
-    try tour.press(tour.app.buttons["backupSettings"])
-    try tour.press(tour.app.buttons["backupExport"])
+    try tour.press(tour.app.buttons["settings"])
+    try tour.pressSettingsAction("settingsExport")
   }
 
   @MainActor
@@ -80,42 +79,37 @@ extension ShippedFlowsTests {
   @MainActor
   private func restore(_ tour: QATour) {
     let app = tour.app
-    let settings = app.buttons["backupSettings"]
-    let choose = app.buttons["backupImport"]
+    let settings = app.buttons["settings"]
     let confirm = app.buttons["backupConfirm"]
     tour.step("backup-preview") {
       tour.relaunch()
-      try tour.press(app.buttons["journalMenu"])
       try tour.press(settings)
-      try tour.press(choose)
-      let count = tour.element("backupCount")
-      try tour.require(count)
-      try tour.check(count.label == "2 events", "Wrong event count")
+      try tour.pressSettingsAction("settingsRestore")
+      try checkRestorePreview(tour)
       try tour.require(tour.element("backupRange"))
       try tour.require(tour.element("backupMergeNotice"))
-      try tour.require(confirm)
       try requireSingleCancel(tour)
     }
-    tour.step("backup-cancel") {
+    tour.step("restore-via-settings-cancel") {
       try tour.press(app.buttons["backupCancel"])
       try tour.check(
-        app.navigationBars["Restore preview"].waitForNonExistence(timeout: 10)
-          && !app.navigationBars["Journal backup"].exists, "Backup sheet stayed open")
+        confirm.waitForNonExistence(timeout: 10), "Cancel did not dismiss the preview")
+      try tour.press(app.buttons["settingsDone"])
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.row("Diaper, dirty"))
       try tour.check(tour.rows("").count == 1, "Cancel changed the journal")
     }
-
-    tour.step("backup-restore") {
+    tour.step("restore-via-settings-confirm") {
       try tour.press(tour.tab("Today"))
-      try tour.press(app.buttons["journalMenu"])
       try tour.press(settings)
-      try tour.press(choose)
+      try tour.pressSettingsAction("settingsRestore")
+      try checkRestorePreview(tour)
       try tour.press(confirm)
       try tour.require(tour.labeled("Restored 2 events."))
     }
     tour.step("backup-import-again") {
-      try tour.press(choose)
+      try tour.press(app.buttons["backupImport"])
+      try checkRestorePreview(tour)
       try tour.press(confirm)
       try tour.require(tour.labeled("Already up to date."))
     }
@@ -127,6 +121,15 @@ extension ShippedFlowsTests {
         try tour.check(tour.rows(prefix).count == 1, "Expected one \(prefix)")
       }
     }
+  }
+
+  @MainActor
+  private func checkRestorePreview(_ tour: QATour) throws {
+    try tour.require(tour.app.navigationBars["Restore preview"])
+    let count = tour.element("backupCount")
+    try tour.require(count)
+    try tour.check(count.label == "2 events", "Wrong event count")
+    try tour.require(tour.app.buttons["backupConfirm"])
   }
 }
 
@@ -143,9 +146,7 @@ extension QATourTests {
       press(app.buttons["logDiaper"])
       press(app.buttons["Dirty"])
       assertSaved("Dirty diaper saved on this iPhone")
-      press(app.buttons["journalMenu"])
-      press(app.buttons["backupSettings"])
-      press(app.buttons["backupExport"])
+      openBackupFromSettings("settingsExport")
       XCTAssertTrue(app.buttons["backupShare"].waitForExistence(timeout: 10))
       XCTAssertEqual(element("backupCount").label, "1 event")
       try assertPalette(mode)
@@ -153,12 +154,20 @@ extension QATourTests {
     app.terminate()
     app.launch()
     step("backup-restore-sheet", flow: "backup") {
-      press(app.buttons["journalMenu"])
-      press(app.buttons["backupSettings"])
-      press(app.buttons["backupImport"])
+      openBackupFromSettings("settingsRestore")
       XCTAssertTrue(app.buttons["backupConfirm"].waitForExistence(timeout: 10))
       XCTAssertEqual(element("backupCount").label, "2 events")
       try assertPalette(mode)
     }
+  }
+
+  @MainActor
+  func openBackupFromSettings(_ id: String) {
+    press(app.buttons["settings"])
+    let scroll = app.scrollViews["settingsScroll"]
+    let row = app.buttons[id]
+    XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+    for _ in 0..<4 where !row.isHittable { scroll.swipeUp() }
+    press(row)
   }
 }

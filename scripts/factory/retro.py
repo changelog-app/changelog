@@ -106,7 +106,13 @@ def report(repo, now):
     candidates = [c for c in candidates if c[2] != "issue" or c[1] not in worked]
     # A planned idea waiting for a seat is queued, not stalled (#261, #264): skip it while the cap is full.
     # Assignment moves updated_at, so an assigned idea is measured from assignment.
-    if seats >= int(os.environ.get("ASSIGN_LIMIT") or 3):
+    # A merge frees a seat and the next wake assigns: a queued idea stalls only once a seat has been free that long
+    # (#282 carded 13:47Z, a minute after #343 merged, assigned 13:51Z; same race for #283, #284, #359).
+    released = max((timestamp(p["closed_at"]) for p in api(
+        f"repos/{repo}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30")
+        if p.get("closed_at") and (p["user"]["id"] == COPILOT or p["head"]["ref"].startswith("copilot/"))),
+        default=None)
+    if seats >= int(os.environ.get("ASSIGN_LIMIT") or 3) or released and now - released < health_cards.STALL:
         candidates = [c for c in candidates if c[2] != "issue" or c[1] not in queued]
     lines = [MARKER, ""]
     for line in (ruleset(repo), ADMISSION if admission == "failure" else None):

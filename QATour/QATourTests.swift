@@ -19,6 +19,7 @@ final class QATourTests: TourCase {
       bottleSheet()
       growthAndNotes()
       caregivers(at: mode)
+      captureSettings(mode)
       return finishTour()
     }
     home()
@@ -44,6 +45,7 @@ final class QATourTests: TourCase {
       nursingLastFeedOrder()
     }
     caregivers(at: mode)
+    captureSettings(mode)
     finishTour()
   }
 
@@ -167,7 +169,10 @@ final class QATourTests: TourCase {
   @MainActor
   private func estimate() {
     step("estimate-off", flow: "estimate") {
-      XCTAssertTrue(text(startingWith: "Next feed estimate is off").waitForExistence(timeout: 10), "Off card missing")
+      launch(.light, arguments: ["-nextFeedIntervalMinutes", "0"])
+      let off = app.buttons["nextFeedEstimate"]
+      XCTAssertTrue(off.waitForExistence(timeout: 10), "Off card missing")
+      XCTAssertTrue(off.label.hasPrefix("Next feed estimate is off"))
     }
     step("estimate-on", flow: "estimate") {
       launch(.light, arguments: ["-nextFeedIntervalMinutes", "180"])

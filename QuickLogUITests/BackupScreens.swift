@@ -35,12 +35,7 @@ extension QuickLogScreenshotTests {
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaImportFixture", "YES", "-AppleLocale", "en_US",
       ])
-    let menu = app.buttons["journalMenu"]
-    XCTAssertTrue(menu.waitForExistence(timeout: 10))
-    menu.tap()
-    let choose = app.buttons["huckleberryImport"]
-    XCTAssertTrue(choose.waitForExistence(timeout: 10))
-    choose.tap()
+    openSettingsAction("huckleberryImport", in: app)
     let scroll = app.scrollViews.containing(.button, identifier: "huckleberryConfirm").firstMatch
     XCTAssertTrue(scroll.waitForExistence(timeout: 10))
     for id in [
@@ -73,26 +68,22 @@ extension QuickLogScreenshotTests {
     diaper.tap()
     app.buttons["Dirty"].tap()
     assertSaved("Dirty diaper saved on this iPhone", in: app)
-    app.buttons["journalMenu"].tap()
-    app.buttons["backupSettings"].tap()
-    let action = app.buttons[screen == .export ? "backupExport" : "backupImport"]
-    XCTAssertTrue(action.waitForExistence(timeout: 10))
-    action.tap()
-
-    let scroll = app.scrollViews.containing(.button, identifier: "backupCancel").firstMatch
+    openSettingsAction(screen == .export ? "settingsExport" : "settingsRestore", in: app)
+    let scroll = app.scrollViews.containing(.staticText, identifier: "backupCount").firstMatch
     XCTAssertTrue(scroll.waitForExistence(timeout: 10))
     let viewport = scroll.frame.intersection(app.frame)
     let required: [String]
     switch screen {
     case .export:
       required = [
-        "backupCount", "backupRange", "backupExportNotice", "backupShare", "backupCancel",
+        "backupCount", "backupRange", "backupExportNotice", "backupShare",
       ]
     case .restore:
       required = [
-        "backupCount", "backupRange", "backupMergeNotice", "backupConfirm", "backupCancel",
+        "backupCount", "backupRange", "backupMergeNotice", "backupConfirm",
       ]
     }
+    XCTAssertTrue(app.buttons["backupCancel"].isHittable)
     for id in required {
       let target = element(id, in: app)
       XCTAssertTrue(target.waitForExistence(timeout: 10), id)
@@ -118,8 +109,19 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(cancel.firstMatch.label, "Cancel")
     XCTAssertFalse(app.buttons["backupDone"].exists)
     cancel.firstMatch.tap()
-    let dismissed = app.buttons["journalMenu"].wait(for: \.isHittable, toEqual: true, timeout: 10)
-    XCTAssertTrue(dismissed, "Cancel did not dismiss the sheet")
+    let dismissed = app.buttons["settingsDone"].wait(for: \.isHittable, toEqual: true, timeout: 10)
+    XCTAssertTrue(dismissed, "Cancel did not return to Settings")
     return dismissed
+  }
+
+  @MainActor
+  private func openSettingsAction(_ id: String, in app: XCUIApplication) {
+    app.buttons["settings"].tap()
+    let scroll = app.scrollViews["settingsScroll"]
+    XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+    let action = app.buttons[id]
+    for _ in 0..<4 where !action.isHittable { scroll.swipeUp() }
+    XCTAssertTrue(action.isHittable)
+    action.tap()
   }
 }

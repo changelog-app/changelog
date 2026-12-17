@@ -33,6 +33,10 @@ flowchart LR
     APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
 
+| App view | Responsibility |
+|---|---|
+| `App/SettingsView.swift` | Pebble Settings sheet on Today. Uses existing app preferences and shared backup screens. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past pumps, pump amounts, diapers, measurements, notes and corrections.
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
@@ -425,7 +429,8 @@ README updates in one PR with `humanizer`, manually: retro has no approved
 PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):
 one #79 card for the oldest eligible item after four hours without
 progress; ideas with an open native `blocked_by` are skipped, planned ideas
-waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full) are skipped, and
+waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full, or a Copilot PR
+closed under four hours ago, so the next wake can assign) are skipped, and
 an idea with an open PR that closes it is measured by that PR. A missed canary
 uses the same path.
 

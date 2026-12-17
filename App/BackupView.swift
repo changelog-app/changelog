@@ -2,18 +2,29 @@ import Core
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct BackupView: View {
+struct BackupContent: View {
+  enum Start: String {
+    case export = "Export backup"
+    case restore = "Restore backup"
+  }
+
   let store: QuickLogStore
+  let start: Start
   @Environment(\.dismiss) private var dismiss
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
-  @AppStorage("bottleVolumeUnit") private var volumeUnit = VolumeUnit.milliliters
-  @AppStorage("growthUnits") private var growthUnits = GrowthUnits.metric
+  private var preferences = SettingsPreferences()
 
-  private enum Page {
-    case home
+  private enum Preview {
     case export(BackupPreview)
     case restore(BackupPreview)
+
+    var title: String {
+      switch self {
+      case .export: Start.export.rawValue
+      case .restore: "Restore preview"
+      }
+    }
   }
   private enum Operation: String {
     case readJournal = "Reading journal…"
@@ -30,52 +41,60 @@ struct BackupView: View {
       }
     }
   }
-  @State private var page: Page = .home
+  @State private var page: Preview?
   @State private var busy: Operation?
   @State private var message: String?
   @State private var importing = false
   @State private var share: BackupExport?
   @State private var archives: [UUID] = []
   @State private var archiveJournal: Journal?
+  @State private var didStart = false
+  @State private var didShare = false
+
+  init(store: QuickLogStore, start: Start) {
+    self.store = store
+    self.start = start
+  }
 
   var body: some View {
-    NavigationStack {
-      ScrollView {
-        VStack(alignment: .leading, spacing: Pebble.Spacing.cardPaddingHorizontal) {
-          if let busy {
-            ProgressView(busy.rawValue)
-          } else {
-            content
-          }
-          if let message {
-            Text(message)
-              .font(.body.weight(.medium))
-              .accessibilityIdentifier("backupResult")
-          }
+    ScrollView {
+      VStack(alignment: .leading, spacing: Pebble.Spacing.cardPaddingHorizontal) {
+        if let busy {
+          ProgressView(busy.rawValue)
+        } else if let page {
+          content(page)
+        } else if !didShare {
+          restartAction
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Pebble.Spacing.screenMargin)
+        result
       }
-      .foregroundStyle(palette.textPrimary)
-      .background { PebbleBackground() }
-      .navigationTitle(title)
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        if case .home = page {
-          ToolbarItem(placement: .confirmationAction) {
-            Button("Done") { dismiss() }
-              .accessibilityIdentifier("backupDone")
-              .disabled(busy != nil)
-          }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(Pebble.Spacing.screenMargin)
+    }
+    .foregroundStyle(palette.textPrimary)
+    .background { PebbleBackground() }
+    .navigationTitle(didShare ? "Journal backup" : (page?.title ?? start.rawValue))
+    .navigationBarTitleDisplayMode(.inline)
+    .navigationBarBackButtonHidden(busy != nil)
+    .toolbar {
+      if page != nil {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("Cancel") { dismiss() }
+            .accessibilityIdentifier("backupCancel")
+            .disabled(busy != nil)
+        }
+      } else if didShare {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") { dismiss() }
+            .accessibilityIdentifier("backupDone")
         }
       }
     }
-    .interactiveDismissDisabled(busy != nil)
-    .task { await loadArchives() }
+    .accessibilityHidden(scenePhase != .active)
     .overlay {
       if scenePhase != .active { palette.background.ignoresSafeArea() }
     }
-    .presentationBackground(palette.background)
+    .interactiveDismissDisabled(busy != nil)
     .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
       switch result {
       case .success(let url):
@@ -89,42 +108,54 @@ struct BackupView: View {
     .sheet(item: $share) { export in
       BackupShareSheet(export: export) { finishShare($0) }
     }
-  }
-
-  private var title: String {
-    switch page {
-    case .home: "Journal backup"
-    case .export: "Export backup"
-    case .restore: "Restore preview"
+    .task(id: scenePhase) {
+      guard scenePhase == .active, !didStart else { return }
+      didStart = true
+      switch start {
+      case .export:
+        await loadArchives()
+        if archives.isEmpty && message == nil { readJournal() }
+      case .restore: chooseFile()
+      }
     }
   }
 
-  @ViewBuilder private var content: some View {
-    switch page {
-    case .home:
+  @ViewBuilder private var restartAction: some View {
+    switch start {
+    case .export:
+      SettingsAction("Export backup", symbol: "square.and.arrow.up", action: readJournal)
+        .accessibilityIdentifier("backupExport")
       if store.syncEnabled {
-        Text("Save a copy of your practice journal.")
-      } else {
-        Text("Save a copy of your journal, or bring in a backup from Files.")
-      }
-      action("Export backup", symbol: "square.and.arrow.up", id: "backupExport") {
-        run(.readJournal) {
-          let backup = try await store.backup(volumeUnit: volumeUnit, growthUnits: growthUnits)
-          page = .export(await BackupFiles.shared.preview(backup))
-        }
+        Text("Export saves a copy of your practice journal.")
       }
       archiveExports
+    case .restore:
       if !store.syncEnabled {
-        action("Restore from Files", symbol: "folder", id: "backupImport", perform: chooseFile)
+        SettingsAction("Restore backup", symbol: "folder", action: chooseFile)
+          .accessibilityIdentifier("backupImport")
+          .disabled(importing)
       }
+    }
+  }
+
+  @ViewBuilder private var result: some View {
+    if let message {
+      Text(message)
+        .font(.body.weight(.medium))
+        .accessibilityIdentifier("backupResult")
+    }
+  }
+
+  @ViewBuilder private func content(_ page: Preview) -> some View {
+    switch page {
     case .export(let preview):
       summary(preview)
       Text("Anyone with this file can read your journal, including notes and entries you removed.")
         .accessibilityIdentifier("backupExportNotice")
-      action("Share backup", symbol: "square.and.arrow.up", id: "backupShare") {
+      SettingsAction("Share backup", symbol: "square.and.arrow.up") {
         run(.prepareShare) { try await prepareShare(preview.backup) }
       }
-      cancel
+      .accessibilityIdentifier("backupShare")
     case .restore(let preview):
       summary(preview)
       Text("Existing events stay on this iPhone. Matching events won’t be added twice.")
@@ -132,10 +163,11 @@ struct BackupView: View {
       if unitsWillChange(preview.backup) {
         Text("Restoring also changes your display units to the ones shown above.")
       }
-      action("Restore backup", symbol: "square.and.arrow.down", id: "backupConfirm") {
+      SettingsAction("Restore backup", symbol: "square.and.arrow.down") {
         apply(preview.backup)
       }
-      cancel
+      .accessibilityIdentifier("backupConfirm")
+      .disabled(store.syncEnabled)
     }
   }
 
@@ -169,30 +201,19 @@ struct BackupView: View {
   }
 
   private func unitsWillChange(_ backup: Backup) -> Bool {
-    volumeUnit != backup.volumeUnit || growthUnits != backup.growthUnits
+    preferences.volumeUnit != backup.volumeUnit || preferences.growthUnits != backup.growthUnits
   }
 
-  private var cancel: some View {
-    Button("Cancel") { dismiss() }
-      .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget)
-      .accessibilityIdentifier("backupCancel")
-  }
-
-  private func action(
-    _ title: String, symbol: String, id: String, perform: @escaping () -> Void
-  ) -> some View {
-    Button(action: perform) {
-      Label(title, systemImage: symbol)
-        .font(.headline)
-        .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget)
-        .padding(.horizontal)
-        .padding(.vertical, 4)
+  private func readJournal() {
+    run(.readJournal) {
+      let backup = try await store.backup(
+        volumeUnit: preferences.volumeUnit, growthUnits: preferences.growthUnits)
+      page = .export(await BackupFiles.shared.preview(backup))
     }
-    .buttonStyle(PebbleButtonStyle(radius: Pebble.Radius.estimateBox))
-    .accessibilityIdentifier(id)
   }
 
   private func chooseFile() {
+    guard !store.syncEnabled, busy == nil, !importing else { return }
     message = nil
     #if DEBUG && targetEnvironment(simulator)
       if let fixture = QAHooks.backupFixture {
@@ -213,10 +234,11 @@ struct BackupView: View {
   }
 
   private func apply(_ backup: Backup) {
+    guard !store.syncEnabled else { return }
     run(.restore) {
       let changedUnits = unitsWillChange(backup)
       let count = try await store.restore(backup)
-      page = .home
+      page = nil
       var result: String
       switch count {
       case 0: result = changedUnits ? "All events were already here." : "Already up to date."
@@ -247,7 +269,9 @@ struct BackupView: View {
     message = text
     AccessibilityNotification.Announcement(text).post()
   }
+}
 
+extension BackupContent {
   private static func message(for error: any Error, during operation: Operation) -> String {
     switch error {
     case BackupError.unsupportedVersion: "This backup needs a newer version of Changelog."
@@ -268,7 +292,7 @@ struct BackupView: View {
   }
 }
 
-extension BackupView {
+extension BackupContent {
   private func loadArchives() async {
     guard let directory = store.accountFiles?.directory else { return }
     do {
@@ -286,14 +310,17 @@ extension BackupView {
       ForEach(Array(archives.enumerated()), id: \.element) { index, id in
         let title =
           archives.count == 1 ? "Export archived entries" : "Export archived entries (\(index + 1))"
-        action(title, symbol: "archivebox", id: "backupArchivedEntries") {
+        SettingsAction(title, symbol: "archivebox") {
           run(.readJournal) {
             let events = try await archiveJournal.archivedEvents(logID: id)
             page = .export(
               BackupPreview(
-                Backup(events: events, volumeUnit: volumeUnit, growthUnits: growthUnits)))
+                Backup(
+                  events: events, volumeUnit: preferences.volumeUnit,
+                  growthUnits: preferences.growthUnits)))
           }
         }
+        .accessibilityIdentifier("backupArchivedEntries")
       }
     }
   }
@@ -315,7 +342,9 @@ extension BackupView {
     switch outcome {
     case .failed: report("Couldn’t share the backup. Try again.")
     case .shared:
-      page = .home
+      SettingsPreferences.recordBackupShare(completed: true, failed: false)
+      page = nil
+      didShare = true
       report("Backup shared.")
     case .cancelled: break
     }
