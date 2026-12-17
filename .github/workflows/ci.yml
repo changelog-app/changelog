@@ -297,9 +297,11 @@ jobs:
 
   paths:
     # Owner 2026-12-15: factory/docs-only PRs skip ci-ios. Any doubt or failure → ci-ios runs.
+    # Retro 2026-12-17: PR shards wait here (4 min, then while Copilot still works, ≤60 min) so a newer push
+    # cancels the run before it takes a Mac.
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 70
     permissions:
       contents: read
       pull-requests: read
@@ -319,6 +321,13 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: python3 -I scripts/ci_paths.py skip | tee -a "$GITHUB_OUTPUT"
+      - name: Wait for the last push and Copilot's session
+        if: github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 -I scripts/ci_paths.py debounce
 
   resolve:
     if: >-
