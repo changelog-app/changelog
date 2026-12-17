@@ -115,8 +115,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
     XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Nursing"))
     XCTAssertTrue(rows.element(boundBy: 1).label.hasPrefix("Pump"))
-    XCTAssertTrue(stopNursing.isHittable)
-    XCTAssertTrue(stopPump.isHittable)
+    XCTAssertTrue(stopNursing.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    XCTAssertTrue(stopPump.wait(for: \.isHittable, toEqual: true, timeout: 10))
     app.tabBars.buttons["Today"].tap()
 
     let pump = element("runningPump", in: app)
