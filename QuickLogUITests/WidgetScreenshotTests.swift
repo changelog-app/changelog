@@ -1,32 +1,62 @@
 import XCTest
 
 final class WidgetScreenshotTests: XCTestCase {
+  private enum HomeSize: String, CaseIterable {
+    case small, medium, large
+
+    var galleryPage: Int {
+      switch self {
+      case .small: 0
+      case .medium: 1
+      case .large: 2
+      }
+    }
+  }
+
   @MainActor
   func testSyntheticWidgets() throws {
-    let env = ProcessInfo.processInfo.environment
-    try XCTSkipUnless(env["FRESH_WIDGET_SIMULATOR"] == "1", "Requires a fresh widget simulator.")
-    let app = try launchOnFreshSimulator(.light, gate: "FRESH_WIDGET_SIMULATOR")
+    let app = try launchOnFreshSimulator(
+      .light, estimateEnabled: true, arguments: ["-bottleVolumeUnit", "milliliters"],
+      gate: "FRESH_WIDGET_SIMULATOR")
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     XCUIDevice.shared.press(.home)
-    assertNoWidget(on: springboard, row: "Diaper")
+    assertNoWidget(on: springboard)
 
-    app.activate()
-    let seedStart = Date()
-    seedJournal(app)
-    XCUIDevice.shared.press(.home)
+    for size in HomeSize.allCases {
+      app.activate()
+      let seedStart = Date()
+      seedJournal(app)
+      app.buttons["stopNursing"].tap()
+      assertSaved("Feed saved on this iPhone", in: app)
+      app.buttons["logBottle"].tap()
+      app.buttons["amountChip120"].tap()
+      app.buttons["saveBottle"].tap()
+      assertSaved("Bottle saved on this iPhone", in: app)
+      XCUIDevice.shared.press(.home)
 
-    // Home Screen only (coordinator 2026-12-17): the Lock Screen posterboard editor failed at a
-    // different SpringBoard step each CI run, so its capture is re-filed as #358.
-    try addHomeWidget(on: springboard)
-    try capture(on: springboard, row: "Diaper", family: "home", mode: "light", since: seedStart)
-    // Place once, capture both appearances: a second fresh simulator costs a 7-11 min
-    // first-boot migration (coordinator 2026-12-16: widgets run in ci-ios-screens).
-    // Widgets follow the system. ci-ios-screens runs this pass last: after this switch, later
-    // app launches stayed light (runs 49981680020, 49992068582).
-    XCUIDevice.shared.appearance = .dark
-    settle()
-    try capture(on: springboard, row: "Diaper", family: "home", mode: "dark", since: seedStart)
+      try addHomeWidget(size, on: springboard)
+      try capture(size, running: false, on: springboard, since: seedStart)
+
+      app.activate()
+      app.buttons["logNursing"].tap()
+      app.buttons["Left"].tap()
+      XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
+      app.tabBars.buttons["Timeline"].tap()
+      XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
+      XCUIDevice.shared.press(.home)
+      try capture(size, running: true, on: springboard, since: seedStart)
+      section("Feed started", on: springboard).tap()
+      XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+      XCTAssertTrue(
+        app.tabBars.buttons["Today"].wait(for: \.isSelected, toEqual: true, timeout: 10),
+        "Widget tap must leave Timeline")
+
+      if size != .large {
+        XCUIDevice.shared.press(.home)
+        try removeWidget(on: springboard)
+      }
+    }
   }
 
   /// Let SpringBoard finish redrawing after an editor, appearance, or screen change.
@@ -36,14 +66,14 @@ final class WidgetScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func assertNoWidget(on springboard: XCUIApplication, row: String) {
+  private func assertNoWidget(on springboard: XCUIApplication) {
     XCTAssertFalse(label("Care times", on: springboard).exists, "Care times already placed")
-    XCTAssertFalse(widget(on: springboard, row: row).exists, "Care times already shows data")
+    XCTAssertFalse(section("Diaper", on: springboard).exists, "Care times already shows data")
     XCTAssertFalse(emptyWidget(on: springboard).exists, "Care times already placed without data")
   }
 
   @MainActor
-  private func addHomeWidget(on springboard: XCUIApplication) throws {
+  private func addHomeWidget(_ size: HomeSize, on springboard: XCUIApplication) throws {
     springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
       .press(forDuration: 1.5)
     let done = label("Done", on: springboard)
@@ -57,58 +87,65 @@ final class WidgetScreenshotTests: XCTestCase {
     search.tap()
     search.typeText("Changelog")
     try tapGalleryResult(on: springboard, family: "home")
-    // Changelog offers only systemSmall in the Home Screen gallery.
+    let add = label("Add Widget", on: springboard)
+    try requireVisible(add, "widget size chooser", on: springboard, family: size.rawValue)
+    let right = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+    let left = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+    for _ in 0..<size.galleryPage {
+      right.press(forDuration: 0.05, thenDragTo: left)
+      settle()
+    }
     try tap("Add Widget", on: springboard, family: "home")
     try tap("Done", on: springboard, family: "home")
   }
 
   @MainActor
-  private func capture(
-    on springboard: XCUIApplication, row: String, family: String, mode: String,
-    since seedStart: Date
-  ) throws {
-    let placed = widget(on: springboard, row: row)
-    if !placed.waitForExistence(timeout: 10) || !placed.isHittable {
-      if emptyWidget(on: springboard).exists {
-        XCTFail("Placed but empty: \(family)\n\(springboard.debugDescription)")
-      }
-      try requireVisible(placed, "installed widget", on: springboard, family: family, wait: false)
-    }
-    let combined = placed.label
-    XCTAssertFalse(combined.contains("Not logged"), "Placed but empty: \(family)\n\(combined)")
-    let rows =
-      combined.components(separatedBy: "Feed started").last?
-      .components(separatedBy: row) ?? []
-    // Allow whole-minute rounding, but never accept the gallery's 8 min / 45 min sample.
-    let limit = min(300, Date().timeIntervalSince(seedStart) + 60)
-    XCTAssertEqual(rows.count, 2, "Expected two widget rows: \(combined)")
-    for rowText in rows {
-      let age = try XCTUnwrap(relativeAge(in: rowText), "Missing relative age: \(combined)")
-      XCTAssertLessThanOrEqual(Double(age), limit, "Stale \(family) widget: \(combined)")
-    }
-    let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-    attachment.name = "widget-\(family)-\(mode)"
-    attachment.lifetime = .keepAlways
-    add(attachment)
-  }
-
-  private func relativeAge(in text: String) -> Int? {
-    let minutesPattern = #"(?:(\d+)\s*m(?:in(?:ute)?s?)?\.?\s*(?:,\s*|and\s+)?)?"#
-    let secondsPattern = #"(?:(\d+)\s*s(?:ec(?:ond)?s?)?\.?\s*)?"#
-    guard let pattern = try? Regex(#"\W*"# + minutesPattern + secondsPattern + #"ago\W*"#),
-      let match = text.wholeMatch(of: pattern),
-      match[1].substring != nil || match[2].substring != nil,
-      let minutes = Int(match[1].substring ?? "0"), minutes <= 5,
-      let seconds = Int(match[2].substring ?? "0"), seconds < 60
-    else { return nil }
-    return minutes * 60 + seconds
+  private func removeWidget(on springboard: XCUIApplication) throws {
+    section("Feed started", on: springboard).press(forDuration: 1.5)
+    try tap("Remove Widget", on: springboard, family: "home")
+    try tap("Remove", on: springboard, family: "home")
+    XCTAssertTrue(section("Feed started", on: springboard).waitForNonExistence(timeout: 10))
   }
 
   @MainActor
-  private func widget(on springboard: XCUIApplication, row: String) -> XCUIElement {
-    springboard.descendants(matching: .any).matching(
-      NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Feed started", row)
-    ).firstMatch
+  private func capture(
+    _ size: HomeSize, running: Bool, on springboard: XCUIApplication, since seedStart: Date
+  ) throws {
+    let feed = section(running ? "Feed started" : "Last feed", on: springboard)
+    let diaper = section("Diaper", on: springboard)
+    // WidgetKit can coalesce reloads after the journal save.
+    _ = feed.waitForExistence(timeout: 60)
+    try requireVisible(feed, "current feed", on: springboard, family: size.rawValue, wait: false)
+    try requireVisible(diaper, "current diaper", on: springboard, family: size.rawValue)
+    let recent = section("Recent entries", on: springboard)
+    XCTAssertEqual(recent.exists, size == .large, "Wrong widget gallery page")
+    let estimate = section("Next feed estimate", on: springboard)
+    XCTAssertEqual(estimate.exists, size != .small && !running, "Unexpected estimate row")
+    if size != .small {
+      XCTAssertTrue(feed.label.contains(running ? "Nursing, left" : "120 mL"), feed.label)
+    }
+    // Must see the fresh journal, not the gallery fixture. SpringBoard can flatten sections.
+    let limit = min(7, Int(Date().timeIntervalSince(seedStart) / 60) + 1)
+    let age = #"(?i)\b(just now|[0-"# + String(limit) + #"] min ago)\b"#
+    XCTAssertNotNil(diaper.label.range(of: age, options: .regularExpression), diaper.label)
+    let seconds = #"(?i)\b\d+\s*s(ec(ond)?s?)?\b"#
+    for text in [feed.label, diaper.label] {
+      XCTAssertNil(text.range(of: seconds, options: .regularExpression), text)
+    }
+    for mode in ["light", "dark"] {
+      XCUIDevice.shared.appearance = mode == "light" ? .light : .dark
+      settle()
+      let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+      attachment.name = "widget-home-\(size.rawValue)-\(running ? "running" : "idle")-\(mode)"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+  }
+
+  @MainActor
+  private func section(_ title: String, on springboard: XCUIApplication) -> XCUIElement {
+    springboard.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS[c] %@", title)).firstMatch
   }
 
   @MainActor

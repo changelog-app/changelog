@@ -93,7 +93,7 @@ private struct CareWidgetView: View {
         if date <= entry.date {
           Text(MinuteText.ago(date, now: entry.date))
         } else {
-          Text(date, style: .time)
+          Text(date, format: .dateTime.hour().minute())
         }
       } else {
         Text("Not logged")

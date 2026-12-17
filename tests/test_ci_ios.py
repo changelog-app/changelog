@@ -258,7 +258,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
     shots += [f"account-{mode}-{screen}" for mode in ("light", "dark", "night", "ax") for screen in ("signin", "delete")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
-    shots += [f"widget-home-{mode}" for mode in ("light", "dark")]
+    shots += [f"widget-home-{size}-{state}-{mode}" for size in ("small", "medium", "large")
+              for state in ("idle", "running") for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "night", "ax")]
 
@@ -349,7 +350,8 @@ esac
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
                         "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
-                        "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete"):
+                        "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete",
+                        "widget-home-medium-running-dark"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)

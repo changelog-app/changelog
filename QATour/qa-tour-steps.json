@@ -112,7 +112,8 @@
     "light:timeline-remove-confirmation",
     "light:timeline-removed",
     "light:timeline-restored",
-    "light:today-end"
+    "light:today-end",
+    "light:widget-opens-today"
   ],
   [
     "night:automatic-night",
