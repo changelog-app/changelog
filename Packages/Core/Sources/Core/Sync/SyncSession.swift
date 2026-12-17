@@ -76,15 +76,18 @@ public actor SyncSession {
   public func prepare() async throws {
     guard !prepared else { return }
     if isPractice {
-      let lines = try Self.seeds.map {
-        guard let line = String(data: try Journal.line(for: $0), encoding: .utf8) else {
-          throw JournalError.corrupted
-        }
-        return line
-      }
-      try await journal.seedPracticeIfEmpty(lines)
+      try await journal.seedPracticeIfEmpty(Self.practiceSeedLines())
     }
     prepared = true
+  }
+
+  static func practiceSeedLines() throws -> [String] {
+    try seeds.map {
+      guard let line = String(data: try Journal.line(for: $0), encoding: .utf8) else {
+        throw JournalError.corrupted
+      }
+      return line
+    }
   }
 
   public func snapshot() async throws -> SyncStateSnapshot {

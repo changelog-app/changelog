@@ -232,6 +232,17 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 
 ## 10. Screens
 
+### Caregivers (More)
+
+With real-data sync off, label the journal “Practice journal” and keep Today
+on the local journal. Show the invite as a QR with a text countdown. VoiceOver
+reads the time remaining, never the code. After expiry, offer “New code”.
+
+Scanning asks the partner to sign in and choose a display name. Show “Waiting
+for approval” until the owner approves. Then show the count and date range
+of local entries before offering Add or Archive. Explain that archived entries
+stay off the shared timeline and can be exported from Journal backup.
+
 ### Today (Quick log), with a feed running
 
 Today offers "Add note". Find Caregivers in More. Show
