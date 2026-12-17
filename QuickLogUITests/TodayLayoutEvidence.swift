@@ -151,11 +151,7 @@ extension QuickLogScreenshotTests {
       let bottom = accessibility ? viewport.maxY : min(viewport.maxY, dockTop(app))
       let fullyVisible = viewport.contains(estimate.frame) && estimate.frame.maxY <= bottom
       if estimate.exists, fullyVisible, estimate.isHittable {
-        XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-        XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
-        let version = scroll.staticTexts
-          .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
-        XCTAssertFalse(version.firstMatch.exists, "Today must not show the app version.")
+        assertEstimateContent(estimate, in: scroll)
         let shot = try capture(
           app, scroll: scroll, named: name, palette: palette,
           outline: outlineRGB.map { (estimate, $0) })
@@ -171,6 +167,15 @@ extension QuickLogScreenshotTests {
     return try capture(
       app, scroll: scroll, named: name, palette: palette,
       outline: outlineRGB.map { (estimate, $0) })
+  }
+
+  @MainActor
+  private func assertEstimateContent(_ estimate: XCUIElement, in scroll: XCUIElement) {
+    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
+    XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
+    let version = scroll.staticTexts
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
+    XCTAssertFalse(version.firstMatch.exists, "Today must not show the app version.")
   }
 
   @MainActor
