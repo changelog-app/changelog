@@ -41,7 +41,7 @@ struct LiveMembershipClient: MembershipClient {
     guard userID == caller, session.user.id == caller else { throw MembershipError.unavailable }
     let transport = Self.transport
     let database = PostgrestClient(
-      url: url.appending(path: "rest/v1"), headers: ["apikey": key],
+      url: url.appending(path: "rest/v1"), headers: ["apikey": key], logger: nil,
       fetch: { try await transport.data(for: $0) }
     ).setAuth(session.accessToken)
     let value = try await operation(database)
@@ -84,7 +84,11 @@ struct LiveMembershipClient: MembershipClient {
       "code": .string(code), "display_name": try .string(checkedName(displayName)),
       "caregiver_id": .string(caregiverID.uuidString), "practice": .bool(practice),
     ]
-    return try await request { try await $0.rpc("accept_invite", params: params).execute().value }
+    do {
+      return try await request { try await $0.rpc("accept_invite", params: params).execute().value }
+    } catch let error as PostgrestError where error.code == "22023" {
+      throw MembershipError.invalidInvite
+    }
   }
 
   private func status(_ database: PostgrestClient, _ logID: UUID) async throws -> MembershipStatus {
@@ -138,7 +142,8 @@ struct LiveMembershipClient: MembershipClient {
       var cursor: UUID?
       while true {
         try Task.checkCancellation()
-        let query = database.from("events").select("id,line").eq("log_id", value: logID)
+        let query = database.from("events").select("id,line,logs!inner(practice)")
+          .eq("log_id", value: logID).eq("logs.practice", value: practice)
         if let cursor { _ = query.gt("id", value: cursor) }
         let rows: [Row] = try await query.order("id").limit(500).execute().value
         guard let last = rows.last else { break }

@@ -37,6 +37,7 @@ from unnest(array['public.create_invite(uuid)', 'public.accept_invite(text,text,
 
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
+select throws_ok('select * from membership_private.recovery', '42501', null, 'anon cannot read recovery mappings');
 select throws_ok(statement, '42501', null, 'anon denied ' || op || ' on ' || relation)
 from denied_operations order by relation, op;
 select throws_ok(statement, '42501', null, 'anon cannot call ' || rpc)
@@ -58,6 +59,8 @@ set local request.jwt.claims to '{"role":"authenticated"}';
 select throws_ok('select create_log(''Guest'', gen_random_uuid(), false)', '42501', null,
                  'authenticated role without user ID cannot create a log');
 set local request.jwt.claims to '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
+select throws_ok('select * from membership_private.recovery', '42501', null,
+                 'authenticated clients cannot read recovery mappings directly');
 select throws_ok('select create_log(''Guest'', gen_random_uuid(), true)', '42501', null,
                  'account without a linked Apple identity cannot create a log');
 select throws_ok('select accept_invite(''synthetic'', ''Guest'', gen_random_uuid(), true)', '42501', null,

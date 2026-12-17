@@ -91,8 +91,11 @@ import XCTest
       let rejoined = try await guest.recoverLog(caregiverID: caregiverID)
       XCTAssertEqual(rejoined?.logID, log)
       XCTAssertNotEqual(original?.joinID, rejoined?.joinID)
-      _ = try await guest.createLog(displayName: "Guest", caregiverID: caregiverID)
-      await assertDenied(.unavailable) { _ = try await guest.recoverLog(caregiverID: caregiverID) }
+      await assertDenied(.unavailable) {
+        _ = try await guest.createLog(displayName: "Guest", caregiverID: caregiverID)
+      }
+      let restored = try await guest.recoverLog(caregiverID: caregiverID)
+      XCTAssertEqual(restored, rejoined)
     }
 
     private func assertDenied(

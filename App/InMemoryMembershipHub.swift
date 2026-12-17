@@ -4,7 +4,7 @@
   @MainActor
   final class InMemoryMembershipHub {
     private struct Member {
-      let caregiverID: UUID
+      let recoveryNonce: UUID
       let joinID: UUID
       let displayName: String
       var status: MembershipStatus
@@ -35,7 +35,7 @@
       ownerCaregiverID: UUID = UUID(), ownerJoinID: UUID = UUID()
     ) {
       let owner = Member(
-        caregiverID: ownerCaregiverID, joinID: ownerJoinID, displayName: "Owner", status: .owner)
+        recoveryNonce: ownerCaregiverID, joinID: ownerJoinID, displayName: "Owner", status: .owner)
       logs[logID] = Log(practice: practice, members: [ownerID: owner], lines: lines)
     }
 
@@ -66,7 +66,7 @@
         let id = try caller()
         let matches = hub.logs.compactMap { logID, log -> RecoveredMembership? in
           guard log.practice == practice, let member = log.members[id],
-            member.caregiverID == caregiverID
+            member.recoveryNonce == caregiverID
           else { return nil }
           return RecoveredMembership(logID: logID, joinID: member.joinID)
         }
@@ -75,8 +75,12 @@
       }
 
       func createLog(displayName: String, caregiverID: UUID) throws -> UUID {
+        guard try recoverLog(caregiverID: caregiverID) == nil else {
+          throw MembershipError.unavailable
+        }
         let owner = try Member(
-          caregiverID: caregiverID, joinID: hub.makeJoinID(), displayName: checkedName(displayName),
+          recoveryNonce: caregiverID, joinID: hub.makeJoinID(),
+          displayName: checkedName(displayName),
           status: .owner)
         let id = UUID()
         hub.logs[id] = try Log(practice: practice, members: [caller(): owner], lines: [])
@@ -96,11 +100,10 @@
         let name = try checkedName(displayName)
         guard MembershipInvite.validCode(code), let invite = hub.invites[code],
           hub.now() < invite.expiresAt, let log = hub.logs[invite.logID], log.practice == practice,
-          log.members[id] == nil,
-          !log.members.values.contains(where: { $0.caregiverID == caregiverID })
+          log.members[id] == nil, try recoverLog(caregiverID: caregiverID) == nil
         else { throw MembershipError.invalidInvite }
         hub.logs[invite.logID]?.members[id] = Member(
-          caregiverID: caregiverID, joinID: hub.makeJoinID(), displayName: name, status: .pending)
+          recoveryNonce: caregiverID, joinID: hub.makeJoinID(), displayName: name, status: .pending)
         hub.invites.removeValue(forKey: code)
         return invite.logID
       }

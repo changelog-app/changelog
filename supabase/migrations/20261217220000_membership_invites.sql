@@ -1,3 +1,19 @@
+create schema membership_private;
+revoke all on schema membership_private from public, anon, authenticated;
+create table membership_private.recovery (
+  log_id uuid not null,
+  user_id uuid not null,
+  nonce_hash bytea not null,
+  practice boolean not null,
+  primary key (log_id, user_id),
+  unique (user_id, practice, nonce_hash),
+  foreign key (log_id, user_id) references public.members(log_id, user_id) on delete cascade
+);
+alter table membership_private.recovery enable row level security;
+revoke all on membership_private.recovery from public, anon, authenticated;
+
+-- The original argument name is wire-compatible. It supplies a private recovery nonce,
+-- never a public attribution ID. A new membership gets a new server-generated caregiver_id.
 create or replace function public.create_log(display_name text, caregiver_id uuid, practice boolean)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
@@ -9,7 +25,9 @@ begin
   end if;
   insert into public.logs(owner_id, practice) values (caller, $3) returning id into new_log;
   insert into public.members(log_id, user_id, caregiver_id, display_name, role, status)
-    values (new_log, caller, $2, btrim($1), 'owner', 'active');
+    values (new_log, caller, gen_random_uuid(), btrim($1), 'owner', 'active');
+  insert into membership_private.recovery(log_id, user_id, nonce_hash, practice)
+    values (new_log, caller, sha256(uuid_send($2)), $3);
   return new_log;
 end;
 $$;
@@ -52,9 +70,13 @@ begin
       and i.expires_at > clock_timestamp() and i.consumed_by is null
       and not exists (select from public.members m where m.log_id = l.id and m.user_id = caller)
     returning i.log_id
+  ), admitted as (
+    insert into public.members(log_id, user_id, caregiver_id, display_name, role, status)
+      select c.log_id, caller, gen_random_uuid(), btrim($2), 'member', 'pending' from consumed c
+      returning log_id
   )
-  insert into public.members(log_id, user_id, caregiver_id, display_name, role, status)
-    select c.log_id, caller, $3, btrim($2), 'member', 'pending' from consumed c
+  insert into membership_private.recovery(log_id, user_id, nonce_hash, practice)
+    select a.log_id, caller, sha256(uuid_send($3)), $4 from admitted a
     returning log_id into joined;
   if joined is null then
     raise exception 'Invalid invite' using errcode = '22023';
@@ -73,14 +95,13 @@ language sql stable security definer set search_path = '' as $$
   ), 'removed');
 $$;
 
-alter table public.members add column join_id uuid not null default gen_random_uuid();
-
--- A fresh row gets a fresh receipt, even when the same account rejoins the same log.
 create function public.membership_for_caregiver(caregiver_id uuid, practice boolean)
 returns table(log_id uuid, join_id uuid)
 language sql stable security definer set search_path = '' as $$
-  select m.log_id, m.join_id from public.members m join public.logs l on l.id = m.log_id
-    where m.user_id = auth.uid() and m.caregiver_id = $1 and l.practice = $2 limit 2;
+  select m.log_id, m.caregiver_id from membership_private.recovery r
+    join public.members m using (log_id, user_id) join public.logs l on l.id = m.log_id
+    where r.user_id = auth.uid() and r.nonce_hash = sha256(uuid_send($1))
+      and r.practice = $2 and l.practice = $2;
 $$;
 
 revoke all on function public.create_invite(uuid,boolean), public.accept_invite(text,text,uuid,boolean),

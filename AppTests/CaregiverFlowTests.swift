@@ -79,7 +79,8 @@ import Testing
         let key = CaregiverIdentity.recoveryKey(marker: marker, user: user, project: "first")
         #expect(key != marker)
         #expect(key == CaregiverIdentity.recoveryKey(marker: marker, user: user, project: "first"))
-        #expect(key != CaregiverIdentity.recoveryKey(marker: marker, user: UUID(), project: "first"))
+        #expect(
+          key != CaregiverIdentity.recoveryKey(marker: marker, user: UUID(), project: "first"))
         #expect(key != CaregiverIdentity.recoveryKey(marker: marker, user: user, project: "second"))
       }
     #endif

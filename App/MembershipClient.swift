@@ -44,6 +44,7 @@ enum MembershipError: Error { case unavailable, invalidName, invalidInvite, forb
 
 @MainActor
 protocol MembershipClient {
+  // The caregiverID input is the private, account-scoped recovery nonce, never event attribution.
   var userID: UUID? { get }
   func pinned(to userID: UUID) throws -> any MembershipClient
   func recoverLog(caregiverID: UUID) async throws -> RecoveredMembership?
