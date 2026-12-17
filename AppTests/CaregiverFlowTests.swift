@@ -7,11 +7,14 @@ import Testing
   struct CaregiverFlowTests {
     @Test
     func spentInviteRecoversWithoutHistoryAccessUntilApprovalAndChoice() async throws {
-      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      let directory = try FileManager.default.url(
+        for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+      ).appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
       let real = Journal(url: directory.appending(path: "private/events.jsonl"))
       let journal = try SharingJournal.select(directory: directory, realJournal: real)
-      let caregiverID = try await journal.prepareSharing()
+      _ = try await journal.prepareSharing()
+      let recoveryKey = UUID()
       let hub = InMemoryMembershipHub()
       let ownerID = UUID()
       let userID = UUID()
@@ -23,12 +26,13 @@ import Testing
       hub.seed(logID: logID, ownerID: ownerID, lines: [line])
       let invite = try await owner.createInvite(logID: logID)
       _ = try await guest.acceptInvite(
-        code: invite.code, displayName: "Sample", caregiverID: caregiverID)
+        code: invite.code, displayName: "Sample", caregiverID: recoveryKey)
       let account = SessionAccountService(
         state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
       func launch() -> CaregiverFlow {
         CaregiverFlow(
-          account: account, client: guest, directory: directory, project: "test", realJournal: real)
+          account: account, client: guest, directory: directory, project: "test", realJournal: real,
+          recoveryKey: { _, _, _ in recoveryKey })
       }
 
       // No app response or membership file survived redemption.
@@ -66,5 +70,18 @@ import Testing
       }
       #expect(count == 1)
     }
+
+    #if canImport(CryptoKit)
+      @Test
+      func recoveryKeyCannotLinkProjectsOrAccounts() {
+        let marker = UUID()
+        let user = UUID()
+        let key = CaregiverIdentity.recoveryKey(marker: marker, user: user, project: "first")
+        #expect(key != marker)
+        #expect(key == CaregiverIdentity.recoveryKey(marker: marker, user: user, project: "first"))
+        #expect(key != CaregiverIdentity.recoveryKey(marker: marker, user: UUID(), project: "first"))
+        #expect(key != CaregiverIdentity.recoveryKey(marker: marker, user: user, project: "second"))
+      }
+    #endif
   }
 #endif

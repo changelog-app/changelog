@@ -15,16 +15,17 @@ struct CaregiverInviteCode: View {
       } else if let image {
         let minutes = (seconds + 59) / 60
         let unit = minutes == 1 ? "minute" : "minutes"
-        Image(decorative: image, scale: 1)
-          .interpolation(.none)
-          .resizable()
-          .scaledToFit()
-          .padding(24)
-          .background(.white)
-          .frame(maxWidth: 250)
-          .accessibilityElement(children: .ignore)
-          .accessibilityLabel("Invite code for your partner, expires in \(minutes) \(unit)")
-          .accessibilityIdentifier("caregiverQR")
+        Image(
+          image, scale: 1,
+          label: Text("Invite code for your partner, expires in \(minutes) \(unit)")
+        )
+        .interpolation(.none)
+        .resizable()
+        .scaledToFit()
+        .padding(32)
+        .background(.white)
+        .frame(maxWidth: 250)
+        .accessibilityIdentifier("caregiverQR")
         Text(String(format: "Expires in %d:%02d", seconds / 60, seconds % 60))
           .monospacedDigit()
           .accessibilityHidden(true)

@@ -137,6 +137,9 @@ targets:
       - App/AccountJournalFiles.swift
       - App/AccountService.swift
       - App/BackupFiles.swift
+      - App/CaregiverFlow.swift
+      - App/CaregiverIdentity.swift
+      - App/CaregiverMembershipRecord.swift
       - App/CareControlIntents.swift
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift

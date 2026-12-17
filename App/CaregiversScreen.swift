@@ -1,11 +1,11 @@
 import Core
-import CryptoKit
+import Supabase
 import SwiftUI
 
 struct CaregiversScreen: View {
   @State private var flow: CaregiverFlow
   @State private var scanner = false
-  @State private var name = "You"
+  @State private var name = "Caregiver"
   @FocusState private var editingName: Bool
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebbleMode) private var mode
@@ -24,19 +24,11 @@ struct CaregiversScreen: View {
     #else
       client = LiveMembershipClient()
     #endif
-    let project: String
-    switch SyncConfig.current {
-    case .configured(let url, _):
-      project = SHA256.hash(data: Data(url.absoluteString.utf8)).map {
-        String(format: "%02x", $0)
-      }.joined()
-    case .notConfigured:
-      project = "unconfigured"
-    }
     _flow = State(
       initialValue: CaregiverFlow(
-        account: account, client: client, directory: directory, project: project,
-        realJournal: store.sharingSourceJournal, failUpgrade: failUpgrade,
+        account: account, client: client, directory: directory, project: CaregiverIdentity.project,
+        realJournal: store.sharingSourceJournal, recoveryKey: CaregiverIdentity.recoveryKey,
+        failUpgrade: failUpgrade,
         refreshJournal: store.refresh))
   }
 
@@ -53,7 +45,13 @@ struct CaregiversScreen: View {
       case .recoveryUnavailable, .deletionRecovery:
         Text("Open Account to finish your account request before sharing.")
       case .signedOut, .signedIn:
-        content
+        if flow.accountChanged {
+          ProgressView("Checking account")
+        } else if flow.available {
+          content
+        } else {
+          Text("Sharing isn't available for this journal.")
+        }
       }
       if flow.busy { ProgressView("Please wait") }
       if let message = flow.message {
@@ -68,14 +66,37 @@ struct CaregiversScreen: View {
     .task(id: scenePhase) {
       if scenePhase == .active { await flow.refresh() }
     }
-    .onChange(of: flow.currentUser) {
+    .task { await observeSession() }
+    .onChange(of: flow.currentUser) { previous, current in
+      if previous != nil, previous != current {
+        name = "Caregiver"
+        scanner = false
+      }
       Task { await flow.refresh() }
     }
     .onChange(of: flow.message) {
       if let message = flow.message { AccessibilityNotification.Announcement(message).post() }
     }
     .sheet(isPresented: $scanner) {
-      CaregiverScanner { value in flow.scan(value) }
+      CaregiverScanner { value in
+        name = "Partner"
+        flow.scan(value)
+      }
+    }
+  }
+
+  private func observeSession() async {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.enabled { return }
+    #endif
+    guard let client = SyncClient.shared else { return }
+    var previous = flow.currentUser
+    for await _ in client.auth.authStateChanges {
+      guard !Task.isCancelled else { break }
+      if previous != flow.currentUser {
+        previous = flow.currentUser
+        await flow.refresh()
+      }
     }
   }
 
@@ -87,6 +108,7 @@ struct CaregiversScreen: View {
       Button(
         SyncPolicy.realDataEnabled ? "Create a shared log" : "Try sharing with practice entries"
       ) {
+        name = "Caregiver"
         flow.startCreate()
       }
       .accessibilityIdentifier("caregiverCreate")
@@ -137,6 +159,7 @@ struct CaregiversScreen: View {
         .font(.headline)
       TextField("Display name", text: $name)
         .textFieldStyle(.roundedBorder)
+        .accessibilityLabel("Display name")
         .accessibilityIdentifier("caregiverName")
         .focused($editingName)
         .submitLabel(.done)
@@ -198,6 +221,7 @@ struct CaregiversScreen: View {
       ? "on \(first.formatted(dateStyle))"
       : "from \(first.formatted(dateStyle)) to \(last.formatted(dateStyle))"
     let entries = summary.count == 1 ? "entry" : "entries"
-    return "This iPhone has \(summary.count) \(entries) \(range). Add them to the shared log?"
+    let subject = summary.count == 1 ? "it" : "them"
+    return "This iPhone has \(summary.count) \(entries) \(range). Add \(subject) to the shared log?"
   }
 }

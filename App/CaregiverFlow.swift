@@ -20,6 +20,7 @@ final class CaregiverFlow {
   let account: any AccountService
   private let directory: URL
   private let project: String
+  private let recoveryKey: (UUID, UUID, String) -> UUID
   private let realJournal: Journal
   private let refreshJournal: () async -> Void
   private let failUpgrade: Bool
@@ -28,6 +29,7 @@ final class CaregiverFlow {
   private var record: CaregiverMembershipRecord?
   private var recordedUser: UUID?
   private var scannedCode: String?
+  private var needsRefresh = false
   private(set) var invite: MembershipInvite?
   private(set) var requests: [PendingCaregiver] = []
   private(set) var page = Page.opening
@@ -36,18 +38,22 @@ final class CaregiverFlow {
 
   init(
     account: any AccountService, client: (any MembershipClient)?, directory: URL, project: String,
-    realJournal: Journal, failUpgrade: Bool = false, refreshJournal: @escaping () async -> Void = {}
+    realJournal: Journal, recoveryKey: @escaping (UUID, UUID, String) -> UUID,
+    failUpgrade: Bool = false, refreshJournal: @escaping () async -> Void = {}
   ) {
     self.account = account
     self.client = client
     self.directory = directory
     self.project = project
+    self.recoveryKey = recoveryKey
     self.realJournal = realJournal
     self.failUpgrade = failUpgrade
     self.refreshJournal = refreshJournal
   }
 
   var currentUser: UUID? { account.state == .signedIn ? client?.userID : nil }
+  var accountChanged: Bool { recordedUser != nil && recordedUser != currentUser }
+  var available: Bool { client != nil }
 
   func startCreate() {
     guard !busy else { return }
@@ -57,7 +63,7 @@ final class CaregiverFlow {
   }
 
   func scan(_ value: String) {
-    guard !busy else { return }
+    guard case .home = page else { return }
     guard MembershipInvite.validCode(value) else {
       scannedCode = nil
       message = "This isn't a Changelog invite."
@@ -80,18 +86,26 @@ final class CaregiverFlow {
   }
 
   func refresh() async {
-    if recordedUser != nil && recordedUser != currentUser {
+    if accountChanged {
       reset()
+    }
+    if busy {
+      needsRefresh = true
+      return
     }
     guard currentUser != nil else {
       if case .opening = page { page = .home }
       return
     }
     await run("Couldn’t check sharing. Try refreshing.") {
+      if self.record != nil { self.page = .opening }
       let scope = try self.scope()
       let id = try await self.selectedJournal().sharingCaregiverID()
       try self.check(scope)
-      if let id, try await self.restore(scope, caregiverID: id) { return }
+      if let id {
+        let key = self.recoveryKey(id, scope.user, self.project)
+        if try await self.restore(scope, caregiverID: key) { return }
+      }
       if case .opening = self.page { self.page = .home }
     }
   }
@@ -105,8 +119,9 @@ final class CaregiverFlow {
       }
       if self.failUpgrade { throw JournalError.verificationFailed }
       let journal = try self.selectedJournal()
-      let caregiverID = try await journal.prepareSharing()
+      let marker = try await journal.prepareSharing()
       try self.check(scope)
+      let caregiverID = self.recoveryKey(marker, scope.user, self.project)
       if try await self.restore(scope, caregiverID: caregiverID) { return }
       let id: UUID
       switch self.page {
@@ -147,10 +162,13 @@ final class CaregiverFlow {
     if let cached, cached.logID == membership.logID, cached.joinID == membership.joinID {
       value = cached
     } else {
+      requests = []
+      invite = nil
       value = CaregiverMembershipRecord(logID: membership.logID, joinID: membership.joinID)
       try scope.file.write(value)
     }
     record = value
+    scannedCode = nil
     try await showStatus(scope, value)
     return true
   }
@@ -186,6 +204,19 @@ final class CaregiverFlow {
   func choose(_ choice: JoinChoice) async {
     await run("Couldn’t finish joining. Your entries are safe on this iPhone.") {
       let scope = try self.scope()
+      let journal = try self.selectedJournal()
+      switch self.page {
+      case .choice(let shown):
+        let latest = try await journal.joinSummary()
+        try self.check(scope)
+        if latest != shown {
+          self.page = .choice(latest)
+          self.message = "Your entries have changed. Check the count before choosing."
+          return
+        }
+      case .resuming(let saved) where saved == choice: break
+      default: throw MembershipError.forbidden
+      }
       guard var record = try scope.file.read(), record.logID == self.record?.logID,
         record.joinID == self.record?.joinID,
         !record.completed, record.choice == nil || record.choice == choice
@@ -200,10 +231,10 @@ final class CaregiverFlow {
       self.page = .resuming(choice)
       let lines = try await scope.client.fetchLines(logID: record.logID)
       try self.check(scope)
-      let journal = try self.selectedJournal()
       guard let id = try await journal.sharingCaregiverID() else { throw MembershipError.forbidden }
       try self.check(scope)
-      let membership = try await scope.client.recoverLog(caregiverID: id)
+      let membership = try await scope.client.recoverLog(
+        caregiverID: self.recoveryKey(id, scope.user, self.project))
       try self.check(scope)
       guard membership?.joinID == record.joinID, membership?.logID == record.logID else {
         throw MembershipError.forbidden
@@ -220,7 +251,6 @@ final class CaregiverFlow {
       if SyncPolicy.realDataEnabled { await self.refreshJournal() }
     }
   }
-
 }
 
 extension CaregiverFlow {
@@ -253,9 +283,12 @@ extension CaregiverFlow {
     if let receipt {
       value.choice = receipt.choice
       value.completed = receipt.completed
-      if saved != value { try scope.file.write(value) }
-      record = value
+    } else if saved.completed {
+      value.choice = nil
+      value.completed = false
     }
+    if saved != value { try scope.file.write(value) }
+    record = value
     if !value.completed, let choice = value.choice {
       page = .resuming(choice)
     } else {
@@ -304,7 +337,6 @@ extension CaregiverFlow {
     guard !busy else { return }
     busy = true
     message = nil
-    defer { busy = false }
     do {
       try await operation()
     } catch is CancellationError {
@@ -315,6 +347,11 @@ extension CaregiverFlow {
     } catch {
       if let recordedUser, recordedUser != currentUser { reset() }
       message = failure
+    }
+    busy = false
+    if needsRefresh {
+      needsRefresh = false
+      await refresh()
     }
   }
 }

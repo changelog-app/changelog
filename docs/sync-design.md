@@ -14,7 +14,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Quiet-week pause | Accepted (no keep-awake job) |
 | Partner's nursing on your Lock Screen | Automatic (Live Activity push-to-start) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
-| Partner's existing entries at join | Merge after showing a count |
+| Partner's existing entries at join | After approval, show count and date range. Add merges by ID; Archive keeps them on this iPhone for export. |
 | Start | Groundwork now; two-phone trial with made-up entries before any real entry leaves a phone |
 | Pumping | Nursing and pumping may run at the same time; at most one of each per log in normal use (`docs/design/pump-addendum.md`) |
 
@@ -348,7 +348,9 @@ RLS enabled on every table. Helper `is_member(log uuid) returns boolean`
 RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 
 - `create_log(display_name, caregiver_id, practice bool) returns uuid`: log +
-  owner membership (`active`).
+  owner membership (`active`). For create and accept, the `caregiver_id`
+  argument is a private recovery nonce scoped to this project and account.
+  The server assigns a separate random caregiver ID for public attribution.
 - `create_invite(log_id, practice)` returns `code` and `expires_at` to the owner.
   Store only `sha256(code)` and the ten-minute expiry. The in-person QR holds
   only the random 128-bit code.
@@ -357,6 +359,8 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
   and insert a `pending` member in the same statement.
 - `membership_status(log_id, practice)` returns the caller's status without
   granting pending members access to journal lines.
+- After an interrupted create or accept, recover only the caller's membership
+  for this nonce and practice flag. A new enrollment gets a new join receipt.
 - `approve_member(log_id, user_id)`: owner only; `pending` → `active`.
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
   `(hlc_w, hlc_c)` is greater than stored.

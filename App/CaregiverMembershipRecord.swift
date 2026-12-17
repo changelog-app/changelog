@@ -29,9 +29,9 @@ struct CaregiverMembershipFile {
     var directory = url.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     #if os(iOS)
-    var attributes = URLResourceValues()
-    attributes.isExcludedFromBackup = true
-    try directory.setResourceValues(attributes)
+      var attributes = URLResourceValues()
+      attributes.isExcludedFromBackup = true
+      try directory.setResourceValues(attributes)
     #endif
     try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtection])
     guard try read() == value else { throw JournalError.verificationFailed }
