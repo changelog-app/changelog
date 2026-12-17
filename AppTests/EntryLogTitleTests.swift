@@ -32,4 +32,12 @@ struct EntryLogTitleTests {
       entry.logTitle(in: .milliliters, growthUnits: .imperial)
         == "Weight \(10.formatted()) lb, Length \(20.formatted()) in")
   }
+
+  @Test func imperialMeasurementKeepsRecordedWeight() {
+    let entry = Entry.growth(
+      date: Date(timeIntervalSinceReferenceDate: 0),
+      measurement: GrowthMeasurement(weight: Weight(value: 8.5, unit: .pounds)))
+    #expect(
+      entry.logTitle(in: .milliliters, growthUnits: .imperial) == "Weight \(8.5.formatted()) lb")
+  }
 }
