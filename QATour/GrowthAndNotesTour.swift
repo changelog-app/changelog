@@ -4,6 +4,12 @@ import XCTest
 extension ShippedFlowsTests {
   @MainActor
   func growthAndNotes(_ tour: QATour, mode: String) {
+    measurements(tour, mode: mode)
+    notes(tour)
+  }
+
+  @MainActor
+  private func measurements(_ tour: QATour, mode: String) {
     let app = tour.app
     let save = app.buttons["entrySave"]
     let addMeasurement = app.buttons["Add measurement"]
@@ -53,7 +59,12 @@ extension ShippedFlowsTests {
         try tour.check(row.isHittable, "Measurement is not visible in Growth")
       }
     }
+  }
 
+  @MainActor
+  private func notes(_ tour: QATour) {
+    let app = tour.app
+    let save = app.buttons["entrySave"]
     let note = tour.element("noteText")
     let original = "Quiet afternoon."
     let addition = " Walk outside."
