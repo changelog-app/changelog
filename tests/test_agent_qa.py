@@ -57,6 +57,36 @@ class JudgeIdeaTests(unittest.TestCase):
         self.assertEqual(c.planner_output(issue(), out, self.runs), 0)
         self.assertIn("Flow: Bottle in fl oz", out.getvalue())
 
+    def test_recovery_names_the_owner_for_the_role_gate_and_admits_on_the_judge_runs(self):
+        # Run 50023707175: recovery named github-actions[bot] (permission none); gh-aw skipped #303 at pre_activation.
+        from scripts.factory import planner_followup as followup
+        from scripts.factory import planner_recovery as recovery
+        writes = []
+        env = {"GITHUB_REPOSITORY": REPO, "FACTORY_OWNER_LOGIN": "lead", "ISSUE_NUMBER": "31",
+               "FACTORY_ALLOWED_AUTHORS": '["lead"]'}
+        with patch.dict(os.environ, env):
+            recovery.retry(REPO, issue(), [], "missing_plan", lambda path, method, body: writes.append(body))
+            inputs = writes[-1]["inputs"]
+            self.assertEqual(json.loads(inputs["aw_context"])["actor"], "lead")
+            owned = issue(user={"login": "lead", "id": 9, "type": "User"})
+            recovery.retry(REPO, owned, [], "missing_plan", lambda path, method, body: writes.append(body))
+            self.assertEqual(json.loads(writes[-1]["inputs"]["aw_context"])["actor"], "lead")
+            def check(actor_inputs, runs=RUNS):
+                event = {"inputs": actor_inputs, "sender": {"id": followup.ACTION_BOT_ID}}
+                with patch.object(followup, "event_payload", return_value=event), \
+                        patch.object(followup, "live_issue", return_value=issue(state="open")), \
+                        patch.object(followup, "api", side_effect=lambda path: runs[path.rsplit("/", 1)[1]]), \
+                        patch.object(followup, "output") as out:
+                    followup.check_retry()
+                    return out.call_args.kwargs
+            self.assertEqual(check(inputs), {"reason": ""})
+            other = inputs | {"aw_context": json.dumps(json.loads(inputs["aw_context"]) | {"actor": "someone"})}
+            with self.assertRaises(ValueError):
+                check(other)
+            branch = RUNS | {JUDGE_RUN: RUNS[JUDGE_RUN] | {"head_branch": "feature"}}
+            with self.assertRaises(ValueError):
+                check(inputs, branch)  # Naming the owner never skips the judge-run verification.
+
     def test_spoofed_or_unverified_judge_ideas_are_not_planned(self):
         late = RUNS | {JUDGE_RUN: RUNS[JUDGE_RUN] | {"updated_at": "2026-12-16T10:01:00Z"}}
         branch = RUNS | {JUDGE_RUN: RUNS[JUDGE_RUN] | {"head_branch": "feature"}}

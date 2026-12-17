@@ -69,6 +69,16 @@ def revision(issue):
     return tuple(hashlib.sha256(issue[key].encode("utf-8")).hexdigest() for key in ("title", "body"))
 
 
+def retry_actor(author):
+    """aw_context actor for a recovery dispatch. gh-aw's role gate checks it, and github-actions[bot] (the Agent QA
+    judge's issue author) has no repo role: name the owner, as the judge and diagnose dispatches do (#303, #353
+    skipped at pre_activation, run 50023707175). Admission still checks the author's judge and QA runs."""
+    from .canary import ACTIONS_LOGIN
+    from .owner_identity import owner_login
+
+    return owner_login() if author == ACTIONS_LOGIN else author
+
+
 def retry_context(issue_number, actor):
     return {"item_type": "issue", "event_type": "issues", "item_number": str(issue_number),
             "repo": repository(), "actor": actor, "trigger_label": "factory-plan-retry"}
