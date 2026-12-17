@@ -267,7 +267,8 @@ artifact URLs when available.
 Models per role: `.github/factory/models.yml`.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
-as cards. Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
+as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL or
+Agent QA judge idea; 2026-12-17: #303 had none). Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
 ≤300 chars; `#<source> …` when several wait, one per line for several);
 reply wakes controller. Card
 emoji still count on next wake. Controller records one final `Recorded your
