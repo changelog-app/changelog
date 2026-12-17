@@ -26,7 +26,7 @@ Replaces "Log buttons" in §10 and §11, and the "log buttons are not capsules" 
 | Row 2 (lowest) | Left slot is **Nursing**, right slot is **Pump**. Each slot belongs to its session; nothing moves between slots |
 | Stop | A running session's slot becomes its Stop: `stopFill`, then the **session glyph** (nursing or pump, 24, in `stopLabel`) and "Stop nursing" or "Stop pumping" (`logButtonLabel` size, `stopLabel` color). The glyph shows which timer; `stop.fill` is not used here, because two identical squares side by side don't say which is which. At night, a 2 pt `nightStopOutline` (section 11) |
 | Block height | 132 (was 106). Pinned 24 above the tab bar |
-| Pinning | Keep `.safeAreaInset(edge: .bottom)` as in §10. On iOS 26 `.safeAreaBar(edge: .bottom)` also gives the soft scroll-edge effect seen in the mockups; if not, add `.scrollEdgeEffectStyle(.soft, for: .bottom)`. Every tray row must scroll fully clear of the block |
+| Pinning | Reserve the measured dock height plus `Pebble.Spacing.sectionGapToday`. Use `.safeAreaInset(edge: .bottom)` with `.scrollEdgeEffectStyle(.soft, for: .bottom)` (§10). At AX sizes, give the pinned timer controls their own space below the scroll view. Every row must scroll fully clear of the dock |
 
 Row 2 states:
 
@@ -65,7 +65,8 @@ Behavior:
   - 2 rows (Bottle, Diaper) with both running.
   - Fewer if a kind has no entries yet.
   - Pump row title: "Pump, 110 mL, 15 min". Subtitle: "1 h 6 min ago, by you", measured from the end time.
-- **With both running,** the tray and the estimate start below the fold and scroll under the buttons. This is accepted: a feed is in progress, and the two timers and Stops matter more. Don't shrink the cards to fit.
+- **With both running,** the record rows can start below the fold. Scroll to read them above the dock. Don't shrink the timer cards to fit.
+- **Estimate:** hidden while nursing runs. Pumping alone leaves it visible. Scroll to read the full estimate above the dock.
 
 ## 4. Stopping, in the app
 

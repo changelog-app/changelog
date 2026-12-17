@@ -3,6 +3,9 @@
 skip:  pull_request / merge_group → `skip=true` only when no changed path is in TRIGGERS.
 proof: main push → `tested=true` when the merge group for this SHA passed ci-ios, or skipped it and nothing in
        TRIGGERS changed since the newest main ancestor whose ci-ios passed.
+debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-12-17: 878 Mac-min in 2 days went
+       to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
+       SESSION_CAP. A newer push cancels the run here, before any Mac. Doubt → proceed.
 Never exits non-zero: a failed job would count as a red CI round.
 """
 
@@ -10,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 # Everything ci-ios builds, tests, runs or installs. tests/test_ci_paths.py pins it: may grow, never shrink.
 TRIGGERS = (
@@ -53,6 +57,33 @@ def skip():
     return paths is not None and not touches(paths)
 
 
+QUIET, SESSION_CAP, POLL = 240, 3600, 30
+COPILOT_APP = 1143301
+
+
+def working(timeline):
+    """Copilot's session on this PR started and has not finished (its own app's events only)."""
+    marks = [e["event"] for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == COPILOT_APP
+             and e.get("event") in ("copilot_work_started", "copilot_work_finished")]
+    return marks.count("copilot_work_started") > marks.count("copilot_work_finished")
+
+
+def debounce(sleep=time.sleep, clock=time.monotonic):
+    start = clock()
+    sleep(QUIET)
+    number = os.environ.get("PR_NUMBER", "")
+    while number.isdigit() and int(number) > 0 and clock() - start < SESSION_CAP:
+        try:
+            timeline = [e for page in gh(f"issues/{int(number)}/timeline?per_page=100") for e in page]
+        except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
+            print("::warning::Copilot session check failed; starting ci-ios.", file=sys.stderr)
+            return
+        if not working(timeline):
+            return
+        print("Copilot is still working on this PR; ci-ios waits for its session to finish.")
+        sleep(POLL)
+
+
 def ios(run_id):
     jobs = [j for page in gh(f"actions/runs/{int(run_id)}/jobs?per_page=100") for j in page["jobs"]]
     return [j["conclusion"] for j in jobs if j["name"] == "ci-ios"]
@@ -79,6 +110,9 @@ def proof():
 
 
 def main(mode):
+    if mode == "debounce":
+        debounce()
+        return
     key, check = {"skip": ("skip", skip), "proof": ("tested", proof)}[mode]
     try:
         value = check()

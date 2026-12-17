@@ -267,7 +267,8 @@ artifact URLs when available.
 Models per role: `.github/factory/models.yml`.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
-as cards. Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
+as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL or
+Agent QA judge idea; 2026-12-17: #303 had none). Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
 ≤300 chars; `#<source> …` when several wait, one per line for several);
 reply wakes controller. Card
 emoji still count on next wake. Controller records one final `Recorded your
@@ -291,7 +292,11 @@ retry. Parking rules: `AGENTS.md`.
 ### Assign and merge
 
 Read-only preflight picks one candidate per run; checkout-free `assign` job
-re-reads every hashed input before one assignment or major review. Queue:
+re-reads every hashed input before one assignment or major review. Plan
+freshness (retro 2026-12-17; #343 step 5 named `ci.yml` after #333 moved the
+extract to `ci-ios.sh`): selector compares main at plan time with main now;
+plan paths changed or removed → one advisory line in the Copilot task (paths
+only, verifier-checked shape, not evidence; read errors → no line). Queue:
 FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
 (`canary.canary_day`) goes first and may take one slot above the cap.
 Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
@@ -476,7 +481,10 @@ this app), builds, then boots and tests while migration finishes; waiting on
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
-scripts ci-ios runs; pinned by test, grows only); any doubt runs it. Main push reuses
+scripts ci-ios runs; pinned by test, grows only); any doubt runs it. PR shards wait
+on ubuntu `paths` (retro 2026-12-17: 878 Mac-min/2 days on superseded pushes): 4 min,
+then while Copilot's session still works (≤60 min); a newer push cancels the run
+before any Mac. Session check fails → start. Main push reuses
 merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does

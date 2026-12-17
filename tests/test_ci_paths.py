@@ -24,7 +24,7 @@ class CiPathsTests(unittest.TestCase):
         for root in roots:
             self.assertTrue(ci_paths.touches([root.rstrip("/") + "/x"]) or ci_paths.touches([root]), root)
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
-        steps = jobs["ci-ios-test"]["steps"] + jobs["ci-ios-screens"]["steps"]
+        steps = jobs["ci-ios-test"]["steps"] + jobs["ci-ios-screens"]["steps"] + jobs["build"]["steps"]
         scripts = {m for s in steps for m in re.findall(r"scripts/[\w./-]+", s.get("run", ""))}
         self.assertTrue(scripts)
         self.assertLessEqual(scripts, set(ci_paths.TRIGGERS))
@@ -82,3 +82,41 @@ class CiPathsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DebounceTests(unittest.TestCase):
+    """Retro 2026-12-17: superseded PR pushes cost 878 Mac-min in 2 days; shards wait on the cheap paths job."""
+
+    def event(self, kind, app=ci_paths.COPILOT_APP):
+        return {"event": kind, "performed_via_github_app": {"id": app}}
+
+    def run_debounce(self, timelines):
+        clock, sleeps = [0.0], []
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+        pages = iter(timelines)
+        def gh(path):
+            self.assertEqual(path, "issues/7/timeline?per_page=100")
+            page = next(pages)
+            if isinstance(page, Exception):
+                raise page
+            return [page]
+        with patch.dict(os.environ, PR_NUMBER="7"), patch.object(ci_paths, "gh", gh):
+            ci_paths.debounce(sleep, lambda: clock[0])
+        return sleeps
+
+    def test_waits_quiet_then_while_copilot_works_capped_and_fails_open(self):
+        started, finished = self.event("copilot_work_started"), self.event("copilot_work_finished")
+        self.assertTrue(ci_paths.working([started]))
+        self.assertFalse(ci_paths.working([started, finished]))
+        self.assertFalse(ci_paths.working([self.event("copilot_work_started", app=1)]))
+        self.assertEqual(self.run_debounce([[]]), [240])  # Human PR or finished session: quiet window only.
+        self.assertEqual(self.run_debounce([[started], [started], [started, finished]]), [240, 30, 30])
+        self.assertEqual(sum(self.run_debounce([[started]] * 500)), ci_paths.SESSION_CAP)  # Never past the cap.
+        self.assertEqual(self.run_debounce([ValueError("api")]), [240])  # Doubt: start ci-ios.
+        job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]
+        step = job["steps"][-1]
+        self.assertEqual(step["run"], "python3 -I scripts/ci_paths.py debounce")
+        self.assertEqual(step["if"], "github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'")
+        self.assertGreater(job["timeout-minutes"] * 60, ci_paths.SESSION_CAP + 300)

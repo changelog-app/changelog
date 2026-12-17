@@ -57,7 +57,10 @@ final class QuickLogScreenshotTests: XCTestCase {
     let entries = try captureEntries(app, mode: "dark", palette: .dark)
     let estimate = try captureEstimate(
       app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
-    (pages + [estimate] + entries).forEach(add)
+    app.terminate()
+    app.launch()
+    let timers = try exerciseConcurrentTimers(app, mode: "dark", palette: .dark)
+    (pages + [estimate] + entries + timers).forEach(add)
     try capturePractice(app, mode: "dark", palette: .dark)
   }
 
@@ -87,7 +90,10 @@ final class QuickLogScreenshotTests: XCTestCase {
 
   @MainActor
   func testTimelineNoteCanBeEditedAndRemoved() throws {
-    let app = try launchOnFreshSimulator(.light)
+    // Kept banners: each save's banner stays until the next save replaces it, so slow simulators
+    // cannot miss the 4 s window (flake sweep 2026-12-17).
+    let app = try launchOnFreshSimulator(
+      .light, arguments: ["-syntheticJournal", "-syntheticKeepSavedBanner"])
     exerciseTimelineNote(app)
   }
 
@@ -222,7 +228,7 @@ extension QuickLogScreenshotTests {
     diaper.tap()
     XCTAssertTrue(app.buttons["Dirty"].exists)
     app.buttons["Mixed"].tap()
-    assertSaved("Mixed diaper saved on this iPhone", in: app)
+    assertSavedRow("lastDiaper", prefix: "Diaper, mixed", in: app)
   }
 
   @MainActor

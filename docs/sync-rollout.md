@@ -167,7 +167,8 @@ Owner setup: none. blocked_by: 9.
 Owner setup: none. blocked_by: 10.
 
 - Flows and copy per §5; each says what stays where.
-- Leaving or removal deletes that user's `devices` and `activity_tokens` rows.
+- Leave or remove another caregiver by deleting the non-owner `members` row.
+  Its `devices` and `activity_tokens` rows cascade. Only the owner can delete the `logs` row.
 - "Sharing ended. Entries stay on this iPhone." on other phones.
 - pgTAP: a removed member can't read the log.
 - Synthetic screenshots.
