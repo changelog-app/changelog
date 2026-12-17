@@ -108,17 +108,18 @@ extension QuickLogScreenshotTests {
       app, scroll: scroll,
       named: "backup-\(palette.rawValue)-\(screen.rawValue)",
       palette: palette)
-    add(shot)
-    assertCancelDismissesBackup(in: app)
+    if assertCancelDismissesBackup(in: app) { add(shot) }
   }
 
   @MainActor
-  private func assertCancelDismissesBackup(in app: XCUIApplication) {
+  private func assertCancelDismissesBackup(in app: XCUIApplication) -> Bool {
     let cancel = app.buttons.matching(identifier: "backupCancel")
     XCTAssertEqual(cancel.count, 1)
     XCTAssertEqual(cancel.firstMatch.label, "Cancel")
     XCTAssertFalse(app.buttons["backupDone"].exists)
     cancel.firstMatch.tap()
-    XCTAssertTrue(app.buttons["journalMenu"].isHittable, "Cancel did not dismiss the sheet")
+    let dismissed = app.buttons["journalMenu"].wait(for: \.isHittable, toEqual: true, timeout: 10)
+    XCTAssertTrue(dismissed, "Cancel did not dismiss the sheet")
+    return dismissed
   }
 }
