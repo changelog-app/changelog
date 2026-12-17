@@ -45,42 +45,7 @@ extension QuickLogScreenshotTests {
     for (part, rect) in [("glyph", glyph), ("label", glyph.offsetBy(dx: 0, dy: glyph.height))] {
       let crop = try XCTUnwrap(image.cropping(to: pixels(rect, from: app.frame.origin)))
       XCTAssertGreaterThan(
-        try pixelCounts(in: crop, excluding: []).amber, 3, "Selected \(selected.label) \(part)")
+        try pixelCounts(in: crop).amber, 3, "Selected \(selected.label) \(part)")
     }
-  }
-
-  private struct PixelCounts {
-    var amber = 0
-    var white = 0
-    var box = CGRect.null
-  }
-
-  private func pixelCounts(in image: CGImage, excluding skipped: [CGRect]) throws -> PixelCounts {
-    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-    let context = try XCTUnwrap(
-      CGContext(
-        data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
-        bytesPerRow: image.width * 4, space: space,
-        bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
-    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-    let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
-    var counts = PixelCounts()
-    for offset in stride(from: 0, to: context.bytesPerRow * image.height, by: 4) {
-      let pixel = offset / 4
-      let point = CGPoint(x: pixel % image.width, y: pixel / image.width)
-      if skipped.contains(where: { $0.contains(point) }) { continue }
-      let rgb = (0..<3).map { Int(bytes[offset + $0]) }
-      // Night tabInactive A87244 or tabSelected E8A15E.
-      if [[0xA8, 0x72, 0x44], [0xE8, 0xA1, 0x5E]].contains(where: { target in
-        zip(rgb, target).allSatisfy { pair in abs(pair.0 - pair.1) <= 24 }
-      }) {
-        counts.amber += 1
-      }
-      if (rgb.min() ?? 0) > 200 {
-        counts.white += 1
-        counts.box = counts.box.union(CGRect(origin: point, size: CGSize(width: 1, height: 1)))
-      }
-    }
-    return counts
   }
 }
