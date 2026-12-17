@@ -99,6 +99,10 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(
         target.isHittable && !target.frame.isEmpty && viewport.contains(target.frame), id)
     }
+    let cancel = app.buttons.matching(identifier: "backupCancel")
+    XCTAssertEqual(cancel.count, 1)
+    XCTAssertEqual(cancel.firstMatch.label, "Cancel")
+    XCTAssertFalse(app.buttons["backupDone"].exists)
     XCTAssertEqual(
       element("backupCount", in: app).label, screen == .export ? "1 event" : "2 events")
     let range = element("backupRange", in: app).label
@@ -109,5 +113,8 @@ extension QuickLogScreenshotTests {
       named: "backup-\(palette.rawValue)-\(screen.rawValue)",
       palette: palette)
     add(shot)
+
+    cancel.firstMatch.tap()
+    XCTAssertTrue(app.buttons["journalMenu"].isHittable, "Cancel did not dismiss the sheet")
   }
 }

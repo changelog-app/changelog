@@ -44,7 +44,6 @@ extension ShippedFlowsTests {
     }
     tour.step("backup-cancel") {
       try tour.press(app.buttons["backupCancel"])
-      try tour.press(app.buttons["backupDone"])
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.row("Diaper, dirty"))
       try tour.check(tour.rows("").count == 1, "Cancel changed the journal")

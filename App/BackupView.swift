@@ -59,10 +59,12 @@ struct BackupView: View {
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { dismiss() }
-            .accessibilityIdentifier("backupDone")
-            .disabled(busy != nil)
+        if case .home = page {
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Done") { dismiss() }
+              .accessibilityIdentifier("backupDone")
+              .disabled(busy != nil)
+          }
         }
       }
     }
@@ -82,9 +84,13 @@ struct BackupView: View {
       }
     }
     .sheet(item: $share) { export in
-      BackupShareSheet(export: export) { failed in
+      BackupShareSheet(export: export) { completed, failed in
         share = nil
-        if failed { report("Couldn’t share the backup. Try again.") }
+        if failed {
+          report("Couldn’t share the backup. Try again.")
+        } else if completed {
+          dismiss()
+        }
       }
     }
   }
@@ -170,12 +176,9 @@ struct BackupView: View {
   }
 
   private var cancel: some View {
-    Button("Cancel") {
-      page = .home
-      message = nil
-    }
-    .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget)
-    .accessibilityIdentifier("backupCancel")
+    Button("Cancel") { dismiss() }
+      .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget)
+      .accessibilityIdentifier("backupCancel")
   }
 
   private func action(
@@ -270,18 +273,18 @@ struct BackupView: View {
 
 private struct BackupShareSheet: UIViewControllerRepresentable {
   let export: BackupExport
-  let finished: @MainActor @Sendable (Bool) -> Void
+  let finished: @MainActor @Sendable (_ completed: Bool, _ failed: Bool) -> Void
 
   func makeUIViewController(context: Context) -> UIActivityViewController {
     let controller = UIActivityViewController(
       activityItems: [export.url], applicationActivities: nil)
     let export = export
     let finished = finished
-    controller.completionWithItemsHandler = { @Sendable _, _, _, error in
+    controller.completionWithItemsHandler = { @Sendable _, completed, _, error in
       let failed = error != nil
       Task { @MainActor in
         await BackupFiles.shared.remove(export)
-        finished(failed)
+        finished(completed, failed)
       }
     }
     return controller
