@@ -176,6 +176,7 @@ final class WidgetScreenshotTests: XCTestCase {
     settle()
     for _ in 0..<3 {
       if destination.exists { break }
+      guard trigger.exists, trigger.isHittable else { break }
       trigger.tap()
       if destination.waitForExistence(timeout: 5) { break }
     }
