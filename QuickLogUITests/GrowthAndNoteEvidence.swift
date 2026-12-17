@@ -117,13 +117,18 @@ extension QuickLogScreenshotTests {
     for _ in 0..<4 where !switchSide.isHittable { drag(scroll, from: 0.7, to: 0.4) }
     XCTAssertTrue(switchSide.isHittable)
     XCTAssertTrue(app.buttons["stopNursing"].isHittable)
-    var shots = [try capture(app, scroll: scroll, named: "timeline-\(mode)-1", palette: palette)]
+    var shots = [
+      try capture(
+        app, scroll: scroll, named: "timeline-\(mode)-1", palette: palette, pinnedTray: mode == "ax"
+      )
+    ]
     for label in ["Note: \(Self.note)", Self.measurement] {
       let entry = row("timelineRow", labeled: label, in: app)
       if !visible(entry, in: scroll, app: app) {
         XCTAssertTrue(findRow(entry, in: app), label)
         let name = "timeline-\(mode)-\(shots.count + 1)"
-        shots.append(try capture(app, scroll: scroll, named: name, palette: palette))
+        shots.append(
+          try capture(app, scroll: scroll, named: name, palette: palette, pinnedTray: mode == "ax"))
       }
     }
 
@@ -133,7 +138,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(measurement.waitForExistence(timeout: 10))
     XCTAssertTrue(measurement.isHittable)
     let growth = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-1", palette: palette)
+      app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-1", palette: palette,
+      pinnedTray: mode == "ax")
     tabs["Today"].tap()
     return shots + [growth]
   }

@@ -33,3 +33,7 @@ pin Today’s timer controls at AX sizes, scale its glyphs, reserve banner
 space, and keep night tabs amber and timer digits still. See Pebble
 spec §§8, 11, 12 and 15. Owner can override in
 [#79](https://github.com/changelog-app/changelog/issues/79).
+
+Coordinator QA decision, 2026-12-16 ([#252 screenshots](https://github.com/changelog-app/changelog/actions/runs/49690576421)):
+replace the square AX Stop backing with the Pebble recessed tray. Use
+radius 34 and `screenMargin` from the spec. Owner can override in #79.

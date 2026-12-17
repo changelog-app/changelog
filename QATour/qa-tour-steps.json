@@ -1,5 +1,11 @@
 [
-  ["ax5:estimate-around", "ax5:feed-retry-persisted", "ax5:feed-retry-saved", "ax5:feed-save-failed"],
+  [
+    "ax5:estimate-around",
+    "ax5:feed-retry-persisted",
+    "ax5:feed-retry-saved",
+    "ax5:feed-save-failed",
+    "ax5:tab-title-today"
+  ],
   [
     "light:backup-cancel",
     "light:backup-export",
@@ -49,6 +55,9 @@
     "light:shortcut-last-feed",
     "light:shortcut-start",
     "light:shortcut-stop",
+    "light:tab-title-growth",
+    "light:tab-title-timeline",
+    "light:tab-title-today",
     "light:timeline-add-entry",
     "light:timeline-edit-saved",
     "light:timeline-editor",
@@ -66,6 +75,9 @@
     "night:note-edited",
     "night:note-editor",
     "night:note-saved",
+    "night:tab-title-growth",
+    "night:tab-title-timeline",
+    "night:tab-title-today",
     "night:timeline-add-entry",
     "night:timeline-edit-saved",
     "night:timeline-editor",
