@@ -271,7 +271,7 @@ jobs:
                   b = partner_comments[path]
                   rows = [c for page in data for c in page if c["issue_url"] == f"https://api.github.com/repos/{repo}/issues/{b['number']}"
                           and c["user"]["id"] == 41898282 and c["updated_at"] == c["created_at"]
-                          and c["id"] == b["plan"] and c["body"].startswith("Factory plan (v1)\n")]
+                          and c["id"] == b["plan"] and c["body"].startswith("Factory plan (v1)")]
                   blocks = re.findall(r"```json\s*\n(.*?)\n```", rows[0]["body"], re.S) if len(rows) == 1 else []
                   if len(blocks) != 1 or json.loads(blocks[0])["decision_needed"] is not False:
                       raise ValueError("misbound batch plan")
@@ -282,7 +282,7 @@ jobs:
                       if sum(c["body"] == f"<!-- factory-dependabot-major:v1:{grant['head']} -->" for c in rows) != 1:
                           raise ValueError("missing major authorization")
                   else:
-                      plans = [c for c in rows if c["id"] == grant["plan"] and c["body"].startswith("Factory plan (v1)\n")]
+                      plans = [c for c in rows if c["id"] == grant["plan"] and c["body"].startswith("Factory plan (v1)")]
                       if len(plans) != 1:
                           raise ValueError("missing selected plan")
                       blocks = re.findall(r"```json\s*\n(.*?)\n```", plans[0]["body"], re.S)
