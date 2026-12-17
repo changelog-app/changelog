@@ -82,7 +82,8 @@
     "light:timeline-editor",
     "light:timeline-remove-confirmation",
     "light:timeline-removed",
-    "light:timeline-restored"
+    "light:timeline-restored",
+    "light:today-end"
   ],
   [
     "night:automatic-night",
@@ -104,6 +105,7 @@
     "night:timeline-editor",
     "night:timeline-remove-confirmation",
     "night:timeline-removed",
-    "night:timeline-restored"
+    "night:timeline-restored",
+    "night:today-end"
   ]
 ]
