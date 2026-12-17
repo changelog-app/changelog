@@ -219,6 +219,9 @@ final class QATour {
       try require(estimate)
       try reveal([estimate])
       try check(estimate.label.hasPrefix(prefix), "Unexpected estimate: \(estimate.label)")
+      let version = app.scrollViews.firstMatch.staticTexts
+        .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
+      try check(!version.firstMatch.exists, "Today must not show the app version.")
     }
   }
 

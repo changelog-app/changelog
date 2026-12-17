@@ -249,12 +249,11 @@ extension QuickLogScreenshotTests {
     let bottle = element("lastBottle", in: app)
     let diaper = element("lastDiaper", in: app)
 
-    let footer = element("versionFooter", in: app)
     let scroll = app.scrollViews.firstMatch
     let controls = ["logBottle", "stopNursing", "logDiaper", "logPump", "switchSide"].map {
       app.buttons[$0]
     }
-    var remaining = [feed, bottle, diaper, footer] + controls
+    var remaining = [feed, bottle, diaper] + controls
     var attachments: [XCTAttachment] = []
     for page in 1...7 {
       attachments.append(

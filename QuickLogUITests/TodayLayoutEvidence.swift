@@ -153,6 +153,9 @@ extension QuickLogScreenshotTests {
       if estimate.exists, fullyVisible, estimate.isHittable {
         XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
         XCTAssertTrue(estimate.label.contains("Every 2 h 30 min, from your setting"))
+        let version = scroll.staticTexts
+          .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
+        XCTAssertFalse(version.firstMatch.exists, "Today must not show the app version.")
         let shot = try capture(
           app, scroll: scroll, named: name, palette: palette,
           outline: outlineRGB.map { (estimate, $0) })
