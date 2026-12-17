@@ -2,7 +2,7 @@
 
 Status: decided 2026-12-15 (owner). Implementer-facing and self-contained.
 Synthetic examples only ("Partner", "Caregiver 1"). Bundle ID
-`com.kivarsha.changelog`. iOS 26 deployment target. Facts marked (doc) were
+`com.kivarsha.changelog`. iOS 27 deployment target. Facts marked (doc) were
 checked against official docs on 2026-12-15; sources at the end.
 
 ## 0. Decisions this design implements
