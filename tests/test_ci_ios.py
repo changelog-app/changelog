@@ -293,7 +293,8 @@ esac
                 result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
-                        "quick-log-light-both", "quick-log-dark-pumping", "quick-log-contrast-night-2", "backup-night-export"):
+                        "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
+                        "quick-log-contrast-night-2", "backup-night-export"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
