@@ -247,6 +247,19 @@ extension CareEvent {
   }
 }
 
+struct FailedEntryBanners: View {
+  let store: QuickLogStore
+
+  var body: some View {
+    ForEach(store.failures.reversed()) { event in
+      QuickLogBanner(
+        banner: .failed(event), phase: store.phase,
+        discard: { Task { await store.discard(event.id) } },
+        retry: { Task { _ = await store.retry(event.id) } })
+    }
+  }
+}
+
 struct QuickLogBanner: View {
   let banner: QuickLogStore.Banner
   let phase: QuickLogStore.Phase
