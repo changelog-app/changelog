@@ -548,7 +548,7 @@ repo, agents, logs or artifacts.
 | | `SUPABASE_PROJECT_ID` | variable | project reference ID |
 | GitHub environment `testflight` (exists) | `SUPABASE_URL` | variable | project URL |
 | | `SUPABASE_PUBLISHABLE_KEY` | variable | publishable key (ships in the app; RLS protects data) |
-| | `ASC_APP_ID` | variable | numeric Apple ID of the app for IPA upload |
+| | `ASC_APP_ID` | variable | optional override; unset → CI looks up the numeric Apple ID by bundle ID |
 
 Bundle ID and APNs hosts are constants in code. `supabase/config.toml` sets
 `[functions.apns-selftest] verify_jwt = false`. The function checks the project
@@ -578,7 +578,9 @@ check):
 
 Deploy: `.github/workflows/supabase-deploy.yml`
 
-- `on: push: branches: [main]`, `paths: ['supabase/**']`. No PR trigger, no
+- `on: push: branches: [main]`, `paths: ['supabase/**']`, plus `workflow_dispatch`
+  without inputs; job `if: github.ref == 'refs/heads/main'` (2026-12-17: re-run the
+  self-test on current main after an owner secret change). No PR trigger, no
   `workflow_run`.
 - One job `deploy`, `environment: supabase` (deployment branches: `main` only,
   no reviewers), `runs-on: ubuntu-24.04`, `permissions: contents: read`,

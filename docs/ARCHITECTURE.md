@@ -234,15 +234,20 @@ rejected text, and deletes its own unverified plan. Max 2 retries per issue
 revision; budget gone → `factory:plan-failed`: clear it before replanning.
 Allowlisted author adds a label to retry planning. Prior plan or brief
 blocks replanning, so an old reply cannot authorize a new plan; use a new
-issue.
+issue. Refusal (plan, brief, inbox link, `factory:plan-failed`, open blocker) →
+notice + `admit=false`; activation skips, run stays green (2026-12-17: duplicate
+open/label events showed red, #358, #360). API error → red.
 
 Adversarial review ([ADR 0015](decisions/0015-adversarial-review.md)): Opus
 planner calls inline Astra `plan-critic` once, folds must-fix, publishes one
 plan with a `Critic (plan-critic):` line (missing → `factory:critic-skipped`,
 plan still publishes). Build: admission dispatches `factory-review` (Sonnet)
-once per managed PR when green and finished, and per local idea PR
+once per managed PR when finished, and per local idea PR
 (allowlisted human, no Copilot, `Fixes #N` of one open `plan:posted` idea)
-when green (coordinator 2026-12-16: local idea PRs get the build critic);
+when ready (coordinator 2026-12-16: local idea PRs get the build critic),
+beside CI, not after green (retro 2026-12-17). Repair holds a must-fix ≤45 min
+for this head's CI and folds red checks into that round; a red nudge waits ≤30
+min for a pending verdict. Green head → admission links its screenshots;
 must-fix → one `@copilot` round via repair, or the local author's next head; run ends without usable verdict → admit at once, no
 verdict in 30 min → admit; both + `factory:critic-skipped`. Diff over 150 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
@@ -279,6 +284,11 @@ Read-only preflight picks one candidate per run; checkout-free `assign` job
 re-reads every hashed input before one assignment or major review. Queue:
 FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
 (`canary.canary_day`) goes first and may take one slot above the cap.
+Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
+flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
+`TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
+plan); all overlap or unreadable → FIFO head. Canary, unblocker, major keep
+their place. Ordering reads stay out of the hashed grant evidence.
 Batch (coordinator decision 2026-12-16, owner asked; measured: an app PR
 costs 1–2 Mac-hours, #296/#300/#301 conflicted with each other and main):
 the selected idea takes up to 2 more ready ideas, FIFO, into one Copilot
@@ -476,9 +486,11 @@ export with cloud-managed Apple Distribution via App Store Connect API key
 (no registered devices needed), then inspects the exported IPA. App and widget
 need production push and the shared App Group; only the app needs Sign in with
 Apple. The app's bundled sync settings must match the release environment.
-CI uploads that IPA for internal testing, build number = run number. Runner literal `xcode-27`
-+ Xcode 27.2 (iOS 27 SDK; vars expression 4× unacquired 2026-12-14). Missing secrets → notice,
-green. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
+CI uploads that IPA for internal testing, build number = run number. altool app ID: optional
+`vars.ASC_APP_ID`, else App Store Connect API `GET /v1/apps?filter[bundleId]=` with the same key
+(JWT via `openssl`, token on curl stdin); ≠1 exact match → red. Runner literal `xcode-27`
++ Xcode 27.2 (iOS 27 SDK; vars expression 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
+readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 Xcode (owner decision 2026-12-17: iOS 27 only, iOS 27 SDK; uploads got ITMS-90725 on 26.5):
 every app-running macOS job (shards, `qa-tour`, `testflight`, Agent QA) runs on literal
 `xcode-27` with `DEVELOPER_DIR` = Xcode 27.2; `scripts/require-xcode.sh` fails red when the
@@ -494,7 +506,8 @@ item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
 days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
 `agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
-(structured fields), one #147 summary with `Last covered` per area. Planner admits them only after API
+(structured fields), one #147 summary with `Last covered` per area. Verifier takes gh-aw's normalized body
+(spaced step list, `[url](url)` artifact link, `model:` in marker; #303, #353 sat unplanned 30 h). Planner admits them only after API
 verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.

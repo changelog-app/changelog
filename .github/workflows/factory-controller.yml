@@ -484,6 +484,7 @@ jobs:
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: |
+          from datetime import datetime, timedelta, timezone
           import json
           import os
           import re
@@ -549,6 +550,9 @@ jobs:
           CHECKS = "failed required checks"
           CONFLICT = "merge conflict"
           QUEUE = "failed merge-group checks"
+          # Retro 2026-12-17: critic starts beside CI; one Copilot round carries its must-fix and this head's red CI.
+          HOLD = timedelta(minutes=45)  # Longest wait for this head's CI before a must-fix round goes alone.
+          CRITIC_WAIT = timedelta(minutes=30)  # review.WAIT: a red-CI nudge waits this long for a pending verdict.
           QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
            pullRequest(number:$number){headRefOid mergeQueueEntry{id} autoMergeRequest{enabledAt}
            timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
@@ -746,7 +750,33 @@ jobs:
               return json.loads(result.stdout)
 
 
-          def review_fix(comments, repo, n, head, owner):
+          def stamp(text):
+              try:
+                  return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+              except (TypeError, ValueError):
+                  return None
+
+
+          def ci_state(repo, head):
+              """running (ci-core absent or a required job open), red, or done for this head's latest required jobs."""
+              runs = timeouts(repo, [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
+                                     for r in page["check_runs"]])
+              jobs = [r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens")]
+              if not any(r["name"] == "ci-core" for r in jobs) or any(r["status"] != "completed" for r in jobs):
+                  return "running"
+              return "red" if any(r["conclusion"] in FAILED for r in jobs) else "done"
+
+
+          def critic_pending(comments, head, now):
+              """This head's build critic was requested under CRITIC_WAIT ago and has no verdict or failure yet."""
+              asked = [stamp(c["created_at"]) for c in comments if c["user"]["id"] == 41898282
+                       and c["created_at"] == c["updated_at"] and c["body"] == f"<!-- factory-review-requested:v1:{head} -->"]
+              done = any(c["user"]["id"] == 41898282 and (c["body"].startswith(f"Factory review (v1) {head}\n")
+                         or c["body"].endswith(f"<!-- factory-review-failed:v1:{head} -->")) for c in comments)
+              return not done and any(t and now - t < CRITIC_WAIT for t in asked)
+
+
+          def review_fix(comments, repo, n, head, owner, checks=""):
               """One @copilot round for a verified build-critic must-fix verdict. Links it; never copies its text."""
               if any(c["user"]["id"] == owner and "<!-- factory-review-fix:v1:" in c["body"] for c in comments):
                   return None
@@ -758,7 +788,7 @@ jobs:
               url = verdicts[-1]["html_url"]
               if not re.fullmatch(rf"https://github\.com/{re.escape(repo)}/pull/{n}#issuecomment-[1-9]\d*", url):
                   raise ValueError("Unverified review link")
-              return (f"@copilot Fix the must-fix items in the factory review: {url}\n\n"
+              return (f"@copilot Fix the must-fix items in the factory review: {url}{checks}\n\n"
                       f"<!-- factory-review-fix:v1:{head} -->")
 
 
@@ -791,7 +821,18 @@ jobs:
               root = f"repos/{repo}"
               issue = f"{root}/issues/{n}"
               comments = api(issue + "/comments?per_page=100", paginate=True)
-              ask = review_fix(comments, repo, n, head, owner) or diagnosis_fix(comments, repo, n, head, owner)
+              ask = review_fix(comments, repo, n, head, owner)
+              if ask:
+                  # One round: wait for this head's CI (bounded), then fold any red into the must-fix round.
+                  verdict = max((stamp(c["created_at"]) for c in comments if c["user"]["id"] == 41898282
+                                 and c["body"].startswith(f"Factory review (v1) ")), default=None)
+                  state = ci_state(repo, head)
+                  if state == "running" and verdict and datetime.now(timezone.utc) - verdict < HOLD:
+                      return
+                  if state == "red":
+                      ask = review_fix(comments, repo, n, head, owner,
+                                       " Also fix the failed required checks on this head." + detail(repo, head, None))
+              ask = ask or diagnosis_fix(comments, repo, n, head, owner)
               if ask:
                   if idle(api(issue + "/timeline?per_page=100", paginate=True)):
                       posted = credential(issue + "/comments", token, ask)
@@ -813,6 +854,10 @@ jobs:
               reason = evidence()
               if not reason or (reason != CONFLICT and sent is None):
                   return
+              if reason == CHECKS and (critic_pending(comments, head, datetime.now(timezone.utc)) or any(
+                      c["user"]["id"] == owner and f"<!-- factory-review-fix:v1:{head} -->" in c["body"]
+                      and "Also fix the failed required checks" in c["body"] for c in comments)):
+                  return  # The critic's round carries this head's red CI.
               if not idle(api(issue + "/timeline?per_page=100", paginate=True)) or evidence() != reason:
                   return
               if reason == CONFLICT:
