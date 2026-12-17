@@ -3,6 +3,7 @@ import Foundation
 
 enum CareWidgetFile {
   static let kind = "ChangelogCareTimes"
+  static let todayURL = URL(string: "changelog://today")!
   private static var container: URL? {
     FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: "group.com.kivarsha.changelog")

@@ -8,6 +8,7 @@ public enum NextFeedEstimate: Equatable, Sendable {
 }
 
 public struct Summary: Equatable, Sendable {
+  let entries: [TimelineEntry]
   public private(set) var lastBottle: CareEvent?
   public private(set) var lastDiaper: CareEvent?
   public private(set) var openNursing: CareEvent?
@@ -42,6 +43,7 @@ public struct Summary: Equatable, Sendable {
   }
 
   public init(timeline: Timeline) {
+    entries = timeline.entries
     openSessions = timeline.openSessions
     var lastAmountEnd: Date?
     for entry in timeline.entries {

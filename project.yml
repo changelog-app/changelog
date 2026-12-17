@@ -18,6 +18,8 @@ targets:
           - Info.plist
           - Changelog.entitlements
       - Shared/CareWidgetFile.swift
+      - Shared/MinuteText.swift
+      - Shared/VolumeText.swift
       - Shared/NursingRunningFlag.swift
     dependencies:
       - package: Core
@@ -55,6 +57,8 @@ targets:
           - Info.plist
           - ChangelogWidgets.entitlements
       - Shared/CareWidgetFile.swift
+      - Shared/MinuteText.swift
+      - Shared/VolumeText.swift
       - App/Pebble/PebbleTokens.swift
       - App/Assets.xcassets
     dependencies:
@@ -120,6 +124,7 @@ targets:
       - App/LogBottleIntent.swift
       - App/PumpShortcuts.swift
       - Shared/CareWidgetFile.swift
+      - Shared/MinuteText.swift
       - Shared/NursingRunningFlag.swift
     dependencies:
       - package: Core
@@ -152,6 +157,8 @@ targets:
       - App/SettingsPreferences.swift
       - App/SyncConfig.swift
       - Shared/CareWidgetFile.swift
+      - Shared/MinuteText.swift
+      - Shared/VolumeText.swift
       - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
       - AppTests
