@@ -130,6 +130,18 @@ if ! jq -e '.steps | length > 0' "$manifest" >/dev/null 2>&1; then
   echo "::error::QA tour wrote no steps."
   exit 1
 fi
+jq --slurpfile baseline "$manifest" '
+  .steps += [$baseline[0].steps[]
+    | select(.flow == "growth" or .flow == "note" or .id == "timeline-add-menu")
+    | {id, mode, audit, source: .screenshot, screenshot: "\(.mode)-\(.id).png",
+       status: (if .status == "pass" then "passed" else "failed" end),
+       reason: (if .status == "pass" then null else ((.failures + [.note // empty]) | join("; ")) end)}]
+' "$out/manifest.json" > "$out/manifest-merged.json"
+while IFS=$'\t' read -r source screenshot; do
+  cp "$out/baseline/$source" "$out/$screenshot"
+done < <(jq -r '.steps[] | select(has("source")) | [.source, .screenshot] | @tsv' "$out/manifest-merged.json")
+jq 'del(.steps[].source)' "$out/manifest-merged.json" > "$out/manifest.json"
+rm "$out/manifest-merged.json"
 {
   echo "### QA tour"
   echo
