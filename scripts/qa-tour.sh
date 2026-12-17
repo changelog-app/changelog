@@ -53,7 +53,7 @@ tab_titles() {
   compact_simulator
   xcrun simctl status_bar "$compact_udid" override --time "9:41" --dataNetwork wifi \
     --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 \
-    --batteryState unplugged --batteryLevel 100
+    --batteryState discharging --batteryLevel 100
   local -a compact_args=(-project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile
     -destination "platform=iOS Simulator,id=$compact_udid"
     -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO)
