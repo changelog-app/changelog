@@ -469,7 +469,8 @@ job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
 `ci-ios-screens` (PR only: night-AX, dark, Increase Contrast, then Home Screen
 widget capture last, since its appearance switch left later launches light; skipped elsewhere). Balance: with both night tests in
-screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5.
+screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
+test 48.8 min, screens 40.8 (run 50153075478), so `ci-ios-test` allows 60 min.
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =

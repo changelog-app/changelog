@@ -174,7 +174,8 @@ jobs:
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    timeout-minutes: 50
+    # iOS 27.2 PR capture: test step 48.8 min, job 50m03s (run 50153075478; Huckleberry 157 s vs 35 s on 26.5).
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
