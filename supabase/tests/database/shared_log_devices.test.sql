@@ -1,0 +1,76 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+select no_plan();
+
+\set owner  '00000000-0000-4000-8000-000000000001'
+\set guest  '00000000-0000-4000-8000-000000000002'
+\set phone  '30000000-0000-4000-8000-000000000001'
+\set spare  '30000000-0000-4000-8000-000000000002'
+\set session '40000000-0000-4000-8000-000000000001'
+insert into auth.users(id) values (:'owner'), (:'guest');
+select json_build_object('sub', :'owner', 'role', 'authenticated')::text as owner_claims,
+       json_build_object('sub', :'guest', 'role', 'authenticated')::text as guest_claims \gset
+
+set local role authenticated;
+set local request.jwt.claims to :'owner_claims';
+select create_log('Owner', gen_random_uuid(), false) as log \gset
+select create_invite(:'log') as code \gset
+set local request.jwt.claims to :'guest_claims';
+select format('insert into devices(id,log_id,user_id) values (%L,%L,%L)', :'phone', :'log', :'guest') as add_phone \gset
+select throws_ok(:'add_phone', '42501', null, 'stranger cannot register device in log');
+select accept_invite(:'code', 'Guest', gen_random_uuid()) as joined \gset
+select throws_ok(:'add_phone', '42501', null, 'pending member cannot register device');
+set local request.jwt.claims to :'owner_claims';
+select approve_member(:'log', :'guest');
+select throws_ok(:'add_phone', '42501', null, 'owner cannot register device for another member');
+set local request.jwt.claims to :'guest_claims';
+select lives_ok(:'add_phone', 'active member registers own device');
+update devices set apns_token = 'synthetic-apns' where id = :'phone';
+select is((select apns_token from devices where id = :'phone'), 'synthetic-apns', 'device owner can update and read token');
+select register_widget_key(:'phone', sha256('synthetic-key'::bytea));
+select is((select widget_key_hash from devices where id = :'phone'), sha256('synthetic-key'::bytea),
+          'device owner can register widget key');
+insert into activity_tokens(device_id, session_id, token) values (:'phone', :'session', 'first');
+update activity_tokens set token = 'second' where device_id = :'phone' and session_id = :'session';
+select is((select token from activity_tokens where device_id = :'phone'), 'second', 'device owner can rotate activity token');
+select throws_ok(format('update devices set user_id = %L where id = %L', :'owner', :'phone'),
+                 '42501', null, 'device owner cannot transfer device to another account');
+
+set local request.jwt.claims to :'owner_claims';
+select is_empty('select * from devices', 'log owner cannot read peer device');
+select is_empty('select * from activity_tokens', 'log owner cannot read peer activity token');
+select is_empty('update devices set apns_token = ''other'' returning 1', 'log owner cannot update peer device');
+select is_empty('delete from devices returning 1', 'log owner cannot delete peer device');
+select is_empty('update activity_tokens set token = ''other'' returning 1', 'log owner cannot rotate peer activity token');
+select is_empty('delete from activity_tokens returning 1', 'log owner cannot delete peer activity token');
+select throws_ok(format('insert into activity_tokens values (%L, gen_random_uuid(), %L)', :'phone', 'other'),
+                 '42501', null, 'log owner cannot attach activity token to peer device');
+select throws_ok(format('select register_widget_key(%L, sha256(%L::bytea))', :'phone', 'other-key'),
+                 '42501', null, 'log owner cannot register widget key on peer device');
+
+set local request.jwt.claims to :'guest_claims';
+delete from activity_tokens where device_id = :'phone';
+select is_empty('select * from activity_tokens', 'device owner can remove activity token');
+insert into activity_tokens(device_id, session_id, token) values (:'phone', :'session', 'replacement');
+insert into devices(id,log_id,user_id) values (:'spare', :'log', :'guest');
+delete from devices where id = :'spare';
+select is_empty(format('select 1 from devices where id = %L', :'spare'), 'device owner can delete device');
+
+set local request.jwt.claims to :'owner_claims';
+delete from members where log_id = :'log' and user_id = :'guest';
+reset role;
+-- Probe as postgres: an invisible row could still receive pushes.
+select is_empty(format('select 1 from devices where id = %L', :'phone'), 'removing member removes push destination');
+select is_empty(format('select 1 from activity_tokens where device_id = %L', :'phone'), 'removing member removes activity token');
+set local role authenticated;
+set local request.jwt.claims to :'guest_claims';
+select ok(not is_member(:'log'), 'owner removed active member');
+select throws_ok(:'add_phone', '42501', null, 'removed member cannot re-register device');
+select throws_ok(format('select register_widget_key(%L, sha256(%L::bytea))', :'phone', 'replacement-key'),
+                 '42501', null, 'removed member cannot register another widget key');
+select throws_ok(format('insert into activity_tokens values (%L, gen_random_uuid(), %L)', :'phone', 'replacement'),
+                 '42501', null, 'removed member cannot re-register activity token');
+
+select * from finish();
+rollback;

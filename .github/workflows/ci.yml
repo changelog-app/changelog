@@ -76,6 +76,13 @@ jobs:
           scripts/check-migrations.sh "$BASE_SHA" "$HEAD_SHA"
           deno check --no-remote --no-npm supabase/functions
           deno test --no-remote --no-npm supabase/functions
+      - name: Test shared-log access on local Supabase
+        run: |
+          scripts/install-supabase-cli.sh "$RUNNER_TEMP/supabase-cli"
+          cli="$RUNNER_TEMP/supabase-cli/supabase"
+          "$cli" start --exclude storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > /dev/null
+          "$cli" db reset --no-seed
+          "$cli" test db
       - name: Check commit identities
         # Coordinator 2026-12-16 (#347: a laptop merge used a private address): every PR and merge-group commit
         # carries GitHub noreply author and committer addresses. SHAs only, never an address.

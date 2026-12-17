@@ -17,6 +17,7 @@ __pycache__/
 /tmp????????/
 /.factory-merge-operations.*
 /supabase/.temp/
+/supabase/.branches/
 *.pyc
 .env
 .env.*
