@@ -133,4 +133,15 @@ struct WidgetSnapshotTests {
     let snapshot = try JSONDecoder().decode(WidgetSnapshot.self, from: data)
     #expect(snapshot.recent?.count == 5)
   }
+
+  @Test func changedTimeZoneOmitsTotalsWithoutResettingThem() throws {
+    let data = Data(
+      #"{"generatedAt":3600,"today":{"day":0,"feeds":2,"wet":0,"dirty":0,"bottleTotal":30}}"#.utf8)
+    let snapshot = try JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+    #expect(snapshot.today(on: snapshot.generatedAt, calendar: calendar)?.feeds == 2)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: -3600 * 8))
+    #expect(snapshot.today(on: snapshot.generatedAt, calendar: calendar) == nil)
+  }
 }

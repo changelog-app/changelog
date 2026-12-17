@@ -120,7 +120,9 @@ struct PebbleRoot: View {
       page = .today
     }
     .onOpenURL { url in
-      if url == CareWidgetFile.todayURL { page = .today }
+      if url == CareWidgetFile.todayURL {
+        NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
+      }
     }
     .sensoryFeedback(.success, trigger: store.savedCount)
     .sensoryFeedback(.warning, trigger: store.failedCount)
