@@ -5,6 +5,8 @@ from datetime import timedelta
 from .owner_identity import owner_login
 from .watchdog import BOT_ID, api, write_json
 
+STALL = timedelta(hours=4)
+
 
 def card(repo, key, headline, tried, details=()):
     """Post one Decisions card per incident key unless the inbox is halted."""
@@ -25,7 +27,7 @@ def card(repo, key, headline, tried, details=()):
 
 def publish(repo, candidates, now):
     for stamp, n, kind in sorted(candidates):
-        if now - stamp < timedelta(hours=4):
+        if now - stamp < STALL:
             return
         since = stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
         live = api(f"repos/{repo}/issues/{n}")
