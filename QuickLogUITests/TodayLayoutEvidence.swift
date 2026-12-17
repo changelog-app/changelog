@@ -155,7 +155,20 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(banner.waitForExistence(timeout: 5))
       XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
       XCTAssertTrue(estimate.exists)
-      assertEstimateClearsSettledBanner(estimate, banner)
+      // The settled layout keeps them apart; the banner's insertion animation may still overlap at first
+      // (dark ran first on a migrating simulator in ci-ios-screens, run 49825215776).
+      // One snapshot per read: the banner can vanish between `exists` and `frame` (#349 run 49934693769:
+      // "Failed to get matching snapshot" for savedBanner). Gone counts as apart.
+      func apart() -> Bool {
+        guard let shown = try? banner.snapshot().frame else { return true }
+        return !estimate.frame.intersects(shown)
+      }
+      var settled = apart()
+      for _ in 0..<10 where !settled {
+        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "layout settles")], timeout: 0.5)
+        settled = apart()
+      }
+      XCTAssertTrue(settled, "Estimate \(estimate.frame) overlaps the saved banner")
       if !accessibility { XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1) }
     }
     if outlineRGB != nil {
@@ -183,24 +196,6 @@ extension QuickLogScreenshotTests {
     return try capture(
       app, scroll: scroll, named: name, palette: palette,
       outline: outlineRGB.map { (estimate, $0) })
-  }
-
-  @MainActor
-  private func assertEstimateClearsSettledBanner(_ estimate: XCUIElement, _ banner: XCUIElement) {
-    // The settled layout keeps them apart; the banner's insertion animation may still overlap at first
-    // (dark ran first on a migrating simulator in ci-ios-screens, run 49825215776).
-    // One snapshot per read: the banner can vanish between `exists` and `frame` (#349 run 49934693769:
-    // "Failed to get matching snapshot" for savedBanner). Gone counts as apart.
-    for pass in 0...10 {
-      guard let bannerFrame = try? banner.snapshot().frame else { return }
-      let estimateFrame = estimate.frame
-      guard estimateFrame.intersects(bannerFrame) else { return }
-      if pass == 10 {
-        XCTFail("Estimate \(estimateFrame) overlaps banner \(bannerFrame)")
-        return
-      }
-      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "layout settles")], timeout: 0.5)
-    }
   }
 
   @MainActor
