@@ -28,6 +28,47 @@ extension XCTestCase {
     app.descendants(matching: .any).matching(identifier: id).firstMatch
   }
 
+  // Busy runners answered one UI query in 4–15 s (#409 run 50329175926), so 10 s waits polled once.
+  static let busyTimeout: TimeInterval = 30
+
+  /// Today disables its controls while a write or reload runs; a tap on a disabled control is dropped.
+  @MainActor
+  func tapWhenEnabled(
+    _ control: XCUIElement, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertTrue(
+      control.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout),
+      "\(control.identifier) stayed disabled", file: file, line: line)
+    XCTAssertTrue(
+      control.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout),
+      "\(control.identifier) not hittable", file: file, line: line)
+    control.tap()
+  }
+
+  /// Fails with the label actually shown and a screenshot, so a missed tap stays visible.
+  @MainActor
+  func waitForLabel(
+    _ element: XCUIElement, _ expected: String, in app: XCUIApplication, context: String = "",
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    guard !element.wait(for: \.label, toEqual: expected, timeout: Self.busyTimeout) else { return }
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = "label-miss"
+    shot.lifetime = .keepAlways
+    add(shot)
+    XCTFail(
+      "Expected \"\(expected)\", saw \"\(element.label)\" \(context)", file: file, line: line)
+  }
+
+  @MainActor
+  func waitForBannerToClear(
+    _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertTrue(
+      app.staticTexts["savedBanner"].waitForNonExistence(timeout: Self.busyTimeout),
+      "Saved banner stayed", file: file, line: line)
+  }
+
   @MainActor
   func assertSaved(_ title: String, in app: XCUIApplication) {
     let banner = app.staticTexts.matching(identifier: "savedBanner")
@@ -67,16 +108,13 @@ extension XCTestCase {
     if stop.exists { stop.tap() }
     let start = app.buttons["logNursing"]
     XCTAssertTrue(start.waitForExistence(timeout: 10))
-    start.tap()
-    app.buttons["Left"].tap()
-    XCTAssertTrue(stop.waitForExistence(timeout: 10))
+    tapWhenEnabled(start)
+    tapWhenEnabled(app.buttons["Left"])
+    XCTAssertTrue(stop.waitForExistence(timeout: Self.busyTimeout))
     let feed = element("runningFeed", in: app)
-    XCTAssertEqual(feed.label, "Nursing, left side")
-    let switchSide = app.buttons["switchSide"]
-    switchSide.tap()
-    let switched = NSPredicate(format: "label == %@", "Nursing, right side")
-    expectation(for: switched, evaluatedWith: feed)
-    waitForExpectations(timeout: 10)
+    waitForLabel(feed, "Nursing, left side", in: app)
+    tapWhenEnabled(app.buttons["switchSide"])
+    waitForLabel(feed, "Nursing, right side", in: app)
     assertSavedRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
 
     app.buttons["logDiaper"].tap()

@@ -42,24 +42,26 @@ extension QuickLogScreenshotTests {
     let feed = element("runningFeed", in: app)
     let pump = element("runningPump", in: app)
     app.buttons["logNursing"].tap()
-    app.buttons["No side"].tap()
-    XCTAssertTrue(feed.waitForExistence(timeout: 10))
+    // iOS 27 (#401 run 50265498398, #406 run 50277662745 failed here): the side choice can still be animating in,
+    // and the running feed took over 10 s. Tap it once hittable; give the feed 20 s.
+    let noSide = app.buttons["No side"]
+    XCTAssertTrue(noSide.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    noSide.tap()
+    XCTAssertTrue(feed.waitForExistence(timeout: 20))
     XCTAssertTrue(app.buttons["logPump"].isHittable)
     XCTAssertFalse(pump.exists)
     let setSide = app.buttons["switchSide"]
     XCTAssertEqual(setSide.label, "Set side")
-    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+    waitForBannerToClear(app)
     try captureState("nursing")
-    setSide.tap()
-    app.buttons["Left"].tap()
-    let switchLabel = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "label == %@", "Switch to right"), object: setSide)
-    XCTAssertEqual(XCTWaiter.wait(for: [switchLabel], timeout: 10), .completed)
+    tapWhenEnabled(setSide)
+    tapWhenEnabled(app.buttons["Left"])
+    waitForLabel(setSide, "Switch to right", in: app)
     XCTAssertEqual(feed.label, "Nursing, left side")
 
-    app.buttons["logPump"].tap()
-    app.buttons["Start pumping"].tap()
-    XCTAssertTrue(pump.waitForExistence(timeout: 10))
+    tapWhenEnabled(app.buttons["logPump"])
+    tapWhenEnabled(app.buttons["Start pumping"])
+    XCTAssertTrue(pump.waitForExistence(timeout: Self.busyTimeout))
     app.terminate()
     app.launch()
     XCTAssertTrue(pump.waitForExistence(timeout: 10))
@@ -155,7 +157,7 @@ extension QuickLogScreenshotTests {
     stopNursing.tap()
     XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10))
     XCTAssertTrue(pump.exists)
-    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+    waitForBannerToClear(app)
     try capture("pumping")
     try assertTodayBottom(
       app, rows: ["lastNursing", "lastBottle", "lastDiaper"], showsEstimate: true)
@@ -167,7 +169,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.buttons["logNursing"].isHittable)
     XCTAssertFalse(pump.exists)
     XCTAssertFalse(feed.exists)
-    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+    waitForBannerToClear(app)
     try assertTodayBottom(app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true)
   }
 
