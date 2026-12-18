@@ -298,7 +298,8 @@ choice: X` (or quoted `Recorded your answer`) receipt on the source issue and
 flips `needs:decision` → `decision:made`. A reply answers any still-waiting card older
 than it; a `#N` reply that answers nothing gets a note unless #N is decided.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run.
-#79 also gets stall, autonomy and privacy cards. Labels show status, never
+#79 also gets privacy-revert and Agent QA redesign cards (owner classes). Owner 2026-12-18: stall and
+autonomy-gate notes go to #147 as one line, no @mention (coordinator watches #147). Labels show status, never
 authorization ([receipt checks](THREAT-MODEL.md#credentials-and-admission));
 kickoff names choice + receipt link. High risk and checked sensitive areas
 still require a decision pending #38. Owner 2026-12-15: cards only for owner
@@ -362,7 +363,10 @@ prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → Factory status; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
 steps; #209, #249) → re-enqueue every 5 min for 6 h per head (PR marker, #147
-line every third), then one notice (PR + #147) and hold; repair never nudges Copilot for it. Dequeue without a
+line every third), then one notice (PR + #147) and hold; repair never nudges Copilot for it. Removed for
+`checks_timed_out` (owner 2026-12-18, #385: a Mac wait outran the queue's 60-min check timeout; group went green
+after, PR sat 4 h, went DIRTY) → re-enqueue once per head (PR marker + one #147 line); again → hold
+`queue_timed_out`. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
@@ -432,7 +436,7 @@ two red CI rounds, merged guardrail changes, token expiry). Retro files no
 proposals. Compare agent docs and README status with merged work; batch
 README updates in one PR with `humanizer`, manually: retro has no approved
 PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):
-one #79 card for the oldest eligible item after four hours without
+one #147 line (owner 2026-12-18; was a #79 card) for the oldest eligible item after four hours without
 progress; ideas with an open native `blocked_by` are skipped, planned ideas
 waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full, or a Copilot PR
 closed under four hours ago, so the next wake can assign) are skipped, and
@@ -470,7 +474,7 @@ canaries ≤7 days apart (22-day window); skipped days never FAIL. Drill stays
 weekly.
 [#153](https://github.com/changelog-app/changelog/issues/153) automates
 canary, drill and verdict (evidence on #147, verdict changes on #84, FAIL →
-#79 card); interventions = owner labels, assignments, comments outside #79
+#147 line, owner 2026-12-18); interventions = owner labels, assignments, comments outside #79
 (heartbeat comment on #147 excluded), human dispatches; read gap → unknown.
 
 [Owner's decision](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651784643)
