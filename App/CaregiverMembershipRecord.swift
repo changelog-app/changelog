@@ -20,7 +20,20 @@ struct CaregiverMembershipFile {
 
   func read() throws -> CaregiverMembershipRecord? {
     do {
-      return try JSONDecoder().decode(CaregiverMembershipRecord.self, from: Data(contentsOf: url))
+      let data = try Data(contentsOf: url)
+      #if os(iOS)
+        // Existing enrollments predate silent push and used complete protection.
+        if !SyncPolicy.realDataEnabled {
+          let manager = FileManager.default
+          let attributes = try manager.attributesOfItem(atPath: url.path)
+          if attributes[.protectionKey] as? FileProtectionType == .complete {
+            try manager.setAttributes(
+              [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+              ofItemAtPath: url.path)
+          }
+        }
+      #endif
+      return try JSONDecoder().decode(CaregiverMembershipRecord.self, from: data)
     } catch CocoaError.fileReadNoSuchFile {
       return nil
     }
@@ -34,7 +47,10 @@ struct CaregiverMembershipFile {
       attributes.isExcludedFromBackup = true
       try directory.setResourceValues(attributes)
     #endif
-    try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtection])
+    let protection: Data.WritingOptions =
+      SyncPolicy.realDataEnabled
+      ? .completeFileProtection : .completeFileProtectionUntilFirstUserAuthentication
+    try JSONEncoder().encode(value).write(to: url, options: [.atomic, protection])
     guard try read() == value else { throw JournalError.verificationFailed }
   }
 

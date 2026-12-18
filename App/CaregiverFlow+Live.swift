@@ -2,14 +2,16 @@ import Core
 import Foundation
 
 extension CaregiverFlow {
-  struct LiveMembership: Equatable {
+  struct LiveMembership: Equatable, Codable {
     let user: UUID
     let log: UUID
     let join: UUID
   }
 
   var liveMembership: LiveMembership? {
-    guard !SyncPolicy.realDataEnabled, eligibleMembership?.user == currentUser else { return nil }
+    guard !SyncPolicy.realDataEnabled, let user = currentUser, disconnectingUser != user,
+      eligibleMembership?.user == user
+    else { return nil }
     return eligibleMembership
   }
 

@@ -32,6 +32,7 @@ final class CaregiverFlow {
   private var scannedCode: String?
   private var needsRefresh = false
   var eligibleMembership: LiveMembership?
+  var disconnectingUser: UUID?
   private(set) var invite: MembershipInvite?
   private(set) var requests: [PendingCaregiver] = []
   private(set) var page = Page.opening
@@ -95,6 +96,7 @@ final class CaregiverFlow {
     if accountChanged {
       reset()
     }
+
     if busy {
       needsRefresh = true
       return
@@ -270,6 +272,15 @@ final class CaregiverFlow {
 }
 
 extension CaregiverFlow {
+  /// Restore offline eligibility for a silent launch. Transport still verifies server enrollment.
+  func restoreForPush() async throws {
+    guard !SyncPolicy.realDataEnabled, currentUser != nil, liveMembership == nil,
+      !busy, record == nil, !accountChanged
+    else { return }
+    let scope = try scope()
+    if let cached = try scope.file.read() { try await resumePractice(scope, cached) }
+  }
+
   private func showStatus(_ scope: Scope, _ record: CaregiverMembershipRecord) async throws {
     let status = try await scope.client.myStatus(logID: record.logID)
     try check(scope)

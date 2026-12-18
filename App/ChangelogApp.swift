@@ -3,57 +3,43 @@ import SwiftUI
 
 @main
 struct ChangelogApp: App {
+  @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
   var body: some Scene {
     WindowGroup {
       #if DEBUG
         if PracticeLaunch.requested {
           PracticeLaunch()
         } else {
-          LocalJournalRoot()
+          PebbleRoot(runtime: .shared)
         }
       #else
-        LocalJournalRoot()
+        PebbleRoot(runtime: .shared)
       #endif
     }
   }
 }
 
-private struct LocalJournalRoot: View {
-  @State private var store: QuickLogStore = {
-    #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.enabled { return QAHooks.makeStore() }
-      if let scenario = SyntheticSaveScenario.current {
-        return QuickLogStore(
-          journal: scenario.journal,
-          publisher: SnapshotPublisher(write: { _ in }, reload: {}))
-      }
-    #endif
-    return QuickLogStore(journal: CareJournal.shared)
-  }()
-
-  var body: some View { PebbleRoot(store: store) }
-}
-
 struct PebbleRoot: View {
   private enum Page { case today, timeline, growth, more }
 
-  let store: QuickLogStore
+  @State private var runtime: PracticePushRuntime
+  private var store: QuickLogStore { runtime.store }
+  private var account: any AccountService { runtime.account }
+  private var caregiverFlow: CaregiverFlow? { runtime.flow }
+  private var live: PracticeLiveSync { runtime.live }
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
-  @State private var account: (any AccountService)?
-  @State private var caregiverFlow: CaregiverFlow?
-  @State private var live = PracticeLiveSync()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
   #endif
 
-  init(store: QuickLogStore) {
-    self.store = store
+  init(runtime: PracticePushRuntime) {
+    _runtime = State(initialValue: runtime)
   }
 
   var body: some View {
@@ -113,30 +99,35 @@ struct PebbleRoot: View {
     .task { await BackupFiles.shared.cleanStaleExports() }
     .environment(live)
     .task {
-      if account == nil {
-        let service = AccountServices.make { erase in
-          await live.stop()
-          try await store.cleanUpAccount(eraseThisIPhone: erase)
-        }
-        account = service
-        if let directory = store.accountFiles?.directory {
-          caregiverFlow = CaregiversScreen.makeFlow(
-            store: store, account: service, directory: directory)
-          if caregiverFlow?.currentUser == nil { await caregiverFlow?.refresh() }
+      if let caregiverFlow {
+        await live.observeAccounts(flow: caregiverFlow) {
+          runtime.accountChanged()
+          await runtime.reconcile(requestToken: false)
         }
       }
-      if let caregiverFlow { await live.observeAccounts(flow: caregiverFlow) }
     }
-    .task(id: scenePhase == .active ? caregiverFlow?.liveMembership : nil) {
-      guard scenePhase == .active, let caregiverFlow, let member = caregiverFlow.liveMembership
-      else {
+    .task(id: scenePhase == .active ? runtime.member : nil) {
+      guard let caregiverFlow, let member = runtime.member else {
         await live.stop()
+        return
+      }
+      guard scenePhase == .active else {
+        live.suspend()
         return
       }
       await live.start(flow: caregiverFlow, member: member)
     }
+    .onChange(of: caregiverFlow?.liveMembership) { old, new in
+      if old != nil || new != nil {
+        Task { await runtime.membershipChanged(previous: old) }
+      }
+    }
     .task(id: scenePhase == .active ? caregiverFlow?.currentUser : nil) {
-      if scenePhase == .active { await caregiverFlow?.refresh() }
+      if scenePhase == .active {
+        runtime.accountChanged()
+        await caregiverFlow?.refresh()
+        if !Task.isCancelled { await runtime.reconcile(requestToken: true) }
+      }
     }
     .onReceive(openToday) { _ in
       page = .today

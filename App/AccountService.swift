@@ -9,10 +9,15 @@ enum AccountState: Equatable {
 @MainActor
 protocol AccountService: AnyObject, Observable {
   var state: AccountState { get }
+  var confirmedDeletedUser: UUID? { get }
   func signIn() async throws
   func signOut() async throws
   func deleteAccount(eraseThisIPhone: Bool) async throws
   func finishDeletionLocally(eraseThisIPhone: Bool) async throws
+}
+
+extension AccountService {
+  var confirmedDeletedUser: UUID? { nil }
 }
 
 enum AccountRequestError: Error {
@@ -43,6 +48,11 @@ final class SessionAccountService: AccountService {
   private let cleanup: AccountCleanup
   private var busy = false
   @ObservationIgnored private var sessionTask: Task<Void, Never>?
+
+  var confirmedDeletedUser: UUID? {
+    guard let intent = try? deletion.store.read(), intent.confirmed else { return nil }
+    return intent.accountID
+  }
 
   init(
     deletion: AccountDeletion, authenticate: @escaping @MainActor () async throws -> Void,
@@ -154,6 +164,7 @@ final class SessionAccountService: AccountService {
 
   private func finish(_ intent: AccountDeletionIntent) async throws {
     try deletion.checkOwner(intent)
+    updateState()
     try await cleanup(intent.eraseRequested)
     try deletion.checkOwner(intent)
     if deletion.session() != nil { try await logout() }

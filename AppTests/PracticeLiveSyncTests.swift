@@ -7,6 +7,56 @@ import Testing
   struct PracticeLiveSyncTests {
     enum Switch { case account, log }
 
+    @Test func coldPushRestoresOnlyPracticeAndPublishesMergedSnapshot() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let probe = ListenerProbe()
+      let remote = try row()
+      probe.rows = [remote]
+      var snapshot: WidgetSnapshot?
+      let live = PracticeLiveSync(
+        publish: { events in
+          let next = WidgetSnapshot(summary: Summary(events: events), generatedAt: .distantPast)
+          defer { snapshot = next }
+          return next != snapshot
+        }, makeTransport: { _, _ in probe })
+      let user = UUID()
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
+        cleanup: { _ in await live.stop() })
+      let real = directory.appending(path: "private/events.jsonl")
+      let flow = CaregiverFlow(
+        account: account, client: InMemoryMembershipHub().endpoint(userID: user),
+        directory: directory, project: "test", realJournal: Journal(url: real),
+        recoveryKey: { id, _, _ in id })
+      let file = CaregiverMembershipFile(directory: directory, project: "test", userID: user)
+      var record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID())
+      try file.write(record)
+      try await flow.restoreForPush()
+      #expect(await live.fetch(flow: flow) == .noData)
+      #expect(probe.pages == 0 && snapshot == nil)
+
+      record.wasOwner = true
+      try file.write(record)
+      try await flow.restoreForPush()
+      #expect(await live.fetch(flow: flow) == .newData)
+      #expect(live.entries.contains { $0.id == remote.cursor.id })
+      let event = try #require(live.entries.first { $0.id == remote.cursor.id })
+      #expect(snapshot?.lastDiaper == event.date)
+      #expect(await live.fetch(flow: flow) == .noData)
+      #expect(probe.since == remote.cursor.createdAt.addingTimeInterval(-5))
+      #expect(!FileManager.default.fileExists(atPath: real.path))
+      probe.revoked = true
+      snapshot = nil
+      #expect(await live.fetch(flow: flow) == .failed)
+      #expect(snapshot == nil)
+      try await account.signOut()
+      let pages = probe.pages
+      try await flow.restoreForPush()
+      #expect(await live.fetch(flow: flow) == .noData)
+      #expect(probe.pages == pages && snapshot == nil)
+    }
+
     @Test(arguments: [Switch.account, .log])
     func callbacksStayWithTheirListenerAndScope(_ change: Switch) async throws {
       let directory = try FileManager.default.url(
@@ -100,6 +150,10 @@ import Testing
     }
 
     var callbacks: Callbacks?
+    var rows = [SyncRow]()
+    var pages = 0
+    var since: Date?
+    var revoked = false
 
     func listen(
       onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
@@ -117,7 +171,10 @@ import Testing
     func page(
       scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int
     ) async throws -> SyncPage {
-      SyncPage(scope: scope, rows: [])
+      pages += 1
+      self.since = since
+      if revoked { throw SyncFailure.unauthorized }
+      return SyncPage(scope: scope, rows: rows)
     }
 
     func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws {}

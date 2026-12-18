@@ -3,6 +3,38 @@ import Foundation
 import Testing
 
 struct CareWidgetFileTests {
+  @Test func practiceWidgetHoldsFutureCorrectionUntilEligible() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let now = Date(timeIntervalSince1970: 1_767_582_000)
+    let diaper = CareEvent(date: now, kind: .diaper(.wet))
+    let corrected = now.addingTimeInterval(-300)
+    let future = CareEvent(
+      date: now,
+      kind: .correction(
+        entryID: diaper.id, replacement: .diaper(date: corrected, kind: .wet), observed: [diaper.id]
+      ),
+      hlc: .init(wall: 1_767_582_000_000 + 25 * 3_600_000, counter: 0))
+    let events = [diaper, future]
+    #expect(try CareWidgetFile.writePractice(events, in: container, now: now))
+    #expect(try CareWidgetFile.widgetSnapshot(in: container)?.lastDiaper == now)
+    #expect(try CareWidgetFile.writePractice(events, in: container, now: now + 26 * 3_600))
+    #expect(try CareWidgetFile.widgetSnapshot(in: container)?.lastDiaper == corrected)
+  }
+
+  @Test func clearingPracticeRevealsUntouchedLocalSnapshot() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let local = WidgetSnapshot(summary: Summary(events: []), generatedAt: .distantPast)
+    let practice = WidgetSnapshot(
+      summary: Summary(events: [CareEvent(kind: .diaper(.wet))]), generatedAt: .now)
+    try CareWidgetFile.write(local, in: container)
+    try CareWidgetFile.write(practice, in: container, practice: true)
+    #expect(try CareWidgetFile.widgetSnapshot(in: container) == practice)
+    try CareWidgetFile.clearPractice(in: container)
+    #expect(try CareWidgetFile.widgetSnapshot(in: container) == local)
+  }
+
   @Test func missingSnapshotIsEmptyButCorruptSnapshotIsUnavailable() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }

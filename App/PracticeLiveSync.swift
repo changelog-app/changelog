@@ -25,8 +25,13 @@ final class PracticeLiveSync {
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var connectionError: SyncFailure?
   private var subscribed = false
+  private let publish: ([CareEvent]) throws -> Bool
 
-  init(makeTransport: @escaping (SyncScope, UUID) -> (any PracticeListeningTransport)?) {
+  init(
+    publish: @escaping ([CareEvent]) throws -> Bool = { _ in false },
+    makeTransport: @escaping (SyncScope, UUID) -> (any PracticeListeningTransport)?
+  ) {
+    self.publish = publish
     self.makeTransport = makeTransport
   }
 
@@ -35,18 +40,9 @@ final class PracticeLiveSync {
   }
 
   func start(flow: CaregiverFlow, member: CaregiverFlow.LiveMembership) async {
-    await stop()
-    guard !Task.isCancelled, member == flow.liveMembership else { return }
-    let scope = SyncScope(accountID: member.user, logID: member.log)
-    guard let transport = makeTransport(scope, member.join) else { return }
     do {
-      let session = try SyncSession.live(
-        journal: flow.practiceJournal(for: member), transport: transport, scope: scope,
-        caregiverID: member.join)
-      self.flow = flow
-      self.membership = member
-      self.session = session
-      self.transport = transport
+      guard let session = try await connect(flow, member), let transport else { return }
+      suspend()
       let (stream, continuation) = AsyncStream<Void>.makeStream(
         bufferingPolicy: .bufferingNewest(1))
       wake = continuation
@@ -60,24 +56,79 @@ final class PracticeLiveSync {
     }
   }
 
-  func stop() async {
-    let old = session
-    session = nil
-    membership = nil
+  private typealias Member = CaregiverFlow.LiveMembership
+
+  private func connect(_ flow: CaregiverFlow, _ member: Member) async throws -> SyncSession? {
+    guard !Task.isCancelled, member == flow.liveMembership else { return nil }
+    if let session, self.flow === flow, membership == member { return session }
+    if session != nil {
+      await stop()
+      return try await connect(flow, member)
+    }
+    let scope = SyncScope(accountID: member.user, logID: member.log)
+    guard let transport = makeTransport(scope, member.join) else { return nil }
+    let session = try SyncSession.live(
+      journal: flow.practiceJournal(for: member), transport: transport, scope: scope,
+      caregiverID: member.join)
+    self.flow = flow
+    membership = member
+    self.session = session
+    self.transport = transport
+    return session
+  }
+
+  enum FetchResult { case newData, noData, failed }
+
+  func fetch(flow: CaregiverFlow) async -> FetchResult {
+    do {
+      guard let member = flow.liveMembership, let session = try await connect(flow, member) else {
+        return .noData
+      }
+      let before = try await session.liveEvents()
+      let result = try await withTaskCancellationHandler {
+        try await session.synchronize(only: [])
+      } onCancel: {
+        Task { @MainActor in
+          if self.session === session, self.listener == nil { await self.stop() }
+        }
+      }
+      if result.catchUpFailed {
+        let error = try await session.diagnostics().lastErrorCode
+        if current(session), !Task.isCancelled, error == SyncFailure.unauthorized.rawValue {
+          flow.eligibleMembership = nil
+        }
+        return .failed
+      }
+      let after = try await session.liveEvents()
+      guard current(session), !Task.isCancelled else { return .noData }
+      let changed = try publish(after)
+      entries = after
+      return changed || before != after ? .newData : .noData
+    } catch { return .failed }
+  }
+
+  func suspend() {
     wake?.finish()
     pass?.cancel()
     listener?.cancel()
     delayed?.cancel()
     wake = nil
-    transport = nil
     pass = nil
     listener = nil
     delayed = nil
+    subscribed = false
+    connectionError = nil
+  }
+
+  func stop() async {
+    let old = session
+    session = nil
+    membership = nil
+    transport = nil
+    suspend()
     entries = []
     saveMessage = nil
     diagnostics = nil
-    connectionError = nil
-    subscribed = false
     await old?.invalidate()
   }
 
@@ -114,8 +165,11 @@ final class PracticeLiveSync {
       guard current(session), !Task.isCancelled else { return }
       delayed?.cancel()
       do {
-        try await session.synchronize()
-        await reload(session)
+        let result = try await session.synchronize()
+        let events = await reload(session)
+        if let events, current(session), !Task.isCancelled, !result.catchUpFailed {
+          _ = try publish(events)
+        }
       } catch {
         guard current(session), !Task.isCancelled else { return }
         diagnostics = SyncDiagnostics(lastErrorCode: "local", status: .failed)
@@ -179,11 +233,12 @@ final class PracticeLiveSync {
     if current(session) { wake?.yield(()) }
   }
 
-  private func reload(_ session: SyncSession) async {
+  @discardableResult
+  private func reload(_ session: SyncSession) async -> [CareEvent]? {
     do {
       let events = try await session.liveEvents()
       let report = try await session.diagnostics()
-      guard current(session) else { return }
+      guard current(session) else { return nil }
       entries = events
       if connectionError != nil || (!subscribed && report.status == .synced) {
         diagnostics = SyncDiagnostics(
@@ -196,8 +251,10 @@ final class PracticeLiveSync {
       } else {
         diagnostics = report
       }
+      return events
     } catch {
       if current(session) { diagnostics = SyncDiagnostics(lastErrorCode: "local", status: .failed) }
+      return nil
     }
   }
 
