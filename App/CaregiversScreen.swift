@@ -1,17 +1,17 @@
 import Core
-import Supabase
 import SwiftUI
 
 struct CaregiversScreen: View {
-  @State private var flow: CaregiverFlow
+  let flow: CaregiverFlow
   @State private var scanner = false
   @State private var name = "Caregiver"
   @FocusState private var editingName: Bool
-  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.minTapTarget
 
-  init(store: QuickLogStore, account: any AccountService, directory: URL) {
+  static func makeFlow(store: QuickLogStore, account: any AccountService, directory: URL)
+    -> CaregiverFlow
+  {
     var client: (any MembershipClient)?
     var prepare: CaregiverFlow.PrepareSharing = { try await $0.prepareSharing() }
     #if DEBUG && targetEnvironment(simulator)
@@ -24,12 +24,10 @@ struct CaregiversScreen: View {
     #else
       client = LiveMembershipClient()
     #endif
-    _flow = State(
-      initialValue: CaregiverFlow(
-        account: account, client: client, directory: directory, project: CaregiverIdentity.project,
-        realJournal: store.sharingSourceJournal, recoveryKey: CaregiverIdentity.recoveryKey,
-        prepareSharing: prepare,
-        refreshJournal: store.refresh))
+    return CaregiverFlow(
+      account: account, client: client, directory: directory, project: CaregiverIdentity.project,
+      realJournal: store.sharingSourceJournal, recoveryKey: CaregiverIdentity.recoveryKey,
+      prepareSharing: prepare, refreshJournal: store.refresh)
   }
 
   var body: some View {
@@ -53,6 +51,9 @@ struct CaregiversScreen: View {
           Text("Sharing isn't available for this journal.")
         }
       }
+      if let membership = flow.liveMembership {
+        syncStatusLink.id(membership.join)
+      }
       if flow.busy { ProgressView("Please wait") }
       if let message = flow.message {
         Text(message).accessibilityIdentifier("caregiverError")
@@ -63,16 +64,14 @@ struct CaregiversScreen: View {
     .disabled(flow.busy)
     .navigationBarBackButtonHidden(flow.busy)
     .refreshable { await flow.refresh() }
-    .task(id: scenePhase) {
-      if scenePhase == .active { await flow.refresh() }
+    .task {
+      if case .opening = flow.page, !flow.busy { await flow.refresh() }
     }
-    .task { await observeSession() }
     .onChange(of: flow.currentUser) { previous, current in
       if previous != nil, previous != current {
         name = "Caregiver"
         scanner = false
       }
-      Task { await flow.refresh() }
     }
     .onChange(of: flow.message) {
       if let message = flow.message { AccessibilityNotification.Announcement(message).post() }
@@ -81,21 +80,6 @@ struct CaregiversScreen: View {
       CaregiverScanner { value in
         name = "Partner"
         flow.scan(value)
-      }
-    }
-  }
-
-  private func observeSession() async {
-    #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.enabled { return }
-    #endif
-    guard let client = SyncClient.shared else { return }
-    var previous = flow.currentUser
-    for await _ in client.auth.authStateChanges {
-      guard !Task.isCancelled else { break }
-      if previous != flow.currentUser {
-        previous = flow.currentUser
-        await flow.refresh()
       }
     }
   }
@@ -151,6 +135,26 @@ struct CaregiversScreen: View {
       }
       refreshButton
     }
+  }
+
+  private var syncStatusLink: some View {
+    NavigationLink {
+      #if DEBUG && targetEnvironment(simulator)
+        if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSyncOutage"),
+          let member = flow.liveMembership, let journal = try? flow.practiceJournal(for: member)
+        {
+          CaregiverSyncStatusFixture(journal: journal)
+        } else {
+          CaregiverLiveStatus()
+        }
+      #else
+        CaregiverLiveStatus()
+      #endif
+    } label: {
+      Label("Sync status", systemImage: "icloud")
+        .frame(minHeight: Pebble.Size.minTapTarget)
+    }
+    .accessibilityIdentifier("caregiverSyncStatus")
   }
 
   @ViewBuilder private func profile(joining: Bool) -> some View {

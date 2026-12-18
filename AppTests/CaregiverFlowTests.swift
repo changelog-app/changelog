@@ -40,17 +40,14 @@ import Testing
       // No app response or membership file survived redemption.
       let flow = launch()
       await flow.refresh()
+      #expect(flow.liveMembership == nil)
       expectLateScanPreservesRequest(flow, code: invite.code)
       await flow.choose(.add)
       #expect(try await journal.load() == original)
 
       try await owner.approve(logID: logID, userID: userID)
       await flow.refresh()
-      guard case .choice(let summary) = flow.page else {
-        Issue.record("Missing history choice")
-        return
-      }
-      #expect(summary.count == 2)
+      expectChoice(flow)
       #expect(try await journal.load() == original)
       await flow.choose(choice)
       expectJoined(flow, choice)
@@ -59,8 +56,29 @@ import Testing
       let resumed = launch()
       await resumed.refresh()
       expectJoined(resumed, choice)
+      try await checkScope(resumed, journal: journal, userID: userID, logID: logID)
       #expect(try await journal.load() == (choice == .add ? original : [entry]))
       #expect(!(FileManager.default.fileExists(atPath: directory.appending(path: "private").path)))
+    }
+
+    private func expectChoice(_ flow: CaregiverFlow) {
+      guard case .choice(let summary) = flow.page else {
+        Issue.record("Missing history choice")
+        return
+      }
+      #expect(summary.count == 2)
+      #expect(flow.liveMembership == nil)
+    }
+
+    private func checkScope(
+      _ flow: CaregiverFlow, journal: Journal, userID: UUID, logID: UUID
+    ) async throws {
+      let member = try #require(flow.liveMembership)
+      #expect(member.user == userID && member.log == logID)
+      #expect(try flow.practiceJournal(for: member) === journal)
+      try await flow.account.signOut()
+      #expect(flow.liveMembership == nil)
+      #expect(throws: MembershipError.self) { try flow.practiceJournal(for: member) }
     }
 
     private func expectLateScanPreservesRequest(_ flow: CaregiverFlow, code: String) {

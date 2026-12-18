@@ -1,0 +1,93 @@
+import Foundation
+
+public struct SyncScope: Hashable, Sendable {
+  public let accountID: UUID
+  public let logID: UUID
+
+  public init(accountID: UUID, logID: UUID) {
+    self.accountID = accountID
+    self.logID = logID
+  }
+}
+
+public struct SyncCursor: Codable, Comparable, Sendable {
+  public let createdAt: Date
+  public let id: UUID
+
+  public init(createdAt: Date, id: UUID) {
+    self.createdAt = createdAt
+    self.id = id
+  }
+
+  public static func < (lhs: Self, rhs: Self) -> Bool {
+    (lhs.createdAt, lhs.id.uuidString) < (rhs.createdAt, rhs.id.uuidString)
+  }
+}
+
+public struct SyncRow: Sendable {
+  public let cursor: SyncCursor
+  public let line: String
+
+  public init(cursor: SyncCursor, line: String) {
+    self.cursor = cursor
+    self.line = line
+  }
+}
+
+public struct SyncPage: Sendable {
+  public let scope: SyncScope
+  public let rows: [SyncRow]
+
+  public init(scope: SyncScope, rows: [SyncRow]) {
+    self.scope = scope
+    self.rows = rows
+  }
+}
+
+public struct SyncUploadReceipt: Sendable {
+  public let scope: SyncScope
+  public let storedLines: [String]
+  public let serverTime: Date?
+
+  public init(scope: SyncScope, storedLines: [String], serverTime: Date?) {
+    self.scope = scope
+    self.storedLines = storedLines
+    self.serverTime = serverTime
+  }
+}
+
+public struct SyncSummary: Sendable {
+  public let lastFeedAtMs: Int64?
+  public let lastDiaperAtMs: Int64?
+  public let nursingSinceMs: Int64?
+  public let nursingBy: UUID?
+  public let stamp: CareEvent.HLC
+
+  public init(
+    lastFeedAtMs: Int64?, lastDiaperAtMs: Int64?, nursingSinceMs: Int64?, nursingBy: UUID?,
+    stamp: CareEvent.HLC
+  ) {
+    self.lastFeedAtMs = lastFeedAtMs
+    self.lastDiaperAtMs = lastDiaperAtMs
+    self.nursingSinceMs = nursingSinceMs
+    self.nursingBy = nursingBy
+    self.stamp = stamp
+  }
+}
+
+public enum SyncFailure: String, Error {
+  case unavailable, unauthorized, invalidResponse
+}
+
+public protocol LiveSyncTransport: SyncTransport {
+  func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt
+  func page(scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int) async throws -> SyncPage
+  func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws
+}
+
+extension LiveSyncTransport {
+  public func upload(_ lines: [String]) async throws -> Set<UUID> { throw SyncFailure.unauthorized }
+  public func catchUp(after cursor: SyncCursor?) async throws -> SyncBatch {
+    throw SyncFailure.unauthorized
+  }
+}

@@ -120,9 +120,11 @@ proof of enforcement.
   `-syncPractice fake` connect a separate practice journal to an in-memory
   transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
   That demo never sends entries to the network or widget snapshot. In a
-  configured build, Caregivers talks to Supabase for membership and reads
-  approved practice log entries. It never uses the demo transport or sends
-  journal entries. Siri and Controls still use the local journal.
+  configured build, Caregivers sends and receives entries only for the separate
+  membership practice journal, after log creation or approval and join choice.
+  The signed-in account and log scope uploads, callbacks and catch-up.
+  Diagnostics contains counts, times and error codes, never entries or tokens.
+  Siri and Controls still use the local journal.
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
   CI; publishable key public by design.

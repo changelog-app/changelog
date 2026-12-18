@@ -138,6 +138,7 @@ targets:
       - App/AccountService.swift
       - App/BackupFiles.swift
       - App/CaregiverFlow.swift
+      - App/CaregiverFlow+Live.swift
       - App/CaregiverIdentity.swift
       - App/CaregiverMembershipRecord.swift
       - App/CareControlIntents.swift
@@ -160,6 +161,7 @@ targets:
       - App/SheetVolume.swift
       - App/SyncConfig.swift
       - App/SyncClient.swift
+      - App/Sync
       - Shared/CareWidgetFile.swift
       - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
