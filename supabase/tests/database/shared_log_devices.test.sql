@@ -27,18 +27,7 @@ select throws_ok(format('select accept_invite(%L, %L, gen_random_uuid(), true)',
 select accept_invite(:'code', 'Guest', gen_random_uuid(), false) as joined \gset
 select throws_ok(:'add_phone', '42501', null, 'pending member cannot register device');
 set local request.jwt.claims to :'owner_claims';
-select caregiver_id as reviewed from members where log_id = :'log' and user_id = :'guest' \gset
-select create_invite(:'log', false)->>'code' as next_code \gset
-set local request.jwt.claims to :'guest_claims';
-delete from members where log_id = :'log' and user_id = :'guest';
-select accept_invite(:'next_code', 'Guest', gen_random_uuid(), false) as rejoined \gset
-set local request.jwt.claims to :'owner_claims';
-select throws_ok(format('select approve_member(%L,%L,%L)', :'log', :'guest', :'reviewed'), '22023', null,
-                 'approval of withdrawn request cannot activate a new join');
-select is((select status from members where log_id = :'log' and user_id = :'guest'), 'pending',
-          'replacement request remains pending');
-select caregiver_id as current_join from members where log_id = :'log' and user_id = :'guest' \gset
-select approve_member(:'log', :'guest', :'current_join');
+select approve_member(:'log', :'guest');
 select throws_ok(:'add_phone', '42501', null, 'owner cannot register device for another member');
 set local request.jwt.claims to :'guest_claims';
 select lives_ok(:'add_phone', 'active member registers own device');

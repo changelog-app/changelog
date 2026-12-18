@@ -29,11 +29,11 @@ select ok(not has_function_privilege('anon', rpc, 'execute')
 from unnest(array['public.is_member(uuid)', 'public.create_log(text,uuid,boolean)',
                   'public.create_invite(uuid,boolean)', 'public.accept_invite(text,text,uuid,boolean)',
                   'public.membership_status(uuid,boolean)', 'public.membership_for_caregiver(uuid,boolean)',
-                  'public.approve_member(uuid,uuid,uuid)', 'public.put_summary(uuid,jsonb,bigint,integer)',
+                  'public.approve_member(uuid,uuid)', 'public.put_summary(uuid,jsonb,bigint,integer)',
                   'public.register_widget_key(uuid,bytea)']) rpc;
 select ok(not has_function_privilege('authenticated', rpc, 'execute')
           and not has_function_privilege('anon', rpc, 'execute'), 'unscoped client RPC disabled: ' || rpc)
-from unnest(array['public.create_invite(uuid)', 'public.accept_invite(text,text,uuid)', 'public.approve_member(uuid,uuid)']) rpc;
+from unnest(array['public.create_invite(uuid)', 'public.accept_invite(text,text,uuid)']) rpc;
 
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
@@ -47,7 +47,7 @@ from (values
     ('create_invite', 'select create_invite(gen_random_uuid(), true)'),
     ('accept_invite', 'select accept_invite(''synthetic'', ''Guest'', gen_random_uuid(), true)'),
     ('membership_status', 'select membership_status(gen_random_uuid(), true)'),
-    ('approve_member', 'select approve_member(gen_random_uuid(), gen_random_uuid(), gen_random_uuid())'),
+    ('approve_member', 'select approve_member(gen_random_uuid(), gen_random_uuid())'),
     ('put_summary', 'select put_summary(gen_random_uuid(), ''{}'', 1, 0)'),
     ('register_widget_key', 'select register_widget_key(gen_random_uuid(), sha256(''synthetic''::bytea))')
 ) t(rpc, statement);
