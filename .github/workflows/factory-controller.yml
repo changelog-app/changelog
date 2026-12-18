@@ -574,7 +574,7 @@ jobs:
           CONFLICT = "merge conflict"
           QUEUE = "failed merge-group checks"
           # Retro 2026-12-17: critic starts beside CI; one Copilot round carries its must-fix and this head's red CI.
-          HOLD = timedelta(minutes=45)  # Longest wait for this head's CI before a must-fix round goes alone.
+          HOLD = timedelta(minutes=45)  # Longest wait for this head's ci-core before a must-fix round goes alone.
           CRITIC_WAIT = timedelta(minutes=30)  # review.WAIT: a red-CI nudge waits this long for a pending verdict.
           QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
            pullRequest(number:$number){headRefOid mergeQueueEntry{id} autoMergeRequest{enabledAt}
@@ -780,11 +780,11 @@ jobs:
                   return None
 
 
-          def ci_state(repo, head):
-              """running (ci-core absent or a required job open), red, or done for this head's latest required jobs."""
+          def ci_state(repo, head, names=("ci-core", "ci-ios-test", "ci-ios-screens")):
+              """running (ci-core absent or a named required job open), red, or done for this head's latest named jobs."""
               runs = timeouts(repo, [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
                                      for r in page["check_runs"]])
-              jobs = [r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens")]
+              jobs = [r for r in runs if r["app"]["id"] == 15368 and r["name"] in names]
               if not any(r["name"] == "ci-core" for r in jobs) or any(r["status"] != "completed" for r in jobs):
                   return "running"
               return "red" if any(r["conclusion"] in FAILED for r in jobs) else "done"
@@ -846,10 +846,12 @@ jobs:
               comments = api(issue + "/comments?per_page=100", paginate=True)
               ask = review_fix(comments, repo, n, head, owner)
               if ask:
-                  # One round: wait for this head's CI (bounded), then fold any red into the must-fix round.
+                  # One round: wait for this head's ci-core (bounded), then fold a red ci-core into the must-fix round.
+                  # Owner 2026-12-18 (Mac contention): never wait for the iOS shards; scripts/ci_paths.py holds them on
+                  # a must-fix head, so the fix push is the first Mac round.
                   verdict = max((stamp(c["created_at"]) for c in comments if c["user"]["id"] == 41898282
                                  and c["body"].startswith(f"Factory review (v1) ")), default=None)
-                  state = ci_state(repo, head)
+                  state = ci_state(repo, head, ("ci-core",))
                   if state == "running" and verdict and datetime.now(timezone.utc) - verdict < HOLD:
                       return
                   if state == "red":

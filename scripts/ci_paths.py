@@ -110,7 +110,11 @@ def tour(paths):
 
 
 QUIET, SESSION_CAP, POLL, CORE_CAP = 240, 3600, 30, 1200
-COPILOT_APP = 1143301
+# Owner 2026-12-18 (Mac contention: a must-fix push cost a full Mac round on most PRs): wait for this head's pending
+# build critic (review.WAIT), then hold a must-fix head for its fix push, which cancels this run before any Mac.
+CRITIC_CAP, HOLD_CAP = 1800, 4500
+COPILOT_APP, BOT = 1143301, 41898282
+VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
 
 
 def working(timeline):
@@ -138,6 +142,41 @@ def debounce(sleep=time.sleep, clock=time.monotonic):
         print("ci-core failed on this head; the iOS shards skip (no Mac for a red Linux check).")
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print("core=failed", file=output)
+        return
+    hold(number, os.environ.get("PR_HEAD", ""), sleep, clock)
+
+
+def critic(number, head):
+    """This head's build critic: None (never asked), pending, failed, clean or must-fix (bot comments only)."""
+    ours = [c for page in gh(f"issues/{number}/comments?per_page=100") for c in page if c["user"]["id"] == BOT]
+    verdicts = [v for c in ours if c["body"].startswith(f"Factory review (v1) {head}\n")
+                and len(v := VERDICT.findall(c["body"])) == 1]
+    if verdicts:
+        return verdicts[-1][0]
+    if any(c["body"].endswith(f"<!-- factory-review-failed:v1:{head} -->") for c in ours):
+        return "failed"
+    return "pending" if any(c["body"] == f"<!-- factory-review-requested:v1:{head} -->" for c in ours) else None
+
+
+def hold(number, head, sleep=time.sleep, clock=time.monotonic):
+    """Wait up to CRITIC_CAP for a pending verdict, up to HOLD_CAP on must-fix; any doubt starts ci-ios."""
+    if not (number.isdigit() and int(number) > 0 and re.fullmatch("[a-f0-9]{40}", head)):
+        return
+    start = clock()
+    while clock() - start < HOLD_CAP:
+        try:
+            state = critic(int(number), head)
+        except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
+            print("::warning::Build critic check failed; starting ci-ios.", file=sys.stderr)
+            return
+        if state == "pending" and clock() - start < CRITIC_CAP:
+            print("The build critic is reviewing this head; ci-ios waits for its verdict.")
+        elif state == "must-fix":
+            print("The build critic asked for fixes on this head; ci-ios waits for the fix push, which cancels this run.")
+        else:
+            return
+        sleep(POLL)
+    print("::warning::No fix push in time; starting ci-ios on this head.", file=sys.stderr)
 
 
 def core(sleep=time.sleep, clock=time.monotonic):

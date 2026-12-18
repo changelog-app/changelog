@@ -289,8 +289,8 @@ once per managed PR when finished, and per local idea PR
 (allowlisted human, no Copilot, `Fixes #N` of one open `plan:posted` idea)
 when ready (coordinator 2026-12-16: local idea PRs get the build critic),
 beside CI, not after green (retro 2026-12-17). Repair holds a must-fix ≤45 min
-for this head's CI and folds red checks into that round; a red nudge waits ≤30
-min for a pending verdict. Green head → admission links its screenshots;
+for this head's ci-core (owner 2026-12-18: not the iOS shards) and folds a red ci-core into that round; a red
+nudge waits ≤30 min for a pending verdict. Green head → admission links its screenshots;
 must-fix → one `@copilot` round via repair, or the local author's next head; run ends without usable verdict → admit at once, no
 verdict in 30 min → admit; both + `factory:critic-skipped`. Diff over 150 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
@@ -528,7 +528,10 @@ on ubuntu `paths` (retro 2026-12-17: 878 Mac-min/2 days on superseded pushes): 4
 then while Copilot's session still works (≤60 min); a newer push cancels the run
 before any Mac. Session check fails → start. Owner 2026-12-18 Mac budget: then `paths` waits for
 this run's ci-core (≤20 min); red → `core=failed`, both shards skip and gate `ci-ios` fails naming
-ci-core (12/191 PR runs took a Mac with ci-core red: 171 Mac-min/day). `ci-ios-screens` runs only
+ci-core (12/191 PR runs took a Mac with ci-core red: 171 Mac-min/day). Owner 2026-12-18 (Mac contention: last 10 app
+PRs, 46% of 3,392 PR Mac-min on rounds not green; a must-fix push cost a full round on most): then this head's
+pending build critic (≤30 min, `review.WAIT`); must-fix → hold for the fix push, which cancels the run (≤75 min in
+all, then start); critic failed, timed out or never asked → start. Same checks on the final head and merge group. `ci-ios-screens` runs only
 when a changed path draws (`ci_paths.SCREENS`, or App/Controls/Shared Swift declaring a View, Shape,
 style, Widget or App; deleted Swift counts): 4 of the last 30 idea PRs skip it. Merge group and nightly
 qa-tour are the backstop. `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
@@ -536,7 +539,11 @@ Tour flows on PRs (owner 2026-12-18, UI PRs need screenshots; #385 shipped QR in
 maps paths → QA tour flows (now `caregivers`); a PR touching them forces `ci-ios-screens`, which runs
 `QATourTests` with `QA_TOUR_FLOWS` in light + night before widgets (no retry: duplicate steps) and ships
 `<step>-<mode>.png`. Failed steps ship with a warning (ADR 0018); a flow+mode without a screenshot blocks.
-Add a flow: one `TOUR` line + one `case` in `QATourTests.testTour`. PR capture sets: one `named($mode)` line.
+Add a flow: one `TOUR` line + one `case` in `QATourTests.testTour`. Owner 2026-12-18 (10 of 14 merge-main conflict
+pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
+file `scripts/screenshot-sets/<set>.json` (mode → exact names; extract merges, rejects unknown modes, bad names and
+names in two sets; fixtures read the same files); QA tour expected steps live in `QATour/steps/<first word of the
+step id>.json`. Adding a set or steps edits no shared list.
 Main push reuses
 merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no

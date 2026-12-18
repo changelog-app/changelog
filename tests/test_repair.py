@@ -208,14 +208,21 @@ class RepairTests(unittest.TestCase):
             return {"id": 5, "name": name, "app": {"id": 15368}, "head_sha": HEAD, "status": status, "conclusion": conclusion}
         self.worker.update(api=api, credential=post, queue=lambda *_: "clear", api_pages=lambda _: [{"check_runs": runs}])
         repair = lambda: self.worker["repair"](PR | {"mergeable_state": "clean"}, REPO, [], 17, "synthetic")
-        runs[:] = [job("ci-core", "completed", "success"), job("ci-ios-test", "in_progress")]
+        runs[:] = [job("ci-core", "in_progress"), job("ci-ios-test", "queued")]
         repair()
-        self.assertEqual(posts, [])  # Must-fix waits for this head's CI.
-        runs[:] = [job("ci-core", "completed", "success"), job("ci-ios-test", "completed", "failure")]
+        self.assertEqual(posts, [])  # Must-fix waits for this head's ci-core.
+        runs[:] = [job("ci-core", "completed", "failure"), job("ci-ios-test", "queued")]
         for _ in range(2):
             repair()
         self.assertEqual(posts, [f"@copilot Fix the must-fix items in the factory review: {url} Also fix the failed "
-                                 f"required checks on this head.\n\nFailed: ci-ios-test.\n\n<!-- factory-review-fix:v1:{HEAD} -->"])
+                                 f"required checks on this head.\n\nFailed: ci-core.\n\n<!-- factory-review-fix:v1:{HEAD} -->"])
+        # Owner 2026-12-18: green ci-core → the round goes now; the iOS shards (held by ci_paths) are not awaited.
+        comments[:], posts[:] = [verdict], []
+        runs[:] = [job("ci-core", "completed", "success"), job("ci-ios-test", "in_progress")]
+        repair()
+        self.assertEqual(posts, [f"@copilot Fix the must-fix items in the factory review: {url}\n\n"
+                                 f"<!-- factory-review-fix:v1:{HEAD} -->"])
+        runs[:] = [job("ci-core", "completed", "success"), job("ci-ios-test", "completed", "failure")]
         # No verdict yet: a red head waits for its pending critic, then nudges alone.
         asked = {"user": {"id": 41898282}, "body": f"<!-- factory-review-requested:v1:{HEAD} -->"}
         comments[:], posts[:] = [asked | {"created_at": ago(10), "updated_at": ago(10)}], []
