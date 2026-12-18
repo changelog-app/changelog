@@ -19,8 +19,8 @@
 - `xcodegen generate`
 - `xcodebuild -project Changelog.xcodeproj -scheme Changelog -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build`
 
-Set `IOS_RUNNER` repository variable to `macos-26` if `xcode-27`
-unavailable; runner change requires explicit retry.
+iOS 27 only. Guard iOS 27-only APIs with `#if compiler(>=6.4)`: Swift CodeQL
+builds on Xcode 26.6 until CodeQL supports Swift 6.4.
 
 ## Branches
 

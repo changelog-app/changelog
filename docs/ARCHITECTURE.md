@@ -2,7 +2,10 @@ Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) uses an in-memory transport in practice mode. The server self-test uses no journal data.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
-on main push (`macos-26`, CodeQL manual mode traces the XcodeGen + `xcodebuild`
+on main push (`macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
+GitHub 2026-10-19; it builds the iOS 27 target on the 26 SDK, so iOS 27-only APIs sit
+behind `#if compiler(>=6.4)` and go unscanned; revisit when CodeQL supports Swift 6.4:
+move `build` to `xcode-27`, drop the guards. CodeQL manual mode traces the XcodeGen + `xcodebuild`
 simulator build of App and Core, read-only token; any finding fails job as annotation;
 no upload: code scanning rejects advanced CodeQL while default setup is on);
 default-setup autobuild saw only `Packages/Core` (#97). Findings → controller
@@ -139,7 +142,7 @@ Use an Action-button iPhone and synthetic entries only. Test with no real feed r
    Note the TestFlight build number and iOS build.
 2. Find Log bottle, Nursing and Log diaper in both the Control Center gallery and
    **Settings > Action Button > Controls**. Allow Control Center access while locked.
-3. Run each row below on **both surfaces on both OS versions** (iOS 26.0 and iOS 27).
+3. Run each row below on **both surfaces** on iOS 27 (iOS 27 only: owner decision 2026-12-17).
    Set up the starting state and configure the control, including diaper kind.
    Note the relevant Timeline rows and times privately. Restart, unlock once, and
    lock again without opening Changelog. Press once, away from Face ID.
@@ -171,13 +174,12 @@ Do not count a normal toggle as a pass.
 
 Report TestFlight build, OS build, surface, control and result, including any
 error, prompt, unlock or app launch. Do not share timestamps or screenshots.
-Keep [Product](PRODUCT.md) unchecked until the owner reports all four
-OS/surface runs passed or overrides the gate. CI does not count as a device pass.
-Only iOS 27 has an explicit
-main-process execution target. On iOS 26, [control intents normally run in the
-extension](https://developer.apple.com/documentation/appintents/configuring-the-runtime-behavior-of-your-app-intents),
-where all three intents refuse writes and report an error. A refusal with no
-Timeline change is a safe failure, not a pass. If any OS or surface confirms this failure,
+Keep [Product](PRODUCT.md) unchecked until the owner reports both
+surface runs passed or overrides the gate. CI does not count as a device pass.
+Intents set the iOS 27 main-process execution target. Run in the
+[extension](https://developer.apple.com/documentation/appintents/configuring-the-runtime-behavior-of-your-app-intents)
+instead, all three refuse writes and report an error. A refusal with no
+Timeline change is a safe failure, not a pass. If any surface confirms this failure,
 stop and file a `needs:decision` issue and a #79 card for #229 plan B.
 A pass elsewhere does not clear the failure
 ([#267 choice A](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678)).
@@ -481,7 +483,8 @@ job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
 `ci-ios-screens` (PR only: night-AX, dark, Increase Contrast, then Home Screen
 widget capture last, since its appearance switch left later launches light; skipped elsewhere). Balance: with both night tests in
-screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5.
+screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
+test 48.8 min, screens 40.8 (run 50153075478), so `ci-ios-test` allows 60 min.
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
@@ -520,12 +523,18 @@ need production push and the shared App Group; only the app needs Sign in with
 Apple. The app's bundled sync settings must match the release environment.
 CI uploads that IPA for internal testing, build number = run number. altool app ID: optional
 `vars.ASC_APP_ID`, else App Store Connect API `GET /v1/apps?filter[bundleId]=` with the same key
-(JWT via `openssl`, token on curl stdin); ≠1 exact match → red. Runner pinned `macos-26`
-(not `IOS_RUNNER`; 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
+(JWT via `openssl`, token on curl stdin); ≠1 exact match → red. Runner literal `xcode-27`
++ Xcode 27.2 (iOS 27 SDK; vars expression 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
 readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
+Xcode (owner decision 2026-12-17: iOS 27 only, iOS 27 SDK; uploads got ITMS-90725 on 26.5):
+every app-running macOS job (shards, `qa-tour`, `testflight`, Agent QA) runs on literal
+`xcode-27` with `DEVELOPER_DIR` = Xcode 27.2; `scripts/require-xcode.sh` fails red when the
+pinned Xcode or its SDK major is missing, never the image default. Only `build` (Swift
+CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
+`workflow-invariants.rb` rejects an unpinned macOS job or a dynamic runner.
 
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
-`main`, `macos-26`, env `factory`, read-only) runs one Copilot CLI session
+`main`, `xcode-27` + Xcode 27.2, env `factory`, read-only) runs one Copilot CLI session
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
 partner, areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
 item, test-pinned) least recently covered first. Artifacts `agent-qa` (14

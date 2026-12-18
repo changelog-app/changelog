@@ -26,8 +26,10 @@ module FactoryWorkflowInvariants
     "!cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true'))"
   ].freeze
 
-  IOS_RUNNER = "${{ vars.IOS_RUNNER || 'xcode-27' }}"
-  RELEASE_RUNNERS = [IOS_RUNNER, "macos-26"].freeze
+  # Owner decision 2026-12-17: iOS 27 only, iOS 27 SDK. Each macOS label has one pinned Xcode; only the Swift CodeQL
+  # `build` stays on macos-26 + Xcode 26.6 (CodeQL can't trace Xcode 27 or analyze Swift 6.4).
+  XCODE = { "xcode-27" => "27.2", "macos-26" => "26.6" }.freeze
+  RELEASE_RUNNERS = XCODE.keys.freeze
   # Names only. A matching environment does not grant another job access.
   SECRET_JOBS = {
     "supabase-deploy.yml" => { "deploy" => %w[supabase SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD] },
@@ -176,6 +178,13 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
     jobs.each do |id, job|
       mapping(job)
+      raise ArgumentError, "dynamic runner" if [CI, AGENT_QA].include?(path) && job["runs-on"].to_s.include?("${{")
+      if [CI, AGENT_QA].include?(path) && (job["runs-on"].to_s.match?(/\A(?:macos|xcode)/) || XCODE.key?(job["runs-on"]))
+        version = XCODE[job["runs-on"]]
+        raise ArgumentError, "unpinned Xcode" unless version && (job["runs-on"] == "xcode-27" || (path == CI && id == "build")) &&
+          job["env"].is_a?(Hash) && job["env"]["DEVELOPER_DIR"] == "/Applications/Xcode_#{version}.app/Contents/Developer" &&
+          Array(job["steps"]).any? { |s| s.is_a?(Hash) && s["run"] == "bash scripts/require-xcode.sh #{version}" && !s.key?("if") }
+      end
       perm = mapping(job.fetch("permissions", {}))
       raise ArgumentError, "invalid permissions" unless (perm.values - %w[none read write]).empty?
       writes = perm.select { |_, v| v == "write" }.keys
@@ -208,7 +217,7 @@ module FactoryWorkflowInvariants
       end
       # Agent QA (owner request 2026-12-15): Copilot Requests token on the iOS runner; dispatch on main only, no writes.
       release ||= path == AGENT_QA && id == "qa" && env == "factory" && writes.empty? && main_only?(job) &&
-        events.keys == ["workflow_dispatch"] && job["runs-on"] == "macos-26"
+        events.keys == ["workflow_dispatch"] && job["runs-on"] == "xcode-27"
       if privileged
         raise ArgumentError, "untrusted execution environment" unless
           (release || job["runs-on"].to_s.match?(/\Aubuntu-(?:slim|latest|[0-9]{2}\.04)\z/)) &&

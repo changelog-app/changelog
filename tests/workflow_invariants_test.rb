@@ -191,10 +191,29 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(release.merge("if" => release["if"].sub("github.event_name == 'push'", "(github.event_name == 'push' || true)")))
     refute_empty check.call(release.merge("runs-on" => "self-hosted"))
     refute_empty check.call(release.merge("runs-on" => "macos-latest"))
-    assert_equal "macos-26", release["runs-on"]
+    assert_equal "xcode-27", release["runs-on"]
     refute_empty check.call(release.merge("container" => "example/image"))
     refute_empty check.call(release.merge("permissions" => { "contents" => "write" }))
     refute_empty check.call(release, "ci-ios")
+  end
+
+  def test_every_macos_job_pins_its_xcode_and_fails_red_without_it
+    # Owner decision 2026-12-17: iOS 27 SDK only; CodeQL build alone stays on macos-26 + Xcode 26.6.
+    ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__))).transform_keys { |key| key == true ? "on" : key }
+    check = ->(id, job) { policy(ci.merge("jobs" => ci["jobs"].merge(id => job)), I::CI) }
+    %w[ci-ios-test ci-ios-screens qa-tour testflight build].each do |id|
+      job = ci["jobs"][id]
+      assert_empty check.call(id, job)
+      refute_empty check.call(id, job.merge("env" => {}))
+      refute_empty check.call(id, job.merge("env" => { "DEVELOPER_DIR" => "/Applications/Xcode.app/Contents/Developer" }))
+      refute_empty check.call(id, job.merge("steps" => job["steps"].reject { |s| s["run"].to_s.start_with?("bash scripts/require-xcode.sh") }))
+      refute_empty check.call(id, job.merge("runs-on" => "macos-latest"))
+    end
+    test = ci["jobs"]["ci-ios-test"]
+    old = test.merge("runs-on" => "macos-26", "env" => { "DEVELOPER_DIR" => "/Applications/Xcode_26.6.app/Contents/Developer" },
+                     "steps" => test["steps"].map { |s| s["run"] == "bash scripts/require-xcode.sh 27.2" ? s.merge("run" => "bash scripts/require-xcode.sh 26.6") : s })
+    refute_empty check.call("ci-ios-test", old)  # Only `build` may use the iOS 26 SDK.
+    refute_empty check.call("ci-ios-test", test.merge("runs-on" => "${{ vars.IOS_RUNNER || 'xcode-27' }}"))
   end
 
   def test_testflight_public_settings_only_reach_unconditional_upload
