@@ -11,13 +11,19 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
   let date: Date
   let content: Content
 
+  var isEmptyPractice: Bool {
+    guard case .ready(let snapshot) = content, snapshot.practice == true else { return false }
+    return snapshot.runningFeedStart == nil && snapshot.lastFeedStart == nil
+      && snapshot.lastDiaper == nil
+  }
+
   var retryDate: Date? {
     guard case .unavailable = content else { return nil }
     return date.addingTimeInterval(15 * 60)
   }
 
   var timeline: WidgetKit.Timeline<Self> {
-    guard case .ready = content else {
+    guard case .ready = content, !isEmptyPractice else {
       return .init(entries: [self], policy: retryDate.map { .after($0) } ?? .never)
     }
     let minute = floor(date.timeIntervalSinceReferenceDate / 60) * 60

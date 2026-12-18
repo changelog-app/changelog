@@ -35,6 +35,7 @@ private struct CareWidgetView: View {
       switch entry.content {
       case .empty: Text("No entries yet.")
       case .unavailable: Text("Unavailable")
+      case .ready where entry.isEmptyPractice: Text("No entries yet.")
       case .ready(let snapshot):
         if family == .systemMedium || family == .systemLarge {
           CareDetailsView(

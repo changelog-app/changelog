@@ -20,6 +20,7 @@ struct ChangelogApp: App {
 
 private struct LocalJournalRoot: View {
   @State private var store: QuickLogStore = {
+    try? CareWidgetFile.select(.real, reload: SnapshotPublisher.live.reload)
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.enabled { return QAHooks.makeStore() }
       if let scenario = SyntheticSaveScenario.current {

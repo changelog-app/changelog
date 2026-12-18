@@ -20,6 +20,7 @@
         ProgressView("Opening practice journal")
           .task {
             do {
+              try Self.selectWidgetMode()
               let hub = InMemorySyncHub()
               let partner = hub.endpoint(phone: SyncSession.partnerID)
               let bottle = CareEvent(
@@ -52,6 +53,14 @@
             }
           }
       }
+    }
+
+    private static func selectWidgetMode() throws {
+      #if targetEnvironment(simulator)
+        // Unsigned QA builds have neither an App Group nor a readable widget.
+        if !CareWidgetFile.hasContainer { return }
+      #endif
+      try CareWidgetFile.select(.practice, reload: SnapshotPublisher.live.reload)
     }
 
     private static func upload(_ event: CareEvent, via transport: any SyncTransport) async throws {
