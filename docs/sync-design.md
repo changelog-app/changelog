@@ -85,7 +85,8 @@ Rules:
   `inches`) in the base unit, without rounding or tolerance. Keep a legacy
   quantity as entered if conversion would overflow. The same rules apply to
   correction replacements. The [growth upgrade](decisions/0002-storage.md#growth-and-notes)
-  changes storage units, not event IDs, dates, caregiver IDs or clocks.
+  changes storage units, not event IDs, dates, caregiver IDs or clocks. If the
+  converted line would exceed 4096 bytes, keep the readable original.
 - Keep valid unknown types, enum values and future versions verbatim. Skip
   them during replay. `Journal.skippedLineCount()` counts them; no UI yet.
 - A malformed complete line blocks reads and writes. Ignore the final fragment
@@ -116,7 +117,8 @@ twice = once. Old file kept beside journal as protected copy
 
 `Journal.merge(_ lines: [String]) throws -> MergeResult`
 
-- New IDs: append verbatim in one batch, one `synchronize`, read-back verify.
+- New IDs: append in one batch, one `synchronize`, read-back verify. Store lines
+  verbatim except for the unit conversion on known legacy growth payloads.
   No transition validation (remote events record what happened elsewhere).
 - Known ID, semantically equal: skip.
 - Known ID, different: keep local, count an integrity conflict, never overwrite.

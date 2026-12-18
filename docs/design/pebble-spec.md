@@ -319,7 +319,8 @@ Section rules:
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
 Growth lists measurements newest first. Show only the recorded weight, length
 and head circumference. Per the [owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656),
-show a Metric / Imperial switch above the list, even when empty. It sets the same
+show a Metric / Imperial switch above the list, even when empty. Leave `screenMargin`
+above the switch and between the switch and the measurement tray. The switch sets the same
 display units as Settings for both Growth and Timeline. Use kg/cm or lb/in with
 at most two decimal places. Drop trailing zeros. VoiceOver reads the same values.
 The editor defaults to the display units; changing input units leaves the list alone.
