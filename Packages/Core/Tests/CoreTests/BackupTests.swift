@@ -57,7 +57,7 @@ struct BackupTests {
     for (bad, error): (String, BackupError) in [
       (String(json.dropLast()), .invalidFile),
       (json.replacingOccurrences(of: "changelog-backup", with: "other"), .invalidFile),
-      (json.replacingOccurrences(of: "\"version\":1", with: "\"version\":2"), .unsupportedVersion),
+      (json.replacingOccurrences(of: "\"version\":2", with: "\"version\":3"), .unsupportedVersion),
       (
         json.replacingOccurrences(of: "\"type\":\"diaper\"", with: "\"type\":\"other\""),
         .invalidFile
@@ -75,6 +75,39 @@ struct BackupTests {
     #expect(throws: BackupError.invalidFile) { try Backup.decode(duplicate) }
   }
 
+  @Test func v1GrowthRestoresInBaseUnitsAndV2MatchesSourceExactly() async throws {
+    let legacy = """
+      {"format":"changelog-backup","version":1,"exportedAt":0,"volumeUnit":"milliliters",\
+      "growthUnits":"imperial","events":[{"v":2,"id":"00000000-0000-4000-8000-000000000001",\
+      "at":978307200000,"by":null,"hlc":[978307200001,3],"type":"growth","measurement":{\
+      "weight":{"unit":"kilograms","value":4.2},"length":{"unit":"inches","value":9.5}}}]}
+      """
+    let old = try Backup.decode(Data(legacy.utf8))
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      #expect(try await journal.restore(old.events) == 1)
+      let stored = try String(contentsOf: url, encoding: .utf8)
+      #expect(stored.contains(#""unit":"grams""#) && stored.contains(#""unit":"centimeters""#))
+      let export = Backup(
+        events: try await journal.eventsForBackup(), volumeUnit: old.volumeUnit,
+        growthUnits: old.growthUnits)
+      let bytes = try export.encoded()
+      let json = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+      #expect(json["version"] as? Int == 2)
+      let decoded = try Backup.decode(bytes)
+      #expect(decoded.events.elementsEqual(old.events, by: CareEvent.sameRecord))
+      #expect(decoded.growthUnits == .imperial)
+      #expect(try await journal.restore(decoded.events) == 0)
+      #expect(try await journal.restore(old.events) == 0)
+
+      let different = legacy.replacingOccurrences(of: "4.2}", with: "\(Double(4.2).nextUp)}")
+      await #expect(throws: JournalError.restoreConflict) {
+        try await journal.restore(Backup.decode(Data(different.utf8)).events)
+      }
+      #expect(try String(contentsOf: url, encoding: .utf8) == stored)
+    }
+  }
+
   @Test func legacyPrecisionSurvivesTransfer() async throws {
     let json = """
       {"date":1.00025,"id":"00000000-0000-4000-8000-000000000001","kind":{"note":{"_0":"Sample"}}}
@@ -84,6 +117,69 @@ struct BackupTests {
     try await withJournalFile { destination in
       _ = try await Journal(url: destination).restore(Backup.decode(file).events)
       #expect(try await Journal(url: destination).load() == [event])
+    }
+  }
+
+  @Test(arguments: [false, true])
+  func firstWriteUpgradesExistingGrowthAndRetainsOriginal(importCSV: Bool) async throws {
+    let legacy = Data(
+      """
+      {"date":1,"id":"00000000-0000-4000-8000-000000000001",\
+      "kind":{"growth":{"_0":{"weight":{"unit":"kilograms","value":4.2}}}}}
+
+      """.utf8)
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      try await journal.prepareDirectory()
+      try Journal.createEmptyFile(at: url)
+      try legacy.write(to: url)
+      if importCSV {
+        let csv = """
+          Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By
+          Diaper,2026-01-05 15:20,,,,,Pee:large,,
+          """
+        let file = try HuckleberryCSV.parse(Data(csv.utf8), timeZone: .gmt)
+        let preview = try await journal.previewImport(file)
+        #expect(try Data(contentsOf: url) == legacy)
+        #expect(try await journal.confirmImport(preview) == 1)
+      } else {
+        #expect(try await journal.restore([CareEvent(kind: .note("Synthetic"))]) == 1)
+      }
+      let stored = try String(contentsOf: url, encoding: .utf8)
+      #expect(stored.contains(#""unit":"grams""#) && !stored.contains("kilograms"))
+      let siblings = try FileManager.default.contentsOfDirectory(
+        at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+      let copy = try #require(
+        siblings.first { $0.lastPathComponent.hasPrefix(Journal.growthCopyPrefix) })
+      #expect(try Data(contentsOf: copy) == legacy)
+    }
+  }
+
+  @Test func restoringOldGrowthPreservesWeightsThatOverflowInGrams() async throws {
+    let root = "00000000-0000-4000-8000-000000000001"
+    let edit = "00000000-0000-4000-8000-000000000002"
+    let legacy = """
+      {"format":"changelog-backup","version":1,"exportedAt":0,"volumeUnit":"milliliters",\
+      "growthUnits":"metric","events":[{"v":2,"id":"\(root)","at":100,"by":null,"hlc":[100,0],\
+      "type":"growth","measurement":{"weight":{"unit":"kilograms","value":1e306}}},\
+      {"v":2,"id":"\(edit)","at":101,"by":null,"hlc":[101,0],"type":"correction","entry":"\(root)",\
+      "observed":["\(root)"],"replacement":{"kind":"growth","at":100,\
+      "measurement":{"weight":{"unit":"kilograms","value":2e306}}}}]}
+      """
+    let old = try Backup.decode(Data(legacy.utf8))
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      #expect(try await journal.restore(old.events) == 2)
+      let reopened = try await Journal(url: url).eventsForBackup()
+      #expect(reopened.elementsEqual(old.events, by: CareEvent.sameRecord))
+      guard case .growth(_, let measurement)? = Timeline(events: reopened).entries.first?.value
+      else {
+        Issue.record("Expected restored growth correction")
+        return
+      }
+      #expect(measurement.weight?.unit == .kilograms && measurement.weight?.value == 2e306)
+      let copy = Backup(events: reopened, volumeUnit: old.volumeUnit, growthUnits: old.growthUnits)
+      #expect(try await journal.restore(Backup.decode(copy.encoded()).events) == 0)
     }
   }
 

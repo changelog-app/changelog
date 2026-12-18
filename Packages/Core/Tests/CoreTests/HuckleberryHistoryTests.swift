@@ -4,6 +4,39 @@ import Testing
 @testable import Core
 
 struct HuckleberryHistoryTests {
+  @Test func legacyWeightReimportSkipsDeletedRootButRejectsNearMiss() async throws {
+    let csv = """
+      Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By
+      Growth,2026-01-05 10:00,,,7.85lbs.oz,,,,
+      """
+    let input = try HuckleberryCSV.parse(Data(csv.utf8), timeZone: .gmt)
+    let id = "e5959244-4e29-840b-82f4-933d85d16881"
+    let legacy = """
+      {"v":2,"id":"\(id)","at":1767607200000,"by":null,"hlc":[1767607300000,1],\
+      "type":"growth","measurement":{"weight":{"unit":"pounds","value":7.85}}}
+
+      """
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      _ = try await journal.load()
+      try Data(legacy.utf8).write(to: url)
+      let preview = try await journal.previewImport(input)
+      #expect(preview.count == 0 && preview.alreadyImported == 1)
+      let root = try #require(UUID(uuidString: id))
+      try await journal.append(
+        CareEvent(kind: .correction(entryID: root, replacement: nil, observed: [root])))
+      let afterDelete = try await journal.previewImport(input)
+      #expect(afterDelete.count == 0 && afterDelete.alreadyImported == 1)
+      #expect(try await journal.confirmImport(afterDelete) == 0)
+      #expect(Timeline(events: try await journal.load()).entries.isEmpty)
+
+      let different = legacy.replacingOccurrences(of: "7.85}", with: "\(Double(7.85).nextDown)}")
+      try Data(different.utf8).write(to: url)
+      await #expect(throws: JournalError.restoreConflict) { try await journal.previewImport(input) }
+      #expect(try Data(contentsOf: url) == Data(different.utf8))
+    }
+  }
+
   @Test func importedHistorySurvivesBackupWithoutResurrectingADeletedNote() async throws {
     let csv = """
       Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By

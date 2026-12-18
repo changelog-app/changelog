@@ -64,8 +64,28 @@ struct JournalFormatTests {
         await #expect(throws: JournalError.corrupted) {
           try await journal.append(CareEvent(kind: .diaper(.wet)))
         }
+
         #expect(try Data(contentsOf: url) == bytes)
       }
+    }
+  }
+
+  @Test func unknownWeightUnitSurvivesAppendAndReplayVerbatim() async throws {
+    try await withJournalFile { url in
+      let unknown = line(
+        #""at":11,"type":"growth","measurement":{"weight":{"unit":"futureWeight","value":4.2}}"#
+      )
+      let original = Data((unknown + "\n").utf8)
+      _ = try await Journal(url: url).load()
+      try original.write(to: url)
+      let journal = Journal(url: url)
+      let entry = CareEvent(kind: .diaper(.wet))
+      #expect(try await journal.load().isEmpty)
+      try await journal.append(entry)
+      let reopened = Journal(url: url)
+      #expect(try await reopened.load() == [entry])
+      #expect(try await reopened.skippedLineCount() == 1)
+      #expect(try Data(contentsOf: url).starts(with: original))
     }
   }
 

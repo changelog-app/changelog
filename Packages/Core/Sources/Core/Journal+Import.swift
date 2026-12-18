@@ -22,14 +22,17 @@ extension Journal {
     guard !pending.isEmpty else { return 0 }
 
     let stamped = stamp(pending.flatMap(\.events), history: history)
-    var candidate = Data(bytes.prefix(history.offset))
+    let upgraded = try Self.canonicalGrowthHistory(bytes, replay: history)
+    let tail = bytes[history.offset...]
+    var candidate = (upgraded ?? bytes).dropLast(tail.count)
     for event in stamped.events {
       candidate.append(try Self.line(for: event))
       candidate.append(0x0A)
     }
-    candidate.append(bytes[history.offset...])
+    candidate.append(tail)
     try prepareDirectory()
-    try installVerified(candidate, events: history.events + stamped.events)
+    try installVerified(
+      candidate, events: history.events + stamped.events, protecting: upgraded == nil ? nil : bytes)
     checkpoint(stamped)
     return pending.count
   }

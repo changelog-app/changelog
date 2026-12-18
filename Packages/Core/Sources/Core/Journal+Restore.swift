@@ -6,6 +6,20 @@ import Foundation
   import Glibc
 #endif
 
+extension GrowthMeasurement {
+  // Old writers checked weight in pounds, not grams. A valid old weight can overflow in grams.
+  var isValidForRestore: Bool {
+    if let weight {
+      guard weight.value > 0, weight.value.isFinite, weight.value(in: .pounds).isFinite else {
+        return false
+      }
+    }
+    let lengths = [length, headCircumference].compactMap { $0 }
+    return (weight != nil || !lengths.isEmpty)
+      && lengths.allSatisfy { $0.value > 0 && $0.value(in: .centimeters).isFinite }
+  }
+}
+
 extension Journal {
   var stageURL: URL {
     url.deletingLastPathComponent().appendingPathComponent(
@@ -24,16 +38,8 @@ extension Journal {
       bytes = try Data(contentsOf: url)
     }
 
-    // A v1 combined stop represents two events with one indivisible line.
-    var originalLines: [UUID: Range<Int>] = [:]
     let history = try Self.replay(bytes)
     guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
-    for line in history.lines {
-      let range = line.bytes.startIndex..<(line.bytes.endIndex + 1)
-      for (index, event) in (line.events ?? []).enumerated() {
-        originalLines[event.id] = index == 0 ? range : range.upperBound..<range.upperBound
-      }
-    }
     // A backup must stand on its own. Local entries cannot supply missing correction or stop targets.
     try validateRestoreHistory(events)
     let merged = try Self.merge(history.events, events)
@@ -48,20 +54,32 @@ extension Journal {
       }
     }
 
+    let upgraded = try Self.canonicalGrowthHistory(bytes, replay: history)
+    let retained = upgraded ?? bytes
+    let retainedHistory = try upgraded.map(Self.replay) ?? history
+    // A v1 combined stop represents two events with one indivisible line.
+    var originalLines: [UUID: Range<Int>] = [:]
+    for line in retainedHistory.lines {
+      let range = line.bytes.startIndex..<(line.bytes.endIndex + 1)
+      for (index, event) in (line.events ?? []).enumerated() {
+        originalLines[event.id] = index == 0 ? range : range.upperBound..<range.upperBound
+      }
+    }
+
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
     var staged = Data()
     for event in merged {
       if let range = originalLines[event.id] {
-        staged.append(bytes[range])
+        staged.append(retained[range])
       } else {
         let line = try BackupEvent.journalLine(event, encoder: encoder)
         staged.append(line)
         staged.append(0x0A)
       }
     }
-    staged.append(bytes[history.offset...])
-    try installVerified(staged, events: merged)
+    staged.append(retained[retainedHistory.offset...])
+    try installVerified(staged, events: merged, protecting: upgraded == nil ? nil : bytes)
     return inserted
   }
 
@@ -83,7 +101,7 @@ extension Journal {
           }
         default:
           // An already-stopped outcome suppresses a new append, not a stored sync record.
-          _ = try validate(event, expecting: nil, events: prefix)
+          _ = try validate(event, expecting: nil, events: prefix, restoring: true)
         }
       } catch {
         throw JournalError.restoreConflict
@@ -92,7 +110,7 @@ extension Journal {
     }
   }
 
-  func installVerified(_ bytes: Data, events: [CareEvent]) throws {
+  func installVerified(_ bytes: Data, events: [CareEvent], protecting original: Data?) throws {
     let stage = stageURL
     try Self.createEmptyFile(at: stage)
     defer { try? FileManager.default.removeItem(at: stage) }
@@ -113,9 +131,12 @@ extension Journal {
       throw JournalError.verificationFailed
     }
     // POSIX rename atomically replaces the live inode on both Darwin and Linux.
-    guard rename(stage.path, url.path) == 0 else {
-      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+    func swap() throws {
+      guard rename(stage.path, url.path) == 0 else {
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+      }
     }
+    if let original { try withGrowthOriginal(original, swap: swap) } else { try swap() }
   }
 
   private static func merge(_ local: [CareEvent], _ incoming: [CareEvent]) throws -> [CareEvent] {

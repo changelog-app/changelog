@@ -64,6 +64,7 @@ public actor Journal {
   let readBack: @Sendable (URL, UInt64) throws -> Data
   let isolatedPractice: Bool
   let staged: StagedWrite
+  var checkedGrowthMigration = false
 
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
     self.init(url: url, now: now, staged: StagedWrite())
@@ -131,23 +132,17 @@ public actor Journal {
     return try Self.replay(Data(contentsOf: url)).skipped
   }
 
-  /// Never export a partial view of a journal written by a newer app.
-  public func eventsForBackup() throws -> [CareEvent] {
-    try prepareFile()
-    let history = try Self.replay(Data(contentsOf: url))
-    guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
-    return history.events
-  }
-
   /// Throws for invalid writes; returns an outcome when the write must not happen.
   func validate(
-    _ event: CareEvent, expecting value: Entry?, events: [CareEvent]
+    _ event: CareEvent, expecting value: Entry?, events: [CareEvent], restoring: Bool = false
   ) throws -> AppendOutcome? {
     lazy var timeline = Timeline(events: events, now: now())
     lazy var currentTime = CareEvent.roundedDate(now())
     switch event.kind {
     case .growth(let measurement):
-      guard measurement.isValid else { throw JournalError.invalidGrowth }
+      guard restoring ? measurement.isValidForRestore : measurement.isValid else {
+        throw JournalError.invalidGrowth
+      }
       guard event.date <= currentTime else { throw JournalError.invalidCorrection(.inFuture) }
     case .note(let text):
       guard NoteText.normalized(text) == text else { throw JournalError.invalidNote }
@@ -157,7 +152,8 @@ public actor Journal {
         throw JournalError.invalidCorrection(.entryChanged)
       }
       let error = CorrectionValidator.validate(
-        entryID: id, replacement: replacement, timeline: timeline, now: currentTime)
+        entryID: id, replacement: replacement, timeline: timeline, now: currentTime,
+        restoring: restoring)
       if let error { throw JournalError.invalidCorrection(error) }
     case .nursingStart, .nursingStop, .nursingSwitch, .pumpStart, .pumpStop:
       return try timeline.transition(event.kind)
@@ -378,6 +374,7 @@ extension Journal {
       try Self.createEmptyFile(at: url)
     }
     try Self.verifyProtection(at: url)
+    try migrateGrowthOnOpen()
   }
 
   static func verifyProtection(at url: URL) throws {
