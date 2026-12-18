@@ -21,11 +21,14 @@ struct GrowthFieldTests {
           headCircumference: original.headCircumference))
   }
 
-  @Test func lengthOnlyEditPreservesLegacyWeightOutsideGramRange() {
-    let original = GrowthMeasurement(weight: Weight(value: 1e306, unit: .kilograms))
+  @Test(arguments: [4.2, 1e306])
+  func lengthOnlyEditKeepsDecodedLegacyWeight(kilograms: Double) throws {
+    let data = Data(#"{"weight":{"value":\#(kilograms),"unit":"kilograms"}}"#.utf8)
+    let original = try JSONDecoder().decode(GrowthMeasurement.self, from: data)
     var draft = GrowthDraft(original)
     draft.length.setText("52", units: .metric, locale: Locale(identifier: "en_US"))
-    #expect(draft.measurement.weight == original.weight)
+    #expect(draft.measurement.weight?.unit == .kilograms)
+    #expect(draft.measurement.weight?.value == kilograms)
     #expect(draft.measurement.isValid(preserving: original))
     #expect(!draft.measurement.isValid)
   }
