@@ -27,8 +27,8 @@ enum AccountServices {
         let credential = try await AppleAccountAuthorization.signInCredential()
         try Task.checkCancellation()
         _ = try await client.auth.signInWithIdToken(
-        credentials: .init(
-          provider: .apple, idToken: credential.token, nonce: credential.rawNonce))
+          credentials: .init(
+            provider: .apple, idToken: credential.token, nonce: credential.rawNonce))
       },
       logout: {
         do {
@@ -125,13 +125,7 @@ enum AccountServices {
       let failsLogout = arguments.contains("--fake-account-logout-failure")
       let slowDelete = arguments.contains("--fake-account-slow-delete")
       if arguments.contains("--fake-account-recovery-unavailable") {
-        let deletion = AccountDeletion(
-          project: "other-synthetic-build", store: store, session: { nil },
-          authorize: { throw AccountRequestError.unavailable },
-          submit: { _, _ in throw AccountRequestError.unavailable })
-        return SessionAccountService(
-          deletion: deletion, authenticate: { throw AccountRequestError.unavailable },
-          logout: {}, cleanup: cleanup)
+        return unavailableRecovery(store: store, cleanup: cleanup)
       }
       let cancels = arguments.contains("--fake-account-delete-cancel")
       var failCleanup = arguments.contains("--fake-account-cleanup-failure")
@@ -163,6 +157,18 @@ enum AccountServices {
           }
           try await cleanup(erase)
         }, store: store, cancelAuthorization: cancels)
+    }
+
+    private static func unavailableRecovery(
+      store: AccountDeletionStore, cleanup: @escaping AccountCleanup
+    ) -> any AccountService {
+      let deletion = AccountDeletion(
+        project: "other-synthetic-build", store: store, session: { nil },
+        authorize: { throw AccountRequestError.unavailable },
+        submit: { _, _ in throw AccountRequestError.unavailable })
+      return SessionAccountService(
+        deletion: deletion, authenticate: { throw AccountRequestError.unavailable },
+        logout: {}, cleanup: cleanup)
     }
   #endif
 }
