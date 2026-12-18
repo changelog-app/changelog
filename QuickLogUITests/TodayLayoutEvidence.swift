@@ -1,4 +1,5 @@
 import UIKit
+import Vision
 import XCTest
 
 extension QuickLogScreenshotTests {
@@ -53,6 +54,10 @@ extension QuickLogScreenshotTests {
       let image = try XCTUnwrap(app.screenshot().image.cgImage)
       try assertAXTray(app, image: image, palette: .dark, named: "\(title) dark AX5")
     }
+    app.tabBars.buttons["Today"].tap()
+    startAXPump(app)
+    try assertAXSwitchLabels(app, palette: .dark)
+    stopAXPump(app)
     app.terminate()
     app.launchArguments = arguments
     app.launch()
@@ -72,48 +77,102 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func exerciseAXPumpStops(_ app: XCUIApplication) throws -> [XCTAttachment] {
+  func startAXPump(_ app: XCUIApplication) {
     let logPump = app.buttons["logPump"]
     let scroll = app.scrollViews.firstMatch
     let stopPump = app.buttons["stopPumping"]
-    let stopNursing = app.buttons["stopNursing"]
 
-    func startPump() {
-      for _ in 0..<7 where !logPump.isHittable {
-        let above = logPump.frame.midY < scroll.frame.midY
-        drag(scroll, from: above ? 0.25 : 0.85, to: above ? 0.85 : 0.25)
-      }
-      XCTAssertTrue(logPump.isHittable)
-      logPump.tap()
-      let start = app.buttons["Start pumping"]
-      XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
-      start.tap()
-      if !stopPump.waitForExistence(timeout: 10), start.exists, start.isHittable {
-        start.tap()
-      }
-      XCTAssertTrue(stopPump.waitForExistence(timeout: 10))
+    for _ in 0..<7 where !logPump.isHittable {
+      let above = logPump.frame.midY < scroll.frame.midY
+      drag(scroll, from: above ? 0.25 : 0.85, to: above ? 0.85 : 0.25)
     }
+    XCTAssertTrue(logPump.isHittable)
+    logPump.tap()
+    let start = app.buttons["Start pumping"]
+    XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    start.tap()
+    if !stopPump.waitForExistence(timeout: 10), start.exists, start.isHittable {
+      start.tap()
+    }
+    XCTAssertTrue(stopPump.waitForExistence(timeout: 10))
+  }
 
-    startPump()
-    assertPinned(app, "stopPumping", "stopNursing", "switchSide")
-    assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
-    let both = try capture(
-      app, scroll: scroll, named: "quick-log-night-ax-both-bottom", palette: .night)
+  @MainActor
+  func stopAXPump(_ app: XCUIApplication) {
+    let stopPump = app.buttons["stopPumping"]
     stopPump.tap()
     let skip = app.buttons["skipPumpAmount"]
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
     skip.tap()
     XCTAssertTrue(stopPump.waitForNonExistence(timeout: 10))
+  }
+
+  @MainActor
+  func assertAXSwitchLabels(_ app: XCUIApplication, palette: Palette) throws {
+    let ax5Arguments = app.launchArguments
+    let sizes: [UIContentSizeCategory] = [
+      .accessibilityMedium, .accessibilityLarge, .accessibilityExtraLarge,
+      .accessibilityExtraExtraLarge,
+    ]
+    try assertBothSwitchLabels(app, context: "\(palette.rawValue) AX5")
+    for (index, size) in sizes.enumerated() {
+      app.terminate()
+      app.launchArguments = Array(ax5Arguments.dropLast()) + [size.rawValue]
+      app.launch()
+      try assertBothSwitchLabels(app, context: "\(palette.rawValue) AX\(index + 1)")
+    }
+    app.terminate()
+    app.launchArguments = ax5Arguments
+    app.launch()
+    XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10))
+  }
+
+  @MainActor
+  private func assertBothSwitchLabels(_ app: XCUIApplication, context: String) throws {
+    let button = app.buttons["switchSide"]
+    XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10), context)
+    assertPinned(app, "switchSide", "stopNursing", "stopPumping")
+    for side in ["left", "right"] {
+      // XCUI's label reports the full string even if SwiftUI truncates the text.
+      let image = try XCTUnwrap(button.screenshot().image.cgImage)
+      let request = VNRecognizeTextRequest()
+      request.recognitionLevel = .accurate
+      request.usesLanguageCorrection = false
+      try VNImageRequestHandler(cgImage: image).perform([request])
+      let lines = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+      let text = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+      XCTAssertLessThanOrEqual(lines.count, 2, context)
+      XCTAssertEqual(
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " "),
+        "Switch to \(side)", context)
+      button.tap()
+      let switched = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "label == %@", "Nursing, \(side) side"),
+        object: element("runningFeed", in: app))
+      XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 10), .completed, context)
+    }
+  }
+
+  @MainActor
+  private func exerciseAXPumpStops(_ app: XCUIApplication) throws -> [XCTAttachment] {
+    let scroll = app.scrollViews.firstMatch
+    let stopNursing = app.buttons["stopNursing"]
+
+    startAXPump(app)
+    assertPinned(app, "stopPumping", "stopNursing", "switchSide")
+    assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
+    let both = try capture(
+      app, scroll: scroll, named: "quick-log-night-ax-both-bottom", palette: .night)
+    try assertAXSwitchLabels(app, palette: .night)
+    stopAXPump(app)
     XCTAssertTrue(stopNursing.isHittable)
 
-    startPump()
+    startAXPump(app)
     stopNursing.tap()
     XCTAssertTrue(stopNursing.waitForNonExistence(timeout: 10))
     assertPinned(app, "stopPumping")
-    stopPump.tap()
-    XCTAssertTrue(skip.waitForExistence(timeout: 10))
-    skip.tap()
-    XCTAssertTrue(stopPump.waitForNonExistence(timeout: 10))
+    assertTodayBottom(app, rows: ["lastDiaper"], showsEstimate: true)
+    stopAXPump(app)
     assertTodayBottom(
       app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true, pinned: false)
     let idle = try capture(

@@ -25,6 +25,12 @@ final class QuickLogScreenshotTests: XCTestCase {
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
     let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
     logMixedDiaper(app)
+    startAXPump(app)
+    assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
+    let axBoth = try capture(
+      app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-both-bottom", palette: .light)
+    try assertAXSwitchLabels(app, palette: .light)
+    stopAXPump(app)
     let axEstimate = try captureEstimate(
       app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light, accessibility: true)
 
@@ -38,7 +44,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
     (light + [lightEstimate] + entriesLight).forEach(add)
-    (accessibility + [axEstimate, axNursing] + entriesAX).forEach(add)
+    (accessibility + [axEstimate, axNursing, axBoth] + entriesAX).forEach(add)
     timers.forEach(add)
     try capturePractice(app, mode: "light", palette: .light)
     try capturePractice(app, mode: "ax", palette: .light)
