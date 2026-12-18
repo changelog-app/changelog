@@ -8,7 +8,10 @@ if [[ "${DEVELOPER_DIR:-}" != "$dir" || ! -d "$dir" ]]; then
   echo "::error::Xcode ${want} is not at ${dir} on this runner. Pin DEVELOPER_DIR to it; no fallback."
   exit 1
 fi
-found="$(xcodebuild -version | head -1)"
+# Read all output, then take line 1: `| head -1` closed the pipe early and xcodebuild died on SIGPIPE (main #1488,
+# run 50229502260: NSFileHandleOperationException ... Broken pipe, exit 134).
+version="$(xcodebuild -version)"
+found="${version%%$'\n'*}"
 sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
 if [[ "$found" != "Xcode ${want}" || "${sdk%%.*}" != "${want%%.*}" ]]; then
   echo "::error::Expected Xcode ${want} with the iOS ${want%%.*} SDK; got ${found}, iOS SDK ${sdk}."

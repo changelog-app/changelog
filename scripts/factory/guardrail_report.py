@@ -15,6 +15,7 @@ ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d
 STALL = "<!-- factory-ci-stall:v1 -->"
 STALLED = "factory:stalled"
 STATUS = 147
+CONFLICT = re.compile(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):[a-f0-9]{40} -->\Z")
 # Runner starvation (#241, #249, #253): "not acquired" costs no runner minutes, so re-run every GAP for up to WINDOW
 # per run, then one visible notice (coordinator 2026-12-16; was 3 retries, 30 min apart). A note every NOTE_EVERY
 # attempts keeps the 4 h stall clock fresh without a comment per retry.
@@ -278,6 +279,12 @@ def reconcile_red(request, pr, repo, allowed):
                 live["head"]["ref"] == pr["head"]["ref"] and
                 (finish or not any(label["name"] == STALLED for label in live["labels"])))
 
+    def conflicted():
+        # #409 02ea1af 19:18Z: unparked for conflict repair, then stalled on its stale red; no nudge went out.
+        # Conflict repair goes first (same 3-nudge budget as unpark); the merge is a new head with its own CI.
+        nudges = sum(m[1] == head for c in raw if (m := CONFLICT.search(c["body"] or "")))
+        return request("GET", f"pulls/{n}").get("mergeable_state") == "dirty" and nudges < 3
+
     def record(sha, attempt):
         if not current(finish=bool(notices)):
             return False
@@ -291,7 +298,7 @@ def reconcile_red(request, pr, repo, allowed):
         for sha, attempt in keys:
             if len(seen) < 2 and (sha, attempt) not in seen and not record(sha, attempt):
                 return
-        if (len(seen) >= 2 or notices) and current(finish=True):
+        if (len(seen) >= 2 or notices) and not conflicted() and current(finish=True):
             if any(label["name"] == STALLED for label in request("GET", f"pulls/{n}")["labels"]):
                 request("DELETE", f"issues/{n}/labels/{STALLED.replace(':', '%3A')}", {})
             diagnose.request(repo, n, head, request)
@@ -302,6 +309,8 @@ def reconcile_red(request, pr, repo, allowed):
     # The live head is red here. Stall only if it is a later head than the diagnosed one: rounds of older heads
     # recorded after the request are history, not the extra round (#300 stalled 08:41Z on 5777427, ea68654).
     if head != ask[0] or phase == "failed":
+        if conflicted():
+            return
         if not current(finish=True):
             return
         # Not needs:decision: that label means a #79 card.
