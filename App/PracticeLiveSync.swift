@@ -280,7 +280,12 @@ extension PracticeLiveSync {
         await finishEndedMembership(session)
         return .noData
       }
-      guard !result.catchUpFailed else { return .failed }
+      if result.catchUpFailed {
+        let error = try await session.diagnostics().lastErrorCode
+        guard current(session), !Task.isCancelled else { return .noData }
+        if error == SyncFailure.unauthorized.rawValue { flow.eligibleMembership = nil }
+        return .failed
+      }
       let after = try await session.liveEvents()
       guard current(session), !Task.isCancelled else { return .noData }
       let changed = try publish(after)

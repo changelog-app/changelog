@@ -129,7 +129,7 @@ final class PracticePushRuntime {
     }
     guard !Task.isCancelled else { return .noData }
     let result = await live.fetch(flow: flow)
-    if member == nil { try? clearSnapshot() }
+    if member == nil { await reconcile(requestToken: false) }
     return result
   }
 

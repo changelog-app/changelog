@@ -40,11 +40,7 @@ import Testing
       #expect(await live.fetch(flow: flow) == .noData)
       #expect(probe.since == remote.cursor.createdAt.addingTimeInterval(-5))
       #expect(!FileManager.default.fileExists(atPath: real.path))
-      probe.pageFailure = .unauthorized
       snapshot = nil
-      #expect(await live.fetch(flow: flow) == .failed)
-      #expect(snapshot == nil && live.ready)
-      #expect(try file.read()?.joinID == record.joinID && !file.hasEnded())
       probe.status = .success(.none)
       #expect(await live.fetch(flow: flow) == .noData)
       #expect(snapshot == nil && flow.sharingEnded && !live.ready)
@@ -57,7 +53,32 @@ import Testing
       #expect(probe.pages == pages && snapshot == nil)
     }
 
-    @Test func latePushRevocationCannotEndReplacementEnrollment() async throws {
+    @Test(arguments: [SyncFailure.authentication, .unavailable, .unauthorized])
+    func failedPushDropsOnlyUnauthorizedEligibility(_ failure: SyncFailure) async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let probe = ListenerProbe()
+      probe.pageFailure = failure
+      let live = PracticeLiveSync(
+        publish: { _ in
+          Issue.record("Failed push published a snapshot")
+          return false
+        }, makeTransport: { _, _ in probe })
+      let user = UUID()
+      let flow = makeFlow(live, directory: directory, user: user)
+      let file = CaregiverMembershipFile(directory: directory, project: "test", userID: user)
+      let record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID(), wasOwner: true)
+      try file.write(record)
+      try await flow.restoreForPush()
+      let member = try #require(flow.liveMembership)
+      #expect(await live.fetch(flow: flow) == .failed)
+      #expect(flow.liveMembership == (failure == .unauthorized ? nil : member))
+      #expect(try file.read() == record && !file.hasEnded())
+      #expect(!flow.sharingEnded)
+    }
+
+    @Test(arguments: [MembershipStatus.active, .none])
+    func latePushCannotClearReplacementEnrollment(_ status: MembershipStatus) async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
       let probe = ListenerProbe()
@@ -78,11 +99,12 @@ import Testing
       probe.beforeMembership = {
         for await _ in gate {}
       }
-      probe.status = .success(.none)
+      probe.status = .success(status)
+      probe.pageFailure = .unauthorized
       let fetch = Task { await live.fetch(flow: flow) }
       defer { release.finish() }
       try await wait { probe.checkingMembership }
-      let next = CaregiverMembershipRecord(logID: UUID(), joinID: UUID())
+      let next = CaregiverMembershipRecord(logID: record.logID, joinID: UUID())
       try file.write(next)
       let replacement = CaregiverFlow.LiveMembership(user: user, log: next.logID, join: next.joinID)
       flow.eligibleMembership = replacement
