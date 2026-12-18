@@ -45,7 +45,21 @@ sys.exit("group.com.kivarsha.changelog" not in groups)
   done
 }
 
+# Home runners (owner 2026-12-18) share one macOS user, three jobs at a time: each job creates its own phone and
+# deletes it on exit; the runner's root-owned job hooks sweep `ci-<runner>-*` phones left by a killed job.
+home_simulator() {
+  local runtime os udid type=com.apple.CoreSimulator.SimDeviceType.iPhone-17
+  IFS=$'\t' read -r runtime os < <(xcrun simctl list -j runtimes available | jq -er '
+    [.runtimes[] | select(.platform == "iOS") | .v = (.version | split(".") | map(tonumber)) | select(.v[0] >= 27)]
+    | max_by(.v) | [.identifier, .version] | @tsv')
+  udid="$(xcrun simctl create "ci-$RUNNER_NAME-$GITHUB_RUN_ID-$GITHUB_JOB" "$type" "$runtime")"
+  # shellcheck disable=SC2064 # Expand now: delete this job's phone.
+  trap "xcrun simctl shutdown $udid >/dev/null 2>&1; xcrun simctl delete $udid >/dev/null 2>&1 || true" EXIT
+  simulator="$udid"$'\t'"iPhone 17"$'\t'"$os"$'\t'"$type"
+}
+
 pick_simulator() {
+  if [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted ]]; then home_simulator; return; fi
   for attempt in 1 2 3; do
     if simulator="$(xcrun simctl list devices available -j | jq -er '
       [
@@ -79,11 +93,11 @@ run_shard() {
   pick_simulator
   IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
   echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
+  # Per-job DerivedData (the runner empties RUNNER_TEMP): no build output outlives a job on a home runner.
   build_args=(-project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile
-              -destination "platform=iOS Simulator,id=$sim_udid")
+              -destination "platform=iOS Simulator,id=$sim_udid" -derivedDataPath "$RUNNER_TEMP/derived")
   if [[ "$shard" == screens ]]; then
-    build_args+=(-derivedDataPath "$RUNNER_TEMP/derived"
-                 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)
+    build_args+=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)
   else
     build_args+=(CODE_SIGNING_ALLOWED=NO)
   fi
