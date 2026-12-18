@@ -9,7 +9,8 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
 
 ## Decision
 - Eyes and hands: workflow `agent-qa.yml`, job `qa`. `main` only,
-  `workflow_dispatch` only, `macos-26`, env `factory`, `contents: read`,
+  `workflow_dispatch` only, `xcode-27` + Xcode 27.2 (ADR 0008 owner decision
+  2026-12-17: iOS 27 only), env `factory`, `contents: read`,
   `actions: read` (coverage history).
   One Copilot CLI session (`--model` = `qa_agent` in
   `.github/factory/models.yml`) drives a fresh simulator through pinned

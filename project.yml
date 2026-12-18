@@ -1,7 +1,7 @@
 name: Changelog
 options:
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "27.0"
 packages:
   Core:
     path: Packages/Core

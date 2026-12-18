@@ -12,7 +12,6 @@ struct NursingControlIntent: SetValueIntent {
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   #if compiler(>=6.4)
-    @available(iOS 27.0, *)
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
   #endif
 
@@ -57,7 +56,6 @@ struct LogDiaperControlIntent: AppIntent {
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   #if compiler(>=6.4)
-    @available(iOS 27.0, *)
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
   #endif
 

@@ -171,14 +171,19 @@ jobs:
     # Owner 2026-12-15: PRs and merge groups touching no TRIGGERS path (scripts/ci_paths.py) skip it.
     needs: [proof, paths]
     if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    timeout-minutes: 50
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    # iOS 27.2 PR capture: test step 48.8 min, job 50m03s (run 50153075478; Huckleberry 157 s vs 35 s on 26.5).
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
       - name: Generate project
@@ -219,7 +224,9 @@ jobs:
     # PR capture only: merge groups and main run the suite once in ci-ios-test, where capture tests skip.
     needs: [paths]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' }}
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 50
     permissions:
       contents: read
@@ -227,6 +234,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
       - name: Generate project
@@ -451,8 +460,12 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'main-build' || format('unsigned-build-{0}', github.sha) }}
       cancel-in-progress: ${{ github.event_name == 'push' }}
-    # Literal macos-26 (Xcode 26): CodeQL can't trace Swift under Xcode 27.
+    # Literal macos-26 + Xcode 26.6: CodeQL can't trace Swift under Xcode 27 or analyze Swift 6.4 (GitHub
+    # 2026-10-19). Analysis build of the iOS 27 target on the 26 SDK; compile proof only (testflight archives its own).
+    # Revisit when CodeQL supports Swift 6.4: move to xcode-27 and drop the `#if compiler(>=6.4)` guards.
     runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     # 45 min cut every main build since #338 (supabase-swift under CodeQL tracing): simulator 29-35 min,
     # then the device build hit the limit (runs 49952526769, 49973716778, 49987385145, 49994919553).
     timeout-minutes: 60
@@ -463,6 +476,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require Xcode 26.6
+        run: bash scripts/require-xcode.sh 26.6
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
       # Device build before CodeQL init (retro 2026-12-17): untraced 2.3 min, traced 5-11 (runs 49994919553,
@@ -546,7 +561,9 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'main-qa-tour' || format('qa-tour-{0}', github.run_id) }}
       cancel-in-progress: ${{ github.event_name == 'push' }}
-    runs-on: macos-26
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # 36-42 min before #354 added the growth and notes tour; 45 min cut runs 49952526769, 49994919553.
     timeout-minutes: 60
     permissions:
@@ -555,6 +572,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
       - name: Run QA tour
@@ -615,9 +634,11 @@ jobs:
     environment: testflight
     # One upload at a time; a newer pending upload replaces an older pending one (newest main SHA wins).
     concurrency: {group: testflight-upload, cancel-in-progress: false}
-    # Literal label: four main pushes (2026-12-14) got "not acquired by Runner of type hosted" via the vars expression
-    # while ci-ios and build acquired macos-26. Hosted GitHub image with Xcode 26.
-    runs-on: macos-26
+    # Owner decision 2026-12-17: iOS 27 SDK uploads (ITMS-90725 on 26.5). Literal label, no vars expression
+    # (2026-12-14: four unacquired via it); xcode-27 probe 2026-12-17 acquired 3/3 under 16 min.
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 45
     permissions:
       contents: read
@@ -626,6 +647,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
       - name: Archive, cloud-sign and upload to TestFlight

@@ -325,7 +325,7 @@ class StopTests(unittest.TestCase):
         def api(path, paginate=False):
             if "/pulls?state=open" in path:
                 return [pr]
-            if "labels=factory%3Aparked" in path:
+            if "labels=factory%3Aparked" in path or "labels=factory%3Astalled" in path:
                 return []
             if "/actions/workflows/ci.yml/runs?" in path:
                 return {"workflow_runs": list(main)}
