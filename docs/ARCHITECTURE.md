@@ -71,6 +71,7 @@ Growth filters the projection for measurements. Notes never enter Siri replies o
 Debug launch argument `-syncPractice fake` selects a separate, seeded
 `PracticeJournal/events.jsonl`. `SyncSession` owns the journal and transport;
 the real journal has no transport. Practice writes never publish widget snapshots.
+While practice is active, Care times shows “Practice” without reading the real snapshot.
 After a verified save or foreground refresh, the store uploads unconfirmed
 lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
 show who logged each entry and whether its upload was confirmed.

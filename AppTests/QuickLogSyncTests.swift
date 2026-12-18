@@ -105,6 +105,48 @@ struct QuickLogSyncTests {
     #expect(store.banner == nil)
   }
 
+  @Test func partnerCatchUpUpdatesPracticeSummaryWithoutTouchingLocalWidget() async throws {
+    let directory = directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let snapshots = Mutex([WidgetSnapshot]())
+    let reloads = Mutex(0)
+    let running = Mutex([Bool]())
+    let widget = SnapshotPublisher(
+      write: { snapshot in snapshots.withLock { $0.append(snapshot) } },
+      reload: { reloads.withLock { $0 += 1 } },
+      publishNursingRunning: { value in running.withLock { $0.append(value) } })
+
+    let local = Journal(url: directory.appending(path: "local/events.jsonl"))
+    let feed = CareEvent(kind: .bottle(amount: nil))
+    try await local.append(feed)
+    await QuickLogStore(journal: local, publisher: widget).refresh()
+    let original = try #require(snapshots.withLock { $0.first })
+    #expect(original.lastFeedStart == feed.date)
+
+    let hub = InMemorySyncHub()
+    let first = try SyncSession.practice(
+      directory: directory.appending(path: "a"), transport: hub.endpoint(phone: SyncSession.youID))
+    let second = try SyncSession.practice(
+      directory: directory.appending(path: "b"),
+      transport: hub.endpoint(phone: SyncSession.partnerID),
+      caregiverID: SyncSession.partnerID)
+    let store = QuickLogStore(source: .practice(first), widgetPublisher: widget)
+    let partner = QuickLogStore(source: .practice(second), widgetPublisher: widget)
+    await store.refresh()
+    await partner.refresh()
+    let start = CareEvent(kind: .nursingStart(side: .left))
+    #expect(await partner.save(start))
+    await partner.syncTask?.value
+    #expect(store.summary?.openNursing == nil)
+    await store.retrySync()
+    #expect(store.summary?.openNursing?.id == start.id)
+    #expect(store.attribution(for: start.id) == "Partner")
+    #expect(store.syncStatus(for: start.id) == .synced)
+    #expect(snapshots.withLock { $0 } == [original])
+    #expect(reloads.withLock { $0 } == 1)
+    #expect(running.withLock { $0 } == [false])
+  }
+
   @Test func secondSaveCanFinishWhileFirstUploadIsInFlight() async throws {
     let directory = directory()
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -184,6 +184,7 @@ extension QuickLogStore {
         syncState = state
         verifiedForSync = verifiedForSync.filter { state.status(for: $0) != .synced }
         catchUpFailed = state.catchUpFailed
+        // Only practice sessions sync. Their merged events stay out of the shared widget.
         project(try await session.journal.load())
       } catch {
         catchUpFailed = true
