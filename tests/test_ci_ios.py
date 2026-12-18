@@ -352,12 +352,16 @@ esac
                 result, _ = self.export([name for name in self.shots if name != missing])
                 self.assertNotEqual(result.returncode, 0)
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
-                        "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom", "quick-log-ax-both-bottom",
+                        "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
                         "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
+
+    def test_rejects_duplicate_ax_both_running_screenshot(self):
+        result, _ = self.export([*self.shots, "quick-log-ax-both-bottom"])
+        self.assertNotEqual(result.returncode, 0)
 
 
 class QATourManifestTests(unittest.TestCase):

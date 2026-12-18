@@ -1,13 +1,14 @@
 import UIKit
-import Vision
 import XCTest
 
 extension QuickLogScreenshotTests {
+  private static let contentSizeArgument = "-UIPreferredContentSizeCategoryName"
+
   @MainActor
   func relaunchAtAX5(_ app: XCUIApplication) {
     app.terminate()
     app.launchArguments += [
-      "-UIPreferredContentSizeCategoryName",
+      Self.contentSizeArgument,
       UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
     ]
     app.launch()
@@ -110,6 +111,11 @@ extension QuickLogScreenshotTests {
   @MainActor
   func assertAXSwitchLabels(_ app: XCUIApplication, palette: Palette) throws {
     let ax5Arguments = app.launchArguments
+    let sizeFlag = try XCTUnwrap(ax5Arguments.firstIndex(of: Self.contentSizeArgument))
+    let sizeValue = ax5Arguments.index(after: sizeFlag)
+    guard ax5Arguments.indices.contains(sizeValue) else {
+      return XCTFail("Missing Dynamic Type launch argument value")
+    }
     let sizes: [UIContentSizeCategory] = [
       .accessibilityMedium, .accessibilityLarge, .accessibilityExtraLarge,
       .accessibilityExtraExtraLarge,
@@ -117,7 +123,9 @@ extension QuickLogScreenshotTests {
     try assertBothSwitchLabels(app, context: "\(palette.rawValue) AX5")
     for (index, size) in sizes.enumerated() {
       app.terminate()
-      app.launchArguments = Array(ax5Arguments.dropLast()) + [size.rawValue]
+      var arguments = ax5Arguments
+      arguments[sizeValue] = size.rawValue
+      app.launchArguments = arguments
       app.launch()
       try assertBothSwitchLabels(app, context: "\(palette.rawValue) AX\(index + 1)")
     }
@@ -133,18 +141,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10), context)
     assertPinned(app, "switchSide", "stopNursing", "stopPumping")
     for side in ["left", "right"] {
-      // XCUI's label reports the full string even if SwiftUI truncates the text.
-      let image = try XCTUnwrap(button.screenshot().image.cgImage)
-      let request = VNRecognizeTextRequest()
-      request.recognitionLevel = .accurate
-      request.usesLanguageCorrection = false
-      try VNImageRequestHandler(cgImage: image).perform([request])
-      let lines = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
-      let text = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-      XCTAssertLessThanOrEqual(lines.count, 2, context)
-      XCTAssertEqual(
-        text.split(whereSeparator: \.isWhitespace).joined(separator: " "),
-        "Switch to \(side)", context)
+      try assertSwitchLabelReads(button, expected: "Switch to \(side)", context: context)
       button.tap()
       let switched = XCTNSPredicateExpectation(
         predicate: NSPredicate(format: "label == %@", "Nursing, \(side) side"),

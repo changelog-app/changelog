@@ -182,6 +182,7 @@ targets:
     platform: iOS
     sources:
       - QATour
+      - QuickLogUITests/SwitchLabelEvidence.swift
     dependencies:
       - target: Changelog
     settings:

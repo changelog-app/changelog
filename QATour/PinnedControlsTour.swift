@@ -1,5 +1,3 @@
-import UIKit
-import Vision
 import XCTest
 
 /// AX5: running-timer and pump controls stay above the tab bar (#263).
@@ -27,15 +25,7 @@ extension QATourTests {
         app.buttons["Start pumping"].tap()
         XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10))
         assertPinned("switchSide", "stopNursing", "stopPumping")
-        let image = try XCTUnwrap(app.buttons["switchSide"].screenshot().image.cgImage)
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        try VNImageRequestHandler(cgImage: image).perform([request])
-        let lines = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
-        let text = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-        XCTAssertEqual(
-          text.split(whereSeparator: \.isWhitespace).joined(separator: " "), "Switch to left")
+        try assertSwitchLabelReads(app.buttons["switchSide"], expected: "Switch to left")
         app.buttons["stopPumping"].tap()
         let skip = app.buttons["skipPumpAmount"]
         XCTAssertTrue(skip.waitForExistence(timeout: 10))
