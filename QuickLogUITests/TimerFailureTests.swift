@@ -87,7 +87,9 @@ import XCTest
     ) {
       XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
       for _ in 0..<3 {
-        if button.exists && button.isHittable { button.tap() }
+        // Merge group 50248674490: reading `isHittable` while the button still laid out failed the test
+        // ("Activation point invalid"); the wait polls instead.
+        if button.wait(for: \.isHittable, toEqual: true, timeout: 5) { button.tap() }
         if target.waitForExistence(timeout: 20) { return }
       }
       XCTFail("\(target) never appeared", file: file, line: line)
