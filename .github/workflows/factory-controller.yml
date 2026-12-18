@@ -139,6 +139,8 @@ jobs:
     timeout-minutes: 5
     environment: factory-assign
     permissions:
+      # actions: read = re-read a QA judge idea's judge and QA runs (same reads as assignment-plan).
+      actions: read
       issues: read
       pull-requests: read
     steps:
@@ -226,8 +228,9 @@ jobs:
                   org, name = repo.split("/")
                   args = ["graphql", "-f", "query=" + query, "-f", "org=" + org,
                           "-f", "repo=" + name, "-F", "n=" + path.split(":")[1]]
+              # actions/runs/N: a QA judge idea's judge and QA runs (planner.admitted_issue; #303 23:14Z).
               elif path in (inventory, pulls) or re.fullmatch(
-                    r"(?:issues|pulls)/[1-9]\d*|issues/[1-9]\d*/(?:comments|timeline)\?per_page=100", path):
+                    r"(?:issues|pulls|actions/runs)/[1-9]\d*|issues/[1-9]\d*/(?:comments|timeline)\?per_page=100", path):
                   args = (["--paginate", "--slurp"] if "per_page=" in path else []) + [f"repos/{repo}/{path}"]
               else:
                   raise ValueError("invalid read path")

@@ -1,7 +1,7 @@
 name: Changelog
 options:
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "27.0"
 packages:
   Core:
     path: Packages/Core
@@ -144,6 +144,7 @@ targets:
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
       - App/DiagnosticsReport.swift
+      - App/EntryDraft.swift
       - App/EntryLogTitle.swift
       - App/FeedText.swift
       - App/GrowthEntryFields.swift
@@ -156,6 +157,7 @@ targets:
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
       - App/SettingsPreferences.swift
+      - App/SheetVolume.swift
       - App/SyncConfig.swift
       - App/SyncClient.swift
       - Shared/CareWidgetFile.swift

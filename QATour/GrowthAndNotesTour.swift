@@ -9,17 +9,20 @@ extension QATourTests {
         "-qaJournal", UUID().uuidString, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       ])
     metricGrowth()
-    guard mode != .ax5 else { return }
     timelineAddMenu()
     imperialGrowth()
-    notes()
+    displayUnits()
+    if mode != .ax5 { notes() }
   }
 
   @MainActor
   private var addMeasurement: XCUIElement { app.buttons["addMeasurement"] }
 
   @MainActor
-  private var metricRow: XCUIElement { row("growthRow", labeled: "Weight 3.6 kg, Length 52 cm") }
+  private var displayPicker: XCUIElement { app.segmentedControls["growthDisplayUnits"] }
+
+  @MainActor
+  private var inputPicker: XCUIElement { app.segmentedControls["measurementUnits"] }
 
   @MainActor
   private func metricGrowth() {
@@ -28,26 +31,20 @@ extension QATourTests {
       XCTAssertTrue(app.navigationBars["Growth"].waitForExistence(timeout: 10))
       XCTAssertTrue(addMeasurement.waitForExistence(timeout: 10))
       XCTAssertTrue(app.staticTexts["No measurements yet."].waitForExistence(timeout: 10))
+      try tap(displayPicker.buttons["Metric"])
     }
     captureEditor("measurement-editor", flow: "growth") {
       try openEditor(addMeasurement, title: "Add measurement")
-      try setUnits("Metric")
-      try fill("measurementWeight", label: "Weight (kg)", with: "3.6")
-      try fill("measurementLength", label: "Length (cm)", with: "52")
+      XCTAssertTrue(inputPicker.buttons["Metric"].isSelected)
+      try fill("measurementWeight", label: "Weight (kg)", with: "4.2")
     }
     step(
       "measurement-save", flow: "growth", restore: { self.closeEditor() },
       {
         try saveEditor("Add measurement")
         assertSaved("Measurement saved on this iPhone")
-        XCTAssertTrue(metricRow.waitForExistence(timeout: 10))
+        XCTAssertTrue(row("growthRow", labeled: "Weight 4.2 kg").waitForExistence(timeout: 10))
       })
-    step("growth-list", flow: "growth") {
-      let first = app.buttons.matching(identifier: "growthRow").firstMatch
-      try require(first.waitForExistence(timeout: 10), "Growth list has no measurement")
-      XCTAssertEqual(first.label, "Weight 3.6 kg, Length 52 cm")
-      XCTAssertTrue(first.isHittable)
-    }
   }
 
   @MainActor
@@ -64,26 +61,70 @@ extension QATourTests {
 
   @MainActor
   private func imperialGrowth() {
-    captureEditor(
-      "measurement-imperial-editor", flow: "growth", cleanup: { self.restoreMetric() },
-      {
-        try openAddMenu()
-        try openEditor(app.buttons["Add measurement"], title: "Add measurement")
-        try setUnits("Imperial")
-        try fill("measurementWeight", label: "Weight (lb)", with: "8.5")
-      })
+    captureEditor("measurement-imperial-editor", flow: "growth") {
+      try openAddMenu()
+      try openEditor(app.buttons["Add measurement"], title: "Add measurement")
+      XCTAssertTrue(inputPicker.buttons["Metric"].isSelected)
+      try tap(inputPicker.buttons["Imperial"])
+      try fill("measurementWeight", label: "Weight (lb)", with: "21")
+      try fill("measurementLength", label: "Length (in)", with: "9.5")
+    }
     step(
-      "measurement-imperial", flow: "growth", restore: { self.restoreMetric() },
+      "measurement-imperial", flow: "growth", restore: { self.closeEditor() },
       {
         try saveEditor("Add measurement")
         assertSaved("Measurement saved on this iPhone")
-        app.tabBars.buttons["Growth"].tap()
-        let imperial = row("growthRow", labeled: "Weight 8.5 lb")
-        let converted = row("growthRow", labeled: "Weight 7.937 lb, Length 20.47 in")
-        XCTAssertTrue(imperial.waitForExistence(timeout: 10))
-        XCTAssertTrue(
-          converted.waitForExistence(timeout: 10), "Metric entry did not convert for display")
+        try checkRows("timelineRow", metric: true)
       })
+  }
+
+  @MainActor
+  private func displayUnits() {
+    step("growth-list", flow: "growth") {
+      try tap(app.tabBars.buttons["Growth"])
+      XCTAssertTrue(displayPicker.buttons["Metric"].isSelected, "Input changed the display units")
+      try checkRows("growthRow", metric: true)
+      try checkInputDefault("Metric")
+    }
+    step("growth-list-imperial", flow: "growth") {
+      try tap(displayPicker.buttons["Imperial"])
+      XCTAssertTrue(displayPicker.buttons["Imperial"].isSelected)
+      try checkRows("growthRow", metric: false)
+      try checkInputDefault("Imperial")
+    }
+    step("timeline-growth-imperial", flow: "growth") {
+      try tap(app.tabBars.buttons["Timeline"])
+      try checkRows("timelineRow", metric: false)
+    }
+    step("timeline-growth-metric", flow: "growth") {
+      try tap(app.tabBars.buttons["Growth"])
+      try tap(displayPicker.buttons["Metric"])
+      try checkRows("growthRow", metric: true)
+      try tap(app.tabBars.buttons["Timeline"])
+      try checkRows("timelineRow", metric: true)
+    }
+  }
+
+  @MainActor
+  private func checkInputDefault(_ units: String) throws {
+    try openEditor(addMeasurement, title: "Add measurement")
+    defer { closeEditor() }
+    try require(inputPicker.buttons[units].isSelected, "Input picker did not default to \(units)")
+    try tap(app.buttons["Cancel"])
+    try require(
+      app.navigationBars["Add measurement"].waitForNonExistence(timeout: 10), "Editor did not close"
+    )
+  }
+
+  @MainActor
+  private func checkRows(_ id: String, metric: Bool) throws {
+    let labels =
+      metric
+      ? ["Weight 4.2 kg", "Weight 9.53 kg, Length 24.13 cm"]
+      : ["Weight 9.26 lb", "Weight 21 lb, Length 9.5 in"]
+    for label in labels {
+      try require(row(id, labeled: label).waitForExistence(timeout: 10), "\(id) missing: \(label)")
+    }
   }
 
   @MainActor
@@ -133,16 +174,14 @@ extension QATourTests {
 
   @MainActor
   private func captureEditor(
-    _ id: String, flow: String, cleanup: (@MainActor () -> Void)? = nil,
+    _ id: String, flow: String,
     _ fill: @MainActor () throws -> Void
   ) {
     var ready = false
     step(
       id, flow: flow,
       restore: {
-        if !ready {
-          if let cleanup { cleanup() } else { self.closeEditor() }
-        }
+        if !ready { self.closeEditor() }
       },
       {
         try fill()
@@ -180,14 +219,6 @@ extension QATourTests {
   }
 
   @MainActor
-  private func setUnits(_ units: String) throws {
-    let picker = app.segmentedControls["measurementUnits"]
-    let choice = picker.buttons[units]
-    try tap(choice)
-    try require(choice.isSelected, "\(units) was not selected")
-  }
-
-  @MainActor
   private func openAddMenu() throws {
     let measurement = app.buttons["Add measurement"]
     if !measurement.isHittable { try tap(app.buttons["addEntry"]) }
@@ -204,20 +235,6 @@ extension QATourTests {
       app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
       XCTAssertTrue(measurement.waitForNonExistence(timeout: 5), "Add entry menu did not dismiss")
     }
-  }
-
-  @MainActor
-  private func restoreMetric() {
-    closeEditor()
-    dismissAddMenu()
-    do {
-      try tap(app.tabBars.buttons["Growth"])
-      try openEditor(addMeasurement, title: "Add measurement")
-      try setUnits("Metric")
-    } catch {
-      XCTFail("Could not restore metric units: \(error)")
-    }
-    closeEditor()
   }
 
   @MainActor

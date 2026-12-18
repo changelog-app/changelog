@@ -35,9 +35,10 @@ proof of enforcement.
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up
   ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
-- Sync opt-in upgrade keeps the pre-upgrade journal beside it for 7 days,
-  same file protection, in device backups too, then deletes it
-  ([recorded choice B](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)).
+- The [sync opt-in upgrade](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)
+  and [growth unit migration](https://github.com/changelog-app/changelog/issues/377#issuecomment-7805919887)
+  keep the pre-upgrade journal beside it for 7 days with the same file protection.
+  Device backups can include it. The next open after expiry removes the local copy.
 - 2026-12-11: owner authorized publication before hardening after a scan of
   all refs, commits, issues and PRs (15 commits, no personal-term hits, only
   noreply author emails). Scan did not cover artifacts, logs, attachments or

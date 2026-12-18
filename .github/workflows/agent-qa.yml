@@ -10,7 +10,9 @@ jobs:
     # Owner request 2026-12-15: a Copilot agent clicks through the app on a simulator like a tired parent.
     # Evidence only (artifact agent-qa); never blocks. Copilot Requests token, no write token, no shell tool.
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     environment: factory
     timeout-minutes: 45
     permissions:
@@ -21,6 +23,8 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
       - name: Build app and boot a fresh simulator

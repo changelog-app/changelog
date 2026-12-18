@@ -74,6 +74,7 @@ extension QuickLogStore {
   static func restore(
     _ events: [CareEvent], journal: isolated Journal, publisher: SnapshotPublisher
   ) throws -> (Int, RestoredSnapshot?) {
+    try requirePreparedJournal(journal)
     let count = try journal.restore(events)
     return snapshotAfterWrite(count, journal: journal, publisher: publisher)
   }
@@ -81,8 +82,15 @@ extension QuickLogStore {
   static func confirmImport(
     _ preview: HuckleberryPreview, journal: isolated Journal, publisher: SnapshotPublisher
   ) throws -> (Int, RestoredSnapshot?) {
+    try requirePreparedJournal(journal)
     let count = try journal.confirmImport(preview)
     return snapshotAfterWrite(count, journal: journal, publisher: publisher)
+  }
+
+  private static func requirePreparedJournal(_ journal: isolated Journal) throws {
+    if journal === CareJournal.shared, try !journal.hasUpgradedGrowthStorage {
+      throw BackupStoreError.notReady
+    }
   }
 
   private static func snapshotAfterWrite(

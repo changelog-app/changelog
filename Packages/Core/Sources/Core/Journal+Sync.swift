@@ -137,7 +137,7 @@ extension Journal {
 
   // MARK: Merge
 
-  /// §3.1. Remote lines are stored verbatim, never re-encoded, never validated as transitions.
+  /// §3.1. Keep accepted remote lines verbatim.
   public func merge(_ lines: [String]) throws -> MergeResult {
     try mergeRecords(lines).result
   }
@@ -186,7 +186,7 @@ extension Journal {
       }
       known[id] = record.value
       matching.append(id)
-      batch.append(Data(line.utf8))
+      batch.append(contentsOf: line.utf8)
       batch.append(0x0A)
       stamps.append(record.stamp)
       if case .event(let event, _) = record.value {
@@ -303,16 +303,19 @@ extension Journal {
   /// Best effort on every open. Unparseable or far-future stamps never extend the week.
   func removeExpiredUpgradeCopies(in directory: URL) {
     let manager = FileManager.default
-    for name in (try? manager.contentsOfDirectory(atPath: directory.path)) ?? []
-    where name.hasPrefix(Self.upgradeCopyPrefix) && !isFreshUpgradeCopy(name) {
+    for name in (try? manager.contentsOfDirectory(atPath: directory.path)) ?? [] {
+      guard
+        let prefix = [Self.upgradeCopyPrefix, Self.growthCopyPrefix].first(where: name.hasPrefix),
+        !isFreshUpgradeCopy(name.dropFirst(prefix.count))
+      else { continue }
       try? manager.removeItem(at: directory.appendingPathComponent(name))
     }
   }
 
-  private func isFreshUpgradeCopy(_ name: String) -> Bool {
-    guard let stamp = Int64(name.dropFirst(Self.upgradeCopyPrefix.count)) else { return false }
+  private func isFreshUpgradeCopy(_ suffix: Substring) -> Bool {
+    guard let stamp = Int64(suffix) else { return false }
     let (age, overflow) = nowMs.subtractingReportingOverflow(stamp)
-    return !overflow && abs(age) < Self.upgradeCopyLifetimeMs
+    return !overflow && age.magnitude < UInt64(Self.upgradeCopyLifetimeMs)
   }
 
   // MARK: Confirmed IDs
