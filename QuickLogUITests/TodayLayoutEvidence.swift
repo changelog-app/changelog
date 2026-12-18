@@ -121,19 +121,16 @@ extension QuickLogScreenshotTests {
     let scroll = app.scrollViews.firstMatch
     let stopPump = app.buttons["stopPumping"]
 
+    // At AX sizes the banner sits in the scroll flow; its dismissal moves logPump mid-tap.
+    waitForBannerToClear(app)
     for _ in 0..<7 where !logPump.isHittable {
       let above = logPump.frame.midY < scroll.frame.midY
       drag(scroll, from: above ? 0.25 : 0.85, to: above ? 0.85 : 0.25)
     }
-    XCTAssertTrue(logPump.isHittable)
-    logPump.tap()
+    tapWhenEnabled(logPump)
     let start = app.buttons["Start pumping"]
-    XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    start.tap()
-    if !stopPump.waitForExistence(timeout: 10), start.exists, start.isHittable {
-      start.tap()
-    }
-    XCTAssertTrue(stopPump.waitForExistence(timeout: 10))
+    tapWhenEnabled(start)
+    XCTAssertTrue(stopPump.waitForExistence(timeout: Self.busyTimeout))
   }
 
   @MainActor
@@ -180,11 +177,9 @@ extension QuickLogScreenshotTests {
     assertPinned(app, "switchSide", "stopNursing", "stopPumping")
     for side in ["left", "right"] {
       try assertSwitchLabelReads(button, expected: "Switch to \(side)", context: context)
-      button.tap()
-      let switched = XCTNSPredicateExpectation(
-        predicate: NSPredicate(format: "label == %@", "Nursing, \(side) side"),
-        object: element("runningFeed", in: app))
-      XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 10), .completed, context)
+      tapWhenEnabled(button)
+      waitForLabel(
+        element("runningFeed", in: app), "Nursing, \(side) side", in: app, context: context)
     }
   }
 
@@ -289,7 +284,7 @@ extension QuickLogScreenshotTests {
     // After relaunch, wait for the journal before testing the idle state.
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
     if stop.exists {
-      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+      waitForBannerToClear(app)
       XCTAssertTrue(stop.isHittable)
       let before = scroll.frame
       stop.tap()
@@ -314,7 +309,7 @@ extension QuickLogScreenshotTests {
       if !accessibility { XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1) }
     }
     if outlineRGB != nil {
-      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+      waitForBannerToClear(app)
     }
     for attempt in 0...8 {
       let viewport = scroll.frame.intersection(app.frame)
@@ -364,7 +359,7 @@ extension QuickLogScreenshotTests {
   private func assertEstimateStaysVisibleOnSave(
     _ app: XCUIApplication, estimate: XCUIElement
   ) throws {
-    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+    waitForBannerToClear(app)
     let before = estimate.frame
     app.buttons["logDiaper"].tap()
     let wet = app.buttons["Wet"]
