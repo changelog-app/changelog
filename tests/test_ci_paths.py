@@ -132,7 +132,7 @@ class DebounceTests(unittest.TestCase):
             if isinstance(page, Exception):
                 raise page
             return [page]
-        with patch.dict(os.environ, PR_NUMBER="7"), patch.object(ci_paths, "gh", gh):
+        with patch.dict(os.environ, PR_NUMBER="7", GITHUB_RUN_ID=""), patch.object(ci_paths, "gh", gh):
             ci_paths.debounce(sleep, lambda: clock[0])
         return sleeps
 
