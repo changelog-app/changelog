@@ -5,10 +5,10 @@ extension QuickLogScreenshotTests {
   @MainActor
   func captureIncreasedContrastEstimate(
     _ palette: Palette, named name: String, rgb: UInt32
-  ) throws {
+  ) throws -> XCTAttachment {
     let app = try launchWithSyntheticJournal(palette)
-    add(try captureEstimate(app, named: name, palette: palette, outlineRGB: rgb))
-    app.terminate()
+    defer { app.terminate() }
+    return try captureEstimate(app, named: name, palette: palette, outlineRGB: rgb)
   }
 
   @MainActor

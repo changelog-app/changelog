@@ -14,7 +14,10 @@ extension QuickLogScreenshotTests {
   @MainActor
   func seedEntries(_ app: XCUIApplication) {
     let tabs = app.tabBars.buttons
-    tabs["Growth"].tap()
+    let growth = tabs["Growth"]
+    XCTAssertTrue(growth.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    growth.tap()
+    XCTAssertTrue(app.navigationBars["Growth"].waitForExistence(timeout: 10))
     let measurement = row("growthRow", labeled: Self.measurement, in: app)
     if !measurement.exists {
       app.buttons["addMeasurement"].tap()
