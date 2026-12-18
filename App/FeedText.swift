@@ -25,6 +25,7 @@ enum FeedText {
 
   static func ago(_ date: Date, now: Date) -> String {
     let interval = now.timeIntervalSince(date)
+    if (-60...0).contains(interval) { return "just now" }
     let minutes = Int(abs(interval)) / 60
     guard minutes > 0 else { return "just now" }
     if minutes >= 24 * 60 {

@@ -1,6 +1,6 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a local dates-only snapshot.
-Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) uses an in-memory transport in practice mode. The server self-test uses no journal data.
+Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
 GitHub 2026-10-19; it builds the iOS 27 target on the 26 SDK, so iOS 27-only APIs sit
@@ -35,7 +35,8 @@ flowchart LR
     Save -->|Verified running state| Flag[App Group nursingRunning Boolean]
     Flag --> Controls
     Snapshot --> Widget[Home and Lock Screen widgets]
-    Journal -. future sync .-> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
+    Core --> PracticeJournal[Separate practice journal]
+    PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. future push .-> APNs[APNs]
     APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
@@ -64,7 +65,7 @@ CSV timestamps have no zone. Read them in the device time zone at import.
 If the clock repeats a minute, use its earlier occurrence. Reject a minute
 that never occurred when the clock moved forward.
 
-Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
+Journal stamps each local event with its HLC. Core supports practice sync:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
 Timeline folds the event set in any arrival order: sessions by start ID,
@@ -85,10 +86,14 @@ the real journal has no transport. Practice writes never publish widget snapshot
 After a verified save or foreground refresh, the store uploads unconfirmed
 lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
 show who logged each entry and whether its upload was confirmed.
-Planned sync: every phone keeps full journal; Supabase = replica + relay, never
-source of truth. Event insert → push job → APNs wakes other phone (background
-catch-up, Live Activity, widget push). Off by default; real entries upload only
-after owner's practice trial. Server deploys from `main` via env `supabase`.
+Each phone keeps its journal. In a configured build the owner or approved
+caregiver who finishes joining can log a synthetic practice entry. Foreground
+sync subscribes to inserts, catches up missed pages and uploads pending lines.
+Caregivers shows sync status and diagnostics. Background pushes, Live Activity
+updates and real-journal sync remain rollout steps.
+The server checks each insert against the member’s assigned caregiver ID.
+Practice samples from before enrollment stay local unless the server already
+has the matching line. A phone never uploads a line on another member’s behalf.
 
 `supabase/functions/apns-selftest` probes Apple with a zero device token,
 a temporary broadcast channel and a dummy authorization code.
@@ -98,7 +103,8 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 More holds Caregivers, Account and Diagnostics
 ([owner choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040)).
 The app's `AccountService` handles Apple authorization and the Supabase session.
-Signing in does not start journal sync. The `delete-account` function revokes
+Signing in never shares the real journal. Returning members resume their
+practice log after enrollment checks. The `delete-account` function revokes
 Apple authorization before deleting server data. The app handles local erasure
 separately. Diagnostics shows account state without an identifier.
 
@@ -555,11 +561,31 @@ CI uploads that IPA for internal testing, build number = run number. altool app 
 + Xcode 27.2 (iOS 27 SDK; vars expression 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
 readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 Xcode (owner decision 2026-12-17: iOS 27 only, iOS 27 SDK; uploads got ITMS-90725 on 26.5):
-every app-running macOS job (shards, `qa-tour`, `testflight`, Agent QA) runs on literal
-`xcode-27` with `DEVELOPER_DIR` = Xcode 27.2; `scripts/require-xcode.sh` fails red when the
+every app-running macOS job (shards, `qa-tour`, `testflight`, Agent QA) runs on
+`xcode-27` (or the home Mac, below) with `DEVELOPER_DIR` = Xcode 27.2; `scripts/require-xcode.sh` fails red when the
 pinned Xcode or its SDK major is missing, never the image default. Only `build` (Swift
 CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 `workflow-invariants.rb` rejects an unpinned macOS job or a dynamic runner.
+
+Home Mac runners (owner decision 2026-12-18; Free plan caps hosted macOS at 5 jobs, pinned at 5 with 5–13
+queued from 01:30Z that day): three repo-level runners on the owner's spare Mac, label `changelog-home`.
+Accelerator, never dependency. Scope: same-repo PR `ci-ios-test`/`ci-ios-screens`, nightly `qa-tour`. CodeQL `build`
+stays hosted (`macos-26` + Xcode 26.6) until CodeQL supports Xcode 27: Xcode 26.6 won't run on macOS 27 (owner 2026-12-18).
+Never: merge groups, main push, `testflight`, Agent QA, Supabase deploy, any job with secrets, environment or
+write token (`workflow-invariants.rb`: only those 3 jobs, only as
+`fromJSON(needs.pick.outputs.<job> || '"<hosted>"')`; no other self-hosted label except the heartbeat).
+Hosted merge-group shards stay the gate to `main`.
+- `pick` (ubuntu, after `paths`, `actions: read`; `scripts/home_runner.py`): home iff no home job waits for a
+  runner, < 3 run, life seen (a home job runs or `home-heartbeat.yml` green ≤ 45 min), and this run's previous
+  attempt left no home job unstarted. Doubt or API error → hosted.
+- `home-heartbeat.yml`: cron 15 min, `permissions: {}`, `echo` on `changelog-home`. Queued beat = home off/full.
+- Fallback (controller `stop`, `guardrail_report.home_fallback`): home job unstarted 10 min → cancel run, re-run
+  whole while still PR head / newest nightly → pick → hosted. Latency 10 min + next controller wake.
+- Hygiene: one macOS user, 3 jobs at once. Each job creates its own phone `ci-<runner>-…`, deleted on exit;
+  DerivedData in `RUNNER_TEMP`. Root-owned job hooks (`scripts/home-runner/`, installed from `main`) sweep
+  leftover phones; after each job delete workspace, `_actions`, `_tool`. Runner ends orphan processes.
+- No runner group (Free plan: Team only). Fork PRs: repo approval `all_external_contributors` + interaction
+  limits (collaborators only). Setup: [owner setup](OWNER-SETUP.md#home-mac-runners).
 
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `xcode-27` + Xcode 27.2, env `factory`, read-only) runs one Copilot CLI session

@@ -1,3 +1,4 @@
+import io
 import os
 from pathlib import Path
 import re
@@ -5,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import ci_paths
+from scripts import ci_paths, home_runner
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 ROOT = WORKFLOWS.parents[1]
@@ -183,3 +184,67 @@ class DebounceTests(unittest.TestCase):
             self.assertIn("needs.paths.outputs.core != 'failed'", job[shard]["if"])
         self.assertIn("needs.paths.outputs.screens != 'false'", job["ci-ios-screens"]["if"])
         self.assertNotIn("screens", job["ci-ios-test"]["if"])
+
+
+class HomeRunnerTests(unittest.TestCase):
+    """Owner 2026-12-18: three home Macs speed up same-repo PR shards and the nightly; hosted on any doubt."""
+    NOW = home_runner.datetime(2026, 12, 18, 12, tzinfo=home_runner.timezone.utc)
+    HOME, HOSTED = home_runner.HOME, home_runner.HOSTED
+
+    def at(self, minutes):
+        return (self.NOW - home_runner.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def pick(self, live=(), beat=10, previous=(), event="pull_request", attempt=1, **env):
+        calls = []
+        def gh(path):
+            calls.append(path)
+            if path.startswith("actions/runs?status="):
+                status = path.split("=")[1].split("&")[0]
+                return [{"workflow_runs": [{"id": 1, "run_attempt": 1}] if status == "in_progress" else []}]
+            if path == "actions/runs/1/attempts/1/jobs?per_page=100":
+                return [{"jobs": list(live)}]
+            if path == "actions/runs/9/attempts/1/jobs?per_page=100":
+                return [{"jobs": list(previous)}]
+            if path.startswith("actions/workflows/home-heartbeat.yml/runs?"):
+                return [{"workflow_runs": [] if beat is None else [{"updated_at": self.at(beat)}]}]
+            raise AssertionError(path)
+        values = {"EVENT": event, "GH_REPO": "o/r", "HEAD_REPO": "o/r", "REF": "refs/pull/7/merge", "RUN_ID": "9",
+                  "RUN_ATTEMPT": str(attempt)} | env
+        with patch.dict(os.environ, values), patch.object(home_runner, "gh", gh):
+            return home_runner.pick(self.NOW), calls
+
+    def running(self, n, label=home_runner.LABEL, status="in_progress"):
+        return [{"labels": ["self-hosted", label], "status": status}] * n
+
+    def test_home_only_when_free_alive_and_same_repo(self):
+        idle, calls = self.pick()
+        self.assertEqual(idle, {"test": self.HOME, "screens": self.HOME, "qa_tour": "xcode-27"})
+        self.assertEqual(self.pick(live=self.running(2))[0]["screens"], "xcode-27")  # One slot: the longer test shard.
+        self.assertEqual(self.pick(live=self.running(2))[0]["test"], self.HOME)
+        self.assertEqual(self.pick(live=self.running(1), beat=None)[0]["screens"], self.HOME)  # A running job is life.
+        nightly = self.pick(event="workflow_dispatch", REF="refs/heads/main")[0]
+        self.assertEqual(nightly, {"test": "xcode-27", "screens": "xcode-27", "qa_tour": self.HOME})  # CodeQL build: hosted.
+        gone = {"labels": ["self-hosted", home_runner.LABEL], "runner_name": None, "conclusion": "cancelled"}
+        for case in ({"live": self.running(3)}, {"live": self.running(1, status="queued")},  # Full; off (queued beat).
+                     {"beat": 46}, {"beat": None}, {"HEAD_REPO": "fork/r"}, {"event": "merge_group"},
+                     {"event": "push"}, {"event": "workflow_dispatch"},  # Branch dispatch.
+                     {"attempt": 2, "previous": [gone]}):  # The controller moved this run off home.
+            chosen, calls = self.pick(**case)
+            self.assertEqual(chosen, self.HOSTED, case)
+        self.assertEqual(self.pick(HEAD_REPO="fork/r")[1], [])  # Forks never even ask.
+        self.assertEqual(self.pick(live=self.running(1, label="xcode-27", status="queued"))[0]["test"], self.HOME)
+
+    def test_api_doubt_is_hosted_and_pick_runs_after_paths(self):
+        def broken(path):
+            raise home_runner.subprocess.CalledProcessError(1, "gh")
+        with patch.dict(os.environ, {"EVENT": "pull_request", "GH_REPO": "o/r", "HEAD_REPO": "o/r", "RUN_ID": "9",
+                                     "RUN_ATTEMPT": "1"}), patch.object(home_runner, "gh", broken), \
+                patch("sys.stdout", new_callable=io.StringIO) as out, patch("sys.stderr", new_callable=io.StringIO):
+            home_runner.main()
+        self.assertEqual(out.getvalue(), 'test="xcode-27"\nscreens="xcode-27"\nqa_tour="xcode-27"\n')
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        self.assertEqual((jobs["pick"]["needs"], jobs["pick"]["permissions"]),
+                         (["paths"], {"actions": "read", "contents": "read"}))
+        for job in ("ci-ios-test", "ci-ios-screens", "qa-tour"):
+            self.assertIn("pick", jobs[job]["needs"], job)
+        self.assertEqual((jobs["build"]["runs-on"], jobs["build"]["needs"]), ("macos-26", "release-gate"))

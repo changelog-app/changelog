@@ -220,7 +220,7 @@ extension Journal {
     }
   }
 
-  private func verifiedJournalBytes() throws -> Data {
+  func verifiedJournalBytes() throws -> Data {
     let handle = try FileHandle(forWritingTo: url)
     defer { try? handle.close() }
     try handle.synchronize()
@@ -229,7 +229,7 @@ extension Journal {
     return bytes
   }
 
-  private func verifiedSidecar(_ file: URL) throws -> Data? {
+  func verifiedSidecar(_ file: URL) throws -> Data? {
     let attributes: [FileAttributeKey: Any]
     do {
       attributes = try FileManager.default.attributesOfItem(atPath: file.path)
