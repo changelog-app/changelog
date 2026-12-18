@@ -17,6 +17,16 @@ extension Journal {
       .appendingPathComponent("live-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
   }
 
+  /// Call after invalidating the session. Keep entries, archives and join receipts.
+  public func clearSyncState(_ scope: SyncScope) throws {
+    try prepareDirectory()
+    let file = scopedURL(scope)
+    if try verifiedSidecar(file) != nil {
+      try FileManager.default.removeItem(at: file)
+      guard try verifiedSidecar(file) == nil else { throw JournalError.verificationFailed }
+    }
+  }
+
   func scopedState(_ scope: SyncScope) throws -> ScopedSyncState {
     guard isolatedPractice || SyncPolicy.realDataEnabled else {
       throw SyncSessionError.realDataBlocked

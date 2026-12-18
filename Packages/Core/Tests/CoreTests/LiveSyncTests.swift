@@ -77,6 +77,25 @@ struct LiveSyncTests {
     )
   }
 
+  @Test func endingSharingForgetsOnlyThatScopesCheckpoint() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(practiceURL: url, readBack: nil)
+      let other = SyncScope(accountID: UUID(), logID: scope.logID)
+      let event = try row(1)
+      try await journal.mergeScoped([event.line], scope: scope, cursor: event.cursor)
+      try await journal.recordSync(other)
+      let bytes = try Data(contentsOf: url)
+      #expect(try await journal.scopedState(scope).confirmed.contains(event.cursor.id))
+
+      try await journal.clearSyncState(scope)
+      try await journal.clearSyncState(scope)
+      let cleared = try await journal.scopedState(scope)
+      #expect(cleared.cursor == nil && cleared.confirmed.isEmpty)
+      #expect(try await journal.scopedState(other).lastSync != nil)
+      #expect(try Data(contentsOf: url) == bytes)
+    }
+  }
+
   @Test func enrolledPhonesConvergeAfterLiveDeliveryAndOfflineReply() async throws {
     try await withJournalFile { url in
       let store = LiveStore()
