@@ -207,7 +207,7 @@ after hardening.
 ## Home Mac runners
 
 Your spare Mac (Apple silicon, macOS 27) runs pull request iOS checks
-and the nightly CodeQL build and QA tour, three jobs at a time (owner
+and the nightly QA tour, three jobs at a time (owner
 decision 2026-12-18). It only adds capacity. When the Mac is off, asleep or
 busy, the jobs run on GitHub's Macs as before, and the factory doesn't need
 the Mac for anything.
@@ -240,18 +240,17 @@ You can do this part now.
    adapter when the display is off** (or run `sudo pmset -c sleep 0
    disksleep 0`). Turn off automatic installation of macOS updates so the
    Mac doesn't restart during a run.
-5. From your admin account, download Xcode 27.2 and Xcode 26.6 from
+5. From your admin account, download Xcode 27.2 from
    [Apple's downloads page](https://developer.apple.com/download/all/).
-   Rename them `Xcode_27.2.app` and `Xcode_26.6.app` and move both to
-   `/Applications`; CI uses those exact paths. The nightly CodeQL build
-   needs Xcode 26.6 because CodeQL can't read Xcode 27 builds yet.
+   Rename it `Xcode_27.2.app` and move it to `/Applications`; CI uses that
+   exact path. The nightly CodeQL build runs on GitHub's Macs until CodeQL
+   supports Xcode 27, because Xcode 26.6 doesn't run on macOS 27.
 6. Still as admin, run:
 
    ```sh
    sudo xcode-select -s /Applications/Xcode_27.2.app
    sudo xcodebuild -license accept
    sudo xcodebuild -runFirstLaunch
-   sudo DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer xcodebuild -runFirstLaunch
    xcodebuild -downloadPlatform iOS
    sudo DevToolsSecurity -enable
    sudo dseditgroup -o edit -a ci-runner -t user _developer
@@ -260,10 +259,8 @@ You can do this part now.
    `-downloadPlatform iOS` installs the iOS 27.2 simulator for every user.
    The last two lines let `ci-runner` run UI tests without a password
    prompt.
-7. Check that `DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
-   xcodebuild -version` prints Xcode 26.6 and that `xcrun simctl list
-   runtimes` lists iOS 27.2. If Xcode 26.6 won't run on macOS 27, say so
-   and the CodeQL build stays on GitHub's Macs.
+7. Check that `xcodebuild -version` prints Xcode 27.2 and that
+   `xcrun simctl list runtimes` lists iOS 27.2.
 
 You don't need Homebrew. `jq` ships with macOS, `python3` and `git` come
 with Xcode, and CI downloads its own pinned XcodeGen.

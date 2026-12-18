@@ -32,12 +32,12 @@ module FactoryWorkflowInvariants
   XCODE = { "xcode-27" => "27.2", "macos-26" => "26.6" }.freeze
   RELEASE_RUNNERS = XCODE.keys.freeze
   # Owner decision 2026-12-18: three repo-level home Mac runners (label changelog-home) take same-repo PR shards and
-  # the nightly build + QA tour when ci.yml `pick` says so; hosted otherwise. Only these jobs, only through pick, with
+  # the nightly QA tour when ci.yml `pick` says so; hosted otherwise (CodeQL `build` stays hosted: Xcode 26.6 doesn't run on
+  # macOS 27). Only these jobs, only through pick, with
   # no environment, secrets or write token. The heartbeat is the only other job allowed on them.
   HOME = "changelog-home"
   HOME_JOBS = {
-    "ci-ios-test" => %w[test xcode-27], "ci-ios-screens" => %w[screens xcode-27],
-    "build" => %w[build macos-26], "qa-tour" => %w[qa_tour xcode-27]
+    "ci-ios-test" => %w[test xcode-27], "ci-ios-screens" => %w[screens xcode-27], "qa-tour" => %w[qa_tour xcode-27]
   }.freeze
   # Names only. A matching environment does not grant another job access.
   SECRET_JOBS = {

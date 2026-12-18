@@ -283,7 +283,7 @@ class WorkflowInvariantsTest < Minitest::Test
   end
 
   def test_home_mac_only_through_pick_without_secrets
-    # Owner decision 2026-12-18: home runners take PR shards and the nightly build + QA tour, never secrets.
+    # Owner decision 2026-12-18: home runners take PR shards and the nightly QA tour, never secrets; CodeQL build stays hosted.
     load = ->(file) { YAML.safe_load(File.read(File.expand_path("../.github/workflows/#{file}", __dir__)), aliases: false)
       .transform_keys { |key| key == true ? "on" : key } }
     ci, beat = load.call("ci.yml"), load.call("home-heartbeat.yml")
@@ -295,7 +295,7 @@ class WorkflowInvariantsTest < Minitest::Test
     {
       "ci-ios-test" => { "runs-on" => home }, "testflight" => { "runs-on" => "${{ fromJSON(needs.pick.outputs.test || '\"xcode-27\"') }}" },
       "ci-ios-screens" => { "environment" => "testflight" }, "qa-tour" => { "permissions" => { "contents" => "write" } },
-      "build" => { "runs-on" => "${{ fromJSON(needs.pick.outputs.build || '\"xcode-27\"') }}" },
+      "build" => { "runs-on" => "${{ fromJSON(needs.pick.outputs.build || '\"macos-26\"') }}", "needs" => %w[release-gate pick] },
       "ci-core" => { "runs-on" => "${{ fromJSON(needs.pick.outputs.test || '\"ubuntu-24.04\"') }}" }
     }.each { |id, change| refute_empty job.call(id, change), id }
     refute_empty job.call("qa-tour", "needs" => ["release-gate"])

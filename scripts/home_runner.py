@@ -17,8 +17,9 @@ from datetime import datetime, timedelta, timezone
 
 LABEL = "changelog-home"
 HOME = ["self-hosted", "macOS", "ARM64", LABEL]
-HOSTED = {"test": "xcode-27", "screens": "xcode-27", "qa_tour": "xcode-27", "build": "macos-26"}
-WANT = {"pull_request": ("test", "screens"), "workflow_dispatch": ("qa_tour", "build")}
+# Nightly CodeQL `build` stays hosted: Xcode 26.6 does not run on macOS 27 (owner 2026-12-18).
+HOSTED = {"test": "xcode-27", "screens": "xcode-27", "qa_tour": "xcode-27"}
+WANT = {"pull_request": ("test", "screens"), "workflow_dispatch": ("qa_tour",)}
 CAPACITY, FRESH = 3, timedelta(minutes=45)
 WAITING = {"queued", "waiting", "pending", "requested"}
 

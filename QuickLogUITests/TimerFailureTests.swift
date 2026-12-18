@@ -81,6 +81,7 @@ import XCTest
     /// Merge group 49901748482: `Left` was tapped after a scroll-to-visible on a migrating
     /// simulator, and `stopNursing` was still missing 10 s later. Tap again only while the
     /// button is still shown.
+    @MainActor
     private func tap(
       _ button: XCUIElement, until target: XCUIElement, file: StaticString = #filePath,
       line: UInt = #line

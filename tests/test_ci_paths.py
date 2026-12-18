@@ -218,13 +218,12 @@ class HomeRunnerTests(unittest.TestCase):
 
     def test_home_only_when_free_alive_and_same_repo(self):
         idle, calls = self.pick()
-        self.assertEqual((idle["test"], idle["screens"], idle["qa_tour"], idle["build"]),
-                         (self.HOME, self.HOME, "xcode-27", "macos-26"))
+        self.assertEqual(idle, {"test": self.HOME, "screens": self.HOME, "qa_tour": "xcode-27"})
         self.assertEqual(self.pick(live=self.running(2))[0]["screens"], "xcode-27")  # One slot: the longer test shard.
         self.assertEqual(self.pick(live=self.running(2))[0]["test"], self.HOME)
         self.assertEqual(self.pick(live=self.running(1), beat=None)[0]["screens"], self.HOME)  # A running job is life.
         nightly = self.pick(event="workflow_dispatch", REF="refs/heads/main")[0]
-        self.assertEqual((nightly["qa_tour"], nightly["build"], nightly["test"]), (self.HOME, self.HOME, "xcode-27"))
+        self.assertEqual(nightly, {"test": "xcode-27", "screens": "xcode-27", "qa_tour": self.HOME})  # CodeQL build: hosted.
         gone = {"labels": ["self-hosted", home_runner.LABEL], "runner_name": None, "conclusion": "cancelled"}
         for case in ({"live": self.running(3)}, {"live": self.running(1, status="queued")},  # Full; off (queued beat).
                      {"beat": 46}, {"beat": None}, {"HEAD_REPO": "fork/r"}, {"event": "merge_group"},
@@ -242,9 +241,10 @@ class HomeRunnerTests(unittest.TestCase):
                                      "RUN_ATTEMPT": "1"}), patch.object(home_runner, "gh", broken), \
                 patch("sys.stdout", new_callable=io.StringIO) as out, patch("sys.stderr", new_callable=io.StringIO):
             home_runner.main()
-        self.assertEqual(out.getvalue(), 'test="xcode-27"\nscreens="xcode-27"\nqa_tour="xcode-27"\nbuild="macos-26"\n')
+        self.assertEqual(out.getvalue(), 'test="xcode-27"\nscreens="xcode-27"\nqa_tour="xcode-27"\n')
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         self.assertEqual((jobs["pick"]["needs"], jobs["pick"]["permissions"]),
                          (["paths"], {"actions": "read", "contents": "read"}))
-        for job in ("ci-ios-test", "ci-ios-screens", "build", "qa-tour"):
+        for job in ("ci-ios-test", "ci-ios-screens", "qa-tour"):
             self.assertIn("pick", jobs[job]["needs"], job)
+        self.assertEqual((jobs["build"]["runs-on"], jobs["build"]["needs"]), ("macos-26", "release-gate"))

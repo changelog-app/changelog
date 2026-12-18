@@ -362,7 +362,7 @@ jobs:
 
   pick:
     # Owner 2026-12-18: three home Mac runners (repo-level, label changelog-home) speed up same-repo PR shards and the
-    # nightly build + QA tour. Never a dependency: hosted on any doubt, and the controller moves a home job that has
+    # nightly QA tour. Never a dependency: hosted on any doubt, and the controller moves a home job that has
     # not started in 10 min back to hosted. Runs after paths so the choice is fresh when the shards start.
     needs: [paths]
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
@@ -375,7 +375,6 @@ jobs:
       test: ${{ steps.pick.outputs.test }}
       screens: ${{ steps.pick.outputs.screens }}
       qa_tour: ${{ steps.pick.outputs.qa_tour }}
-      build: ${{ steps.pick.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -435,7 +434,7 @@ jobs:
   build:
     # Owner 2026-12-18 Mac budget: nightly on main tip (release-gate), one at a time. The tip holds every merged SHA,
     # each ci-ios-tested in its merge group. Swift CodeQL findings fail the job as before.
-    needs: [release-gate, pick]
+    needs: release-gate
     if: ${{ !cancelled() && needs.release-gate.outputs.build == 'true' }}
     concurrency:
       group: main-build
@@ -443,8 +442,8 @@ jobs:
     # Literal macos-26 + Xcode 26.6: CodeQL can't trace Swift under Xcode 27 or analyze Swift 6.4 (GitHub
     # 2026-10-19). Analysis build of the iOS 27 target on the 26 SDK; compile proof only (testflight archives its own).
     # Revisit when CodeQL supports Swift 6.4: move to xcode-27 and drop the `#if compiler(>=6.4)` guards.
-    # Owner 2026-12-18: prefers the home Mac (its /Applications/Xcode_26.6.app) via pick.
-    runs-on: ${{ fromJSON(needs.pick.outputs.build || '"macos-26"') }}
+    # Stays hosted: Xcode 26.6 does not run on the home Mac's macOS 27 (owner 2026-12-18).
+    runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     # 45 min cut every main build since #338 (supabase-swift under CodeQL tracing): simulator 29-35 min,

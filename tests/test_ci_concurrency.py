@@ -73,7 +73,7 @@ class CIConcurrencyTests(unittest.TestCase):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for name in ("build", "qa-tour"):
             job = jobs[name]
-            self.assertEqual(job["needs"], ["release-gate", "pick"])
+            self.assertEqual(job["needs"], "release-gate" if name == "build" else ["release-gate", "pick"])
             self.assertTrue(job["if"].startswith("${{ !cancelled() && "), name)  # Skipped testflight never skips it.
             self.assertEqual(job["concurrency"], {"group": f"main-{name}", "cancel-in-progress": False})
         self.assertEqual(jobs["testflight"]["concurrency"], {"group": "testflight-upload", "cancel-in-progress": False})

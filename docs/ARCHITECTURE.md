@@ -548,9 +548,10 @@ CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 
 Home Mac runners (owner decision 2026-12-18; Free plan caps hosted macOS at 5 jobs, pinned at 5 with 5–13
 queued from 01:30Z that day): three repo-level runners on the owner's spare Mac, label `changelog-home`.
-Accelerator, never dependency. Scope: same-repo PR `ci-ios-test`/`ci-ios-screens`, nightly `build`/`qa-tour`.
+Accelerator, never dependency. Scope: same-repo PR `ci-ios-test`/`ci-ios-screens`, nightly `qa-tour`. CodeQL `build`
+stays hosted (`macos-26` + Xcode 26.6) until CodeQL supports Xcode 27: Xcode 26.6 won't run on macOS 27 (owner 2026-12-18).
 Never: merge groups, main push, `testflight`, Agent QA, Supabase deploy, any job with secrets, environment or
-write token (`workflow-invariants.rb`: only those 4 jobs, only as
+write token (`workflow-invariants.rb`: only those 3 jobs, only as
 `fromJSON(needs.pick.outputs.<job> || '"<hosted>"')`; no other self-hosted label except the heartbeat).
 Hosted merge-group shards stay the gate to `main`.
 - `pick` (ubuntu, after `paths`, `actions: read`; `scripts/home_runner.py`): home iff no home job waits for a

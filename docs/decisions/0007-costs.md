@@ -19,7 +19,7 @@ for a PR. Verify actual usage and account policies before relying on either.
 
 Owner decision 2026-12-18 (coordinator relay): the Free plan caps hosted
 macOS at 5 concurrent jobs. Add the owner's spare Mac as 3 repo-level self-hosted runners, scope B: same-repo PR
-iOS shards + nightly `build`/`qa-tour`. Accelerator, never dependency: hosted on doubt, unstarted 10 min → hosted.
+iOS shards + nightly `qa-tour` (CodeQL `build` stays hosted: Xcode 26.6 won't run on macOS 27). Accelerator, never dependency: hosted on doubt, unstarted 10 min → hosted.
 No secrets, environments or write tokens on it; merge groups, main push and `testflight` stay hosted. Costs: owner
 hardware + power; no Actions minutes. Design: [ARCHITECTURE](../ARCHITECTURE.md); setup:
 [owner setup](../OWNER-SETUP.md#home-mac-runners).
