@@ -22,7 +22,7 @@ final class TabTitlesTour: XCTestCase {
 
     var toolbar: [String] {
       switch self {
-      case .today: ["journalMenu", "addNote"]
+      case .today: ["settings", "addNote"]
       case .timeline: ["addEntry"]
       case .growth: ["addMeasurement"]
       }
@@ -113,7 +113,10 @@ final class TabTitlesTour: XCTestCase {
     try tour.require(cards.first)
     let buttons = tab.toolbar.map { id in
       let button = bar.buttons[id]
-      if before && id == "journalMenu" && !button.exists { return bar.buttons["backupSettings"] }
+      if before && id == "settings" && !button.exists {
+        let menu = bar.buttons["journalMenu"]
+        return menu.exists ? menu : bar.buttons["backupSettings"]
+      }
       return button
     }
     for button in buttons { try tour.require(button) }

@@ -1,6 +1,6 @@
 import os
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from scripts.factory import guardrail_report, retro
@@ -101,13 +101,15 @@ class ReportTests(unittest.TestCase):
                     "user": {"id": 29, "login": "fixture"}, "title": "Synthetic idea"}
         copilot = {"id": retro.COPILOT, "login": "Copilot"}
         status = {"number": 147, "state": "open", "labels": [], "user": {"id": retro.BOT_ID}, "body": retro.MARKER}
-        def run(issues, limit="3"):
+        def run(issues, limit="3", closed=()):
             def read(path, **kwargs):
                 if path.endswith("/issues/147"):
                     return status
                 if path.endswith("/rules/branches/main"):
                     return [{"type": "required_status_checks", "parameters": {"required_status_checks": [
                         {"context": "ci-core"}, {"context": "ci-ios"}]}}]
+                if "/pulls?state=closed" in path:
+                    return list(closed)
                 return issues if "/issues?" in path else []
             with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE="",
                             ADMISSION_RESULT="skipped", ASSIGN_LIMIT=limit), \
@@ -118,6 +120,13 @@ class ReportTests(unittest.TestCase):
         busy = [item(n, [copilot]) for n in (10, 11, 12)]
         self.assertEqual(run([item(2), *busy]), [10, 11, 12])
         self.assertEqual(run([item(2), *busy[:2]]), [2, 10, 11])  # A free seat: waiting is a stall again.
+        # #282: carded 1 min after #343 merged and freed the seat; the next wake assigned it 4 min later.
+        def merged(minutes, user=retro.COPILOT, ref="copilot/x"):
+            return {"closed_at": (now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "user": {"id": user}, "head": {"ref": ref}}
+        self.assertEqual(run([item(2), *busy[:2]], closed=[merged(1)]), [10, 11])
+        self.assertEqual(run([item(2), *busy[:2]], closed=[merged(1, user=29, ref="infra/x")]), [2, 10, 11])
+        self.assertEqual(run([item(2), *busy[:2]], closed=[merged(241)]), [2, 10, 11])  # Free 4 h: a real stall.
         self.assertEqual(run([item(2), *busy], limit="4"), [2, 10, 11, 12])
 
     def test_stall_card_skips_ideas_waiting_on_an_open_blocked_by(self):

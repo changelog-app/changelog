@@ -40,6 +40,10 @@ flowchart LR
     APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
 
+| App view | Responsibility |
+|---|---|
+| `App/SettingsView.swift` | Pebble Settings sheet on Today. Uses existing app preferences and shared backup screens. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past pumps, pump amounts, diapers, measurements, notes and corrections.
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
@@ -364,7 +368,9 @@ deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
 Verified `Factory diagnosis (v1)` comment → repair links it in one owner
 `@copilot` round; that head gets no generic nudge. Red round on a later
 head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + #147
-row, no @mention. Parks and stalls from before #311 get the same one
+row, no @mention. Bot stall or repair park clears itself (+ one #147 line) once the head is green on CI
+finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366
+waited 8.7 h, 3.0 h for a hand). Owner-applied holds and `factory:halt` stay. Parks and stalls from before #311 get the same one
 diagnosis (parked stays parked until it is ready) (coordinator decision
 2026-12-16, measured: about 8 hand nudges on 12-15; coordinator 2026-12-15: owner is pinged only through #79
 cards). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
@@ -423,7 +429,8 @@ README updates in one PR with `humanizer`, manually: retro has no approved
 PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):
 one #79 card for the oldest eligible item after four hours without
 progress; ideas with an open native `blocked_by` are skipped, planned ideas
-waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full) are skipped, and
+waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full, or a Copilot PR
+closed under four hours ago, so the next wake can assign) are skipped, and
 an idea with an open PR that closes it is measured by that PR. A missed canary
 uses the same path.
 

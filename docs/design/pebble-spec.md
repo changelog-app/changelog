@@ -5,6 +5,7 @@ Pebble is the UI design for Changelog, an iPhone baby-care tracker for two careg
 The tokens in `pebble-tokens.json` are the source of truth for values; this file explains how to use them. Mockups for checking by eye are in `mockups/`.
 
 Pumping, concurrent nursing and pumping timers, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
+Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
 
 Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All sizes are in points.
 
@@ -28,9 +29,9 @@ There are three palettes:
 | `dark` | System dark appearance, night off | Depth, no grain |
 | `night` | Night palette active | App-owned. Flat, warm amber on black |
 
-Night setting: Settings > Display > Night palette, with **Off**, **On** and **Automatic** (default). Automatic is active from 10:00 PM to 6:00 AM local time. Store it in `@AppStorage("nightPalette")`.
-Until Changelog has a Settings screen, use iOS Settings › Apps › Changelog › Display › Night palette.
-Feed interval sits beside Night palette. Default: Off.
+Set Night palette in Changelog's [Settings](#settings) › Display.
+Choose **Off**, **On** or **Automatic** (default). Automatic runs from
+10:00 PM to 6:00 AM local time. Keep `@AppStorage("nightPalette")`.
 
 Resolve the mode once at the root and pass it down:
 
@@ -243,7 +244,9 @@ side.
 
 Top to bottom inside a `ScrollView`, 16 pt side margins:
 
-1. **Nav bar.** Inline "Today" (or "Tonight" from 8 PM to 6 AM). Journal options (`ellipsis.circle`) leads; Add note (`square.and.pencil`) trails. Owner decision 2026-12-16 (A, [#346](https://github.com/changelog-app/changelog/issues/346)).
+1. **Nav bar.** Inline "Today" (or "Tonight" from 8 PM to 6 AM).
+   Settings (`gearshape`) leads; Add note (`square.and.pencil`) trails.
+   Inline title: owner decision 2026-12-16 ([#346 choice A](https://github.com/changelog-app/changelog/issues/346)).
 2. **Running-feed card** (recessed, radius 34):
    - Header row: a 40 pt chip with the side glyph, then "Nursing, left side" (`cardTitle`).
    - Timer row, baseline aligned: "8m 42s" in `timerValue` with the units at 0.42 size, then "elapsed" (`timerElapsedLabel`, `textSecondary`), 10 pt apart.
@@ -323,12 +326,48 @@ Today and Timeline can add a note. Timeline shows the text inline and wraps
 it at larger text sizes. Notes allow up to 500 characters. Never repeat
 the text in a banner, save announcement or Lock Screen surface.
 
+### Settings
+
+The top-left gear opens a Pebble sheet, not a tab. Label it "Settings"
+(`settings`). Done (`settingsDone`) closes it. Cover the sheet when inactive.
+Use the active palette and stack controls at accessibility sizes through AX5.
+Changelog preferences live here; iOS Settings keeps permissions such as
+notifications and Siri.
+
+Sections, in order:
+
+1. **Next feed estimate** (`settingsEstimate`). Defaults to Off (`0` in
+   `nextFeedIntervalMinutes`). Turning it on from Off writes `180` (3 h).
+   Enabling an already-on estimate keeps its interval. Show the picker only
+   while on: 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h.
+2. **Display.** Night palette: Off, On or Automatic. Keep `nightPalette`.
+3. **Units.** Bottle: mL or fl oz (`bottleVolumeUnit`). Growth: kg and cm
+   or lb and in (`growthUnits`). Entry sheets and backup use the same keys.
+4. **Data.** Export backup (`settingsExport`) and Restore backup
+   (`settingsRestore`) push shared backup screens. Offer Import from
+   Huckleberry when available.
+5. **About.** Show "Version X (Y)" (`versionFooter`) here, not on Today.
+   Show sync status when sync exists, independent of More tab diagnostics.
+   Show "Last backup shared" with its time when known.
+
+Keep all existing preference keys and values. The only new key is
+`lastBackupSharedAt` (`Date`). Write it only when the share reports completion.
+It stays on device, out of backups and sync. Sharing does not prove a file
+can be restored.
+
+Copy diagnostics (`copyDiagnostics`) is optional and user-initiated. Copy only
+app version, build, iOS version, sync state (`off`, `synced`, `waiting`, `failed`)
+and whether a backup was shared (yes/no). No journal content, timestamps,
+counts, preferences, names, notes, device name or IDs. Keep the pasteboard
+local to the device and expire the copy after 10 minutes.
+
 ### Huckleberry import
 
-Today’s Journal options menu opens Files. The preview shows the number of new
-entries and their date range first. Two recessed sections separate entry counts
-from skipped rows and details. Each count has a text label; use one column at
-accessibility sizes. Keep Cancel available while reading and previewing.
+Settings › Data › Import from Huckleberry opens Files. The preview shows
+the number of new entries and their date range first. Two recessed sections
+separate entry counts from skipped rows and details. Each count has a text
+label; use one column at accessibility sizes. Keep Cancel available while
+reading and previewing.
 Disable Import when there are no new entries. Show the verified count after
 confirmation. Use the active Pebble palette throughout.
 
@@ -374,7 +413,10 @@ confirmation. Use the active Pebble palette throughout.
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/222#issuecomment-7719489826)).
 
 ### Estimate box
-- Dashed outline only. Not tappable on Today; a tap may open an explanation sheet later, but it must never set an alarm or reminder.
+- Dashed outline only. The off card is one button (`nextFeedEstimate`) at
+  least 44 pt high. Tap anywhere on it to open Settings at Next feed estimate.
+  Use the VoiceOver hint "Opens Settings" and move focus to the toggle.
+- Other states are not tappable. Never set an alarm or reminder.
 - Hide the box while nursing. When idle, show the off or no-feed copy below if needed.
 
 ### Bottom accessory (every tab except Today, only while a feed runs)
@@ -475,7 +517,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - "Next feed estimate: around 5:15 PM"
 - "Every 2 h 30 min, from your setting"
 - "Next feed estimate is off"
-- "Turn it on in Settings › Apps › Changelog › Feed interval."
+- "Turn it on in Settings."
 - "Next feed estimate: after the first feed"
 
 **Timeline**

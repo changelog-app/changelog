@@ -18,6 +18,9 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   the agent never reads `COPILOT_GITHUB_TOKEN` from its environment. Agent
   changes dark mode, text size, night palette and feed interval through the
   Settings app, like a parent.
+- Amendment 2026-12-16 ([owner decision in #345](https://github.com/changelog-app/changelog/issues/345)):
+  Remove `Settings.bundle`. The QA agent sets night palette and feed interval
+  in Changelog Settings. Dark mode and text size stay in iOS Settings.
 - Output: artifact `agent-qa` (14 days): `report.json` (verdict per flow:
   works, needs improvement, needs redesign, broken, not covered),
   `report.md`, PNGs. `check` validates the schema; never blocks merges.
