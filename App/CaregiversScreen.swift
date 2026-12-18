@@ -13,9 +13,9 @@ struct CaregiversScreen: View {
     self.flow = flow
   }
 
-  static func makeFlow(store: QuickLogStore, account: any AccountService, directory: URL)
-    -> CaregiverFlow
-  {
+  static func makeFlow(
+    store: QuickLogStore, account: any AccountService, directory: URL
+  ) -> CaregiverFlow {
     var client: (any MembershipClient)?
     var prepare: CaregiverFlow.PrepareSharing = { try await $0.prepareSharing() }
     #if DEBUG && targetEnvironment(simulator)
@@ -143,9 +143,7 @@ struct CaregiversScreen: View {
   private var syncStatusLink: some View {
     NavigationLink {
       #if DEBUG && targetEnvironment(simulator)
-        if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSyncOutage"),
-          let member = flow.liveMembership, let journal = try? flow.practiceJournal(for: member)
-        {
+        if let journal = outageFixture {
           CaregiverSyncStatusFixture(journal: journal)
         } else {
           CaregiverLiveStatus()
@@ -159,6 +157,15 @@ struct CaregiversScreen: View {
     }
     .accessibilityIdentifier("caregiverSyncStatus")
   }
+
+  #if DEBUG && targetEnvironment(simulator)
+    private var outageFixture: Journal? {
+      guard QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSyncOutage"),
+        let member = flow.liveMembership
+      else { return nil }
+      return try? flow.practiceJournal(for: member)
+    }
+  #endif
 
   @ViewBuilder private func profile(joining: Bool) -> some View {
     if flow.account.state != .signedIn {

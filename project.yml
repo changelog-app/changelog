@@ -154,6 +154,7 @@ targets:
       - App/MembershipClient.swift
       - App/InMemoryMembershipHub.swift
       - App/LiveMembershipClient.swift
+      - App/PracticeLiveSync.swift
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift

@@ -8,7 +8,6 @@ struct ScopedSyncState: Codable {
   // A concurrent merge can dirty a newer projection while the previous RPC is in flight.
   var summaryRevision: UUID?
   var summaryStamp: CareEvent.HLC?
-  var completedCatchUp = false
   var lastSync: Date?
 }
 
@@ -78,14 +77,9 @@ extension Journal {
     }
   }
 
-  func scopedSummary(_ scope: SyncScope, caughtUp: Bool) throws -> (SyncSummary, UUID)? {
-    var state = try scopedState(scope)
-    if caughtUp && !state.completedCatchUp {
-      state.completedCatchUp = true
-      try saveScoped(state, scope: scope)
-    }
-    guard state.completedCatchUp, let revision = state.summaryRevision,
-      let stamp = state.summaryStamp
+  func scopedSummary(_ scope: SyncScope) throws -> (SyncSummary, UUID)? {
+    let state = try scopedState(scope)
+    guard let revision = state.summaryRevision, let stamp = state.summaryStamp
     else { return nil }
     let history = try Self.replay(verifiedJournalBytes())
     // Unrelated pending uploads do not block retries of the last verified projection.

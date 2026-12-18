@@ -133,6 +133,9 @@ struct LiveSyncTests {
       await store.nextPage { throw SyncFailure.unavailable }
       let partial = try await relaunch.synchronize(only: [])
       #expect(partial.pendingIDs == [next.id] && partial.catchUpFailed)
+      #expect(await store.summaries.count == 1)
+      #expect(try await journal.scopedState(scope).summaryRevision != nil)
+      try await relaunch.synchronize(only: [])
       #expect(await store.summaries.count == 2)
       #expect(await store.summaries.last?.lastFeedAtMs == nil)
       #expect(await store.uploads == uploaded)

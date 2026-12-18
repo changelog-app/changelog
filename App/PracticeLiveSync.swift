@@ -2,6 +2,13 @@ import Core
 import Foundation
 import Observation
 
+protocol PracticeListeningTransport: LiveSyncTransport {
+  func listen(
+    onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
+    onInsert: @escaping @Sendable (SyncScope, SyncRow) async throws -> Void
+  ) async throws
+}
+
 @MainActor @Observable
 final class PracticeLiveSync {
   private(set) var diagnostics: SyncDiagnostics?
@@ -14,9 +21,14 @@ final class PracticeLiveSync {
   @ObservationIgnored private var listener: Task<Void, Never>?
   @ObservationIgnored private var delayed: Task<Void, Never>?
   @ObservationIgnored private var wake: AsyncStream<Void>.Continuation?
-  @ObservationIgnored private var transport: SupabaseSyncTransport?
+  private let makeTransport: (SyncScope, UUID) -> (any PracticeListeningTransport)?
+  @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var connectionError: SyncFailure?
   private var subscribed = false
+
+  init(makeTransport: @escaping (SyncScope, UUID) -> (any PracticeListeningTransport)?) {
+    self.makeTransport = makeTransport
+  }
 
   var ready: Bool {
     session != nil && membership != nil && membership == flow?.liveMembership
@@ -25,13 +37,9 @@ final class PracticeLiveSync {
   func start(flow: CaregiverFlow, member: CaregiverFlow.LiveMembership) async {
     await stop()
     guard !Task.isCancelled, member == flow.liveMembership else { return }
-    #if DEBUG && targetEnvironment(simulator)
-      guard !QAHooks.enabled else { return }
-    #endif
-    guard let client = SyncClient.shared else { return }
+    let scope = SyncScope(accountID: member.user, logID: member.log)
+    guard let transport = makeTransport(scope, member.join) else { return }
     do {
-      let scope = SyncScope(accountID: member.user, logID: member.log)
-      let transport = SupabaseSyncTransport(client: client, scope: scope, caregiverID: member.join)
       let session = try SyncSession.live(
         journal: flow.practiceJournal(for: member), transport: transport, scope: scope,
         caregiverID: member.join)
@@ -130,12 +138,12 @@ final class PracticeLiveSync {
     }
   }
 
-  private func listen(_ transport: SupabaseSyncTransport, session: SyncSession) async {
+  private func listen(_ transport: any PracticeListeningTransport, session: SyncSession) async {
     var delay = 1.0
     while current(session), !Task.isCancelled {
       do {
         try await transport.listen(
-          onSubscribed: { _ in try await self.connected(session) },
+          onSubscribed: { scope in try await self.connected(session, scope: scope) },
           onInsert: { scope, row in try await self.receive(row, scope: scope, session: session) })
       } catch {
         guard current(session), !Task.isCancelled else { return }
@@ -151,19 +159,24 @@ final class PracticeLiveSync {
     }
   }
 
-  private func connected(_ session: SyncSession) throws {
-    guard current(session) else { throw CancellationError() }
+  private func checkCallback(_ session: SyncSession, scope: SyncScope) throws {
+    guard current(session), scope.accountID == membership?.user, scope.logID == membership?.log
+    else { throw CancellationError() }
+  }
+
+  private func connected(_ session: SyncSession, scope: SyncScope) throws {
+    try checkCallback(session, scope: scope)
     subscribed = true
     connectionError = nil
     wake?.yield(())
   }
 
   private func receive(_ row: SyncRow, scope: SyncScope, session: SyncSession) async throws {
-    guard current(session) else { throw CancellationError() }
+    try checkCallback(session, scope: scope)
     try await session.receive(row, scope: scope)
     guard current(session) else { throw CancellationError() }
     await reload(session)
-    wake?.yield(())
+    if current(session) { wake?.yield(()) }
   }
 
   private func reload(_ session: SyncSession) async {
@@ -188,19 +201,4 @@ final class PracticeLiveSync {
     }
   }
 
-  func observeAccounts(flow: CaregiverFlow) async {
-    #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.enabled { return }
-    #endif
-    guard let client = SyncClient.shared else { return }
-    var previous = flow.currentUser
-    for await _ in client.auth.authStateChanges {
-      guard !Task.isCancelled else { return }
-      if previous != flow.currentUser {
-        previous = flow.currentUser
-        await stop()
-        await flow.refresh()
-      }
-    }
-  }
 }

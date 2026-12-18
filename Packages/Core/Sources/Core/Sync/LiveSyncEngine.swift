@@ -109,11 +109,13 @@ actor LiveSyncEngine {
       catchUpFailed = true
       errorCode = error as? SyncFailure ?? .invalidResponse
     }
-    do {
-      try await putSummaryIfDirty()
-    } catch {
-      try checkActive()
-      errorCode = error as? SyncFailure ?? .invalidResponse
+    if !catchUpFailed {
+      do {
+        try await putSummaryIfDirty()
+      } catch {
+        try checkActive()
+        errorCode = error as? SyncFailure ?? .invalidResponse
+      }
     }
     try checkActive()
     lastError = errorCode
@@ -168,8 +170,8 @@ actor LiveSyncEngine {
   }
 
   private func putSummaryIfDirty() async throws {
-    let dirty = try await withJournal { [scope, catchUpFailed] in
-      try $0.scopedSummary(scope, caughtUp: !catchUpFailed)
+    let dirty = try await withJournal { [scope] in
+      try $0.scopedSummary(scope)
     }
     guard let (summary, revision) = dirty else { return }
     try checkActive()

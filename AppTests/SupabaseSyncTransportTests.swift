@@ -1,6 +1,7 @@
 import Core
 import Foundation
 import Supabase
+import Synchronization
 import XCTest
 
 #if canImport(FoundationNetworking)
@@ -47,6 +48,37 @@ final class SupabaseSyncTransportTests: XCTestCase {
     let next = try await transport.page(scope: scope, since: since, after: cursor, limit: 500)
     XCTAssertEqual(next.rows.map(\.cursor.id), [SyncFixture.secondID])
     XCTAssertGreaterThan(try XCTUnwrap(next.rows.first?.cursor), cursor)
+  }
+
+  func testDuplicateBatchComparesStoredRowsAndRetriesOnlyMissingIDs() async throws {
+    let rows = SyncFixture.batchIDs.map { SyncFixture.withID($0, in: SyncFixture.line) }
+    var pending = rows
+    pending[0] = " " + rows[0]
+    pending[1] = rows[1].replacingOccurrences(of: #""at":100"#, with: #""at":99"#)
+    SyncFixture.batchRequests.withLock { $0.removeAll() }
+    let receipt = try await transport("batch").upload(pending, scope: scope)
+    XCTAssertEqual(
+      SyncFixture.batchRequests.withLock { $0 },
+      ["members", "POST", "GET", "members", "POST", "GET"])
+    XCTAssertEqual(Set(receipt.storedLines), Set(rows))
+    let root = try FileManager.default.url(
+      for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    let directory = root.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    _ = try await journal.merge(pending)
+    let result = try await journal.merge(receipt.storedLines)
+    XCTAssertEqual(result.duplicates, 3)
+    XCTAssertEqual(result.conflicts, 1)
+  }
+
+  func testDuplicateWithNoVisibleRowsFailsWithoutRetry() async throws {
+    do {
+      _ = try await transport("missing").upload([SyncFixture.line], scope: scope)
+      XCTFail("Unconfirmed batch acknowledged")
+    } catch let error as SyncFailure {
+      XCTAssertEqual(error, .invalidResponse)
+    }
   }
 
   func testRealtimeInsertDecodesOnlyWithinSubscribedLog() throws {
@@ -147,6 +179,12 @@ private final class SyncFixture: URLProtocol {
     logID: UUID(uuidString: "00000000-0000-4000-8000-000000000010")!)
   static let secondID = UUID(uuidString: "20000000-0000-4000-8000-000000000002")!
   static let caregiverID = UUID(uuidString: "10000000-0000-4000-8000-000000000001")!
+  static let batchIDs = (1...4).map { "20000000-0000-4000-8000-00000000000\($0)" }
+  static let batchRequests = Mutex([String]())
+
+  static func withID(_ id: String, in text: String) -> String {
+    text.replacingOccurrences(of: batchIDs[0], with: id)
+  }
   // Keep the recorded JSON and embedded journal line byte-for-byte.
   // swiftlint:disable line_length
   static let line =
@@ -183,6 +221,14 @@ private final class SyncFixture: URLProtocol {
   private func replay(_ url: URL) throws -> (Int, String) {
     let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
     let mode = url.pathComponents[1]
+    if mode == "batch" {
+      let step = url.lastPathComponent == "members" ? "members" : request.httpMethod ?? ""
+      let count = Self.batchRequests.withLock {
+        $0.append(step)
+        return $0.count
+      }
+      guard count <= 6 else { throw URLError(.badServerResponse) }
+    }
     func value(_ key: String) -> String? { query.first { $0.name == key }?.value }
     if url.lastPathComponent == "members" {
       XCTAssertEqual(value("select"), "caregiver_id,logs!inner(practice)")
@@ -228,12 +274,25 @@ private final class SyncFixture: URLProtocol {
       XCTAssertTrue(
         request.value(forHTTPHeaderField: "Prefer")?.contains("resolution=ignore-duplicates")
           == true)
-      let row = try XCTUnwrap((try body() as? [[String: String]])?.first)
+      let rows = try XCTUnwrap(try body() as? [[String: String]])
+      let row = try XCTUnwrap(rows.first)
       XCTAssertEqual(Set(row.keys), ["log_id", "line"])
       XCTAssertEqual(row["log_id"], Self.scope.logID.uuidString)
-      return mode == "duplicate" ? (409, Self.duplicate) : (201, "")
+      if mode == "batch" {
+        let ids = try rows.map { try SyncEventRecord.lineID(XCTUnwrap($0["line"])).uuidString }
+        if ids == Self.batchIDs { return (409, Self.duplicate) }
+        XCTAssertEqual(ids, Array(Self.batchIDs.suffix(2)))
+      }
+      return ["duplicate", "missing"].contains(mode) ? (409, Self.duplicate) : (201, "")
     }
     XCTAssertEqual(value("log_id"), "eq.\(Self.scope.logID.uuidString)")
+    if mode == "batch" {
+      let all = value("id") == "in.(\(Self.batchIDs.joined(separator: ",")))"
+      let ids = all ? Self.batchIDs.prefix(2) : Self.batchIDs.suffix(2)
+      if !all { XCTAssertEqual(value("id"), "in.(\(ids.joined(separator: ",")))") }
+      return (200, "[" + ids.map { Self.withID($0, in: Self.first) }.joined(separator: ",") + "]")
+    }
+    if mode == "missing" { return (200, "[]") }
     if mode == "pages" {
       XCTAssertEqual(value("limit"), "500")
       XCTAssertEqual(value("order"), "created_at.asc.nullslast,id.asc.nullslast")

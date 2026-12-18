@@ -389,7 +389,8 @@ An owner cannot leave without deleting the log.
   same-ID conflicts locally and exclude them from further upload attempts.
 - Scope confirmations, conflicts, cursor and pending summary work by account
   and log. Drop late results when that scope changes. Retry `put_summary`
-  from the local projection even if no upload remains.
+  after a successful catch-up in the current pass, even if no upload remains.
+  A failed page leaves the summary pending.
 - Status (Pebble wording): "Waiting to sync", "Synced", "Couldn't sync. Tap to
   retry.", "Sharing ended. Entries stay on this iPhone." Never claim the partner
   has seen something.

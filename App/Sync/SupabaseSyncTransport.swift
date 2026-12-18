@@ -129,40 +129,49 @@ struct SupabaseSyncTransport: LiveSyncTransport {
   func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
     // Core splits pending IDs to bound the read-back URL.
     guard (1...100).contains(lines.count) else { throw SyncFailure.invalidResponse }
-    return try await request(scope: scope) { try await write(lines[...], using: $0) }
+    return try await request(scope: scope) { try await write(lines, using: $0) }
   }
 
   private func write(
-    _ lines: ArraySlice<String>, using pinned: PostgrestClient
+    _ lines: [String], using pinned: PostgrestClient
   ) async throws -> SyncUploadReceipt {
     let ids = try lines.map(SyncEventRecord.lineID)
-    let values = lines.map { ["log_id": scope.logID.uuidString, "line": $0] }
+    guard Set(ids).count == ids.count else { throw SyncFailure.invalidResponse }
+    var pending = Array(zip(ids, lines))
+    var stored = [String]()
+    while true {
+      let values = pending.map { ["log_id": scope.logID.uuidString, "line": $0.1] }
+      let inserted = try await insert(values, using: pinned)
+      let requested = pending.map(\.0)
+      let read: PostgrestResponse<[SyncEventRecord]> = try await pinned.from("events")
+        .select("id,line,log_id,created_at").eq("log_id", value: scope.logID)
+        .in("id", values: requested).execute()
+      let found = Set(read.value.map(\.id))
+      guard !found.isEmpty, found.count == read.value.count, found.isSubset(of: requested)
+      else { throw SyncFailure.invalidResponse }
+      stored += try read.value.map { try $0.row(in: scope).line }
+      if found.count == pending.count {
+        return SyncUploadReceipt(
+          scope: scope, storedLines: stored, serverTime: Self.serverDate(read.response))
+      }
+      // Only a rolled-back batch can omit rows. Each retry drops at least one confirmed ID.
+      guard !inserted else { throw SyncFailure.invalidResponse }
+      pending.removeAll { found.contains($0.0) }
+      try await verifyEnrollment(using: pinned)
+    }
+  }
+
+  private func insert(
+    _ values: [[String: String]], using pinned: PostgrestClient
+  ) async throws -> Bool {
     do {
       try await pinned.from("events").upsert(
         values, onConflict: "log_id,id", returning: .minimal, ignoreDuplicates: true
       ).execute()
+      return true
     } catch let error as PostgrestError where error.code == "23505" {
-      // The failed batch rolled back new rows too. Retry singly so no duplicate can block its peers.
-      if lines.count > 1 {
-        var stored = [String]()
-        var time: Date?
-        for index in lines.indices {
-          try await verifyEnrollment(using: pinned)
-          let receipt = try await write(lines[index...index], using: pinned)
-          stored.append(contentsOf: receipt.storedLines)
-          time = receipt.serverTime
-        }
-        return SyncUploadReceipt(scope: scope, storedLines: stored, serverTime: time)
-      }
+      return false
     }
-    let read: PostgrestResponse<[SyncEventRecord]> = try await pinned.from("events")
-      .select("id,line,log_id,created_at").eq("log_id", value: scope.logID)
-      .in("id", values: ids).execute()
-    guard read.value.count == ids.count, Set(read.value.map(\.id)) == Set(ids)
-    else { throw SyncFailure.invalidResponse }
-    return try SyncUploadReceipt(
-      scope: scope, storedLines: read.value.map { try $0.row(in: scope).line },
-      serverTime: Self.serverDate(read.response))
   }
 
   private static func serverDate(_ response: HTTPURLResponse) -> Date? {
