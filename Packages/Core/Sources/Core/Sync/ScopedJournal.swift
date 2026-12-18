@@ -19,7 +19,8 @@ extension Journal {
 
   /// Call after invalidating the session. Keep entries, archives and join receipts.
   public func clearSyncState(_ scope: SyncScope) throws {
-    try prepareDirectory()
+    try requireSharing()
+    guard try existingSharingDirectory() else { return }
     let file = scopedURL(scope)
     if try verifiedSidecar(file) != nil {
       try FileManager.default.removeItem(at: file)
@@ -28,9 +29,7 @@ extension Journal {
   }
 
   func scopedState(_ scope: SyncScope) throws -> ScopedSyncState {
-    guard isolatedPractice || SyncPolicy.realDataEnabled else {
-      throw SyncSessionError.realDataBlocked
-    }
+    try requireSharing()
     try prepareFile()
     guard let bytes = try verifiedSidecar(scopedURL(scope)) else { return ScopedSyncState() }
     return try JSONDecoder().decode(ScopedSyncState.self, from: bytes)
