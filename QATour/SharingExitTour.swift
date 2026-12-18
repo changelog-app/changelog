@@ -84,12 +84,26 @@ extension QATourTests {
   @MainActor
   private func erasePhone(at mode: Mode) {
     let journal = UUID()
+    if mode == .light {
+      step("caregiver-erase-dialog", flow: "caregivers") {
+        launchCaregivers(mode, role: "owner", journal: journal)
+        openCaregivers()
+        press(app.buttons["erase-phone"])
+        XCTAssertTrue(confirmButton(.erase).exists)
+      }
+      step("caregiver-erase-cancel", flow: "caregivers") {
+        press(app.buttons["Cancel"])
+        XCTAssertTrue(app.navigationBars["Caregivers"].exists)
+        XCTAssertTrue(app.buttons["erase-phone"].exists)
+      }
+    }
     exerciseDialog(.erase) {
       self.launchCaregivers(mode, role: "owner", journal: journal)
       self.press(self.app.buttons["logDiaper"])
       self.press(self.app.buttons["Wet"])
       self.assertSaved("Wet diaper saved on this iPhone")
       self.press(self.app.tabBars.buttons["More"])
+      XCTAssertTrue(self.app.navigationBars["More"].waitForExistence(timeout: 5))
     } canceled: {
       self.press(self.app.tabBars.buttons["Timeline"])
       XCTAssertTrue(self.element("timelineRow").waitForExistence(timeout: 5))
@@ -110,7 +124,8 @@ extension QATourTests {
     _ dialog: ExitDialog, setup: () -> Void,
     canceled: () -> Void = {}, result: () -> Void
   ) {
-    step("caregiver-\(dialog.rawValue)-dialog", flow: "caregivers") {
+    let route = dialog == .erase ? "more-erase" : "caregiver-\(dialog.rawValue)"
+    step("\(route)-dialog", flow: "caregivers") {
       setup()
       press(app.buttons[dialog.trigger])
       XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
@@ -119,7 +134,7 @@ extension QATourTests {
       XCTAssertTrue(warning.exists)
       XCTAssertTrue(confirmButton(dialog).exists)
     }
-    step("caregiver-\(dialog.rawValue)-result", flow: "caregivers") {
+    step("\(route)-result", flow: "caregivers") {
       app.buttons["Cancel"].tap()
       XCTAssertTrue(app.buttons[dialog.trigger].waitForExistence(timeout: 5))
       canceled()
