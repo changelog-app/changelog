@@ -1,4 +1,6 @@
-"""Notify Decisions once per incident: a four-hour stall or a failed autonomy gate."""
+"""One note per incident. Owner 2026-12-18: only owner-class cards (privacy revert, Agent QA redesign: design is an
+owner class, ADR 0014/0018) ping the owner on #79; factory health (four-hour stall, failed autonomy gate) is one
+#147 line without a mention, for the coordinator."""
 
 from datetime import timedelta
 
@@ -6,22 +8,27 @@ from .owner_identity import owner_login
 from .watchdog import BOT_ID, api, write_json
 
 STALL = timedelta(hours=4)
+INBOX, STATUS = 79, 147
 
 
-def card(repo, key, headline, tried, details=()):
-    """Post one Decisions card per incident key unless the inbox is halted."""
+def card(repo, key, headline, tried, details=(), owner=False):
+    """One note per incident key unless the inbox is halted: an owner card on #79, else one #147 line."""
     root = f"repos/{repo}/issues"
-    inbox = api(f"{root}/79")
+    inbox = api(f"{root}/{INBOX}")
     if any(label["name"] == "factory:halt" for label in inbox["labels"]):
         return False
+    target = INBOX if owner else STATUS
     marker = f"<!-- factory-health:v1:{key} -->"
-    source = f"https://api.github.com/{root}/79"
-    comments = api(f"{root}/79/comments?per_page=100", paginate=True)
+    source = f"https://api.github.com/{root}/{target}"
+    comments = api(f"{root}/{target}/comments?per_page=100", paginate=True)
     if any(c["user"]["id"] == BOT_ID and c["issue_url"] == source and c["body"].endswith("\n\n" + marker)
            for c in comments):
         return False
-    body = "\n\n".join([f"@{owner_login()} {headline}", *details, f"Tried: {tried}", marker])
-    write_json(f"{root}/79/comments", "POST", {"body": body})
+    if owner:
+        body = "\n\n".join([f"@{owner_login()} {headline}", *details, f"Tried: {tried}", marker])
+    else:
+        body = " ".join([headline, *details, f"Tried: {tried}"]).replace("\n", " ") + "\n\n" + marker
+    write_json(f"{root}/{target}/comments", "POST", {"body": body})
     return True
 
 

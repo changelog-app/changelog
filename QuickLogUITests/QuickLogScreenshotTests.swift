@@ -44,8 +44,8 @@ final class QuickLogScreenshotTests: XCTestCase {
     try capturePractice(app, mode: "ax", palette: .light)
     try captureFailedSave(.light)
     try captureSettings(.light)
-    try captureAccount(.light)
-    try captureAccount(.light, accessibility: true)
+    add(try captureAccount(.light))
+    add(try captureAccount(.light, accessibility: true))
   }
 
   @MainActor
@@ -62,7 +62,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     (pages + [estimate] + entries + timers).forEach(add)
     try capturePractice(app, mode: "dark", palette: .dark)
     try captureSettings(.dark)
-    try captureAccount(.dark)
+    add(try captureAccount(.dark))
   }
 
   @MainActor
@@ -83,7 +83,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     try capturePractice(app, mode: "night", palette: .night)
     try captureFailedSave(.night)
     try captureSettings(.night)
-    try captureAccount(.night)
+    add(try captureAccount(.night))
   }
 
   @MainActor
@@ -134,11 +134,15 @@ final class QuickLogScreenshotTests: XCTestCase {
       ProcessInfo.processInfo.environment["QUICK_LOG_INCREASED_CONTRAST"] == "1",
       "Run with simulator Increase Contrast enabled."
     )
-    try captureIncreasedContrastEstimate(.light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
-    try captureIncreasedContrastEstimate(.night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
-    for palette in [Palette.light, .dark, .night] {
-      try captureAccount(palette, increasedContrast: true)
+    // Publish the batch only after all captures succeed so XCTest retries do not duplicate evidence.
+    let light = try captureIncreasedContrastEstimate(
+      .light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
+    let night = try captureIncreasedContrastEstimate(
+      .night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
+    let accounts = try [Palette.light, .dark, .night].map {
+      try captureAccount($0, increasedContrast: true)
     }
+    ([light, night] + accounts).forEach(add)
   }
 
   @MainActor

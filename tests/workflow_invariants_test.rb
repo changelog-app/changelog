@@ -216,6 +216,24 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call("ci-ios-test", test.merge("runs-on" => "${{ vars.IOS_RUNNER || 'xcode-27' }}"))
   end
 
+  def test_codeql_cache_keeps_every_repo_target_under_the_tracer
+    ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__))).transform_keys { |key| key == true ? "on" : key }
+    build = ci["jobs"]["build"]
+    check = ->(job, id = "build") { policy(ci.merge("jobs" => ci["jobs"].merge(id => job)), I::CI) }
+    purge = build["steps"].find { |s| s["name"] == "Drop repo targets' simulator outputs" }
+    traced = build["steps"].find { |s| s["name"] == "Build unsigned simulator app" }
+    assert_empty check.call(build)
+    refute_empty check.call(build.merge("steps" => build["steps"] - [purge]))
+    late = build["steps"] - [purge]
+    refute_empty check.call(build.merge("steps" => late.insert(late.index(traced), purge)))
+    refute_empty check.call(build.merge("steps" => build["steps"].map do |s|
+      s.equal?(traced) ? s.merge("run" => s["run"].sub(/# Tripwire.*\z/m, "")) : s
+    end))
+    test = ci["jobs"]["ci-ios-test"]
+    cache = build["steps"].find { |s| s["uses"].to_s.start_with?("actions/cache/restore") }
+    refute_empty check.call(test.merge("steps" => [cache, *test["steps"]]), "ci-ios-test")
+  end
+
   def test_testflight_public_settings_only_reach_unconditional_upload
     ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__)))
       .transform_keys { |key| key == true ? "on" : key }
@@ -251,14 +269,15 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call("steps" => job["steps"] + [{ "uses" => "actions/cache@#{SHA}" }])
   end
 
-  def test_codeql_swift_rides_main_push_build_without_write_token
+  def test_codeql_swift_rides_nightly_build_without_write_token
     ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
       .transform_keys { |key| key == true ? "on" : key }
     build = ci["jobs"]["build"]
     check = ->(job) { policy(ci.merge("jobs" => ci["jobs"].merge("build" => job)), I::CI) }
     assert_empty check.call(build)
     analyze = build["steps"].find { |step| step["uses"]&.include?("codeql-action/analyze") }
-    assert_equal ["never", "github.event_name == 'push'"], [analyze.dig("with", "upload"), analyze["if"]]
+    # Owner 2026-12-18 Mac budget: the nightly main dispatch, not every push.
+    assert_equal ["never", "github.event_name == 'workflow_dispatch'"], [analyze.dig("with", "upload"), analyze["if"]]
     refute_empty check.call(build.merge("permissions" => { "contents" => "read", "security-events" => "write" }))
     refute ci["jobs"].key?("codeql-swift")
   end

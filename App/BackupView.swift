@@ -46,6 +46,8 @@ struct BackupContent: View {
   @State private var message: String?
   @State private var importing = false
   @State private var share: BackupExport?
+  @State private var archives: [UUID] = []
+  @State private var archiveJournal: Journal?
   @State private var didStart = false
   @State private var didShare = false
 
@@ -110,7 +112,9 @@ struct BackupContent: View {
       guard scenePhase == .active, !didStart else { return }
       didStart = true
       switch start {
-      case .export: readJournal()
+      case .export:
+        await loadArchives()
+        if archives.isEmpty && message == nil { readJournal() }
       case .restore: chooseFile()
       }
     }
@@ -124,6 +128,7 @@ struct BackupContent: View {
       if store.syncEnabled {
         Text("Export saves a copy of your practice journal.")
       }
+      archiveExports
     case .restore:
       if !store.syncEnabled {
         SettingsAction("Restore backup", symbol: "folder", action: chooseFile)
@@ -288,6 +293,38 @@ extension BackupContent {
 }
 
 extension BackupContent {
+  private func loadArchives() async {
+    guard let directory = store.accountFiles?.directory else { return }
+    do {
+      let journal = try SharingJournal.select(
+        directory: directory, realJournal: store.sharingSourceJournal)
+      archives = try await journal.archivedLogIDs()
+      archiveJournal = journal
+    } catch {
+      report("Couldn’t read the list of archived entries on this iPhone.")
+    }
+  }
+
+  @ViewBuilder private var archiveExports: some View {
+    if let archiveJournal {
+      ForEach(Array(archives.enumerated()), id: \.element) { index, id in
+        let title: LocalizedStringKey =
+          archives.count == 1 ? "Export archived entries" : "Export archived entries (\(index + 1))"
+        SettingsAction(title, symbol: "archivebox") {
+          run(.readJournal) {
+            let events = try await archiveJournal.archivedEvents(logID: id)
+            page = .export(
+              BackupPreview(
+                Backup(
+                  events: events, volumeUnit: preferences.volumeUnit,
+                  growthUnits: preferences.growthUnits)))
+          }
+        }
+        .accessibilityIdentifier("backupArchivedEntries")
+      }
+    }
+  }
+
   private func prepareShare(_ backup: Backup) async throws {
     let export = try await BackupFiles.shared.export(backup)
     #if DEBUG && targetEnvironment(simulator)

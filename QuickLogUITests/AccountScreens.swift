@@ -6,7 +6,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   func captureAccount(
     _ palette: Palette, accessibility: Bool = false, increasedContrast: Bool = false
-  ) throws {
+  ) throws -> XCTAttachment {
     let mode =
       increasedContrast ? "contrast-\(palette.rawValue)" : (accessibility ? "ax" : palette.rawValue)
     var arguments = [
@@ -52,9 +52,9 @@ extension QuickLogScreenshotTests {
     revealAccountControl(confirm, in: sheet)
     XCTAssertEqual(confirm.label, "Delete account")
     XCTAssertTrue(confirm.isHittable)
-    add(try capture(app, scroll: sheet, named: "account-\(mode)-delete", palette: palette))
     try assertDeleteAccountInk(confirm, palette: palette)
     if accessibility { try assertAX5TitleFits(confirm, in: app) }
+    return try capture(app, scroll: sheet, named: "account-\(mode)-delete", palette: palette)
   }
 
   @MainActor

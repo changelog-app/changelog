@@ -2,13 +2,17 @@ Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) uses an in-memory transport in practice mode. The server self-test uses no journal data.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
-on main push (`macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
+nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
 GitHub 2026-10-19; it builds the iOS 27 target on the 26 SDK, so iOS 27-only APIs sit
 behind `#if compiler(>=6.4)` and go unscanned; revisit when CodeQL supports Swift 6.4:
 move `build` to `xcode-27`, drop the guards. CodeQL manual mode traces the XcodeGen + `xcodebuild`
 simulator build of App and Core, read-only token; any finding fails job as annotation;
 no upload: code scanning rejects advanced CodeQL while default setup is on);
-default-setup autobuild saw only `Packages/Core` (#97). Findings → controller
+default-setup autobuild saw only `Packages/Core` (#97). Package outputs come from an
+`actions/cache` entry (key: `Package.resolved` hash + Xcode 26.6, ~0.75–1.5 GB) saved by the
+first traced build; repo targets are purged before `codeql init` and a tripwire fails the job
+if any of Changelog, ChangelogWidgets, ChangelogControls, Core compiled no Swift file (invariant
+pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline LoC. Findings → controller
 (`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
 (rule, file:line, short message; exact text verified like the canary) →
 planner → Copilot. Old Swift shadow never uploaded
@@ -97,6 +101,17 @@ The app's `AccountService` handles Apple authorization and the Supabase session.
 Signing in does not start journal sync. The `delete-account` function revokes
 Apple authorization before deleting server data. The app handles local erasure
 separately. Diagnostics shows account state without an identifier.
+
+Caregivers uses the signed-in account for log membership. An invite grants a
+pending membership; only the owner can approve it. Decline deletes the pending
+row under the existing `leave_or_remove` policy. Filtering by log, user and
+pending status protects a just-approved member without a `remove_member` RPC.
+With real-data sync off,
+the join flow uses a separate practice journal. Add merges shared lines by
+event ID. Archive keeps a local copy for export outside the active journal.
+Signing out clears the membership cache. Local write receipts stay with the
+journal so signing back in cannot repeat an archive. Recovery requires the
+same membership from the server.
 
 ## Invariants
 
@@ -294,7 +309,8 @@ choice: X` (or quoted `Recorded your answer`) receipt on the source issue and
 flips `needs:decision` → `decision:made`. A reply answers any still-waiting card older
 than it; a `#N` reply that answers nothing gets a note unless #N is decided.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run.
-#79 also gets stall, autonomy and privacy cards. Labels show status, never
+#79 also gets privacy-revert and Agent QA redesign cards (owner classes). Owner 2026-12-18: stall and
+autonomy-gate notes go to #147 as one line, no @mention (coordinator watches #147). Labels show status, never
 authorization ([receipt checks](THREAT-MODEL.md#credentials-and-admission));
 kickoff names choice + receipt link. High risk and checked sensitive areas
 still require a decision pending #38. Owner 2026-12-15: cards only for owner
@@ -358,7 +374,10 @@ prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → Factory status; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
 steps; #209, #249) → re-enqueue every 5 min for 6 h per head (PR marker, #147
-line every third), then one notice (PR + #147) and hold; repair never nudges Copilot for it. Dequeue without a
+line every third), then one notice (PR + #147) and hold; repair never nudges Copilot for it. Removed for
+`checks_timed_out` (owner 2026-12-18, #385: a Mac wait outran the queue's 60-min check timeout; group went green
+after, PR sat 4 h, went DIRTY) → re-enqueue once per head (PR marker + one #147 line); again → hold
+`queue_timed_out`. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
@@ -428,7 +447,7 @@ two red CI rounds, merged guardrail changes, token expiry). Retro files no
 proposals. Compare agent docs and README status with merged work; batch
 README updates in one PR with `humanizer`, manually: retro has no approved
 PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):
-one #79 card for the oldest eligible item after four hours without
+one #147 line (owner 2026-12-18; was a #79 card) for the oldest eligible item after four hours without
 progress; ideas with an open native `blocked_by` are skipped, planned ideas
 waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full, or a Copilot PR
 closed under four hours ago, so the next wake can assign) are skipped, and
@@ -466,7 +485,7 @@ canaries ≤7 days apart (22-day window); skipped days never FAIL. Drill stays
 weekly.
 [#153](https://github.com/changelog-app/changelog/issues/153) automates
 canary, drill and verdict (evidence on #147, verdict changes on #84, FAIL →
-#79 card); interventions = owner labels, assignments, comments outside #79
+#147 line, owner 2026-12-18); interventions = owner labels, assignments, comments outside #79
 (heartbeat comment on #147 excluded), human dispatches; read gap → unknown.
 
 [Owner's decision](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651784643)
@@ -489,7 +508,8 @@ capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
 `ci-ios-screens` (PR only: night-AX, dark, Increase Contrast, then Home Screen
 widget capture last, since its appearance switch left later launches light; skipped elsewhere). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
-test 48.8 min, screens 40.8 (run 50153075478), so `ci-ios-test` allows 60 min.
+test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
+(`ci-ios-test` 75 min, `ci-ios-screens` 70: #398 test hit 60:00 and #397 screens 50:03, each in a passing retry).
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
@@ -517,14 +537,11 @@ merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = up to 3 macOS jobs: `testflight` first, then `build` + `qa-tour`
-(coordinator 2026-12-16: testflight starved 12 of 18 behind them) via ubuntu `release-gate`, which on a
-re-run skips one that already passed (re-running testflight re-runs dependents). Push `build` and `qa-tour` coalesce
-to the newest `main` SHA (a newer push cancels an older one; sweeps never cancel a push build);
-`testflight` runs one at a time, newest pending wins. `build` skips a push whose
-`before...sha` diff has no `TRIGGERS` path (2026-12-16: 5 factory-only main builds queued ahead of app
-`ci-ios` on 2 macOS slots); any doubt builds. 6-hourly schedule rebuilds both unsigned
-artifacts if either is missing or expired for latest `main` SHA. Artifact
+`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Owner 2026-12-18 Mac budget:
+`build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
+autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
+per day when `build` and `qa-tour` have not both run in 26 h; ubuntu `release-gate` skips one that already passed on a re-run.
+They were 881 + 542 Mac-min/day per push. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs
 each bundle with its target entitlements, signs at
@@ -559,7 +576,8 @@ verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.
 
-QA tour: CI job `qa-tour` runs on scoped `main` pushes or dispatch, never
+QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs that skip
+`ci-ios-screens`), never
 as a required check. `scripts/qa-tour.sh` runs target `QATour` on a fresh
 simulator with synthetic entries. `ci-ios` builds the target without running it.
 Open `manifest.json` beside its PNGs in artifact `qa-tour` (14 days).
