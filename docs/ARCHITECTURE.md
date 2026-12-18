@@ -513,7 +513,7 @@ merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
-per day when neither ran in 26 h; ubuntu `release-gate` skips one that already passed on a re-run.
+per day when `build` and `qa-tour` have not both run in 26 h; ubuntu `release-gate` skips one that already passed on a re-run.
 They were 881 + 542 Mac-min/day per push. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs

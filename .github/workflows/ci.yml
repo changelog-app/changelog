@@ -5,8 +5,7 @@ on:
   pull_request:
   merge_group:
     types: [checks_requested]
-  schedule:
-    - cron: '29 */6 * * *'
+  # Nightly main dispatch (autonomy wake, owner 2026-12-18 Mac budget) runs `build` + `qa-tour`.
   workflow_dispatch:
 
 concurrency:

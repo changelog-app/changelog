@@ -147,7 +147,7 @@ NIGHTLY_SINCE, NIGHTLY_GAP = datetime(2026, 12, 18, tzinfo=timezone.utc), timede
 
 def nightly(repo, now, sweep):
     """Owner 2026-12-18 Mac budget: Swift CodeQL `build` and `qa-tour` run nightly on main tip. A sweep wake
-    dispatches ci.yml once per UTC day; any wake posts one #147 line per UTC day when neither ran in 26 h."""
+    dispatches ci.yml once per UTC day; any wake posts one #147 line per UTC day unless both ran in 26 h."""
     root = f"repos/{repo}"
     runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=10")["workflow_runs"]
     dispatched = sweep and not any(r["created_at"][:10] == now.date().isoformat() for r in runs)
