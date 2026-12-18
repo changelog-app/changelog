@@ -80,7 +80,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func captureFailedSave(_ palette: Palette) throws {
+  func captureFailedSave(_ palette: Palette) throws -> XCTAttachment {
     let app = try launchOnFreshSimulator(
       palette, arguments: ["-syntheticJournal", "-syntheticSaveFailure", "diaper"])
     let start = app.buttons["logNursing"]
@@ -107,10 +107,9 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(button.isHittable)
       XCTAssertTrue(button.isEnabled)
     }
-    add(
-      try capture(
-        app, scroll: app.scrollViews.firstMatch, named: "quick-log-\(palette.rawValue)-save-failed",
-        palette: palette))
+    return try capture(
+      app, scroll: app.scrollViews.firstMatch, named: "quick-log-\(palette.rawValue)-save-failed",
+      palette: palette)
   }
 
   @MainActor

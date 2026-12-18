@@ -1,7 +1,5 @@
 import Foundation
 
-public typealias SyncCursor = Int
-
 public struct SyncBatch: Sendable {
   public let lines: [String]
   public let cursor: SyncCursor?
@@ -57,8 +55,16 @@ public actor InMemorySyncHub {
       catchUpFault = false
       throw Fault.unavailable
     }
-    let start = cursor ?? 0
-    guard (0...lines.count).contains(start) else { throw Fault.invalidCursor }
-    return SyncBatch(lines: Array(lines[start...]), cursor: lines.count)
+    var start = 0
+    if let cursor {
+      guard let index = lines.firstIndex(where: { Journal.remoteID($0) == cursor.id }) else {
+        throw Fault.invalidCursor
+      }
+      start = index + 1
+    }
+    let end = lines.last.flatMap(Journal.remoteID).map {
+      SyncCursor(createdAt: Date(timeIntervalSince1970: Double(lines.count)), id: $0)
+    }
+    return SyncBatch(lines: Array(lines[start...]), cursor: end)
   }
 }

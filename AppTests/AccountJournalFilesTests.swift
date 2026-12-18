@@ -71,10 +71,16 @@ struct AccountJournalFilesTests {
     let logID = UUID()
     _ = try await sharing.prepareSharing()
     try await sharing.finishJoin(logID: logID, joinID: joinID, choice: .archive, lines: [])
+    let checkpoint = directory.appending(
+      path: "MembershipPracticeJournal", directoryHint: .isDirectory
+    )
+    .appending(path: "live-\(UUID().uuidString)-\(logID.uuidString).json")
+    try Data("{}".utf8).write(to: checkpoint)
     let cache = directory.appending(path: "CaregiverMembership")
     try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
     try await AccountJournalFiles(directory: directory).cleanUp(erase: erase, journal: real)
     #expect(!FileManager.default.fileExists(atPath: cache.path))
+    #expect(!FileManager.default.fileExists(atPath: checkpoint.path))
     #expect(try await sharing.archivedLogIDs() == (erase ? [] : [joinID]))
     let receipt = try await sharing.joinReceipt(logID: logID, joinID: joinID)
     #expect(receipt?.completed == (erase ? nil : true))

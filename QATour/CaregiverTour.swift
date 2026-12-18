@@ -3,6 +3,7 @@ import XCTest
 extension QATourTests {
   @MainActor
   func caregivers(at mode: Mode) {
+    syncStatus(at: mode)
     switch mode {
     case .light:
       ownerInvite(mode: mode, approve: true)
@@ -20,6 +21,53 @@ extension QATourTests {
         press(app.buttons["caregiverJoin"])
         XCTAssertTrue(app.buttons["caregiverFakeScan"].waitForExistence(timeout: 5))
       }
+    }
+  }
+
+  @MainActor
+  private func syncStatus(at mode: Mode) {
+    launchCaregivers(mode, role: "owner", extra: ["-qaSyncOutage", "YES"])
+    step("caregiver-sync-outage", flow: "caregivers") {
+      openCaregivers()
+      press(app.buttons["caregiverCreate"])
+      press(app.buttons["caregiverSubmit"])
+      press(app.buttons["caregiverSyncStatus"])
+      let failed = app.buttons["practiceSyncRetry"]
+      XCTAssertTrue(failed.waitForExistence(timeout: 5))
+      XCTAssertEqual(failed.label, "Couldn't sync. Tap to retry.")
+      XCTAssertEqual(
+        element("practiceClockWarning").label,
+        "This iPhone's clock may be off. Check Date & Time in Settings.")
+      XCTAssertTrue(app.staticTexts["2 practice entries"].waitForExistence(timeout: 5))
+    }
+    if mode == .light {
+      step("caregiver-sync-offline-save", flow: "caregivers") {
+        press(app.buttons["practiceAddEntry"])
+        XCTAssertTrue(
+          app.staticTexts["Wet diaper saved on this iPhone."].waitForExistence(timeout: 5))
+        XCTAssertEqual(element("practiceEntryCount").label, "3 practice entries")
+        XCTAssertTrue(app.buttons["practiceSyncRetry"].exists)
+      }
+    }
+    step("caregiver-sync-diagnostics", flow: "caregivers") {
+      press(app.buttons["practiceSyncDiagnostics"])
+      let paused = element("practiceServerWarning")
+      XCTAssertTrue(paused.waitForExistence(timeout: 5))
+      XCTAssertEqual(paused.label, "Sync server not responding (it may be paused)")
+      let pending = app.descendants(matching: .any).matching(
+        NSPredicate(
+          format: "label == %@ AND value == %@", "Pending entries", mode == .light ? "3" : "2")
+      ).firstMatch
+      XCTAssertTrue(pending.exists)
+      XCTAssertFalse(element("practiceEntryCount").exists)
+    }
+    step("caregiver-sync-retry", flow: "caregivers") {
+      press(app.navigationBars["Diagnostics"].buttons.element(boundBy: 0))
+      press(app.buttons["practiceSyncRetry"])
+      let synced = element("practiceSyncState")
+      XCTAssertTrue(synced.waitForExistence(timeout: 5))
+      XCTAssertEqual(synced.label, "Synced")
+      XCTAssertFalse(element("practiceClockWarning").exists)
     }
   }
 
@@ -62,8 +110,8 @@ extension QATourTests {
 
   @MainActor
   private func openCaregivers() {
-    press(app.tabBars.buttons["More"])
-    press(app.buttons["moreCaregivers"])
+    press(app.buttons["settings"])
+    pressSettingsRow("settingsCaregivers")
     XCTAssertTrue(app.navigationBars["Caregivers"].waitForExistence(timeout: 5))
   }
 
@@ -191,8 +239,8 @@ extension QATourTests {
   @MainActor
   private func archivePreview() {
     step("caregiver-archive-export", flow: "caregivers") {
-      press(app.tabBars.buttons["Today"])
-      openBackupFromSettings("settingsExport")
+      press(app.navigationBars["Caregivers"].buttons.firstMatch)
+      pressSettingsRow("settingsExport")
       press(app.buttons["backupArchivedEntries"])
       XCTAssertTrue(app.buttons["backupShare"].waitForExistence(timeout: 5))
       XCTAssertEqual(element("backupCount").label, "132 events")
