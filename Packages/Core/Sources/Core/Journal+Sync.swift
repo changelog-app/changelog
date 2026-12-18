@@ -153,6 +153,7 @@ extension Journal {
     let result: MergeResult
     let matching: [UUID]
     let conflicts: Set<UUID>
+    let stamp: HLC
   }
 
   typealias PendingLine = (id: UUID, line: String)
@@ -201,13 +202,14 @@ extension Journal {
     if !batch.isEmpty {
       try commit(batch, decodingTo: accepted, after: bytes, at: history.offset, atomically: false)
     }
-    try checkpointMerge(stamps, history: history, state: state, conflicts: scoped ? [] : conflicts)
-    return MergedRecords(result: result, matching: matching, conflicts: conflicts)
+    let stamp = try checkpointMerge(
+      stamps, history: history, state: state, conflicts: scoped ? [] : conflicts)
+    return MergedRecords(result: result, matching: matching, conflicts: conflicts, stamp: stamp)
   }
 
   private func checkpointMerge(
     _ stamps: [HLC], history: Replay, state: SyncState, conflicts: Set<UUID>
-  ) throws {
+  ) throws -> HLC {
     var next = state
     var clock = clock(for: history, state: state)
     for stamp in stamps { clock.receive(stamp, nowMs: nowMs) }
@@ -217,6 +219,7 @@ extension Journal {
         .sorted()
     }
     if next != state { try save(next) }
+    return clock.last
   }
 
   /// One physical line, at most 4096 bytes, replay-valid, `v == 2`, lowercase ID, well-formed HLC.
@@ -277,10 +280,6 @@ extension Journal {
       }
       return (id, line)
     }
-  }
-
-  func summaryStamp(for history: Replay) throws -> HLC {
-    try clock(for: history, state: readState()).last
   }
 
   func syncSnapshot(failed: Set<UUID>, catchUpFailed: Bool) throws -> SyncStateSnapshot {

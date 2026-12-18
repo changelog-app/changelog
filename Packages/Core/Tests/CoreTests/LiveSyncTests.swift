@@ -10,13 +10,16 @@ private actor LiveStore: LiveSyncTransport {
   var lowerBounds: [Date?] = []
   var keys: [SyncCursor?] = []
   var failSummary = false
+  var offline: SyncScope?
   var onPage: (@Sendable () async throws -> Void)?
 
   func add(_ row: SyncRow) { rows.append(row) }
   func startOutage() { failSummary = true }
+  func disconnect(_ scope: SyncScope?) { offline = scope }
   func nextPage(_ action: @escaping @Sendable () async throws -> Void) { onPage = action }
 
   func upload(_ lines: [String], scope: SyncScope) throws -> SyncUploadReceipt {
+    guard offline != scope else { throw SyncFailure.unavailable }
     let stored = try lines.map { line in
       let id = try #require(Journal.remoteID(line))
       uploads.append(id)
@@ -31,6 +34,7 @@ private actor LiveStore: LiveSyncTransport {
   func page(
     scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int
   ) async throws -> SyncPage {
+    guard offline != scope else { throw SyncFailure.unavailable }
     lowerBounds.append(since)
     keys.append(after)
     let action = onPage
@@ -43,6 +47,7 @@ private actor LiveStore: LiveSyncTransport {
   }
 
   func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {
+    guard offline != scope else { throw SyncFailure.unavailable }
     summaries.append(summary)
     if failSummary {
       failSummary = false
@@ -72,6 +77,37 @@ struct LiveSyncTests {
     )
   }
 
+  @Test func enrolledPhonesConvergeAfterLiveDeliveryAndOfflineReply() async throws {
+    try await withJournalFile { url in
+      let store = LiveStore()
+      let first = try session(Journal(practiceURL: url, readBack: nil), store)
+      let peerScope = SyncScope(accountID: UUID(), logID: scope.logID)
+      let peerURL = url.deletingLastPathComponent().appendingPathComponent("peer/events.jsonl")
+      let peer = try SyncSession.live(
+        journal: Journal(practiceURL: peerURL, readBack: nil), transport: store,
+        scope: peerScope, caregiverID: UUID())
+      try await first.prepare()
+      try await peer.prepare()
+      let milk = CareEvent(kind: .bottle(amount: nil), by: first.caregiverID)
+      #expect(try await first.appendPractice(milk) == .saved)
+      #expect(try await first.synchronize().status(for: milk.id) == .synced)
+      let inserted = try #require(await store.rows.first { $0.cursor.id == milk.id })
+      try await peer.receive(inserted, scope: peerScope)
+      #expect(try await peer.liveEvents().contains(milk))
+
+      await store.disconnect(peerScope)
+      let wet = CareEvent(kind: .diaper(.wet), by: peer.caregiverID)
+      #expect(try await peer.appendPractice(wet) == .saved)
+      #expect(try await peer.synchronize().pendingIDs == [wet.id])
+      #expect(try await !first.liveEvents().contains(wet))
+      await store.disconnect(nil)
+      #expect(try await peer.synchronize().status(for: wet.id) == .synced)
+      #expect(try await first.synchronize().status(for: wet.id) == .synced)
+      #expect(try await first.liveEvents() == peer.liveEvents())
+      #expect(await store.uploads == [milk.id, wet.id])
+    }
+  }
+
   @Test func summaryRetrySurvivesRestartWithoutReupload() async throws {
     try await withJournalFile { url in
       let journal = Journal(practiceURL: url, readBack: nil)
@@ -92,12 +128,23 @@ struct LiveSyncTests {
       #expect(uploaded == [own.id])
       let relaunch = try session(Journal(practiceURL: url, readBack: nil), store)
       #expect(try await relaunch.diagnostics().status == .waiting)
+      let next = CareEvent(kind: .bottle(amount: nil), by: relaunch.caregiverID)
+      #expect(try await relaunch.appendPractice(next) == .saved)
+      await store.nextPage { throw SyncFailure.unavailable }
+      let partial = try await relaunch.synchronize(only: [])
+      #expect(partial.pendingIDs == [next.id] && partial.catchUpFailed)
+      #expect(await store.summaries.count == 2)
+      #expect(await store.summaries.last?.lastFeedAtMs == nil)
+      #expect(await store.uploads == uploaded)
+      let previousStamp = try #require(await store.summaries.last?.stamp)
       try await relaunch.synchronize()
       try await relaunch.synchronize()
       let recovered = try await relaunch.diagnostics()
       #expect(recovered.status == .synced && recovered.lastSync != nil)
-      #expect(await store.summaries.count == 2)
-      #expect(await store.uploads == uploaded)
+      #expect(await store.summaries.count == 3)
+      #expect(await store.summaries.last?.lastFeedAtMs == CareEvent.milliseconds(next.date))
+      #expect(try #require(await store.summaries.last?.stamp) > previousStamp)
+      #expect(await store.uploads == uploaded + [next.id])
     }
   }
 

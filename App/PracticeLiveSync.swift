@@ -78,7 +78,7 @@ final class PracticeLiveSync {
     guard let session, current(session), !SyncPolicy.realDataEnabled else { return }
     let event = CareEvent(kind: .diaper(.wet), by: session.caregiverID)
     do {
-      guard case .saved = try await session.journal.append(event), current(session) else { return }
+      guard case .saved = try await session.appendPractice(event), current(session) else { return }
       saveMessage = "Wet diaper saved on this iPhone."
       await reload(session)
       if current(session) { wake?.yield(()) }
@@ -110,6 +110,10 @@ final class PracticeLiveSync {
         diagnostics = SyncDiagnostics(lastErrorCode: "local", status: .failed)
       }
       guard current(session), !Task.isCancelled else { return }
+      if diagnostics?.lastErrorCode == SyncFailure.unauthorized.rawValue {
+        await flow?.refresh()
+        continue
+      }
       if diagnostics?.lastErrorCode != nil && connectionError == nil {
         let seconds = delay + Double.random(in: 0...1)
         delayed = Task {
@@ -135,6 +139,7 @@ final class PracticeLiveSync {
         connectionError = error as? SyncFailure ?? .unavailable
         wake?.yield(())
         await reload(session)
+        if connectionError == .unauthorized { return }
       }
       do {
         try await Task.sleep(for: .seconds(delay + Double.random(in: 0...1)))
@@ -159,7 +164,7 @@ final class PracticeLiveSync {
 
   private func reload(_ session: SyncSession) async {
     do {
-      let events = try await session.journal.load()
+      let events = try await session.liveEvents()
       let report = try await session.diagnostics()
       guard current(session) else { return }
       entries = events

@@ -6,6 +6,11 @@ import Supabase
   import FoundationNetworking
 #endif
 
+private struct SyncEnrollment: Decodable {
+  let caregiverID: UUID
+  enum CodingKeys: String, CodingKey { case caregiverID = "caregiver_id" }
+}
+
 struct SupabaseSyncTransport: LiveSyncTransport {
   let scope: SyncScope
   private let caregiverID: UUID
@@ -101,12 +106,8 @@ struct SupabaseSyncTransport: LiveSyncTransport {
   }
 
   private func verifyEnrollment(using pinned: PostgrestClient) async throws {
-    struct Member: Decodable {
-      let caregiverID: UUID
-      enum CodingKeys: String, CodingKey { case caregiverID = "caregiver_id" }
-    }
     // Rejoining the same log creates a new caregiver ID. Old work must not cross enrollments.
-    let rows: [Member] = try await pinned.from("members").select(
+    let rows: [SyncEnrollment] = try await pinned.from("members").select(
       "caregiver_id,logs!inner(practice)"
     )
     .eq("user_id", value: scope.accountID).eq("log_id", value: scope.logID)
@@ -115,6 +116,7 @@ struct SupabaseSyncTransport: LiveSyncTransport {
     guard rows.count == 1, rows.first?.caregiverID == caregiverID else {
       throw SyncFailure.unauthorized
     }
+
   }
 
   func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {

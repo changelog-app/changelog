@@ -35,7 +35,8 @@ flowchart LR
     Save -->|Verified running state| Flag[App Group nursingRunning Boolean]
     Flag --> Controls
     Snapshot --> Widget[Home and Lock Screen widgets]
-    PracticeJournal --> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
+    Core --> PracticeJournal[Separate practice journal]
+    PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. future push .-> APNs[APNs]
     APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
@@ -64,7 +65,7 @@ CSV timestamps have no zone. Read them in the device time zone at import.
 If the clock repeats a minute, use its earlier occurrence. Reject a minute
 that never occurred when the clock moved forward.
 
-Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
+Journal stamps each local event with its HLC. Core supports practice sync:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
 Timeline folds the event set in any arrival order: sessions by start ID,

@@ -72,8 +72,8 @@ proof of enforcement.
   rule + file; planner accepts only exact template text (rule, path, line,
   message limited to plain characters, 200 max; no code excerpt).
 - 2026-12-15: two-caregiver sync on Supabase Free
-  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), planned, not
-  active). Owner accepts: no app end-to-end encryption; automatic server
+  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), practice journals
+  only). Owner accepts: no app end-to-end encryption; automatic server
   deploys after merge without review; quiet-week pause. Deltas below
   ([design §17](sync-design.md#17-threat-model-deltas)).
 - 2026-12-15: Agent QA ([ADR 0018](decisions/0018-agent-qa.md)). Owner

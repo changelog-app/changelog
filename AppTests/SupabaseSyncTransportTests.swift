@@ -56,6 +56,23 @@ final class SupabaseSyncTransportTests: XCTestCase {
     XCTAssertThrowsError(try record.row(in: SyncScope(accountID: scope.accountID, logID: UUID())))
   }
 
+  func testDisconnectAfterJoinSignalsRetry() async throws {
+    let statuses = AsyncStream<RealtimeChannelStatus> {
+      for status in [RealtimeChannelStatus.unsubscribed, .subscribing, .subscribed, .unsubscribed] {
+        $0.yield(status)
+      }
+      $0.finish()
+    }
+    let joined = expectation(description: "Catch up on subscribe")
+    do {
+      try await SupabaseSyncTransport.observe(statuses) { joined.fulfill() }
+      XCTFail("Disconnect went unnoticed")
+    } catch let error as SyncFailure {
+      XCTAssertEqual(error, .unavailable)
+    }
+    await fulfillment(of: [joined], timeout: 1)
+  }
+
   func testOutageAndPracticeGateSendNoEventBytes() async throws {
     for (mode, expected) in [
       ("outage", SyncFailure.unavailable), ("real", .unauthorized), ("rejoined", .unauthorized),
@@ -77,12 +94,16 @@ final class SupabaseSyncTransportTests: XCTestCase {
   }
 
   private func transport(_ mode: String) throws -> SupabaseSyncTransport {
-    let config = URLSessionConfiguration.ephemeral
-    config.protocolClasses = [SyncFixture.self]
-    let session = URLSession(configuration: config)
-    return try SupabaseSyncTransport(
-      scope: scope, caregiverID: SyncFixture.caregiverID,
-      url: XCTUnwrap(URL(string: "https://example.invalid/\(mode)")), network: session)
+    #if DEBUG
+      let config = URLSessionConfiguration.ephemeral
+      config.protocolClasses = [SyncFixture.self]
+      let session = URLSession(configuration: config)
+      return try SupabaseSyncTransport(
+        scope: scope, caregiverID: SyncFixture.caregiverID,
+        url: XCTUnwrap(URL(string: "https://example.invalid/\(mode)")), network: session)
+    #else
+      throw XCTSkip("Fixture transport is available in Debug builds.")
+    #endif
   }
 }
 

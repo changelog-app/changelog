@@ -87,6 +87,7 @@ private struct CaregiverSyncStatus: View {
   @ViewBuilder private var practiceJournal: some View {
     let rows = Timeline(events: entries).entries
     Text("Practice journal").font(.headline).accessibilityAddTraits(.isHeader)
+    Text("New practice entries sync with your partner. Earlier samples stay on this iPhone.")
     Text(rows.count == 1 ? "1 practice entry" : "\(rows.count) practice entries")
       .accessibilityIdentifier("practiceEntryCount")
     if let latest = rows.max(by: { $0.value.date < $1.value.date }) {

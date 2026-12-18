@@ -9,6 +9,10 @@ struct CaregiversScreen: View {
   @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.minTapTarget
 
+  init(flow: CaregiverFlow) {
+    self.flow = flow
+  }
+
   static func makeFlow(store: QuickLogStore, account: any AccountService, directory: URL)
     -> CaregiverFlow
   {
@@ -46,7 +50,7 @@ struct CaregiversScreen: View {
         if flow.accountChanged {
           ProgressView("Checking account")
         } else if flow.available {
-          content
+          content.disabled(flow.busy)
         } else {
           Text("Sharing isn't available for this journal.")
         }
@@ -61,7 +65,6 @@ struct CaregiversScreen: View {
     }
     .buttonStyle(.bordered)
     .controlSize(.large)
-    .disabled(flow.busy)
     .navigationBarBackButtonHidden(flow.busy)
     .refreshable { await flow.refresh() }
     .task {

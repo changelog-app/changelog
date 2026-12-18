@@ -7,6 +7,8 @@ struct ScopedSyncState: Codable {
   var conflicts: Set<UUID> = []
   // A concurrent merge can dirty a newer projection while the previous RPC is in flight.
   var summaryRevision: UUID?
+  var summaryStamp: CareEvent.HLC?
+  var completedCatchUp = false
   var lastSync: Date?
 }
 
@@ -62,7 +64,12 @@ extension Journal {
     state.conflicts.formUnion(merged.conflicts)
     state.confirmed.formUnion(matches)
     state.confirmed.subtract(state.conflicts)
-    if changed { state.summaryRevision = UUID() }
+    if changed {
+      state.summaryRevision = UUID()
+      // The RPC only accepts newer stamps. A previously pending ID can confirm without a new append.
+      var clock = HybridClock(last: max(merged.stamp, state.summaryStamp ?? merged.stamp))
+      state.summaryStamp = clock.tick(nowMs: CareEvent.milliseconds(now()) ?? 0)
+    }
     if let cursor, state.cursor.map({ $0 < cursor }) != false {
       state.cursor = cursor
       try saveScoped(state, scope: scope)
@@ -71,18 +78,17 @@ extension Journal {
     }
   }
 
-  func scopedSummary(_ scope: SyncScope, author: UUID) throws -> (SyncSummary, UUID)? {
-    let state = try scopedState(scope)
-    guard let revision = state.summaryRevision else { return nil }
-    let history = try Self.replay(verifiedJournalBytes())
-    // A write during pagination belongs to the next upload. Never publish an unconfirmed event.
-    guard
-      try Self.pendingLines(
-        in: history, excluding: state.confirmed.union(state.conflicts), only: nil, author: author
-      ).isEmpty
-    else {
-      return nil
+  func scopedSummary(_ scope: SyncScope, caughtUp: Bool) throws -> (SyncSummary, UUID)? {
+    var state = try scopedState(scope)
+    if caughtUp && !state.completedCatchUp {
+      state.completedCatchUp = true
+      try saveScoped(state, scope: scope)
     }
+    guard state.completedCatchUp, let revision = state.summaryRevision,
+      let stamp = state.summaryStamp
+    else { return nil }
+    let history = try Self.replay(verifiedJournalBytes())
+    // Unrelated pending uploads do not block retries of the last verified projection.
     let timeline = Timeline(
       events: history.events.filter { state.confirmed.contains($0.id) }, now: now())
     let summary = Summary(timeline: timeline)
@@ -92,7 +98,7 @@ extension Journal {
       lastDiaperAtMs: summary.lastDiaper.flatMap { CareEvent.milliseconds($0.date) },
       nursingSinceMs: nursing.flatMap { CareEvent.milliseconds($0.date) },
       nursingBy: nursing.flatMap { timeline.session($0.id)?.by },
-      stamp: try summaryStamp(for: history))
+      stamp: stamp)
     return (fields, revision)
   }
 
@@ -122,9 +128,7 @@ extension Journal {
       catchUpFailed: catchUpFailed)
     if catchUpFailed || !state.conflicts.isEmpty {
       snapshot.passStatus = .failed
-    } else if snapshot.aggregate != .failed
-      && (state.summaryRevision != nil || state.lastSync == nil)
-    {
+    } else if snapshot.aggregate != .failed, state.summaryRevision != nil || state.lastSync == nil {
       snapshot.passStatus = .waiting
     }
     return snapshot

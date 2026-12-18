@@ -3,6 +3,20 @@ import Foundation
 import Supabase
 
 extension SupabaseSyncTransport {
+  static func observe(
+    _ statuses: AsyncStream<RealtimeChannelStatus>, subscribed: @Sendable () async throws -> Void
+  ) async throws {
+    var joined = false
+    for await status in statuses {
+      if status == .subscribed {
+        joined = true
+        try await subscribed()
+      } else if joined && status == .unsubscribed {
+        throw SyncFailure.unavailable
+      }
+    }
+  }
+
   func listen(
     onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
     onInsert: @escaping @Sendable (SyncScope, SyncRow) async throws -> Void
@@ -17,18 +31,19 @@ extension SupabaseSyncTransport {
     let statuses = channel.statusChange
     do {
       try await channel.subscribeWithError()
+      let socket = client.realtimeV2.statusChange
       try await withThrowingTaskGroup(of: Void.self) { group in
         group.addTask {
-          var joined = false
-          for await status in statuses {
+          try await Self.observe(statuses) {
             try checkAccount()
-            if status == .subscribed {
-              joined = true
-              try await request(scope: scope) { _ in }
-              try await onSubscribed(scope)
-            } else if joined && status == .unsubscribed {
-              throw SyncFailure.unavailable
-            }
+            try await request(scope: scope) { _ in }
+            try await onSubscribed(scope)
+          }
+        }
+        group.addTask {
+          // A socket outage may not reset the channel until the next successful reconnect.
+          for await status in socket where status != .connected {
+            throw SyncFailure.unavailable
           }
         }
         group.addTask {
@@ -38,6 +53,7 @@ extension SupabaseSyncTransport {
             try await request(scope: scope) { _ in }
             try await onInsert(scope, record.row(in: scope))
           }
+
         }
         defer { group.cancelAll() }
         try await group.next()
