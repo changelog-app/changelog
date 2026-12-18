@@ -315,9 +315,10 @@ class StopTests(unittest.TestCase):
     existing = ()
     status = ()
 
-    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=()):
+    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked"):
         from scripts.factory import repair
         pr = PR | {"labels": [{"name": label} for label in labels], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
+                   "mergeable_state": state,
                    "head": {"sha": head, "ref": "copilot/x", "repo": REPOSITORY},
                    "base": {"sha": BASE, "ref": "main", "repo": REPOSITORY | {"id": 1}}}
         runs = runs or [self.RED]
@@ -486,6 +487,25 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[third, self.RED, older], head="e" * 40)
         self.assertIn(f"<!-- factory-ci-round:v1:7:{'e' * 40}:1 -->", str(posts))
         self.assertIn((f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
+        self.existing = ()
+
+    def test_conflicting_red_head_gets_conflict_repair_before_diagnosis_or_stall(self):
+        # #409 02ea1af: unparked 19:18:23 for conflict repair, stalled 19:18:42 on the stale red; no nudge went out.
+        from scripts.factory import diagnose
+        def bot(body):
+            return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body,
+                    "created_at": "2026-01-01T06:00:00Z", "updated_at": "2026-01-01T06:00:00Z"}
+        rounds = [bot(f"<!-- factory-ci-round:v1:7:{sha}:1 -->") for sha in ("c" * 40, HEAD)]
+        failed = [*rounds, bot(diagnose.REQUEST.format(HEAD)), bot(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")]
+        nudge = bot(f"<!-- factory-watchdog:conflict:v1:{HEAD}:{BASE} -->")
+        older = self.RED | {"id": 4, "head_sha": "c" * 40}
+        for existing, state, acts in ((rounds, "dirty", False), (failed, "dirty", False),
+                                      (failed + [nudge] * 3, "dirty", True), (failed, "blocked", True)):
+            with self.subTest(comments=len(existing), state=state):
+                self.existing, posts = existing, []
+                self.run_stop(lambda path, method, body: posts.append(path), runs=[self.RED, older], state=state)
+                acted = {f"repos/{REPO}/issues/7/labels", f"repos/{REPO}/actions/workflows/factory-diagnose.lock.yml/dispatches"}
+                self.assertEqual(bool(acted & set(posts)), acts, posts)
         self.existing = ()
 
     def test_stall_from_before_diagnosis_gets_one_diagnosis_and_one_more_round(self):
