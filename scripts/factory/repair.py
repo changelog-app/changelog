@@ -65,12 +65,6 @@ def main(mode):
         guardrail_report.rerun_main(request)
     except (KeyError, ValueError, TypeError, RuntimeError, OSError) as error:
         print(f"::warning::Main CI re-run check skipped ({type(error).__name__}).")
-    try:
-        moved = guardrail_report.home_fallback(request)
-        if moved:
-            print(f"Home Mac never started a job; re-ran on GitHub-hosted: {moved}")
-    except (KeyError, ValueError, TypeError, RuntimeError, OSError) as error:
-        print(f"::warning::Home runner fallback skipped ({type(error).__name__}).")
     if checked and os.environ.get("CHECK_REPAIR_HEALTH") == "true":
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print("checked=" + json.dumps(checked, separators=(",", ":")), file=output)
