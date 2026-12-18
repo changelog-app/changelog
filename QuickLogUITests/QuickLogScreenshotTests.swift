@@ -146,6 +146,7 @@ final class QuickLogScreenshotTests: XCTestCase {
       .light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
     let night = try captureIncreasedContrastEstimate(
       .night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
+    try checkIncreasedContrastDelete()
     [light, night].forEach(add)
   }
 

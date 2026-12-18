@@ -103,13 +103,19 @@ a temporary broadcast channel and a dummy authorization code.
 `supabase/functions/_shared/apns.ts` signs APNs requests. Isolates share one
 provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
-More holds Caregivers, Account and Diagnostics
-([owner choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040)).
-The app's `AccountService` handles Apple authorization and the Supabase session.
+Today, Timeline and Growth are the only tabs. Today's gear opens Settings.
+Account and Caregivers are its first rows. About holds diagnostics.
+[#345](https://github.com/changelog-app/changelog/issues/345) supersedes
+[#283 choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040).
+The app root loads one `AccountHolder` for Settings and foreground practice sync.
+Closing Settings does not reset the caregiver flow, deletion recovery or cleanup.
+`AccountService` handles Apple authorization and the Supabase session.
 Signing in never shares the real journal. Returning members resume their
 practice log after enrollment checks. The `delete-account` function revokes
 Apple authorization before deleting server data. The app handles local erasure
-separately. Diagnostics shows account state without an identifier.
+separately. About shows account status. Copy diagnostics includes only the state
+word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
+Neither includes an email, Apple subject or account ID.
 
 Caregivers uses the signed-in account for log membership. An invite grants a
 pending membership; only the owner can approve it. Decline deletes the pending

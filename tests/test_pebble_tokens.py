@@ -61,11 +61,16 @@ class PebbleTokenTests(unittest.TestCase):
             ("logButtonLabel", "logButtonFill", 4.5),
             ("logButtonGlyph", "logButtonFill", 3),
             ("stopLabel", "stopFill", 4.5),
+            ("destructiveText", "surfaceRaised", 4.5),
+            ("destructiveText", "sheetBackground", 4.5),
             ("estimateOutline", "background", 3),
             ("tabInactive", "mockGlassBar", 4.5),
         )
         for mode, colors in TOKENS["color"].items():
-            night_pair = (("controlOutline", "background", 3),) if mode == "night" else ()
+            night_pair = (
+                ("controlOutline", "background", 3),
+                ("nightStopOutline", "background", 3),
+            ) if mode == "night" else ()
             for foreground, background, target in pairs + night_pair:
                 with self.subTest(mode=mode, foreground=foreground, background=background):
                     surface = colors[background]

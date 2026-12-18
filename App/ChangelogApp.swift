@@ -20,11 +20,10 @@ struct ChangelogApp: App {
 }
 
 struct PebbleRoot: View {
-  private enum Page { case today, timeline, growth, more }
+  private enum Page { case today, timeline, growth }
 
   @State private var runtime: PracticePushRuntime
   private var store: QuickLogStore { runtime.store }
-  private var account: any AccountService { runtime.account }
   private var caregiverFlow: CaregiverFlow? { runtime.flow }
   private var live: PracticeLiveSync { runtime.live }
   @Environment(\.colorScheme) private var colorScheme
@@ -32,6 +31,7 @@ struct PebbleRoot: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
+  @State private var account = AccountHolder()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
@@ -56,7 +56,7 @@ struct PebbleRoot: View {
       let palette = Pebble.palette(for: mode)
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
-          navigation(palette) { QuickLogView(store: store, now: now) }
+          navigation(palette) { QuickLogView(store: store, account: account, now: now) }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
@@ -65,11 +65,6 @@ struct PebbleRoot: View {
         }
         Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
           journalNavigation(palette) { GrowthScreen(store: store) }
-        }
-        Tab("More", systemImage: "ellipsis", value: Page.more) {
-          journalNavigation(palette) {
-            MoreScreen(store: store, account: account, caregiverFlow: caregiverFlow)
-          }
         }
       }
       .tabBarMinimizeBehavior(.never)
@@ -99,6 +94,10 @@ struct PebbleRoot: View {
     .task { await BackupFiles.shared.cleanStaleExports() }
     .environment(live)
     .task {
+      if account.service == nil {
+        account.load(runtime: runtime)
+        if caregiverFlow?.currentUser == nil { await caregiverFlow?.refresh() }
+      }
       if let caregiverFlow {
         await live.observeAccounts(flow: caregiverFlow) {
           runtime.accountChanged()
