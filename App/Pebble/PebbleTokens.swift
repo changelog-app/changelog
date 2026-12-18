@@ -46,6 +46,7 @@ struct PebblePalette {
   let logButtonGlyph: Color
   let stopFill: Color
   let stopLabel: Color
+  let destructiveText: Color
   let estimateOutline: Color
   let tabInactive: Color
   let tabSelected: Color
@@ -77,6 +78,7 @@ struct PebblePalette {
     logButtonGlyph: Color(rgb: 0x8E5212),
     stopFill: Color(rgb: 0x9A4C1C),
     stopLabel: Color(rgb: 0xFFFFFF),
+    destructiveText: Color(rgb: 0x9A4C1C),
     estimateOutline: Color(rgb: 0x957F62),
     tabInactive: Color(rgb: 0x62513C),
     tabSelected: Color(rgb: 0x2E2418),
@@ -102,6 +104,7 @@ struct PebblePalette {
     logButtonGlyph: Color(rgb: 0xF2B565),
     stopFill: Color(rgb: 0xF2B565),
     stopLabel: Color(rgb: 0x2A1A06),
+    destructiveText: Color(rgb: 0xF2B565),
     estimateOutline: Color(rgb: 0x756650),
     tabInactive: Color(rgb: 0xC2B29C),
     tabSelected: Color(rgb: 0xF5EADB),
@@ -127,6 +130,7 @@ struct PebblePalette {
     logButtonGlyph: Color(rgb: 0xE8A15E),
     stopFill: Color(rgb: 0x2C1B0B),
     stopLabel: Color(rgb: 0xF0AC68),
+    destructiveText: Color(rgb: 0xF0AC68),
     estimateOutline: Color(rgb: 0x7C5634),
     tabInactive: Color(rgb: 0xA87244),
     tabSelected: Color(rgb: 0xE8A15E),

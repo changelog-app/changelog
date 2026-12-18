@@ -35,7 +35,7 @@ private struct LocalJournalRoot: View {
 }
 
 struct PebbleRoot: View {
-  private enum Page { case today, timeline, growth, more }
+  private enum Page { case today, timeline, growth }
 
   let store: QuickLogStore
   @Environment(\.colorScheme) private var colorScheme
@@ -43,8 +43,7 @@ struct PebbleRoot: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
-  @State private var account: (any AccountService)?
-  @State private var caregiverFlow: CaregiverFlow?
+  @State private var account = AccountHolder()
   @State private var live = PracticeLiveSync()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
@@ -70,7 +69,7 @@ struct PebbleRoot: View {
       let palette = Pebble.palette(for: mode)
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
-          navigation(palette) { QuickLogView(store: store, now: now) }
+          navigation(palette) { QuickLogView(store: store, account: account, now: now) }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
@@ -79,11 +78,6 @@ struct PebbleRoot: View {
         }
         Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
           journalNavigation(palette) { GrowthScreen(store: store) }
-        }
-        Tab("More", systemImage: "ellipsis", value: Page.more) {
-          journalNavigation(palette) {
-            MoreScreen(store: store, account: account, caregiverFlow: caregiverFlow)
-          }
         }
       }
       .tabBarMinimizeBehavior(.never)
@@ -113,30 +107,23 @@ struct PebbleRoot: View {
     .task { await BackupFiles.shared.cleanStaleExports() }
     .environment(live)
     .task {
-      if account == nil {
-        let service = AccountServices.make { erase in
-          await live.stop()
-          try await store.cleanUpAccount(eraseThisIPhone: erase)
-        }
-        account = service
-        if let directory = store.accountFiles?.directory {
-          caregiverFlow = CaregiversScreen.makeFlow(
-            store: store, account: service, directory: directory)
-          if caregiverFlow?.currentUser == nil { await caregiverFlow?.refresh() }
-        }
+      if account.service == nil {
+        account.load(store: store, live: live)
+        if account.caregiverFlow?.currentUser == nil { await account.caregiverFlow?.refresh() }
       }
-      if let caregiverFlow { await live.observeAccounts(flow: caregiverFlow) }
+      if let flow = account.caregiverFlow { await live.observeAccounts(flow: flow) }
     }
-    .task(id: scenePhase == .active ? caregiverFlow?.liveMembership : nil) {
-      guard scenePhase == .active, let caregiverFlow, let member = caregiverFlow.liveMembership
+    .task(id: scenePhase == .active ? account.caregiverFlow?.liveMembership : nil) {
+      guard scenePhase == .active, let flow = account.caregiverFlow,
+        let member = flow.liveMembership
       else {
         await live.stop()
         return
       }
-      await live.start(flow: caregiverFlow, member: member)
+      await live.start(flow: flow, member: member)
     }
-    .task(id: scenePhase == .active ? caregiverFlow?.currentUser : nil) {
-      if scenePhase == .active { await caregiverFlow?.refresh() }
+    .task(id: scenePhase == .active ? account.caregiverFlow?.currentUser : nil) {
+      if scenePhase == .active { await account.caregiverFlow?.refresh() }
     }
     .onReceive(openToday) { _ in
       page = .today

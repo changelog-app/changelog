@@ -186,7 +186,7 @@ final class QATour {
   }
 
   func pressSettingsAction(_ id: String) throws {
-    let target = app.buttons[id]
+    let target = element(id)
     let scroll = app.scrollViews["settingsScroll"]
     try require(scroll)
     for _ in 0..<4 where !target.isHittable { scroll.swipeUp() }

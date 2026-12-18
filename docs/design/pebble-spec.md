@@ -221,10 +221,10 @@ Pebble's capsule and tray rules:
 | Waiting to sync | `icloud.and.arrow.up` |
 | Sync failed / save failed | `exclamationmark.circle` |
 | Retry | `arrow.counterclockwise` |
-| Caregivers (More): invite a partner or scan their QR | `person.2` |
+| Caregivers (Settings): invite a partner or scan their QR | `person.2` |
 | Add entry (Timeline nav) | `plus` |
 | Disclosure | `chevron.right` |
-| Tabs | Today `clock`, Timeline `list.bullet`, Growth `chart.line.uptrend.xyaxis`, More `ellipsis` |
+| Tabs | Today `clock`, Timeline `list.bullet`, Growth `chart.line.uptrend.xyaxis` |
 
 The custom glyphs are 24 × 24 outline paths with a 1.8 stroke and round caps and joins. Two ways to use them:
 - **Preferred:** turn them into custom SF Symbols with the SF Symbols app's template, so they follow Dynamic Type and weight.
@@ -234,7 +234,7 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 
 ## 10. Screens
 
-### Caregivers (More)
+### Caregivers (Settings)
 
 With real-data sync off, label the journal “Practice journal” and keep Today
 on the local journal. Show the invite as a QR with a text countdown. VoiceOver
@@ -247,7 +247,7 @@ stay off the shared timeline and can be exported from Settings > Export backup.
 
 ### Today (Quick log), with a feed running
 
-Today offers "Add note". Find Caregivers in More. Show
+Today offers "Add note". Find Caregivers in Settings. Show
 the start time and record ages without attribution or sync status. Debug
 practice mode adds the caregiver and sync state to each entry. Records
 stay read-only except a pump missing its amount: tap it to add the amount.
@@ -353,18 +353,20 @@ notifications and Siri.
 
 Sections, in order:
 
-1. **Next feed estimate** (`settingsEstimate`). Defaults to Off (`0` in
+1. **Account and sharing.** Account (`settingsAccount`) shows its status.
+   Caregivers (`settingsCaregivers`) opens the sharing page.
+2. **Next feed estimate** (`settingsEstimate`). Defaults to Off (`0` in
    `nextFeedIntervalMinutes`). Turning it on from Off writes `180` (3 h).
    Enabling an already-on estimate keeps its interval. Show the picker only
    while on: 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h.
-2. **Display.** Night palette: Off, On or Automatic. Keep `nightPalette`.
-3. **Units.** Bottle: mL or fl oz (`bottleVolumeUnit`). Growth: kg and cm
+3. **Display.** Night palette: Off, On or Automatic. Keep `nightPalette`.
+4. **Units.** Bottle: mL or fl oz (`bottleVolumeUnit`). Growth: kg and cm
    or lb and in (`growthUnits`). Backup includes both preferences.
-4. **Data.** Export backup (`settingsExport`) and Restore backup
+5. **Data.** Export backup (`settingsExport`) and Restore backup
    (`settingsRestore`) push shared backup screens. Offer Import from
    Huckleberry when available.
-5. **About.** Show "Version X (Y)" (`versionFooter`) here, not on Today.
-   Show sync status when sync exists, independent of More tab diagnostics.
+6. **About.** Show "Version X (Y)" (`versionFooter`), then the account status
+   (`diagnosticsAccount`). Show sync status when sync exists.
    Show "Last backup shared" with its time when known.
 
 Keep all existing preference keys and values. The only new key is
@@ -373,9 +375,10 @@ It stays on device, out of backups and sync. Sharing does not prove a file
 can be restored.
 
 Copy diagnostics (`copyDiagnostics`) is optional and user-initiated. Copy only
-app version, build, iOS version, sync state (`off`, `synced`, `waiting`, `failed`)
-and whether a backup was shared (yes/no). No journal content, timestamps,
-counts, preferences, names, notes, device name or IDs. Keep the pasteboard
+app version, build, iOS version, sync state (`off`, `synced`, `waiting`, `failed`),
+whether a backup was shared (yes/no), and the [account state word](account-addendum.md#about-section)
+([owner choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
+No journal content, timestamps, counts, preferences, names, notes, device name or IDs. Keep the pasteboard
 local to the device and expire the copy after 10 minutes.
 
 ### Huckleberry import
@@ -466,9 +469,8 @@ confirmation. Use the active Pebble palette throughout.
 - Label "Add note" on Today and "Add entry" on Timeline.
 
 ### Tab bar
-- Native `TabView` with the `Tab` API: Today, Timeline, Growth and More.
-  More holds Caregivers, Account and Diagnostics
-  ([owner choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040)).
+- Native `TabView` with the `Tab` API: Today, Timeline and Growth.
+  The Today gear opens Settings ([#345](https://github.com/changelog-app/changelog/issues/345)).
 - `.tint(palette.tabSelected)`. At night, set inactive icons and labels to `tabInactive` (`#A87244`) in all tab item layouts, for both standard and scroll-edge appearances. Restore both appearances when leaving night. Keep the native glass background.
 - iOS 26 Liquid Glass ignores `unselectedItemTintColor` and normal-state appearance colours. Unselected items keep system vibrancy, near-white over the night background. #300 measured 3600 near-white pixels in Timeline and Growth, unchanged across image swap, glyph tint and appearance. The night tab check covers app-drawn pixels: the selected item is amber, and the bar outside unselected items has no near-white.
 
