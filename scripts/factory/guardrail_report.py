@@ -3,7 +3,6 @@
 from datetime import datetime, timedelta, timezone
 import fnmatch
 import re
-import time
 from urllib.parse import urlencode
 
 from . import diagnose
@@ -142,53 +141,6 @@ def starved_out(where, run):
     return (f"{where} CI at {run['head_sha'][:7]} never got a runner in {WINDOW.seconds // 3600} h of re-runs; "
             "re-runs stopped. A push starts a new window."
             f"\n\n<!-- factory-ci-starved:v1:{run['head_sha']} -->")
-
-
-HOME = "changelog-home"
-HOME_WAIT, HOME_RECENT = timedelta(minutes=10), timedelta(hours=1)
-UNSTARTED = {"queued", "waiting", "pending", "requested"}
-
-
-def home_fallback(request, now=None, sleep=time.sleep):
-    """Owner 2026-12-18: the home Mac is an accelerator, never a dependency. A ci.yml home job still without a
-    runner after HOME_WAIT → cancel its run, then re-run it whole while it is still the PR's head (or the newest
-    nightly); ci.yml pick sees the unstarted home job in the previous attempt and picks GitHub-hosted Macs."""
-    now = now or datetime.now(timezone.utc)
-
-    def jobs(run):
-        return request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
-
-    def ours(run):
-        return run["path"] == CI and run["event"] in ("pull_request", "workflow_dispatch")
-
-    cancelled = []
-    for status in ("queued", "in_progress"):
-        for run in request("GET", f"actions/workflows/ci.yml/runs?status={status}&per_page=50")["workflow_runs"]:
-            if ours(run) and any(HOME in (j.get("labels") or []) and j["status"] in UNSTARTED
-                                 and not j.get("runner_name") and now - _time(j["created_at"]) >= HOME_WAIT
-                                 for j in jobs(run)):
-                request("POST", f"actions/runs/{run['id']}/cancel", {})
-                cancelled.append(run["id"])
-    if cancelled:
-        sleep(20)
-    moved = []
-    for run in request("GET", "actions/workflows/ci.yml/runs?status=cancelled&per_page=30")["workflow_runs"]:
-        if not ours(run) or now - _time(run["updated_at"]) > HOME_RECENT or not any(
-                HOME in (j.get("labels") or []) and j["conclusion"] == "cancelled" and not j.get("runner_name")
-                and j.get("completed_at") and _time(j["completed_at"]) - _time(j["created_at"]) >= HOME_WAIT
-                for j in jobs(run)):
-            continue
-        if run["event"] == "pull_request":
-            prs = run.get("pull_requests") or []
-            if len(prs) != 1 or request("GET", f"pulls/{int(prs[0]['number'])}")["head"]["sha"] != run["head_sha"]:
-                continue
-        else:
-            newest = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=1")
-            if run["head_branch"] != "main" or [r["id"] for r in newest["workflow_runs"]] != [run["id"]]:
-                continue
-        request("POST", f"actions/runs/{run['id']}/rerun", {})
-        moved.append(run["id"])
-    return moved
 
 
 def rerun_main(request, now=None):
