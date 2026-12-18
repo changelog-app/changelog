@@ -151,17 +151,27 @@ extension QuickLogScreenshotTests {
       }
     }
 
-    tabs["Growth"].tap()
+    shots += try captureGrowthEntries(app, mode: mode, palette: palette)
+    tabs["Today"].tap()
+    return shots
+  }
+
+  @MainActor
+  private func captureGrowthEntries(
+    _ app: XCUIApplication, mode: String, palette: Palette
+  ) throws -> [XCTAttachment] {
+    app.tabBars.buttons["Growth"].tap()
     XCTAssertTrue(app.navigationBars["Growth"].exists)
     let measurement = row("growthRow", labeled: Self.convertedMeasurement, in: app)
     XCTAssertTrue(measurement.waitForExistence(timeout: 10))
     XCTAssertTrue(measurement.isHittable)
     let picker = app.segmentedControls["growthDisplayUnits"]
     XCTAssertTrue(picker.buttons["Metric"].isSelected)
-    shots.append(
+    var shots = [
       try capture(
         app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-1", palette: palette,
-        pinnedTray: mode == "ax"))
+        pinnedTray: mode == "ax")
+    ]
     if mode == "light" || mode == "night" {
       XCTAssertTrue(row("growthRow", labeled: Self.measurement, in: app).isHittable)
       picker.buttons["Imperial"].tap()
@@ -174,7 +184,6 @@ extension QuickLogScreenshotTests {
           app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-2", palette: palette))
       picker.buttons["Metric"].tap()
     }
-    tabs["Today"].tap()
     return shots
   }
 }
