@@ -72,14 +72,17 @@ struct PebbleRoot: View {
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
           navigation(palette) { QuickLogView(store: store, now: now) }
+            .id(store.eraseGeneration)
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
             TimelineScreen(store: store, now: now)
           }
+          .id(store.eraseGeneration)
         }
         Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
           journalNavigation(palette) { GrowthScreen(store: store) }
+            .id(store.eraseGeneration)
         }
         Tab("More", systemImage: "ellipsis", value: Page.more) {
           journalNavigation(palette) {

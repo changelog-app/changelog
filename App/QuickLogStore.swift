@@ -39,6 +39,7 @@ final class QuickLogStore {
   private(set) var resultID: UUID?
   private(set) var failures: [CareEvent] = []
   private(set) var savedCount = 0
+  private(set) var eraseGeneration = UUID()
   private(set) var failedCount = 0
   #if DEBUG && targetEnvironment(simulator)
     var qaFailNextStop = false
@@ -271,6 +272,7 @@ extension QuickLogStore {
       confirmedPumpStop = nil
       resumedNursing = false
       timelinePastPumpPresented = false
+      eraseGeneration = UUID()
       show(nil)
       project([])
     }
