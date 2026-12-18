@@ -6,6 +6,20 @@ import Foundation
   import Glibc
 #endif
 
+extension GrowthMeasurement {
+  // Old writers checked weight in pounds, not grams. A valid old weight can overflow in grams.
+  var isValidForRestore: Bool {
+    if let weight {
+      guard weight.value > 0, weight.value.isFinite, weight.value(in: .pounds).isFinite else {
+        return false
+      }
+    }
+    let lengths = [length, headCircumference].compactMap { $0 }
+    return (weight != nil || !lengths.isEmpty)
+      && lengths.allSatisfy { $0.value > 0 && $0.value(in: .centimeters).isFinite }
+  }
+}
+
 extension Journal {
   var stageURL: URL {
     url.deletingLastPathComponent().appendingPathComponent(
@@ -24,16 +38,8 @@ extension Journal {
       bytes = try Data(contentsOf: url)
     }
 
-    // A v1 combined stop represents two events with one indivisible line.
-    var originalLines: [UUID: Range<Int>] = [:]
     let history = try Self.replay(bytes)
     guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
-    for line in history.lines {
-      let range = line.bytes.startIndex..<(line.bytes.endIndex + 1)
-      for (index, event) in (line.events ?? []).enumerated() {
-        originalLines[event.id] = index == 0 ? range : range.upperBound..<range.upperBound
-      }
-    }
     // A backup must stand on its own. Local entries cannot supply missing correction or stop targets.
     try validateRestoreHistory(events)
     let merged = try Self.merge(history.events, events)
@@ -45,6 +51,15 @@ extension Journal {
       try validateRestoreHistory(merged) { first, second in
         (local.contains(first) && local.contains(second))
           || (incoming.contains(first) && incoming.contains(second))
+      }
+    }
+
+    // A v1 combined stop represents two events with one indivisible line.
+    var originalLines: [UUID: Range<Int>] = [:]
+    for line in history.lines {
+      let range = line.bytes.startIndex..<(line.bytes.endIndex + 1)
+      for (index, event) in (line.events ?? []).enumerated() {
+        originalLines[event.id] = index == 0 ? range : range.upperBound..<range.upperBound
       }
     }
 
@@ -83,7 +98,7 @@ extension Journal {
           }
         default:
           // An already-stopped outcome suppresses a new append, not a stored sync record.
-          _ = try validate(event, expecting: nil, events: prefix)
+          _ = try validate(event, expecting: nil, events: prefix, restoring: true)
         }
       } catch {
         throw JournalError.restoreConflict

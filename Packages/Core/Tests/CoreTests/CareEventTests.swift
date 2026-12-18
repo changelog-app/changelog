@@ -49,11 +49,17 @@ import Testing
   #expect(summary.lastNursing == nil)
 }
 
-@Test func growthConversionsPreserveEnteredUnits() throws {
+@Test func growthCanonicalizesWithoutDisplayRounding() throws {
   let weight = Weight(value: 10, unit: .pounds)
   let length = Length(value: 20, unit: .inches)
   let head = Length(value: 38.1, unit: .centimeters)
   let measurement = GrowthMeasurement(weight: weight, length: length, headCircumference: head)
+  #expect(weight.unit == .grams)
+  #expect(weight.value == 10 * 453.59237)
+  #expect(length.unit == .centimeters)
+  #expect(length.value == 20 * 2.54)
+  let precise = Weight(value: 4.200123456789, unit: .kilograms)
+  #expect(precise.value == 4.200123456789 * 1000)
   #expect(abs(weight.value(in: .kilograms) - 4.5359237) < 1e-10)
   #expect(abs(Weight(value: 4.5359237, unit: .kilograms).value(in: .pounds) - 10) < 1e-10)
   #expect(abs(length.value(in: .centimeters) - 50.8) < 1e-10)

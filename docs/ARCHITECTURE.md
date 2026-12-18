@@ -69,7 +69,12 @@ earliest stop, held follow-ups, causal corrections
 on a closed session writes nothing and returns `alreadyStopped`.
 Summary reads that projection for last-logged times and `openSessions`; newest
 open per kind fills Today. Only bottles and nursing affect the next-feed estimate.
-Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.
+Growth filters the projection for measurements. New readings use grams and centimeters;
+Growth and Timeline share one display preference. The app runs the local
+[growth upgrade](decisions/0002-storage.md#growth-and-notes) before edits and
+keeps the original journal for seven days if rewritten. A journal-side receipt
+prevents later imports or sync deliveries from being rewritten on relaunch.
+Notes never enter Siri replies or widget snapshots.
 Debug launch argument `-syncPractice fake` selects a separate, seeded
 `PracticeJournal/events.jsonl`. `SyncSession` owns the journal and transport;
 the real journal has no transport. Practice writes never publish widget snapshots.
@@ -501,7 +506,13 @@ controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
 scripts ci-ios runs; pinned by test, grows only); any doubt runs it. PR shards wait
 on ubuntu `paths` (retro 2026-12-17: 878 Mac-min/2 days on superseded pushes): 4 min,
 then while Copilot's session still works (≤60 min); a newer push cancels the run
-before any Mac. Session check fails → start. Main push reuses
+before any Mac. Session check fails → start. Owner 2026-12-18 Mac budget: then `paths` waits for
+this run's ci-core (≤20 min); red → `core=failed`, both shards skip and gate `ci-ios` fails naming
+ci-core (12/191 PR runs took a Mac with ci-core red: 171 Mac-min/day). `ci-ios-screens` runs only
+when a changed path draws (`ci_paths.SCREENS`, or App/Controls/Shared Swift declaring a View, Shape,
+style, Widget or App; deleted Swift counts): 4 of the last 30 idea PRs skip it. Merge group and nightly
+qa-tour are the backstop. `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
+Main push reuses
 merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does

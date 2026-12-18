@@ -182,6 +182,8 @@ extract() {
           else ["growth", "quick-log", "timeline"] end))
       | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
       | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
+      | select(if $mode == "light" or $mode == "night" then
+          any($pages[]; .screen == "growth" and .page == "2") else true end)
       | map(select(.page == "practice")) as $practice
       | select(($practice | map(.screen) | sort) ==
           (if $mode == "night-ax" or ($mode | startswith("contrast-"))

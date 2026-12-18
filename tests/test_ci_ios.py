@@ -198,22 +198,26 @@ printf '%s\\n' "$@" >> build-args
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         gate = jobs["ci-ios"]
         self.assertEqual(gate["needs"], ["proof", "paths", "ci-ios-test", "ci-ios-screens"])
-        self.assertEqual(gate["if"], jobs["ci-ios-test"]["if"])
+        # Owner 2026-12-18 Mac budget: a red ci-core skips the shard but the gate still runs and fails.
+        self.assertEqual(gate["if"], jobs["ci-ios-test"]["if"].replace(" && needs.paths.outputs.core != 'failed'", ""))
         self.assertIn("github.event_name == 'pull_request'", jobs["ci-ios-screens"]["if"])
         [step] = gate["steps"]
-        for event, test, screens, ok in (
-            ("pull_request", "success", "success", True),
-            ("pull_request", "success", "skipped", False),
-            ("pull_request", "success", "failure", False),
-            ("pull_request", "failure", "success", False),
-            ("pull_request", "cancelled", "success", False),  # Starved shard: not a pass.
-            ("merge_group", "success", "skipped", True),
-            ("merge_group", "failure", "skipped", False),
-            ("push", "success", "skipped", True),
+        for event, test, screens, ok, extra in (
+            ("pull_request", "success", "success", True, {}),
+            ("pull_request", "success", "skipped", False, {}),
+            ("pull_request", "success", "failure", False, {}),
+            ("pull_request", "failure", "success", False, {}),
+            ("pull_request", "cancelled", "success", False, {}),  # Starved shard: not a pass.
+            ("pull_request", "success", "skipped", True, {"WANT_SCREENS": "false"}),  # No changed path draws.
+            ("pull_request", "success", "success", False, {"WANT_SCREENS": "false"}),
+            ("pull_request", "skipped", "skipped", False, {"CORE": "failed"}),  # Red ci-core: no Mac, still red.
+            ("merge_group", "success", "skipped", True, {}),
+            ("merge_group", "failure", "skipped", False, {}),
+            ("push", "success", "skipped", True, {}),
         ):
-            with self.subTest(event=event, test=test, screens=screens):
+            with self.subTest(event=event, test=test, screens=screens, extra=extra):
                 result = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True,
-                                        env=os.environ | {"EVENT": event, "TEST": test, "SCREENS": screens})
+                                        env=os.environ | {"EVENT": event, "TEST": test, "SCREENS": screens} | extra)
                 self.assertEqual(result.returncode == 0, ok, result.stdout)
 
     def test_failed_background_boot_stops_before_any_test(self):
@@ -253,6 +257,7 @@ printf '%s\\n' "$@" >> build-args
 class QuickLogScreenshotExportTests(unittest.TestCase):
     shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
              for mode in ("light", "dark", "night", "ax")]
+    shots += ["growth-light-2", "growth-night-2"]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "dark", "night") for state in
               ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
                "bottle-sheet", "pump-sheet", "pump-after-stop")]
@@ -339,7 +344,7 @@ esac
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
-        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-2"]
+        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-3"]
         result, exported = self.export([
             *reversed(names), "Screenshot", "quick-log-dark-10", "timeline-night-19", "growth-light-idle",
         ])

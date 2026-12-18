@@ -26,7 +26,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
     logMixedDiaper(app)
     startAXPump(app)
-    assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
+    try assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
     let axBoth = try capture(
       app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-both-bottom", palette: .light)
     try assertAXSwitchLabels(app, palette: .light)
@@ -104,6 +104,34 @@ final class QuickLogScreenshotTests: XCTestCase {
     let app = try launchOnFreshSimulator(
       .light, arguments: ["-syntheticJournal", "-syntheticKeepSavedBanner"])
     exerciseTimelineNote(app)
+  }
+
+  @MainActor
+  func testMeasurementSaveRejectsFiniteInputOutsideBaseUnitRange() throws {
+    let app = try launchOnFreshSimulator(
+      .light,
+      arguments: [
+        "-syntheticJournal", "-syntheticKeepSavedBanner", "-AppleLanguages", "(en)",
+        "-AppleLocale", "en_US",
+      ])
+    app.tabBars.buttons["Growth"].tap()
+    app.buttons["addMeasurement"].tap()
+    app.segmentedControls["measurementUnits"].buttons["Imperial"].tap()
+    let head = app.textFields["measurementHead"]
+    head.tap()
+    // 10^308 inches is finite, but its centimeter conversion overflows.
+    head.typeText("1" + String(repeating: "0", count: 308))
+    let warning = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == %@", "Measurement is out of range.")).firstMatch
+    XCTAssertTrue(warning.waitForExistence(timeout: 10))
+    let save = app.buttons["entrySave"]
+    XCTAssertFalse(save.isEnabled)
+
+    head.typeText(XCUIKeyboardKey.delete.rawValue)
+    XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    XCTAssertTrue(warning.waitForNonExistence(timeout: 5))
+    save.tap()
+    assertSaved("Measurement saved on this iPhone", in: app)
   }
 
   @MainActor

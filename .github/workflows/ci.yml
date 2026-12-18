@@ -170,7 +170,7 @@ jobs:
     # Main push reuses merge-group ci-ios by SHA (coordinator 2026-12-15): runs on main only without that proof.
     # Owner 2026-12-15: PRs and merge groups touching no TRIGGERS path (scripts/ci_paths.py) skip it.
     needs: [proof, paths]
-    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
+    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -222,8 +222,10 @@ jobs:
   ci-ios-screens:
     name: ci-ios-screens
     # PR capture only: merge groups and main run the suite once in ci-ios-test, where capture tests skip.
+    # Owner 2026-12-18 Mac budget: only for PRs that touch a screen (scripts/ci_paths.py SCREENS); nightly qa-tour
+    # and the merge group are the backstop.
     needs: [paths]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.screens != 'false' }}
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -281,9 +283,15 @@ jobs:
           EVENT: ${{ github.event_name }}
           TEST: ${{ needs.ci-ios-test.result }}
           SCREENS: ${{ needs.ci-ios-screens.result }}
+          WANT_SCREENS: ${{ needs.paths.outputs.screens }}
+          CORE: ${{ needs.paths.outputs.core }}
         run: |
+          if [ "$CORE" = failed ]; then
+            echo "::error::ci-core failed on this head, so the iOS shards did not run. Fix ci-core first."
+            exit 1
+          fi
           screens=skipped
-          if [ "$EVENT" = pull_request ]; then screens=success; fi
+          if [ "$EVENT" = pull_request ] && [ "$WANT_SCREENS" != false ]; then screens=success; fi
           if [ "$TEST" != success ] || [ "$SCREENS" != "$screens" ]; then
             echo "::error::ci-ios-test $TEST, ci-ios-screens $SCREENS (need success, $screens). See the shard jobs."
             exit 1
@@ -317,12 +325,14 @@ jobs:
     # cancels the run before it takes a Mac.
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 90
     permissions:
       contents: read
       pull-requests: read
     outputs:
       skip: ${{ steps.paths.outputs.skip }}
+      screens: ${{ steps.paths.outputs.screens }}
+      core: ${{ steps.debounce.outputs.core }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -337,7 +347,9 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: python3 -I scripts/ci_paths.py skip | tee -a "$GITHUB_OUTPUT"
-      - name: Wait for the last push and Copilot's session
+      # Owner 2026-12-18 Mac budget: then this run's ci-core; red → `core=failed`, the shards skip.
+      - name: Wait for the last push, Copilot's session and ci-core
+        id: debounce
         if: github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -374,7 +386,7 @@ jobs:
         run: |
           # macOS capacity (2026-12-16: 5 factory-only main builds queued ahead of app ci-ios): the
           # ci-ios path rule (owner 2026-12-15) applies; any doubt builds; the sweep builds HEAD.
-          if [ "$EVENT_NAME" = push ] && [ "$(python3 -I scripts/ci_paths.py skip)" = skip=true ]; then
+          if [ "$EVENT_NAME" = push ] && [ "$(python3 -I scripts/ci_paths.py skip | head -n 1)" = skip=true ]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi

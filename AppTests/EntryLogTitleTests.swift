@@ -22,15 +22,20 @@ struct EntryLogTitleTests {
     #expect(pump.logTitle(in: .fluidOunces, spoken: true) == "Pump, \(1.formatted()) fluid ounce")
   }
 
-  @Test func metricMeasurementUsesImperialDisplayUnits() {
+  @Test func growthRoundsVisualAndSpokenTitlesInCurrentDisplayUnits() {
     let entry = Entry.growth(
       date: Date(timeIntervalSinceReferenceDate: 0),
       measurement: GrowthMeasurement(
-        weight: Weight(value: 4.5359237, unit: .kilograms),
-        length: Length(value: 50.8, unit: .centimeters)))
-    #expect(
-      entry.logTitle(in: .milliliters, growthUnits: .imperial)
-        == "Weight \(10.formatted()) lb, Length \(20.formatted()) in")
+        weight: Weight(value: 4.2, unit: .kilograms),
+        length: Length(value: 9.5, unit: .inches)))
+    for spoken in [false, true] {
+      #expect(
+        entry.logTitle(in: .milliliters, growthUnits: .metric, spoken: spoken)
+          == "Weight \(4.2.formatted()) kg, Length \(24.13.formatted()) cm")
+      #expect(
+        entry.logTitle(in: .milliliters, growthUnits: .imperial, spoken: spoken)
+          == "Weight \(9.26.formatted()) lb, Length \(9.5.formatted()) in")
+    }
   }
 
   @Test func imperialMeasurementKeepsRecordedWeight() {

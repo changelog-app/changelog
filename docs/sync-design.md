@@ -64,7 +64,7 @@ compares it too.
 | `pumpAmount` | `stop` (stop ID or past pump ID), `amountValue`, `amountUnit` |
 | `stopUndone` | `stop` (nursing or pump stop ID) |
 | `diaper` | `diaper` (`wet`, `dirty`, `mixed`) |
-| `growth` | `measurement` with `weight?`, `length?`, `headCircumference?`; each has `value` and `unit` (`kilograms`/`pounds`, `centimeters`/`inches`) |
+| `growth` | `measurement` with `weight?` (`value`, `unit: "grams"`), `length?` and `headCircumference?` (`value`, `unit: "centimeters"`) |
 | `note` | `text` |
 | `correction` | `entry` (entry ID), `replacement` (entry object or `null` = delete), `observed` (array of event IDs) |
 
@@ -80,9 +80,13 @@ observations; they decode with `observed: []`.
 
 Rules:
 
-- Events are immutable. Equality is semantic (decoded values); never compare
-  bytes across devices. Each phone stores received lines verbatim and never
-  re-encodes another phone's event.
+- Events are immutable. Compare decoded values, not bytes, across devices.
+  Stored quantity and unit both count, including in correction replacements.
+  Receiving a line does not convert it. The separate one-time local
+  [growth upgrade](decisions/0002-storage.md#growth-and-notes) changes storage
+  units, not event IDs, dates, caregiver IDs or clocks. If the
+  converted line would exceed 4096 bytes or decode to a different event, keep
+  the readable original.
 - Keep valid unknown types, enum values and future versions verbatim. Skip
   them during replay. `Journal.skippedLineCount()` counts them; no UI yet.
 - A malformed complete line blocks reads and writes. Ignore the final fragment
