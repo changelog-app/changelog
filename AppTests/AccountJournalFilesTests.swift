@@ -20,6 +20,7 @@ struct AccountJournalFilesTests {
     let original = open()
     await original.refresh()
     #expect(await original.save(.diaper(.wet)))
+    await publisher.finishPublication()
     #expect(try CareWidgetFile.read(in: widget) != nil)
     let offline = UnconfiguredAccountService {
       try await original.cleanUpAccount(eraseThisIPhone: true)
@@ -31,9 +32,34 @@ struct AccountJournalFilesTests {
     #expect(reopened.entries.isEmpty)
     #expect(reopened.phase == .ready)
     try LocalErase.verifyAbsent([folder])
+    await publisher.finishPublication()
     #expect(try CareWidgetFile.read(in: widget) == nil)
     #expect(await reopened.save(.diaper(.dirty)))
     #expect(reopened.entries.count == 1)
+    await publisher.finishPublication()
+    #expect(try CareWidgetFile.read(in: widget) != nil)
+  }
+
+  @Test func eraseDrainsQueuedWidgetWritesAndRejectsLatePublication() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let widget = directory.appending(path: "group")
+    let publisher = SnapshotPublisher(
+      write: { try CareWidgetFile.write($0, in: widget) }, reload: {})
+    let events = [CareEvent(kind: .diaper(.wet))]
+    let files = AccountJournalFiles(directory: directory) {
+      #expect(try CareWidgetFile.read(in: widget) != nil)
+      try CareWidgetFile.erase(in: widget)
+      publisher.publish(events)
+    }
+    let store = QuickLogStore(
+      source: .local(Journal(url: directory.appending(path: "CareJournal/events.jsonl"))),
+      widgetPublisher: publisher, accountFiles: files)
+
+    publisher.publish(events)
+    try await store.cleanUpAccount(eraseThisIPhone: true)
+    await publisher.finishPublication()
+    #expect(try CareWidgetFile.read(in: widget) == nil)
   }
 
   enum Exit: CaseIterable { case signOut, cancel, failure, keep, erase }
@@ -110,7 +136,8 @@ struct AccountJournalFilesTests {
     try Data("{}".utf8).write(to: checkpoint)
     let cache = directory.appending(path: "CaregiverMembership")
     try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-    try await AccountJournalFiles(directory: directory).cleanUp(erase: erase, journal: real)
+    try await AccountJournalFiles(directory: directory).cleanUp(
+      erase: erase, journal: real, widgetPublisher: .disabled)
     #expect(!FileManager.default.fileExists(atPath: cache.path))
     #expect(!FileManager.default.fileExists(atPath: checkpoint.path))
     #expect(try await sharing.archivedLogIDs() == (erase ? [] : [joinID]))

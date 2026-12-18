@@ -23,16 +23,20 @@ struct AccountJournalFiles: Sendable {
   static let live = Self(
     directory: URL.applicationSupportDirectory, exports: .shared, widgetURL: CareWidgetFile.storeURL
   ) {
-    // Drain verified publications before erasing; none may recreate the old snapshot.
-    try SnapshotPublisher.live.queue.sync {
-      try CareWidgetFile.erase()
-      try NursingRunningFlag.erase()
-      WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
-    }
+    try CareWidgetFile.erase()
+    try NursingRunningFlag.erase()
+    WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
   }
 
-  func cleanUp(erase: Bool, journal: isolated Journal) async throws {
-    if erase { try await exports?.eraseExports() }
+  func cleanUp(
+    erase: Bool, journal: isolated Journal, widgetPublisher: SnapshotPublisher
+  ) async throws {
+    if erase { widgetPublisher.pausePublication() }
+    defer { if erase { widgetPublisher.resumePublication() } }
+    if erase {
+      await widgetPublisher.finishPublication()
+      try await exports?.eraseExports()
+    }
     let sharing = try SharingJournal.select(directory: directory, realJournal: journal)
     try await cleanPractice(erase: erase, journal: sharing)
     if erase { try eraseWidget() }

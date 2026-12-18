@@ -71,6 +71,11 @@ enum CommitResult: Equatable, Sendable {
 }
 
 struct SnapshotPublisher: Sendable {
+  private final class PublicationGate: Sendable {
+    let activeErases = Mutex(0)
+  }
+
+  private let gate = PublicationGate()
   private static let reloadPending = Mutex(false)
   static let disabled = Self(write: { _ in }, reload: {}, enabled: false)
 
@@ -103,6 +108,14 @@ struct SnapshotPublisher: Sendable {
     await withCheckedContinuation { continuation in
       queue.async { continuation.resume() }
     }
+
+    func pausePublication() {
+      gate.activeErases.withLock { $0 += 1 }
+    }
+
+    func resumePublication() {
+      gate.activeErases.withLock { $0 -= 1 }
+    }
   }
 
   private static func requestReload() {
@@ -118,13 +131,18 @@ struct SnapshotPublisher: Sendable {
   }
 
   func publish(_ events: [CareEvent]) {
-    guard enabled else { return }
-    queue.async { writeSummary(Core.Summary(events: events)) }
+    enqueue { writeSummary(Core.Summary(events: events)) }
   }
 
   func publish(_ summary: Core.Summary) {
+    enqueue { writeSummary(summary) }
+  }
+
+  private func enqueue(_ write: @escaping @Sendable () -> Void) {
     guard enabled else { return }
-    queue.async { writeSummary(summary) }
+    gate.activeErases.withLock { count in
+      if count == 0 { queue.async(execute: write) }
+    }
   }
 
   private func writeSummary(_ summary: Core.Summary) {

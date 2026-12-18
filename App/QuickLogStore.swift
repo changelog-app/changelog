@@ -255,7 +255,8 @@ extension QuickLogStore {
     let previousPhase = phase
     phase = .working
     do {
-      try await accountFiles.cleanUp(erase: eraseThisIPhone, journal: journal)
+      try await accountFiles.cleanUp(
+        erase: eraseThisIPhone, journal: journal, widgetPublisher: publisher)
     } catch {
       phase = previousPhase
       throw error
