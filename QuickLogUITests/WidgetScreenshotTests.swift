@@ -96,13 +96,24 @@ final class WidgetScreenshotTests: XCTestCase {
   private func assertPracticeWidget(
     in app: XCUIApplication, on springboard: XCUIApplication
   ) throws {
+    XCUIDevice.shared.press(.home)
+    try requireVisible(
+      section("Feed started", on: springboard), "installed running widget",
+      on: springboard, family: "large")
     app.terminate()
     app.launchArguments += ["-syncPractice", "fake"]
     app.launch()
-    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
+    let timeline = app.tabBars.buttons["Timeline"]
+    XCTAssertTrue(timeline.waitForExistence(timeout: 10))
+    timeline.tap()
+    XCTAssertTrue(
+      element("syncSummary", in: app).waitForExistence(timeout: 10), "Expected Practice")
     XCUIDevice.shared.press(.home)
     let practice = section("Changelog · Practice", on: springboard)
-    XCTAssertTrue(practice.waitForExistence(timeout: 60))
+    _ = practice.waitForExistence(timeout: 60)
+    try requireVisible(
+      practice, "Practice label after mode switch", on: springboard,
+      family: "large", wait: false)
     try requireVisible(
       section("No entries yet.", on: springboard), "empty practice widget",
       on: springboard, family: "large")
@@ -206,6 +217,9 @@ final class WidgetScreenshotTests: XCTestCase {
     }
   }
 
+}
+
+extension WidgetScreenshotTests {
   @MainActor
   private func section(_ title: String, on springboard: XCUIApplication) -> XCUIElement {
     springboard.descendants(matching: .any)

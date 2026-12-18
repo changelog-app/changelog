@@ -8,10 +8,18 @@
       return zip(args, args.dropFirst()).contains { $0 == ("-syncPractice", "fake") }
     }
 
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var widgetModeSelected = false
     @State private var store: QuickLogStore?
     @State private var unavailable = false
 
     var body: some View {
+      content.onChange(of: widgetModeSelected && scenePhase == .active) { _, ready in
+        if ready { SnapshotPublisher.reloadNow() }
+      }
+    }
+
+    @ViewBuilder private var content: some View {
       if let store {
         PebbleRoot(store: store)
       } else if unavailable {
@@ -20,7 +28,7 @@
         ProgressView("Opening practice journal")
           .task {
             do {
-              try await Self.selectWidgetMode()
+              widgetModeSelected = try await Self.selectWidgetMode()
               let hub = InMemorySyncHub()
               let partner = hub.endpoint(phone: SyncSession.partnerID)
               let bottle = CareEvent(
@@ -55,13 +63,13 @@
       }
     }
 
-    @concurrent private static func selectWidgetMode() async throws {
+    @concurrent private static func selectWidgetMode() async throws -> Bool {
       #if targetEnvironment(simulator)
         // Unsigned QA builds have neither an App Group nor a readable widget.
-        if !CareWidgetFile.hasContainer { return }
+        if !CareWidgetFile.hasContainer { return false }
       #endif
       try await CareWidgetFile.select(.practice, reload: {})
-      SnapshotPublisher.reloadNow()
+      return true
     }
 
     private static func upload(_ event: CareEvent, via transport: any SyncTransport) async throws {
