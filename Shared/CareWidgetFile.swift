@@ -40,7 +40,7 @@ enum CareWidgetFile {
     container.appending(path: "Library/Application Support/WidgetMode/mode.json")
   }
 
-  static func select(_ mode: Mode, reload: () -> Void) throws {
+  @concurrent static func select(_ mode: Mode, reload: @Sendable () -> Void) async throws {
     try select(mode, in: container, reload: reload)
   }
 

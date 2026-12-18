@@ -56,7 +56,7 @@ final class QuickLogStore {
       session = nil
     case .practice(let session):
       journal = session.journal
-      publisher = SnapshotPublisher(write: { _ in }, reload: {})
+      publisher = .disabled
       self.session = session
       self.accountFiles = nil
     }

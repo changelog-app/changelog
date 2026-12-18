@@ -120,6 +120,7 @@ struct QuickLogSyncTests {
     let feed = CareEvent(kind: .bottle(amount: nil))
     try await local.append(feed)
     await QuickLogStore(journal: local, publisher: widget).refresh()
+    widget.queue.sync {}
     let original = try #require(snapshots.withLock { $0.first })
     #expect(original.lastFeedStart == feed.date)
 
@@ -141,6 +142,7 @@ struct QuickLogSyncTests {
     await store.retrySync()
     #expect(store.summary?.openNursing?.id == start.id)
     #expect(store.attribution(for: start.id) == "Partner")
+    widget.queue.sync {}
     #expect(store.syncStatus(for: start.id) == .synced)
     #expect(snapshots.withLock { $0 } == [original])
     #expect(reloads.withLock { $0 } == 1)

@@ -7,9 +7,12 @@ struct AccountJournalFiles: Sendable {
   var eraseWidget: @Sendable () throws -> Void = {}
 
   static let live = Self(directory: URL.applicationSupportDirectory) {
-    try CareWidgetFile.erase()
-    NursingRunningFlag.publish(false)
-    WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+    // Drain verified publications before erasing; none may recreate the old snapshot.
+    try SnapshotPublisher.live.queue.sync {
+      try CareWidgetFile.erase()
+      NursingRunningFlag.publish(false)
+      WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+    }
   }
 
   func cleanUp(erase: Bool, journal: isolated Journal) async throws {

@@ -20,19 +20,21 @@ struct ChangelogApp: App {
 
 private struct LocalJournalRoot: View {
   @State private var store: QuickLogStore = {
-    try? CareWidgetFile.select(.real, reload: SnapshotPublisher.live.reload)
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.enabled { return QAHooks.makeStore() }
       if let scenario = SyntheticSaveScenario.current {
         return QuickLogStore(
           journal: scenario.journal,
-          publisher: SnapshotPublisher(write: { _ in }, reload: {}))
+          publisher: .disabled)
       }
     #endif
     return QuickLogStore(journal: CareJournal.shared)
   }()
 
-  var body: some View { PebbleRoot(store: store) }
+  var body: some View {
+    PebbleRoot(store: store)
+      .task { try? await CareWidgetFile.select(.real, reload: SnapshotPublisher.live.reload) }
+  }
 }
 
 struct PebbleRoot: View {

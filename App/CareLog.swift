@@ -1,5 +1,6 @@
 import Core
 import Foundation
+import Synchronization
 import WidgetKit
 
 #if canImport(UIKit)
@@ -7,8 +8,6 @@ import WidgetKit
 #endif
 
 #if DEBUG && targetEnvironment(simulator)
-  import Synchronization
-
   final class SyntheticSaveScenario: Sendable {
     enum Fault { case beforeAppend, afterAppend }
 
@@ -72,12 +71,17 @@ enum CommitResult: Equatable, Sendable {
 }
 
 struct SnapshotPublisher: Sendable {
+  private static let reloadPending = Mutex(false)
+  static let disabled = Self(write: { _ in }, reload: {}, enabled: false)
+
   let write: @Sendable (WidgetSnapshot) throws -> Void
   let reload: @Sendable () -> Void
   var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
   var preferences: @Sendable () -> (intervalMinutes: Int, volumeUnit: VolumeUnit) = {
     Self.preferences(in: .standard)
   }
+  private(set) var enabled = true
+  var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
 
   static func preferences(in defaults: UserDefaults) -> (
     intervalMinutes: Int, volumeUnit: VolumeUnit
@@ -88,14 +92,32 @@ struct SnapshotPublisher: Sendable {
 
   static let live = Self(
     write: { try CareWidgetFile.write($0) },
-    reload: { WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind) },
+    reload: requestReload,
     publishNursingRunning: NursingRunningFlag.publish)
 
+  private static func requestReload() {
+    let scheduled = reloadPending.withLock { pending in
+      defer { pending = true }
+      return pending
+    }
+    guard !scheduled else { return }
+    live.queue.asyncAfter(deadline: .now() + .milliseconds(250)) {
+      reloadPending.withLock { $0 = false }
+      WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+    }
+  }
+
   func publish(_ events: [CareEvent]) {
-    publish(Core.Summary(events: events))
+    guard enabled else { return }
+    queue.async { writeSummary(Core.Summary(events: events)) }
   }
 
   func publish(_ summary: Core.Summary) {
+    guard enabled else { return }
+    queue.async { writeSummary(summary) }
+  }
+
+  private func writeSummary(_ summary: Core.Summary) {
     publishNursingRunning(summary.openNursing != nil)
     let settings = preferences()
     let snapshot = WidgetSnapshot(
@@ -148,8 +170,7 @@ enum CareLog {
     return stops
   }
 
-  // Keep the read, snapshot write and reload in one journal actor turn. A later
-  // shortcut save cannot publish first and then be overwritten by this snapshot.
+  // Enqueue in journal order so a later shortcut save cannot be overwritten.
   static func load(
     journal: isolated Journal, recovering event: CareEvent? = nil, publisher: SnapshotPublisher?
   ) throws -> [CareEvent] {

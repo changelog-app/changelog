@@ -12,8 +12,9 @@ final class SnapshotProbe: Sendable {
   private let storage = Mutex<[Call]>([])
   private let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   private let written = Mutex<WidgetSnapshot?>(nil)
-  var calls: [Call] { storage.withLock { $0 } }
-  var snapshot: WidgetSnapshot? { written.withLock { $0 } }
+  private let queue = DispatchQueue(label: "SnapshotProbe")
+  var calls: [Call] { queue.sync { storage.withLock { $0 } } }
+  var snapshot: WidgetSnapshot? { queue.sync { written.withLock { $0 } } }
 
   deinit { try? FileManager.default.removeItem(at: container) }
 
@@ -30,18 +31,41 @@ final class SnapshotProbe: Sendable {
       reload: {
         do {
           let readable = try #require(try CareWidgetFile.read(in: self.container))
-          #expect(readable == self.snapshot)
+          #expect(readable == self.written.withLock { $0 })
         } catch { Issue.record(error) }
         self.storage.withLock { $0.append(.reload) }
       },
       preferences: {
         SnapshotPublisher.preferences(
           in: suite.flatMap { UserDefaults(suiteName: $0) } ?? .standard)
-      })
+      }, queue: queue)
   }
 }
 
 struct CareWidgetFileTests {
+  @MainActor
+  @Test func saveReturnsWhileWidgetWriterIsBlocked() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let release = DispatchSemaphore(value: 0)
+    let didWrite = Mutex(false)
+    let publisher = SnapshotPublisher(
+      write: { snapshot in
+        guard snapshot.lastDiaper != nil else { return }
+        #expect(!Thread.isMainThread)
+        #expect(release.wait(timeout: .now() + 5) == .success)
+        didWrite.withLock { $0 = true }
+      }, reload: {})
+    let store = QuickLogStore(journal: journal, publisher: publisher)
+    await store.refresh()
+    #expect(await store.save(.diaper(.wet)))
+    #expect(!didWrite.withLock { $0 })
+    release.signal()
+    publisher.queue.sync {}
+    #expect(didWrite.withLock { $0 })
+  }
+
   @Test func practiceSwitchHidesSeededSnapshotWithoutAJournalWrite() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
