@@ -37,9 +37,10 @@ proof of enforcement.
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up
   ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
-- Sync opt-in upgrade keeps the pre-upgrade journal beside it for 7 days,
-  same file protection, in device backups too, then deletes it
-  ([recorded choice B](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)).
+- The [sync opt-in upgrade](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)
+  and [growth unit migration](https://github.com/changelog-app/changelog/issues/377#issuecomment-7805919887)
+  keep the pre-upgrade journal beside it for 7 days with the same file protection.
+  Device backups can include it. The next open after expiry removes the local copy.
 - 2026-12-11: owner authorized publication before hardening after a scan of
   all refs, commits, issues and PRs (15 commits, no personal-term hits, only
   noreply author emails). Scan did not cover artifacts, logs, attachments or
@@ -120,8 +121,10 @@ proof of enforcement.
 - `SyncPolicy.realDataEnabled` is false. Only Debug launches with
   `-syncPractice fake` connect a separate practice journal to an in-memory
   transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
-  No network or widget snapshot receives practice entries. Siri and Controls
-  still use the local journal.
+  That demo never sends entries to the network or widget snapshot. In a
+  configured build, Caregivers talks to Supabase for membership and reads
+  approved practice log entries. It never uses the demo transport or sends
+  journal entries. Siri and Controls still use the local journal.
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
   CI; publishable key public by design.
@@ -134,7 +137,11 @@ proof of enforcement.
   Apple key theft: attacker revokes users' Apple tokens. Both: revoke at Apple,
   replace.
 - Push content passes through Apple: times and random IDs only.
-- Invites: in-person QR, 10 min, single use, owner approval. No links.
+- Invites: the camera reads a code in person. The QR contains no link, journal
+  data or account identifier. Keep the code in memory and out of diagnostics.
+  Redemption checks the practice flag and consumes the code once within ten
+  minutes. A pending member cannot read entries or approve their own request.
+  Archive keeps pre-join history outside the shared journal.
 - Paused project: availability loss only; phones keep data.
 
 ## Credentials and admission

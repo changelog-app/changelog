@@ -67,7 +67,9 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(diaper.waitForExistence(timeout: 10))
     diaper.tap()
     app.buttons["Dirty"].tap()
-    assertSaved("Dirty diaper saved on this iPhone", in: app)
+    // The 4 s banner can dismiss before a slow simulator's first query (#398 run 50202990888). The fixture holds only
+    // a wet diaper, so a dirty last-diaper row proves this save.
+    assertSavedRow("lastDiaper", prefix: "Diaper, dirty", in: app)
     openSettingsAction(screen == .export ? "settingsExport" : "settingsRestore", in: app)
     let scroll = app.scrollViews.containing(.staticText, identifier: "backupCount").firstMatch
     XCTAssertTrue(scroll.waitForExistence(timeout: 10))

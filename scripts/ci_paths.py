@@ -5,12 +5,16 @@ proof: main push → `tested=true` when the merge group for this SHA passed ci-i
        TRIGGERS changed since the newest main ancestor whose ci-ios passed.
 debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-12-17: 878 Mac-min in 2 days went
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
-       SESSION_CAP. A newer push cancels the run here, before any Mac. Doubt → proceed.
+       SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
+       `core=failed`, no Mac (owner 2026-12-18 Mac budget: 12 of 191 PR runs, 171 Mac-min/day). Doubt → proceed.
+screens: pull_request → `screens=false` only when no changed path renders a screen (owner 2026-12-18 Mac budget:
+       PR ci-ios-screens runs for screen changes; merge group and nightly qa-tour are the backstop).
 Never exits non-zero: a failed job would count as a red CI round.
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -19,9 +23,16 @@ import time
 TRIGGERS = (
     "App/", "Packages/", "Controls/", "Shared/", "Widgets/", "QATour/", "AppTests/", "QuickLogUITests/",
     "ControlIntentTests/", "Config/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
-    "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh",
+    "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
 )
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
+# Paths that render (dark, night-AX, contrast, widget captures). Data 2026-12-18: 26 of the last 30 idea PRs touched
+# one. App/Controls/Shared Swift counts when it declares something that draws; tests/test_ci_paths.py pins this.
+SCREENS = ("QuickLogUITests/", "Widgets/", "App/Pebble/", "Config/", "project.yml", "Package.resolved",
+           ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
+           "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh")
+DRAWS = re.compile(r":\s*(?:[\w.]+,\s*)*(?:View|ViewModifier|ButtonStyle|PrimitiveButtonStyle|LabelStyle|ToggleStyle|Shape"
+                   r"|Widget|WidgetBundle|ControlWidget|App)\b|\bsome (?:View|Widget|Scene)\b")
 
 
 def touches(paths):
@@ -48,16 +59,42 @@ def changed(base, head):
     return names(files)
 
 
-def skip():
+def screen(path, read):
+    """Changing `path` can change a capture. Unreadable (deleted, renamed) Swift counts."""
+    if any(path.startswith(s) if s.endswith("/") else path == s or path.endswith("/" + s) for s in SCREENS):
+        return True
+    if not path.startswith(("App/", "Controls/", "Shared/")):
+        return False
+    if not path.endswith(".swift"):
+        return True  # assets, strings, plists, entitlements
+    text = read(path)
+    return text is None or bool(DRAWS.search(text))
+
+
+def read_file(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def changed_paths():
     if os.environ["EVENT"] == "pull_request":
         files = [f for page in gh(f"pulls/{int(os.environ['PR_NUMBER'])}/files?per_page=100") for f in page]
-        paths = None if len(files) >= PR_FILES_CAP else names(files)
-    else:
-        paths = changed(os.environ["BASE_SHA"], os.environ["HEAD_SHA"])
+        return None if len(files) >= PR_FILES_CAP else names(files)
+    return changed(os.environ["BASE_SHA"], os.environ["HEAD_SHA"])
+
+
+def skip(paths):
     return paths is not None and not touches(paths)
 
 
-QUIET, SESSION_CAP, POLL = 240, 3600, 30
+def screens(paths, read=read_file):
+    return paths is None or any(screen(path, read) for path in paths)
+
+
+QUIET, SESSION_CAP, POLL, CORE_CAP = 240, 3600, 30, 1200
 COPILOT_APP = 1143301
 
 
@@ -77,11 +114,30 @@ def debounce(sleep=time.sleep, clock=time.monotonic):
             timeline = [e for page in gh(f"issues/{int(number)}/timeline?per_page=100") for e in page]
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
             print("::warning::Copilot session check failed; starting ci-ios.", file=sys.stderr)
-            return
+            break
         if not working(timeline):
-            return
+            break
         print("Copilot is still working on this PR; ci-ios waits for its session to finish.")
         sleep(POLL)
+    if core(sleep, clock) in ("failure", "timed_out"):
+        print("ci-core failed on this head; the iOS shards skip (no Mac for a red Linux check).")
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("core=failed", file=output)
+
+
+def core(sleep=time.sleep, clock=time.monotonic):
+    """This run's ci-core conclusion, or None (unknown, still running at CORE_CAP)."""
+    run, attempt, start = os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_RUN_ATTEMPT", ""), clock()
+    while run.isdigit() and attempt.isdigit() and clock() - start < CORE_CAP:
+        try:
+            jobs = [j for page in gh(f"actions/runs/{int(run)}/attempts/{int(attempt)}/jobs?per_page=100")
+                    for j in page["jobs"] if j["name"] == "ci-core"]
+        except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
+            return None
+        if len(jobs) == 1 and jobs[0]["status"] == "completed":
+            return jobs[0]["conclusion"]
+        sleep(POLL)
+    return None
 
 
 def ios(run_id):
@@ -113,13 +169,17 @@ def main(mode):
     if mode == "debounce":
         debounce()
         return
-    key, check = {"skip": ("skip", skip), "proof": ("tested", proof)}[mode]
     try:
-        value = check()
+        if mode == "proof":
+            values = {"tested": proof()}
+        else:
+            paths = changed_paths()
+            values = {"skip": skip(paths), "screens": screens(paths)}
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(f"::warning::ci-ios path check failed ({type(error).__name__}); running ci-ios.", file=sys.stderr)
-        value = False
-    print(f"{key}={'true' if value else 'false'}")
+        values = {"tested": False} if mode == "proof" else {"skip": False, "screens": True}
+    for key, value in values.items():
+        print(f"{key}={'true' if value else 'false'}")
 
 
 if __name__ == "__main__":

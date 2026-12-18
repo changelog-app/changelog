@@ -204,8 +204,7 @@ struct PebbleRoot: View {
   }
 
   private var useNativeAccessory: Bool {
-    if #available(iOS 26.1, *) { return !typeSize.isAccessibilitySize }
-    return false
+    !typeSize.isAccessibilitySize
   }
 
   private var failureAnnouncement: String? {
@@ -225,7 +224,7 @@ struct PebbleRoot: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     func body(content: Content) -> some View {
-      if #available(iOS 26.1, *), !typeSize.isAccessibilitySize {
+      if !typeSize.isAccessibilitySize {
         content.tabViewBottomAccessory(isEnabled: enabled) {
           if enabled { RunningFeedAccessory(store: store) }
         }

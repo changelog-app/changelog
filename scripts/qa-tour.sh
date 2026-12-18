@@ -8,14 +8,16 @@ summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 mkdir -p "$out"
 xcodegen generate
 
-# Newest iOS runtime; prefer iPhone 17 on it.
-IFS=$'\t' read -r sim_type runtime sim_name sim_os < <(xcrun simctl list devices available -j | jq -er '
+# Newest iOS 27+ runtime (owner decision 2026-12-17: iOS 27 only); prefer iPhone 17 on it.
+pick="$(xcrun simctl list devices available -j | jq -er '
   [.devices | to_entries[] | select(.key | test("SimRuntime\\.iOS-[0-9-]+$")) | .key as $runtime
-   | ($runtime | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)) as $v
+   | ($runtime | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)) as $v | select($v[0] >= 27)
    | .value[] | select(.name | startswith("iPhone "))
    | {type: .deviceTypeIdentifier, $runtime, name, v: $v}]
   | (map(select(.name == "iPhone 17")) | max_by(.v)) // max_by(.v)
-  | [.type, .runtime, .name, (.v | map(tostring) | join("."))] | @tsv')
+  | [.type, .runtime, .name, (.v | map(tostring) | join("."))] | @tsv')" ||
+  { echo "::error::No iOS 27 iPhone simulator runtime." >&2; exit 1; }
+IFS=$'\t' read -r sim_type runtime sim_name sim_os <<< "$pick"
 udid=""
 compact_udid=""
 cleanup() {
@@ -132,8 +134,7 @@ if ! jq -e '.steps | length > 0' "$manifest" >/dev/null 2>&1; then
 fi
 jq --slurpfile baseline "$manifest" '
   .steps += [$baseline[0].steps[]
-    | select(.flow == "growth" or .flow == "note" or .flow == "settings"
-        or .flow == "backup" or .id == "timeline-add-menu")
+    | select((.flow | IN("growth", "note", "caregivers", "settings", "backup")) or .id == "timeline-add-menu")
     | {id, mode, audit, source: .screenshot, screenshot: "\(.mode)-\(.id).png",
        status: (if .status == "pass" then "passed" else "failed" end),
        reason: (if .status == "pass" then null else ((.failures + [.note // empty]) | join("; ")) end)}]

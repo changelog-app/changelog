@@ -162,7 +162,7 @@ extension QATourTests {
   }
 
   @MainActor
-  private func openBackupFromSettings(_ id: String) {
+  func openBackupFromSettings(_ id: String) {
     press(app.buttons["settings"])
     let scroll = app.scrollViews["settingsScroll"]
     let row = app.buttons[id]

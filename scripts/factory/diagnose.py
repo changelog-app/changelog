@@ -71,13 +71,14 @@ def request(repo, n, head, write):
             "actor": owner_login(), "trigger_label": "factory-diagnose"})}})
 
 
-def green(repo, head):
-    """Required CI runs on `head` all passed (ci-ios may skip: factory-only paths)."""
+def green(repo, head, since=""):
+    """Required CI runs on `head` all passed (ci-ios may skip: factory-only paths). With `since` (a hold's label
+    time), one of them also finished after it: the head went green after the hold, not before."""
     runs = [r for page in json.loads(read("--paginate", "--slurp", f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100"))
             for r in page["check_runs"] if r["app"]["id"] == CI_APP and r["name"] in REQUIRED]
     return {r["name"] for r in runs} == set(REQUIRED) and all(
         r["status"] == "completed" and (r["conclusion"] == "success" or r["name"] == "ci-ios" and r["conclusion"] == "skipped")
-        for r in runs)
+        for r in runs) and (not since or max(r.get("completed_at") or "" for r in runs) >= since)
 
 
 def failures(repo, head):

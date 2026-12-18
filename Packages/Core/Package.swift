@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
   name: "Core",
-  platforms: [.iOS(.v26), .macOS(.v13)],
+  platforms: [.iOS("27.0"), .macOS(.v13)],
   products: [.library(name: "Core", targets: ["Core"])],
   targets: [
     .target(name: "Core", swiftSettings: [.treatAllWarnings(as: .error)]),

@@ -154,7 +154,7 @@ class RevertTests(unittest.TestCase):
         self.assertEqual([p for _, p, _ in writes].count("pulls"), 1)
         self.assertEqual(writes[-1], ("POST", "issues/31/labels", {"labels": ["factory:halt", "factory:privacy"]}))
         card.assert_called_with(REPO, f"privacy:{AFTER}", "privacy check failed",
-                                "Opened #31 to restore the previous tree.")
+                                "Opened #31 to restore the previous tree.", owner=True)
 
     def test_status_row_says_privacy_check_failed_without_detail(self):
         item = {"number": 31, "head": {"sha": AFTER}, "base": {"sha": BEFORE}, "draft": False, "auto_merge": None,

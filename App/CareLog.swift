@@ -53,6 +53,10 @@ enum CareJournal {
   static let shared = Journal(
     url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appending(path: "CareJournal/events.jsonl"))
+
+  static func prepareForEdits(_ journal: isolated Journal) throws {
+    if journal === shared { try journal.upgradeGrowthStorage() }
+  }
 }
 
 enum CommitResult: Equatable, Sendable {
@@ -122,6 +126,7 @@ enum CareLog {
     protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
   ) async -> CommitResult {
     do {
+      try CareJournal.prepareForEdits(journal)
       let choice = try milk ?? Core.Summary(events: journal.load()).lastMilkType
       try journal.append(CareEvent(kind: .bottle(amount: amount, milk: choice)))
       _ = try? load(journal: journal, publisher: publisher)
@@ -137,6 +142,7 @@ enum CareLog {
     nursingID: UUID?, pumpID: UUID?, at date: Date, journal: isolated Journal,
     publisher: SnapshotPublisher
   ) throws -> [CareEvent] {
+    try CareJournal.prepareForEdits(journal)
     let stops = try journal.stopObserved(nursingID: nursingID, pumpID: pumpID, at: date)
     if !stops.isEmpty { _ = try? load(journal: journal, publisher: publisher) }
     return stops
@@ -159,6 +165,7 @@ enum CareLog {
   ) async -> CommitResult {
     do {
       do {
+        try CareJournal.prepareForEdits(journal)
         #if DEBUG && targetEnvironment(simulator)
           let fault = SyntheticSaveScenario.current?.takeFault(for: event, in: journal)
           if fault == .beforeAppend { return .notConfirmed }

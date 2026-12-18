@@ -101,13 +101,45 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
+  func testMeasurementSaveRejectsFiniteInputOutsideBaseUnitRange() throws {
+    let app = try launchOnFreshSimulator(
+      .light,
+      arguments: [
+        "-syntheticJournal", "-syntheticKeepSavedBanner", "-AppleLanguages", "(en)",
+        "-AppleLocale", "en_US",
+      ])
+    app.tabBars.buttons["Growth"].tap()
+    app.buttons["addMeasurement"].tap()
+    app.segmentedControls["measurementUnits"].buttons["Imperial"].tap()
+    let head = app.textFields["measurementHead"]
+    head.tap()
+    // 10^308 inches is finite, but its centimeter conversion overflows.
+    head.typeText("1" + String(repeating: "0", count: 308))
+    let warning = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == %@", "Measurement is out of range.")).firstMatch
+    XCTAssertTrue(warning.waitForExistence(timeout: 10))
+    let save = app.buttons["entrySave"]
+    XCTAssertFalse(save.isEnabled)
+
+    head.typeText(XCUIKeyboardKey.delete.rawValue)
+    XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    XCTAssertTrue(warning.waitForNonExistence(timeout: 5))
+    save.tap()
+    assertSaved("Measurement saved on this iPhone", in: app)
+  }
+
+  @MainActor
   func testSyntheticQuickLogIncreasedContrast() throws {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment["QUICK_LOG_INCREASED_CONTRAST"] == "1",
       "Run with simulator Increase Contrast enabled."
     )
-    try captureIncreasedContrastEstimate(.light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
-    try captureIncreasedContrastEstimate(.night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
+    // A failed night capture must not leave a second light attachment on XCTest retry.
+    let light = try captureIncreasedContrastEstimate(
+      .light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
+    let night = try captureIncreasedContrastEstimate(
+      .night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
+    [light, night].forEach(add)
   }
 
   @MainActor
@@ -128,9 +160,11 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(save.exists)
     XCTAssertTrue(title.exists)
 
-    // Pull down Notification Center from the left edge of the status bar.
-    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
-    let down = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9))
+    // Pull down Control Center from the right edge of the status bar. iOS 27.2 backgrounds the app under
+    // Notification Center after the shard's earlier tests (state 3 in runs 50057802771, 50148218472);
+    // Control Center keeps it inactive in the foreground there (50148218472).
+    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0))
+    let down = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6))
     top.press(forDuration: 0.1, thenDragTo: down)
     XCTAssertTrue(amount.waitForNonExistence(timeout: 10))
     XCTAssertEqual(app.state, .runningForeground)

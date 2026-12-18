@@ -5,6 +5,7 @@ struct GrowthScreen: View {
   let store: QuickLogStore
   @State private var adding = false
   @State private var selection: TimelineEntry?
+  var preferences = SettingsPreferences()
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
 
@@ -42,6 +43,10 @@ struct GrowthScreen: View {
       FailedEntryBanners(store: store)
         .padding(.horizontal, Pebble.Spacing.screenMargin)
       if store.summary != nil {
+        GrowthUnitPicker(title: "Display units", units: preferences.$growthUnits)
+          .accessibilityIdentifier("growthDisplayUnits")
+          .padding(.top, Pebble.Spacing.screenMargin)
+          .padding(.horizontal, Pebble.Spacing.screenMargin)
         let measurements = store.entries.filter {
           if case .growth = $0.value { return true }
           return false

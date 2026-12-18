@@ -13,6 +13,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan your partner’s invite code to ask to join their log.</string>
 	<key>ChangelogSyncURL</key>
 	<string>$(CHANGELOG_SYNC_URL)</string>
 	<key>ChangelogSyncKey</key>

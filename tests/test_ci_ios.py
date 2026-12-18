@@ -50,7 +50,7 @@ import os
 import sys
 
 if sys.argv[1:] == ["simctl", "list", "runtimes"]:
-    print("iOS 26.10 (fixture runtime)")
+    print("iOS 27.10 (fixture runtime)")
 elif sys.argv[1:] == ["simctl", "list", "devices", "available", "-j"]:
     count = int(open("polls").read()) if os.path.exists("polls") else 0
     with open("polls", "w") as log:
@@ -119,18 +119,18 @@ printf '%s\\n' "$@" >> build-args
     def test_prefers_iphone_17_on_newest_matching_ios_runtime(self):
         preferred = phone("iPhone 17", 1)
         result, polls, delays, args = self.run_build({"devices": {
-            IOS + "26-9": [phone("iPhone 17", 2)],
-            IOS + "26-10": [phone("iPad Pro", 3), preferred],
-            IOS + "27-0": [phone("iPhone 17", 4, available=False), phone("iPhone 18", 5)],
+            IOS + "27-9": [phone("iPhone 17", 2)],
+            IOS + "27-10": [phone("iPad Pro", 3), preferred],
+            IOS + "28-0": [phone("iPhone 17", 4, available=False), phone("iPhone 18", 5)],
         }})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((polls, delays), (1, []))
         self.assert_build(args, preferred)
-        self.assertIn(f"iPhone 17, iOS 26.10 ({preferred['udid']})", result.stdout)
+        self.assertIn(f"iPhone 17, iOS 27.10 ({preferred['udid']})", result.stdout)
 
     def capture_args(self, shard):
         image = phone("iPhone 17", 1)  # The image's iPhone as is: the stub fails on `simctl create` or `delete`.
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [image]}}, capture=True, shard=shard)
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard=shard)
         self.assertEqual(result.returncode, 0, result.stderr)
         build = ["-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
                  "-destination", f"platform=iOS Simulator,id={image['udid']}"]
@@ -183,14 +183,14 @@ printf '%s\\n' "$@" >> build-args
     def test_missing_app_group_stops_screens_before_any_test(self):
         for groups, bundle in (((GROUP, []), "ChangelogWidgets.appex"), (([], GROUP), "Changelog.app")):
             with self.subTest(bundle=bundle):
-                result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}},
+                result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}},
                                                     capture=True, shard="screens", groups=groups)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"{bundle} lacks the widget App Group in its simulator entitlements", result.stdout)
                 self.assertNotIn("test-without-building", args)
 
     def test_screens_shard_never_runs_without_capture(self):
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, shard="screens")
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, shard="screens")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(args, [])
 
@@ -198,30 +198,34 @@ printf '%s\\n' "$@" >> build-args
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         gate = jobs["ci-ios"]
         self.assertEqual(gate["needs"], ["proof", "paths", "ci-ios-test", "ci-ios-screens"])
-        self.assertEqual(gate["if"], jobs["ci-ios-test"]["if"])
+        # Owner 2026-12-18 Mac budget: a red ci-core skips the shard but the gate still runs and fails.
+        self.assertEqual(gate["if"], jobs["ci-ios-test"]["if"].replace(" && needs.paths.outputs.core != 'failed'", ""))
         self.assertIn("github.event_name == 'pull_request'", jobs["ci-ios-screens"]["if"])
         [step] = gate["steps"]
-        for event, test, screens, ok in (
-            ("pull_request", "success", "success", True),
-            ("pull_request", "success", "skipped", False),
-            ("pull_request", "success", "failure", False),
-            ("pull_request", "failure", "success", False),
-            ("pull_request", "cancelled", "success", False),  # Starved shard: not a pass.
-            ("merge_group", "success", "skipped", True),
-            ("merge_group", "failure", "skipped", False),
-            ("push", "success", "skipped", True),
+        for event, test, screens, ok, extra in (
+            ("pull_request", "success", "success", True, {}),
+            ("pull_request", "success", "skipped", False, {}),
+            ("pull_request", "success", "failure", False, {}),
+            ("pull_request", "failure", "success", False, {}),
+            ("pull_request", "cancelled", "success", False, {}),  # Starved shard: not a pass.
+            ("pull_request", "success", "skipped", True, {"WANT_SCREENS": "false"}),  # No changed path draws.
+            ("pull_request", "success", "success", False, {"WANT_SCREENS": "false"}),
+            ("pull_request", "skipped", "skipped", False, {"CORE": "failed"}),  # Red ci-core: no Mac, still red.
+            ("merge_group", "success", "skipped", True, {}),
+            ("merge_group", "failure", "skipped", False, {}),
+            ("push", "success", "skipped", True, {}),
         ):
-            with self.subTest(event=event, test=test, screens=screens):
+            with self.subTest(event=event, test=test, screens=screens, extra=extra):
                 result = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True,
-                                        env=os.environ | {"EVENT": event, "TEST": test, "SCREENS": screens})
+                                        env=os.environ | {"EVENT": event, "TEST": test, "SCREENS": screens} | extra)
                 self.assertEqual(result.returncode == 0, ok, result.stdout)
 
     def test_failed_background_boot_stops_before_any_test(self):
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(args[-2:], ["build-for-testing", "boot"])
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True, shard="screens")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(args[-2:], ["entitlements ChangelogWidgets", "boot"])
@@ -230,7 +234,7 @@ printf '%s\\n' "$@" >> build-args
         fallback = phone("iPhone 16", 1)
         result, polls, delays, args = self.run_build(None, {"devices": {}}, {"devices": {
             "com.apple.CoreSimulator.SimRuntime.tvOS-27-0": [phone("iPhone 17", 2)],
-            IOS + "26-5": [phone("iPad Pro", 3), fallback, phone("iPhone 17 Pro", 4)],
+            IOS + "27-5": [phone("iPad Pro", 3), fallback, phone("iPhone 17 Pro", 4)],
         }})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((polls, delays), (3, ["5", "10"]))
@@ -238,17 +242,22 @@ printf '%s\\n' "$@" >> build-args
 
     def test_fails_with_runtime_inventory_without_starting_build(self):
         result, polls, delays, args = self.run_build({}, {"devices": {}}, {
-            "devices": {IOS + "26-10": [phone("iPad Pro", 1)]},
+            "devices": {IOS + "27-10": [phone("iPad Pro", 1)]},
         })
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((polls, delays, args), (3, ["5", "10"], []))
-        self.assertIn("No available iPhone simulator found after 3 attempts", result.stderr)
-        self.assertIn("iOS 26.10 (fixture runtime)", result.stderr)
+        self.assertIn("No available iOS 27 iPhone simulator found after 3 attempts", result.stderr)
+        self.assertIn("iOS 27.10 (fixture runtime)", result.stderr)
+        # Owner decision 2026-12-17: iOS 27 only; an iOS 26 iPhone never stands in.
+        result, polls, _, args = self.run_build(*[{"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}] * 3)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((polls, args), (3, []))
 
 
 class QuickLogScreenshotExportTests(unittest.TestCase):
     shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
              for mode in ("light", "dark", "night", "ax")]
+    shots += ["growth-light-2", "growth-night-2"]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "dark", "night") for state in
               ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
                "bottle-sheet", "pump-sheet", "pump-after-stop")]
@@ -335,7 +344,7 @@ esac
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
-        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-2"]
+        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-3"]
         result, exported = self.export([
             *reversed(names), "Screenshot", "quick-log-dark-10", "timeline-night-19", "growth-light-idle",
         ])
@@ -350,7 +359,7 @@ esac
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
                         "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
-                        "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete",
+                        "quick-log-contrast-light-1", "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete",
                         "widget-home-medium-running-dark"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])

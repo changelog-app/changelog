@@ -16,6 +16,12 @@ struct EntryDraft {
   var kind: Kind
   var date: Date
   var amount = ""
+  private struct OriginalAmount {
+    let volume: Volume
+    let text: String
+    let kind: Kind
+  }
+  private var originalAmount: OriginalAmount?
   var unit =
     UserDefaults.standard.string(forKey: "bottleVolumeUnit")
     .flatMap(VolumeUnit.init(rawValue:)) ?? .milliliters
@@ -72,6 +78,7 @@ struct EntryDraft {
       amount = volume.value.formatted(
         .number.grouping(.never).precision(.significantDigits(1...17)))
       unit = volume.unit
+      originalAmount = OriginalAmount(volume: volume, text: amount, kind: kind)
     }
   }
 
@@ -85,19 +92,27 @@ struct EntryDraft {
     return end.timeIntervalSince(date)
   }
 
-  var parsedAmount: Volume? { SheetVolume.parse(amount, unit: unit, locale: .current) }
+  var amountValidation: SheetVolume.Validation {
+    guard let originalAmount, originalAmount.volume.value.isFinite, originalAmount.volume.value > 0,
+      originalAmount.kind == kind, originalAmount.volume.unit == unit,
+      originalAmount.text == amount
+    else {
+      return SheetVolume.parse(amount, unit: unit, locale: .current)
+    }
+    return .valid(originalAmount.volume)
+  }
 
   var replacement: Entry {
     switch kind {
     case .bottle:
-      .bottle(date: date, amount: parsedAmount, milk: milk)
+      .bottle(date: date, amount: amountValidation.volume, milk: milk)
     case .diaper: .diaper(date: date, kind: diaper)
     case .nursing: .nursing(start: date, end: hasEnd ? end : nil, side: side)
     case .measurement: .growth(date: date, measurement: growth.measurement)
     case .note: .note(date: date, text: NoteText.normalized(note) ?? "")
     case .pump:
       if hasEnd {
-        .pump(end: end, amount: parsedAmount, duration: duration)
+        .pump(end: end, amount: amountValidation.volume, duration: duration)
       } else {
         .pumping(start: date)
       }

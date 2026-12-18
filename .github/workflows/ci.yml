@@ -5,8 +5,7 @@ on:
   pull_request:
   merge_group:
     types: [checks_requested]
-  schedule:
-    - cron: '29 */6 * * *'
+  # Nightly main dispatch (autonomy wake, owner 2026-12-18 Mac budget) runs `build` + `qa-tour`.
   workflow_dispatch:
 
 concurrency:
@@ -170,15 +169,22 @@ jobs:
     # Main push reuses merge-group ci-ios by SHA (coordinator 2026-12-15): runs on main only without that proof.
     # Owner 2026-12-15: PRs and merge groups touching no TRIGGERS path (scripts/ci_paths.py) skip it.
     needs: [proof, paths]
-    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    timeout-minutes: 50
+    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    # iOS 27.2 PR capture: test step 48.8 min, job 50m03s (run 50153075478; Huckleberry 157 s vs 35 s on 26.5).
+    # Room for one retry of the longest capture (testSyntheticQuickLog 1105 s): #398 run 50202990888 hit 60:00 in a
+    # passing Night retry, so the whole round was lost (a timeout costs the full job plus a re-run).
+    timeout-minutes: 75
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
       - name: Generate project
@@ -217,16 +223,23 @@ jobs:
   ci-ios-screens:
     name: ci-ios-screens
     # PR capture only: merge groups and main run the suite once in ci-ios-test, where capture tests skip.
+    # Owner 2026-12-18 Mac budget: only for PRs that touch a screen (scripts/ci_paths.py SCREENS); nightly qa-tour
+    # and the merge group are the backstop.
     needs: [paths]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' }}
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    timeout-minutes: 50
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.screens != 'false' }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    # Room for one retry of the longest capture: #397 run 50199251944 hit 50:03 after a passing Dark retry (731 s).
+    timeout-minutes: 70
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
       - name: Generate project
@@ -272,9 +285,15 @@ jobs:
           EVENT: ${{ github.event_name }}
           TEST: ${{ needs.ci-ios-test.result }}
           SCREENS: ${{ needs.ci-ios-screens.result }}
+          WANT_SCREENS: ${{ needs.paths.outputs.screens }}
+          CORE: ${{ needs.paths.outputs.core }}
         run: |
+          if [ "$CORE" = failed ]; then
+            echo "::error::ci-core failed on this head, so the iOS shards did not run. Fix ci-core first."
+            exit 1
+          fi
           screens=skipped
-          if [ "$EVENT" = pull_request ]; then screens=success; fi
+          if [ "$EVENT" = pull_request ] && [ "$WANT_SCREENS" != false ]; then screens=success; fi
           if [ "$TEST" != success ] || [ "$SCREENS" != "$screens" ]; then
             echo "::error::ci-ios-test $TEST, ci-ios-screens $SCREENS (need success, $screens). See the shard jobs."
             exit 1
@@ -308,12 +327,14 @@ jobs:
     # cancels the run before it takes a Mac.
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 90
     permissions:
       contents: read
       pull-requests: read
     outputs:
       skip: ${{ steps.paths.outputs.skip }}
+      screens: ${{ steps.paths.outputs.screens }}
+      core: ${{ steps.debounce.outputs.core }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -328,7 +349,9 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: python3 -I scripts/ci_paths.py skip | tee -a "$GITHUB_OUTPUT"
-      - name: Wait for the last push and Copilot's session
+      # Owner 2026-12-18 Mac budget: then this run's ci-core; red → `core=failed`, the shards skip.
+      - name: Wait for the last push, Copilot's session and ci-core
+        id: debounce
         if: github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -336,81 +359,15 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 -I scripts/ci_paths.py debounce
 
-  resolve:
-    if: >-
-      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      build: ${{ steps.result.outputs.build }}
-      qa_tour: ${{ steps.qa.outputs.run }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'push'
-        with:
-          persist-credentials: false
-      - name: Check for an existing build on scheduled sweeps
-        id: result
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          # macOS capacity (2026-12-16: 5 factory-only main builds queued ahead of app ci-ios): the
-          # ci-ios path rule (owner 2026-12-15) applies; any doubt builds; the sweep builds HEAD.
-          if [ "$EVENT_NAME" = push ] && [ "$(python3 -I scripts/ci_paths.py skip)" = skip=true ]; then
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$EVENT_NAME" = schedule ]; then
-            runs="$(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" | jq -sr --arg sha "$HEAD_SHA" '
-              [.[].artifacts[] | select(.expired == false and .workflow_run.head_sha == $sha and .workflow_run.head_branch == "main")]
-              | group_by(.workflow_run.id)[]
-              | select(map(.name) | index("Changelog-unsigned-device") != null and index("Changelog-unsigned-simulator") != null)
-              | .[0].workflow_run.id')"
-            for id in $runs; do
-              eligible="$(gh api "repos/$GH_REPO/actions/runs/$id" | jq -r '
-                select(.path == ".github/workflows/ci.yml" and
-                  (.event == "push" or .event == "workflow_dispatch" or .event == "schedule")) | .id')"
-              if [ -n "$eligible" ]; then
-                echo "build=false" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-            done
-          fi
-          echo "build=true" >> "$GITHUB_OUTPUT"
-      - name: Check QA tour scope
-        id: qa
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          # macOS capacity: tour only when app code or the tour changed on main, or on dispatch.
-          run=false
-          if [ "$EVENT_NAME" = workflow_dispatch ]; then
-            run=true
-          elif [ "$EVENT_NAME" = push ]; then
-            run="$(gh api "repos/$GH_REPO/compare/$BEFORE...$HEAD_SHA" --jq '
-              [.files[].filename | select(test("^(App|Packages|QATour)/|^(project\\.yml|scripts/qa-tour\\.sh)$"))] | length > 0')" || run=true
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-
   release-gate:
     # Coordinator 2026-12-16 (5 macOS slots; testflight starved 12 of 18 behind build and qa-tour): both start after
     # testflight. Re-running a starved testflight also re-runs its dependents, so skip one that already passed in an
-    # earlier attempt of this run (a failed one re-runs). Any API doubt keeps resolve's answer.
-    needs: [resolve, testflight]
-    if: ${{ !cancelled() && (needs.resolve.outputs.build == 'true' || needs.resolve.outputs.qa_tour == 'true') }}
+    # earlier attempt of this run (a failed one re-runs). Any API doubt runs both.
+    # Owner 2026-12-18 Mac budget: Swift CodeQL `build` and `qa-tour` run nightly on main tip, dispatched once per UTC
+    # day by the controller's autonomy wake (Actions cron is unreliable); #147 line if none ran in 26 h. Main pushes
+    # keep testflight per merge. Was 881 + 542 Mac-min/day per push.
+    needs: [testflight]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -426,9 +383,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           ATTEMPT: ${{ github.run_attempt }}
-          BUILD: ${{ needs.resolve.outputs.build }}
-          QA_TOUR: ${{ needs.resolve.outputs.qa_tour }}
         run: |
+          BUILD=true
+          QA_TOUR=true
           passed=" "
           for ((attempt = 1; attempt < ATTEMPT; attempt++)); do
             jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100" \
@@ -443,16 +400,19 @@ jobs:
           echo "qa_tour=$qa_tour" >> "$GITHUB_OUTPUT"
 
   build:
-    # Coordinator 2026-12-16: after testflight (release-gate); only the newest main push builds, a newer push cancels
-    # an older one. The tip holds every merged SHA, each ci-ios-tested in its merge group. Sweeps keep their own
-    # group, so they never cancel a push build (Swift CodeQL).
+    # Owner 2026-12-18 Mac budget: nightly on main tip (release-gate), one at a time. The tip holds every merged SHA,
+    # each ci-ios-tested in its merge group. Swift CodeQL findings fail the job as before.
     needs: release-gate
     if: ${{ !cancelled() && needs.release-gate.outputs.build == 'true' }}
     concurrency:
-      group: ${{ github.event_name == 'push' && 'main-build' || format('unsigned-build-{0}', github.sha) }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
-    # Literal macos-26 (Xcode 26): CodeQL can't trace Swift under Xcode 27.
+      group: main-build
+      cancel-in-progress: false
+    # Literal macos-26 + Xcode 26.6: CodeQL can't trace Swift under Xcode 27 or analyze Swift 6.4 (GitHub
+    # 2026-10-19). Analysis build of the iOS 27 target on the 26 SDK; compile proof only (testflight archives its own).
+    # Revisit when CodeQL supports Swift 6.4: move to xcode-27 and drop the `#if compiler(>=6.4)` guards.
     runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     # 45 min cut every main build since #338 (supabase-swift under CodeQL tracing): simulator 29-35 min,
     # then the device build hit the limit (runs 49952526769, 49973716778, 49987385145, 49994919553).
     timeout-minutes: 60
@@ -463,8 +423,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require Xcode 26.6
+        run: bash scripts/require-xcode.sh 26.6
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
+      # Swift CodeQL dependency cache (coordinator 2026-12-17, option A): reuse package outputs from an earlier traced
+      # build; every repo target still compiles under the tracer (purge + tripwire below). One entry per
+      # Package.resolved + Xcode, ~0.75-1.5 GB of the 10 GB repo cache. Probes 50061967373, 50166801559: traced
+      # build 1742 s cold, 1100-1367 s warm; repo SwiftCompile 78/16/16/56 and 16,850 baseline LoC every run.
+      - name: Restore Swift dependency build cache
+        id: deps
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/derived
+          key: codeql-deps-${{ hashFiles('Changelog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-xcode-26.6
       # Device build before CodeQL init (retro 2026-12-17): untraced 2.3 min, traced 5-11 (runs 49994919553,
       # 50014633904). A warm simulator build can't help: the tracer's CODEQL_* env changes the build description,
       # so the traced build re-resolves and recompiles every target anyway (probe 50014633904: 32.8 min).
@@ -499,22 +472,42 @@ jobs:
           path: ${{ runner.temp }}/Changelog-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
-      # Swift CodeQL on main push rides the simulator build (#97 gap: default setup saw only Packages/Core).
+      # Swift CodeQL on the nightly rides the simulator build (#97 gap: default setup saw only Packages/Core).
       # No upload: code scanning rejects advanced CodeQL while default setup is on (run 49530766262).
+      - name: Drop repo targets' simulator outputs
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          build="$RUNNER_TEMP/derived/Build"
+          rm -rf "$build/Intermediates.noindex/Changelog.build" "$build/Intermediates.noindex/Core.build" \
+            "$build/Products/Debug-iphonesimulator/Changelog.app" "$build/Products/Debug-iphonesimulator"/Core.* \
+            "$build/Products/Debug-iphonesimulator"/*.appex
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        if: github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         with:
           languages: swift
           build-mode: manual
       - name: Build unsigned simulator app
         run: |
+          set -o pipefail
+          # Packages resolved by the device build; the traced build must not re-resolve them.
           xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-            -onlyUsePackageVersionsFromResolvedFile -sdk iphonesimulator -configuration Debug \
-            -derivedDataPath "$RUNNER_TEMP/derived" \
-            CODE_SIGNING_ALLOWED=NO build
+            -onlyUsePackageVersionsFromResolvedFile -disableAutomaticPackageResolution \
+            -sdk iphonesimulator -configuration Debug -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/simulator-build.log"
+          # Tripwire: a cache that skipped a repo target would silently drop it from CodeQL.
+          for target in Changelog ChangelogWidgets ChangelogControls Core; do
+            grep -qE "^SwiftCompile normal [a-z0-9_]+ .*\(in target '$target'" "$RUNNER_TEMP/simulator-build.log" ||
+              { echo "::error::$target compiled no Swift file in this build."; exit 1; }
+          done
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" \
             "$RUNNER_TEMP/Changelog-simulator.zip"
+      - name: Save Swift dependency build cache
+        if: github.event_name == 'workflow_dispatch' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/derived
+          key: ${{ steps.deps.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Changelog-unsigned-simulator
@@ -522,13 +515,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        if: github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         with:
           category: /language:swift
           upload: never
           output: ${{ runner.temp }}/codeql
       - name: Fail on Swift findings
-        if: github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         env:
           SARIF: ${{ runner.temp }}/codeql/swift.sarif
         run: |
@@ -540,13 +533,15 @@ jobs:
 
   qa-tour:
     # Owner request 2026-12-15: QA pass of every shipped flow (QATour/). Evidence for daily review; never required.
-    # Same order and coalescing as `build` (coordinator 2026-12-16).
+    # Owner 2026-12-18 Mac budget: nightly on main tip with `build`; backstop for PRs that skip ci-ios-screens.
     needs: release-gate
     if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour == 'true' }}
     concurrency:
-      group: ${{ github.event_name == 'push' && 'main-qa-tour' || format('qa-tour-{0}', github.run_id) }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
-    runs-on: macos-26
+      group: main-qa-tour
+      cancel-in-progress: false
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # 36-42 min before #354 added the growth and notes tour; 45 min cut runs 49952526769, 49994919553.
     timeout-minutes: 60
     permissions:
@@ -555,6 +550,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
       - name: Run QA tour
@@ -615,9 +612,11 @@ jobs:
     environment: testflight
     # One upload at a time; a newer pending upload replaces an older pending one (newest main SHA wins).
     concurrency: {group: testflight-upload, cancel-in-progress: false}
-    # Literal label: four main pushes (2026-12-14) got "not acquired by Runner of type hosted" via the vars expression
-    # while ci-ios and build acquired macos-26. Hosted GitHub image with Xcode 26.
-    runs-on: macos-26
+    # Owner decision 2026-12-17: iOS 27 SDK uploads (ITMS-90725 on 26.5). Literal label, no vars expression
+    # (2026-12-14: four unacquired via it); xcode-27 probe 2026-12-17 acquired 3/3 under 16 min.
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 45
     permissions:
       contents: read
@@ -626,6 +625,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
       - name: Archive, cloud-sign and upload to TestFlight

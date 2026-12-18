@@ -13,7 +13,7 @@
     {"area": "Timeline", "product": "Editable timeline",
      "check": "Partner: edit an entry, delete it (confirm), undo the delete."},
     {"area": "Growth", "product": "Raw growth measurements",
-     "check": "Add a measurement in metric units, then one in imperial units; both show as entered in the Growth tab."},
+     "check": "Select Metric on Growth. Add 4.2 kg. Add 21 lb and 9.5 in using the sheet's Imperial picker. Growth must still select Metric. Check Growth and Timeline: 4.2 kg and 9.53 kg, 24.13 cm. Switch Growth to Imperial; check both screens: 9.26 lb and 21 lb, 9.5 in. Switch back. Each new sheet defaults to the display units. Check light, dark, night and AX5; VoiceOver reads the same rounded values. Capture Growth in both units in light and night."},
     {"area": "Notes", "product": "Raw growth measurements",
      "check": "Timeline: add a free-text note, edit it, delete it."},
     {"area": "Next-feed estimate", "product": "Next-feed estimate",

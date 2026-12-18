@@ -1000,8 +1000,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: {group: factory-autonomy, cancel-in-progress: false}
-    # checks: read = Swift CodeQL annotations of main push `build` → CodeQL finding ideas.
-    # actions: write = daily Agent QA dispatch on a sweep wake (ADR 0018).
+    # checks: read = Swift CodeQL annotations of nightly `build` → CodeQL finding ideas.
+    # actions: write = daily Agent QA and nightly ci.yml dispatch on a sweep wake (ADR 0018; owner 2026-12-18).
     permissions: {actions: write, checks: read, contents: read, issues: write, pull-requests: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
