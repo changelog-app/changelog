@@ -137,6 +137,9 @@ targets:
       - App/AccountJournalFiles.swift
       - App/AccountService.swift
       - App/BackupFiles.swift
+      - App/CaregiverFlow.swift
+      - App/CaregiverIdentity.swift
+      - App/CaregiverMembershipRecord.swift
       - App/CareControlIntents.swift
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
@@ -147,18 +150,24 @@ targets:
       - App/GrowthEntryFields.swift
       - App/LogBottleIntent.swift
       - App/Pebble
+      - App/MembershipClient.swift
+      - App/InMemoryMembershipHub.swift
+      - App/LiveMembershipClient.swift
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
       - App/SettingsPreferences.swift
       - App/SheetVolume.swift
       - App/SyncConfig.swift
+      - App/SyncClient.swift
       - Shared/CareWidgetFile.swift
       - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
       - AppTests
     dependencies:
       - package: Core
+      - package: supabase-swift
+        product: Supabase
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.coretests

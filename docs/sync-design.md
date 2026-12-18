@@ -14,7 +14,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Quiet-week pause | Accepted (no keep-awake job) |
 | Partner's nursing on your Lock Screen | Automatic (Live Activity push-to-start) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
-| Partner's existing entries at join | Merge after showing a count |
+| Partner's existing entries at join | After approval, show count and date range. Add merges by ID; Archive keeps them on this iPhone for export. |
 | Start | Groundwork now; two-phone trial with made-up entries before any real entry leaves a phone |
 | Pumping | Nursing and pumping may run at the same time; at most one of each per log in normal use (`docs/design/pump-addendum.md`) |
 
@@ -224,6 +224,9 @@ legacy `null` shows no attribution. "By" means who logged it.
 
 ## 5. Deletion semantics
 
+- Join: show the count and date range of visible local entries after approval.
+  Add merges by event ID. Archive retains the pre-join journal for export on
+  this iPhone. Archived entries stay off the timeline and never upload.
 - Delete one entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave: stop syncing; delete this user's `devices` rows and membership. The
@@ -349,12 +352,19 @@ RLS enabled on every table. Helper `is_member(log uuid) returns boolean`
 RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 
 - `create_log(display_name, caregiver_id, practice bool) returns uuid`: log +
-  owner membership (`active`).
-- `create_invite(log_id) returns text`: owner only; random 128-bit code, stores
-  `sha256(code)`, `expires_at = now() + 10 min`; returns code for an in-person QR.
-  Single use. No links.
-- `accept_invite(code, display_name, caregiver_id) returns uuid`: hash matches,
-  unexpired, unconsumed; inserts `pending` member; consumes.
+  owner membership (`active`). For create and accept, the `caregiver_id`
+  argument is a private recovery nonce scoped to this project and account.
+  The server assigns a separate random caregiver ID for public attribution.
+- `create_invite(log_id, practice)` returns `code` and `expires_at` to the owner.
+  Store only `sha256(code)` and the ten-minute expiry. The in-person QR holds
+  only the random 128-bit code.
+- `accept_invite(code, display_name, caregiver_id, practice) returns uuid`:
+  require a matching practice flag and an unexpired, unused code. Consume it
+  and insert a `pending` member in the same statement.
+- `membership_status(log_id, practice)` returns the caller's status without
+  granting pending members access to journal lines.
+- After an interrupted create or accept, recover only the caller's membership
+  for this nonce and practice flag. A new enrollment gets a new join receipt.
 - `approve_member(log_id, user_id)`: owner only; `pending` → `active`.
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
   `(hlc_w, hlc_c)` is greater than stored.

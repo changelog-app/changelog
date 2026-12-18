@@ -9,17 +9,22 @@ select no_plan();
 \set spare  '30000000-0000-4000-8000-000000000002'
 \set session '40000000-0000-4000-8000-000000000001'
 insert into auth.users(id) values (:'owner'), (:'guest');
+insert into auth.identities(user_id, provider_id, provider, identity_data)
+select id, id::text, 'apple', jsonb_build_object('sub', id)
+from auth.users where id in (:'owner', :'guest');
 select json_build_object('sub', :'owner', 'role', 'authenticated')::text as owner_claims,
        json_build_object('sub', :'guest', 'role', 'authenticated')::text as guest_claims \gset
 
 set local role authenticated;
 set local request.jwt.claims to :'owner_claims';
 select create_log('Owner', gen_random_uuid(), false) as log \gset
-select create_invite(:'log') as code \gset
+select create_invite(:'log', false)->>'code' as code \gset
 set local request.jwt.claims to :'guest_claims';
 select format('insert into devices(id,log_id,user_id) values (%L,%L,%L)', :'phone', :'log', :'guest') as add_phone \gset
 select throws_ok(:'add_phone', '42501', null, 'stranger cannot register device in log');
-select accept_invite(:'code', 'Guest', gen_random_uuid()) as joined \gset
+select throws_ok(format('select accept_invite(%L, %L, gen_random_uuid(), true)', :'code', 'Guest'),
+                 '22023', null, 'practice phone cannot consume real invitation');
+select accept_invite(:'code', 'Guest', gen_random_uuid(), false) as joined \gset
 select throws_ok(:'add_phone', '42501', null, 'pending member cannot register device');
 set local request.jwt.claims to :'owner_claims';
 select approve_member(:'log', :'guest');

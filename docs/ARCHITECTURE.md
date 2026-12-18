@@ -102,6 +102,17 @@ Signing in does not start journal sync. The `delete-account` function revokes
 Apple authorization before deleting server data. The app handles local erasure
 separately. Diagnostics shows account state without an identifier.
 
+Caregivers uses the signed-in account for log membership. An invite grants a
+pending membership; only the owner can approve it. Decline deletes the pending
+row under the existing `leave_or_remove` policy. Filtering by log, user and
+pending status protects a just-approved member without a `remove_member` RPC.
+With real-data sync off,
+the join flow uses a separate practice journal. Add merges shared lines by
+event ID. Archive keeps a local copy for export outside the active journal.
+Signing out clears the membership cache. Local write receipts stay with the
+journal so signing back in cannot repeat an archive. Recovery requires the
+same membership from the server.
+
 ## Invariants
 
 - Core imports no UI, storage or backend frameworks; zero dependencies.

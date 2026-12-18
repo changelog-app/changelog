@@ -220,7 +220,7 @@ Pebble's capsule and tray rules:
 | Waiting to sync | `icloud.and.arrow.up` |
 | Sync failed / save failed | `exclamationmark.circle` |
 | Retry | `arrow.counterclockwise` |
-| Caregivers (More) | `person.2` |
+| Caregivers (More): invite a partner or scan their QR | `person.2` |
 | Add entry (Timeline nav) | `plus` |
 | Disclosure | `chevron.right` |
 | Tabs | Today `clock`, Timeline `list.bullet`, Growth `chart.line.uptrend.xyaxis`, More `ellipsis` |
@@ -232,6 +232,17 @@ The custom glyphs are 24 × 24 outline paths with a 1.8 stroke and round caps an
 Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph` on log buttons.
 
 ## 10. Screens
+
+### Caregivers (More)
+
+With real-data sync off, label the journal “Practice journal” and keep Today
+on the local journal. Show the invite as a QR with a text countdown. VoiceOver
+reads the time remaining, never the code. After expiry, offer “New code”.
+
+Scanning asks the partner to sign in and choose a display name. Show “Waiting
+for approval” until the owner approves. Then show the count and date range
+of local entries before offering Add or Archive. Explain that archived entries
+stay off the shared timeline and can be exported from Settings > Export backup.
 
 ### Today (Quick log), with a feed running
 

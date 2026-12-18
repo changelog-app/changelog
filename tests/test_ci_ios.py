@@ -358,7 +358,7 @@ esac
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
                         "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
-                        "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete"):
+                        "quick-log-contrast-light-1", "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)

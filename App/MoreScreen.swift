@@ -9,11 +9,16 @@ struct MoreScreen: View {
     SettingsPage(title: "More") {
       if let account {
         row("Caregivers", symbol: "person.2", id: "moreCaregivers") {
-          SettingsPage(title: "Caregivers") {
-            if store.syncEnabled {
-              Text("You and Partner share this practice journal. Your own journal stays separate.")
-            } else {
-              Text("This journal isn't shared with another caregiver.")
+          if let directory = store.accountFiles?.directory {
+            CaregiversScreen(store: store, account: account, directory: directory)
+          } else {
+            SettingsPage(title: "Caregivers") {
+              if store.syncEnabled {
+                Text(
+                  "You and Partner share this practice journal. Your own journal stays separate.")
+              } else {
+                Text("Sharing isn't available for this journal.")
+              }
             }
           }
         }
@@ -81,7 +86,7 @@ extension AccountState {
   }
 }
 
-private struct SettingsPage<Content: View>: View {
+struct SettingsPage<Content: View>: View {
   let title: String
   @ViewBuilder let content: () -> Content
   @Environment(\.pebblePalette) private var palette
@@ -361,7 +366,7 @@ private struct LocalEraseSheet: View {
 }
 
 /// Keep Apple's button artwork and accessibility behavior while the service handles authorization.
-private struct AppleSignInControl: UIViewRepresentable {
+struct AppleSignInControl: UIViewRepresentable {
   let style: ASAuthorizationAppleIDButton.Style
   let signIn: () -> Void
 

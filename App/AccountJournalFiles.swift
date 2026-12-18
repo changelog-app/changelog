@@ -12,25 +12,35 @@ struct AccountJournalFiles: Sendable {
     WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
   }
 
-  // Serialize with app and shortcut writes to the real journal.
-  func cleanUp(erase: Bool, journal: isolated Journal) throws {
+  func cleanUp(erase: Bool, journal: isolated Journal) async throws {
+    let sharing = try SharingJournal.select(directory: directory, realJournal: journal)
+    try await cleanPractice(erase: erase, journal: sharing)
     if erase { try eraseWidget() }
-    for folder in erase ? ["PracticeJournal", "CareJournal"] : ["CareJournal"] {
-      let location = directory.appending(path: folder, directoryHint: .isDirectory)
-      do {
-        let attributes = try FileManager.default.attributesOfItem(atPath: location.path)
-        guard attributes[.type] as? FileAttributeType == .typeDirectory else {
-          throw JournalError.invalidLocation
-        }
-      } catch CocoaError.fileReadNoSuchFile {
-        continue
+    try removeIfPresent(directory.appending(path: "CaregiverMembership"))
+    if erase { try cleanFolder("PracticeJournal", erase: true) }
+    try cleanFolder("CareJournal", erase: erase)
+  }
+
+  private func cleanPractice(erase: Bool, journal: isolated Journal) throws {
+    try cleanFolder("MembershipPracticeJournal", erase: erase)
+  }
+
+  private func cleanFolder(_ folder: String, erase: Bool) throws {
+    let location = directory.appending(path: folder, directoryHint: .isDirectory)
+    do {
+      let attributes = try FileManager.default.attributesOfItem(atPath: location.path)
+      guard attributes[.type] as? FileAttributeType == .typeDirectory else {
+        throw JournalError.invalidLocation
       }
-      if erase {
-        try removeIfPresent(location)
-      } else {
-        for sidecar in ["sync-state.json", "confirmed-ids.json"] {
-          try removeIfPresent(location.appending(path: sidecar))
-        }
+    } catch CocoaError.fileReadNoSuchFile {
+      return
+    }
+    if erase {
+      try removeIfPresent(location)
+    } else {
+      // Keep local write receipts with the journal so signing back in cannot repeat an archive.
+      for sidecar in ["sync-state.json", "confirmed-ids.json"] {
+        try removeIfPresent(location.appending(path: sidecar))
       }
     }
   }

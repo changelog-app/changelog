@@ -134,8 +134,12 @@ final class QuickLogScreenshotTests: XCTestCase {
       ProcessInfo.processInfo.environment["QUICK_LOG_INCREASED_CONTRAST"] == "1",
       "Run with simulator Increase Contrast enabled."
     )
-    try captureIncreasedContrastEstimate(.light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
-    try captureIncreasedContrastEstimate(.night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
+    // A failed night capture must not leave a second light attachment on XCTest retry.
+    let light = try captureIncreasedContrastEstimate(
+      .light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
+    let night = try captureIncreasedContrastEstimate(
+      .night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
+    [light, night].forEach(add)
   }
 
   @MainActor

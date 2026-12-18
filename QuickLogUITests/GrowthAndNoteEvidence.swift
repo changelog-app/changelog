@@ -15,7 +15,10 @@ extension QuickLogScreenshotTests {
   @MainActor
   func seedEntries(_ app: XCUIApplication) {
     let tabs = app.tabBars.buttons
-    tabs["Growth"].tap()
+    let growth = tabs["Growth"]
+    XCTAssertTrue(growth.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    growth.tap()
+    XCTAssertTrue(app.navigationBars["Growth"].waitForExistence(timeout: 10))
     let metric = app.segmentedControls["growthDisplayUnits"].buttons["Metric"]
     XCTAssertTrue(metric.waitForExistence(timeout: 10))
     if !metric.isSelected { metric.tap() }
