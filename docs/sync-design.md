@@ -286,6 +286,7 @@ create table devices (
   apns_token text, pts_token text, widget_token text,
   widget_key_hash bytea unique check (octet_length(widget_key_hash) = 32),
   last_bg_push_at timestamptz, bg_dirty boolean not null default false,
+  last_widget_push_at timestamptz,
   updated_at timestamptz not null default now(),
   foreign key (log_id, user_id) references members on delete cascade
 );
@@ -304,14 +305,17 @@ create table summary (
 -- function-only tables (RLS on, no client policies)
 create table push_jobs (
   event_id uuid primary key, log_id uuid not null references logs on delete cascade,
+  source_event_id uuid, unique (log_id, source_event_id),
   state text not null default 'pending', attempts int not null default 0,
-  lease_until timestamptz, created_at timestamptz not null default now()
+  planned boolean not null default false, lease uuid, lease_until timestamptz,
+  created_at timestamptz not null default now()
 );
 create table push_deliveries (
   id bigserial primary key, event_id uuid not null references push_jobs on delete cascade,
   device_id uuid references devices on delete cascade,
   kind text not null check (kind in ('background','widget','la_start','la_update','la_end','channel_create','channel_delete')),
   state text not null default 'pending', attempts int not null default 0,
+  recipient uuid, token_hash bytea, claim_lease uuid,
   last_status int, last_reason text,
   created_at timestamptz not null default now(), sent_at timestamptz,
   unique (event_id, device_id, kind)
@@ -401,24 +405,33 @@ An owner cannot leave without deleting the log.
 
 ### 9.1 Flow
 
-1. `events` AFTER INSERT trigger inserts `push_jobs(event_id)` (same
-   transaction, durable) and calls `net.http_post` to
-   `<project_url>/functions/v1/push` with body `{"job":"<event_id>"}`, header
-   `x-hook-secret` from Vault `push_hook_secret`, `timeout_milliseconds := 15000`.
+1. `events` AFTER INSERT trigger queues one job per `(log_id, source_event_id)`
+   in the same transaction. The hook passes the job ID, which can differ from
+   the source ID if two logs contain the same event. It calls `net.http_post` to
+   `<project_url>/functions/v1/push` with body `{"job":"<job_id>"}`, header
+   `x-hook-secret` carrying an HMAC-SHA256 of the action and `x-hook-expiry`
+   (Unix seconds, 60-second lifetime). Vault holds the signing key,
+   `push_hook_secret`. The queue contains no reusable secret.
+   `timeout_milliseconds := 15000`.
    `pg_net` queues in unlogged tables, defaults to a 2 s timeout and documents no
    retries (doc), so step 4 is the safety net.
-2. `push` (`verify_jwt = false`, checks `x-hook-secret` = `PUSH_HOOK_SECRET`)
+2. `push` (`verify_jwt = false`, verifies the signature and expiry using `PUSH_HOOK_SECRET`)
    leases the job (`lease_until = now() + 30 s` where pending and lease expired),
-   plans deliveries, inserts them (`on conflict do nothing`), sends pending ones,
-   records `last_status`/`last_reason`, marks job done.
+   plans each job once and claims each delivery (`pending` → `sending`) before
+   sending. Immediately before send, recheck active membership, log, device binding and
+   the token from planning. Drop stale destinations. Record `last_status` and
+   `last_reason`. Apple acceptance means `sent`, not proof the phone woke.
+   Only explicit APNs 429/500/503 responses permit retry. An ambiguous send
+   (timeout, lost response or worker crash) becomes `unknown`, never resent.
 3. Permanent token errors (`400 BadDeviceToken`, `410 Unregistered`) clear that
-   token in `devices` or `activity_tokens`.
+   token only if the device still holds the rejected value.
 4. `pg_cron` job `push-sweep`, every minute: if any job or delivery is pending
    with an expired lease and younger than 10 minutes, `net.http_post` body
    `{"sweep":"pending"}`; if any device has `bg_dirty` and `last_bg_push_at <
    now() - 20 min`, body `{"sweep":"dirty"}`; if any `la_sessions` row ended more
-   than 12 h ago with a live channel, `{"sweep":"channels"}`. Deletes jobs and
-   deliveries older than 1 day. Calls the function only when there is work.
+   than 12 h ago with a live channel, `{"sweep":"channels"}` (reserved for
+   Live Activities). The pending sweep also runs to prune jobs older than
+   1 day; deliveries cascade. No function call while idle.
 5. Older than 10 minutes: dropped, never sent late.
 
 ### 9.2 Planning per event
@@ -427,8 +440,9 @@ Destinations: devices of the log except the author's (`devices.user_id <>
 events.created_by`).
 
 - Every event: `background` to each destination, unless that device had one in
-  the last 20 minutes, in which case set `bg_dirty`. Session starts and ends
-  always send.
+  the last 20 minutes, in which case set `bg_dirty`. `reserve_bg_slot`
+  reserves the device's slot atomically. Session starts and ends bypass the
+  wait. The dirty sweep reserves a fresh slot for one coalesced catch-up.
 - Feed or diaper events, and nursing session changes: `widget` to each
   destination with a `widget_token` (same 20-minute rule). Pump events: no widget.
 - Nursing session state (TypeScript projection of that session, parity with
@@ -591,8 +605,9 @@ repo, agents, logs or artifacts.
 Bundle ID and APNs hosts are constants in code. `supabase/config.toml` sets
 `[functions.apns-selftest] verify_jwt = false`. The function checks the project
 secret key before any side effect ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).
-Future functions: `push` and `widget-summary` use `verify_jwt = false`;
-`delete-account` uses `verify_jwt = true`.
+`push` uses `verify_jwt = false` and verifies the signed job or sweep.
+`delete-account` uses `verify_jwt = true`. The planned `widget-summary`
+function authenticates the widget key instead of a user JWT.
 
 ## 14. CI and deploy
 
@@ -652,6 +667,10 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   stop on either phone; both stop offline; start nursing and pumping together;
   undo stop; delete and undo; leave; remove; delete shared log; delete account.
   Record lag (median, slowest) and misses for Lock Screen, app and widgets.
+- To check background catch-up, lock the recipient's phone, record a synthetic
+  feed on the other phone and inspect the recipient's widget before opening
+  the app. Silent pushes are best-effort. Low Power Mode can throttle them;
+  after a force quit, expect catch-up on next open rather than a wake.
 
 ## 16. APNs self-test (spike, kept as a deploy check)
 
