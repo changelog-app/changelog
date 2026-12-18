@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from scripts.factory import assignment as a
 from scripts.factory.planner import revision
+from tests.factory_fixtures import FAILED_SESSION
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 REPO = "example/changelog"
@@ -127,6 +128,11 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(a.major(read, pull, when + timedelta(minutes=29)), "occupied")
         now = when + timedelta(minutes=30)
         self.assertEqual(a.major(read, pull, now), "expired")
+        # An earlier session that died (#409's event order) has ended; it does not hold the reservation.
+        read["issues/8/timeline?per_page=100"].extend(
+            e | {"created_at": f"2026-01-01T0{i}:00:00Z"} for i, e in enumerate(FAILED_SESSION))
+        self.assertEqual(a.major(read, pull, now), "expired")
+        read["issues/8/timeline?per_page=100"].clear()
         fresh, item, _ = fixture()
         read.update(fresh | {"issues/1": item, "issues?state=open&per_page=100": [item, pull | {"pull_request": {}}],
                              "pulls?state=open&per_page=100": [pull | {"assignees": [{"id": a.COPILOT}]}]})

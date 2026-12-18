@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.factory import admission as a
+from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
 
 REVIEW_GATE = a.review_gate
 REQUEST_MARK = "<!-- factory-review-requested:v1:" + "a" * 40 + " -->"
@@ -434,6 +435,29 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(a, "api", reads):
             self.assertEqual(a.reconcile(7), f"session_waiting:{self.head}:{self.base}")
         self.assertEqual(self.writes, [])
+
+    def test_failed_copilot_session_is_inactive_never_done_until_a_later_success(self):
+        # #409: session died 20:08:27Z; admission read session_waiting even after the 21:28Z success.
+        self.p.update(draft=True, assignees=[{"id": 198982749}])
+        ask = {"event": "commented", "body": "@copilot Fix ci-core.", "created_at": "2026-12-18T21:40:00Z"}
+        api, waiting = self.api, f"session_waiting:{self.head}:{self.base}"
+        for timeline, reason in (
+                (FAILED_SESSION, waiting),                                    # Died: not a success.
+                ([*FAILED_SESSION, RESTARTED], waiting),                      # Retry running.
+                ([*FAILED_SESSION, RESTARTED, SUCCEEDED], None),              # Later verified success.
+                ([*FAILED_SESSION, RESTARTED, SUCCEEDED | {"event": "copilot_work_finished_cancelled"}], waiting),
+                ([*FAILED_SESSION, RESTARTED, SUCCEEDED | {"performed_via_github_app": {"id": 1}}], waiting),
+                ([*FAILED_SESSION, RESTARTED, SUCCEEDED, ask], waiting)):     # Newer request pending.
+            with self.subTest(events=[e["event"] for e in timeline[4:]]):
+                def reads(path, **kw):
+                    return (timeline if path.startswith("issues/7/timeline") else [] if path.startswith("pulls/7/comments")
+                            else api(path, **kw))
+                self.writes.clear()
+                self.p["draft"], self.q["mergeQueueEntry"] = True, None
+                later = a.datetime.fromisoformat("2026-12-18T21:30:00+00:00")
+                with patch.object(a, "api", reads), patch.object(a, "pushed", return_value=later):
+                    self.assertEqual(a.reconcile(7), reason)
+                self.assertEqual(self.writes, [] if reason else ["ready", "enqueue"])
 
     def test_owner_push_after_last_copilot_session_still_admits(self):
         # #253: owner lint fix + conflict merge after Copilot's 20:40Z finish; ready gate waited 70+ min.
