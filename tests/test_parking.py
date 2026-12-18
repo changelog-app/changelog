@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 import unittest
 from unittest.mock import patch
 
@@ -106,12 +107,75 @@ class ParkingTests(unittest.TestCase):
                     run.assert_called_once_with("api", "--method", "DELETE", "repos/org/repo/issues/9/labels/factory%3Aparked")
                     why = ("only conflicts with `main`; conflict repair applies" if live["mergeable_state"] == "dirty"
                            else "is green and clean")
-                    self.assertEqual(write.call_args.args[2]["body"],
+                    self.assertEqual(write.call_args_list[0].args[2]["body"],
                                      f"Unparked: head {head} {why}.\n\n<!-- factory-repair:unparked:v1:{head} -->")
+                    self.assertEqual(write.call_args_list[1].args[:2], ("repos/org/repo/issues/147/comments", "POST"))
+                    self.assertEqual(write.call_count, 2)
                 else:
                     run.assert_not_called()
                     write.assert_not_called()
         self.assertIsNone(parking.resume_pr(repo, {"number": 3, "labels": item["labels"]}))  # Issue parks: parking.resume.
+
+    def test_bot_holds_clear_at_the_first_green_head(self):
+        # Coordinator 2026-12-18 (lead-time lever 2), replaying leadtime.csv hold histories: #366 stalled 15:53Z on
+        # 55e6c4f, its next head bac9341 went green at 20:22Z (cleared by hand 18:51Z); #313 stalled 12-16 10:57Z,
+        # first green head fd7d66b at 12-17 09:45Z (cleared by hand 19:37Z under an owner park).
+        repo, bot, owner = "org/repo", watchdog.BOT_ID, 17
+
+        def checks(core, ios, at):
+            return json.dumps([{"check_runs": [
+                {"app": {"id": parking.diagnose.CI_APP}, "name": name, "status": "completed" if done else "in_progress",
+                 "conclusion": done, "completed_at": at if done else None}
+                for name, done in (("ci-core", core), ("ci-ios", ios))]}])
+
+        def label(name, at, actor=bot, event="labeled", id=1):
+            return {"event": event, "id": id, "created_at": at, "actor": {"id": actor}, "label": {"name": name}}
+
+        def stalled(events, head, runs, extra=()):
+            item = {"number": 366, "pull_request": {}, "labels": [{"name": "factory:stalled"}, *extra]}
+            pr = {"state": "open", "base": {"ref": "main"}, "head": {"sha": head, "repo": {"full_name": repo}},
+                  "labels": item["labels"]}
+            with patch.object(parking, "api", side_effect=[events, pr]), \
+                    patch.object(parking.diagnose, "read", return_value=runs), \
+                    patch.object(parking, "run") as run, patch.object(parking, "write_json") as write:
+                return parking.resume_stalled(repo, item), run.call_args_list, write.call_args_list
+
+        stall = label("factory:stalled", "2026-12-17T15:53:17Z")
+        bac = "bac9341" + "0" * 33
+        self.assertIsNone(stalled([stall], "55e6c4f" + "0" * 33, checks("success", "failure", "2026-12-17T15:40:00Z"))[0])
+        self.assertIsNone(stalled([stall], bac, checks("success", None, "2026-12-17T20:05:00Z"))[0])  # ci-ios running.
+        result, runs, writes = stalled([stall], bac, checks("success", "success", "2026-12-17T20:22:00Z"))
+        self.assertEqual(result, "unstalled")
+        self.assertEqual(runs[0].args, ("api", "--method", "DELETE", "repos/org/repo/issues/366/labels/factory%3Astalled"))
+        self.assertEqual([w.args[:2] for w in writes], [("repos/org/repo/issues/147/comments", "POST")])
+        self.assertEqual(writes[0].args[2]["body"], "Unstalled PR #366: head bac9341 went green after the stall.")
+        # Green before the stall is old news; owner stalls, owner parks and halts stay the owner's call.
+        self.assertIsNone(stalled([stall], bac, checks("success", "success", "2026-12-17T15:50:00Z"))[0])
+        self.assertIsNone(stalled([stall | {"actor": {"id": owner}}], bac, checks("success", "success", "2026-12-17T20:22:00Z"))[0])
+        self.assertIsNone(stalled([stall], bac, checks("success", "success", "2026-12-17T20:22:00Z"),
+                                  [{"name": "factory:halt"}])[0])
+        old = label("factory:stalled", "2026-12-16T10:57:37Z")
+        park = label("factory:parked", "2026-12-16T16:14:16Z", owner, id=2)
+        green = checks("success", "success", "2026-12-17T09:45:18Z")
+        self.assertIsNone(stalled([old, park], "fd7d66b" + "0" * 33, green)[0])
+        unpark = park | {"event": "unlabeled", "created_at": "2026-12-16T19:37:09Z", "id": 3}
+        self.assertIsNone(stalled([old, park, unpark], "3755bd2" + "0" * 33,
+                                  checks("success", "failure", "2026-12-17T02:30:00Z"))[0])
+        self.assertEqual(stalled([old, park, unpark], "fd7d66b" + "0" * 33, green)[0], "unstalled")
+
+        # #366's repair park at 19:53Z sat on bac9341 itself; its infra-red ci-core re-ran green at 20:22Z.
+        item = {"number": 366, "pull_request": {}, "labels": [{"name": "factory:parked"}]}
+        parked = label("factory:parked", "2026-12-17T19:53:51Z", id=40)
+        notice = {"user": {"id": bot}, "created_at": "2026-12-17T19:53:51Z", "updated_at": "2026-12-17T19:53:51Z",
+                  "body": f"Parked: two repair requests did not fix this PR.\n\n<!-- factory-repair:parked:v1:{bac} -->"}
+        pr = {"state": "open", "draft": False, "base": {"ref": "main"}, "mergeable_state": "clean", "mergeable": True,
+              "head": {"sha": bac, "repo": {"full_name": repo}}, "labels": item["labels"]}
+        for at, result in (("2026-12-17T20:22:00Z", "unparked"), ("2026-12-17T19:40:00Z", None)):  # None: #301 loop.
+            with self.subTest(green_at=at), patch.object(parking, "api", side_effect=[[parked], [notice], pr]), \
+                    patch.object(parking.diagnose, "read", return_value=checks("success", "success", at)), \
+                    patch.object(parking.diagnose, "failures", return_value=[]), \
+                    patch.object(parking, "run"), patch.object(parking, "write_json"):
+                self.assertEqual(parking.resume_pr(repo, item), result)
 
     def test_red_pre_311_park_gets_one_diagnosis_then_unparks_for_its_fix_round(self):
         # #296, #300, #301: parked before #311; the diagnose path never reached them (coordinator 2026-12-16).
@@ -135,7 +199,7 @@ class ParkingTests(unittest.TestCase):
             ([notice], [("ci-ios", [])], "diagnosing", False, 2),  # Request marker + dispatch; stays parked.
             ([notice], [], None, False, 0),  # Not red (still running): wait.
             ([notice, asked], [("ci-ios", [])], None, False, 0),  # One diagnosis per PR.
-            ([notice, asked, ready], [("ci-ios", [])], "unparked", True, 1),
+            ([notice, asked, ready], [("ci-ios", [])], "unparked", True, 2),  # PR note + #147 line.
             ([notice, asked, ready, fixed], [("ci-ios", [])], None, False, 0),  # Its round is spent: final.
         ):
             with self.subTest(comments=len(comments), red=bool(red)), \

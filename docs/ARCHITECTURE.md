@@ -362,7 +362,9 @@ deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
 Verified `Factory diagnosis (v1)` comment → repair links it in one owner
 `@copilot` round; that head gets no generic nudge. Red round on a later
 head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + #147
-row, no @mention. Parks and stalls from before #311 get the same one
+row, no @mention. Bot stall or repair park clears itself (+ one #147 line) once the head is green on CI
+finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366
+waited 8.7 h, 3.0 h for a hand). Owner-applied holds and `factory:halt` stay. Parks and stalls from before #311 get the same one
 diagnosis (parked stays parked until it is ready) (coordinator decision
 2026-12-16, measured: about 8 hand nudges on 12-15; coordinator 2026-12-15: owner is pinged only through #79
 cards). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
