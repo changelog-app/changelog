@@ -107,6 +107,9 @@ select is_empty('select * from events', 'pending user cannot read events');
 select is_empty('select * from summary', 'pending user cannot read summary');
 select throws_ok(format('select put_summary(%L,%L,200,0)', :'log', '{}'), '42501', null, 'pending user cannot write summary');
 select throws_ok(format('select approve_member(%L,%L)', :'log', :'guest'), '42501', null, 'pending user cannot self-approve');
+select throws_ok(format('update members set status = ''active'' where log_id = %L and user_id = %L', :'log', :'guest'),
+                 '42501', null, 'pending user cannot self-approve through the table');
+select is(membership_status(:'log', true), 'pending', 'failed self-approval leaves request pending');
 select (:'line'::jsonb || jsonb_build_object('id', '20000000-0000-4000-8000-000000000002',
                                            'by', :'guest_cg'))::text as guest_line \gset
 select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log', :'guest_line'),
@@ -151,8 +154,10 @@ select is_empty(format('delete from logs where id = %L returning 1', :'log'), 'm
 
 set local request.jwt.claims to :'owner_claims';
 select is_empty(format('delete from members where user_id = %L returning 1', :'owner'), 'owner cannot leave');
-delete from members where user_id = :'third';
-select is_empty(format('select 1 from members where user_id = %L', :'third'), 'owner can remove pending member');
+select results_eq(format('delete from members where log_id = %L and user_id = %L and status = ''pending''
+                          returning user_id, display_name', :'log', :'third'),
+                  format('values (%L::uuid, %L::text)', :'third', 'Third'),
+                  'owner declines the selected pending request');
 select create_invite(:'log', true)->>'code' as next_code \gset
 set local request.jwt.claims to :'guest_claims';
 delete from members where user_id = :'guest';
@@ -162,6 +167,10 @@ select is_empty('select * from events', 'leaving revokes event reads');
 select is((select log_id from membership_for_caregiver(:'guest_nonce', true)), null::uuid,
           'departed membership no longer recoverable');
 set local request.jwt.claims to :'third_claims';
+select is(membership_status(:'log', true), 'removed', 'declined guest sees removed status');
+select is_empty(format('select 1 from events where log_id = %L', :'log'), 'declined guest cannot read shared events');
+select throws_ok(format('select accept_invite(%L,%L,%L,true)', :'spare', 'Third', :'third_cg'),
+                 '22023', null, 'declined guest cannot reuse spent code');
 select accept_invite(:'next_code', 'Third', :'guest_cg', true) as new_join \gset
 select isnt((select caregiver_id from members where user_id = :'third' and log_id = :'log'), :'guest_cg'::uuid,
             'supplying departed caregiver ID as a nonce does not reassign attribution');
