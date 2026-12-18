@@ -43,15 +43,16 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launchArguments.removeLast(2)
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
-    (light + [lightEstimate] + entriesLight).forEach(add)
-    (accessibility + [axEstimate, axNursing, axBoth] + entriesAX).forEach(add)
-    timers.forEach(add)
-    try capturePractice(app, mode: "light", palette: .light)
-    try capturePractice(app, mode: "ax", palette: .light)
-    try captureFailedSave(.light)
+    var shots = light + [lightEstimate] + entriesLight
+    shots += accessibility + [axEstimate, axNursing, axBoth] + entriesAX + timers
+    shots += try capturePractice(app, mode: "light", palette: .light)
+    shots += try capturePractice(app, mode: "ax", palette: .light)
+    shots.append(try captureFailedSave(.light))
     try captureSettings(.light)
-    try captureAccount(.light)
-    try captureAccount(.light, accessibility: true)
+    shots += try captureAccount(.light)
+    shots += try captureAccount(.light, accessibility: true)
+    // Failed attempts must not leave named screenshots that collide with the retry.
+    shots.forEach(add)
   }
 
   @MainActor
@@ -65,10 +66,10 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.terminate()
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "dark", palette: .dark)
-    (pages + [estimate] + entries + timers).forEach(add)
-    try capturePractice(app, mode: "dark", palette: .dark)
+    let practice = try capturePractice(app, mode: "dark", palette: .dark)
     try captureSettings(.dark)
-    try captureAccount(.dark)
+    let account = try captureAccount(.dark)
+    (pages + [estimate] + entries + timers + practice + account).forEach(add)
   }
 
   @MainActor
@@ -85,11 +86,11 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.terminate()
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "night", palette: .night)
-    (pages + [estimate] + entries + timers).forEach(add)
-    try capturePractice(app, mode: "night", palette: .night)
-    try captureFailedSave(.night)
+    let practice = try capturePractice(app, mode: "night", palette: .night)
+    let failedSave = try captureFailedSave(.night)
     try captureSettings(.night)
-    try captureAccount(.night)
+    let account = try captureAccount(.night)
+    (pages + [estimate] + entries + timers + practice + [failedSave] + account).forEach(add)
   }
 
   @MainActor
