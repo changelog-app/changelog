@@ -318,8 +318,12 @@ Section rules:
 
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
 Growth lists measurements newest first. Show only the recorded weight, length
-and head circumference. Use kg/cm or lb/in according to the caregiver's
-choice. No charts, percentiles or judgments. Use the `plus` button to add
+and head circumference. Per the [owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656),
+show a Metric / Imperial switch above the list, even when empty. It sets the same
+display units as Settings for both Growth and Timeline. Use kg/cm or lb/in with
+at most two decimal places. Drop trailing zeros. VoiceOver reads the same values.
+The editor defaults to the display units; changing input units leaves the list alone.
+No charts, percentiles or judgments. Use the `plus` button to add
 a measurement; tap a row to edit or remove it.
 
 Today and Timeline can add a note. Timeline shows the text inline and wraps
@@ -342,7 +346,7 @@ Sections, in order:
    while on: 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h.
 2. **Display.** Night palette: Off, On or Automatic. Keep `nightPalette`.
 3. **Units.** Bottle: mL or fl oz (`bottleVolumeUnit`). Growth: kg and cm
-   or lb and in (`growthUnits`). Entry sheets and backup use the same keys.
+   or lb and in (`growthUnits`). Backup includes both preferences.
 4. **Data.** Export backup (`settingsExport`) and Restore backup
    (`settingsRestore`) push shared backup screens. Offer Import from
    Huckleberry when available.

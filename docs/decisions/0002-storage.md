@@ -73,10 +73,18 @@ caregivers this before deletion. Follow-up: design a purge for deleted
 data, including what happens to existing backups.
 
 ## Growth and notes
-[Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
-keep measurements in their entered units in the same journal. Store only
-the growth unit preference in `UserDefaults`. Convert for display. Notes
-and measurements use Timeline corrections and the same deletion policy:
+[Owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656)
+amends [choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
+store weight in grams, length and head circumference in centimeters. Do not round on save.
+Growth and Settings share the `growthUnits` display preference. Growth and Timeline
+use it for every measurement. The editor starts in those units; its picker changes input only.
+
+[Recorded choice B on #377](https://github.com/changelog-app/changelog/issues/377#issuecomment-7805919887):
+convert existing measurements, including correction history. Keep a protected copy of the
+original journal for seven days. If conversion would overflow, keep the original quantity.
+The preceding reader skips a `grams` row but preserves its bytes across later appends.
+
+Notes and measurements use Timeline corrections and the same deletion policy:
 removal hides the entry, but does not erase its original or edited values.
 Never include notes in Siri replies, widgets or Lock Screen content.
 Earlier builds cannot read journals containing these new event kinds.

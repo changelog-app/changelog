@@ -5,7 +5,7 @@ A backup is one UTF-8 JSON object. Synthetic example:
 ```json
 {
   "format": "changelog-backup",
-  "version": 1,
+  "version": 2,
   "exportedAt": 60,
   "volumeUnit": "milliliters",
   "growthUnits": "metric",
@@ -20,6 +20,12 @@ All six fields are required. `exportedAt` counts seconds since 2001-01-01 00:00 
 units are `milliliters` or `fluidOunces`; growth display units are `metric` or
 `imperial`. Neither preference changes the units recorded in an event.
 
+Version 2 stores growth weight as `{"value":4200,"unit":"grams"}` and length
+and head circumference in `centimeters`, including correction replacements.
+Version 1 backups still restore. Convert legacy `kilograms`, `pounds` and
+`inches` to the base units without display rounding. Keep the entered value
+and unit if conversion would overflow. Older apps cannot restore version 2 backups.
+
 `events` holds journal history in replay order, not visible Timeline rows. IDs are
 unique. An empty array is valid. See the [event field table](sync-design.md#2-event-format-v2)
 for bottles, diapers, nursing, pumping, stop undos, growth, notes and corrections.
@@ -28,8 +34,9 @@ Legacy events whose timestamps cannot round-trip through Unix milliseconds use
 their original event shape: `id`, `date` (Foundation seconds) and tagged `kind`.
 
 The preview counts events, including hidden history. Its range spans event dates,
-not the time the backup was shared. Importing matching IDs skips them; reusing an
-ID for different content rejects the merge. A restore never replaces the journal
+not the time the backup was shared. For a shared ID, compare decoded events
+after unit conversion, including the clock. Skip exact matches; reject different
+content even when the displayed values round to the same number. A restore never replaces the journal
 with only the imported entries. The backup must replay on its own: a correction
 cannot target an entry found only on the destination phone. Restore keeps each
 history’s replay order, using shared IDs as anchors and local events first on

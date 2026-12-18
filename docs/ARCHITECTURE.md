@@ -66,7 +66,9 @@ earliest stop, held follow-ups, causal corrections
 on a closed session writes nothing and returns `alreadyStopped`.
 Summary reads that projection for last-logged times and `openSessions`; newest
 open per kind fills Today. Only bottles and nursing affect the next-feed estimate.
-Growth filters the projection for measurements. Notes never enter Siri replies or widget snapshots.
+Growth filters the projection for measurements. Core stores grams and centimeters;
+Growth and Timeline share one display preference. The [growth upgrade](decisions/0002-storage.md#growth-and-notes)
+keeps the original journal for seven days. Notes never enter Siri replies or widget snapshots.
 Debug launch argument `-syncPractice fake` selects a separate, seeded
 `PracticeJournal/events.jsonl`. `SyncSession` owns the journal and transport;
 the real journal has no transport. Practice writes never publish widget snapshots.
