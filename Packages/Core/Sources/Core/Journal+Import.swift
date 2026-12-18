@@ -22,12 +22,13 @@ extension Journal {
     guard !pending.isEmpty else { return 0 }
 
     let stamped = stamp(pending.flatMap(\.events), history: history)
-    var candidate = Data(bytes.prefix(history.offset))
+    let tail = bytes[history.offset...]
+    var candidate = bytes.prefix(history.offset)
     for event in stamped.events {
       candidate.append(try Self.line(for: event))
       candidate.append(0x0A)
     }
-    candidate.append(bytes[history.offset...])
+    candidate.append(tail)
     try prepareDirectory()
     try installVerified(candidate, events: history.events + stamped.events)
     checkpoint(stamped)
@@ -68,7 +69,7 @@ extension Journal {
       var matches = 0
       for event in entry.events {
         if let existing = known[event.id] {
-          guard existing == event else { throw JournalError.restoreConflict }
+          guard Self.matchesImport(existing, event) else { throw JournalError.restoreConflict }
           matches += 1
         } else {
           // A held stop or edit would change the imported entry on arrival.
@@ -89,6 +90,15 @@ extension Journal {
       try ImportSpan.checkOverlaps(spans)
     }
     return pending
+  }
+
+  private static func matchesImport(_ stored: CareEvent, _ imported: CareEvent) -> Bool {
+    if stored == imported { return true }
+    // Older CSV imports used pounds. Compare only that root in grams, never display precision.
+    guard case .growth(let measurement) = stored.kind, measurement.weight?.unit == .pounds,
+      measurement.length == nil, measurement.headCircumference == nil
+    else { return false }
+    return stored.canonicalizingGrowth == imported
   }
 
   private func validateImport(_ events: [CareEvent]) throws -> Entry {

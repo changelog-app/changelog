@@ -6,6 +6,7 @@ import Observation
 @Observable
 final class QuickLogStore {
   private let journal: Journal
+  var sharingSourceJournal: Journal { journal }
   private let publisher: SnapshotPublisher
   let accountFiles: AccountJournalFiles?
   let session: SyncSession?
@@ -117,6 +118,7 @@ final class QuickLogStore {
     let pending = failures
     phase = .working
     do {
+      try await CareJournal.prepareForEdits(journal)
       try await session?.prepare()
     } catch {
       unavailable()

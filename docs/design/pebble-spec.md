@@ -220,7 +220,7 @@ Pebble's capsule and tray rules:
 | Waiting to sync | `icloud.and.arrow.up` |
 | Sync failed / save failed | `exclamationmark.circle` |
 | Retry | `arrow.counterclockwise` |
-| Caregivers (More) | `person.2` |
+| Caregivers (More): invite a partner or scan their QR | `person.2` |
 | Add entry (Timeline nav) | `plus` |
 | Disclosure | `chevron.right` |
 | Tabs | Today `clock`, Timeline `list.bullet`, Growth `chart.line.uptrend.xyaxis`, More `ellipsis` |
@@ -232,6 +232,17 @@ The custom glyphs are 24 × 24 outline paths with a 1.8 stroke and round caps an
 Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph` on log buttons.
 
 ## 10. Screens
+
+### Caregivers (More)
+
+With real-data sync off, label the journal “Practice journal” and keep Today
+on the local journal. Show the invite as a QR with a text countdown. VoiceOver
+reads the time remaining, never the code. After expiry, offer “New code”.
+
+Scanning asks the partner to sign in and choose a display name. Show “Waiting
+for approval” until the owner approves. Then show the count and date range
+of local entries before offering Add or Archive. Explain that archived entries
+stay off the shared timeline and can be exported from Settings > Export backup.
 
 ### Today (Quick log), with a feed running
 
@@ -318,8 +329,13 @@ Section rules:
 
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
 Growth lists measurements newest first. Show only the recorded weight, length
-and head circumference. Use kg/cm or lb/in according to the caregiver's
-choice. No charts, percentiles or judgments. Use the `plus` button to add
+and head circumference. Per the [owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656),
+show a Metric / Imperial switch above the list, even when empty. Leave `screenMargin`
+above the switch and between the switch and the measurement tray. The switch sets the same
+display units as Settings for both Growth and Timeline. Use kg/cm or lb/in with
+at most two decimal places. Drop trailing zeros. VoiceOver reads the same values.
+The editor defaults to the display units; changing input units leaves the list alone.
+No charts, percentiles or judgments. Use the `plus` button to add
 a measurement; tap a row to edit or remove it.
 
 Today and Timeline can add a note. Timeline shows the text inline and wraps
@@ -342,7 +358,7 @@ Sections, in order:
    while on: 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h.
 2. **Display.** Night palette: Off, On or Automatic. Keep `nightPalette`.
 3. **Units.** Bottle: mL or fl oz (`bottleVolumeUnit`). Growth: kg and cm
-   or lb and in (`growthUnits`). Entry sheets and backup use the same keys.
+   or lb and in (`growthUnits`). Backup includes both preferences.
 4. **Data.** Export backup (`settingsExport`) and Restore backup
    (`settingsRestore`) push shared backup screens. Offer Import from
    Huckleberry when available.

@@ -5,7 +5,7 @@ import XCTest
 /// night run every flow; AX5 runs the main screens. Planned flows probe for their element and
 /// record `skipped` until it ships, then `uncovered` until the feature PR adds steps here (AGENTS.md).
 /// Bottle and pumping follow the #253 sheets (amount stepper, chips, milk type, pump amount).
-/// Growth covers both unit systems; notes cover add, edit and delete. AX5 adds one measurement.
+/// Growth covers both unit systems in every mode; notes cover add, edit and delete.
 final class QATourTests: TourCase {
   @MainActor
   func testTour() throws {
@@ -18,6 +18,7 @@ final class QATourTests: TourCase {
       pinnedControls()
       bottleSheet()
       growthAndNotes()
+      caregivers(at: mode)
       captureSettings(mode)
       return finishTour()
     }
@@ -43,6 +44,7 @@ final class QATourTests: TourCase {
       siri()
       nursingLastFeedOrder()
     }
+    caregivers(at: mode)
     captureSettings(mode)
     finishTour()
   }
@@ -87,6 +89,14 @@ final class QATourTests: TourCase {
       XCTAssertTrue(hint.waitForExistence(timeout: 5), "Invalid amount hint missing")
       XCTAssertFalse(saveButton.isEnabled, "Save enabled for zero amount")
     })
+    step("bottle-implausible", flow: "bottle", restore: cancelSheet) {
+      openBottle()
+      app.buttons["Milliliters"].tap()
+      typeAmount("99999")
+      let hint = app.staticTexts["Enter up to 500 mL, or leave it blank."]
+      XCTAssertTrue(hint.waitForExistence(timeout: 5), "Over-limit amount hint missing")
+      XCTAssertFalse(saveButton.isEnabled, "Save enabled for 99999 mL")
+    }
     step("bottle-cover", flow: "privacy", audit: false, restore: { self.returnToSheet() }, {
       openBottle()
       typeAmount("75")

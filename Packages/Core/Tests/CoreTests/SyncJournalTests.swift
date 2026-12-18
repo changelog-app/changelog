@@ -172,6 +172,32 @@ struct SyncJournalTests {
 }
 
 extension SyncJournalTests {
+  @Test func legacyGrowthRedeliveryUsesExactStoredContentAndClock() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url, now: { now })
+      func growth(_ unit: String, _ value: Double, clock: Int = 0) -> String {
+        remote(
+          1, #""type":"growth","measurement":{"weight":{"unit":"\#(unit)","value":\#(value)}}"#,
+          hlc: "[\(nowMs),\(clock)]")
+      }
+      let canonical = growth("grams", 4200)
+      let legacy = "  " + growth("kilograms", 4.2)
+      #expect(try await journal.merge([legacy]) == MergeResult(appended: 1))
+      let stored = try String(contentsOf: url, encoding: .utf8)
+      #expect(stored == legacy + "\n")
+      let relaunched = Journal(url: url, now: { now })
+      #expect(
+        try await relaunched.merge([
+          legacy, canonical, growth("kilograms", Double(4.2).nextUp),
+          growth("kilograms", 4.2, clock: 1),
+        ])
+          == MergeResult(duplicates: 1, conflicts: 3))
+      #expect(try String(contentsOf: url, encoding: .utf8) == stored)
+      let files = try names(beside: url)
+      #expect(!files.contains { $0.hasPrefix(Journal.growthCopyPrefix) })
+    }
+  }
+
   @Test func mergeKeepsFirstCountsEveryLineAndIsIdempotent() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url, now: { now })

@@ -137,19 +137,25 @@ extension Journal {
 
   // MARK: Merge
 
-  /// §3.1. Remote lines are stored verbatim, never re-encoded, never validated as transitions.
+  /// §3.1. Keep accepted remote lines verbatim.
   public func merge(_ lines: [String]) throws -> MergeResult {
     try mergeRecords(lines).result
   }
 
-  func mergeConfirmed(_ lines: [String]) throws -> [UUID] {
+  func mergeConfirmed(_ lines: [String]) throws -> (matching: [UUID], conflictCount: Int) {
     let merged = try mergeRecords(lines)
     try markConfirmed(merged.matching)
     guard merged.result.rejected == 0 else { throw JournalError.corrupted }
-    return merged.matching
+    return (merged.matching, merged.conflictCount)
   }
 
-  private func mergeRecords(_ lines: [String]) throws -> (result: MergeResult, matching: [UUID]) {
+  private struct MergedRecords {
+    let result: MergeResult
+    let matching: [UUID]
+    let conflictCount: Int
+  }
+
+  private func mergeRecords(_ lines: [String]) throws -> MergedRecords {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
     let history = try Self.replay(bytes)
@@ -157,7 +163,7 @@ extension Journal {
     var known = Dictionary(
       history.lines.flatMap(Self.known), uniquingKeysWith: { first, _ in first })
     var result = MergeResult()
-    var conflicts = Set(state.conflicts)
+    var conflicts = Set<String>()
     var batch = Data()
     var accepted: [CareEvent] = []
     var matching: [UUID] = []
@@ -180,7 +186,7 @@ extension Journal {
       }
       known[id] = record.value
       matching.append(id)
-      batch.append(Data(line.utf8))
+      batch.append(contentsOf: line.utf8)
       batch.append(0x0A)
       stamps.append(record.stamp)
       if case .event(let event, _) = record.value {
@@ -196,10 +202,11 @@ extension Journal {
     var clock = clock(for: history, state: state)
     for stamp in stamps { clock.receive(stamp, nowMs: nowMs) }
     let next = SyncState(
-      wall: clock.last.wall, counter: clock.last.counter, conflicts: conflicts.sorted())
+      wall: clock.last.wall, counter: clock.last.counter,
+      conflicts: conflicts.union(state.conflicts).sorted())
     // Lines are already verified on disk; a retry after this throws only finds duplicates.
     if next != state { try save(next) }
-    return (result, matching)
+    return MergedRecords(result: result, matching: matching, conflictCount: conflicts.count)
   }
 
   /// One physical line, at most 4096 bytes, replay-valid, `v == 2`, lowercase ID, well-formed HLC.
@@ -265,6 +272,11 @@ extension Journal {
   /// lands mid-upgrade. Keeps the old file as a protected copy for a week (#278 choice B).
   @discardableResult
   public func upgradeToV2() throws -> Bool {
+    try upgradeToV2(using: staged)
+  }
+
+  @discardableResult
+  func upgradeToV2(using write: StagedWrite) throws -> Bool {
     try prepareFile()
     let history = try Self.replay(Data(contentsOf: url))
     guard history.lines.contains(where: \.legacy) else { return false }
@@ -284,23 +296,26 @@ extension Journal {
     guard check.events.map(\.id) == history.events.map(\.id), check.skipped == history.skipped,
       !check.lines.contains(where: \.legacy)
     else { throw JournalError.verificationFailed }
-    try staged.replace(url, with: upgraded, keepingOriginalAs: "\(Self.upgradeCopyPrefix)\(nowMs)")
+    try write.replace(url, with: upgraded, keepingOriginalAs: "\(Self.upgradeCopyPrefix)\(nowMs)")
     return true
   }
 
   /// Best effort on every open. Unparseable or far-future stamps never extend the week.
   func removeExpiredUpgradeCopies(in directory: URL) {
     let manager = FileManager.default
-    for name in (try? manager.contentsOfDirectory(atPath: directory.path)) ?? []
-    where name.hasPrefix(Self.upgradeCopyPrefix) && !isFreshUpgradeCopy(name) {
+    for name in (try? manager.contentsOfDirectory(atPath: directory.path)) ?? [] {
+      guard
+        let prefix = [Self.upgradeCopyPrefix, Self.growthCopyPrefix].first(where: name.hasPrefix),
+        !isFreshUpgradeCopy(name.dropFirst(prefix.count))
+      else { continue }
       try? manager.removeItem(at: directory.appendingPathComponent(name))
     }
   }
 
-  private func isFreshUpgradeCopy(_ name: String) -> Bool {
-    guard let stamp = Int64(name.dropFirst(Self.upgradeCopyPrefix.count)) else { return false }
+  private func isFreshUpgradeCopy(_ suffix: Substring) -> Bool {
+    guard let stamp = Int64(suffix) else { return false }
     let (age, overflow) = nowMs.subtractingReportingOverflow(stamp)
-    return !overflow && abs(age) < Self.upgradeCopyLifetimeMs
+    return !overflow && age.magnitude < UInt64(Self.upgradeCopyLifetimeMs)
   }
 
   // MARK: Confirmed IDs

@@ -145,6 +145,33 @@ class ReportTests(unittest.TestCase):
         card.assert_called_once()
         self.assertEqual(card.call_args.args[1], "stall:240:2026-12-15T10:00:00Z")
 
+    def test_only_owner_class_cards_ping_the_owner(self):
+        # Owner 2026-12-18: "got a no progress ping - should we remove those?" Stalls and autonomy-gate failures go to
+        # #147 as one line for the coordinator; privacy reverts and Agent QA redesigns still ping on #79.
+        from scripts.factory import health_cards
+        posts, comments, halted = [], {79: [], 147: []}, []
+        def api(path, paginate=False):
+            n = int(path.split("/issues/")[1].split("/")[0].split("?")[0])
+            if path.endswith(f"/issues/{n}"):
+                return {"labels": [{"name": label} for label in halted]}
+            return comments[n]
+        def write(path, method, body):
+            n = int(path.split("/issues/")[1].split("/")[0])
+            posts.append((n, body["body"]))
+            comments[n].append({"user": {"id": health_cards.BOT_ID}, "body": body["body"],
+                                "issue_url": f"https://api.github.com/repos/{REPO}/issues/{n}"})
+        with patch.object(health_cards, "api", api), patch.object(health_cards, "write_json", write), \
+                patch.object(health_cards, "owner_login", lambda: "lead"):
+            self.assertTrue(health_cards.card(REPO, "stall:385:t", "No progress on #385.", "Checked the open PR.",
+                                              ["Stalled since: t"]))
+            self.assertFalse(health_cards.card(REPO, "stall:385:t", "No progress on #385.", "Checked the open PR."))
+            self.assertTrue(health_cards.card(REPO, "privacy:x", "privacy check failed", "Opened #31.", owner=True))
+            halted.append("factory:halt")
+            self.assertFalse(health_cards.card(REPO, "stall:386:t", "No progress on #386.", "Checked."))
+        self.assertEqual(posts, [
+            (147, "No progress on #385. Stalled since: t Tried: Checked the open PR.\n\n<!-- factory-health:v1:stall:385:t -->"),
+            (79, "@lead privacy check failed\n\nTried: Opened #31.\n\n<!-- factory-health:v1:privacy:x -->")])
+
     def test_guardrail_categories_cover_control_plane_paths_only(self):
         self.assertEqual(guardrail_report.categories([".github/workflows/ci.yml", "App/View.swift"]), "workflow configuration")
         self.assertEqual(guardrail_report.categories(["Packages/Core/Tests/CoreTests/X.swift", "docs/ARCHITECTURE.md"]), "")

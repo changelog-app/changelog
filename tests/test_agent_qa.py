@@ -244,10 +244,11 @@ class JudgeSupportTests(unittest.TestCase):
                    "updated_at": "2026-12-16T10:06:00Z", "html_url": "synthetic"}
         cards = []
         with patch.object(q, "api", return_value=[comment]), \
-                patch.object(q, "card", lambda *args: cards.append(args) or True):
+                patch.object(q, "card", lambda *args, **kw: cards.append(args + (kw,)) or True):
             self.assertEqual(q.redesigns(REPO, lambda run_id: RUNS[str(run_id)]), 1)
             self.assertEqual(cards[0][1:4], (f"qa-redesign:{QA_RUN}:0", "Agent QA: Timeline needs redesign.",
                                               f"Agent QA run {QA_RUN}, judged in synthetic"))
+            self.assertEqual(cards[0][-1], {"owner": True})  # Design is an owner class (ADR 0014, 0018).
             cards.clear()
             wrong = RUNS | {JUDGE_RUN: RUNS[JUDGE_RUN] | {"path": c.QA}}
             self.assertEqual(q.redesigns(REPO, lambda run_id: wrong[str(run_id)]), 0)

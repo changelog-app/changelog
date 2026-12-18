@@ -128,8 +128,9 @@ class CodeQLFindingTests(unittest.TestCase):
                  {"annotation_level": "failure", "path": ".github", "start_line": 1, "message": "Process completed with exit code 1."}]
         def api(path, **_):
             if "/workflows/ci.yml/runs?" in path:
+                self.assertIn("event=workflow_dispatch", path)  # Owner 2026-12-18: nightly build only.
                 return {"workflow_runs": [{"id": 3, "run_attempt": 1, "path": ".github/workflows/ci.yml",
-                                           "head_branch": "main", "event": "push"}]}
+                                           "head_branch": "main", "event": "workflow_dispatch"}]}
             if "/jobs?" in path:
                 return {"jobs": [{"name": "ci-core", "id": 4, "conclusion": "success"},
                                  {"name": "build", "id": 5, "conclusion": conclusion}]}
@@ -161,6 +162,46 @@ class CodeQLFindingTests(unittest.TestCase):
         self.assertEqual(posted[0][0], "labels")
         self.assertEqual(self.scan(issues=[finding_idea()])[0], [22])
         self.assertEqual(self.scan(conclusion="success"), ([], []))
+
+
+class NightlyTests(unittest.TestCase):
+    """Owner 2026-12-18 Mac budget: Swift CodeQL build and qa-tour nightly on main tip, with a missed-run alarm."""
+
+    def run_nightly(self, now, runs, jobs=(), sweep=True, comments=()):
+        writes = []
+        def api(path, **_):
+            if "/workflows/ci.yml/runs?" in path:
+                self.assertIn("branch=main&event=workflow_dispatch", path)
+                return {"workflow_runs": list(runs)}
+            if "/attempts/" in path:
+                return {"jobs": list(jobs)}
+            if "/issues/147/comments" in path:
+                return list(comments)
+            self.fail(path)
+        with patch.object(a, "api", api), patch.object(a, "write_json", lambda p, m, b: writes.append((p, b))):
+            return a.nightly(REPO, now, sweep), writes
+
+    def test_dispatches_once_a_day_and_alarms_after_26_h_without_both_jobs(self):
+        day = datetime(2026, 12, 19, 1, tzinfo=timezone.utc)
+        ran = [{"name": "build", "conclusion": "success"}, {"name": "qa-tour", "conclusion": "failure"}]
+        today = {"id": 2, "run_attempt": 1, "status": "in_progress", "created_at": "2026-12-19T00:13:00Z"}
+        yesterday = {"id": 1, "run_attempt": 1, "status": "completed", "created_at": "2026-12-18T00:13:00Z",
+                     "updated_at": "2026-12-18T01:20:00Z"}
+        result, writes = self.run_nightly(day, [yesterday], ran)
+        self.assertEqual((result, [p for p, _ in writes]), ("dispatched", [f"repos/{REPO}/actions/workflows/ci.yml/dispatches"]))
+        self.assertEqual(self.run_nightly(day, [today, yesterday], ran), ("ok", []))  # Already dispatched today.
+        self.assertEqual(self.run_nightly(day, [], sweep=False), ("ok", []))  # First 26 h after the switch: quiet.
+        late = day + timedelta(hours=26)
+        result, writes = self.run_nightly(late, [yesterday], [{"name": "build", "conclusion": "success"},
+                                                            {"name": "qa-tour", "conclusion": "skipped"}], sweep=False)
+        self.assertEqual(result, "missed")
+        [(path, body)] = writes
+        self.assertEqual(path, f"repos/{REPO}/issues/147/comments")
+        self.assertTrue(body["body"].startswith("Nightly CodeQL build and qa-tour have not both run since the switch"))
+        posted = {"user": {"id": a.BOT_ID}, "created_at": "x", "updated_at": "x", "body": body["body"]}
+        self.assertEqual(self.run_nightly(late, [yesterday], [], sweep=False, comments=[posted]), ("ok", []))  # Once a day.
+        recent = yesterday | {"updated_at": "2026-12-20T01:30:00Z"}
+        self.assertEqual(self.run_nightly(late, [recent], ran, sweep=False), ("ok", []))
 
 
 class DrillTests(unittest.TestCase):
