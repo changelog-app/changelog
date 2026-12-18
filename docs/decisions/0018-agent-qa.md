@@ -57,7 +57,7 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
 
 ## Consequences
 - A dedicated, non-required CI job publishes deterministic `qa-tour`
-  evidence on scoped main pushes or dispatch.
+  evidence nightly on main tip (owner 2026-12-18 Mac budget) or on dispatch.
   Flow failures stay in the manifest; missing evidence fails validation.
 - Copilot Requests token on a macOS runner next to an agent with simulator
   tools. Blast radius: Copilot request spend. App input is our own synthetic
