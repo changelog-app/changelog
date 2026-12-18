@@ -3,7 +3,7 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func captureAccount(_ palette: Palette, accessibility: Bool = false) throws {
+  func captureAccount(_ palette: Palette, accessibility: Bool = false) throws -> [XCTAttachment] {
     let mode = accessibility ? "ax" : palette.rawValue
     var arguments = [
       "-qaJournal", UUID().uuidString, "--fake-account-signed-out",
@@ -32,7 +32,8 @@ extension QuickLogScreenshotTests {
     let signIn = element("accountSignIn", in: app)
     let scroll = app.scrollViews.firstMatch
     revealAccountControl(signIn, in: scroll)
-    add(try capture(app, scroll: scroll, named: "account-\(mode)-signin", palette: palette))
+    let signInShot = try capture(
+      app, scroll: scroll, named: "account-\(mode)-signin", palette: palette)
     signIn.tap()
     let delete = app.buttons["accountDelete"]
     revealAccountControl(delete, in: scroll)
@@ -41,7 +42,9 @@ extension QuickLogScreenshotTests {
     let sheet = app.scrollViews.containing(.switch, identifier: "eraseThisIPhone").firstMatch
     revealAccountControl(toggle, in: sheet)
     XCTAssertEqual(toggle.value as? String, "0")
-    add(try capture(app, scroll: sheet, named: "account-\(mode)-delete", palette: palette))
+    let deleteShot = try capture(
+      app, scroll: sheet, named: "account-\(mode)-delete", palette: palette)
+    return [signInShot, deleteShot]
   }
 
   @MainActor

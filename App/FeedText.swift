@@ -25,6 +25,7 @@ enum FeedText {
 
   static func ago(_ date: Date, now: Date) -> String {
     let interval = now.timeIntervalSince(date)
+    if (-60...0).contains(interval) { return "just now" }
     if abs(interval) >= 24 * 60 * 60 {
       return Date.AnchoredRelativeFormatStyle(anchor: date).format(now)
     }

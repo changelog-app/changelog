@@ -379,14 +379,18 @@ An owner cannot leave without deleting the log.
 - Publication: add `events` to `supabase_realtime`.
 - Subscribe `postgres_changes` INSERT on `public.events`, filter
   `log_id=eq.<log>`; RLS applies (doc). Payload `new.line` → `Journal.merge`.
-- Realtime has no replay. On subscribe, foreground, reconnect and background
-  push: catch up with `select line, created_at from events where log_id = $1
-  and created_at > $cursor - interval '5 seconds' order by created_at limit 500`
-  (paginate), dedupe by ID, advance cursor to the max `created_at` seen.
-- Upload: pending = journal IDs minus the persisted set of server-confirmed IDs
-  (derived; crash-safe). Batch insert `{log_id, line}`; duplicate key = already
-  uploaded (treat as confirmed). After each successful upload also call
-  `put_summary` from the local projection.
+- Realtime has no replay. On subscribe, foreground and reconnect, rewind the
+  durable cursor by five seconds. Read pages of 500 ordered by `(created_at, id)`,
+  using the last pair on each page as the exclusive lower bound for the next.
+  Advance the durable cursor only after verifying the page locally. A live
+  insert never advances it. Background push uses the same catch-up when enabled.
+- Batch insert pending `{log_id, line}` records. Read back the stored rows,
+  including on duplicate key. Confirm only semantically equal lines. Keep
+  same-ID conflicts locally and exclude them from further upload attempts.
+- Scope confirmations, conflicts, cursor and pending summary work by account
+  and log. Drop late results when that scope changes. Retry `put_summary`
+  after a successful catch-up in the current pass, even if no upload remains.
+  A failed page leaves the summary pending.
 - Status (Pebble wording): "Waiting to sync", "Synced", "Couldn't sync. Tap to
   retry.", "Sharing ended. Entries stay on this iPhone." Never claim the partner
   has seen something.

@@ -146,24 +146,27 @@ extension Journal {
     let merged = try mergeRecords(lines)
     try markConfirmed(merged.matching)
     guard merged.result.rejected == 0 else { throw JournalError.corrupted }
-    return (merged.matching, merged.conflictCount)
+    return (merged.matching, merged.conflicts.count)
   }
 
-  private struct MergedRecords {
+  struct MergedRecords {
     let result: MergeResult
     let matching: [UUID]
-    let conflictCount: Int
+    let conflicts: Set<UUID>
+    let stamp: HLC
   }
 
-  private func mergeRecords(_ lines: [String]) throws -> MergedRecords {
+  typealias PendingLine = (id: UUID, line: String)
+
+  func mergeRecords(_ lines: [String], scoped: Bool = false) throws -> MergedRecords {
     try prepareFile()
-    let bytes = try Data(contentsOf: url)
+    let bytes = try scoped ? verifiedJournalBytes() : Data(contentsOf: url)
     let history = try Self.replay(bytes)
     let state = try readState()
     var known = Dictionary(
       history.lines.flatMap(Self.known), uniquingKeysWith: { first, _ in first })
     var result = MergeResult()
-    var conflicts = Set<String>()
+    var conflicts = Set<UUID>()
     var batch = Data()
     var accepted: [CareEvent] = []
     var matching: [UUID] = []
@@ -180,7 +183,7 @@ extension Journal {
           matching.append(id)
         } else {
           result.conflicts += 1
-          conflicts.insert(id.uuidString.lowercased())
+          conflicts.insert(id)
         }
         continue
       }
@@ -199,14 +202,24 @@ extension Journal {
     if !batch.isEmpty {
       try commit(batch, decodingTo: accepted, after: bytes, at: history.offset, atomically: false)
     }
+    let stamp = try checkpointMerge(
+      stamps, history: history, state: state, conflicts: scoped ? [] : conflicts)
+    return MergedRecords(result: result, matching: matching, conflicts: conflicts, stamp: stamp)
+  }
+
+  private func checkpointMerge(
+    _ stamps: [HLC], history: Replay, state: SyncState, conflicts: Set<UUID>
+  ) throws -> HLC {
+    var next = state
     var clock = clock(for: history, state: state)
     for stamp in stamps { clock.receive(stamp, nowMs: nowMs) }
-    let next = SyncState(
-      wall: clock.last.wall, counter: clock.last.counter,
-      conflicts: conflicts.union(state.conflicts).sorted())
-    // Lines are already verified on disk; a retry after this throws only finds duplicates.
+    (next.wall, next.counter) = (clock.last.wall, clock.last.counter)
+    if !conflicts.isEmpty {
+      next.conflicts = Set(state.conflicts).union(conflicts.map { $0.uuidString.lowercased() })
+        .sorted()
+    }
     if next != state { try save(next) }
-    return MergedRecords(result: result, matching: matching, conflictCount: conflicts.count)
+    return clock.last
   }
 
   /// One physical line, at most 4096 bytes, replay-valid, `v == 2`, lowercase ID, well-formed HLC.
@@ -250,11 +263,21 @@ extension Journal {
   func pendingLines(only eligible: Set<UUID>?) throws -> [(id: UUID, line: String)] {
     try prepareFile()
     let history = try Self.replay(Data(contentsOf: url))
-    var skip = try confirmedIDs()
+    return try Self.pendingLines(in: history, excluding: confirmedIDs(), only: eligible)
+  }
+
+  static func pendingLines(
+    in history: Replay, excluding: Set<UUID>, only eligible: Set<UUID>?, author: UUID? = nil
+  ) throws -> [PendingLine] {
+    struct Authorship: Decodable { let by: UUID? }  // swiftlint:disable:this identifier_name
+    var skip = excluding
     return try history.lines.compactMap { record in
       guard let line = String(data: record.bytes, encoding: .utf8), let id = Self.remoteID(line)
       else { throw JournalError.corrupted }
       guard eligible?.contains(id) != false, skip.insert(id).inserted else { return nil }
+      if let author, (try? JSONDecoder().decode(Authorship.self, from: record.bytes).by) != author {
+        return nil
+      }
       return (id, line)
     }
   }

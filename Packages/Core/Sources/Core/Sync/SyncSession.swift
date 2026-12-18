@@ -12,12 +12,15 @@ public actor SyncSession {
   public nonisolated let journal: Journal
   public nonisolated let caregiverID: UUID
   private let transport: any SyncTransport
+  private let live: LiveSyncEngine?
   private let isPractice: Bool
   private var cursor: SyncCursor?
   private var failed: Set<UUID> = []
   private var catchUpFailed = false
   private var prepared = false
   private var tail: Task<SyncStateSnapshot, Error>?
+  private var passes: [UUID: Task<SyncStateSnapshot, Error>] = [:]
+  private var invalidated = false
 
   private static let seeds = [
     CareEvent(
@@ -44,6 +47,27 @@ public actor SyncSession {
     self.isPractice = isPractice
     self.transport = transport
     self.caregiverID = caregiverID
+    self.live = nil
+  }
+
+  private init(
+    journal: Journal, transport: any LiveSyncTransport, scope: SyncScope, caregiverID: UUID
+  ) throws {
+    guard journal.isolatedPractice || SyncPolicy.realDataEnabled else {
+      throw SyncSessionError.realDataBlocked
+    }
+    self.journal = journal
+    self.transport = transport
+    self.caregiverID = caregiverID
+    self.isPractice = journal.isolatedPractice
+    self.live = LiveSyncEngine(
+      journal: journal, scope: scope, transport: transport, author: caregiverID)
+  }
+
+  public static func live(
+    journal: Journal, transport: any LiveSyncTransport, scope: SyncScope, caregiverID: UUID
+  ) throws -> SyncSession {
+    try SyncSession(journal: journal, transport: transport, scope: scope, caregiverID: caregiverID)
   }
 
   public static func practice(
@@ -74,8 +98,11 @@ public actor SyncSession {
   }
 
   public func prepare() async throws {
+    guard !invalidated else { throw CancellationError() }
     guard !prepared else { return }
-    if isPractice {
+    if let live {
+      try await live.prepare()
+    } else if isPractice {
       try await journal.seedPracticeIfEmpty(Self.practiceSeedLines())
     }
     prepared = true
@@ -91,24 +118,60 @@ public actor SyncSession {
   }
 
   public func snapshot() async throws -> SyncStateSnapshot {
-    try await journal.syncSnapshot(failed: failed, catchUpFailed: catchUpFailed)
+    if let live { return try await live.snapshot() }
+    return try await journal.syncSnapshot(failed: failed, catchUpFailed: catchUpFailed)
+  }
+
+  public func diagnostics() async throws -> SyncDiagnostics {
+    if let live { return try await live.diagnostics() }
+    let state = try await snapshot()
+    return SyncDiagnostics(pendingCount: state.pendingCount, status: state.aggregate)
+  }
+
+  public func receive(_ row: SyncRow, scope: SyncScope) async throws {
+    try await live?.receive(row, scope: scope)
+  }
+
+  /// Route live UI reads and writes through the same sign-out barrier as network callbacks.
+  public func liveEvents() async throws -> [CareEvent] {
+    guard let live else { throw SyncFailure.unauthorized }
+    return try await live.events()
+  }
+
+  public func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
+    guard let live, isPractice else { throw SyncSessionError.realDataBlocked }
+    return try await live.appendPractice(event)
+  }
+
+  public func invalidate() async {
+    invalidated = true
+    for pass in passes.values { pass.cancel() }
+    await live?.invalidate()
   }
 
   /// Run each caller's verified batch after the preceding pass, even across actor suspension.
   @discardableResult
   public func synchronize(only verified: Set<UUID>? = nil) async throws -> SyncStateSnapshot {
+    guard !invalidated else { throw CancellationError() }
     let previous = tail
+    let id = UUID()
     let task = Task {
       _ = await previous?.result
+      try Task.checkCancellation()
       return try await runPass(only: verified)
     }
+    passes[id] = task
     tail = task
-    defer { if tail == task { tail = nil } }
+    defer {
+      passes[id] = nil
+      if tail == task { tail = nil }
+    }
     return try await task.value
   }
 
   private func runPass(only verified: Set<UUID>?) async throws -> SyncStateSnapshot {
     try await prepare()
+    if let live { return try await live.runPass(only: verified) }
     let outgoing = try await journal.pendingLines(only: verified)
     let attempted = Set(outgoing.map(\.id))
     if !outgoing.isEmpty {

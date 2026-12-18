@@ -31,6 +31,7 @@ final class CaregiverFlow {
   private var recordedUser: UUID?
   private var scannedCode: String?
   private var needsRefresh = false
+  var eligibleMembership: LiveMembership?
   private(set) var invite: MembershipInvite?
   private(set) var requests: [PendingCaregiver] = []
   private(set) var page = Page.opening
@@ -157,11 +158,14 @@ final class CaregiverFlow {
   /// an old choice just because the user rejoined the same log.
   private func restore(_ scope: Scope, caregiverID: UUID) async throws -> Bool {
     let cached = try scope.file.read()
+    if let cached, eligibleMembership == nil {
+      try await resumePractice(scope, cached)
+    }
     let membership = try await scope.client.recoverLog(caregiverID: caregiverID)
     try check(scope)
     guard let membership else {
-      if cached != nil {
-        try scope.file.clear()
+      if cached != nil || record != nil {
+        if cached != nil { try scope.file.clear() }
         reset()
         page = .home
         message = "You’re not a member of this log. Ask your partner for a new invite."
@@ -172,6 +176,7 @@ final class CaregiverFlow {
     if let cached, cached.logID == membership.logID, cached.joinID == membership.joinID {
       value = cached
     } else {
+      eligibleMembership = nil
       requests = []
       invite = nil
       value = CaregiverMembershipRecord(logID: membership.logID, joinID: membership.joinID)
@@ -258,6 +263,7 @@ final class CaregiverFlow {
       let summary = try await journal.joinSummary()
       try self.check(scope)
       self.page = .joined(count: summary.count, conflicts: conflicts)
+      self.enableSync(scope, record)
       if SyncPolicy.realDataEnabled { await self.refreshJournal() }
     }
   }
@@ -269,12 +275,20 @@ extension CaregiverFlow {
     try check(scope)
     switch status {
     case .owner:
+      if record.wasOwner != true {
+        var saved = record
+        saved.wasOwner = true
+        try scope.file.write(saved)
+        self.record = saved
+      }
+      enableSync(scope, record)
       let members = try await scope.client.pendingMembers(logID: record.logID)
       try check(scope)
       requests = members
       if !members.isEmpty { invite = nil }
       page = .owner
     case .pending:
+      eligibleMembership = nil
       page = .waiting
     case .active: try await showActive(scope, record)
     case .removed:
@@ -299,6 +313,11 @@ extension CaregiverFlow {
     }
     if saved != value { try scope.file.write(value) }
     record = value
+    if value.completed {
+      enableSync(scope, value)
+    } else {
+      eligibleMembership = nil
+    }
     if !value.completed, let choice = value.choice {
       page = .resuming(choice)
     } else {
@@ -320,14 +339,14 @@ extension CaregiverFlow {
       file: CaregiverMembershipFile(directory: directory, project: project, userID: user))
   }
 
-  private func check(_ scope: Scope) throws {
+  func check(_ scope: Scope) throws {
     try Task.checkCancellation()
     guard scope.user == currentUser, scope.user == scope.client.userID else {
       throw MembershipError.forbidden
     }
   }
 
-  private func selectedJournal() throws -> Journal {
+  func selectedJournal() throws -> Journal {
     if let journal { return journal }
     let result = try SharingJournal.select(
       directory: directory, realJournal: realJournal)
@@ -336,6 +355,7 @@ extension CaregiverFlow {
   }
 
   private func reset() {
+    eligibleMembership = nil
     record = nil
     recordedUser = nil
     requests = []

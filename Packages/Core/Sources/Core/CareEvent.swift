@@ -59,7 +59,7 @@ public struct CareEvent: Codable, Equatable, Identifiable, Sendable {
     case correction(entryID: UUID, replacement: Entry?, observed: [UUID] = [])
   }
 
-  public struct HLC: Equatable, Sendable {
+  public struct HLC: Codable, Equatable, Sendable {
     public let wall: Int64
     public let counter: Int64
 

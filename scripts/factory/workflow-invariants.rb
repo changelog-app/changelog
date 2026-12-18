@@ -12,6 +12,7 @@ module FactoryWorkflowInvariants
   AGENT_QA = ".github/workflows/agent-qa.yml"
   JUDGE = ".github/workflows/factory-qa-judge.lock.yml"
   DIAGNOSE = ".github/workflows/factory-diagnose.lock.yml"
+  HEARTBEAT = ".github/workflows/home-heartbeat.yml"
   GH_AW = [PLANNER, REVIEW, JUDGE, DIAGNOSE].freeze
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
@@ -30,6 +31,14 @@ module FactoryWorkflowInvariants
   # `build` stays on macos-26 + Xcode 26.6 (CodeQL can't trace Xcode 27 or analyze Swift 6.4).
   XCODE = { "xcode-27" => "27.2", "macos-26" => "26.6" }.freeze
   RELEASE_RUNNERS = XCODE.keys.freeze
+  # Owner decision 2026-12-18: three repo-level home Mac runners (label changelog-home) take same-repo PR shards and
+  # the nightly QA tour when ci.yml `pick` says so; hosted otherwise (CodeQL `build` stays hosted: Xcode 26.6 doesn't run on
+  # macOS 27). Only these jobs, only through pick, with
+  # no environment, secrets or write token. The heartbeat is the only other job allowed on them.
+  HOME = "changelog-home"
+  HOME_JOBS = {
+    "ci-ios-test" => %w[test xcode-27], "ci-ios-screens" => %w[screens xcode-27], "qa-tour" => %w[qa_tour xcode-27]
+  }.freeze
   # Names only. A matching environment does not grant another job access.
   SECRET_JOBS = {
     "supabase-deploy.yml" => { "deploy" => %w[supabase SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD] },
@@ -123,6 +132,29 @@ module FactoryWorkflowInvariants
     end
   end
 
+  def self.labels(runs_on)
+    runs_on.is_a?(Hash) ? Array(runs_on["labels"]).map(&:to_s) + [runs_on["group"].to_s] : Array(runs_on).map(&:to_s)
+  end
+
+  # The hosted label a job runs on when it is not on the home Mac; raises unless the job may use the home Mac.
+  def self.runner(path, id, job, events)
+    if path == CI && HOME_JOBS.key?(id) && job["runs-on"].to_s.include?("${{")
+      key, hosted = HOME_JOBS.fetch(id)
+      raise ArgumentError, "home runner routing" unless
+        job["runs-on"] == "${{ fromJSON(needs.pick.outputs.#{key} || '\"#{hosted}\"') }}" &&
+        Array(job["needs"]).include?("pick") && !job.key?("environment") && secrets(job).empty? &&
+        (mapping(job.fetch("permissions", {})).values - %w[read none]).empty?
+      return hosted
+    end
+    raise ArgumentError, "dynamic runner" if job["runs-on"].to_s.include?("${{")
+    home = labels(job["runs-on"]).any? { |label| label.casecmp?("self-hosted") || label.include?(HOME) }
+    raise ArgumentError, "self-hosted runner" if home && !(path == HEARTBEAT && id == "beat" &&
+      job["runs-on"] == ["self-hosted", HOME] && job["permissions"] == {} && !job.key?("environment") &&
+      events.keys.sort == %w[schedule workflow_dispatch] && secrets(job).empty? &&
+      Array(job["steps"]).all? { |s| s.is_a?(Hash) && s.keys.sort == %w[name run] })
+    job["runs-on"]
+  end
+
   def self.condition(job)
     job["if"].to_s.strip.delete_prefix("${{").delete_suffix("}}").strip
   end
@@ -178,10 +210,10 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
     jobs.each do |id, job|
       mapping(job)
-      raise ArgumentError, "dynamic runner" if [CI, AGENT_QA].include?(path) && job["runs-on"].to_s.include?("${{")
-      if [CI, AGENT_QA].include?(path) && (job["runs-on"].to_s.match?(/\A(?:macos|xcode)/) || XCODE.key?(job["runs-on"]))
-        version = XCODE[job["runs-on"]]
-        raise ArgumentError, "unpinned Xcode" unless version && (job["runs-on"] == "xcode-27" || (path == CI && id == "build")) &&
+      runs_on = runner(path, id, job, events)
+      if [CI, AGENT_QA].include?(path) && (runs_on.to_s.match?(/\A(?:macos|xcode)/) || XCODE.key?(runs_on))
+        version = XCODE[runs_on]
+        raise ArgumentError, "unpinned Xcode" unless version && (runs_on == "xcode-27" || (path == CI && id == "build")) &&
           job["env"].is_a?(Hash) && job["env"]["DEVELOPER_DIR"] == "/Applications/Xcode_#{version}.app/Contents/Developer" &&
           Array(job["steps"]).any? { |s| s.is_a?(Hash) && s["run"] == "bash scripts/require-xcode.sh #{version}" && !s.key?("if") }
       end
@@ -219,7 +251,7 @@ module FactoryWorkflowInvariants
       raise ArgumentError, "secret outside allowlist" unless (secrets(job) - allowed).empty? && secrets(job.except("steps")).empty?
       privileged = env || !writes.empty?
       main_push = path == CI && main_only?(job, "github.event_name == 'push'") &&
-        RELEASE_RUNNERS.include?(job["runs-on"])
+        RELEASE_RUNNERS.include?(runs_on)
       # Owner decision 2026-12-14: one main-push TestFlight job may hold App Store Connect secrets on the iOS runner.
       release = main_push && id == "testflight" && env == "testflight" && writes.empty?
       if path == CI
@@ -227,10 +259,10 @@ module FactoryWorkflowInvariants
       end
       # Agent QA (owner request 2026-12-15): Copilot Requests token on the iOS runner; dispatch on main only, no writes.
       release ||= path == AGENT_QA && id == "qa" && env == "factory" && writes.empty? && main_only?(job) &&
-        events.keys == ["workflow_dispatch"] && job["runs-on"] == "xcode-27"
+        events.keys == ["workflow_dispatch"] && runs_on == "xcode-27"
       if privileged
         raise ArgumentError, "untrusted execution environment" unless
-          (release || job["runs-on"].to_s.match?(/\Aubuntu-(?:slim|latest|[0-9]{2}\.04)\z/)) &&
+          (release || runs_on.to_s.match?(/\Aubuntu-(?:slim|latest|[0-9]{2}\.04)\z/)) &&
           (job.keys & %w[container services defaults]).empty? && !workflow.key?("defaults")
       end
       push = events["push"]

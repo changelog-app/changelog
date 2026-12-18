@@ -36,7 +36,7 @@ def phone(name, number, available=True):
 
 
 class CIIOSSimulatorTests(unittest.TestCase):
-    def run_build(self, *inventories, capture=False, boot_fails=False, shard="test", groups=(GROUP, GROUP)):
+    def run_build(self, *inventories, capture=False, boot_fails=False, shard="test", groups=(GROUP, GROUP), env=None):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
         self.assertEqual(build["run"], f"bash scripts/ci-ios.sh {shard}")
@@ -67,6 +67,15 @@ elif sys.argv[1:3] == ["simctl", "boot"]:
     with open("build-args", "a") as log:
         print("boot", file=log)
     sys.exit(1 if os.environ.get("BOOT_FAILS") else 0)
+elif os.environ.get("RUNNER_ENVIRONMENT") == "self-hosted" and sys.argv[1:] == ["simctl", "list", "-j", "runtimes", "available"]:
+    ios = "com.apple.CoreSimulator.SimRuntime.iOS-"
+    print(json.dumps({"runtimes": [{"platform": "iOS", "version": v, "identifier": ios + v.replace(".", "-")}
+                                   for v in ("26.4", "27.10", "27.9")] + [{"platform": "watchOS", "version": "30.0"}]}))
+elif os.environ.get("RUNNER_ENVIRONMENT") == "self-hosted" and sys.argv[2:3] in (["create"], ["shutdown"], ["delete"]):
+    with open("build-args", "a") as log:
+        print(" ".join(sys.argv[2:]), file=log)
+    if sys.argv[2] == "create":
+        print("00000000-0000-0000-0000-000000000099")
 elif sys.argv[1:3] == ["llvm-objdump", "--macho"] and sys.argv[4:6] == [
         "--no-leading-headers", "--section=__TEXT,__entitlements"]:
     name = sys.argv[6].rsplit("/", 1)[1]
@@ -101,18 +110,19 @@ printf '%s\\n' "$@" >> build-args
                     "INVENTORIES": json.dumps(inventories),
                     "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": directory,
                     "GITHUB_OUTPUT": str(root / "output"),
-                    **({"BOOT_FAILS": "1"} if boot_fails else {}),
+                    **({"BOOT_FAILS": "1"} if boot_fails else {}), **(env or {}),
                 },
             )
             delays = (root / "delays").read_text().splitlines() if (root / "delays").exists() else []
             args = [a.replace(directory, "/runner-temp") for a in
                     ((root / "build-args").read_text().splitlines() if (root / "build-args").exists() else [])]
-            return result, int((root / "polls").read_text()), delays, args
+            polls = int((root / "polls").read_text()) if (root / "polls").exists() else 0
+            return result, polls, delays, args
 
     def assert_build(self, args, device):
         self.assertEqual(args, [
             "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
-            "-destination", f"platform=iOS Simulator,id={device['udid']}",
+            "-destination", f"platform=iOS Simulator,id={device['udid']}", "-derivedDataPath", "/runner-temp/derived",
             "CODE_SIGNING_ALLOWED=NO", "-skip-testing:QATour", "build", "test",
         ])
 
@@ -128,14 +138,26 @@ printf '%s\\n' "$@" >> build-args
         self.assert_build(args, preferred)
         self.assertIn(f"iPhone 17, iOS 27.10 ({preferred['udid']})", result.stdout)
 
+    def test_home_runner_job_gets_its_own_new_phone_and_deletes_it(self):
+        # Owner 2026-12-18: three home jobs share one macOS user, so no job touches the shared phones.
+        env = {"RUNNER_ENVIRONMENT": "self-hosted", "RUNNER_NAME": "home-1", "GITHUB_RUN_ID": "9", "GITHUB_JOB": "ci-ios-test"}
+        result, polls, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        own = phone("iPhone 17", 99)
+        self.assertEqual(polls, 0)
+        self.assertEqual(args[0], "create ci-home-1-9-ci-ios-test com.apple.CoreSimulator.SimDeviceType.iPhone-17 "
+                                  "com.apple.CoreSimulator.SimRuntime.iOS-27-10")
+        self.assert_build(args[1:-2], own)
+        self.assertEqual(args[-2:], [f"shutdown {own['udid']}", f"delete {own['udid']}"])
+
     def capture_args(self, shard):
         image = phone("iPhone 17", 1)  # The image's iPhone as is: the stub fails on `simctl create` or `delete`.
         result, _, _, args = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard=shard)
         self.assertEqual(result.returncode, 0, result.stderr)
         build = ["-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
-                 "-destination", f"platform=iOS Simulator,id={image['udid']}"]
+                 "-destination", f"platform=iOS Simulator,id={image['udid']}", "-derivedDataPath", "/runner-temp/derived"]
         if shard == "screens":  # Ad-hoc signed so the widget extension gets its App Group (#313).
-            build += ["-derivedDataPath", "/runner-temp/derived", "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-",
+            build += ["CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-",
                       "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM="]
             checks = ["verify Changelog.app", "entitlements Changelog",
                       "verify ChangelogWidgets.appex", "entitlements ChangelogWidgets"]
@@ -262,7 +284,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
               ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
                "bottle-sheet", "pump-sheet", "pump-after-stop")]
     shots += [f"quick-log-{mode}-save-failed" for mode in ("light", "night")]
-    shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
+    shots += ["quick-log-ax-nursing", "quick-log-ax-both-bottom"]
+    shots += ["quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
     shots += ["quick-log-night-ax-both-bottom", "quick-log-night-ax-idle-bottom"]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
     shots += [f"account-{mode}-{screen}" for mode in ("light", "dark", "night", "ax") for screen in ("signin", "delete")]
@@ -364,6 +387,10 @@ esac
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
+
+    def test_rejects_duplicate_ax_both_running_screenshot(self):
+        result, _ = self.export([*self.shots, "quick-log-ax-both-bottom"])
+        self.assertNotEqual(result.returncode, 0)
 
 
 class QATourManifestTests(unittest.TestCase):

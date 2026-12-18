@@ -3,7 +3,9 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func capturePractice(_ app: XCUIApplication, mode: String, palette: Palette) throws {
+  func capturePractice(
+    _ app: XCUIApplication, mode: String, palette: Palette
+  ) throws -> [XCTAttachment] {
     app.terminate()
     app.launchArguments = [
       "-syncPractice", "fake", "-qaJournal", UUID().uuidString, "-qaNow", "2026-01-05T12:00",
@@ -31,7 +33,8 @@ extension QuickLogScreenshotTests {
     let dock = mode == "ax" ? nil : app.buttons["logBottle"]
     if let dock { XCTAssertTrue(dock.waitForExistence(timeout: 10)) }
     revealPracticeRow(today, in: app, dock: dock)
-    add(try capture(app, scroll: scroll, named: "quick-log-\(mode)-practice", palette: palette))
+    let todayShot = try capture(
+      app, scroll: scroll, named: "quick-log-\(mode)-practice", palette: palette)
 
     app.tabBars.buttons["Timeline"].tap()
     let synced = app.descendants(matching: .any).matching(identifier: "syncSummary")
@@ -43,7 +46,9 @@ extension QuickLogScreenshotTests {
     let rows = app.buttons.matching(identifier: "timelineRow")
     let timeline = rows.matching(matchesPartnerUpload).firstMatch
     revealPracticeRow(timeline, in: app)
-    add(try capture(app, scroll: scroll, named: "timeline-\(mode)-practice", palette: palette))
+    let timelineShot = try capture(
+      app, scroll: scroll, named: "timeline-\(mode)-practice", palette: palette)
+    return [todayShot, timelineShot]
   }
 
   @MainActor
