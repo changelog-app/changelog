@@ -18,7 +18,7 @@ struct HuckleberryCSVTests {
     file.entries.filter { $0.kind == kind }.flatMap(\.events)
   }
 
-  @Test func mapsBottlePumpAndGrowthWithoutConvertingUnits() throws {
+  @Test func keepsVolumeUnitsAndStoresImportedWeightInGrams() throws {
     let file = try parse(
       "Feed,\(start),,,Formula,Bottle,3.5oz,,",
       "Feed,\(start),,,Breast Milk,Bottle,90ml,,",
@@ -38,7 +38,13 @@ struct HuckleberryCSVTests {
       bottles.contains {
         $0.kind == .bottle(amount: Volume(value: 90, unit: .milliliters), milk: .breastMilk)
       })
-    #expect(weight.kind == .growth(GrowthMeasurement(weight: Weight(value: 7.85, unit: .pounds))))
+    guard case .growth(let measurement) = weight.kind else {
+      Issue.record("Expected a growth event")
+      return
+    }
+    let value = try #require(measurement.weight)
+    #expect(value.unit == .grams)
+    #expect(value.value == Weight(value: 7.85, unit: .pounds).value(in: .grams))
     let instant = try #require(
       pumps.first { $0.kind == .pump(amount: Volume(value: 4, unit: .fluidOunces), duration: nil) })
     let session = try #require(

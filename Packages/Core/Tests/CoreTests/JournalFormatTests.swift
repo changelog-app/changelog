@@ -10,6 +10,28 @@ struct JournalFormatTests {
     #"{"id":"\#(id)", "v":\#(version),"by":null,"hlc":[10,0],\#(fields)}"#
   }
 
+  @Test func mixedGrowthBackupPreservesStoredUnitsAndJournalBytes() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      try await journal.prepareFile()
+      let fields =
+        #""at":11,"type":"growth","measurement":{"weight":{"unit":"pounds","value":9.25}}"#
+      let bytes = Data((line(fields) + "\n").utf8)
+      try bytes.write(to: url)
+      let events = try await journal.eventsForBackup()
+      guard case .growth(let growth) = try #require(events.first).kind else {
+        Issue.record("Expected growth event")
+        return
+      }
+      #expect(growth.weight?.unit == .pounds && growth.weight?.value == 9.25)
+      #expect(try await journal.load().elementsEqual(events, by: CareEvent.sameRecord))
+      #expect(try Data(contentsOf: url) == bytes)
+      let siblings = try FileManager.default.contentsOfDirectory(
+        atPath: url.deletingLastPathComponent().path)
+      #expect(siblings == [url.lastPathComponent])
+    }
+  }
+
   @Test func appendPreservesMixedHistoryVerbatimAndCountsSkipsPerReplay() async throws {
     try await withJournalFile { url in
       let legacy =
@@ -64,8 +86,28 @@ struct JournalFormatTests {
         await #expect(throws: JournalError.corrupted) {
           try await journal.append(CareEvent(kind: .diaper(.wet)))
         }
+
         #expect(try Data(contentsOf: url) == bytes)
       }
+    }
+  }
+
+  @Test func unknownWeightUnitSurvivesAppendAndReplayVerbatim() async throws {
+    try await withJournalFile { url in
+      let unknown = line(
+        #""at":11,"type":"growth","measurement":{"weight":{"unit":"futureWeight","value":4.2}}"#
+      )
+      let original = Data((unknown + "\n").utf8)
+      _ = try await Journal(url: url).load()
+      try original.write(to: url)
+      let journal = Journal(url: url)
+      let entry = CareEvent(kind: .diaper(.wet))
+      #expect(try await journal.load().isEmpty)
+      try await journal.append(entry)
+      let reopened = Journal(url: url)
+      #expect(try await reopened.load() == [entry])
+      #expect(try await reopened.skippedLineCount() == 1)
+      #expect(try Data(contentsOf: url).starts(with: original))
     }
   }
 

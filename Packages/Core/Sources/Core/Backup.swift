@@ -8,6 +8,16 @@ public enum BackupError: Error, Equatable {
   case invalidFile, unsupportedVersion
 }
 
+extension Journal {
+  /// Never export a partial view of a journal written by a newer app.
+  public func eventsForBackup() throws -> [CareEvent] {
+    try prepareFile()
+    let history = try Self.replay(Data(contentsOf: url))
+    guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
+    return history.events
+  }
+}
+
 extension CareEvent {
   static func sameRecord(_ lhs: CareEvent, _ rhs: CareEvent) -> Bool {
     lhs == rhs && lhs.hlc == rhs.hlc
@@ -70,7 +80,7 @@ struct BackupEvent: Codable {
 
 public struct Backup: Sendable {
   private static let format = "changelog-backup"
-  private static let version = 1
+  private static let version = 2
 
   public let exportedAt: Date
   public let events: [CareEvent]
@@ -124,7 +134,7 @@ public struct Backup: Sendable {
       let decoder = JSONDecoder()
       let header = try decoder.decode(Header.self, from: data)
       guard header.format == format, header.version >= 1 else { throw BackupError.invalidFile }
-      guard header.version == version else { throw BackupError.unsupportedVersion }
+      guard header.version <= version else { throw BackupError.unsupportedVersion }
       let document = try decoder.decode(Document.self, from: data)
       let events = document.events.map(\.event)
       guard Set(events.map(\.id)).count == events.count else { throw BackupError.invalidFile }
