@@ -46,16 +46,19 @@ Deno.test("event policy wakes widgets only for feed, diaper or nursing changes",
     assert(policy.force === force && policy.widget === widget, type);
   }
   for (
-    const [target, widget] of [
-      ["nursingStart", true],
-      ["diaper", true],
-      ["bottle", true],
-      ["pumpStart", false],
-      ["note", false],
-      [undefined, false],
+    const [target, replacement, widget] of [
+      ["nursingStart", null, true],
+      ["diaper", { kind: "note" }, true],
+      ["bottle", { kind: "pump" }, true],
+      ["note", { kind: "bottle" }, true],
+      ["note", { kind: "nursing" }, true],
+      ["note", { kind: "diaper" }, true],
+      ["pumpStart", { kind: "pump" }, false],
+      ["note", null, false],
+      [undefined, null, false],
     ] as const
   ) {
-    const policy = plan({ type: "correction" }, target);
+    const policy = plan({ type: "correction", replacement }, target);
     assert(!policy.force && policy.widget === widget);
   }
   assert(plan({ type: "stopUndone" }, "nursingStop").widget);

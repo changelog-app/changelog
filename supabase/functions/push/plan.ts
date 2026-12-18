@@ -4,6 +4,7 @@ export interface PushEvent {
   type: string;
   entry?: unknown;
   stop?: unknown;
+  replacement?: { kind?: unknown } | null;
 }
 
 export function targetID(event: PushEvent): string | undefined {
@@ -37,10 +38,16 @@ export function plan(event: PushEvent, targetType?: string) {
       widget: targetType === "nursingStop",
     };
   }
+  if (event.type === "correction") {
+    const kind = event.replacement?.kind;
+    return {
+      force: false,
+      widget: widgetTypes.has(targetType ?? "") ||
+        kind === "bottle" || kind === "nursing" || kind === "diaper",
+    };
+  }
   return {
     force: boundaries.has(event.type),
-    widget: widgetTypes.has(
-      event.type === "correction" ? targetType ?? "" : event.type,
-    ),
+    widget: widgetTypes.has(event.type),
   };
 }
