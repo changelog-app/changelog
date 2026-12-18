@@ -249,6 +249,7 @@ printf '%s\\n' "$@" >> build-args
 class QuickLogScreenshotExportTests(unittest.TestCase):
     shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
              for mode in ("light", "dark", "night", "ax")]
+    shots += ["growth-light-2", "growth-night-2"]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "dark", "night") for state in
               ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
                "bottle-sheet", "pump-sheet", "pump-after-stop")]
@@ -334,7 +335,7 @@ esac
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
-        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-2"]
+        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-3"]
         result, exported = self.export([
             *reversed(names), "Screenshot", "quick-log-dark-10", "timeline-night-19", "growth-light-idle",
         ])
