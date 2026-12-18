@@ -282,6 +282,33 @@ class WorkflowInvariantsTest < Minitest::Test
     refute ci["jobs"].key?("codeql-swift")
   end
 
+  def test_home_mac_only_through_pick_without_secrets
+    # Owner decision 2026-12-18: home runners take PR shards and the nightly QA tour, never secrets; CodeQL build stays hosted.
+    load = ->(file) { YAML.safe_load(File.read(File.expand_path("../.github/workflows/#{file}", __dir__)), aliases: false)
+      .transform_keys { |key| key == true ? "on" : key } }
+    ci, beat = load.call("ci.yml"), load.call("home-heartbeat.yml")
+    job = ->(id, change) { policy(ci.merge("jobs" => ci["jobs"].merge(id => ci["jobs"][id].merge(change))), I::CI) }
+    assert_empty policy(ci, I::CI)
+    assert_empty policy(beat, I::HEARTBEAT)
+    I::HOME_JOBS.each_key { |id| assert_includes ci["jobs"][id]["runs-on"], "needs.pick.outputs." }
+    home = ["self-hosted", I::HOME]
+    {
+      "ci-ios-test" => { "runs-on" => home }, "testflight" => { "runs-on" => "${{ fromJSON(needs.pick.outputs.test || '\"xcode-27\"') }}" },
+      "ci-ios-screens" => { "environment" => "testflight" }, "qa-tour" => { "permissions" => { "contents" => "write" } },
+      "build" => { "runs-on" => "${{ fromJSON(needs.pick.outputs.build || '\"macos-26\"') }}", "needs" => %w[release-gate pick] },
+      "ci-core" => { "runs-on" => "${{ fromJSON(needs.pick.outputs.test || '\"ubuntu-24.04\"') }}" }
+    }.each { |id, change| refute_empty job.call(id, change), id }
+    refute_empty job.call("qa-tour", "needs" => ["release-gate"])
+    steps = beat["jobs"]["beat"]["steps"]
+    [{ "steps" => [{ "uses" => "actions/checkout@#{SHA}" }] + steps }, { "runs-on" => "self-hosted" },
+     { "permissions" => { "contents" => "read" } }].each do |change|
+      refute_empty policy(beat.merge("jobs" => { "beat" => beat["jobs"]["beat"].merge(change) }), I::HEARTBEAT), change
+    end
+    refute_empty policy(beat.merge("on" => { "pull_request" => nil }), I::HEARTBEAT)
+    refute_empty policy(workflow(reader.merge("runs-on" => home)))
+    refute_empty policy(workflow(reader.merge("runs-on" => { "group" => "x", "labels" => [I::HOME] })))
+  end
+
   def test_testflight_uploads_only_a_tested_tree
     ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
       .transform_keys { |key| key == true ? "on" : key }
