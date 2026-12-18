@@ -1,8 +1,6 @@
 import XCTest
 
 extension QATourTests {
-  /// Also PR evidence: ci-ios-screens runs this flow in light and night when caregiver paths change
-  /// (scripts/ci_paths.py TOUR).
   @MainActor
   func caregivers(at mode: Mode) {
     syncStatus(at: mode)

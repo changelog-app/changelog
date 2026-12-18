@@ -95,20 +95,6 @@ def screens(paths, read=read_file):
     return paths is None or any(screen(path, read) for path in paths)
 
 
-# Owner 2026-12-18 (UI PRs need screenshots; coordinator option A): a PR touching a flow's paths also captures that
-# QA tour flow in ci-ios-screens, light + night (QATourTests `QA_TOUR_FLOWS`). Add a flow: one line here, one `case`.
-TOUR = {
-    "caregivers": ("App/Caregiver", "App/MembershipClient.swift", "App/LiveMembershipClient.swift",
-                   "App/InMemoryMembershipHub.swift", "Packages/Core/Sources/Core/Journal+Sharing.swift",
-                   "QATour/CaregiverTour.swift"),
-}
-
-
-def tour(paths):
-    """Comma-joined QA tour flows whose paths changed; "" when none or unknown (evidence, never a gate)."""
-    return ",".join(flow for flow, prefixes in TOUR.items() if paths and any(p.startswith(prefixes) for p in paths))
-
-
 QUIET, SESSION_CAP, POLL, CORE_CAP = 240, 3600, 30, 1200
 # Owner 2026-12-18 (Mac contention: a must-fix push cost a full Mac round on most PRs): wait for this head's pending
 # build critic (review.WAIT), then hold a must-fix head for its fix push, which cancels this run before any Mac.
@@ -228,15 +214,12 @@ def main(mode):
             values = {"tested": proof()}
         else:
             paths = changed_paths()
-            flows = tour(paths)
-            values = {"skip": skip(paths), "screens": screens(paths) or bool(flows)}
+            values = {"skip": skip(paths), "screens": screens(paths)}
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(f"::warning::ci-ios path check failed ({type(error).__name__}); running ci-ios.", file=sys.stderr)
-        values, flows = ({"tested": False} if mode == "proof" else {"skip": False, "screens": True}), ""
+        values = {"tested": False} if mode == "proof" else {"skip": False, "screens": True}
     for key, value in values.items():
         print(f"{key}={'true' if value else 'false'}")
-    if mode != "proof":
-        print(f"tour={flows}")
 
 
 if __name__ == "__main__":

@@ -59,8 +59,6 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
 - A dedicated, non-required CI job publishes deterministic `qa-tour`
   evidence nightly on main tip (owner 2026-12-18 Mac budget) or on dispatch.
   Flow failures stay in the manifest; missing evidence fails validation.
-  Owner 2026-12-18 (UI PRs need screenshots): a PR touching a mapped flow's
-  paths runs that flow in `ci-ios-screens`, light + night, as PR evidence.
 - Copilot Requests token on a macOS runner next to an agent with simulator
   tools. Blast radius: Copilot request spend. App input is our own synthetic
   app.

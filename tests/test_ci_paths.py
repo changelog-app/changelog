@@ -68,7 +68,7 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
         self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "screens=true", "tour="])  # API error → run all.
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "screens=true"])  # API error → run all.
 
     def test_screens_run_only_for_paths_that_draw(self):
         # Owner 2026-12-18 Mac budget. Data: #271, #308, #351, #394 of the last 30 idea PRs touched no screen path.
@@ -88,24 +88,9 @@ class CiPathsTests(unittest.TestCase):
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
         with patch.object(ci_paths, "read_file", read):
             self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/SyncClient.swift"}]]}, **pr),
-                             ["skip=false", "screens=false", "tour="])
+                             ["skip=false", "screens=false"])
             self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/QuickLogView.swift"}]]}, **pr),
-                             ["skip=false", "screens=true", "tour="])
-
-    def test_tour_flows_follow_their_paths_and_force_the_screens_shard(self):
-        # Owner 2026-12-18 (UI PRs need screenshots): #385 (QR invite) shipped with no caregiver shots on its PR.
-        for paths, flows in ((["App/CaregiverFlow.swift"], "caregivers"), (["QATour/CaregiverTour.swift"], "caregivers"),
-                             (["App/LiveMembershipClient.swift", "docs/a.md"], "caregivers"),
-                             (["App/QuickLogView.swift"], ""), ([], ""), (None, "")):
-            with self.subTest(paths=paths):
-                self.assertEqual(ci_paths.tour(paths), flows)
-        pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
-        with patch.object(ci_paths, "read_file", lambda path: "struct Client {}"):
-            self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/LiveMembershipClient.swift"}]]}, **pr),
-                             ["skip=false", "screens=true", "tour=caregivers"])
-        step = next(s for s in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-ios-screens"]["steps"]
-                    if s.get("name") == "Build and test simulator")
-        self.assertEqual(step["env"]["TOUR_FLOWS"], "${{ needs.paths.outputs.tour }}")
+                             ["skip=false", "screens=true"])
 
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
         sha, tested = "c" * 40, "a" * 40
