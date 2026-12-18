@@ -30,7 +30,9 @@ artifact presence and up to 150 KB of whole-file diffs (app code first;
 generated/binary listed only; two env-sized chunks). Files left out →
 `factory:critic-partial` + #147 row, never a must-fix (#223). Checks each
 acceptance criterion and evidence requirement (tests, screenshots); missing
-or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Verdict
+or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Owner 2026-12-18 Mac budget:
+PRs changing no path that draws skip `ci-ios-screens`; the critic is told dark, night-AX, contrast
+and widget captures are absent by design there and must not require them. Verdict
 comment lists must-fix and nits; route verifies or deletes it. Must-fix →
 one owner-PAT `@copilot` round linking the verdict (plus this head's failed
 checks when red) → next green head admits.
