@@ -151,17 +151,21 @@ targets:
       - App/Pebble
       - App/MembershipClient.swift
       - App/InMemoryMembershipHub.swift
+      - App/LiveMembershipClient.swift
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
       - App/SettingsPreferences.swift
       - App/SyncConfig.swift
+      - App/SyncClient.swift
       - Shared/CareWidgetFile.swift
       - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
       - AppTests
     dependencies:
       - package: Core
+      - package: supabase-swift
+        product: Supabase
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.coretests

@@ -131,27 +131,29 @@ struct LiveMembershipClient: MembershipClient {
   }
 
   func fetchLines(logID: UUID) async throws -> [String] {
+    try await request { try await fetchLines(logID: logID, using: $0) }
+  }
+
+  func fetchLines(logID: UUID, using database: PostgrestClient) async throws -> [String] {
     struct Row: Decodable {
       let id: UUID
       let line: String
     }
-    return try await request { database in
-      let initial = try await status(database, logID)
-      guard initial == .active || initial == .owner else { throw MembershipError.forbidden }
-      var lines = [String]()
-      var cursor: UUID?
-      while true {
-        try Task.checkCancellation()
-        let query = database.from("events").select("id,line,logs!inner(practice)")
-          .eq("log_id", value: logID).eq("logs.practice", value: practice)
-        if let cursor { _ = query.gt("id", value: cursor) }
-        let rows: [Row] = try await query.order("id").limit(500).execute().value
-        guard let last = rows.last else { break }
-        lines.append(contentsOf: rows.map(\.line))
-        cursor = last.id
-      }
-      guard try await status(database, logID) == initial else { throw MembershipError.forbidden }
-      return lines
+    let initial = try await status(database, logID)
+    guard initial == .active || initial == .owner else { throw MembershipError.forbidden }
+    var lines = [String]()
+    var cursor: UUID?
+    while true {
+      try Task.checkCancellation()
+      var query = database.from("events").select("id,line,logs!inner(practice)")
+        .eq("log_id", value: logID).eq("logs.practice", value: practice)
+      if let cursor { query = query.gt("id", value: cursor) }
+      let rows: [Row] = try await query.order("id").limit(500).execute().value
+      guard let last = rows.last else { break }
+      lines.append(contentsOf: rows.map(\.line))
+      cursor = last.id
     }
+    guard try await status(database, logID) == initial else { throw MembershipError.forbidden }
+    return lines
   }
 }
