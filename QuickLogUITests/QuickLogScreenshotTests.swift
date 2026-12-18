@@ -6,8 +6,13 @@ final class QuickLogScreenshotTests: XCTestCase {
   func testSyntheticQuickLog() throws {
     let app = try launchWithSyntheticJournal(.light)
     let feed = element("runningFeed", in: app)
-    let standardFeedHeight = feed.frame.height
-    let standardButtonWidth = app.buttons["logBottle"].frame.width
+    let standard = try app.snapshot()
+    let standardFeedHeight = try XCTUnwrap(
+      snapshotNode(standard) { $0.identifier == "runningFeed" }
+    )
+    .frame.height
+    let standardButtonWidth = try XCTUnwrap(snapshotNode(standard) { $0.identifier == "logBottle" })
+      .frame.width
     let light = try captureJournal(app, named: "quick-log-light", palette: .light)
     exerciseCorrections(app)
     let entriesLight = try captureEntries(app, mode: "light", palette: .light)
@@ -25,6 +30,8 @@ final class QuickLogScreenshotTests: XCTestCase {
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
     let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
     logMixedDiaper(app)
+    // At AX5 the save banner occupies a row above Pump. Its dismissal moves the tap target.
+    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 10))
     startAXPump(app)
     try assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
     let axBoth = try capture(
