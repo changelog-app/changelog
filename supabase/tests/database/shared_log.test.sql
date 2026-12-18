@@ -159,13 +159,33 @@ select results_eq(format('delete from members where log_id = %L and user_id = %L
                   format('values (%L::uuid, %L::text)', :'third', 'Third'),
                   'owner declines the selected pending request');
 select create_invite(:'log', true)->>'code' as next_code \gset
+select gen_random_uuid() as owner_phone, gen_random_uuid() as guest_phone, gen_random_uuid() as guest_spare \gset
+insert into devices(id, log_id, user_id) values (:'owner_phone', :'log', :'owner');
+insert into activity_tokens values (:'owner_phone', gen_random_uuid(), 'synthetic-owner');
 set local request.jwt.claims to :'guest_claims';
-delete from members where user_id = :'guest';
+insert into devices(id, log_id, user_id) values (:'guest_phone', :'log', :'guest'), (:'guest_spare', :'log', :'guest');
+insert into activity_tokens values (:'guest_phone', gen_random_uuid(), 'synthetic-phone'),
+                                   (:'guest_spare', gen_random_uuid(), 'synthetic-spare');
+delete from members where log_id = :'log' and user_id = :'guest';
 select ok(not is_member(:'log'), 'non-owner can leave');
+select is(membership_status(:'log', true), 'removed', 'former member sees removed status after leaving');
 select ok(is_member(:'separate_log'), 'leaving shared log preserves separate log membership');
-select is_empty('select * from events', 'leaving revokes event reads');
+select is_empty(format('select 1 from %I where %I = %L', relation, scope, :'log'), 'leaving revokes reads of ' || relation)
+from (values ('logs', 'id'), ('events', 'log_id'), ('summary', 'log_id'), ('members', 'log_id')) t(relation, scope);
+select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log',
+                        (:'guest_line'::jsonb || jsonb_build_object('id', gen_random_uuid()))::text),
+                 '42501', null, 'former member cannot append after leaving');
 select is((select log_id from membership_for_caregiver(:'guest_nonce', true)), null::uuid,
           'departed membership no longer recoverable');
+reset role;
+-- Bypass RLS: hidden push destinations could still receive pushes.
+select is((select count(*) from devices where id in (:'guest_phone', :'guest_spare')), 0::bigint,
+          'leaving deletes every guest device');
+select is((select count(*) from activity_tokens where device_id in (:'guest_phone', :'guest_spare')), 0::bigint,
+          'leaving deletes every guest activity token');
+select is((select count(*) from devices d join activity_tokens t on t.device_id = d.id where d.id = :'owner_phone'),
+          1::bigint, 'leaving preserves owner device and activity token');
+set local role authenticated;
 set local request.jwt.claims to :'third_claims';
 select is(membership_status(:'log', true), 'removed', 'declined guest sees removed status');
 select is_empty(format('select 1 from events where log_id = %L', :'log'), 'declined guest cannot read shared events');
@@ -188,12 +208,22 @@ select is_empty(format('select 1 from invites where code_hash = sha256(convert_t
                 'deleting the consumer removes the spent invite even while the shared log exists');
 select is((select consumed_by from invites where code_hash = sha256(convert_to(:'spare', 'UTF8'))),
           :'third'::uuid, 'another consumer retains their spent invite');
+select (:'line'::jsonb->>'id')::uuid as event_id \gset
+insert into push_jobs(event_id, log_id) values (:'event_id', :'log');
+insert into push_deliveries(event_id, device_id, kind) values (:'event_id', :'owner_phone', 'background');
+insert into la_sessions(log_id, start_id, state, started_at_ms) values (:'log', :'event_id', 'open', 100);
 set local role authenticated;
 set local request.jwt.claims to :'owner_claims';
 delete from logs where id = :'log';
+set local request.jwt.claims to :'third_claims';
+select is(membership_status(:'log', true), 'removed', 'active peer sees removed status after log deletion');
 reset role;
 select is_empty(format('select 1 from logs where id = %L', :'log'), 'owner can delete log');
-select is_empty(format('select 1 from events where log_id = %L', :'log'), 'log deletion cascades to events');
+select is_empty(format('select 1 from %I where log_id = %L', relation, :'log'), 'log deletion cascades to ' || relation)
+from (values ('events'), ('members'), ('invites'), ('devices'), ('summary'), ('push_jobs'), ('la_sessions')) t(relation);
+select is_empty(format('select 1 from activity_tokens where device_id = %L', :'owner_phone'), 'log deletion clears activity tokens');
+select is_empty(format('select 1 from push_deliveries where event_id = %L', :'event_id'), 'log deletion clears push deliveries');
+select is_empty(format('select 1 from membership_private.recovery where log_id = %L', :'log'), 'log deletion clears recovery bindings');
 
 select * from finish();
 rollback;
