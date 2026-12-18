@@ -1,0 +1,140 @@
+import XCTest
+
+extension QATourTests {
+  private enum ExitDialog: String {
+    case leave, remove, delete, erase
+
+    var trigger: String { self == .erase ? "erase-phone" : "caregiver\(rawValue.capitalized)" }
+    var confirm: String { self == .erase ? "Erase this iPhone" : rawValue.capitalized }
+
+    var consequence: String {
+      switch self {
+      case .leave: "Your partner keeps the shared log."
+      case .remove: "Partner’s iPhones stay there."
+      case .delete: "including ones your partner logged."
+      case .erase: "Older iPhone backups"
+      }
+    }
+  }
+
+  @MainActor
+  func sharingExits(at mode: Mode) {
+    ownerExits(at: mode)
+    exerciseDialog(.leave) {
+      self.joinPractice(at: mode)
+      XCTAssertTrue(self.element("caregiverJoined").waitForExistence(timeout: 10))
+      XCTAssertFalse(self.app.buttons["caregiverDelete"].exists)
+      XCTAssertFalse(self.app.buttons["caregiverRemove"].exists)
+    } result: {
+      self.requireEnded()
+    }
+
+    step("caregiver-peer-ended", flow: "caregivers") {
+      joinPractice(at: mode, extra: ["-qaMemberRemoved", "YES"])
+      // Stay foregrounded: no refresh, new event or navigation may drive this transition.
+      requireEnded()
+    }
+    erasePhone(at: mode)
+  }
+
+  @MainActor
+  private func ownerExits(at mode: Mode) {
+    exerciseDialog(.remove) {
+      self.launchCaregivers(mode, role: "owner")
+      self.openCaregivers()
+      let actions = [
+        "caregiverCreate", "caregiverSubmit", "caregiverInvite", "caregiverRefresh",
+        "caregiverApprove",
+      ]
+      for id in actions { self.press(self.app.buttons[id]) }
+      XCTAssertFalse(self.app.buttons["caregiverLeave"].exists)
+      let remove = self.app.buttons["caregiverRemove"]
+      XCTAssertTrue(remove.waitForExistence(timeout: 5))
+      XCTAssertTrue(remove.label.contains("Partner"))
+    } result: {
+      XCTAssertTrue(self.app.buttons["caregiverRemove"].waitForNonExistence(timeout: 10))
+      XCTAssertTrue(self.element("caregiverOwner").exists)
+      XCTAssertTrue(self.app.buttons["caregiverSyncStatus"].exists)
+    }
+    exerciseDialog(.delete) {
+      XCTAssertTrue(self.element("caregiverOwner").exists)
+    } result: {
+      self.requireEnded()
+    }
+  }
+
+  @MainActor
+  private func joinPractice(at mode: Mode, extra: [String] = []) {
+    launchCaregivers(mode, role: "join", extra: ["-qaJoinApproved", "YES"] + extra)
+    openCaregivers()
+    for id in ["caregiverJoin", "caregiverFakeScan", "caregiverSubmit", "caregiverAdd"] {
+      press(app.buttons[id])
+    }
+  }
+
+  @MainActor
+  private func requireEnded() {
+    let ended = element("caregiverSharingEnded")
+    XCTAssertTrue(ended.waitForExistence(timeout: 15))
+    XCTAssertEqual(ended.label, "Sharing ended. Entries stay on this iPhone.")
+    XCTAssertTrue(app.buttons["caregiverRestart"].exists)
+    XCTAssertFalse(app.buttons["caregiverSyncStatus"].exists)
+  }
+
+  @MainActor
+  private func erasePhone(at mode: Mode) {
+    let journal = UUID()
+    exerciseDialog(.erase) {
+      self.launchCaregivers(mode, role: "owner", journal: journal)
+      self.press(self.app.buttons["logDiaper"])
+      self.press(self.app.buttons["Wet"])
+      self.assertSaved("Wet diaper saved on this iPhone")
+      self.press(self.app.tabBars.buttons["More"])
+    } canceled: {
+      self.press(self.app.tabBars.buttons["Timeline"])
+      XCTAssertTrue(self.element("timelineRow").waitForExistence(timeout: 5))
+      self.press(self.app.tabBars.buttons["More"])
+    } result: {
+      let success = self.element("erase-phone-result")
+      XCTAssertTrue(success.waitForExistence(timeout: 10))
+      XCTAssertEqual(success.label, "Erased from this iPhone.")
+      self.launchCaregivers(mode, role: "owner", journal: journal, signedOut: true)
+      self.press(self.app.tabBars.buttons["Timeline"])
+      XCTAssertTrue(self.app.staticTexts["No entries yet."].waitForExistence(timeout: 10))
+      XCTAssertFalse(self.element("timelineRow").exists)
+    }
+  }
+
+  @MainActor
+  private func exerciseDialog(
+    _ dialog: ExitDialog, setup: () -> Void,
+    canceled: () -> Void = {}, result: () -> Void
+  ) {
+    step("caregiver-\(dialog.rawValue)-dialog", flow: "caregivers") {
+      setup()
+      press(app.buttons[dialog.trigger])
+      XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+      let copy = NSPredicate(format: "label CONTAINS %@", dialog.consequence)
+      let warning = app.staticTexts.matching(copy).firstMatch
+      XCTAssertTrue(warning.exists)
+      XCTAssertTrue(confirmButton(dialog).exists)
+    }
+    step("caregiver-\(dialog.rawValue)-result", flow: "caregivers") {
+      app.buttons["Cancel"].tap()
+      XCTAssertTrue(app.buttons[dialog.trigger].waitForExistence(timeout: 5))
+      canceled()
+      press(app.buttons[dialog.trigger])
+      let action = confirmButton(dialog)
+      XCTAssertTrue(action.waitForExistence(timeout: 5))
+      action.tap()
+      result()
+    }
+  }
+
+  @MainActor
+  private func confirmButton(_ dialog: ExitDialog) -> XCUIElement {
+    guard dialog == .erase else { return app.alerts.buttons[dialog.confirm] }
+    let action = app.buttons["confirm-erase-phone"]
+    return action.waitForExistence(timeout: 1) ? action : app.sheets.buttons[dialog.confirm]
+  }
+}

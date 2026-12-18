@@ -4,6 +4,7 @@ extension QATourTests {
   @MainActor
   func caregivers(at mode: Mode) {
     syncStatus(at: mode)
+    if mode != .ax5 { sharingExits(at: mode) }
     switch mode {
     case .light:
       ownerInvite(mode: mode, approve: true)
@@ -95,7 +96,7 @@ extension QATourTests {
   }
 
   @MainActor
-  private func launchCaregivers(
+  func launchCaregivers(
     _ mode: Mode, role: String, journal: UUID = UUID(), signedOut: Bool = false,
     extra: [String] = []
   ) {
@@ -109,7 +110,7 @@ extension QATourTests {
   }
 
   @MainActor
-  private func openCaregivers() {
+  func openCaregivers() {
     press(app.tabBars.buttons["More"])
     press(app.buttons["moreCaregivers"])
     XCTAssertTrue(app.navigationBars["Caregivers"].waitForExistence(timeout: 5))
