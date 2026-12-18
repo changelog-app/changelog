@@ -63,7 +63,7 @@ extension QATourTests {
   @MainActor
   private func openCaregivers() {
     press(app.buttons["settings"])
-    press(app.buttons["settingsCaregivers"])
+    pressSettingsRow("settingsCaregivers")
     XCTAssertTrue(app.navigationBars["Caregivers"].waitForExistence(timeout: 5))
   }
 
@@ -191,8 +191,8 @@ extension QATourTests {
   @MainActor
   private func archivePreview() {
     step("caregiver-archive-export", flow: "caregivers") {
-      press(app.tabBars.buttons["Today"])
-      openBackupFromSettings("settingsExport")
+      press(app.navigationBars["Caregivers"].buttons.firstMatch)
+      pressSettingsRow("settingsExport")
       press(app.buttons["backupArchivedEntries"])
       XCTAssertTrue(app.buttons["backupShare"].waitForExistence(timeout: 5))
       XCTAssertEqual(element("backupCount").label, "132 events")
