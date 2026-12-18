@@ -140,6 +140,35 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, writes)
 
+    def test_timed_out_merge_group_requeues_once_per_head_with_one_status_line(self):
+        # #385 2026-12-18: removed for checks_timed_out at 04:13Z (Mac wait > queue check timeout), group green later.
+        def removed(at):
+            self.q["timelineItems"]["nodes"] = [{
+                "__typename": "RemovedFromMergeQueueEvent", "reason": "CHECKS_TIMED_OUT", "createdAt": at,
+                "actor": {"login": "github-merge-queue"},
+                "beforeCommit": {"oid": "c" * 40, "parents": {"totalCount": 2, "nodes": [{"oid": self.base}, {"oid": self.head}]}}}]
+        posted, logged = [], []
+        def write(path, method, body):
+            if path == f"repos/{a.repo}/issues/147/comments":
+                return logged.append(body["body"])
+            self.assertEqual(path, f"repos/{a.repo}/issues/7/comments")
+            posted.append(body["body"])
+            self.comments.append({"user": {"id": 41898282}, "body": body["body"], "created_at": "2026-01-01T10:01:00Z"})
+        self.enterContext(patch.object(a, "issue_write", write))
+        removed("2026-01-01T10:00:00Z")
+        self.assertIsNone(a.reconcile(7))
+        self.assertEqual(self.writes, ["enqueue"])
+        self.assertEqual(logged, ["Re-queued #7 at aaaaaaa: merge queue checks outran the queue's check timeout."])
+        self.assertTrue(posted[0].endswith(f"<!-- factory-requeue-timeout:v1:{self.head}:2026-01-01T10:00:00Z -->"))
+        self.q["mergeQueueEntry"] = None  # Same removal again (lost enqueue): retry, no new note.
+        self.assertIsNone(a.reconcile(7))
+        self.q["mergeQueueEntry"] = None
+        removed("2026-01-01T12:00:00Z")  # Second timeout on this head: hold.
+        self.assertEqual(a.reconcile(7), f"queue_timed_out:{self.head}")
+        self.assertEqual((len(posted), len(logged), self.writes), (1, 1, ["enqueue", "enqueue"]))
+        self.assertEqual(a.public_reason({"head": {"sha": self.head}, "base": {"sha": self.base}}, f"queue_timed_out:{self.head}"),
+                         f"queue_timed_out:{self.head}")
+
     def test_starved_merge_group_requeues_every_5_min_for_6_h_then_holds_with_one_notice(self):
         # #209, #249, #252: merge-group ci-ios "not acquired by Runner" → cancelled → failed_checks removal.
         group = "c" * 40

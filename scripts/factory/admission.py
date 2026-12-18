@@ -308,6 +308,8 @@ def removal_gate(p, q, rules):
     if (not re.fullmatch("[0-9a-f]{40}", group.get("oid") or "") or parents.get("totalCount") != 2 or len(nodes) != 2 or
             not all(re.fullmatch("[0-9a-f]{40}", c["oid"]) for c in nodes)):
         return "queue_unverified"
+    if p["head"]["sha"] == nodes[1]["oid"] and reason == "checks_timed_out":
+        return None if requeue_timed_out(p, event["createdAt"]) else f"queue_timed_out:{p['head']['sha']}"
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
         retry = requeue_starved(p, group["oid"], event["createdAt"], rules)
         return None if retry is True else f"queue_{'starved' if retry == 'wait' else 'failed'}:{p['head']['sha']}"
@@ -315,6 +317,26 @@ def removal_gate(p, q, rules):
     if last is None or last <= datetime.fromisoformat(event["createdAt"]):
         return "queue_unverified"
     return None
+
+def requeue_timed_out(p, removed_at):
+    """Owner 2026-12-18 (#385: dropped at 04:13Z for `checks_timed_out`, its merge group went green after, then sat 4 h
+    and went DIRTY): a Mac wait outran the queue's check timeout. Re-queue once per head, one #147 line. True
+    re-enqueues (also for the same removal after a lost enqueue); False holds."""
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
+        return False
+    head = p["head"]["sha"]
+    prefix = f"<!-- factory-requeue-timeout:v1:{head}:"
+    marker = f"{prefix}{removed_at} -->"
+    seen = [c for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True)
+            if c["user"]["id"] == 41898282 and prefix in (c["body"] or "")]
+    if any(marker in c["body"] for c in seen):
+        return True
+    if seen:
+        return False
+    note = f"Re-queued #{p['number']} at {head[:7]}: merge queue checks outran the queue's check timeout."
+    issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{note}\n\n{marker}"})
+    issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": note})
+    return True
 
 def issue_write(path, method, body):
     """Actions-token write; nested objects become `key[sub]=value` fields."""
@@ -579,7 +601,7 @@ def public_reason(row, reason):
     head, base = row["head"]["sha"], row["base"]["sha"]
     if not all(re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (head, base)):
         return "merge_error"
-    if reason in (f"queue_failed:{head}", f"queue_starved:{head}"):
+    if reason in (f"queue_failed:{head}", f"queue_starved:{head}", f"queue_timed_out:{head}"):
         return reason
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
                                                   "review_waiting", "review_fix", "closing_mismatch",
