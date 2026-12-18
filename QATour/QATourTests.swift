@@ -10,6 +10,16 @@ final class QATourTests: TourCase {
   @MainActor
   func testTour() throws {
     let mode = try startTour()
+    // PR evidence (owner 2026-12-18): ci-ios-screens runs only the flows a PR touches (scripts/ci_paths.py TOUR).
+    if let only = ProcessInfo.processInfo.environment["QA_TOUR_FLOWS"], !only.isEmpty {
+      for flow in only.split(separator: ",") {
+        switch flow {
+        case "caregivers": caregivers(at: mode)
+        default: XCTFail("Unknown QA tour flow: \(flow)")
+        }
+      }
+      return finishTour()
+    }
     discardFailures(at: mode)
     launch(mode)
     if mode == .ax5 {

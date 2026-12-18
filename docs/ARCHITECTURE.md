@@ -532,6 +532,11 @@ ci-core (12/191 PR runs took a Mac with ci-core red: 171 Mac-min/day). `ci-ios-s
 when a changed path draws (`ci_paths.SCREENS`, or App/Controls/Shared Swift declaring a View, Shape,
 style, Widget or App; deleted Swift counts): 4 of the last 30 idea PRs skip it. Merge group and nightly
 qa-tour are the backstop. `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
+Tour flows on PRs (owner 2026-12-18, UI PRs need screenshots; #385 shipped QR invite with none): `ci_paths.TOUR`
+maps paths → QA tour flows (now `caregivers`); a PR touching them forces `ci-ios-screens`, which runs
+`QATourTests` with `QA_TOUR_FLOWS` in light + night before widgets (no retry: duplicate steps) and ships
+`<step>-<mode>.png`. Failed steps ship with a warning (ADR 0018); a flow+mode without a screenshot blocks.
+Add a flow: one `TOUR` line + one `case` in `QATourTests.testTour`. PR capture sets: one `named($mode)` line.
 Main push reuses
 merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
@@ -577,7 +582,7 @@ cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.
 
 QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs that skip
-`ci-ios-screens`), never
+`ci-ios-screens`; PRs touching a `ci_paths.TOUR` flow also run that flow, above), never
 as a required check. `scripts/qa-tour.sh` runs target `QATour` on a fresh
 simulator with synthetic entries. `ci-ios` builds the target without running it.
 Open `manifest.json` beside its PNGs in artifact `qa-tour` (14 days).

@@ -124,6 +124,18 @@ run_shard() {
     xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
       -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building || contrast_status=$?
   xcrun simctl ui "$sim_udid" increase_contrast disabled
+  # Owner 2026-12-18 (UI PRs need screenshots): QA tour flows this PR touches (scripts/ci_paths.py TOUR), light +
+  # night, before widgets. One run per mode, no retry: a retry appends duplicate steps. Step failures are evidence
+  # (ADR 0018); `extract` blocks only when a flow and mode has no screenshot.
+  if [[ -n "${TOUR_FLOWS:-}" ]]; then
+    [[ "$TOUR_FLOWS" =~ ^[a-z]+(,[a-z]+)*$ ]] || { echo "::error::Bad TOUR_FLOWS: $TOUR_FLOWS" >&2; exit 1; }
+    xcrun simctl ui "$sim_udid" appearance light
+    for mode in light night; do
+      TEST_RUNNER_QA_TOUR_DIR="$RUNNER_TEMP/tour" TEST_RUNNER_QA_TOUR_MODE="$mode" TEST_RUNNER_QA_TOUR_FLOWS="$TOUR_FLOWS" \
+        xcodebuild "${build_args[@]}" -parallel-testing-enabled NO -only-testing:QATour/QATourTests \
+        -resultBundlePath "$RUNNER_TEMP/Tour-$mode.xcresult" test-without-building || true
+    done
+  fi
   # Widgets last: after the widget test switched appearance on SpringBoard, every later app launch stayed light
   # (dark background red 241-243; runs 49981680020, 49992068582). Once: each extra fresh simulator costs a
   # 7-11 min migration. No retry: a second attempt finds them placed.
@@ -219,7 +231,32 @@ extract() {
       exit 1
     fi
     copy "$source" "$shots"
+    if [[ -n "${TOUR_FLOWS:-}" ]]; then tour_shots; fi
   fi
+}
+
+# QA tour flows run on this PR (see run_shard): every flow needs a screenshot in light and night. Names are
+# `<step>-<mode>`; a step id seen twice in one mode gets `-<n>`. Failed steps ship with a warning.
+tour_shots() {
+  local tour="$RUNNER_TEMP/tour" shots
+  if ! shots="$(jq -er --arg flows "$TOUR_FLOWS" '
+      ($flows | split(",")) as $want
+      | [.steps[] | select((.flow | IN($want[])) and (.mode | IN("light", "night")) and (.screenshot // "") != "")]
+      | . as $steps
+      | if all($want[]; . as $f | all(("light", "night"); . as $m | any($steps[]; .flow == $f and .mode == $m)))
+        then group_by("\(.id)-\(.mode)")
+          | map(if length == 1 then [.[0] + {name: "\(.[0].id)-\(.[0].mode)"}]
+                else to_entries | map(.value + {name: "\(.value.id)-\(.value.mode)-\(.key + 1)"}) end)
+          | flatten | .[] | [.name, .screenshot] | @tsv
+        else error("missing") end
+    ' "$tour/manifest.json")"; then
+    echo "::error::QA tour evidence blocked: need screenshots for ${TOUR_FLOWS} in light and night."
+    exit 1
+  fi
+  copy "$tour" "$shots"
+  jq -r --arg flows "$TOUR_FLOWS" '($flows | split(",")) as $want | .steps[]
+    | select((.flow | IN($want[])) and .status == "fail")
+    | "::warning title=QA tour \(.mode) \(.id)::\(.failures | join("; ") | gsub("[\r\n]+"; " "))"' "$tour/manifest.json"
 }
 
 copy() {

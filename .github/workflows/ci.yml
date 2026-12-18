@@ -247,9 +247,12 @@ jobs:
       - name: Build and test simulator
         env:
           CAPTURE_QUICK_LOG: "true"
+          TOUR_FLOWS: ${{ needs.paths.outputs.tour }}
         run: bash scripts/ci-ios.sh screens
       - name: Extract synthetic screenshots
         if: github.event_name == 'pull_request'
+        env:
+          TOUR_FLOWS: ${{ needs.paths.outputs.tour }}
         run: bash scripts/ci-ios.sh extract screens
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request'
@@ -334,6 +337,7 @@ jobs:
     outputs:
       skip: ${{ steps.paths.outputs.skip }}
       screens: ${{ steps.paths.outputs.screens }}
+      tour: ${{ steps.paths.outputs.tour }}
       core: ${{ steps.debounce.outputs.core }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

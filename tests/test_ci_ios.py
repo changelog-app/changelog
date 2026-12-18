@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
@@ -83,6 +84,9 @@ if [ "$TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST" = 1 ]; then
 fi
 if [ "$TEST_RUNNER_FRESH_WIDGET_SIMULATOR" = 1 ]; then
     echo "capture widgets" >> build-args
+fi
+if [ -n "$TEST_RUNNER_QA_TOUR_MODE" ]; then
+    echo "tour $TEST_RUNNER_QA_TOUR_MODE $TEST_RUNNER_QA_TOUR_FLOWS" >> build-args
 fi
 printf '%s\\n' "$@" >> build-args
 """,
@@ -180,6 +184,20 @@ printf '%s\\n' "$@" >> build-args
             "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
         ])
 
+    def test_screens_shard_runs_touched_tour_flows_in_light_and_night_before_widgets(self):
+        # Owner 2026-12-18: UI PRs need screenshots; QA tour flows a PR touches (scripts/ci_paths.py TOUR).
+        with patch.dict(os.environ, {"TOUR_FLOWS": "caregivers"}):
+            common, args = self.capture_args("screens")
+        tour = [*common[:-3], "-only-testing:QATour/QATourTests"]
+        start = args.index("increase_contrast disabled") + 1
+        self.assertEqual(args[start:start + 12], [
+            "appearance light",
+            "tour light caregivers", *tour, "-resultBundlePath", "/runner-temp/Tour-light.xcresult", "test-without-building",
+        ][:12])
+        self.assertIn("tour night caregivers", args)
+        self.assertLess(args.index("tour night caregivers"), args.index("capture widgets"))
+        self.assertIn("/runner-temp/Tour-night.xcresult", args)
+
     def test_missing_app_group_stops_screens_before_any_test(self):
         for groups, bundle in (((GROUP, []), "ChangelogWidgets.appex"), (([], GROUP), "Changelog.app")):
             with self.subTest(bundle=bundle):
@@ -274,7 +292,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "night", "ax")]
 
-    def export(self, names):
+    def export(self, names, tour=None):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("test", "screens"):
             export = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Extract synthetic screenshots")
@@ -336,13 +354,21 @@ esac
                      "attachments": entries}
                     for test, entries in by_test.items()
                 ]))
+            extra = {}
+            if tour is not None:
+                (root / "tour").mkdir()
+                for step in tour:
+                    if step.get("screenshot"):
+                        (root / "tour" / step["screenshot"]).write_bytes(png)
+                (root / "tour" / "manifest.json").write_text(json.dumps({"steps": tour}))
+                extra = {"TOUR_FLOWS": "caregivers"}
             results = [subprocess.run(
                 ["bash", str(SCRIPT), "extract", shard],
                 capture_output=True, text=True, env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
-                },
+                } | extra,
             ) for shard in ("test", "screens")]
-            result = next((r for r in results if r.returncode), results[0])
+            result = next((r for r in results if r.returncode), results[-1] if tour is not None else results[0])
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
@@ -352,6 +378,23 @@ esac
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(exported, sorted(f"{name}.png" for name in names))
+
+    def test_tour_steps_ship_as_step_mode_names_and_block_only_without_a_screenshot_per_mode(self):
+        def step(i, id, mode, status="pass", shot=True):
+            return {"id": id, "flow": "caregivers", "mode": mode, "status": status, "failures": ["boom"] if status == "fail" else [],
+                    **({"screenshot": f"{i:03d}-{mode}-{id}.png"} if shot else {})}
+        tour = [step(1, "caregiver-create", "light"), step(2, "caregiver-invite", "light"),
+                step(3, "caregiver-invite", "light", "fail"), step(4, "caregiver-waiting", "night"),
+                step(5, "caregiver-start", "night", "skipped", shot=False), step(6, "home", "light") | {"flow": "quick-log"}]
+        result, exported = self.export(self.shots, tour)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(set(exported) - {f"{n}.png" for n in self.shots}), [
+            "caregiver-create-light.png", "caregiver-invite-light-1.png", "caregiver-invite-light-2.png",
+            "caregiver-waiting-night.png"])
+        self.assertIn("::warning title=QA tour light caregiver-invite::boom", result.stdout)
+        result, _ = self.export(self.shots, [s for s in tour if s["mode"] == "light"])  # No night screenshot.
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("QA tour evidence blocked", result.stdout)
 
     def test_rejects_missing_or_duplicate_pages(self):
         for missing in self.shots:
