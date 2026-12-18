@@ -6,26 +6,20 @@ final class QuickLogScreenshotTests: XCTestCase {
   func testSyntheticQuickLog() throws {
     let app = try launchWithSyntheticJournal(.light)
     let feed = element("runningFeed", in: app)
-    let standard = try app.snapshot()
-    let standardFeedHeight = try XCTUnwrap(
-      snapshotNode(standard) { $0.identifier == "runningFeed" }
-    )
-    .frame.height
-    let standardButtonWidth = try XCTUnwrap(snapshotNode(standard) { $0.identifier == "logBottle" })
-      .frame.width
+    let standard = try baselineMeasurements(app)
     let light = try captureJournal(app, named: "quick-log-light", palette: .light)
     exerciseCorrections(app)
     let entriesLight = try captureEntries(app, mode: "light", palette: .light)
 
     relaunchAtAX5(app)
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
-    XCTAssertGreaterThan(feed.frame.height, standardFeedHeight)
+    XCTAssertGreaterThan(feed.frame.height, standard.feedHeight)
     let stop = app.buttons["stopNursing"]
     assertPinned(app, "stopNursing", "switchSide")
     let axNursing = try capture(
       app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light,
       pinnedTray: true)
-    XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standardButtonWidth)
+    XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standard.buttonWidth)
     let accessibility = try captureJournal(
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
     let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
@@ -60,6 +54,16 @@ final class QuickLogScreenshotTests: XCTestCase {
     shots += try captureAccount(.light, accessibility: true)
     // Failed attempts must not leave named screenshots that collide with the retry.
     shots.forEach(add)
+  }
+
+  @MainActor
+  private func baselineMeasurements(_ app: XCUIApplication) throws -> (
+    feedHeight: CGFloat, buttonWidth: CGFloat
+  ) {
+    let snapshot = try app.snapshot()
+    let feed = try XCTUnwrap(snapshotNode(snapshot) { $0.identifier == "runningFeed" })
+    let bottle = try XCTUnwrap(snapshotNode(snapshot) { $0.identifier == "logBottle" })
+    return (feed.frame.height, bottle.frame.width)
   }
 
   @MainActor
