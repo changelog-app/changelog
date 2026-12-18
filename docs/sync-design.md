@@ -540,11 +540,11 @@ Live Activity payloads (`timestamp` = server now, seconds):
   sending the request. A `410` means the original Auth user is already gone;
   it does not identify the person holding the phone.
 - Signing out or deleting the account keeps both journals by default. "Also
-  erase this iPhone" removes both journals, their upgrade copies and the
+  erase the journal on this iPhone" removes both journals, their upgrade copies and the
   widget snapshot. Other phones keep their copies.
 - A protected, backup-excluded file records an unfinished deletion. The app
   keeps the account binding and erase choice, not the Apple code or token.
-  After interruption, More → Account offers cleanup separately. If the
+  After interruption, Settings → Account offers cleanup separately. If the
   server result is unknown, local-only erase requires the original erase
   choice, another confirmation and the same Apple identity.
   Local cleanup alone never proves the server deleted the account.
@@ -634,7 +634,7 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 - TestFlight build: `testflight` job writes `Config/Sync.xcconfig` from
   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; Info.plist keys
   `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values; Account
-  and Diagnostics show "Sync isn't set up in this build".
+  and Settings > About show "Sync isn't set up in this build".
 - Signing: archive embeds target entitlements. After distribution export,
   `codesign -d --entitlements -` must show production push and the shared App
   Group on app and widget. Only the app gets Sign in with Apple
@@ -645,7 +645,7 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 
 - `SyncPolicy.realDataEnabled = false` (compile-time) until the owner reports the
   trial passed; then a one-line follow-up PR flips it.
-- Practice mode: More > Caregivers > "Try sharing with practice entries" creates
+- Practice mode: Settings > Caregivers > "Try sharing with practice entries" creates
   a `practice = true` log and a separate local practice journal seeded with
   made-up entries. Real journal never uploads while the flag is false (unit
   test).

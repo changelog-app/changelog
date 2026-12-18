@@ -95,19 +95,37 @@ struct SettingsTests {
     #expect(try await journal.load() == [bottle])
   }
 
-  @Test func diagnosticsContainOnlyTheFiveAllowedFields() {
-    let report = DiagnosticsReport(
-      version: "1.2", build: "7", iOSVersion: "26.0", syncState: .waiting, backupShared: true)
-    #expect(
-      report.text == """
-        App version: 1.2
-        Build: 7
-        iOS version: 26.0
-        Sync state: waiting
-        Last backup shared: yes
-        """)
+  @Test func diagnosticsContainOnlyAllowedFieldsAndAccountWord() {
+    let states: [(AccountState, String)] = [
+      (.notConfigured, "notConfigured"), (.signedOut, "signedOut"), (.signedIn, "signedIn"),
+      (
+        .deletionRecovery(confirmed: true, eraseRequested: false, canRetryRemote: false),
+        "deletionRecovery"
+      ),
+      (
+        .deletionRecovery(confirmed: false, eraseRequested: true, canRetryRemote: true),
+        "deletionRecovery"
+      ),
+      (.recoveryUnavailable, "recoveryUnavailable"),
+    ]
+    for (state, word) in states {
+      let report = DiagnosticsReport(
+        version: "1.2", build: "7", iOSVersion: "26.0", syncState: .waiting, backupShared: true,
+        account: state)
+      #expect(
+        report.text == """
+          App version: 1.2
+          Build: 7
+          iOS version: 26.0
+          Sync state: waiting
+          Last backup shared: yes
+          account: \(word)
+          """)
+    }
     let noShare = DiagnosticsReport(
-      version: "1.2", build: "7", iOSVersion: "26.0", syncState: .off, backupShared: false)
-    #expect(noShare.text.hasSuffix("Sync state: off\nLast backup shared: no"))
+      version: "1.2", build: "7", iOSVersion: "26.0", syncState: .off, backupShared: false,
+      account: .notConfigured)
+    #expect(
+      noShare.text.hasSuffix("Sync state: off\nLast backup shared: no\naccount: notConfigured"))
   }
 }

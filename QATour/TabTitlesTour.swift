@@ -38,6 +38,11 @@ final class TabTitlesTour: XCTestCase {
       for tab in Tab.allCases {
         tour.step("tab-title-\(tab.rawValue.lowercased())", audit: true, flow: Self.flow) {
           tour.note = (before ? "Base capture; inline checks disabled. " : "") + Self.voiceOver
+          if tab == .today && !before {
+            try tour.require(tour.tab(tab.rawValue))
+            let labels = tour.app.tabBars.buttons.allElementsBoundByIndex.map(\.label)
+            try tour.check(labels == Tab.allCases.map(\.rawValue), "Unexpected tab bar: \(labels)")
+          }
           try select(tab, in: tour)
           try assertTitle(tab.rawValue, on: tab, in: tour, before: before)
         }
