@@ -174,7 +174,9 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # iOS 27.2 PR capture: test step 48.8 min, job 50m03s (run 50153075478; Huckleberry 157 s vs 35 s on 26.5).
-    timeout-minutes: 60
+    # Room for one retry of the longest capture (testSyntheticQuickLog 1105 s): #398 run 50202990888 hit 60:00 in a
+    # passing Night retry, so the whole round was lost (a timeout costs the full job plus a re-run).
+    timeout-minutes: 75
     permissions:
       contents: read
     steps:
@@ -226,7 +228,8 @@ jobs:
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    timeout-minutes: 50
+    # Room for one retry of the longest capture: #397 run 50199251944 hit 50:03 after a passing Dark retry (731 s).
+    timeout-minutes: 70
     permissions:
       contents: read
     steps:
