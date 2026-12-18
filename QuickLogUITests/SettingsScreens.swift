@@ -45,18 +45,22 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(estimate.isHittable)
     XCTAssertGreaterThanOrEqual(estimate.frame.height, 44)
     estimate.tap()
-    try captureSettingsSheet(in: app, named: name, palette: .light)
+    try captureSettingsSheet(in: app, named: name, palette: .light, focusEstimate: true)
   }
 
   @MainActor
   private func captureSettingsSheet(
-    in app: XCUIApplication, named name: String, palette: Palette
+    in app: XCUIApplication, named name: String, palette: Palette, focusEstimate: Bool = false
   ) throws {
     XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
     let scroll = app.scrollViews["settingsScroll"]
     XCTAssertTrue(scroll.waitForExistence(timeout: 10))
-    XCTAssertTrue(app.staticTexts["Next feed estimate"].exists)
-    XCTAssertTrue(app.switches["estimateEnabled"].isHittable)
+    if focusEstimate {
+      XCTAssertTrue(app.switches["estimateEnabled"].isHittable)
+    } else {
+      XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
+      XCTAssertTrue(app.buttons["settingsCaregivers"].exists)
+    }
     add(try capture(app, scroll: scroll, named: name, palette: palette))
   }
 }

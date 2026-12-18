@@ -508,7 +508,7 @@ tracking. Adding the signing capabilities alone doesn't send journal entries.
 Real entries stay on the phones until you finish this.
 
 1. Install the latest TestFlight build on both phones.
-2. On one phone open More > Caregivers > Try sharing with practice entries,
+2. On one phone tap the gear on Today, then Caregivers > Try sharing with practice entries,
    then show the code. Scan it on the other phone and approve it.
 3. Work through the checklist with practice entries only: start nursing while
    the other phone is open, locked, swiped closed, in Low Power Mode, in Sleep
