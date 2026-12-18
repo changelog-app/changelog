@@ -34,12 +34,12 @@ extension Journal {
   }
 
   /// Preserve every unaffected line and any torn tail, including when a later operation appends.
-  static func canonicalGrowthHistory(_ bytes: Data, replay: Replay) throws -> Data? {
+  static func canonicalGrowthHistory(_ bytes: Data, replay: Replay) -> Data? {
     var changed = Data()
     var offset = bytes.startIndex
     for line in replay.lines {
       guard let events = line.events, events.count == 1, let event = events.first,
-        let replacement = try canonicalGrowthLine(line.bytes, event: event, legacy: line.legacy)
+        let replacement = canonicalGrowthLine(line.bytes, event: event, legacy: line.legacy)
       else { continue }
       changed.append(bytes[offset..<line.bytes.startIndex])
       changed.append(replacement)
@@ -52,7 +52,7 @@ extension Journal {
 
   /// Rewrite only quantity fields. Keep the v1 envelope (and submillisecond times), v2
   /// attribution/clock, correction observations, and any extra keys this reader doesn't know.
-  static func canonicalGrowthLine(_ bytes: Data, event: CareEvent, legacy: Bool) throws -> Data? {
+  static func canonicalGrowthLine(_ bytes: Data, event: CareEvent, legacy: Bool) -> Data? {
     let path: [String]
     let growth: GrowthMeasurement
     switch event.kind {
@@ -94,15 +94,15 @@ extension Journal {
         growth.headCircumference?.value)
       return changed ? result : nil
     }
-    guard let object = try JSONSerialization.jsonObject(with: bytes) as? Object,
-      let updated = converted(object, at: path[...])
+    // Serializers can disagree on duplicate keys. Keep the readable original unless the
+    // candidate still fits a line and replays as exactly the same record.
+    guard let object = try? JSONSerialization.jsonObject(with: bytes) as? Object,
+      let updated = converted(object, at: path[...]),
+      let line = try? JSONSerialization.data(
+        withJSONObject: updated, options: [.sortedKeys, .withoutEscapingSlashes]),
+      line.count <= maximumLineBytes,
+      let checked = try? classify(line).events?.first, CareEvent.sameRecord(event, checked)
     else { return nil }
-    let line = try JSONSerialization.data(
-      withJSONObject: updated, options: [.sortedKeys, .withoutEscapingSlashes])
-    // Keep an otherwise readable original if its expanded quantities cannot fit one line.
-    guard line.count <= maximumLineBytes else { return nil }
-    guard let checked = try classify(line).events?.first, CareEvent.sameRecord(event, checked)
-    else { throw JournalError.verificationFailed }
     return line
   }
 }

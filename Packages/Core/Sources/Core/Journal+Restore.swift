@@ -54,7 +54,7 @@ extension Journal {
       }
     }
 
-    let upgraded = try Self.canonicalGrowthHistory(bytes, replay: history)
+    let upgraded = Self.canonicalGrowthHistory(bytes, replay: history)
     let retained = upgraded ?? bytes
     let retainedHistory = try upgraded.map(Self.replay) ?? history
     // A v1 combined stop represents two events with one indivisible line.

@@ -22,7 +22,7 @@ extension Journal {
     guard !pending.isEmpty else { return 0 }
 
     let stamped = stamp(pending.flatMap(\.events), history: history)
-    let upgraded = try Self.canonicalGrowthHistory(bytes, replay: history)
+    let upgraded = Self.canonicalGrowthHistory(bytes, replay: history)
     let tail = bytes[history.offset...]
     var candidate = (upgraded ?? bytes).dropLast(tail.count)
     for event in stamped.events {

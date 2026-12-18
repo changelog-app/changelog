@@ -25,6 +25,8 @@ and head circumference in `centimeters`, including correction replacements.
 Version 1 backups still restore. Convert legacy `kilograms`, `pounds` and
 `inches` to the base units without display rounding. Keep the entered value
 and unit if conversion would overflow. Older apps cannot restore version 2 backups.
+If an older reader skips a `grams` line in its journal, it also refuses export
+and restore rather than transferring incomplete history. Update the app first.
 
 `events` holds journal history in replay order, not visible Timeline rows. IDs are
 unique. An empty array is valid. See the [event field table](sync-design.md#2-event-format-v2)

@@ -81,6 +81,32 @@ struct GrowthMigrationTests {
     }
   }
 
+  @Test func ambiguousGrowthMetadataSurvivesOpenAppendAndReplay() async throws {
+    try await withJournalFile { url in
+      let ambiguous = root.replacingOccurrences(
+        of: #""date":5.00025"#, with: #""date":5.00025,"date":6.00025"#)
+      let bytes = Data((ambiguous + "\n").utf8)
+      let first = try #require(try Journal.replay(bytes).events.first)
+      let object = try #require(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+      let serializedDate = try #require(object["date"] as? Double)
+      _ = try await Journal(url: url).load()
+      try bytes.write(to: url)
+      let journal = Journal(url: url)
+      #expect(try await journal.load() == [first])
+      let next = CareEvent(kind: .diaper(.wet))
+      try await journal.append(next)
+      #expect(try await Journal(url: url).load() == [first, next])
+      let verbatim = try Data(contentsOf: url).starts(with: bytes)
+      if first.date != Date(timeIntervalSinceReferenceDate: serializedDate) {
+        #expect(verbatim)
+        #expect(try copies(url).isEmpty)
+      } else if !verbatim {
+        let retained = try #require(try copies(url).first)
+        #expect(try Data(contentsOf: retained) == bytes)
+      }
+    }
+  }
+
   @Test func failedMigrationSwapLeavesOnlyOriginalHistory() async throws {
     try await withJournalFile { url in
       _ = try await Journal(url: url).load()

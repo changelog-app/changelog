@@ -86,7 +86,8 @@ Rules:
   quantity as entered if conversion would overflow. The same rules apply to
   correction replacements. The [growth upgrade](decisions/0002-storage.md#growth-and-notes)
   changes storage units, not event IDs, dates, caregiver IDs or clocks. If the
-  converted line would exceed 4096 bytes, keep the readable original.
+  converted line would exceed 4096 bytes or decode to a different event, keep
+  the readable original.
 - Keep valid unknown types, enum values and future versions verbatim. Skip
   them during replay. `Journal.skippedLineCount()` counts them; no UI yet.
 - A malformed complete line blocks reads and writes. Ignore the final fragment

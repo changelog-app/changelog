@@ -76,10 +76,10 @@ extension Journal {
     let stamp: HLC
     let value: Known
 
-    func storedBytes(_ line: String) throws -> Data {
+    func storedBytes(_ line: String) -> Data {
       let bytes = Data(line.utf8)
       guard case .event(let event, _) = value else { return bytes }
-      return try Journal.canonicalGrowthLine(bytes, event: event, legacy: false) ?? bytes
+      return Journal.canonicalGrowthLine(bytes, event: event, legacy: false) ?? bytes
     }
   }
 
@@ -186,7 +186,7 @@ extension Journal {
       }
       known[id] = record.value
       matching.append(id)
-      batch.append(try record.storedBytes(line))
+      batch.append(record.storedBytes(line))
       batch.append(0x0A)
       stamps.append(record.stamp)
       if case .event(let event, _) = record.value {
