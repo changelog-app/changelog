@@ -9,14 +9,15 @@ final class AccountHolder {
 
   func load(store: QuickLogStore, live: PracticeLiveSync) {
     guard service == nil else { return }
-    let account = AccountServices.make { erase in
-      await live.stop()
-      try await store.cleanUpAccount(eraseThisIPhone: erase)
-    }
+    let account = AccountServices.make(
+      storeURLs: store.accountFiles?.storeURLs ?? [],
+      stopSync: { await live.stop() },
+      drainWrites: { [weak self] in await self?.caregiverFlow?.drainForErase() },
+      cleanup: { try await store.cleanUpAccount(eraseThisIPhone: $0) })
     service = account
     if let directory = store.accountFiles?.directory {
       caregiverFlow = CaregiversScreen.makeFlow(
-        store: store, account: account, directory: directory)
+        store: store, account: account, directory: directory, stopSync: { await live.stop() })
     }
   }
 }
@@ -71,9 +72,10 @@ struct SettingsView: View {
     }
     .presentationBackground(palette.background)
     .onReceive(openToday) { _ in
-      if !accountBusy { dismiss() }
+      if !accountBusy && account.service?.isErasing != true { dismiss() }
     }
-    .interactiveDismissDisabled(accountBusy)
+    .disabled(account.service?.isErasing == true)
+    .interactiveDismissDisabled(accountBusy || account.service?.isErasing == true)
     .accessibilityHidden(scenePhase != .active)
     .overlay {
       if scenePhase != .active { palette.background.ignoresSafeArea() }
@@ -155,6 +157,9 @@ struct SettingsView: View {
     }
   }
 
+}
+
+extension SettingsView {
   private var accountStatus: String { account.service?.state.statusText ?? "Checking" }
 
   private var accountAndSharing: some View {
@@ -187,6 +192,7 @@ struct SettingsView: View {
         }
       }
       .accessibilityIdentifier("settingsCaregivers")
+      ErasePhoneButton()
     }
   }
 

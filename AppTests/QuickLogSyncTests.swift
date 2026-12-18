@@ -27,6 +27,17 @@ private actor PracticeSpy: SyncTransport {
   func catchUp(after cursor: SyncCursor?) async throws -> SyncBatch {
     try await endpoint.catchUp(after: cursor)
   }
+
+  func membership(logID: UUID) async throws -> MembershipStatus {
+    try await endpoint.membership(logID: logID)
+  }
+  func leave(logID: UUID, joinID: UUID) async throws {
+    try await endpoint.leave(logID: logID, joinID: joinID)
+  }
+  func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+    try await endpoint.removeMember(logID: logID, userID: userID, joinID: joinID)
+  }
+  func deleteLog(logID: UUID) async throws { try await endpoint.deleteLog(logID: logID) }
 }
 
 @MainActor

@@ -1,3 +1,4 @@
+import Core
 import Foundation
 
 struct MembershipInvite: Decodable, Equatable {
@@ -21,14 +22,14 @@ struct MembershipInvite: Decodable, Equatable {
 struct PendingCaregiver: Identifiable, Decodable, Equatable {
   let id: UUID
   let displayName: String
+  let joinID: UUID
 
   enum CodingKeys: String, CodingKey {
     case id = "user_id"
     case displayName = "display_name"
+    case joinID = "caregiver_id"
   }
 }
-
-enum MembershipStatus: String, Decodable { case owner, active, pending, removed }
 
 struct RecoveredMembership: Equatable, Decodable {
   let logID: UUID
@@ -43,7 +44,7 @@ struct RecoveredMembership: Equatable, Decodable {
 enum MembershipError: Error { case unavailable, invalidName, invalidInvite, forbidden }
 
 @MainActor
-protocol MembershipClient {
+protocol MembershipClient: MembershipTransport {
   // The caregiverID input is the private, account-scoped recovery nonce, never event attribution.
   var userID: UUID? { get }
   func pinned(to userID: UUID) throws -> any MembershipClient
@@ -52,9 +53,9 @@ protocol MembershipClient {
   func createInvite(logID: UUID) async throws -> MembershipInvite
   func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID
   func pendingMembers(logID: UUID) async throws -> [PendingCaregiver]
+  func activeMembers(logID: UUID) async throws -> [PendingCaregiver]
   func approve(logID: UUID, userID: UUID) async throws
-  func decline(logID: UUID, userID: UUID) async throws
-  func myStatus(logID: UUID) async throws -> MembershipStatus
+  func decline(logID: UUID, userID: UUID, joinID: UUID) async throws
   func fetchLines(logID: UUID) async throws -> [String]
 }
 

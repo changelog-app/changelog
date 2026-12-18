@@ -113,8 +113,10 @@ Closing Settings does not reset the caregiver flow, deletion recovery or cleanup
 `AccountService` handles Apple authorization and the Supabase session.
 Signing in never shares the real journal. Returning members resume their
 practice log after enrollment checks. The `delete-account` function revokes
-Apple authorization before deleting server data. The app handles local erasure
-separately. About shows account status. Copy diagnostics includes only the state
+Apple authorization before deleting server data. For device-only erase,
+Core orders the steps; the app supplies the sync drain, Keychain, journal and
+widget operations. Settings and Caregivers both offer erase. It never deletes
+a server account or membership. About shows account status. Copy diagnostics includes only the state
 word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 Neither includes an email, Apple subject or account ID.
 
@@ -122,6 +124,8 @@ Caregivers uses the signed-in account for log membership. An invite grants a
 pending membership; only the owner can approve it. Decline deletes the pending
 row under the existing `leave_or_remove` policy. Filtering by log, user and
 pending status protects a just-approved member without a `remove_member` RPC.
+Leaving or removing a member uses the same policy. Foreign keys remove the
+member's device registrations and activity tokens in that transaction.
 With real-data sync off,
 the join flow uses a separate practice journal. Add merges shared lines by
 event ID. Archive keeps a local copy for export outside the active journal.

@@ -83,11 +83,14 @@ struct PebbleRoot: View {
           journalNavigation(palette) {
             TimelineScreen(store: store, now: now)
           }
+          .id(store.eraseGeneration)
         }
         Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
           journalNavigation(palette) { GrowthScreen(store: store) }
+            .id(store.eraseGeneration)
         }
       }
+      .disabled(account.service?.isErasing == true)
       .tabBarMinimizeBehavior(.never)
       .modifier(FeedAccessory(store: store, enabled: useNativeAccessory && showsAccessory))
       .pumpStopSheet(store: store)
@@ -98,6 +101,7 @@ struct PebbleRoot: View {
       .tint(palette.tabSelected)
       .environment(\.pebbleMode, mode)
       .environment(\.pebblePalette, palette)
+      .environment(\.erasePhone, erasePhoneAction)
       .preferredColorScheme(mode == .night ? .dark : nil)
     }
     #if DEBUG && targetEnvironment(simulator)
@@ -135,7 +139,13 @@ struct PebbleRoot: View {
       await live.start(flow: flow, member: member)
     }
     .task(id: scenePhase == .active ? account.caregiverFlow?.currentUser : nil) {
-      if scenePhase == .active { await account.caregiverFlow?.refresh() }
+      guard scenePhase == .active, let caregiverFlow = account.caregiverFlow else { return }
+      await caregiverFlow.refresh()
+      guard caregiverFlow.currentUser != nil else { return }
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: membershipInterval) } catch { return }
+        await caregiverFlow.checkMembership()
+      }
     }
     .onReceive(openToday) { _ in
       page = .today
@@ -185,6 +195,18 @@ struct PebbleRoot: View {
       AccessibilityNotification.Announcement(failureAnnouncement).post()
       lastFailureAnnouncement = failureAnnouncement
     }
+  }
+
+  private var membershipInterval: Duration {
+    #if DEBUG && targetEnvironment(simulator)
+      if CaregiverQA.pollForRemoval { return .seconds(1) }
+    #endif
+    return .seconds(300)
+  }
+
+  private var erasePhoneAction: (@MainActor @Sendable () async throws -> Void)? {
+    guard let account = account.service, store.accountFiles != nil else { return nil }
+    return { try await account.erasePhone() }
   }
 
   private var showsAccessory: Bool {

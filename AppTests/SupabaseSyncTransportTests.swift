@@ -151,6 +151,19 @@ final class SupabaseSyncTransportTests: XCTestCase {
     }
   }
 
+  func testMembershipRequiresSuccessfulScopedStatusReply() async throws {
+    let status = try await transport("removed").membership(logID: scope.logID)
+    XCTAssertEqual(status, .none)
+    for (mode, expected) in [("expired", SyncFailure.authentication), ("offline", .unavailable)] {
+      do {
+        _ = try await transport(mode).membership(logID: scope.logID)
+        XCTFail("Failed membership check treated as success")
+      } catch let error as SyncFailure {
+        XCTAssertEqual(error, expected)
+      }
+    }
+  }
+
   func testSummaryUsesMonotonicRPCAndClearsAbsentFields() async throws {
     let summary = SyncSummary(
       lastFeedAtMs: 100, lastDiaperAtMs: nil, nursingSinceMs: nil, nursingBy: nil,
@@ -221,6 +234,14 @@ private final class SyncFixture: URLProtocol {
   private func replay(_ url: URL) throws -> (Int, String) {
     let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
     let mode = url.pathComponents[1]
+    if url.lastPathComponent == "membership_status" {
+      let params = try XCTUnwrap(try body() as? [String: Any])
+      XCTAssertEqual(params["log_id"] as? String, Self.scope.logID.uuidString)
+      XCTAssertEqual(params["practice"] as? Bool, true)
+      if mode == "expired" { return (401, "") }
+      if mode == "offline" { return (503, "") }
+      return (200, #""removed""#)
+    }
     if mode == "batch" {
       let step = url.lastPathComponent == "members" ? "members" : request.httpMethod ?? ""
       let count = Self.batchRequests.withLock {
