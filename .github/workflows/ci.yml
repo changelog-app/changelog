@@ -345,81 +345,15 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 -I scripts/ci_paths.py debounce
 
-  resolve:
-    if: >-
-      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      build: ${{ steps.result.outputs.build }}
-      qa_tour: ${{ steps.qa.outputs.run }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'push'
-        with:
-          persist-credentials: false
-      - name: Check for an existing build on scheduled sweeps
-        id: result
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          # macOS capacity (2026-12-16: 5 factory-only main builds queued ahead of app ci-ios): the
-          # ci-ios path rule (owner 2026-12-15) applies; any doubt builds; the sweep builds HEAD.
-          if [ "$EVENT_NAME" = push ] && [ "$(python3 -I scripts/ci_paths.py skip)" = skip=true ]; then
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$EVENT_NAME" = schedule ]; then
-            runs="$(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" | jq -sr --arg sha "$HEAD_SHA" '
-              [.[].artifacts[] | select(.expired == false and .workflow_run.head_sha == $sha and .workflow_run.head_branch == "main")]
-              | group_by(.workflow_run.id)[]
-              | select(map(.name) | index("Changelog-unsigned-device") != null and index("Changelog-unsigned-simulator") != null)
-              | .[0].workflow_run.id')"
-            for id in $runs; do
-              eligible="$(gh api "repos/$GH_REPO/actions/runs/$id" | jq -r '
-                select(.path == ".github/workflows/ci.yml" and
-                  (.event == "push" or .event == "workflow_dispatch" or .event == "schedule")) | .id')"
-              if [ -n "$eligible" ]; then
-                echo "build=false" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-            done
-          fi
-          echo "build=true" >> "$GITHUB_OUTPUT"
-      - name: Check QA tour scope
-        id: qa
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          # macOS capacity: tour only when app code or the tour changed on main, or on dispatch.
-          run=false
-          if [ "$EVENT_NAME" = workflow_dispatch ]; then
-            run=true
-          elif [ "$EVENT_NAME" = push ]; then
-            run="$(gh api "repos/$GH_REPO/compare/$BEFORE...$HEAD_SHA" --jq '
-              [.files[].filename | select(test("^(App|Packages|QATour)/|^(project\\.yml|scripts/qa-tour\\.sh)$"))] | length > 0')" || run=true
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-
   release-gate:
     # Coordinator 2026-12-16 (5 macOS slots; testflight starved 12 of 18 behind build and qa-tour): both start after
     # testflight. Re-running a starved testflight also re-runs its dependents, so skip one that already passed in an
-    # earlier attempt of this run (a failed one re-runs). Any API doubt keeps resolve's answer.
-    needs: [resolve, testflight]
-    if: ${{ !cancelled() && (needs.resolve.outputs.build == 'true' || needs.resolve.outputs.qa_tour == 'true') }}
+    # earlier attempt of this run (a failed one re-runs). Any API doubt runs both.
+    # Owner 2026-12-18 Mac budget: Swift CodeQL `build` and `qa-tour` run nightly on main tip, dispatched once per UTC
+    # day by the controller's autonomy wake (Actions cron is unreliable); #147 line if none ran in 26 h. Main pushes
+    # keep testflight per merge. Was 881 + 542 Mac-min/day per push.
+    needs: [testflight]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -435,9 +369,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           ATTEMPT: ${{ github.run_attempt }}
-          BUILD: ${{ needs.resolve.outputs.build }}
-          QA_TOUR: ${{ needs.resolve.outputs.qa_tour }}
         run: |
+          BUILD=true
+          QA_TOUR=true
           passed=" "
           for ((attempt = 1; attempt < ATTEMPT; attempt++)); do
             jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100" \
@@ -452,14 +386,13 @@ jobs:
           echo "qa_tour=$qa_tour" >> "$GITHUB_OUTPUT"
 
   build:
-    # Coordinator 2026-12-16: after testflight (release-gate); only the newest main push builds, a newer push cancels
-    # an older one. The tip holds every merged SHA, each ci-ios-tested in its merge group. Sweeps keep their own
-    # group, so they never cancel a push build (Swift CodeQL).
+    # Owner 2026-12-18 Mac budget: nightly on main tip (release-gate), one at a time. The tip holds every merged SHA,
+    # each ci-ios-tested in its merge group. Swift CodeQL findings fail the job as before.
     needs: release-gate
     if: ${{ !cancelled() && needs.release-gate.outputs.build == 'true' }}
     concurrency:
-      group: ${{ github.event_name == 'push' && 'main-build' || format('unsigned-build-{0}', github.sha) }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
+      group: main-build
+      cancel-in-progress: false
     # Literal macos-26 + Xcode 26.6: CodeQL can't trace Swift under Xcode 27 or analyze Swift 6.4 (GitHub
     # 2026-10-19). Analysis build of the iOS 27 target on the 26 SDK; compile proof only (testflight archives its own).
     # Revisit when CodeQL supports Swift 6.4: move to xcode-27 and drop the `#if compiler(>=6.4)` guards.
@@ -486,7 +419,7 @@ jobs:
       # build 1742 s cold, 1100-1367 s warm; repo SwiftCompile 78/16/16/56 and 16,850 baseline LoC every run.
       - name: Restore Swift dependency build cache
         id: deps
-        if: github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/derived
@@ -525,17 +458,17 @@ jobs:
           path: ${{ runner.temp }}/Changelog-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
-      # Swift CodeQL on main push rides the simulator build (#97 gap: default setup saw only Packages/Core).
+      # Swift CodeQL on the nightly rides the simulator build (#97 gap: default setup saw only Packages/Core).
       # No upload: code scanning rejects advanced CodeQL while default setup is on (run 49530766262).
       - name: Drop repo targets' simulator outputs
-        if: github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         run: |
           build="$RUNNER_TEMP/derived/Build"
           rm -rf "$build/Intermediates.noindex/Changelog.build" "$build/Intermediates.noindex/Core.build" \
             "$build/Products/Debug-iphonesimulator/Changelog.app" "$build/Products/Debug-iphonesimulator"/Core.* \
             "$build/Products/Debug-iphonesimulator"/*.appex
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        if: github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         with:
           languages: swift
           build-mode: manual
@@ -556,7 +489,7 @@ jobs:
             "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" \
             "$RUNNER_TEMP/Changelog-simulator.zip"
       - name: Save Swift dependency build cache
-        if: github.event_name == 'push' && steps.deps.outputs.cache-hit != 'true'
+        if: github.event_name == 'workflow_dispatch' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/derived
@@ -568,13 +501,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        if: github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         with:
           category: /language:swift
           upload: never
           output: ${{ runner.temp }}/codeql
       - name: Fail on Swift findings
-        if: github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         env:
           SARIF: ${{ runner.temp }}/codeql/swift.sarif
         run: |
@@ -586,12 +519,12 @@ jobs:
 
   qa-tour:
     # Owner request 2026-12-15: QA pass of every shipped flow (QATour/). Evidence for daily review; never required.
-    # Same order and coalescing as `build` (coordinator 2026-12-16).
+    # Owner 2026-12-18 Mac budget: nightly on main tip with `build`; backstop for PRs that skip ci-ios-screens.
     needs: release-gate
     if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour == 'true' }}
     concurrency:
-      group: ${{ github.event_name == 'push' && 'main-qa-tour' || format('qa-tour-{0}', github.run_id) }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
+      group: main-qa-tour
+      cancel-in-progress: false
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer

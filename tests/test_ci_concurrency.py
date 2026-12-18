@@ -54,62 +54,13 @@ class CIConcurrencyTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0)
                 self.assertEqual("::warning::" in result.stdout, warning)
 
-    def test_sweep_skips_only_complete_current_artifacts_from_an_eligible_ci_run(self):
-        resolve = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["resolve"]
-        self.assertEqual(resolve["if"], "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' "
-                         "|| (github.event_name == 'push' && github.ref == 'refs/heads/main')")
-        script = '''gh() {
-          case "${@: -1}" in
-            */actions/artifacts\\?*) echo "$ARTIFACTS" ;;
-            */actions/runs/1) echo "$RUN" ;;
-            *) exit 2 ;;
-          esac
-        }
-        ''' + next(step for step in resolve["steps"] if step.get("id") == "result")["run"]
-        source = {"id": 1, "head_sha": "a" * 40, "head_branch": "main"}
-        device, simulator = [
-            {"name": "Changelog-unsigned-" + kind, "expired": False, "workflow_run": source}
-            for kind in ("device", "simulator")
-        ]
-        for event, path, artifacts, build in [
-                ("push", "ci.yml", [device, simulator], False),
-                ("pull_request", "ci.yml", [device, simulator], True),
-                ("push", "other.yml", [device, simulator], True),
-                ("schedule", "ci.yml", [device, simulator | {"expired": True}], True),
-                ("push", "ci.yml", [device, simulator | {"workflow_run": source | {"id": 2}}], True)]:
-            with self.subTest(event=event, path=path, artifacts=artifacts), tempfile.TemporaryDirectory() as d:
-                output = Path(d) / "output"
-                subprocess.run(["bash", "-eo", "pipefail", "-c", script], check=True, env=os.environ | {
-                    "EVENT_NAME": "schedule", "GH_REPO": "fixture/repo", "HEAD_SHA": source["head_sha"],
-                    "GITHUB_OUTPUT": str(output), "ARTIFACTS": json.dumps({"artifacts": artifacts}),
-                    "RUN": json.dumps({"event": event, "path": ".github/workflows/" + path}),
-                })
-                self.assertEqual(output.read_text(), f"build={str(build).lower()}\n")
-
-    def test_factory_only_main_push_skips_the_unsigned_build_and_any_doubt_builds(self):
-        resolve = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["resolve"]
-        self.assertEqual(resolve["steps"][0]["if"], "github.event_name == 'push'")
-        run = next(step for step in resolve["steps"] if step.get("id") == "result")["run"]
-        repo = WORKFLOWS.parent.parent
-        for compare, build in [
-                ({"status": "ahead", "files": [{"filename": "scripts/factory/assignment.py"}]}, False),
-                ({"status": "ahead", "files": [{"filename": "docs/ARCHITECTURE.md"},
-                                               {"filename": "App/QuickLogView.swift"}]}, True),
-                ({"status": "ahead", "files": [{"filename": "docs/x.md", "previous_filename": "Widgets/x.swift"}]},
-                 True),
-                ({"status": "diverged", "files": []}, True),
-                (None, True)]:
-            with self.subTest(compare=compare), tempfile.TemporaryDirectory() as d:
-                fake = Path(d) / "gh"
-                body = f"echo '{json.dumps([compare])}'" if compare else "exit 1"
-                fake.write_text(f"#!/bin/sh\n{body}\n")
-                fake.chmod(0o755)
-                output = Path(d) / "output"
-                subprocess.run(["bash", "-eo", "pipefail", "-c", run], check=True, cwd=repo, env=os.environ | {
-                    "PATH": f"{d}:{os.environ['PATH']}", "EVENT_NAME": "push", "EVENT": "push",
-                    "GH_REPO": "fixture/repo", "BASE_SHA": "b" * 40, "HEAD_SHA": "a" * 40,
-                    "GITHUB_OUTPUT": str(output)}, stderr=subprocess.DEVNULL)
-                self.assertEqual(output.read_text(), f"build={str(build).lower()}\n")
+    def test_codeql_build_and_qa_tour_run_only_on_the_nightly_main_dispatch(self):
+        # Owner 2026-12-18 Mac budget: per-push build (881 Mac-min/day) and qa-tour (542) move to the nightly dispatch.
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        self.assertNotIn("resolve", jobs)
+        self.assertEqual(jobs["release-gate"]["if"],
+                         "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}")
+        self.assertIn("github.event_name == 'push'", jobs["testflight"]["if"])  # TestFlight stays per merge.
 
     def test_only_pr_runs_cancel_and_other_runs_have_unique_groups(self):
         concurrency = load_workflow(WORKFLOWS / "ci.yml")["concurrency"]
@@ -118,38 +69,31 @@ class CIConcurrencyTests(unittest.TestCase):
                          "${{ github.workflow }}-${{ github.ref }}-"
                          "${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}")
 
-    def test_main_release_jobs_wait_for_testflight_and_coalesce_only_pushes(self):
-        # Coordinator 2026-12-16: testflight starved 12 of 18 behind build and qa-tour on 5 macOS slots.
+    def test_nightly_release_jobs_run_one_at_a_time_and_skip_what_already_passed(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
-        for name, sweep in (("build", "format('unsigned-build-{0}', github.sha)"),
-                            ("qa-tour", "format('qa-tour-{0}', github.run_id)")):
+        for name in ("build", "qa-tour"):
             job = jobs[name]
             self.assertEqual(job["needs"], "release-gate")
             self.assertTrue(job["if"].startswith("${{ !cancelled() && "), name)  # Skipped testflight never skips it.
-            # Only pushes cancel: a sweep or dispatch never cancels a push build (Swift CodeQL) or tour.
-            self.assertEqual(job["concurrency"], {
-                "group": f"${{{{ github.event_name == 'push' && 'main-{name}' || {sweep} }}}}",
-                "cancel-in-progress": "${{ github.event_name == 'push' }}"})
+            self.assertEqual(job["concurrency"], {"group": f"main-{name}", "cancel-in-progress": False})
         self.assertEqual(jobs["testflight"]["concurrency"], {"group": "testflight-upload", "cancel-in-progress": False})
         gate = jobs["release-gate"]
-        self.assertEqual(gate["needs"], ["resolve", "testflight"])
+        self.assertEqual(gate["needs"], ["testflight"])
         script = gate["steps"][0]["run"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "gh").write_text('#!/bin/sh\n[ -z "$FAIL" ] || exit 1\ncase "$2" in *attempts/1/*) echo "$PASSED" ;; esac\n')
             (root / "gh").chmod(0o755)
-            def gate_for(attempt, passed, build="true", qa="true", fail=""):
+            def gate_for(attempt, passed, fail=""):
                 out = root / "out"
                 out.write_text("")
                 subprocess.run(["bash", "-e", "-c", script], check=True, env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out), "PASSED": passed,
-                    "ATTEMPT": str(attempt), "BUILD": build, "QA_TOUR": qa, "GH_REPO": "o/r", "RUN_ID": "1",
-                    "FAIL": fail})
+                    "ATTEMPT": str(attempt), "GH_REPO": "o/r", "RUN_ID": "1", "FAIL": fail})
                 return out.read_text()
             self.assertEqual(gate_for(1, "build qa-tour"), "build=true\nqa_tour=true\n")
-            # Re-run of a starved testflight: the passed build stays done; the tour that never passed runs.
-            self.assertEqual(gate_for(2, "resolve build"), "build=false\nqa_tour=true\n")
-            self.assertEqual(gate_for(2, "resolve", qa="false"), "build=true\nqa_tour=false\n")
+            # Re-run of a failed nightly: the passed build stays done; the tour that never passed runs.
+            self.assertEqual(gate_for(2, "release-gate build"), "build=false\nqa_tour=true\n")
             self.assertEqual(gate_for(2, "build", fail="1"), "build=true\nqa_tour=true\n")  # API doubt: fail open.
 
     def test_queue_checks_use_event_checkout(self):

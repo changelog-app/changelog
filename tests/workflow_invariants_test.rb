@@ -269,14 +269,15 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call("steps" => job["steps"] + [{ "uses" => "actions/cache@#{SHA}" }])
   end
 
-  def test_codeql_swift_rides_main_push_build_without_write_token
+  def test_codeql_swift_rides_nightly_build_without_write_token
     ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
       .transform_keys { |key| key == true ? "on" : key }
     build = ci["jobs"]["build"]
     check = ->(job) { policy(ci.merge("jobs" => ci["jobs"].merge("build" => job)), I::CI) }
     assert_empty check.call(build)
     analyze = build["steps"].find { |step| step["uses"]&.include?("codeql-action/analyze") }
-    assert_equal ["never", "github.event_name == 'push'"], [analyze.dig("with", "upload"), analyze["if"]]
+    # Owner 2026-12-18 Mac budget: the nightly main dispatch, not every push.
+    assert_equal ["never", "github.event_name == 'workflow_dispatch'"], [analyze.dig("with", "upload"), analyze["if"]]
     refute_empty check.call(build.merge("permissions" => { "contents" => "read", "security-events" => "write" }))
     refute ci["jobs"].key?("codeql-swift")
   end

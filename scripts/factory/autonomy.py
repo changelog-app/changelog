@@ -78,13 +78,14 @@ def open_canary(repo, now, weekly=False):
 
 
 def scan_findings(repo):
-    """[(rule, path, line, note)] from Swift CodeQL annotations of `build` on the latest completed main push CI run."""
+    """[(rule, path, line, note)] from Swift CodeQL annotations of `build` on the latest completed nightly CI run
+    (owner 2026-12-18 Mac budget: `build` runs on the nightly main dispatch, no longer per push)."""
     root = f"repos/{repo}"
-    runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1")
+    runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=1")
     if not runs["workflow_runs"]:
         return []
     run = runs["workflow_runs"][0]
-    if (run["path"], run["head_branch"], run["event"]) != (".github/workflows/ci.yml", "main", "push"):
+    if (run["path"], run["head_branch"], run["event"]) != (".github/workflows/ci.yml", "main", "workflow_dispatch"):
         raise ValueError("Unexpected CI run")
     jobs = api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
     scan = [job for job in jobs if job["name"] == "build"]
@@ -98,7 +99,7 @@ def scan_findings(repo):
                 type(line) is not int or line < 1):
             continue
         text = " ".join(re.sub(r"[^A-Za-z0-9 .,:;'()/_-]", " ", match[2]).split())[:200].strip()
-        found.setdefault((match[1], path), (line, text if NOTE.fullmatch(text) else "see the main push build job"))
+        found.setdefault((match[1], path), (line, text if NOTE.fullmatch(text) else "see the nightly build job"))
     return [(rule, path, line, text) for (rule, path), (line, text) in sorted(found.items())]
 
 
@@ -139,6 +140,32 @@ def dispatch_agent_qa(repo, now):
             return None
     write_json(f"{root}/actions/workflows/agent-qa.yml/dispatches", "POST", {"ref": "main"})
     return head
+
+
+NIGHTLY_SINCE, NIGHTLY_GAP = datetime(2026, 12, 18, tzinfo=timezone.utc), timedelta(hours=26)
+
+
+def nightly(repo, now, sweep):
+    """Owner 2026-12-18 Mac budget: Swift CodeQL `build` and `qa-tour` run nightly on main tip. A sweep wake
+    dispatches ci.yml once per UTC day; any wake posts one #147 line per UTC day when neither ran in 26 h."""
+    root = f"repos/{repo}"
+    runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=10")["workflow_runs"]
+    dispatched = sweep and not any(r["created_at"][:10] == now.date().isoformat() for r in runs)
+    if dispatched:
+        write_json(f"{root}/actions/workflows/ci.yml/dispatches", "POST", {"ref": "main"})
+    last = None
+    for done in (r for r in runs if r["status"] == "completed"):
+        jobs = api(f"{root}/actions/runs/{done['id']}/attempts/{done['run_attempt']}/jobs?per_page=100")["jobs"]
+        if {"build", "qa-tour"} <= {job["name"] for job in jobs if job["conclusion"] in ("success", "failure")}:
+            last = timestamp(done["updated_at"])
+            break
+    marker = f"<!-- factory-nightly-missed:v1:{now.date().isoformat()} -->"
+    if (now - max(last or NIGHTLY_SINCE, NIGHTLY_SINCE) > NIGHTLY_GAP
+            and not any(marker in c["body"] for c in bot_comments(repo, STATUS))):
+        since = last.strftime("%Y-%m-%dT%H:%MZ") if last else "the switch to nightly"
+        post(repo, STATUS, f"Nightly CodeQL build and qa-tour have not both run since {since}.\n\n{marker}")
+        return "missed"
+    return "dispatched" if dispatched else "ok"
 
 
 def drill_log(repo):
@@ -327,6 +354,10 @@ def main(argv):
         print(f"Agent QA redesign cards: {qa_judge.redesigns(repo, runs)}")
     except ERRORS:
         print("::warning::Agent QA dispatch or redesign cards skipped.")
+    try:
+        print(f"Nightly build and QA tour: {nightly(repo, now, os.environ.get('SWEEP') == 'true')}")
+    except ERRORS:
+        print("::warning::Nightly dispatch or check skipped.")
     marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
     if os.environ.get("SWEEP") == "true" or not any(
             marker in c["body"] for c in bot_comments(repo, STATUS)):

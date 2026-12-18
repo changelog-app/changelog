@@ -2,7 +2,7 @@ Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a local dates-only snapshot.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) uses an in-memory transport in practice mode. The server self-test uses no journal data.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
-on main push (`macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
+nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
 GitHub 2026-10-19; it builds the iOS 27 target on the 26 SDK, so iOS 27-only APIs sit
 behind `#if compiler(>=6.4)` and go unscanned; revisit when CodeQL supports Swift 6.4:
 move `build` to `xcode-27`, drop the guards. CodeQL manual mode traces the XcodeGen + `xcodebuild`
@@ -510,14 +510,11 @@ merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = up to 3 macOS jobs: `testflight` first, then `build` + `qa-tour`
-(coordinator 2026-12-16: testflight starved 12 of 18 behind them) via ubuntu `release-gate`, which on a
-re-run skips one that already passed (re-running testflight re-runs dependents). Push `build` and `qa-tour` coalesce
-to the newest `main` SHA (a newer push cancels an older one; sweeps never cancel a push build);
-`testflight` runs one at a time, newest pending wins. `build` skips a push whose
-`before...sha` diff has no `TRIGGERS` path (2026-12-16: 5 factory-only main builds queued ahead of app
-`ci-ios` on 2 macOS slots); any doubt builds. 6-hourly schedule rebuilds both unsigned
-artifacts if either is missing or expired for latest `main` SHA. Artifact
+`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Owner 2026-12-18 Mac budget:
+`build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
+autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
+per day when neither ran in 26 h; ubuntu `release-gate` skips one that already passed on a re-run.
+They were 881 + 542 Mac-min/day per push. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs
 each bundle with its target entitlements, signs at
@@ -552,7 +549,8 @@ verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
 cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.
 
-QA tour: CI job `qa-tour` runs on scoped `main` pushes or dispatch, never
+QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs that skip
+`ci-ios-screens`), never
 as a required check. `scripts/qa-tour.sh` runs target `QATour` on a fresh
 simulator with synthetic entries. `ci-ios` builds the target without running it.
 Open `manifest.json` beside its PNGs in artifact `qa-tour` (14 days).
