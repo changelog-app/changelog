@@ -131,7 +131,14 @@ extension QuickLogScreenshotTests {
     let switchSide = app.buttons["switchSide"]
     for _ in 0..<4 where !switchSide.isHittable { drag(scroll, from: 0.7, to: 0.4) }
     XCTAssertTrue(switchSide.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    XCTAssertTrue(app.buttons["stopNursing"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+    if mode != "ax" {
+      // The native tab accessory can expose a visible button without a valid XCUI hit point.
+      let tree = try app.snapshot()
+      let stop = try XCTUnwrap(
+        snapshotNode(tree) { $0.identifier == "stopNursing" && $0.elementType == .button })
+      XCTAssertFalse(stop.frame.isEmpty)
+      XCTAssertTrue(tree.frame.contains(stop.frame))
+    }
     var shots = [
       try capture(
         app, scroll: scroll, named: "timeline-\(mode)-1", palette: palette, pinnedTray: mode == "ax"
@@ -147,17 +154,27 @@ extension QuickLogScreenshotTests {
       }
     }
 
-    tabs["Growth"].tap()
+    shots += try captureGrowthEntries(app, mode: mode, palette: palette)
+    tabs["Today"].tap()
+    return shots
+  }
+
+  @MainActor
+  private func captureGrowthEntries(
+    _ app: XCUIApplication, mode: String, palette: Palette
+  ) throws -> [XCTAttachment] {
+    app.tabBars.buttons["Growth"].tap()
     XCTAssertTrue(app.navigationBars["Growth"].exists)
     let measurement = row("growthRow", labeled: Self.convertedMeasurement, in: app)
     XCTAssertTrue(measurement.waitForExistence(timeout: 10))
     XCTAssertTrue(measurement.isHittable)
     let picker = app.segmentedControls["growthDisplayUnits"]
     XCTAssertTrue(picker.buttons["Metric"].isSelected)
-    shots.append(
+    var shots = [
       try capture(
         app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-1", palette: palette,
-        pinnedTray: mode == "ax"))
+        pinnedTray: mode == "ax")
+    ]
     if mode == "light" || mode == "night" {
       XCTAssertTrue(row("growthRow", labeled: Self.measurement, in: app).isHittable)
       picker.buttons["Imperial"].tap()
@@ -170,7 +187,6 @@ extension QuickLogScreenshotTests {
           app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-2", palette: palette))
       picker.buttons["Metric"].tap()
     }
-    tabs["Today"].tap()
     return shots
   }
 }

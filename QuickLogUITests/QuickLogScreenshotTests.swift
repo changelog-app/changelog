@@ -25,6 +25,12 @@ final class QuickLogScreenshotTests: XCTestCase {
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
     let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
     logMixedDiaper(app)
+    startAXPump(app)
+    try assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
+    let axBoth = try capture(
+      app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-both-bottom", palette: .light)
+    try assertAXSwitchLabels(app, palette: .light)
+    stopAXPump(app)
     let axEstimate = try captureEstimate(
       app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light, accessibility: true)
 
@@ -37,15 +43,16 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launchArguments.removeLast(2)
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
-    (light + [lightEstimate] + entriesLight).forEach(add)
-    (accessibility + [axEstimate, axNursing] + entriesAX).forEach(add)
-    timers.forEach(add)
-    try capturePractice(app, mode: "light", palette: .light)
-    try capturePractice(app, mode: "ax", palette: .light)
-    try captureFailedSave(.light)
+    var shots = light + [lightEstimate] + entriesLight
+    shots += accessibility + [axEstimate, axNursing, axBoth] + entriesAX + timers
+    shots += try capturePractice(app, mode: "light", palette: .light)
+    shots += try capturePractice(app, mode: "ax", palette: .light)
+    shots.append(try captureFailedSave(.light))
     try captureSettings(.light)
-    try captureAccount(.light)
-    try captureAccount(.light, accessibility: true)
+    shots += try captureAccount(.light)
+    shots += try captureAccount(.light, accessibility: true)
+    // Failed attempts must not leave named screenshots that collide with the retry.
+    shots.forEach(add)
   }
 
   @MainActor
@@ -59,10 +66,10 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.terminate()
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "dark", palette: .dark)
-    (pages + [estimate] + entries + timers).forEach(add)
-    try capturePractice(app, mode: "dark", palette: .dark)
+    let practice = try capturePractice(app, mode: "dark", palette: .dark)
     try captureSettings(.dark)
-    try captureAccount(.dark)
+    let account = try captureAccount(.dark)
+    (pages + [estimate] + entries + timers + practice + account).forEach(add)
   }
 
   @MainActor
@@ -79,11 +86,11 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.terminate()
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "night", palette: .night)
-    (pages + [estimate] + entries + timers).forEach(add)
-    try capturePractice(app, mode: "night", palette: .night)
-    try captureFailedSave(.night)
+    let practice = try capturePractice(app, mode: "night", palette: .night)
+    let failedSave = try captureFailedSave(.night)
     try captureSettings(.night)
-    try captureAccount(.night)
+    let account = try captureAccount(.night)
+    (pages + [estimate] + entries + timers + practice + [failedSave] + account).forEach(add)
   }
 
   @MainActor
@@ -134,12 +141,15 @@ final class QuickLogScreenshotTests: XCTestCase {
       ProcessInfo.processInfo.environment["QUICK_LOG_INCREASED_CONTRAST"] == "1",
       "Run with simulator Increase Contrast enabled."
     )
-    // A failed night capture must not leave a second light attachment on XCTest retry.
+    // Publish the batch only after all captures succeed so XCTest retries do not duplicate evidence.
     let light = try captureIncreasedContrastEstimate(
       .light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
     let night = try captureIncreasedContrastEstimate(
       .night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
-    [light, night].forEach(add)
+    let accounts = try [Palette.light, .dark, .night].flatMap {
+      try captureIncreasedContrastDelete($0)
+    }
+    ([light, night] + accounts).forEach(add)
   }
 
   @MainActor
@@ -213,10 +223,11 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Today"].exists || app.navigationBars["Tonight"].exists)
     let feed = element("runningFeed", in: app)
-    XCTAssertEqual(feed.label, "Nursing, right side")
-    XCTAssertFalse((feed.value as? String ?? "").isEmpty)
-    XCTAssertFalse(element("nextFeedEstimate", in: app).exists)
-    XCTAssertFalse(app.buttons["nextFeedEstimate"].exists)
+    let tree = try app.snapshot()
+    let runningFeed = try XCTUnwrap(snapshotNode(tree) { $0.identifier == "runningFeed" })
+    XCTAssertEqual(runningFeed.label, "Nursing, right side")
+    XCTAssertFalse((runningFeed.value as? String ?? "").isEmpty)
+    XCTAssertNil(snapshotNode(tree) { $0.identifier == "nextFeedEstimate" })
     let bottle = element("lastBottle", in: app)
     let diaper = element("lastDiaper", in: app)
 

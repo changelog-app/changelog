@@ -35,7 +35,7 @@ private struct LocalJournalRoot: View {
 }
 
 struct PebbleRoot: View {
-  private enum Page { case today, timeline, growth, more }
+  private enum Page { case today, timeline, growth }
 
   let store: QuickLogStore
   @Environment(\.colorScheme) private var colorScheme
@@ -43,7 +43,8 @@ struct PebbleRoot: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
-  @State private var account: (any AccountService)?
+  @State private var account = AccountHolder()
+  @State private var live = PracticeLiveSync()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
@@ -68,7 +69,7 @@ struct PebbleRoot: View {
       let palette = Pebble.palette(for: mode)
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
-          navigation(palette) { QuickLogView(store: store, now: now) }
+          navigation(palette) { QuickLogView(store: store, account: account, now: now) }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
@@ -77,9 +78,6 @@ struct PebbleRoot: View {
         }
         Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
           journalNavigation(palette) { GrowthScreen(store: store) }
-        }
-        Tab("More", systemImage: "ellipsis", value: Page.more) {
-          journalNavigation(palette) { MoreScreen(store: store, account: $account) }
         }
       }
       .tabBarMinimizeBehavior(.never)
@@ -107,6 +105,26 @@ struct PebbleRoot: View {
       await store.refresh()
     }
     .task { await BackupFiles.shared.cleanStaleExports() }
+    .environment(live)
+    .task {
+      if account.service == nil {
+        account.load(store: store, live: live)
+        if account.caregiverFlow?.currentUser == nil { await account.caregiverFlow?.refresh() }
+      }
+      if let flow = account.caregiverFlow { await live.observeAccounts(flow: flow) }
+    }
+    .task(id: scenePhase == .active ? account.caregiverFlow?.liveMembership : nil) {
+      guard scenePhase == .active, let flow = account.caregiverFlow,
+        let member = flow.liveMembership
+      else {
+        await live.stop()
+        return
+      }
+      await live.start(flow: flow, member: member)
+    }
+    .task(id: scenePhase == .active ? account.caregiverFlow?.currentUser : nil) {
+      if scenePhase == .active { await account.caregiverFlow?.refresh() }
+    }
     .onReceive(openToday) { _ in
       page = .today
     }

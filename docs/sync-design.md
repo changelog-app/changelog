@@ -379,14 +379,18 @@ An owner cannot leave without deleting the log.
 - Publication: add `events` to `supabase_realtime`.
 - Subscribe `postgres_changes` INSERT on `public.events`, filter
   `log_id=eq.<log>`; RLS applies (doc). Payload `new.line` → `Journal.merge`.
-- Realtime has no replay. On subscribe, foreground, reconnect and background
-  push: catch up with `select line, created_at from events where log_id = $1
-  and created_at > $cursor - interval '5 seconds' order by created_at limit 500`
-  (paginate), dedupe by ID, advance cursor to the max `created_at` seen.
-- Upload: pending = journal IDs minus the persisted set of server-confirmed IDs
-  (derived; crash-safe). Batch insert `{log_id, line}`; duplicate key = already
-  uploaded (treat as confirmed). After each successful upload also call
-  `put_summary` from the local projection.
+- Realtime has no replay. On subscribe, foreground and reconnect, rewind the
+  durable cursor by five seconds. Read pages of 500 ordered by `(created_at, id)`,
+  using the last pair on each page as the exclusive lower bound for the next.
+  Advance the durable cursor only after verifying the page locally. A live
+  insert never advances it. Background push uses the same catch-up when enabled.
+- Batch insert pending `{log_id, line}` records. Read back the stored rows,
+  including on duplicate key. Confirm only semantically equal lines. Keep
+  same-ID conflicts locally and exclude them from further upload attempts.
+- Scope confirmations, conflicts, cursor and pending summary work by account
+  and log. Drop late results when that scope changes. Retry `put_summary`
+  after a successful catch-up in the current pass, even if no upload remains.
+  A failed page leaves the summary pending.
 - Status (Pebble wording): "Waiting to sync", "Synced", "Couldn't sync. Tap to
   retry.", "Sharing ended. Entries stay on this iPhone." Never claim the partner
   has seen something.
@@ -534,11 +538,11 @@ Live Activity payloads (`timestamp` = server now, seconds):
   sending the request. A `410` means the original Auth user is already gone;
   it does not identify the person holding the phone.
 - Signing out or deleting the account keeps both journals by default. "Also
-  erase this iPhone" removes both journals, their upgrade copies and the
+  erase the journal on this iPhone" removes both journals, their upgrade copies and the
   widget snapshot. Other phones keep their copies.
 - A protected, backup-excluded file records an unfinished deletion. The app
   keeps the account binding and erase choice, not the Apple code or token.
-  After interruption, More → Account offers cleanup separately. If the
+  After interruption, Settings → Account offers cleanup separately. If the
   server result is unknown, local-only erase requires the original erase
   choice, another confirmation and the same Apple identity.
   Local cleanup alone never proves the server deleted the account.
@@ -628,7 +632,7 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 - TestFlight build: `testflight` job writes `Config/Sync.xcconfig` from
   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; Info.plist keys
   `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values; Account
-  and Diagnostics show "Sync isn't set up in this build".
+  and Settings > About show "Sync isn't set up in this build".
 - Signing: archive embeds target entitlements. After distribution export,
   `codesign -d --entitlements -` must show production push and the shared App
   Group on app and widget. Only the app gets Sign in with Apple
@@ -639,7 +643,7 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 
 - `SyncPolicy.realDataEnabled = false` (compile-time) until the owner reports the
   trial passed; then a one-line follow-up PR flips it.
-- Practice mode: More > Caregivers > "Try sharing with practice entries" creates
+- Practice mode: Settings > Caregivers > "Try sharing with practice entries" creates
   a `practice = true` log and a separate local practice journal seeded with
   made-up entries. Real journal never uploads while the flag is false (unit
   test).

@@ -1,6 +1,6 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a local dates-only snapshot.
-Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) uses an in-memory transport in practice mode. The server self-test uses no journal data.
+Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
 GitHub 2026-10-19; it builds the iOS 27 target on the 26 SDK, so iOS 27-only APIs sit
@@ -35,7 +35,8 @@ flowchart LR
     Save -->|Verified running state| Flag[App Group nursingRunning Boolean]
     Flag --> Controls
     Snapshot --> Widget[Home and Lock Screen widgets]
-    Journal -. future sync .-> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
+    Core --> PracticeJournal[Separate practice journal]
+    PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. future push .-> APNs[APNs]
     APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
 ```
@@ -64,7 +65,7 @@ CSV timestamps have no zone. Read them in the device time zone at import.
 If the clock repeats a minute, use its earlier occurrence. Reject a minute
 that never occurred when the clock moved forward.
 
-Journal stamps each local event with its HLC. Sync groundwork in Core, sync off:
+Journal stamps each local event with its HLC. Core supports practice sync:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
 Timeline folds the event set in any arrival order: sessions by start ID,
@@ -85,22 +86,33 @@ the real journal has no transport. Practice writes never publish widget snapshot
 After a verified save or foreground refresh, the store uploads unconfirmed
 lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
 show who logged each entry and whether its upload was confirmed.
-Planned sync: every phone keeps full journal; Supabase = replica + relay, never
-source of truth. Event insert → push job → APNs wakes other phone (background
-catch-up, Live Activity, widget push). Off by default; real entries upload only
-after owner's practice trial. Server deploys from `main` via env `supabase`.
+Each phone keeps its journal. In a configured build the owner or approved
+caregiver who finishes joining can log a synthetic practice entry. Foreground
+sync subscribes to inserts, catches up missed pages and uploads pending lines.
+Caregivers shows sync status and diagnostics. Background pushes, Live Activity
+updates and real-journal sync remain rollout steps.
+The server checks each insert against the member’s assigned caregiver ID.
+Practice samples from before enrollment stay local unless the server already
+has the matching line. A phone never uploads a line on another member’s behalf.
 
 `supabase/functions/apns-selftest` probes Apple with a zero device token,
 a temporary broadcast channel and a dummy authorization code.
 `supabase/functions/_shared/apns.ts` signs APNs requests. Isolates share one
 provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
-More holds Caregivers, Account and Diagnostics
-([owner choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040)).
-The app's `AccountService` handles Apple authorization and the Supabase session.
-Signing in does not start journal sync. The `delete-account` function revokes
+Today, Timeline and Growth are the only tabs. Today's gear opens Settings.
+Account and Caregivers are its first rows. About holds diagnostics.
+[#345](https://github.com/changelog-app/changelog/issues/345) supersedes
+[#283 choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040).
+The app root loads one `AccountHolder` for Settings and foreground practice sync.
+Closing Settings does not reset the caregiver flow, deletion recovery or cleanup.
+`AccountService` handles Apple authorization and the Supabase session.
+Signing in never shares the real journal. Returning members resume their
+practice log after enrollment checks. The `delete-account` function revokes
 Apple authorization before deleting server data. The app handles local erasure
-separately. Diagnostics shows account state without an identifier.
+separately. About shows account status. Copy diagnostics includes only the state
+word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
+Neither includes an email, Apple subject or account ID.
 
 Caregivers uses the signed-in account for log membership. An invite grants a
 pending membership; only the owner can approve it. Decline deletes the pending

@@ -124,8 +124,11 @@ struct NursingSwitchButton: View {
         .font(.system(size: min(glyphSize, Pebble.Size.pillGlyphMax)))
         .accessibilityHidden(true)
       title.font(Pebble.TypeStyle.pillLabel)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
     .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+    .padding(.vertical, 4)
     .frame(
       maxWidth: fillsWidth || typeSize.isAccessibilitySize ? .infinity : nil,
       minHeight: fillsWidth ? Pebble.Size.TimelineSwitchInRow.height : Pebble.Size.pillHeight)
