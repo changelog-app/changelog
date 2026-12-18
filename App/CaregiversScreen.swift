@@ -13,11 +13,11 @@ struct CaregiversScreen: View {
 
   init(store: QuickLogStore, account: any AccountService, directory: URL) {
     var client: (any MembershipClient)?
-    var failUpgrade = false
+    var prepare: CaregiverFlow.PrepareSharing = { try await $0.prepareSharing() }
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.enabled {
         client = CaregiverQA.client(directory: directory)
-        failUpgrade = CaregiverQA.failUpgrade
+        if CaregiverQA.failUpgrade { prepare = CaregiverQA.interruptUpgrade }
       } else {
         client = LiveMembershipClient()
       }
@@ -28,7 +28,7 @@ struct CaregiversScreen: View {
       initialValue: CaregiverFlow(
         account: account, client: client, directory: directory, project: CaregiverIdentity.project,
         realJournal: store.sharingSourceJournal, recoveryKey: CaregiverIdentity.recoveryKey,
-        failUpgrade: failUpgrade,
+        prepareSharing: prepare,
         refreshJournal: store.refresh))
   }
 
@@ -126,7 +126,9 @@ struct CaregiversScreen: View {
       refreshButton
     case .choice(let summary):
       heading(Self.prompt(summary), id: "caregiverSummary")
-      Text("Add includes these entries in the shared log.")
+      Text(
+        "Add includes these entries in the shared log. If entries with the same ID differ, this iPhone keeps its copy."
+      )
       Text(
         "Archive keeps a copy on this iPhone for export and hides the entries from the shared timeline."
       )
@@ -134,14 +136,19 @@ struct CaregiversScreen: View {
       action("Archive", id: "caregiverArchive") { await flow.choose(.archive) }
     case .resuming(let choice):
       Text(choice == .add ? "Finish adding your entries." : "Finish archiving your entries.")
+        .accessibilityIdentifier("caregiverResumeChoice")
       action("Continue", id: "caregiverResume") { await flow.choose(choice) }
-    case .joined(let count):
+    case .joined(let count, let conflicts):
       heading("You’ve joined the log.", id: "caregiverJoined")
       Text(
         count == 1
           ? "1 entry in this log on your iPhone." : "\(count) entries in this log on your iPhone."
       )
       .accessibilityIdentifier("caregiverPracticeCount")
+      if let conflicts {
+        Text(Self.conflictMessage(conflicts))
+          .accessibilityIdentifier("caregiverConflicts")
+      }
       refreshButton
     }
   }
@@ -223,5 +230,13 @@ struct CaregiversScreen: View {
     let entries = summary.count == 1 ? "entry" : "entries"
     let subject = summary.count == 1 ? "it" : "them"
     return "This iPhone has \(summary.count) \(entries) \(range). Add \(subject) to the shared log?"
+  }
+
+  private static func conflictMessage(_ count: Int) -> String {
+    switch count {
+    case 0: "No conflicts."
+    case 1: "1 conflict. This iPhone kept the entry it already had."
+    default: "\(count) conflicts. This iPhone kept the entries it already had."
+    }
   }
 }

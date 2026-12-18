@@ -7,14 +7,7 @@ extension QATourTests {
     case .light:
       ownerInvite(mode: mode, approve: true)
       joinInvite(mode: mode, archive: false)
-      launchCaregivers(mode, role: "owner", extra: ["-qaUpgradeFailure", "YES"])
-      step("caregiver-upgrade-failed", flow: "caregivers") {
-        openCaregivers()
-        press(app.buttons["caregiverCreate"])
-        press(app.buttons["caregiverSubmit"])
-        XCTAssertTrue(element("caregiverError").waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["caregiverInvite"].exists)
-      }
+      interruptedUpgrade(mode)
     case .dark:
       ownerInvite(mode: mode, approve: false)
     case .night:
@@ -27,6 +20,29 @@ extension QATourTests {
         press(app.buttons["caregiverJoin"])
         XCTAssertTrue(app.buttons["caregiverFakeScan"].waitForExistence(timeout: 5))
       }
+    }
+  }
+
+  @MainActor
+  private func interruptedUpgrade(_ mode: Mode) {
+    let journal = UUID()
+    launchCaregivers(mode, role: "owner", journal: journal, extra: ["-qaUpgradeFailure", "YES"])
+    step("caregiver-upgrade-failed", flow: "caregivers") {
+      openCaregivers()
+      press(app.buttons["caregiverCreate"])
+      press(app.buttons["caregiverSubmit"])
+      let error = element("caregiverError")
+      XCTAssertTrue(error.waitForExistence(timeout: 5))
+      XCTAssertEqual(
+        error.label, "Couldn’t verify the journal update. Sharing hasn’t started. Try again.")
+      XCTAssertFalse(app.buttons["caregiverInvite"].exists)
+    }
+    launchCaregivers(mode, role: "owner", journal: journal)
+    step("caregiver-upgrade-retried", flow: "caregivers") {
+      openCaregivers()
+      press(app.buttons["caregiverCreate"])
+      press(app.buttons["caregiverSubmit"])
+      XCTAssertTrue(element("caregiverOwner").waitForExistence(timeout: 5))
     }
   }
 
@@ -96,7 +112,8 @@ extension QATourTests {
   @MainActor
   private func joinInvite(mode: Mode, archive: Bool) {
     let journal = UUID()
-    launchCaregivers(mode, role: "join", journal: journal, signedOut: true)
+    let fixture = archive ? [] : ["-qaJoinConflict", "YES"]
+    launchCaregivers(mode, role: "join", journal: journal, signedOut: true, extra: fixture)
     step("caregiver-waiting", flow: "caregivers") {
       openCaregivers()
       press(app.buttons["caregiverJoin"])
@@ -108,7 +125,7 @@ extension QATourTests {
       XCTAssertFalse(app.buttons["caregiverArchive"].exists)
     }
     if !archive {
-      launchCaregivers(mode, role: "join", journal: journal)
+      launchCaregivers(mode, role: "join", journal: journal, extra: fixture)
       step("caregiver-pending-relaunch", flow: "caregivers") {
         openCaregivers()
         XCTAssertTrue(element("caregiverWaiting").waitForExistence(timeout: 5))
@@ -116,7 +133,10 @@ extension QATourTests {
         XCTAssertFalse(app.buttons["caregiverAdd"].exists)
       }
     }
-    launchCaregivers(mode, role: "join", journal: journal, extra: ["-qaJoinApproved", "YES"])
+    let approved = fixture + ["-qaJoinApproved", "YES"]
+    launchCaregivers(
+      mode, role: "join", journal: journal,
+      extra: approved + (archive ? ["-qaInterruptFetch", "YES"] : []))
     step("caregiver-history-choice", flow: "caregivers") {
       openCaregivers()
       let summary = element("caregiverSummary")
@@ -127,12 +147,42 @@ extension QATourTests {
       XCTAssertTrue(app.buttons["caregiverAdd"].exists)
       XCTAssertTrue(app.buttons["caregiverArchive"].exists)
     }
+    if archive { interruptArchive(mode, journal: journal) }
+    finishJoin(archive: archive)
+  }
+
+  @MainActor
+  private func interruptArchive(_ mode: Mode, journal: UUID) {
+    step("caregiver-archive-interrupted", flow: "caregivers") {
+      press(app.buttons["caregiverArchive"])
+      XCTAssertTrue(element("caregiverError").waitForExistence(timeout: 5))
+      XCTAssertTrue(app.buttons["caregiverResume"].exists)
+      XCTAssertFalse(element("caregiverJoined").exists)
+    }
+    launchCaregivers(mode, role: "join", journal: journal, extra: ["-qaJoinApproved", "YES"])
+    step("caregiver-archive-relaunch", flow: "caregivers") {
+      openCaregivers()
+      let choice = element("caregiverResumeChoice")
+      XCTAssertTrue(choice.waitForExistence(timeout: 5))
+      XCTAssertEqual(choice.label, "Finish archiving your entries.")
+      XCTAssertFalse(app.buttons["caregiverAdd"].exists)
+      XCTAssertFalse(app.buttons["caregiverArchive"].exists)
+    }
+  }
+
+  @MainActor
+  private func finishJoin(archive: Bool) {
     step(archive ? "caregiver-archived" : "caregiver-added", flow: "caregivers") {
-      press(app.buttons[archive ? "caregiverArchive" : "caregiverAdd"])
+      press(app.buttons[archive ? "caregiverResume" : "caregiverAdd"])
       XCTAssertTrue(element("caregiverJoined").waitForExistence(timeout: 10))
       let count = element("caregiverPracticeCount")
       XCTAssertTrue(count.waitForExistence(timeout: 5))
       XCTAssertTrue(count.label.contains(archive ? "1 entry" : "133 entries"))
+      if !archive {
+        XCTAssertEqual(
+          element("caregiverConflicts").label,
+          "1 conflict. This iPhone kept the entry it already had.")
+      }
       XCTAssertFalse(app.buttons["caregiverAdd"].exists)
     }
     if archive { archivePreview() }

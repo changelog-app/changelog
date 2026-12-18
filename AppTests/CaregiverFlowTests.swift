@@ -5,8 +5,8 @@ import Testing
 #if DEBUG
   @MainActor
   struct CaregiverFlowTests {
-    @Test
-    func spentInviteRecoversWithoutHistoryAccessUntilApprovalAndChoice() async throws {
+    @Test(arguments: [JoinChoice.archive, .add])
+    func spentInviteHoldsHistoryUntilChoice(_ choice: JoinChoice) async throws {
       let directory = try FileManager.default.url(
         for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appending(path: UUID().uuidString)
@@ -21,7 +21,9 @@ import Testing
       let owner = hub.endpoint(userID: ownerID)
       let guest = hub.endpoint(userID: userID)
       let logID = UUID()
-      let entry = CareEvent(kind: .note("Sample shared entry"))
+      let original = try await journal.load()
+      let local = try #require(original.first)
+      let entry = CareEvent(id: local.id, kind: .note("Sample shared entry"))
       let line = try #require(String(data: JSONEncoder().encode(entry), encoding: .utf8))
       hub.seed(logID: logID, ownerID: ownerID, lines: [line])
       let invite = try await owner.createInvite(logID: logID)
@@ -40,7 +42,7 @@ import Testing
       await flow.refresh()
       expectLateScanPreservesRequest(flow, code: invite.code)
       await flow.choose(.add)
-      #expect(!(try await journal.load()).contains(where: { $0.id == entry.id }))
+      #expect(try await journal.load() == original)
 
       try await owner.approve(logID: logID, userID: userID)
       await flow.refresh()
@@ -49,14 +51,15 @@ import Testing
         return
       }
       #expect(summary.count == 2)
-      #expect(!(try await journal.load()).contains(where: { $0.id == entry.id }))
-      await flow.choose(.archive)
-      expectArchived(flow)
+      #expect(try await journal.load() == original)
+      await flow.choose(choice)
+      expectJoined(flow, choice)
 
       try CaregiverMembershipFile(directory: directory, project: "test", userID: userID).clear()
       let resumed = launch()
       await resumed.refresh()
-      expectArchived(resumed)
+      expectJoined(resumed, choice)
+      #expect(try await journal.load() == (choice == .add ? original : [entry]))
       #expect(!(FileManager.default.fileExists(atPath: directory.appending(path: "private").path)))
     }
 
@@ -73,12 +76,13 @@ import Testing
       #expect(flow.message == "This scan wasn’t used because your sharing status changed.")
     }
 
-    private func expectArchived(_ flow: CaregiverFlow) {
-      guard case .joined(let count) = flow.page else {
-        Issue.record("Expected joined log after Archive")
+    private func expectJoined(_ flow: CaregiverFlow, _ choice: JoinChoice) {
+      guard case .joined(let count, let conflicts) = flow.page else {
+        Issue.record("Expected joined log after \(choice)")
         return
       }
-      #expect(count == 1)
+      #expect(count == (choice == .add ? 2 : 1))
+      #expect(conflicts == (choice == .add ? 1 : nil))
     }
 
     #if canImport(CryptoKit)

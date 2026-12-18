@@ -12,6 +12,12 @@
       QAHooks.enabled && scenario != nil && defaults.bool(forKey: "qaUpgradeFailure")
     }
 
+    nonisolated static func interruptUpgrade(_ journal: Journal) async throws -> UUID {
+      let legacy =
+        #"{"id":"00000000-0000-4000-8100-000000000001","date":25,"kind":{"pumpStart":{}}}"#
+      return try await journal.interruptPracticeUpgrade(legacy: Data((legacy + "\n").utf8))
+    }
+
     static func client(directory: URL) -> (any MembershipClient)? {
       guard QAHooks.enabled,
         let name = defaults.string(forKey: "qaJournal"), let id = UUID(uuidString: name),
@@ -76,10 +82,7 @@
       guard let first = start.date else { throw MembershipError.unavailable }
       let lines = try (0..<132).map { index in
         let date = first.addingTimeInterval(Double(index) * 1_320)
-        let suffix = String(format: "%012d", index)
-        guard let id = UUID(uuidString: "00000000-0000-4000-8100-\(suffix)") else {
-          throw MembershipError.unavailable
-        }
+        let id = try Self.localEntryID(index)
         return try Self.line(CareEvent(id: id, date: date, kind: .diaper(.wet)))
       }
       guard try await journal.merge(lines).rejected == 0 else { throw JournalError.corrupted }
@@ -90,7 +93,22 @@
       let event = CareEvent(
         id: peerID, date: Date(timeIntervalSince1970: 1_767_614_400),
         kind: .note("Sample shared entry"), by: peerID)
-      try hub.seed(logID: logID, ownerID: peerID, lines: [Self.line(event)])
+      var lines = try [Self.line(event)]
+      if UserDefaults.standard.bool(forKey: "qaJoinConflict") {
+        // A stop isn't a timeline row. Replacing the first local diaper would drop the count.
+        let conflict = try CareEvent(
+          id: Self.localEntryID(0), date: event.date, kind: .pumpStop(startID: peerID), by: peerID)
+        try lines.append(Self.line(conflict))
+      }
+      hub.seed(logID: logID, ownerID: peerID, lines: lines)
+    }
+
+    private static func localEntryID(_ index: Int) throws -> UUID {
+      let suffix = String(format: "%012d", index)
+      guard let id = UUID(uuidString: "00000000-0000-4000-8100-\(suffix)") else {
+        throw MembershipError.unavailable
+      }
+      return id
     }
 
     private static func line(_ event: CareEvent) throws -> String {
@@ -160,7 +178,11 @@
     }
 
     func fetchLines(logID: UUID) async throws -> [String] {
-      try await phone.fetchLines(logID: logID)
+      let lines = try await phone.fetchLines(logID: logID)
+      if UserDefaults.standard.bool(forKey: "qaInterruptFetch") {
+        throw MembershipError.unavailable
+      }
+      return lines
     }
   }
 #endif

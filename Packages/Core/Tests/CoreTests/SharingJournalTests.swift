@@ -70,13 +70,16 @@ struct SharingJournalTests {
       let conflict = CareEvent(id: local.id, kind: .diaper(.dirty))
       try await journal.append(local)
       try await journal.markConfirmed([local.id])  // Another log's acknowledgement.
-      let lines = try [incoming, conflict, incoming].map { event in
+      let lines = try [incoming, conflict, incoming, conflict].map { event in
         try #require(String(data: try Journal.line(for: event), encoding: .utf8))
       }
       let logID = UUID()
       let joinID = UUID()
-      try await journal.finishJoin(logID: logID, joinID: joinID, choice: .add, lines: lines)
+      let conflicts = try await journal.finishJoin(
+        logID: logID, joinID: joinID, choice: .add, lines: lines)
+      #expect(conflicts == 1)
       let reopened = Journal(practiceURL: url, readBack: nil)
+      #expect(try await reopened.joinReceipt(logID: logID, joinID: joinID)?.conflictCount == 1)
       try await reopened.finishJoin(logID: logID, joinID: joinID, choice: .add, lines: lines)
       #expect(try await reopened.load() == [local, incoming])
       #expect(try await reopened.pendingIDs() == [local.id])
@@ -84,8 +87,30 @@ struct SharingJournalTests {
       await #expect(throws: JournalError.restoreConflict) {
         try await reopened.finishJoin(logID: logID, joinID: joinID, choice: .archive, lines: lines)
       }
+      let next = try await reopened.finishJoin(
+        logID: UUID(), joinID: UUID(), choice: .add, lines: [])
+      #expect(next == 0)
     }
   }
+
+  #if DEBUG
+    @Test func interruptedPracticeUpgradeKeepsV1AndLeavesNoMarkerUntilRetry() async throws {
+      try await withJournalFile { url in
+        let journal = Journal(practiceURL: url, readBack: nil)
+        let original = legacy + Data([10])
+        await #expect(throws: JournalError.verificationFailed) {
+          try await journal.interruptPracticeUpgrade(legacy: original)
+        }
+        #expect(try Data(contentsOf: url) == original)
+        let reopened = Journal(practiceURL: url, readBack: nil)
+        #expect(try await reopened.sharingCaregiverID() == nil)
+        let id = try await reopened.prepareSharing()
+        #expect(try await reopened.sharingCaregiverID() == id)
+        #expect(try Data(contentsOf: url) != original)
+        #expect(try await reopened.load().map(\.kind) == [.pumpStart])
+      }
+    }
+  #endif
 
   @Test func archiveSurvivesInterruptedMergeAndNeverRearchivesNewEntries() async throws {
     try await withJournalFile { url in

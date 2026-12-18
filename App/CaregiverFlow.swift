@@ -8,7 +8,7 @@ final class CaregiverFlow {
     case opening, home, create, join, owner, waiting
     case choice(JoinSummary)
     case resuming(JoinChoice)
-    case joined(count: Int)
+    case joined(count: Int, conflicts: Int?)
   }
 
   struct Scope {
@@ -23,7 +23,8 @@ final class CaregiverFlow {
   private let recoveryKey: (UUID, UUID, String) -> UUID
   private let realJournal: Journal
   private let refreshJournal: () async -> Void
-  private let failUpgrade: Bool
+  typealias PrepareSharing = @Sendable (Journal) async throws -> UUID
+  private let prepareSharing: PrepareSharing
   private let client: (any MembershipClient)?
   private var journal: Journal?
   private var record: CaregiverMembershipRecord?
@@ -39,7 +40,8 @@ final class CaregiverFlow {
   init(
     account: any AccountService, client: (any MembershipClient)?, directory: URL, project: String,
     realJournal: Journal, recoveryKey: @escaping (UUID, UUID, String) -> UUID,
-    failUpgrade: Bool = false, refreshJournal: @escaping () async -> Void = {}
+    prepareSharing: @escaping PrepareSharing = { try await $0.prepareSharing() },
+    refreshJournal: @escaping () async -> Void = {}
   ) {
     self.account = account
     self.client = client
@@ -47,7 +49,7 @@ final class CaregiverFlow {
     self.project = project
     self.recoveryKey = recoveryKey
     self.realJournal = realJournal
-    self.failUpgrade = failUpgrade
+    self.prepareSharing = prepareSharing
     self.refreshJournal = refreshJournal
   }
 
@@ -120,9 +122,14 @@ final class CaregiverFlow {
       guard try scope.file.read() == nil, self.record == nil else {
         throw MembershipError.forbidden
       }
-      if self.failUpgrade { throw JournalError.verificationFailed }
       let journal = try self.selectedJournal()
-      let marker = try await journal.prepareSharing()
+      let marker: UUID
+      do {
+        marker = try await self.prepareSharing(journal)
+      } catch JournalError.verificationFailed {
+        self.message = "Couldn’t verify the journal update. Sharing hasn’t started. Try again."
+        return
+      }
       try self.check(scope)
       let caregiverID = self.recoveryKey(marker, scope.user, self.project)
       if try await self.restore(scope, caregiverID: caregiverID) { return }
@@ -242,7 +249,7 @@ final class CaregiverFlow {
       guard membership?.joinID == record.joinID, membership?.logID == record.logID else {
         throw MembershipError.forbidden
       }
-      try await journal.finishJoin(
+      let conflicts = try await journal.finishJoin(
         logID: record.logID, joinID: record.joinID, choice: choice, lines: lines)
       try self.check(scope)
       record.completed = true
@@ -250,7 +257,7 @@ final class CaregiverFlow {
       self.record = record
       let summary = try await journal.joinSummary()
       try self.check(scope)
-      self.page = .joined(count: summary.count)
+      self.page = .joined(count: summary.count, conflicts: conflicts)
       if SyncPolicy.realDataEnabled { await self.refreshJournal() }
     }
   }
@@ -297,7 +304,9 @@ extension CaregiverFlow {
     } else {
       let summary = try await journal.joinSummary()
       try check(scope)
-      page = value.completed ? .joined(count: summary.count) : .choice(summary)
+      page =
+        value.completed
+        ? .joined(count: summary.count, conflicts: receipt?.conflictCount) : .choice(summary)
     }
   }
 

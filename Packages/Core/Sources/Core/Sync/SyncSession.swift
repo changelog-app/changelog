@@ -123,7 +123,7 @@ public actor SyncSession {
     do {
       let batch = try await transport.catchUp(after: cursor)
       let received = try await journal.mergeConfirmed(batch.lines)
-      failed.subtract(received)
+      failed.subtract(received.matching)
       cursor = batch.cursor
       catchUpFailed = false
     } catch {
