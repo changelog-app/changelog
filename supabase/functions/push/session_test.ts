@@ -41,6 +41,9 @@ import switches from "../../../fixtures/sync/switches-inside-session.json" with 
 import morning from "../../../fixtures/sync/two-phone-morning.json" with {
   type: "json",
 };
+import restorePump from "../../../fixtures/sync/undo-deleted-pump-millisecond-span.json" with {
+  type: "json",
+};
 import reopen from "../../../fixtures/sync/undo-stop-reopens.json" with {
   type: "json",
 };
@@ -105,6 +108,7 @@ const fixtures: Fixture[] = [
   partner,
   switches,
   morning,
+  restorePump,
   reopen,
   otherStop,
 ];

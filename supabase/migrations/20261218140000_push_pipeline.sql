@@ -18,6 +18,18 @@ alter table public.push_deliveries
 alter table public.devices add column last_widget_push_at timestamptz;
 create index push_jobs_pending on public.push_jobs(created_at) where state = 'pending';
 create index devices_dirty on public.devices(last_bg_push_at) where bg_dirty and apns_token is not null;
+-- A correction can turn a note into a bottle. Later removal must refresh
+-- that widget even though neither its original nor its new kind is a feed.
+create index events_widget_edits on public.events(log_id, lower(line::jsonb->>'entry'))
+  where type = 'correction' and length(line::jsonb->>'entry') = 36
+    and line::jsonb #>> '{replacement,kind}' in ('bottle','nursing','diaper');
+
+create function public.push_had_widget_edit(p_log uuid, p_target uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select from public.events where log_id = p_log and type = 'correction'
+    and length(line::jsonb->>'entry') = 36 and lower(line::jsonb->>'entry') = p_target::text
+    and line::jsonb #>> '{replacement,kind}' in ('bottle','nursing','diaper'));
+$$;
 
 create function public.register_push_device(p_device uuid, p_log uuid, p_token text, p_caregiver uuid)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -279,11 +291,11 @@ $$;
 select cron.schedule('push-sweep', '* * * * *', 'select push_private.sweep()');
 
 revoke all on all functions in schema push_private from public, anon, authenticated;
-revoke all on function public.register_push_device(uuid,uuid,text,uuid), public.reserve_bg_slot(uuid,boolean),
+revoke all on function public.register_push_device(uuid,uuid,text,uuid), public.push_had_widget_edit(uuid,uuid), public.reserve_bg_slot(uuid,boolean),
   public.push_pending(), public.push_dirty(), public.push_lease(uuid), public.push_plan(uuid,uuid,boolean,boolean),
   public.push_claim(uuid,uuid), public.push_validate(bigint,uuid), public.push_finish(bigint,uuid,integer,text)
   from public, anon, authenticated;
 grant execute on function public.register_push_device(uuid,uuid,text,uuid) to authenticated;
-grant execute on function public.reserve_bg_slot(uuid,boolean), public.push_pending(), public.push_dirty(),
+grant execute on function public.push_had_widget_edit(uuid,uuid), public.reserve_bg_slot(uuid,boolean), public.push_pending(), public.push_dirty(),
   public.push_lease(uuid), public.push_plan(uuid,uuid,boolean,boolean), public.push_claim(uuid,uuid),
   public.push_validate(bigint,uuid), public.push_finish(bigint,uuid,integer,text) to service_role;

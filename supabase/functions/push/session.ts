@@ -51,6 +51,11 @@ function time(a: SessionEvent, b: SessionEvent): number {
   return a.at - b.at || clock(a, b);
 }
 
+// Swift Date subtracts seconds relative to 2001-01-01. Undo compares that exact Double.
+function referenceSeconds(unixMs: number): number {
+  return unixMs / 1000 - 978_307_200;
+}
+
 function rootValue(e: SessionEvent): Entry | undefined {
   const amount = { amountValue: e.amountValue, amountUnit: e.amountUnit };
   switch (e.type) {
@@ -120,7 +125,7 @@ function raw(root: SessionEvent, base: Entry, events: SessionEvent[]): Fold {
       kind: "pump",
       start: null,
       end,
-      durationSec: (end - start) / 1000,
+      durationSec: referenceSeconds(end) - referenceSeconds(start),
     };
   }
   return result;

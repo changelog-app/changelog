@@ -6,7 +6,7 @@ select no_plan();
 select ok(not has_function_privilege('anon', rpc, 'execute')
       and not has_function_privilege('authenticated', rpc, 'execute')
       and has_function_privilege('service_role', rpc, 'execute'), 'service only: ' || rpc)
-from unnest(array['reserve_bg_slot(uuid,boolean)', 'push_pending()', 'push_dirty()', 'push_lease(uuid)',
+from unnest(array['push_had_widget_edit(uuid,uuid)', 'reserve_bg_slot(uuid,boolean)', 'push_pending()', 'push_dirty()', 'push_lease(uuid)',
                   'push_plan(uuid,uuid,boolean,boolean)', 'push_claim(uuid,uuid)',
                   'push_validate(bigint,uuid)', 'push_finish(bigint,uuid,integer,text)']) rpc;
 select ok(not has_schema_privilege('anon','push_private','usage')
@@ -115,6 +115,15 @@ select is(push_lease(:'forced'),null,'expired work cannot be leased');
 select is((select state from push_jobs where event_id=:'forced'),'dropped','expiry closes job');
 select ok(not exists(select from push_deliveries where event_id=:'forced' and state<>'unknown'),
           'in-flight work stays unknown at expiry');
+
+select gen_random_uuid() as note \gset
+insert into events(log_id,line) values (:'log',(:'line'::jsonb || jsonb_build_object('id',:'note','type','note'))::text);
+insert into events(log_id,line) values (:'log',(:'line'::jsonb || jsonb_build_object('id',gen_random_uuid(),
+    'type','correction','entry',upper(:'note'),'replacement',jsonb_build_object('kind','bottle')))::text);
+insert into events(log_id,line) values (:'log',(:'line'::jsonb || jsonb_build_object('id',gen_random_uuid(),
+    'type','correction','entry',:'note','replacement',null))::text);
+select ok(push_had_widget_edit(:'log',:'note'),'removed note-to-bottle revision still affects widget');
+select ok(not push_had_widget_edit(:'other',:'note'),'correction in another log cannot affect widget');
 
 -- net requests stay uncommitted in this test: nothing reaches the network.
 select vault.create_secret('https://aaaaaaaaaaaaaaaaaaaa.supabase.co','project_url');

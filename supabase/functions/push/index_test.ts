@@ -142,6 +142,7 @@ async function fixture(options: {
   failFinish?: boolean;
   leaseUnavailable?: boolean;
   now?: () => number;
+  editedTarget?: { source: string; hadWidgetEdit: boolean };
 } = {}) {
   const der = await crypto.subtle.exportKey(
     "pkcs8",
@@ -204,10 +205,17 @@ async function fixture(options: {
           url.searchParams.get("id") === `eq.${job}` &&
           url.searchParams.get("log_id") === `eq.${log}`,
       );
-      return Response.json([{ type: "nursingStart" }]);
+      return Response.json([{
+        type: options.editedTarget?.source ?? "nursingStart",
+      }]);
     }
     const args = await request.json();
     switch (name) {
+      case "push_had_widget_edit":
+        assert(
+          args.p_log === log && args.p_target === job && options.editedTarget,
+        );
+        return Response.json(options.editedTarget.hadWidgetEdit);
       case "push_pending":
       case "push_dirty":
         return Response.json([job]);
@@ -230,7 +238,8 @@ async function fixture(options: {
         });
       case "push_plan":
         assert(
-          args.p_job === job && args.p_lease === log && args.p_widget &&
+          args.p_job === job && args.p_lease === log &&
+            args.p_widget === (options.editedTarget?.hadWidgetEdit ?? true) &&
             !args.p_force,
         );
         planned = true;
@@ -267,6 +276,21 @@ async function fixture(options: {
   }, options.now);
   return { handler, calls, results };
 }
+
+Deno.test("deleting an entry previously reclassified as a feed wakes widgets, pure pump history does not", async () => {
+  for (
+    const editedTarget of [
+      { source: "note", hadWidgetEdit: true },
+      { source: "pumpStart", hadWidgetEdit: false },
+    ]
+  ) {
+    const { handler, calls } = await fixture({ editedTarget });
+    assert((await handler(invoke({ job }))).status === 204);
+    assert(
+      calls.includes("push_had_widget_edit") && calls.includes("push_plan"),
+    );
+  }
+});
 
 Deno.test("SQL HMAC vector dispatches only its signed action and expires after 60 seconds", async () => {
   const expiry = 1800000000;

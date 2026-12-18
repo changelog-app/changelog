@@ -165,7 +165,18 @@ function connect(env: Env, fetcher: typeof fetch) {
         targetType = rows[0]?.type;
       }
       const { force, widget } = plan(event, targetType);
-      await rpc("push_plan", { ...lease, p_force: force, p_widget: widget });
+      // A note reclassified as a feed still needs a widget wake when deleted.
+      const wakeWidget = widget || (event.type === "correction" &&
+        target !== undefined &&
+        await rpc<boolean>("push_had_widget_edit", {
+          p_log: job.log_id,
+          p_target: target,
+        }));
+      await rpc("push_plan", {
+        ...lease,
+        p_force: force,
+        p_widget: wakeWidget,
+      });
     }
     // Load credentials before claiming. A cache outage cannot consume an attempt.
     const jwt = await provider();
