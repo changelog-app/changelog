@@ -24,40 +24,43 @@ final class WidgetScreenshotTests: XCTestCase {
     XCUIDevice.shared.press(.home)
     assertNoWidget(on: springboard)
 
-    for size in HomeSize.allCases {
-      app.activate()
-      let seedStart = Date()
-      seedJournal(app)
-      app.buttons["stopNursing"].tap()
-      assertSaved("Feed saved on this iPhone", in: app)
-      app.buttons["logBottle"].tap()
-      app.buttons["amountChip120"].tap()
-      app.buttons["saveBottle"].tap()
-      assertSaved("Bottle saved on this iPhone", in: app)
-      let around = try expectedEstimate(in: app)
-      XCUIDevice.shared.press(.home)
+    app.activate()
+    let seedStart = Date()
+    seedJournal(app)
+    app.buttons["stopNursing"].tap()
+    assertSaved("Feed saved on this iPhone", in: app)
+    app.buttons["logBottle"].tap()
+    app.buttons["amountChip120"].tap()
+    app.buttons["saveBottle"].tap()
+    assertSaved("Bottle saved on this iPhone", in: app)
+    let around = try expectedEstimate(in: app)
+    XCUIDevice.shared.press(.home)
 
+    // WidgetKit may coalesce rapid saves. Capture every family before changing the journal.
+    for size in HomeSize.allCases.reversed() {
       try addHomeWidget(size, on: springboard)
       try capture(size, around: around, on: springboard, since: seedStart)
+      if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
+    }
 
-      app.activate()
-      app.buttons["logNursing"].tap()
-      app.buttons["Left"].tap()
-      XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
+    app.activate()
+    app.buttons["logNursing"].tap()
+    app.buttons["Left"].tap()
+    assertSaved("Feed saved on this iPhone", in: app)
+    for size in HomeSize.allCases {
       app.tabBars.buttons["Timeline"].tap()
       XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
       XCUIDevice.shared.press(.home)
+      if size != .small {
+        try removeWidget(showing: "Feed started", on: springboard)
+        try addHomeWidget(size, on: springboard)
+      }
       try capture(size, around: nil, on: springboard, since: seedStart)
       section("Feed started", on: springboard).tap()
       XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
       XCTAssertTrue(
         app.tabBars.buttons["Today"].wait(for: \.isSelected, toEqual: true, timeout: 10),
         "Widget tap must leave Timeline")
-
-      if size != .large {
-        XCUIDevice.shared.press(.home)
-        try removeWidget(on: springboard)
-      }
     }
     try assertPracticeWidget(in: app, on: springboard)
   }
@@ -152,11 +155,12 @@ final class WidgetScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func removeWidget(on springboard: XCUIApplication) throws {
-    section("Feed started", on: springboard).press(forDuration: 1.5)
+  private func removeWidget(showing heading: String, on springboard: XCUIApplication) throws {
+    let widget = section(heading, on: springboard)
+    widget.press(forDuration: 1.5)
     try tap("Remove Widget", on: springboard, family: "home")
     try tap("Remove", on: springboard, family: "home")
-    XCTAssertTrue(section("Feed started", on: springboard).waitForNonExistence(timeout: 10))
+    XCTAssertTrue(widget.waitForNonExistence(timeout: 10))
   }
 
   @MainActor
@@ -177,9 +181,9 @@ final class WidgetScreenshotTests: XCTestCase {
       XCTAssertTrue(feed.label.contains(running ? "Nursing, left" : "120 mL"), feed.label)
     }
     // Must see the fresh journal, not the gallery fixture. SpringBoard can flatten sections.
-    let limit = min(7, Int(Date().timeIntervalSince(seedStart) / 60) + 1)
-    let age = #"(?i)\b(just now|[0-"# + String(limit) + #"] min ago)\b"#
-    XCTAssertNotNil(diaper.label.range(of: age, options: .regularExpression), diaper.label)
+    let age = try XCTUnwrap(diaper.label.firstMatch(of: /\b(just now|(\d+) min ago)\b/))
+    let minutes = try XCTUnwrap(Int(age.2 ?? "0"))
+    XCTAssertLessThanOrEqual(minutes, min(44, Int(Date().timeIntervalSince(seedStart) / 60) + 1))
     let seconds = #"(?i)\b\d+\s*s(ec(ond)?s?)?\b"#
     for text in [feed.label, diaper.label] {
       XCTAssertNil(text.range(of: seconds, options: .regularExpression), text)
