@@ -80,12 +80,11 @@ observations; they decode with `observed: []`.
 
 Rules:
 
-- Events are immutable. Equality is semantic (decoded values); never compare
-  bytes across devices. Compare legacy growth units (`kilograms`, `pounds`,
-  `inches`) in the base unit, without rounding or tolerance. Keep a legacy
-  quantity as entered if conversion would overflow. The same rules apply to
-  correction replacements. The [growth upgrade](decisions/0002-storage.md#growth-and-notes)
-  changes storage units, not event IDs, dates, caregiver IDs or clocks. If the
+- Events are immutable. Compare decoded values, not bytes, across devices.
+  Stored quantity and unit both count, including in correction replacements.
+  Receiving a line does not convert it. The separate one-time local
+  [growth upgrade](decisions/0002-storage.md#growth-and-notes) changes storage
+  units, not event IDs, dates, caregiver IDs or clocks. If the
   converted line would exceed 4096 bytes or decode to a different event, keep
   the readable original.
 - Keep valid unknown types, enum values and future versions verbatim. Skip
@@ -118,8 +117,7 @@ twice = once. Old file kept beside journal as protected copy
 
 `Journal.merge(_ lines: [String]) throws -> MergeResult`
 
-- New IDs: append in one batch, one `synchronize`, read-back verify. Store lines
-  verbatim except for the unit conversion on known legacy growth payloads.
+- New IDs: append verbatim in one batch, one `synchronize`, read-back verify.
   No transition validation (remote events record what happened elsewhere).
 - Known ID, semantically equal: skip.
 - Known ID, different: keep local, count an integrity conflict, never overwrite.

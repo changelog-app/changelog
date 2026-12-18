@@ -80,9 +80,14 @@ Growth and Settings share the `growthUnits` display preference. Growth and Timel
 use it for every measurement. The editor starts in those units; its picker changes input only.
 
 [Recorded choice B on #377](https://github.com/changelog-app/changelog/issues/377#issuecomment-7805919887):
-convert existing measurements, including correction history. Keep a protected copy of the
-original journal for seven days. If conversion would overflow, keep the original quantity.
-The preceding reader skips a `grams` row but preserves its bytes across later appends.
+run an explicit one-time local upgrade of existing measurements, including correction history.
+Keep a protected copy of the original journal for seven days. If conversion would overflow,
+keep the original quantity. Choice B replaces the no-rewrite default in
+[plan item 3](https://github.com/changelog-app/changelog/issues/377#issuecomment-7804976320).
+It does not authorize conversion on journal reads, export, restore or sync.
+Those operations keep the stored form, including mixed units. Only Huckleberry
+reimport compares legacy pounds with imported grams by exact conversion.
+See the [pre-grams reader check](../backup-format.md#downgrade-check) for downgrade limits.
 
 Notes and measurements use Timeline corrections and the same deletion policy:
 removal hides the entry, but does not erase its original or edited values.

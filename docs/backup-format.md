@@ -20,13 +20,11 @@ All six fields are required. `exportedAt` counts seconds since 2001-01-01 00:00 
 units are `milliliters` or `fluidOunces`; growth display units are `metric` or
 `imperial`. Neither preference changes the units recorded in an event.
 
-Version 2 stores growth weight as `{"value":4200,"unit":"grams"}` and length
-and head circumference in `centimeters`, including correction replacements.
-Version 1 backups still restore. Convert legacy `kilograms`, `pounds` and
-`inches` to the base units without display rounding. Keep the entered value
-and unit if conversion would overflow. Older apps cannot restore version 2 backups.
-If an older reader skips a `grams` line in its journal, it also refuses export
-and restore rather than transferring incomplete history. Update the app first.
+Version 2 supports gram weights, for example `{"value":4200,"unit":"grams"}`.
+Export each quantity in its stored unit, including correction replacements.
+New measurements use grams and centimeters. A backup can also contain
+`kilograms`, `pounds` or `inches`. Restore preserves those units from both
+v1 and v2 backups. The local growth upgrade is separate from restore.
 
 `events` holds journal history in replay order, not visible Timeline rows. IDs are
 unique. An empty array is valid. See the [event field table](sync-design.md#2-event-format-v2)
@@ -36,9 +34,9 @@ Legacy events whose timestamps cannot round-trip through Unix milliseconds use
 their original event shape: `id`, `date` (Foundation seconds) and tagged `kind`.
 
 The preview counts events, including hidden history. Its range spans event dates,
-not the time the backup was shared. For a shared ID, compare decoded events
-after unit conversion, including the clock. Skip exact matches; reject different
-content even when the displayed values round to the same number. A restore never replaces the journal
+not the time the backup was shared. For a shared ID, compare decoded events,
+including the clock, stored value and unit. Skip exact matches. Reject different
+content even if the quantities are equivalent. A restore never replaces the journal
 with only the imported entries. The backup must replay on its own: a correction
 cannot target an entry found only on the destination phone. Restore keeps each
 history’s replay order, using shared IDs as anchors and local events first on
@@ -47,3 +45,18 @@ timestamp ties. Apply units only after the merge succeeds.
 New event kinds require a new backup version and round-trip tests. Keep readers
 for supported older versions. Reject unknown versions and kinds; never export a
 partial history from a journal this build cannot fully read.
+
+### Downgrade check
+
+The pre-grams reader at `57258f3` skips a gram-weight row but preserves its bytes
+across append and replay. While the row is present, that reader refuses backup
+export and restore. Older readers cannot open a v2 backup. Update the app first.
+
+To reproduce with the actual old reader, run from the repository root:
+
+```sh
+temp=$(mktemp -d)
+git archive 57258f3817857336e989d1b81fcee6a2906df349 Packages/Core | tar -x -C "$temp"
+cp tests/compatibility/GrowthDowngradeTests.swift "$temp/Packages/Core/Tests/CoreTests/"
+swift test --package-path "$temp/Packages/Core" --filter preGramsReaderKeepsUnknownRowAndRefusesPartialBackup
+```
