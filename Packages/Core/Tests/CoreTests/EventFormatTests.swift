@@ -10,7 +10,7 @@ private let volume = Volume(value: 2.5, unit: .fluidOunces)
 private let measurement = GrowthMeasurement(
   weight: .init(value: 8, unit: .pounds), length: .init(value: 50, unit: .centimeters),
   headCircumference: .init(value: 14, unit: .inches))
-private let growthJSON = """
+private let legacyGrowthJSON = """
   {"headCircumference":{"unit":"inches","value":14},"length":{"unit":"centimeters","value":50},\
   "weight":{"unit":"pounds","value":8}}
   """
@@ -78,8 +78,8 @@ private let events: [WireFixture] = [
     #""type":"stopUndone","stop":"bbbbbbbb-0000-4000-8000-000000000002""#),
   .init(.diaper(.mixed), #"{"diaper":{"_0":"mixed"}}"#, #""type":"diaper","diaper":"mixed""#),
   .init(
-    .growth(measurement), #"{"growth":{"_0":\#(growthJSON)}}"#,
-    #""type":"growth","measurement":\#(growthJSON)"#),
+    .growth(measurement), #"{"growth":{"_0":\#(legacyGrowthJSON)}}"#,
+    #""type":"growth","measurement":\#(legacyGrowthJSON)"#),
   .init(.note("Sample"), #"{"note":{"_0":"Sample"}}"#, #""type":"note","text":"Sample""#),
 ]
 
@@ -106,8 +106,8 @@ private let corrections: [WireFixture] = [
     #"{"kind":"pump","start":978307225125,"end":null}"#),
   .correction(
     .growth(date: date, measurement: measurement),
-    #"{"growth":{"date":25.125,"measurement":\#(growthJSON)}}"#,
-    #"{"kind":"growth","at":978307225125,"measurement":\#(growthJSON)}"#),
+    #"{"growth":{"date":25.125,"measurement":\#(legacyGrowthJSON)}}"#,
+    #"{"kind":"growth","at":978307225125,"measurement":\#(legacyGrowthJSON)}"#),
   .correction(
     .note(date: date, text: "Sample"), #"{"note":{"date":25.125,"text":"Sample"}}"#,
     #"{"kind":"note","at":978307225125,"text":"Sample"}"#),
@@ -130,7 +130,7 @@ private func object(_ data: Data) throws -> NSDictionary {
     let event = try JSONDecoder().decode(CareEvent.self, from: Data(legacy.utf8))
     #expect(event.id == eventID)
     #expect(event.date == date)
-    #expect(event.kind == fixture.kind)
+    #expect(event.canonicalizingGrowth.kind == fixture.kind)
     let encoded = try JSONEncoder().encode(event)
     #expect(try object(encoded) == object(Data(expected.utf8)))
     #expect(try JSONDecoder().decode(CareEvent.self, from: encoded) == event)

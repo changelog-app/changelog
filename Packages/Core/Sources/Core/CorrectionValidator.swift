@@ -27,7 +27,7 @@ public enum CorrectionValidator {
   }
 
   static func validate(
-    entryID: UUID, replacement: Entry?, timeline: Timeline, now: Date
+    entryID: UUID, replacement: Entry?, timeline: Timeline, now: Date, restoring: Bool = false
   ) -> CorrectionError? {
     guard let target = timeline.correctionTarget(entryID) else { return .unknownEntry }
     let restores =
@@ -41,8 +41,11 @@ public enum CorrectionValidator {
     }
     guard let replacement else { return nil }
     switch (target.value, replacement) {
-    case (.growth, .growth(_, let measurement)):
-      guard measurement.isValid else { return .invalidGrowth }
+    case (.growth(_, let original), .growth(_, let measurement)):
+      guard restoring ? measurement.isValidForRestore : measurement.isValid(preserving: original)
+      else {
+        return .invalidGrowth
+      }
     case (.note, .note(_, let text)):
       guard NoteText.normalized(text) != nil else { return .invalidNote }
     case (.growth, _), (.note, _), (_, .growth), (_, .note):

@@ -79,7 +79,13 @@ struct EntryEditor: View {
       if draft.growth.hasInvalidField {
         return "Enter a number greater than zero, or leave the field blank."
       }
-      if !draft.growth.measurement.isValid { return "Enter at least one measurement." }
+      let measurement = draft.growth.measurement
+      if measurement == GrowthMeasurement() { return "Enter at least one measurement." }
+      let original: GrowthMeasurement? =
+        if case .growth(_, let value) = entry?.value { value } else { nil }
+      if !measurement.isValid(preserving: original) {
+        return "Measurement is out of range."
+      }
     }
     if draft.kind == .note && NoteText.normalized(draft.note) == nil {
       return draft.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
