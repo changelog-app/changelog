@@ -207,7 +207,7 @@ extract() {
       | select($states == (if $mode == "light" or $mode == "dark" or $mode == "night" then
            ["both", "both-bottom", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping", "pumping-bottom"]
            + (if $mode == "dark" then [] else ["save-failed"] end)
-          elif $mode == "ax" then ["nursing"]
+          elif $mode == "ax" then ["both-bottom", "nursing"]
           elif $mode == "night-ax" then ["both-bottom", "idle-bottom"]
           else [] end))
       | map(select(.screen == "quick-log" or .page == "practice" or (.page | test("^[1-8]$"))))

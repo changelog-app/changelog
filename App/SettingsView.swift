@@ -5,11 +5,18 @@ import UIKit
 @MainActor @Observable
 final class AccountHolder {
   private(set) var service: (any AccountService)?
+  private(set) var caregiverFlow: CaregiverFlow?
 
-  func load(store: QuickLogStore) {
+  func load(store: QuickLogStore, live: PracticeLiveSync) {
     guard service == nil else { return }
-    service = AccountServices.make { erase in
+    let account = AccountServices.make { erase in
+      await live.stop()
       try await store.cleanUpAccount(eraseThisIPhone: erase)
+    }
+    service = account
+    if let directory = store.accountFiles?.directory {
+      caregiverFlow = CaregiversScreen.makeFlow(
+        store: store, account: account, directory: directory)
     }
   }
 }
@@ -63,7 +70,6 @@ struct SettingsView: View {
     }
     .presentationBackground(palette.background)
     .interactiveDismissDisabled(accountBusy)
-    .task { account.load(store: store) }
     .accessibilityHidden(scenePhase != .active)
     .overlay {
       if scenePhase != .active { palette.background.ignoresSafeArea() }
@@ -164,8 +170,8 @@ struct SettingsView: View {
         subtitle: store.syncEnabled ? "Shared with Partner (practice)" : "Only you, on this iPhone",
         symbol: "person.2"
       ) {
-        if let service = account.service, let directory = store.accountFiles?.directory {
-          CaregiversScreen(store: store, account: service, directory: directory)
+        if let flow = account.caregiverFlow {
+          CaregiversScreen(flow: flow)
         } else {
           SettingsPage(title: "Caregivers") {
             if store.syncEnabled {

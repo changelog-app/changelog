@@ -6,6 +6,7 @@ struct CaregiverMembershipRecord: Codable, Equatable {
   let joinID: UUID
   var choice: JoinChoice?
   var completed = false
+  var wasOwner: Bool?
 }
 
 struct CaregiverMembershipFile {

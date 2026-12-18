@@ -25,6 +25,7 @@ extension QATourTests {
         app.buttons["Start pumping"].tap()
         XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10))
         assertPinned("switchSide", "stopNursing", "stopPumping")
+        try assertSwitchLabelReads(app.buttons["switchSide"], expected: "Switch to left")
         app.buttons["stopPumping"].tap()
         let skip = app.buttons["skipPumpAmount"]
         XCTAssertTrue(skip.waitForExistence(timeout: 10))

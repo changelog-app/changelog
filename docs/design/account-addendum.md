@@ -35,7 +35,7 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 | Caregivers | `settingsCaregivers` | `person.2` | "Only you, on this iPhone". With `store.syncEnabled`: "Shared with Partner (practice)" | Label "Caregivers", value = subtitle |
 
 - **Caregivers page:** content unchanged from #380.
-- **Loading:** create the account service when Settings first appears. Keep it at the app root across sheet dismissals. Disable the Account row and Copy diagnostics until the service exists.
+- **Loading:** the app root creates the account service once so enrolled members can resume practice sync without opening Settings. Disable the Account row and Copy diagnostics until the service exists.
 
 ### About section
 

@@ -3,7 +3,7 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func captureAccount(_ palette: Palette, accessibility: Bool = false) throws {
+  func captureAccount(_ palette: Palette, accessibility: Bool = false) throws -> [XCTAttachment] {
     let mode = accessibility ? "ax" : palette.rawValue
     var arguments = [
       "-qaJournal", UUID().uuidString, "--fake-account-signed-out",
@@ -21,37 +21,41 @@ extension QuickLogScreenshotTests {
         .matching(NSPredicate(format: "value CONTAINS %@", "ax5=true")).firstMatch
       XCTAssertTrue(ax5.waitForExistence(timeout: 10))
     }
-    try openSignedOutAccount(in: app, palette: palette, accessibility: accessibility)
+    var shots = try openSignedOutAccount(in: app, palette: palette, accessibility: accessibility)
 
     let signIn = element("accountSignIn", in: app)
     let scroll = app.scrollViews.firstMatch
     XCTAssertTrue(element("accountStatus", in: app).waitForExistence(timeout: 10))
     XCTAssertEqual(element("accountStatus", in: app).label, "Not signed in")
-    add(try capture(app, scroll: scroll, named: "account-\(mode)-signin", palette: palette))
+    shots.append(
+      try capture(app, scroll: scroll, named: "account-\(mode)-signin", palette: palette))
     revealAccountControl(signIn, in: scroll)
     signIn.tap()
     let delete = app.buttons["accountDelete"]
     XCTAssertTrue(delete.waitForExistence(timeout: 10))
     if !accessibility {
       XCTAssertEqual(element("accountStatus", in: app).label, "Signed in with Apple")
-      add(try capture(app, scroll: scroll, named: "account-\(mode)-signed-in", palette: palette))
+      shots.append(
+        try capture(app, scroll: scroll, named: "account-\(mode)-signed-in", palette: palette))
     }
     revealAccountControl(delete, in: scroll)
     delete.tap()
-    try captureDeleteSheet(in: app, palette: palette, accessibility: accessibility)
+    shots += try captureDeleteSheet(in: app, palette: palette, accessibility: accessibility)
+    return shots
   }
 
   @MainActor
   private func openSignedOutAccount(
     in app: XCUIApplication, palette: Palette, accessibility: Bool
-  ) throws {
+  ) throws -> [XCTAttachment] {
+    var shots: [XCTAttachment] = []
     let gear = app.buttons["settings"]
     XCTAssertTrue(gear.waitForExistence(timeout: 10))
     if !accessibility {
       XCTAssertEqual(
         app.tabBars.buttons.allElementsBoundByIndex.map(\.label), ["Today", "Timeline", "Growth"])
       if palette == .night { try assertNightTab("Timeline", in: app) }
-      add(
+      shots.append(
         try capture(
           app, scroll: app.scrollViews.firstMatch, named: "account-\(palette.rawValue)-tabs",
           palette: palette))
@@ -63,25 +67,26 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(account.value as? String, "Not signed in")
     if !accessibility {
       XCTAssertTrue(app.buttons["settingsCaregivers"].isHittable)
-      add(
+      shots.append(
         try capture(
           app, scroll: app.scrollViews["settingsScroll"],
           named: "account-\(palette.rawValue)-settings",
           palette: palette))
     }
     account.tap()
+    return shots
   }
 
   @MainActor
   private func captureDeleteSheet(
     in app: XCUIApplication, palette: Palette, accessibility: Bool
-  ) throws {
+  ) throws -> [XCTAttachment] {
     let mode = accessibility ? "ax" : palette.rawValue
     let toggle = app.switches["eraseThisIPhone"]
     let sheet = app.scrollViews.containing(.switch, identifier: "eraseThisIPhone").firstMatch
     XCTAssertTrue(sheet.waitForExistence(timeout: 10))
     XCTAssertEqual(toggle.value as? String, "0")
-    add(try capture(app, scroll: sheet, named: "account-\(mode)-delete", palette: palette))
+    var shots = [try capture(app, scroll: sheet, named: "account-\(mode)-delete", palette: palette)]
     let confirm = app.buttons["confirmAccountDelete"]
     checkDeleteControl(confirm, in: sheet)
     if !accessibility {
@@ -89,8 +94,10 @@ extension QuickLogScreenshotTests {
       toggle.tap()
       XCTAssertEqual(toggle.value as? String, "1")
       XCTAssertEqual(confirm.label, "Delete account and erase journal")
-      add(try capture(app, scroll: sheet, named: "account-\(mode)-delete-erase", palette: palette))
+      shots.append(
+        try capture(app, scroll: sheet, named: "account-\(mode)-delete-erase", palette: palette))
     }
+    return shots
   }
 
   @MainActor
