@@ -9,8 +9,8 @@ extension ShippedFlowsTests {
     let confirm = app.buttons["huckleberryConfirm"]
     let cancel = app.buttons["huckleberryCancel"]
     func openPreview() throws {
-      try tour.press(app.buttons["journalMenu"])
-      try tour.press(app.buttons["huckleberryImport"])
+      if !app.buttons["settingsDone"].isHittable { try tour.press(app.buttons["settings"]) }
+      try tour.pressSettingsAction("huckleberryImport")
       try tour.require(count)
     }
     func pressPreviewButton(_ button: XCUIElement) throws {
@@ -27,6 +27,7 @@ extension ShippedFlowsTests {
     }
     tour.step("huckleberry-cancel") {
       try pressPreviewButton(cancel)
+      try tour.press(app.buttons["settingsDone"])
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.row("Diaper, dirty"))
       try tour.check(tour.rows("").count == 1, "Preview or cancel changed the journal")
@@ -46,13 +47,18 @@ extension ShippedFlowsTests {
       try tour.check(!confirm.isEnabled, "Repeat import enabled confirmation")
     }
     tour.step("huckleberry-persisted") {
-      tour.relaunch()
-      try tour.press(tour.tab("Timeline"))
-      for prefix in ["Diaper, dirty", "Diaper, mixed", "Note: Sample import note"] {
-        try tour.require(tour.row(prefix))
-      }
-      try tour.check(tour.rows("").count == 3, "Import added extra entries")
+      try checkHuckleberryPersistence(tour)
     }
+  }
+
+  @MainActor
+  private func checkHuckleberryPersistence(_ tour: QATour) throws {
+    tour.relaunch()
+    try tour.press(tour.tab("Timeline"))
+    for prefix in ["Diaper, dirty", "Diaper, mixed", "Note: Sample import note"] {
+      try tour.require(tour.row(prefix))
+    }
+    try tour.check(tour.rows("").count == 3, "Import added extra entries")
   }
 
   @MainActor

@@ -51,6 +51,8 @@ def main(mode):
                 lambda issue: parking.resume(repo, issue, {s.casefold() for s in allowed}))
     inspect(api(root + "/issues?state=open&labels=factory%3Aparked&per_page=100", paginate=True),
             lambda item: parking.resume_pr(repo, item))
+    inspect(api(root + "/issues?state=open&labels=factory%3Astalled&per_page=100", paginate=True),
+            lambda item: parking.resume_stalled(repo, item))
     checked = []
     def stop(pr):
         if guardrail_report.eligible(pr, repo, allowed):

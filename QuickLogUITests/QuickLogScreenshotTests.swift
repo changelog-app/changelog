@@ -36,10 +36,6 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.terminate()
     app.launchArguments.removeLast(2)
     app.launch()
-    let estimate = element("nextFeedEstimate", in: app)
-    XCTAssertTrue(estimate.waitForExistence(timeout: 10))
-    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate is off"))
-    XCTAssertTrue(estimate.label.contains("Settings › Apps › Changelog › Feed interval"))
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
     (light + [lightEstimate] + entriesLight).forEach(add)
     (accessibility + [axEstimate, axNursing] + entriesAX).forEach(add)
@@ -47,6 +43,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     try capturePractice(app, mode: "light", palette: .light)
     try capturePractice(app, mode: "ax", palette: .light)
     try captureFailedSave(.light)
+    try captureSettings(.light)
     try captureAccount(.light)
     try captureAccount(.light, accessibility: true)
   }
@@ -64,6 +61,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let timers = try exerciseConcurrentTimers(app, mode: "dark", palette: .dark)
     (pages + [estimate] + entries + timers).forEach(add)
     try capturePractice(app, mode: "dark", palette: .dark)
+    try captureSettings(.dark)
     try captureAccount(.dark)
   }
 
@@ -84,6 +82,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     (pages + [estimate] + entries + timers).forEach(add)
     try capturePractice(app, mode: "night", palette: .night)
     try captureFailedSave(.night)
+    try captureSettings(.night)
     try captureAccount(.night)
   }
 
@@ -129,9 +128,11 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(save.exists)
     XCTAssertTrue(title.exists)
 
-    // Pull down Notification Center from the left edge of the status bar.
-    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
-    let down = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9))
+    // Pull down Control Center from the right edge of the status bar. iOS 27.2 backgrounds the app under
+    // Notification Center after the shard's earlier tests (state 3 in runs 50057802771, 50148218472);
+    // Control Center keeps it inactive in the foreground there (50148218472).
+    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0))
+    let down = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6))
     top.press(forDuration: 0.1, thenDragTo: down)
     XCTAssertTrue(amount.waitForNonExistence(timeout: 10))
     XCTAssertEqual(app.state, .runningForeground)
@@ -183,6 +184,7 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(feed.label, "Nursing, right side")
     XCTAssertFalse((feed.value as? String ?? "").isEmpty)
     XCTAssertFalse(element("nextFeedEstimate", in: app).exists)
+    XCTAssertFalse(app.buttons["nextFeedEstimate"].exists)
     let bottle = element("lastBottle", in: app)
     let diaper = element("lastDiaper", in: app)
 

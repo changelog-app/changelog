@@ -55,6 +55,7 @@ pick_simulator() {
         | select(.isAvailable != false and (.name | startswith("iPhone "))
                   and (.udid // "" | test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"; "i")))
         | {name, udid, deviceTypeIdentifier, os: ($os | split("-") | map(tonumber))}
+        | select(.os[0] >= 27)
       ] as $phones
       | ([$phones[] | select(.name == "iPhone 17")] | max_by(.os)) // $phones[0]
       | select(. != null)
@@ -63,7 +64,7 @@ pick_simulator() {
       return
     fi
     if [ "$attempt" -eq 3 ]; then
-      echo "No available iPhone simulator found after $attempt attempts. Installed simulator runtimes:" >&2
+      echo "No available iOS 27 iPhone simulator found after $attempt attempts. Installed simulator runtimes:" >&2
       xcrun simctl list runtimes >&2 || true
       exit 1
     fi

@@ -12,14 +12,16 @@ prepare() {
   xcodegen generate
   xcodebuild -project Changelog.xcodeproj -scheme Changelog -sdk iphonesimulator -configuration Debug \
     -onlyUsePackageVersionsFromResolvedFile -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO -quiet build
-  # Newest iOS runtime; prefer iPhone 17 on it.
-  IFS=$'\t' read -r sim_type runtime sim_name sim_os < <(xcrun simctl list devices available -j | jq -er '
+  # Newest iOS 27+ runtime (owner decision 2026-12-17: iOS 27 only); prefer iPhone 17 on it.
+  pick="$(xcrun simctl list devices available -j | jq -er '
     [.devices | to_entries[] | select(.key | test("SimRuntime\\.iOS-[0-9-]+$")) | .key as $runtime
-     | ($runtime | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)) as $v
+     | ($runtime | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)) as $v | select($v[0] >= 27)
      | .value[] | select(.name | startswith("iPhone "))
      | {type: .deviceTypeIdentifier, $runtime, name, v: $v}]
     | (map(select(.name == "iPhone 17")) | max_by(.v)) // max_by(.v)
-    | [.type, .runtime, .name, (.v | map(tostring) | join("."))] | @tsv')
+    | [.type, .runtime, .name, (.v | map(tostring) | join("."))] | @tsv')" ||
+    { echo "::error::No iOS 27 iPhone simulator runtime." >&2; exit 1; }
+  IFS=$'\t' read -r sim_type runtime sim_name sim_os <<< "$pick"
   udid="$(xcrun simctl create AgentQA "$sim_type" "$runtime")"
   xcrun simctl bootstatus "$udid" -b >/dev/null
   xcrun simctl install "$udid" "$RUNNER_TEMP/qa-derived/Build/Products/Debug-iphonesimulator/Changelog.app"

@@ -50,7 +50,7 @@ import os
 import sys
 
 if sys.argv[1:] == ["simctl", "list", "runtimes"]:
-    print("iOS 26.10 (fixture runtime)")
+    print("iOS 27.10 (fixture runtime)")
 elif sys.argv[1:] == ["simctl", "list", "devices", "available", "-j"]:
     count = int(open("polls").read()) if os.path.exists("polls") else 0
     with open("polls", "w") as log:
@@ -119,18 +119,18 @@ printf '%s\\n' "$@" >> build-args
     def test_prefers_iphone_17_on_newest_matching_ios_runtime(self):
         preferred = phone("iPhone 17", 1)
         result, polls, delays, args = self.run_build({"devices": {
-            IOS + "26-9": [phone("iPhone 17", 2)],
-            IOS + "26-10": [phone("iPad Pro", 3), preferred],
-            IOS + "27-0": [phone("iPhone 17", 4, available=False), phone("iPhone 18", 5)],
+            IOS + "27-9": [phone("iPhone 17", 2)],
+            IOS + "27-10": [phone("iPad Pro", 3), preferred],
+            IOS + "28-0": [phone("iPhone 17", 4, available=False), phone("iPhone 18", 5)],
         }})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((polls, delays), (1, []))
         self.assert_build(args, preferred)
-        self.assertIn(f"iPhone 17, iOS 26.10 ({preferred['udid']})", result.stdout)
+        self.assertIn(f"iPhone 17, iOS 27.10 ({preferred['udid']})", result.stdout)
 
     def capture_args(self, shard):
         image = phone("iPhone 17", 1)  # The image's iPhone as is: the stub fails on `simctl create` or `delete`.
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [image]}}, capture=True, shard=shard)
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard=shard)
         self.assertEqual(result.returncode, 0, result.stderr)
         build = ["-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
                  "-destination", f"platform=iOS Simulator,id={image['udid']}"]
@@ -183,14 +183,14 @@ printf '%s\\n' "$@" >> build-args
     def test_missing_app_group_stops_screens_before_any_test(self):
         for groups, bundle in (((GROUP, []), "ChangelogWidgets.appex"), (([], GROUP), "Changelog.app")):
             with self.subTest(bundle=bundle):
-                result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}},
+                result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}},
                                                     capture=True, shard="screens", groups=groups)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"{bundle} lacks the widget App Group in its simulator entitlements", result.stdout)
                 self.assertNotIn("test-without-building", args)
 
     def test_screens_shard_never_runs_without_capture(self):
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, shard="screens")
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, shard="screens")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(args, [])
 
@@ -217,11 +217,11 @@ printf '%s\\n' "$@" >> build-args
                 self.assertEqual(result.returncode == 0, ok, result.stdout)
 
     def test_failed_background_boot_stops_before_any_test(self):
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(args[-2:], ["build-for-testing", "boot"])
-        result, _, _, args = self.run_build({"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}, capture=True,
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True, shard="screens")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(args[-2:], ["entitlements ChangelogWidgets", "boot"])
@@ -230,7 +230,7 @@ printf '%s\\n' "$@" >> build-args
         fallback = phone("iPhone 16", 1)
         result, polls, delays, args = self.run_build(None, {"devices": {}}, {"devices": {
             "com.apple.CoreSimulator.SimRuntime.tvOS-27-0": [phone("iPhone 17", 2)],
-            IOS + "26-5": [phone("iPad Pro", 3), fallback, phone("iPhone 17 Pro", 4)],
+            IOS + "27-5": [phone("iPad Pro", 3), fallback, phone("iPhone 17 Pro", 4)],
         }})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((polls, delays), (3, ["5", "10"]))
@@ -238,12 +238,16 @@ printf '%s\\n' "$@" >> build-args
 
     def test_fails_with_runtime_inventory_without_starting_build(self):
         result, polls, delays, args = self.run_build({}, {"devices": {}}, {
-            "devices": {IOS + "26-10": [phone("iPad Pro", 1)]},
+            "devices": {IOS + "27-10": [phone("iPad Pro", 1)]},
         })
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((polls, delays, args), (3, ["5", "10"], []))
-        self.assertIn("No available iPhone simulator found after 3 attempts", result.stderr)
-        self.assertIn("iOS 26.10 (fixture runtime)", result.stderr)
+        self.assertIn("No available iOS 27 iPhone simulator found after 3 attempts", result.stderr)
+        self.assertIn("iOS 27.10 (fixture runtime)", result.stderr)
+        # Owner decision 2026-12-17: iOS 27 only; an iOS 26 iPhone never stands in.
+        result, polls, _, args = self.run_build(*[{"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}] * 3)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((polls, args), (3, []))
 
 
 class QuickLogScreenshotExportTests(unittest.TestCase):

@@ -7,7 +7,10 @@ from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 
 PARKED = "factory:parked"
+STALLED = "factory:stalled"
+STATUS = 147
 BOTS = {BOT_ID, COPILOT_ID}
+HOLDS = {PARKED, STALLED, "factory:blocked", "blocked", "factory:rejected"}
 REPAIR_PARK = re.compile(r"Parked: two repair requests did not fix this PR\.(?: Owner review needed\.)?\n\n"
                          r"<!-- factory-repair:parked:v1:([a-f0-9]{40}) -->")
 CONFLICT_NUDGE = re.compile(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):([a-f0-9]{40}) -->\Z")
@@ -115,8 +118,9 @@ def resume_pr(repo, item):
     # #296 stayed parked 11:35-11:44Z on a green draft: REST mergeable_state was not "clean" yet. Not dirty,
     # mergeable and required CI green is enough; admission re-verifies everything before the queue.
     clean = state == "clean" or state != "dirty" and pr.get("mergeable") is True and diagnose.green(repo, head)
-    # Same head as the newest park: its merge group failed (#301 looped park → unpark → queue). Wait for a push.
-    if clean and head != parks[-1]:
+    # Same head as the newest park: its merge group failed (#301 looped park → unpark → queue). Wait for a push,
+    # unless this head's CI went green after the park (#366 19:53Z: infra-red ci-core re-run green at 20:22Z).
+    if clean and (head != parks[-1] or diagnose.green(repo, head, since=latest["created_at"])):
         why = "is green and clean"
     elif state == "dirty" and len(spent) < 3:
         why = "only conflicts with `main`; conflict repair applies"
@@ -131,4 +135,37 @@ def resume_pr(repo, item):
     run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
     write_json(f"{path}/comments", "POST", {"body": f"Unparked: head {head} {why}.\n\n"
                                                     f"<!-- factory-repair:unparked:v1:{head} -->"})
+    write_json(f"repos/{repo}/issues/{STATUS}/comments", "POST", {"body": f"Unparked PR #{number}: head {head[:7]} {why}."})
     return "unparked"
+
+
+def resume_stalled(repo, item):
+    """Coordinator 2026-12-18 (lead-time lever 2): a bot stall clears itself once the PR's head is green on CI that
+    finished after the stall (a newer green head, or a green re-run). #313 and #366 waited 8.7 h and 3.0 h for a
+    hand. Owner-applied holds and factory:halt stay; the next red round never re-stalls (one stall per diagnosis)."""
+    labels = {label["name"] for label in item["labels"]}
+    if "pull_request" not in item or STALLED not in labels or "factory:halt" in labels:
+        return None
+    number = item["number"]
+    path = f"repos/{repo}/issues/{number}"
+    latest = {}
+    for event in sorted((e for e in api(f"{path}/events?per_page=100", paginate=True)
+                         if e["event"] in {"labeled", "unlabeled"} and e["label"]["name"] in HOLDS),
+                        key=lambda e: (e["created_at"], e["id"])):
+        latest[event["label"]["name"]] = event
+    stall = latest.get(STALLED)
+    if (not stall or stall["event"] != "labeled" or any(
+            e["event"] == "labeled" and (e.get("actor") or {}).get("id") not in BOTS for e in latest.values())):
+        return None
+    pr = api(f"repos/{repo}/pulls/{number}")
+    live = {label["name"] for label in pr["labels"]}
+    if (pr["state"] != "open" or pr["base"]["ref"] != "main" or (pr["head"]["repo"] or {}).get("full_name") != repo
+            or STALLED not in live or "factory:halt" in live):
+        return None
+    head = pr["head"]["sha"]
+    if not diagnose.green(repo, head, since=stall["created_at"]):
+        return None
+    run("api", "--method", "DELETE", f"{path}/labels/factory%3Astalled")
+    write_json(f"repos/{repo}/issues/{STATUS}/comments", "POST",
+               {"body": f"Unstalled PR #{number}: head {head[:7]} went green after the stall."})
+    return "unstalled"
