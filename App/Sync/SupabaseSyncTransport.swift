@@ -31,17 +31,20 @@ struct SupabaseSyncTransport: LiveSyncTransport {
     self.client = client
     let check: @Sendable () throws -> Void = {
       try Task.checkCancellation()
-      guard let user = client.auth.currentUser, user.id == scope.accountID,
+      guard let user = client.auth.currentUser else { throw SyncFailure.authentication }
+      guard user.id == scope.accountID else { throw SyncFailure.unauthorized }
+      guard
         user.identities?.contains(where: { $0.userId == user.id && $0.provider == "apple" }) == true
-      else { throw SyncFailure.unauthorized }
+      else { throw SyncFailure.authentication }
     }
     checkAccount = check
     database = {
       try check()
       let session = try await client.auth.session
-      guard session.user.id == scope.accountID,
-        case .configured(let url, let key) = SyncConfig.current
-      else { throw SyncFailure.unauthorized }
+      guard session.user.id == scope.accountID else { throw SyncFailure.unauthorized }
+      guard case .configured(let url, let key) = SyncConfig.current else {
+        throw SyncFailure.unavailable
+      }
       return PostgrestClient(
         url: url.appending(path: "rest/v1"), headers: ["apikey": key], logger: nil,
         fetch: { request in
@@ -73,7 +76,7 @@ struct SupabaseSyncTransport: LiveSyncTransport {
     let result = try await network.data(for: request)
     if let http = result.1 as? HTTPURLResponse {
       if (500...599).contains(http.statusCode) { throw SyncFailure.unavailable }
-      if [401, 403].contains(http.statusCode) { throw SyncFailure.unauthorized }
+      if [401, 403].contains(http.statusCode) { throw SyncFailure.authentication }
     }
     return result
   }
@@ -97,7 +100,11 @@ struct SupabaseSyncTransport: LiveSyncTransport {
     } catch is URLError {
       throw SyncFailure.unavailable
     } catch let error as PostgrestError where error.code == "42501" {
-      throw SyncFailure.unauthorized
+      throw SyncFailure.authentication
+    } catch AuthError.api(_, _, _, let response) where response.statusCode >= 500 {
+      throw SyncFailure.unavailable
+    } catch is AuthError {
+      throw SyncFailure.authentication
     } catch let error as HTTPError where error.response.statusCode >= 500 {
       throw SyncFailure.unavailable
     } catch {
@@ -113,10 +120,10 @@ struct SupabaseSyncTransport: LiveSyncTransport {
     .eq("user_id", value: scope.accountID).eq("log_id", value: scope.logID)
     .eq("caregiver_id", value: caregiverID).eq("status", value: "active")
     .eq("logs.practice", value: true).execute().value
+    guard !rows.isEmpty else { throw SyncFailure.unauthorized }
     guard rows.count == 1, rows.first?.caregiverID == caregiverID else {
-      throw SyncFailure.unauthorized
+      throw SyncFailure.invalidResponse
     }
-
   }
 
   func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {

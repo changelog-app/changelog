@@ -86,6 +86,39 @@ final class SupabaseSyncTransportTests: XCTestCase {
     }
   }
 
+  func testReplicationErrorAfterSystemOKSignalsRetry() async throws {
+    func message(_ status: String) -> RealtimeMessageV2 {
+      RealtimeMessageV2(
+        joinRef: nil, ref: nil, topic: "realtime:fixture", event: "system",
+        payload: ["extension": .string("postgres_changes"), "status": .string(status)])
+    }
+    let (healthy, connected) = AsyncStream<RealtimeMessageV2>.makeStream()
+    connected.yield(message("ok"))
+    connected.finish()
+    try await SupabaseSyncTransport.observeSystem(healthy)
+    let (stream, continuation) = AsyncStream<RealtimeMessageV2>.makeStream()
+    continuation.yield(message("ok"))
+    continuation.yield(message("error"))
+    continuation.finish()
+    do {
+      try await SupabaseSyncTransport.observeSystem(stream)
+      XCTFail("Replication failure went unnoticed")
+    } catch let error as SyncFailure {
+      XCTAssertEqual(error, .unavailable)
+    }
+  }
+
+  func testAuthenticationFailuresDoNotEndSharing() async throws {
+    for mode in ["unauthenticated", "forbidden", "permission"] {
+      do {
+        _ = try await transport(mode).upload([SyncFixture.line], scope: scope)
+        XCTFail("Authentication error was ignored")
+      } catch let error as SyncFailure {
+        XCTAssertEqual(error, .authentication)
+      }
+    }
+  }
+
   func testSummaryUsesMonotonicRPCAndClearsAbsentFields() async throws {
     let summary = SyncSummary(
       lastFeedAtMs: 100, lastDiaperAtMs: nil, nursingSinceMs: nil, nursingBy: nil,
@@ -107,7 +140,7 @@ final class SupabaseSyncTransportTests: XCTestCase {
   }
 }
 
-// Recorded on the local migrated stack with synthetic rows. No host or auth headers retained.
+// Recorded synthetic rows and gateway outage; injected authentication faults. No auth headers retained.
 private final class SyncFixture: URLProtocol {
   static let scope = SyncScope(
     accountID: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!,
@@ -159,6 +192,9 @@ private final class SyncFixture: URLProtocol {
       XCTAssertEqual(value("status"), "eq.active")
       XCTAssertEqual(value("logs.practice"), "eq.true")
       if mode == "outage" { return (500, #"{"message":"An unexpected error occurred"}"#) }
+      if mode == "unauthenticated" { return (401, "") }
+      if mode == "forbidden" { return (403, "") }
+      if mode == "permission" { return (400, #"{"code":"42501","message":"Permission denied"}"#) }
       if mode == "real" || mode == "rejoined" { return (200, "[]") }
       return (
         200, #"[{"caregiver_id":"10000000-0000-4000-8000-000000000001","logs":{"practice":true}}]"#

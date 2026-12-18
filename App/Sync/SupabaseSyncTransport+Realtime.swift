@@ -29,10 +29,12 @@ extension SupabaseSyncTransport {
       InsertAction.self, schema: "public", table: "events",
       filter: .eq("log_id", value: scope.logID.uuidString.lowercased()))
     let statuses = channel.statusChange
+    let system = channel.system()
     do {
       try await channel.subscribeWithError()
       let socket = client.realtimeV2.statusChange
       try await withThrowingTaskGroup(of: Void.self) { group in
+        group.addTask { try await Self.observeSystem(system) }
         group.addTask {
           try await Self.observe(statuses) {
             try checkAccount()
@@ -53,7 +55,6 @@ extension SupabaseSyncTransport {
             try await request(scope: scope) { _ in }
             try await onInsert(scope, record.row(in: scope))
           }
-
         }
         defer { group.cancelAll() }
         try await group.next()
@@ -64,6 +65,13 @@ extension SupabaseSyncTransport {
       await client.removeChannel(channel)
       if Task.isCancelled { throw CancellationError() }
       throw error as? SyncFailure ?? .unavailable
+    }
+  }
+
+  static func observeSystem(_ messages: AsyncStream<RealtimeMessageV2>) async throws {
+    // A postgres_changes failure need not close the channel or its socket.
+    for await message in messages where message.status != .ok {
+      throw SyncFailure.unavailable
     }
   }
 }

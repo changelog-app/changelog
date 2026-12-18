@@ -76,7 +76,7 @@ public struct SyncSummary: Sendable {
 }
 
 public enum SyncFailure: String, Error {
-  case unavailable, unauthorized, invalidResponse
+  case unavailable, authentication, unauthorized, invalidResponse
 }
 
 public protocol LiveSyncTransport: SyncTransport {

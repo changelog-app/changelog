@@ -103,7 +103,8 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 More holds Caregivers, Account and Diagnostics
 ([owner choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040)).
 The app's `AccountService` handles Apple authorization and the Supabase session.
-Signing in does not start journal sync. The `delete-account` function revokes
+Signing in never shares the real journal. Returning members resume their
+practice log after enrollment checks. The `delete-account` function revokes
 Apple authorization before deleting server data. The app handles local erasure
 separately. Diagnostics shows account state without an identifier.
 

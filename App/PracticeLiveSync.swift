@@ -16,6 +16,7 @@ final class PracticeLiveSync {
   @ObservationIgnored private var wake: AsyncStream<Void>.Continuation?
   @ObservationIgnored private var transport: SupabaseSyncTransport?
   private var connectionError: SyncFailure?
+  private var subscribed = false
 
   var ready: Bool {
     session != nil && membership != nil && membership == flow?.liveMembership
@@ -45,6 +46,7 @@ final class PracticeLiveSync {
       guard current(session), !Task.isCancelled else { return }
       pass = Task { await self.process(stream, session: session) }
       listener = Task { await self.listen(transport, session: session) }
+      continuation.yield(())
     } catch {
       diagnostics = SyncDiagnostics(lastErrorCode: "local", status: .failed)
     }
@@ -67,6 +69,7 @@ final class PracticeLiveSync {
     saveMessage = nil
     diagnostics = nil
     connectionError = nil
+    subscribed = false
     await old?.invalidate()
   }
 
@@ -132,14 +135,14 @@ final class PracticeLiveSync {
     while current(session), !Task.isCancelled {
       do {
         try await transport.listen(
-          onSubscribed: { _ in try await self.subscribed(session) },
+          onSubscribed: { _ in try await self.connected(session) },
           onInsert: { scope, row in try await self.receive(row, scope: scope, session: session) })
       } catch {
         guard current(session), !Task.isCancelled else { return }
+        subscribed = false
         connectionError = error as? SyncFailure ?? .unavailable
         wake?.yield(())
         await reload(session)
-        if connectionError == .unauthorized { return }
       }
       do {
         try await Task.sleep(for: .seconds(delay + Double.random(in: 0...1)))
@@ -148,8 +151,9 @@ final class PracticeLiveSync {
     }
   }
 
-  private func subscribed(_ session: SyncSession) throws {
+  private func connected(_ session: SyncSession) throws {
     guard current(session) else { throw CancellationError() }
+    subscribed = true
     connectionError = nil
     wake?.yield(())
   }
@@ -168,14 +172,14 @@ final class PracticeLiveSync {
       let report = try await session.diagnostics()
       guard current(session) else { return }
       entries = events
-      if let connectionError {
+      if connectionError != nil || (!subscribed && report.status == .synced) {
         diagnostics = SyncDiagnostics(
           lastSync: report.lastSync, pendingCount: report.pendingCount, heldCount: report.heldCount,
           integrityConflictCount: report.integrityConflictCount,
-          lastErrorCode: connectionError.rawValue,
+          lastErrorCode: connectionError?.rawValue,
           serverMaybePaused: connectionError == .unavailable,
           clockSkewWarning: report.clockSkewWarning,
-          status: .failed)
+          status: connectionError == nil ? .waiting : .failed)
       } else {
         diagnostics = report
       }
