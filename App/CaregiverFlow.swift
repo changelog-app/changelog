@@ -63,7 +63,10 @@ final class CaregiverFlow {
   }
 
   func scan(_ value: String) {
-    guard case .home = page else { return }
+    guard case .home = page else {
+      message = "This scan wasn’t used because your sharing status changed."
+      return
+    }
     guard MembershipInvite.validCode(value) else {
       scannedCode = nil
       message = "This isn't a Changelog invite."

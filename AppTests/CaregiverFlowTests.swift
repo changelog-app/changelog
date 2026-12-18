@@ -38,10 +38,7 @@ import Testing
       // No app response or membership file survived redemption.
       let flow = launch()
       await flow.refresh()
-      guard case .waiting = flow.page else {
-        Issue.record("Did not recover pending request")
-        return
-      }
+      expectLateScanPreservesRequest(flow, code: invite.code)
       await flow.choose(.add)
       #expect(!(try await journal.load()).contains(where: { $0.id == entry.id }))
 
@@ -61,6 +58,19 @@ import Testing
       await resumed.refresh()
       expectArchived(resumed)
       #expect(!(FileManager.default.fileExists(atPath: directory.appending(path: "private").path)))
+    }
+
+    private func expectLateScanPreservesRequest(_ flow: CaregiverFlow, code: String) {
+      guard case .waiting = flow.page else {
+        Issue.record("Did not recover pending request")
+        return
+      }
+      flow.scan(code)
+      guard case .waiting = flow.page else {
+        Issue.record("A late scan replaced the pending request")
+        return
+      }
+      #expect(flow.message == "This scan wasn’t used because your sharing status changed.")
     }
 
     private func expectArchived(_ flow: CaregiverFlow) {

@@ -308,7 +308,7 @@ extension BackupContent {
   @ViewBuilder private var archiveExports: some View {
     if let archiveJournal {
       ForEach(Array(archives.enumerated()), id: \.element) { index, id in
-        let title =
+        let title: LocalizedStringKey =
           archives.count == 1 ? "Export archived entries" : "Export archived entries (\(index + 1))"
         SettingsAction(title, symbol: "archivebox") {
           run(.readJournal) {
