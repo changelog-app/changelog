@@ -25,7 +25,7 @@ struct AccountNotice: Equatable {
 
 enum AccountAction {
   case signIn, signOut, recoverySignOut
-  case delete(erase: Bool)
+  case delete(erase: Bool, retrying: Bool)
   case finishLocally(erase: Bool, remoteConfirmed: Bool)
 
   var busyLabel: String {
@@ -42,7 +42,7 @@ enum AccountAction {
     switch self {
     case .signIn: try await account.signIn()
     case .signOut: try await account.signOut()
-    case .delete(let erase): try await account.deleteAccount(eraseThisIPhone: erase)
+    case .delete(let erase, _): try await account.deleteAccount(eraseThisIPhone: erase)
     case .recoverySignOut: try await account.finishDeletionLocally(eraseThisIPhone: false)
     case .finishLocally(let erase, _):
       try await account.finishDeletionLocally(eraseThisIPhone: erase)
@@ -51,12 +51,14 @@ enum AccountAction {
 
   var success: AccountNotice? {
     let kept = "Your journal is still on this iPhone."
+    let noErasure = "No journal entries were erased in this step."
     let unconfirmed = "Changelog couldn't confirm the server deleted your account."
     switch self {
     case .signIn: return nil
     case .signOut: return AccountNotice(.success, "Signed out.", kept)
     case .recoverySignOut: return AccountNotice(.success, "Signed out on this iPhone.", unconfirmed)
-    case .delete(let erase):
+    case .delete(false, true): return AccountNotice(.success, "Account deleted.", noErasure)
+    case .delete(let erase, _):
       return AccountNotice(
         .success, "Account deleted.", erase ? "The journal was erased from this iPhone." : kept)
     case .finishLocally(true, let confirmed):
@@ -64,7 +66,7 @@ enum AccountAction {
         .success, "Journal erased from this iPhone.", confirmed ? nil : unconfirmed)
     case .finishLocally(false, let confirmed):
       return AccountNotice(
-        .success, "Account data cleared.", confirmed ? kept : "\(kept) \(unconfirmed)")
+        .success, "Account data cleared.", confirmed ? noErasure : "\(noErasure) \(unconfirmed)")
     }
   }
 
@@ -82,6 +84,8 @@ enum AccountAction {
   var cancellation: AccountNotice {
     switch self {
     case .signIn: AccountNotice(.canceled, "Sign in canceled.", "Nothing changed.")
+    case .delete(_, true):
+      AccountNotice(.canceled, "Retry canceled.", "Nothing changed in this step.")
     case .delete: AccountNotice(.canceled, "Deletion canceled.", "Nothing was deleted.")
     case .finishLocally: AccountNotice(.canceled, "Canceled.", "Nothing changed.")
     case .signOut, .recoverySignOut: failure

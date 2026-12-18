@@ -81,11 +81,13 @@ struct AccountConfirmationSheet: View {
     let eraseSubtitle =
       retrying
       ? "\(eraseDetail) This includes entries added since your first request." : eraseDetail
+    let eraseOffTitle =
+      retrying ? "This retry won't erase journal entries" : "Your journal stays on this iPhone"
     ZStack(alignment: .leading) {
       AccountInfoRow(
         symbol: "iphone",
         title: erase
-          ? "Your journal is erased from this iPhone" : "Your journal stays on this iPhone",
+          ? "Your journal is erased from this iPhone" : eraseOffTitle,
         subtitle: erase
           ? eraseSubtitle : (allowErase ? "Unless you turn on the switch below." : nil)
       )
@@ -142,7 +144,8 @@ struct AccountConfirmationSheet: View {
       : "Erases the journal on this iPhone."
     return Button(title, role: .destructive) {
       switch sheet {
-      case .delete(let allowErase, _): confirm(.delete(erase: allowErase && erase))
+      case .delete(let allowErase, let retrying):
+        confirm(.delete(erase: allowErase && erase, retrying: retrying))
       case .localErase(let confirmed):
         confirm(.finishLocally(erase: true, remoteConfirmed: confirmed))
       }

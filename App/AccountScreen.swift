@@ -149,16 +149,16 @@ struct AccountScreen: View {
     if !confirmed && canRetryRemote {
       deleteButton(allowErase: eraseRequested, retrying: true)
       AccountActionRow(
-        title: "Sign out and keep journal", symbol: "rectangle.portrait.and.arrow.right",
+        title: "Sign out on this iPhone", symbol: "rectangle.portrait.and.arrow.right",
         identifier: "recoverySignOut"
       ) { run(.recoverySignOut) }
     } else {
-      let keep = "Clears account data from this iPhone. Your entries stay."
+      let detail = "This step does not erase or restore journal entries."
       AccountActionRow(
-        title: "Keep the journal on this iPhone", symbol: "iphone",
+        title: "Clear account data", symbol: "iphone",
         identifier: "accountKeepJournals",
         caption: confirmed
-          ? keep : "\(keep) Apple will ask you to verify the account that asked for deletion."
+          ? detail : "\(detail) Apple will ask you to verify the account that asked for deletion."
       ) { run(.finishLocally(erase: false, remoteConfirmed: confirmed)) }
     }
     if eraseRequested {
@@ -226,9 +226,9 @@ private struct AccountStatusCard: View {
       "You can log without an account. Signing in doesn't upload entries or turn on sharing yet."
     case .signedIn:
       "Sharing with a partner comes in a later update. Until then, your entries stay on this iPhone."
-    case .deletionRecovery(true, _, _): "Choose what to keep on this iPhone."
+    case .deletionRecovery(true, _, _): "Finish clearing account data from this iPhone."
     case .deletionRecovery(false, _, true):
-      "Changelog didn't hear back from the server. You can try again, or sign out and keep your journal."
+      "Changelog didn't hear back from the server. You can try again or sign out on this iPhone."
     case .deletionRecovery(false, _, false):
       "Changelog can't tell whether your account was deleted. These choices only affect this iPhone."
     case .recoveryUnavailable:

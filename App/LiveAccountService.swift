@@ -27,8 +27,8 @@ enum AccountServices {
         let credential = try await AppleAccountAuthorization.signInCredential()
         try Task.checkCancellation()
         _ = try await client.auth.signInWithIdToken(
-          credentials: .init(
-            provider: .apple, idToken: credential.token, nonce: credential.rawNonce))
+        credentials: .init(
+          provider: .apple, idToken: credential.token, nonce: credential.rawNonce))
       },
       logout: {
         do {
@@ -122,6 +122,7 @@ enum AccountServices {
       let signedOut = arguments.contains("--fake-account-signed-out")
       let fails = arguments.contains("--fake-account-delete-failure")
       let failsSignIn = arguments.contains("--fake-account-sign-in-failure")
+      let failsLogout = arguments.contains("--fake-account-logout-failure")
       let slowDelete = arguments.contains("--fake-account-slow-delete")
       if arguments.contains("--fake-account-recovery-unavailable") {
         let deletion = AccountDeletion(
@@ -136,7 +137,7 @@ enum AccountServices {
       var failCleanup = arguments.contains("--fake-account-cleanup-failure")
       guard
         signedOut || fails || cancels || failCleanup
-          || arguments.contains("--fake-account-signed-in")
+          || failsLogout || arguments.contains("--fake-account-signed-in")
       else {
         return UnconfiguredAccountService()
       }
@@ -147,7 +148,10 @@ enum AccountServices {
             try await Task.sleep(for: .seconds(4))
             throw AccountRequestError.unavailable
           }
-        }, logout: {},
+        },
+        logout: {
+          if failsLogout { throw AccountRequestError.unavailable }
+        },
         deleteRemote: {
           if slowDelete { try await Task.sleep(for: .seconds(4)) }
           if fails { throw URLError(.timedOut) }

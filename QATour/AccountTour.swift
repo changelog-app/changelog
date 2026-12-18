@@ -15,9 +15,10 @@ extension ShippedFlowsTests {
     let journal = UUID()
     signInAndOut(tour, journal: journal)
     deletion(tour, journal: journal, erase: false)
-    recoverLocalCleanup(tour, journal: journal)
+    recoverLocalCleanup(tour, journal: journal, afterErase: false)
     recoverRemoteDeletion(tour, journal: journal)
     deletion(tour, journal: journal, erase: true)
+    recoverLocalCleanup(tour, journal: UUID(), afterErase: true)
   }
 
   @MainActor
@@ -25,9 +26,7 @@ extension ShippedFlowsTests {
     let app = tour.app
     tour.launch("light", journal: journal, extra: ["--fake-account-signed-out"])
     tour.step("account-settings") {
-      try tour.press(app.buttons["logDiaper"])
-      try tour.press(app.buttons["Wet"])
-      try tour.require(tour.banner("Wet diaper saved on this iPhone"))
+      try logWetDiaper(tour)
       try tour.press(app.buttons["settings"])
       try tour.require(app.staticTexts["Account and sharing"])
       try tour.require(app.buttons["settingsCaregivers"])
@@ -148,7 +147,7 @@ extension ShippedFlowsTests {
       try tour.check(
         app.switches["eraseThisIPhone"].value as? String == "0", "Retry preselected erase")
       try pressControl("confirmAccountDelete", in: tour)
-      try requireResult("Account deleted. Your journal is still on this iPhone.", in: tour)
+      try requireResult("Account deleted. No journal entries were erased in this step.", in: tour)
       try requireAccountState("Not signed in", in: tour)
       tour.relaunch()
       try tour.press(tour.tab("Timeline"))
@@ -157,33 +156,53 @@ extension ShippedFlowsTests {
   }
 
   @MainActor
-  private func recoverLocalCleanup(_ tour: QATour, journal: UUID) {
+  private func recoverLocalCleanup(_ tour: QATour, journal: UUID, afterErase: Bool) {
     let app = tour.app
-    tour.launch("light", journal: journal, extra: ["--fake-account-cleanup-failure"])
-    tour.step("account-recover-local-cleanup", audit: true) {
+    let failure = afterErase ? "--fake-account-logout-failure" : "--fake-account-cleanup-failure"
+    tour.launch("light", journal: journal, extra: [failure])
+    let step = afterErase ? "account-recover-after-erase" : "account-recover-local-cleanup"
+    tour.step(step, audit: true) {
+      if afterErase { try logWetDiaper(tour) }
+      try tour.press(tour.tab("Timeline"))
+      try tour.require(tour.row("Diaper, wet"))
+      try tour.press(tour.tab("Today"))
       try openAccount(tour)
       try pressControl("accountDelete", in: tour)
       try pressControl("eraseThisIPhone", in: tour)
       try pressControl("confirmAccountDelete", in: tour)
       try requireAccountState("Account deleted", in: tour)
 
-      tour.launch("light", journal: journal, extra: ["--fake-account-signed-out"])
+      let session = afterErase ? "--fake-account-signed-in" : "--fake-account-signed-out"
+      tour.launch("light", journal: journal, extra: [session])
+      try tour.press(tour.tab("Timeline"))
+      if afterErase {
+        try requireEmptyTimeline(tour)
+      } else {
+        try tour.require(tour.row("Diaper, wet"))
+      }
+      try tour.press(tour.tab("Today"))
       try openAccount(tour)
       try requireAccountState("Account deleted", in: tour)
       try tour.check(
         !app.buttons["retryAccountDelete"].exists, "Remote retry offered after confirmed deletion")
-      try tour.require(app.buttons["accountKeepJournals"])
+      try requireLabel("accountKeepJournals", "Clear account data", in: tour)
+      try tour.require(app.staticTexts["This step does not erase or restore journal entries."])
       tour.preserveEvidence()
       try pressControl("accountLocalErase", in: tour)
       try tour.press(app.buttons["cancelLocalErase"])
       try requireAccountState("Account deleted", in: tour)
       try pressControl("accountKeepJournals", in: tour)
       try requireAccountState("Not signed in", in: tour)
-      try requireResult("Account data cleared. Your journal is still on this iPhone.", in: tour)
+      try requireResult(
+        "Account data cleared. No journal entries were erased in this step.", in: tour)
 
       tour.relaunch()
       try tour.press(tour.tab("Timeline"))
-      try tour.require(tour.row("Diaper, wet"))
+      if afterErase {
+        try requireEmptyTimeline(tour)
+      } else {
+        try tour.require(tour.row("Diaper, wet"))
+      }
     }
   }
 
@@ -229,12 +248,24 @@ extension ShippedFlowsTests {
       tour.launch("light", journal: journal, extra: ["--fake-account-signed-out"])
       try tour.press(tour.tab("Timeline"))
       if erase {
-        try tour.require(app.staticTexts["No entries yet."])
-        try tour.check(tour.rows("").count == 0, "Entries survived local erase")
+        try requireEmptyTimeline(tour)
       } else {
         try tour.require(tour.row("Diaper, wet"))
       }
     }
+  }
+
+  @MainActor
+  private func requireEmptyTimeline(_ tour: QATour) throws {
+    try tour.require(tour.app.staticTexts["No entries yet."])
+    try tour.check(tour.rows("").count == 0, "Entries survived local erase")
+  }
+
+  @MainActor
+  private func logWetDiaper(_ tour: QATour) throws {
+    try tour.press(tour.app.buttons["logDiaper"])
+    try tour.press(tour.app.buttons["Wet"])
+    try tour.require(tour.banner("Wet diaper saved on this iPhone"))
   }
 
   @MainActor

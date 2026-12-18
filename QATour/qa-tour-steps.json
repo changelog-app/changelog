@@ -63,6 +63,7 @@
     "light:account-journal-kept",
     "light:account-local-erase-sheet",
     "light:account-not-configured",
+    "light:account-recover-after-erase",
     "light:account-recover-local-cleanup",
     "light:account-recovery-retry",
     "light:account-recovery-unconfirmed",

@@ -88,9 +88,9 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 | `notConfigured` | Sync isn't set up in this build | `info.circle` | This build can't sign in. You can keep logging. Your journal is saved on this iPhone. | Nothing. No Apple button | 3 |
 | `signedOut` | Not signed in | `person.crop.circle` | You can log without an account. Signing in doesn't upload entries or turn on sharing yet. | "What an account does" info tray, then the Apple button and its caption | 4 |
 | `signedIn` | Signed in with Apple | `person.crop.circle.badge.checkmark` | Sharing with a partner comes in a later update. Until then, your entries stay on this iPhone. | The Sign out row and its caption, then the Delete account row and its caption | 7 |
-| `deletionRecovery(confirmed: false, canRetryRemote: true)` | Deletion not confirmed | `exclamationmark.circle` | Changelog didn't hear back from the server. You can try again, or sign out and keep your journal. | Retry account deletion, Sign out and keep journal, and (if `eraseRequested`) Erase the journal | 13 |
-| `deletionRecovery(confirmed: true, …)` | **Account deleted** (was "Local cleanup pending") | `checkmark.circle` | Choose what to keep on this iPhone. | Keep the journal, and (if `eraseRequested`) Erase the journal | 14 |
-| `deletionRecovery(confirmed: false, canRetryRemote: false)` | Deletion not confirmed | `exclamationmark.circle` | Changelog can't tell whether your account was deleted. These choices only affect this iPhone. | Keep the journal, and (if `eraseRequested`) Erase the journal | 15 |
+| `deletionRecovery(confirmed: false, canRetryRemote: true)` | Deletion not confirmed | `exclamationmark.circle` | Changelog didn't hear back from the server. You can try again or sign out on this iPhone. | Retry account deletion, Sign out on this iPhone, and (if `eraseRequested`) Erase the journal | 13 |
+| `deletionRecovery(confirmed: true, …)` | **Account deleted** (was "Local cleanup pending") | `checkmark.circle` | Finish clearing account data from this iPhone. | Clear account data, and (if `eraseRequested`) Erase the journal | 14 |
+| `deletionRecovery(confirmed: false, canRetryRemote: false)` | Deletion not confirmed | `exclamationmark.circle` | Changelog can't tell whether your account was deleted. These choices only affect this iPhone. | Clear account data, and (if `eraseRequested`) Erase the journal | 15 |
 | `recoveryUnavailable` | Can't verify the deletion request | `exclamationmark.circle` | A deletion request on this iPhone came from a different account or a different build of Changelog. Nothing on this iPhone changes until it's resolved. | Caption only: "If this keeps showing, copy diagnostics in Settings and include them when you report it." | 17 |
 
 ### Signed out: "What an account does"
@@ -121,8 +121,8 @@ Sign out has no confirmation, as in #380.
 | Row | ID | Shown when | Chip | Style | Caption | Action |
 |---|---|---|---|---|---|---|
 | Retry account deletion | `retryAccountDelete` | Not confirmed and `canRetryRemote` | `trash` | Destructive | Apple will ask you to confirm it's you. | Opens the delete sheet with `retrying: true`, `allowErase: eraseRequested` |
-| Sign out and keep journal | `recoverySignOut` | Not confirmed and `canRetryRemote` | `rectangle.portrait.and.arrow.right` | Normal | none | `finishDeletionLocally(eraseThisIPhone: false)` |
-| Keep the journal on this iPhone | `accountKeepJournals` | Confirmed, or not confirmed without `canRetryRemote` | `iphone` | Normal | Confirmed: "Clears account data from this iPhone. Your entries stay." Not confirmed: the same, plus " Apple will ask you to verify the account that asked for deletion." | `finishDeletionLocally(eraseThisIPhone: false)` |
+| Sign out on this iPhone | `recoverySignOut` | Not confirmed and `canRetryRemote` | `rectangle.portrait.and.arrow.right` | Normal | none | `finishDeletionLocally(eraseThisIPhone: false)` |
+| Clear account data | `accountKeepJournals` | Confirmed, or not confirmed without `canRetryRemote` | `iphone` | Normal | "This step does not erase or restore journal entries." If not confirmed, append " Apple will ask you to verify the account that asked for deletion." | `finishDeletionLocally(eraseThisIPhone: false)` |
 | Erase the journal from this iPhone | `accountLocalErase` | `eraseRequested` | `trash` | Destructive | You asked to erase it when you deleted your account. | Opens the Erase journal sheet (section 7) |
 
 ## 5. Actions, busy labels and results
@@ -135,13 +135,14 @@ Sign out has no confirmation, as in #380.
 | Sign out | Signing out | Signed out. / Your journal is still on this iPhone. | Couldn't finish signing out. Try again. | n/a |
 | Delete, switch off | Deleting your account | Account deleted. / Your journal is still on this iPhone. | Couldn't finish deleting your account. Try again. | Deletion canceled. Nothing was deleted. |
 | Delete, switch on | Deleting your account | Account deleted. / The journal was erased from this iPhone. | Same | Same |
-| Sign out and keep journal | Signing out | Signed out on this iPhone. / Changelog couldn't confirm the server deleted your account. | Couldn't finish signing out. Try again. | n/a |
-| Keep the journal, confirmed | Clearing account data | Account data cleared. / Your journal is still on this iPhone. | Couldn't finish clearing data on this iPhone. Try again. | n/a |
-| Keep the journal, not confirmed | Clearing account data | Account data cleared. / Your journal is still on this iPhone. Changelog couldn't confirm the server deleted your account. | Same | Canceled. Nothing changed. |
+| Retry delete, switch off | Deleting your account | Account deleted. / No journal entries were erased in this step. | Same | Retry canceled. Nothing changed in this step. |
+| Sign out on this iPhone | Signing out | Signed out on this iPhone. / Changelog couldn't confirm the server deleted your account. | Couldn't finish signing out. Try again. | n/a |
+| Clear account data, confirmed | Clearing account data | Account data cleared. / No journal entries were erased in this step. | Couldn't finish clearing data on this iPhone. Try again. | n/a |
+| Clear account data, not confirmed | Clearing account data | Account data cleared. / No journal entries were erased in this step. Changelog couldn't confirm the server deleted your account. | Same | Canceled. Nothing changed. |
 | Erase the journal | Erasing the journal | Journal erased from this iPhone. Not confirmed: subtitle "Changelog couldn't confirm the server deleted your account." | Same | Canceled. Nothing changed. |
 
 - **After deleting or clearing,** the state is usually `signedOut`, so the banner shows on the signed-out page (frame 12). If a failure leaves a deletion request pending, the page shows the matching recovery state with the failure banner under its card.
-- **Cancel:** a cancel only happens at Apple's prompt, before anything is written, so "Nothing changed" is true. No haptic.
+- **Cancel:** canceling Apple's prompt makes no changes in this attempt. On retry, say nothing about earlier attempts. No haptic.
 - **Lifetime:** the banner stays until the next action starts or the page closes.
 - **Haptics (§13):** `.sensoryFeedback(.success)` after the operation commits; `.warning` on failure.
 - **Announcements:** post the busy label once when work starts, and the full result message once. Don't repeat.
@@ -164,7 +165,7 @@ Content, top to bottom:
 | `person.2` | Other caregivers keep their entries / Entries already on their phones stay there. | Same |
 | `iphone` | Your journal stays on this iPhone / Unless you turn on the switch below. | Your journal is erased from this iPhone / With any practice journal. This can't be undone. When `retrying`, add: " This includes entries added since your first request." |
 
-   - When `allowErase` is false, row 3 is "Your journal stays on this iPhone" with no subtitle, and the switch is hidden.
+   - On retry with the switch off, row 3 says "This retry won't erase journal entries". When `allowErase` is false, hide the switch and omit the subtitle.
 
 3. 16 below: an action-row group holding a `Toggle`:
    - Chip `iphone`, label "Also erase the journal on this iPhone".
@@ -229,11 +230,11 @@ Replaces `LocalEraseSheet`'s layout; same behavior. Frame 16.
 | Delete sheet text | Four sentences | The three-row tray (section 6) |
 | Delete sheet switch | Also erase this iPhone | Also erase the journal on this iPhone |
 | Delete sheet button, switch on | Delete account | Delete account and erase journal |
-| Recovery buttons | Retry account deletion / Sign out and keep journals / Clear account data and keep journals / Erase journals from this iPhone | Retry account deletion / Sign out and keep journal / Keep the journal on this iPhone / Erase the journal from this iPhone |
+| Recovery buttons | Retry account deletion / Sign out and keep journals / Clear account data and keep journals / Erase journals from this iPhone | Retry account deletion / Sign out on this iPhone / Clear account data / Erase the journal from this iPhone |
 | Local erase sheet title | Erase local journals? | Erase journal? |
 | Local erase button | Erase journals from this iPhone | Erase journal |
 | Busy | Please wait | Per action (section 5) |
-| Results | Section 5 replaces every `run` message | e.g. "Account data cleared. No journal entries were erased in this step." becomes "Account data cleared. Your journal is still on this iPhone." |
+| Recovery results | — | Report only what the recovery step did. An earlier attempt may already have erased entries. |
 
 Unchanged: "Not signed in", "Signed in with Apple", "Sync isn't set up in this build", "Deletion not confirmed", "Can't verify the deletion request", "Delete account?", "Delete account", "Cancel", "Apple will ask you to confirm it's you."
 
@@ -322,7 +323,7 @@ Test at AX5 on the smallest supported iPhone.
 - **`QATour/AccountTour.swift`:**
   - Open Settings with the Today gear instead of the More tab.
   - Expect "Account deleted" where it expected "Local cleanup pending".
-  - Expect "Account data cleared. Your journal is still on this iPhone." as the local recovery result.
+  - Expect "Account data cleared. No journal entries were erased in this step." whether the earlier attempt stopped before or after erasure.
 - **`QuickLogUITests/AccountScreens.swift`:** go through Settings › Account. Capture frames 4, 7, 9 and 10 in light and night, plus the signed-out and delete-sheet frames at AX5.
 - **Diagnostics:** the QA check on label "Account" and value "Signed in with Apple" now targets `diagnosticsAccount` in About.
 - **Deletion discoverability** (App Review 5.1.1(v)): Today gear › Settings › Account › Delete account, three taps from Today.
