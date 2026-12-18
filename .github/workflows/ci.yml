@@ -168,9 +168,10 @@ jobs:
     name: ci-ios-test
     # Main push reuses merge-group ci-ios by SHA (coordinator 2026-12-15): runs on main only without that proof.
     # Owner 2026-12-15: PRs and merge groups touching no TRIGGERS path (scripts/ci_paths.py) skip it.
-    needs: [proof, paths]
+    needs: [proof, paths, pick]
     if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
-    runs-on: xcode-27
+    # Owner 2026-12-18: the home Mac when pick says so (same-repo PRs only), else hosted.
+    runs-on: ${{ fromJSON(needs.pick.outputs.test || '"xcode-27"') }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # iOS 27.2 PR capture: test step 48.8 min, job 50m03s (run 50153075478; Huckleberry 157 s vs 35 s on 26.5).
@@ -225,9 +226,9 @@ jobs:
     # PR capture only: merge groups and main run the suite once in ci-ios-test, where capture tests skip.
     # Owner 2026-12-18 Mac budget: only for PRs that touch a screen (scripts/ci_paths.py SCREENS); nightly qa-tour
     # and the merge group are the backstop.
-    needs: [paths]
+    needs: [paths, pick]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.screens != 'false' }}
-    runs-on: xcode-27
+    runs-on: ${{ fromJSON(needs.pick.outputs.screens || '"xcode-27"') }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # Room for one retry of the longest capture: #397 run 50199251944 hit 50:03 after a passing Dark retry (731 s).
@@ -359,6 +360,37 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 -I scripts/ci_paths.py debounce
 
+  pick:
+    # Owner 2026-12-18: three home Mac runners (repo-level, label changelog-home) speed up same-repo PR shards and the
+    # nightly QA tour. Never a dependency: hosted on any doubt, and the controller moves a home job that has
+    # not started in 10 min back to hosted. Runs after paths so the choice is fresh when the shards start.
+    needs: [paths]
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      test: ${{ steps.pick.outputs.test }}
+      screens: ${{ steps.pick.outputs.screens }}
+      qa_tour: ${{ steps.pick.outputs.qa_tour }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pick home or hosted Macs
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REF: ${{ github.ref }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: python3 -I scripts/home_runner.py | tee -a "$GITHUB_OUTPUT"
+
   release-gate:
     # Coordinator 2026-12-16 (5 macOS slots; testflight starved 12 of 18 behind build and qa-tour): both start after
     # testflight. Re-running a starved testflight also re-runs its dependents, so skip one that already passed in an
@@ -410,6 +442,7 @@ jobs:
     # Literal macos-26 + Xcode 26.6: CodeQL can't trace Swift under Xcode 27 or analyze Swift 6.4 (GitHub
     # 2026-10-19). Analysis build of the iOS 27 target on the 26 SDK; compile proof only (testflight archives its own).
     # Revisit when CodeQL supports Swift 6.4: move to xcode-27 and drop the `#if compiler(>=6.4)` guards.
+    # Stays hosted: Xcode 26.6 does not run on the home Mac's macOS 27 (owner 2026-12-18).
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -534,12 +567,12 @@ jobs:
   qa-tour:
     # Owner request 2026-12-15: QA pass of every shipped flow (QATour/). Evidence for daily review; never required.
     # Owner 2026-12-18 Mac budget: nightly on main tip with `build`; backstop for PRs that skip ci-ios-screens.
-    needs: release-gate
+    needs: [release-gate, pick]
     if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour == 'true' }}
     concurrency:
       group: main-qa-tour
       cancel-in-progress: false
-    runs-on: xcode-27
+    runs-on: ${{ fromJSON(needs.pick.outputs.qa_tour || '"xcode-27"') }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # 36-42 min before #354 added the growth and notes tour; 45 min cut runs 49952526769, 49994919553.

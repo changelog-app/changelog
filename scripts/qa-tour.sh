@@ -18,6 +18,9 @@ pick="$(xcrun simctl list devices available -j | jq -er '
   | [.type, .runtime, .name, (.v | map(tostring) | join("."))] | @tsv')" ||
   { echo "::error::No iOS 27 iPhone simulator runtime." >&2; exit 1; }
 IFS=$'\t' read -r sim_type runtime sim_name sim_os <<< "$pick"
+# Home runners (owner 2026-12-18): name phones `ci-<runner>-…` so the runner's job hooks sweep any a killed job left.
+prefix=""
+if [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted ]]; then prefix="ci-$RUNNER_NAME-"; fi
 udid=""
 compact_udid=""
 cleanup() {
@@ -37,7 +40,7 @@ compact_simulator() {
   for model in "${models[@]}"; do
     type="$(jq -r --arg name "$model" '.devicetypes[] | select(.name == $name) | .identifier' <<< "$types")"
     [[ -n "$type" ]] || continue
-    if compact_udid="$(xcrun simctl create QATourTabTitles "$type" "$runtime" 2>/dev/null)" &&
+    if compact_udid="$(xcrun simctl create "${prefix}QATourTabTitles" "$type" "$runtime" 2>/dev/null)" &&
       xcrun simctl bootstatus "$compact_udid" -b >/dev/null 2>&1; then
       compact_name="$model"
       return
@@ -45,7 +48,7 @@ compact_simulator() {
     if [[ -n "$compact_udid" ]]; then xcrun simctl delete "$compact_udid" >/dev/null 2>&1 || true; fi
   done
   compact_name="$sim_name"
-  compact_udid="$(xcrun simctl create QATourTabTitles "$sim_type" "$runtime")"
+  compact_udid="$(xcrun simctl create "${prefix}QATourTabTitles" "$sim_type" "$runtime")"
   xcrun simctl bootstatus "$compact_udid" -b >/dev/null
 }
 
@@ -92,7 +95,7 @@ if [[ "${QA_TOUR_TAB_TITLES_ONLY:-0}" == 1 ]]; then
   exit
 fi
 
-udid="$(xcrun simctl create QATour "$sim_type" "$runtime")"
+udid="$(xcrun simctl create "${prefix}QATour" "$sim_type" "$runtime")"
 xcrun simctl bootstatus "$udid" -b >/dev/null
 # Siri step: enable the assistant on the fresh simulator; the step records a failure if Siri still can't answer.
 xcrun simctl spawn "$udid" defaults write com.apple.assistant.support "Assistant Enabled" -bool true || true
@@ -134,8 +137,7 @@ if ! jq -e '.steps | length > 0' "$manifest" >/dev/null 2>&1; then
 fi
 jq --slurpfile baseline "$manifest" '
   .steps += [$baseline[0].steps[]
-    | select(.flow == "growth" or .flow == "note" or .flow == "settings"
-        or .flow == "backup" or .id == "timeline-add-menu")
+    | select((.flow | IN("growth", "note", "caregivers", "settings", "backup")) or .id == "timeline-add-menu")
     | {id, mode, audit, source: .screenshot, screenshot: "\(.mode)-\(.id).png",
        status: (if .status == "pass" then "passed" else "failed" end),
        reason: (if .status == "pass" then null else ((.failures + [.note // empty]) | join("; ")) end)}]

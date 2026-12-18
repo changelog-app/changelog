@@ -60,4 +60,23 @@ struct AccountJournalFilesTests {
       #expect(try await Journal(url: url).load().map(\.id) == (erase ? [] : [event.id]))
     }
   }
+
+  @Test(arguments: [false, true])
+  func eraseControlsArchiveRetention(erase: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let real = Journal(url: directory.appending(path: "CareJournal/events.jsonl"))
+    let sharing = try SharingJournal.select(directory: directory, realJournal: real)
+    let joinID = UUID()
+    let logID = UUID()
+    _ = try await sharing.prepareSharing()
+    try await sharing.finishJoin(logID: logID, joinID: joinID, choice: .archive, lines: [])
+    let cache = directory.appending(path: "CaregiverMembership")
+    try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+    try await AccountJournalFiles(directory: directory).cleanUp(erase: erase, journal: real)
+    #expect(!FileManager.default.fileExists(atPath: cache.path))
+    #expect(try await sharing.archivedLogIDs() == (erase ? [] : [joinID]))
+    let receipt = try await sharing.joinReceipt(logID: logID, joinID: joinID)
+    #expect(receipt?.completed == (erase ? nil : true))
+  }
 }

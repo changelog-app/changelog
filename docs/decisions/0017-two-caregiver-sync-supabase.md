@@ -26,8 +26,10 @@ Owner decisions, 2026-12-15 (Project chat):
   automatically (push-to-start, per-session broadcast channel).
 - Server deploys run automatically after merge to `main`, with no reviewer gate.
   The post-merge privacy scan stays.
-- A joining partner's existing entries merge into the shared log after the app
-  shows how many.
+- After approval, show the joining partner the count and date range of entries
+  on this iPhone. Add merges by ID. Archive keeps the entries on this iPhone
+  for export, outside the timeline and upload source
+  ([owner choice B](https://github.com/changelog-app/changelog/issues/284#issuecomment-7754066128)).
 - Build the backend-independent groundwork now; run a two-phone trial with
   made-up entries before any real entry leaves a phone.
 - Nursing and pumping may run at the same time.
