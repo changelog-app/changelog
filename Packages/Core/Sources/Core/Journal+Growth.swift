@@ -73,7 +73,6 @@ extension Journal {
     let path: [String]
     let growth: GrowthMeasurement
     let expected = event.canonicalizingGrowth
-    guard expected != event else { return nil }
     switch expected.kind {
     case .growth(let measurement):
       path = legacy ? ["kind", "growth", "_0"] : ["measurement"]
@@ -86,44 +85,42 @@ extension Journal {
       growth = measurement
     default: return nil
     }
+    typealias Object = [String: Any]
+    func converted(_ object: Object, at path: ArraySlice<String>) -> Object? {
+      var result = object
+      if let key = path.first {
+        guard let child = object[key] as? Object,
+          let updated = converted(child, at: path.dropFirst())
+        else { return nil }
+        result[key] = updated
+        return result
+      }
+      var changed = false
+      func replace(_ key: String, _ unit: String?, _ value: Double?) {
+        guard let unit, let value, var field = object[key] as? Object,
+          field["unit"] as? String != unit
+        else { return }
+        field["unit"] = unit
+        field["value"] = value
+        result[key] = field
+        changed = true
+      }
+      replace("weight", growth.weight?.unit.rawValue, growth.weight?.value)
+      replace("length", growth.length?.unit.rawValue, growth.length?.value)
+      replace(
+        "headCircumference", growth.headCircumference?.unit.rawValue,
+        growth.headCircumference?.value)
+      return changed ? result : nil
+    }
     // Serializers can disagree on duplicate keys. Keep the readable original unless the
     // candidate still fits a line and replays as the expected conversion.
-    guard let object = try? JSONSerialization.jsonObject(with: bytes) as? Object,
-      let updated = converted(object, at: path[...], to: growth),
+    guard expected != event, let object = try? JSONSerialization.jsonObject(with: bytes) as? Object,
+      let updated = converted(object, at: path[...]),
       let line = try? JSONSerialization.data(
         withJSONObject: updated, options: [.sortedKeys, .withoutEscapingSlashes]),
       line.count <= maximumLineBytes,
       let checked = try? classify(line).events?.first, CareEvent.sameRecord(expected, checked)
     else { return nil }
     return line
-  }
-
-  private typealias Object = [String: Any]
-
-  private static func converted(
-    _ object: Object, at path: ArraySlice<String>, to growth: GrowthMeasurement
-  ) -> Object? {
-    var result = object
-    if let key = path.first {
-      guard let child = object[key] as? Object,
-        let updated = converted(child, at: path.dropFirst(), to: growth)
-      else { return nil }
-      result[key] = updated
-      return result
-    }
-    var changed = false
-    func replace(_ key: String, _ unit: String?, _ value: Double?) {
-      guard let unit, let value, var field = object[key] as? Object,
-        field["unit"] as? String != unit
-      else { return }
-      field["unit"] = unit
-      field["value"] = value
-      result[key] = field
-      changed = true
-    }
-    replace("weight", growth.weight?.unit.rawValue, growth.weight?.value)
-    replace("length", growth.length?.unit.rawValue, growth.length?.value)
-    replace("headCircumference", growth.headCircumference?.unit.rawValue, growth.headCircumference?.value)
-    return changed ? result : nil
   }
 }
