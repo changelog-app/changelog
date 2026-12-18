@@ -87,6 +87,14 @@ final class QATourTests: TourCase {
       XCTAssertTrue(hint.waitForExistence(timeout: 5), "Invalid amount hint missing")
       XCTAssertFalse(saveButton.isEnabled, "Save enabled for zero amount")
     })
+    step("bottle-implausible", flow: "bottle", restore: cancelSheet) {
+      openBottle()
+      app.buttons["Milliliters"].tap()
+      typeAmount("99999")
+      let hint = app.staticTexts["Enter up to 500 mL, or leave it blank."]
+      XCTAssertTrue(hint.waitForExistence(timeout: 5), "Over-limit amount hint missing")
+      XCTAssertFalse(saveButton.isEnabled, "Save enabled for 99999 mL")
+    }
     step("bottle-cover", flow: "privacy", audit: false, restore: { self.returnToSheet() }, {
       openBottle()
       typeAmount("75")

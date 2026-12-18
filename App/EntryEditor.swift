@@ -74,10 +74,6 @@ struct EntryEditor: View {
     }
   }
 
-  private var invalidAmount: Bool {
-    draft.showsAmount && !draft.amount.isEmpty && draft.parsedAmount == nil
-  }
-
   private var validation: String? {
     if draft.kind == .measurement {
       if draft.growth.hasInvalidField {
@@ -89,9 +85,7 @@ struct EntryEditor: View {
       return draft.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         ? "Write a note before saving." : "Keep your note to \(NoteText.maxLength) characters."
     }
-    if invalidAmount {
-      return "Enter an amount greater than zero, or leave it blank."
-    }
+    if draft.showsAmount, let hint = draft.amountValidation.hint { return hint }
     if let entry { return store.validation(for: entry.id, replacement: draft.replacement) }
     return draft.date > Date() ? "Choose a time that isn't in the future." : nil
   }
@@ -127,7 +121,7 @@ struct EntryEditor: View {
       }
       .listRowBackground(palette.surfaceRecessed)
       .disabled(store.phase != .ready)
-      if let validation {
+      if let validation, !draft.showsAmount || draft.amountValidation.hint == nil {
         Label(validation, systemImage: "exclamationmark.circle")
           .font(.subheadline)
           .listRowBackground(palette.surfaceRecessed)
@@ -210,6 +204,7 @@ struct EntryEditor: View {
   private var amountFields: some View {
     AmountControl(
       amount: $draft.amount, unit: $draft.unit, kind: draft.kind == .bottle ? .bottle : .pump,
+      validation: draft.amountValidation,
       caption: draft.kind == .pump ? "Total from both sides." : nil, fieldID: "entryAmount"
     )
     .buttonStyle(.borderless)
