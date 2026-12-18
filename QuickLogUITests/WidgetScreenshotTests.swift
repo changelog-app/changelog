@@ -100,6 +100,8 @@ final class WidgetScreenshotTests: XCTestCase {
     try requireVisible(
       section("Feed started", on: springboard), "installed running widget",
       on: springboard, family: "large")
+    let pageControl = springboard.pageIndicators["Page control"]
+    let widgetPage = try XCTUnwrap(pageControl.value as? String)
     app.terminate()
     app.launchArguments += ["-syncPractice", "fake"]
     app.launch()
@@ -109,6 +111,18 @@ final class WidgetScreenshotTests: XCTestCase {
     XCTAssertTrue(
       element("syncSummary", in: app).waitForExistence(timeout: 10), "Expected Practice")
     XCUIDevice.shared.press(.home)
+    XCTAssertTrue(pageControl.waitForExistence(timeout: 10))
+    for _ in 0..<3 {
+      let currentPage = try XCTUnwrap(pageControl.value as? String)
+      if currentPage == widgetPage { break }
+      if currentPage.compare(widgetPage, options: .numeric) == .orderedDescending {
+        springboard.swipeRight()
+      } else {
+        springboard.swipeLeft()
+      }
+      settle()
+    }
+    XCTAssertEqual(pageControl.value as? String, widgetPage)
     let practice = section("Changelog · Practice", on: springboard)
     _ = practice.waitForExistence(timeout: 60)
     try requireVisible(
