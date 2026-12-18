@@ -44,6 +44,8 @@ struct PebbleRoot: View {
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
   @State private var account: (any AccountService)?
+  @State private var caregiverFlow: CaregiverFlow?
+  @State private var live = PracticeLiveSync()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
@@ -79,7 +81,9 @@ struct PebbleRoot: View {
           journalNavigation(palette) { GrowthScreen(store: store) }
         }
         Tab("More", systemImage: "ellipsis", value: Page.more) {
-          journalNavigation(palette) { MoreScreen(store: store, account: $account) }
+          journalNavigation(palette) {
+            MoreScreen(store: store, account: account, caregiverFlow: caregiverFlow)
+          }
         }
       }
       .tabBarMinimizeBehavior(.never)
@@ -107,6 +111,33 @@ struct PebbleRoot: View {
       await store.refresh()
     }
     .task { await BackupFiles.shared.cleanStaleExports() }
+    .environment(live)
+    .task {
+      if account == nil {
+        let service = AccountServices.make { erase in
+          await live.stop()
+          try await store.cleanUpAccount(eraseThisIPhone: erase)
+        }
+        account = service
+        if let directory = store.accountFiles?.directory {
+          caregiverFlow = CaregiversScreen.makeFlow(
+            store: store, account: service, directory: directory)
+          if caregiverFlow?.currentUser == nil { await caregiverFlow?.refresh() }
+        }
+      }
+      if let caregiverFlow { await live.observeAccounts(flow: caregiverFlow) }
+    }
+    .task(id: scenePhase == .active ? caregiverFlow?.liveMembership : nil) {
+      guard scenePhase == .active, let caregiverFlow, let member = caregiverFlow.liveMembership
+      else {
+        await live.stop()
+        return
+      }
+      await live.start(flow: caregiverFlow, member: member)
+    }
+    .task(id: scenePhase == .active ? caregiverFlow?.currentUser : nil) {
+      if scenePhase == .active { await caregiverFlow?.refresh() }
+    }
     .onReceive(openToday) { _ in
       page = .today
     }

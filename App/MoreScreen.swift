@@ -3,14 +3,15 @@ import SwiftUI
 
 struct MoreScreen: View {
   let store: QuickLogStore
-  @Binding var account: (any AccountService)?
+  let account: (any AccountService)?
+  let caregiverFlow: CaregiverFlow?
 
   var body: some View {
     SettingsPage(title: "More") {
       if let account {
         row("Caregivers", symbol: "person.2", id: "moreCaregivers") {
-          if let directory = store.accountFiles?.directory {
-            CaregiversScreen(store: store, account: account, directory: directory)
+          if let caregiverFlow {
+            CaregiversScreen(flow: caregiverFlow)
           } else {
             SettingsPage(title: "Caregivers") {
               if store.syncEnabled {
@@ -42,12 +43,6 @@ struct MoreScreen: View {
         }
       } else {
         ProgressView("Opening settings")
-      }
-    }
-    .task {
-      guard account == nil else { return }
-      account = AccountServices.make { erase in
-        try await store.cleanUpAccount(eraseThisIPhone: erase)
       }
     }
   }
