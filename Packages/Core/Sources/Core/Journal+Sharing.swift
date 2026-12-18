@@ -66,7 +66,7 @@ extension Journal {
     sharingDirectory.appendingPathComponent("\(url.lastPathComponent).sharing-v2")
   }
 
-  private func requireSharing() throws {
+  func requireSharing() throws {
     guard isolatedPractice || SyncPolicy.realDataEnabled else {
       throw SyncSessionError.realDataBlocked
     }
@@ -208,7 +208,7 @@ extension Journal {
     sharingDirectory.appendingPathComponent("archive-\(id.uuidString).jsonl")
   }
 
-  private func existingSharingDirectory() throws -> Bool {
+  func existingSharingDirectory() throws -> Bool {
     do {
       let attributes = try FileManager.default.attributesOfItem(atPath: sharingDirectory.path)
       guard attributes[.type] as? FileAttributeType == .typeDirectory else {

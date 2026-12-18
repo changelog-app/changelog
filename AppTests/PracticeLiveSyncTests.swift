@@ -7,6 +7,40 @@ import Testing
   struct PracticeLiveSyncTests {
     enum Switch { case account, log }
 
+    @Test func syncPassEndsPersistedSharingOnlyAfterConfirmedAbsence() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let transport = ListenerProbe()
+      let live = PracticeLiveSync { _, _ in transport }
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+      let flow = CaregiverFlow(
+        account: account, client: InMemoryMembershipHub().endpoint(userID: UUID()),
+        directory: directory, project: "test",
+        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
+        recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })
+      flow.startCreate()
+      await flow.submit(name: "Sample")
+      let member = try #require(flow.liveMembership)
+      let file = CaregiverMembershipFile(directory: directory, project: "test", userID: member.user)
+      await live.start(flow: flow, member: member)
+      try await wait { live.diagnostics?.lastSync != nil }
+      let journal = try flow.selectedJournal()
+      let entries = try await journal.load()
+      transport.status = .failure(.authentication)
+      await live.retry()
+      try await wait { live.diagnostics?.lastErrorCode == "authentication" }
+      #expect(flow.liveMembership == member && !flow.sharingEnded)
+      #expect(try file.read()?.joinID == member.join)
+
+      transport.status = .success(.none)
+      await live.retry()
+      try await wait { flow.sharingEnded }
+      #expect(!live.ready && flow.liveMembership == nil)
+      #expect(try file.hasEnded() && file.read() == nil)
+      #expect(try await journal.load() == entries)
+    }
+
     @Test(arguments: [Switch.account, .log])
     func callbacksStayWithTheirListenerAndScope(_ change: Switch) async throws {
       let directory = try FileManager.default.url(
@@ -100,6 +134,14 @@ import Testing
     }
 
     var callbacks: Callbacks?
+
+    var status = Result<MembershipStatus, SyncFailure>.success(.active)
+    func membership(logID: UUID) async throws -> MembershipStatus { try status.get() }
+    func leave(logID: UUID, joinID: UUID) async throws { throw SyncFailure.unauthorized }
+    func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+      throw SyncFailure.unauthorized
+    }
+    func deleteLog(logID: UUID) async throws { throw SyncFailure.unauthorized }
 
     func listen(
       onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,

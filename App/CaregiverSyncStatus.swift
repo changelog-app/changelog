@@ -3,16 +3,19 @@ import SwiftUI
 
 struct CaregiverLiveStatus: View {
   @Environment(PracticeLiveSync.self) private var live
+  let sharingEnded: Bool
 
   var body: some View {
     CaregiverSyncStatus(
-      diagnostics: live.diagnostics, ready: live.ready, entries: live.entries,
+      diagnostics: live.diagnostics, sharingEnded: sharingEnded, ready: live.ready,
+      entries: live.entries,
       saveMessage: live.saveMessage, addEntry: live.addPracticeEntry, retry: live.retry)
   }
 }
 
 private struct CaregiverSyncStatus: View {
   let diagnostics: SyncDiagnostics?
+  var sharingEnded = false
   let ready: Bool
   let entries: [CareEvent]
   let saveMessage: String?
@@ -21,15 +24,17 @@ private struct CaregiverSyncStatus: View {
   @State private var retrying = false
   @State private var adding = false
 
-  private var sharingEnded: Bool { diagnostics?.lastErrorCode == SyncFailure.unauthorized.rawValue }
   private var statusText: String? {
     sharingEnded ? "Sharing ended. Entries stay on this iPhone." : diagnostics?.status.text
   }
 
   var body: some View {
     SettingsPage(title: "Sync status") {
-      if let diagnostics {
-        if diagnostics.status == .failed && !sharingEnded {
+      if sharingEnded {
+        Text("Sharing ended. Entries stay on this iPhone.")
+          .accessibilityIdentifier("practiceSyncState")
+      } else if let diagnostics {
+        if diagnostics.status == .failed {
           Button {
             guard !retrying else { return }
             retrying = true

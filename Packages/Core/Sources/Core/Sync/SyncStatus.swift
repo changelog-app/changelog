@@ -69,6 +69,11 @@ public struct SyncStateSnapshot: Equatable, Sendable {
   public let pendingIDs: Set<UUID>
   public let catchUpFailed: Bool
   var passStatus: SyncStatus?
+  public internal(set) var sharingEnded = false
+
+  static var ended: Self {
+    Self(confirmed: [], failed: [], pendingIDs: [], catchUpFailed: false, sharingEnded: true)
+  }
 
   public var pendingCount: Int { pendingIDs.count }
 

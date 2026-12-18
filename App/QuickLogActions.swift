@@ -1,6 +1,21 @@
 import Core
 import SwiftUI
 
+enum QuickLogSheet: Identifiable {
+  case bottle, pump
+  case addAmount(UUID, TimelineEntry)
+  case settings(focusEstimate: Bool)
+
+  var id: String {
+    switch self {
+    case .bottle: "bottle"
+    case .pump: "pastPump"
+    case .addAmount(let target, _): target.uuidString
+    case .settings: "settings"
+    }
+  }
+}
+
 struct AddNoteAction: ViewModifier {
   let store: QuickLogStore
   @State private var presented = false

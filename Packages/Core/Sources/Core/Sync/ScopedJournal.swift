@@ -17,10 +17,19 @@ extension Journal {
       .appendingPathComponent("live-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
   }
 
-  func scopedState(_ scope: SyncScope) throws -> ScopedSyncState {
-    guard isolatedPractice || SyncPolicy.realDataEnabled else {
-      throw SyncSessionError.realDataBlocked
+  /// Call after invalidating the session. Keep entries, archives and join receipts.
+  public func clearSyncState(_ scope: SyncScope) throws {
+    try requireSharing()
+    guard try existingSharingDirectory() else { return }
+    let file = scopedURL(scope)
+    if try verifiedSidecar(file) != nil {
+      try FileManager.default.removeItem(at: file)
+      guard try verifiedSidecar(file) == nil else { throw JournalError.verificationFailed }
     }
+  }
+
+  func scopedState(_ scope: SyncScope) throws -> ScopedSyncState {
+    try requireSharing()
     try prepareFile()
     guard let bytes = try verifiedSidecar(scopedURL(scope)) else { return ScopedSyncState() }
     return try JSONDecoder().decode(ScopedSyncState.self, from: bytes)

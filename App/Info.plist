@@ -8,5 +8,7 @@
 	<string>$(CHANGELOG_SYNC_URL)</string>
 	<key>ChangelogSyncKey</key>
 	<string>$(CHANGELOG_SYNC_KEY)</string>
+	<key>ChangelogKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 </dict>
 </plist>

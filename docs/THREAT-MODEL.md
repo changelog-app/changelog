@@ -143,6 +143,10 @@ proof of enforcement.
   minutes. A pending member cannot read entries or approve their own request.
   Archive keeps pre-join history outside the shared journal.
 - Paused project: availability loss only; phones keep data.
+- Leaving or removal revokes access to the log and deletes that caregiver's
+  device registrations and activity tokens for the log. It cannot revoke
+  entries already on a phone. Deleting the shared log also leaves those copies.
+  Erase this iPhone affects only this phone, not earlier backups or exports.
 
 ## Credentials and admission
 

@@ -4,6 +4,26 @@ import Testing
 @testable import Core
 
 struct SyncTransportTests {
+  @Test func exitRequiresMatchingRoleLogAndEnrollment() async throws {
+    let hub = InMemorySyncHub()
+    let owner = hub.endpoint(phone: SyncSession.youID)
+    let guest = hub.endpoint(phone: SyncSession.partnerID)
+    let log = hub.logID
+    await #expect(throws: SyncFailure.unauthorized) {
+      try await owner.leave(logID: log, joinID: SyncSession.youID)
+    }
+    await #expect(throws: SyncFailure.unauthorized) {
+      try await guest.removeMember(logID: log, userID: SyncSession.youID, joinID: SyncSession.youID)
+    }
+    await #expect(throws: SyncFailure.unauthorized) {
+      try await owner.removeMember(logID: log, userID: SyncSession.partnerID, joinID: UUID())
+    }
+    await #expect(throws: SyncFailure.unauthorized) { try await guest.deleteLog(logID: log) }
+    await #expect(throws: SyncFailure.unauthorized) { try await owner.deleteLog(logID: UUID()) }
+    #expect(try await owner.membership(logID: log) == .owner)
+    #expect(try await guest.membership(logID: log) == .active)
+  }
+
   @Test func phonesConvergeWithoutEchoingOrDuplicatingRecords() async throws {
     try await withJournalFile { url in
       let hub = InMemorySyncHub()

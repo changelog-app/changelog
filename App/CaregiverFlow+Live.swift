@@ -22,6 +22,21 @@ extension CaregiverFlow {
     eligibleMembership = LiveMembership(user: scope.user, log: record.logID, join: record.joinID)
   }
 
+  func finishEndedMembership(_ member: LiveMembership) async {
+    guard member == liveMembership else { return }
+    if busy {
+      await refresh()
+      return
+    }
+    await run("Couldn’t finish ending sharing. Refresh to try again.") {
+      let scope = try self.scope()
+      guard member == self.liveMembership, let record = try scope.file.read(),
+        record.logID == member.log, record.joinID == member.join
+      else { throw MembershipError.forbidden }
+      try await self.endSharing(scope, record)
+    }
+  }
+
   // The cache opens the local practice journal offline. Transport independently
   // requires the same active server enrollment before sending any bytes.
   func resumePractice(_ scope: Scope, _ cached: CaregiverMembershipRecord) async throws {
