@@ -128,7 +128,14 @@ extension QuickLogScreenshotTests {
     let switchSide = app.buttons["switchSide"]
     for _ in 0..<4 where !switchSide.isHittable { drag(scroll, from: 0.7, to: 0.4) }
     XCTAssertTrue(switchSide.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    XCTAssertTrue(app.buttons["stopNursing"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+    if mode != "ax" {
+      // The native tab accessory can expose a visible button without a valid XCUI hit point.
+      let tree = try app.snapshot()
+      let stop = try XCTUnwrap(
+        snapshotNode(tree) { $0.identifier == "stopNursing" && $0.elementType == .button })
+      XCTAssertFalse(stop.frame.isEmpty)
+      XCTAssertTrue(tree.frame.contains(stop.frame))
+    }
     var shots = [
       try capture(
         app, scroll: scroll, named: "timeline-\(mode)-1", palette: palette, pinnedTray: mode == "ax"

@@ -216,26 +216,29 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
+  func snapshotNode(
+    _ node: any XCUIElementSnapshot, matching matches: (any XCUIElementSnapshot) -> Bool
+  ) -> (any XCUIElementSnapshot)? {
+    if matches(node) { return node }
+    for child in node.children {
+      if let match = snapshotNode(child, matching: matches) { return match }
+    }
+    return nil
+  }
+
+  @MainActor
   func assertPumpBannerClearance(_ app: XCUIApplication) throws {
     XCTAssertTrue(app.staticTexts["savedBanner"].waitForExistence(timeout: 10))
     let tree = try app.snapshot()
-    func find(
-      _ node: any XCUIElementSnapshot, matching matches: (any XCUIElementSnapshot) -> Bool
-    ) -> (any XCUIElementSnapshot)? {
-      if matches(node) { return node }
-      for child in node.children {
-        if let match = find(child, matching: matches) { return match }
-      }
-      return nil
+    let banner = snapshotNode(tree) {
+      $0.identifier == "savedBanner" && $0.label == "Pump saved on this iPhone"
     }
-
-    XCTAssertNotNil(
-      find(tree) { $0.identifier == "savedBanner" && $0.label == "Pump saved on this iPhone" },
-      "Pump-stop banner disappeared before the clearance check")
-    let scrollFrame = try XCTUnwrap(find(tree) { $0.elementType == .scrollView }?.frame)
+    XCTAssertNotNil(banner, "Pump-stop banner disappeared before the clearance check")
+    let scrollFrame = try XCTUnwrap(snapshotNode(tree) { $0.elementType == .scrollView }?.frame)
     let viewport = scrollFrame.intersection(tree.frame)
-    let trayFrame = try XCTUnwrap(find(tree) { $0.identifier == "logTray" }?.frame)
-    let estimateFrame = try XCTUnwrap(find(tree) { $0.identifier == "nextFeedEstimate" }?.frame)
+    let trayFrame = try XCTUnwrap(snapshotNode(tree) { $0.identifier == "logTray" }?.frame)
+    let estimateFrame = try XCTUnwrap(
+      snapshotNode(tree) { $0.identifier == "nextFeedEstimate" }?.frame)
     XCTAssertFalse(trayFrame.isEmpty)
     XCTAssertFalse(estimateFrame.isEmpty)
     XCTAssertTrue(viewport.contains(estimateFrame))
