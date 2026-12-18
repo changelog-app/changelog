@@ -91,11 +91,16 @@ struct LiveMembershipClient: MembershipClient {
     }
   }
 
-  private func status(_ database: PostgrestClient, _ logID: UUID) async throws -> MembershipStatus {
-    try await database.rpc("membership_status", params: scope(logID)).execute().value
+  private func endpoint(_ database: PostgrestClient) throws -> PostgrestMembership {
+    guard let caller = userID else { throw MembershipError.unavailable }
+    return PostgrestMembership(database: database, caller: caller, practice: practice)
   }
 
-  func myStatus(logID: UUID) async throws -> MembershipStatus {
+  private func status(_ database: PostgrestClient, _ logID: UUID) async throws -> MembershipStatus {
+    try await database.membershipStatus(logID: logID, practice: practice)
+  }
+
+  func membership(logID: UUID) async throws -> MembershipStatus {
     try await request { try await status($0, logID) }
   }
 
@@ -120,61 +125,33 @@ struct LiveMembershipClient: MembershipClient {
     }
   }
 
-  func approve(logID: UUID, userID: UUID, joinID: UUID) async throws {
+  func approve(logID: UUID, userID: UUID) async throws {
     try await request { database in
       try await requireOwner(database, logID)
-      try await database.rpc(
-        "approve_member", params: ["log_id": logID, "user_id": userID, "join_id": joinID]
-      ).execute()
+      try await database.rpc("approve_member", params: ["log_id": logID, "user_id": userID])
+        .execute()
     }
   }
 
   func decline(logID: UUID, userID: UUID, joinID: UUID) async throws {
-    try await removeMember(logID: logID, userID: userID, joinID: joinID, pendingOnly: true)
+    try await request {
+      try await endpoint($0).removeMember(
+        logID: logID, userID: userID, joinID: joinID, pendingOnly: true)
+    }
   }
 
-  func remove(logID: UUID, userID: UUID, joinID: UUID) async throws {
-    try await removeMember(logID: logID, userID: userID, joinID: joinID, pendingOnly: false)
-  }
-
-  private func removeMember(
-    logID: UUID, userID: UUID, joinID: UUID, pendingOnly: Bool
-  ) async throws {
-    guard let caller = self.userID, caller != userID else { throw MembershipError.forbidden }
-    try await request { database in
-      try await requireOwner(database, logID)
-      var query = database.from("members").delete().eq("log_id", value: logID)
-        .eq("user_id", value: userID).eq("role", value: "member").eq("caregiver_id", value: joinID)
-      if pendingOnly { query = query.eq("status", value: "pending") }
-      let deleted: [PendingCaregiver] = try await query.select("user_id,display_name,caregiver_id")
-        .execute().value
-      guard deleted.count == 1 else { throw MembershipError.forbidden }
+  func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+    try await request {
+      try await endpoint($0).removeMember(logID: logID, userID: userID, joinID: joinID)
     }
   }
 
   func leave(logID: UUID, joinID: UUID) async throws {
-    guard let caller = userID else { throw MembershipError.unavailable }
-    try await request { database in
-      let current = try await status(database, logID)
-      guard current == .active || current == .pending else { throw MembershipError.forbidden }
-      let deleted: [PendingCaregiver] = try await database.from("members").delete()
-        .eq("log_id", value: logID).eq("user_id", value: caller).eq("role", value: "member")
-        .eq("caregiver_id", value: joinID).select("user_id,display_name,caregiver_id").execute()
-        .value
-      guard deleted.count == 1 else { throw MembershipError.forbidden }
-    }
+    try await request { try await endpoint($0).leave(logID: logID, joinID: joinID) }
   }
 
   func deleteLog(logID: UUID) async throws {
-    struct Deleted: Decodable { let id: UUID }
-    guard let caller = userID else { throw MembershipError.unavailable }
-    try await request { database in
-      try await requireOwner(database, logID)
-      let deleted: [Deleted] = try await database.from("logs").delete()
-        .eq("id", value: logID).eq("owner_id", value: caller).eq("practice", value: practice)
-        .select("id").execute().value
-      guard deleted.count == 1 else { throw MembershipError.forbidden }
-    }
+    try await request { try await endpoint($0).deleteLog(logID: logID) }
   }
 
   func fetchLines(logID: UUID) async throws -> [String] {

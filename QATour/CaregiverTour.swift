@@ -170,6 +170,7 @@ extension QATourTests {
       press(element("accountSignIn"))
       press(app.buttons["caregiverSubmit"])
       XCTAssertTrue(element("caregiverWaiting").waitForExistence(timeout: 5))
+      XCTAssertFalse(app.buttons["caregiverLeave"].exists)
       XCTAssertFalse(app.buttons["caregiverAdd"].exists)
       XCTAssertFalse(app.buttons["caregiverArchive"].exists)
     }

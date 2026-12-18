@@ -6,6 +6,34 @@ import Supabase
   import FoundationNetworking
 #endif
 
+extension SupabaseSyncTransport {
+  private func endpoint(_ database: PostgrestClient) -> PostgrestMembership {
+    PostgrestMembership(database: database, caller: scope.accountID, practice: true)
+  }
+
+  func membership(logID: UUID) async throws -> MembershipStatus {
+    guard logID == scope.logID else { throw SyncFailure.unauthorized }
+    return try await authenticated(scope: scope) { try await endpoint($0).membership(logID: logID) }
+  }
+
+  func leave(logID: UUID, joinID: UUID) async throws {
+    guard logID == scope.logID, joinID == caregiverID else { throw SyncFailure.unauthorized }
+    try await request(scope: scope) { try await endpoint($0).leave(logID: logID, joinID: joinID) }
+  }
+
+  func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+    guard logID == scope.logID else { throw SyncFailure.unauthorized }
+    try await request(scope: scope) {
+      try await endpoint($0).removeMember(logID: logID, userID: userID, joinID: joinID)
+    }
+  }
+
+  func deleteLog(logID: UUID) async throws {
+    guard logID == scope.logID else { throw SyncFailure.unauthorized }
+    try await request(scope: scope) { try await endpoint($0).deleteLog(logID: logID) }
+  }
+}
+
 private struct SyncEnrollment: Decodable {
   let caregiverID: UUID
   enum CodingKeys: String, CodingKey { case caregiverID = "caregiver_id" }
@@ -84,11 +112,20 @@ struct SupabaseSyncTransport: LiveSyncTransport {
   func request<T>(
     scope requested: SyncScope, _ body: (PostgrestClient) async throws -> T
   ) async throws -> T {
+    try await authenticated(scope: requested) { pinned in
+      try await verifyEnrollment(using: pinned)
+      try checkAccount()
+      return try await body(pinned)
+    }
+  }
+
+  private func authenticated<T>(
+    scope requested: SyncScope, _ body: (PostgrestClient) async throws -> T
+  ) async throws -> T {
     guard requested == scope else { throw SyncFailure.unauthorized }
     do {
       try checkAccount()
       let pinned = try await database()
-      try await verifyEnrollment(using: pinned)
       try checkAccount()
       let result = try await body(pinned)
       try checkAccount()

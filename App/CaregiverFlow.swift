@@ -183,7 +183,7 @@ final class CaregiverFlow {
     try check(scope)
     guard let membership else {
       if let old = cached ?? record {
-        guard try await scope.client.myStatus(logID: old.logID) == .removed else {
+        guard try await scope.client.membership(logID: old.logID) == .none else {
           throw MembershipError.unavailable
         }
         try check(scope)
@@ -210,7 +210,6 @@ final class CaregiverFlow {
     try await showStatus(scope, value)
     return true
   }
-
 }
 
 extension CaregiverFlow {
@@ -234,7 +233,7 @@ extension CaregiverFlow {
         record.joinID == self.record?.joinID,
         !record.completed, record.choice == nil || record.choice == choice
       else { throw MembershipError.forbidden }
-      guard try await scope.client.myStatus(logID: record.logID) == .active else {
+      guard try await scope.client.membership(logID: record.logID) == .active else {
         throw MembershipError.forbidden
       }
       try self.check(scope)
@@ -269,7 +268,7 @@ extension CaregiverFlow {
 
 extension CaregiverFlow {
   func showStatus(_ scope: Scope, _ record: CaregiverMembershipRecord) async throws {
-    let status = try await scope.client.myStatus(logID: record.logID)
+    let status = try await scope.client.membership(logID: record.logID)
     try check(scope)
     switch status {
     case .owner:
@@ -286,7 +285,7 @@ extension CaregiverFlow {
       eligibleMembership = nil
       page = .waiting
     case .active: try await showActive(scope, record)
-    case .removed:
+    case .none:
       try await endSharing(scope, record)
     }
   }

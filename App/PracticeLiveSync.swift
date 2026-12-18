@@ -126,7 +126,13 @@ final class PracticeLiveSync {
       guard current(session), !Task.isCancelled else { return }
       delayed?.cancel()
       do {
-        try await session.synchronize()
+        let state = try await session.synchronize()
+        if state.sharingEnded {
+          guard current(session), let membership, let flow else { return }
+          // Ending sharing cancels the pass. Finish the durable cleanup outside it.
+          await Task { await flow.finishEndedMembership(membership) }.value
+          continue
+        }
         await reload(session)
       } catch {
         guard current(session), !Task.isCancelled else { return }

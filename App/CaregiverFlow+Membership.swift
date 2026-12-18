@@ -39,8 +39,10 @@ extension CaregiverFlow {
         throw MembershipError.forbidden
       }
       if approve {
-        try await scope.client.approve(
-          logID: record.logID, userID: member.id, joinID: member.joinID)
+        let current = try await scope.client.pendingMembers(logID: record.logID)
+        try self.check(scope)
+        guard current.contains(member) else { throw MembershipError.forbidden }
+        try await scope.client.approve(logID: record.logID, userID: member.id)
       } else {
         try await scope.client.decline(
           logID: record.logID, userID: member.id, joinID: member.joinID)
@@ -57,16 +59,20 @@ extension CaregiverFlow {
         throw MembershipError.forbidden
       }
       switch (action, self.page) {
-      case (.leave, .waiting), (.leave, .choice), (.leave, .resuming), (.leave, .joined):
+      case (.leave, .choice), (.leave, .resuming), (.leave, .joined):
         try await scope.client.leave(logID: record.logID, joinID: enrollment)
       case (.delete, .owner):
         try await scope.client.deleteLog(logID: record.logID)
       case (.remove(let target), .owner) where self.members.contains(target):
-        try await scope.client.remove(logID: record.logID, userID: target.id, joinID: target.joinID)
+        try await scope.client.removeMember(
+          logID: record.logID, userID: target.id, joinID: target.joinID)
         try self.check(scope)
         try await self.updateRoster(scope, record)
         return
       default: throw MembershipError.forbidden
+      }
+      guard try await scope.client.membership(logID: record.logID) == .none else {
+        throw MembershipError.unavailable
       }
       try self.check(scope)
       try await self.endSharing(scope, record)
@@ -113,9 +119,9 @@ extension CaregiverFlow {
     let failure = "Couldn't sync. Tap to retry."
     do {
       let scope = try scope()
-      let status = try await scope.client.myStatus(logID: old.logID)
+      let status = try await scope.client.membership(logID: old.logID)
       guard unchanged() else { return }
-      if status == .removed {
+      if status == .none {
         await run("Couldn’t finish ending sharing. Refresh to try again.") {
           try await self.endSharing(scope, old)
         }

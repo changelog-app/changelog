@@ -143,7 +143,6 @@ extension CaregiversScreen {
         "Ask your partner to open Caregivers and approve your request. Your entries haven’t been shared."
       )
       refreshButton
-      exitButton(.leave)
     case .choice(let summary):
       heading(Self.prompt(summary), id: "caregiverSummary")
       Text(

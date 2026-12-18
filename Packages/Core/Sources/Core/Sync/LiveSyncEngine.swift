@@ -6,6 +6,8 @@ actor LiveSyncEngine {
   let transport: any LiveSyncTransport
   let author: UUID
   private var active = true
+  private var sharingEnded = false
+  private var cleared = false
   private var journalOperations = 0
   private var drains: [CheckedContinuation<Void, Never>] = []
   private var failed: Set<UUID> = []
@@ -53,7 +55,7 @@ actor LiveSyncEngine {
   }
 
   func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
-    guard event.by == author else { throw SyncFailure.unauthorized }
+    guard !sharingEnded, event.by == author else { throw SyncFailure.unauthorized }
     return try await withJournal { [scope] in try $0.appendPractice(event, scope: scope) }
   }
 
@@ -62,6 +64,7 @@ actor LiveSyncEngine {
   }
 
   func snapshot() async throws -> SyncStateSnapshot {
+    if sharingEnded { return .ended }
     var snapshot = try await withJournal { [scope, author, failed, catchUpFailed] in
       try $0.scopedSnapshot(scope, author: author, failed: failed, catchUpFailed: catchUpFailed)
     }
@@ -82,13 +85,38 @@ actor LiveSyncEngine {
   }
 
   func receive(_ row: SyncRow, scope source: SyncScope) async throws {
-    guard active, source == scope else { return }
+    guard active, !sharingEnded, source == scope else { return }
     guard Journal.remoteID(row.line) == row.cursor.id else { throw SyncFailure.invalidResponse }
     try await withJournal { [scope] in try $0.mergeScoped([row.line], scope: scope) }
   }
 
-  func runPass(only eligible: Set<UUID>?) async throws -> SyncStateSnapshot {
+  private func canSynchronize() async throws -> Bool {
     try checkActive()
+    if !sharingEnded {
+      do {
+        let status = try await transport.membership(logID: scope.logID)
+        try checkActive()
+        guard status != .pending else { throw SyncFailure.unauthorized }
+        sharingEnded = status == .none
+      } catch {
+        try checkActive()
+        lastError = error as? SyncFailure ?? .unavailable
+        catchUpFailed = true
+        return false
+      }
+    }
+    if sharingEnded {
+      if !cleared {
+        try await withJournal { [scope] in try $0.clearSyncState(scope) }
+        cleared = true
+      }
+      return false
+    }
+    return true
+  }
+
+  func runPass(only eligible: Set<UUID>?) async throws -> SyncStateSnapshot {
+    guard try await canSynchronize() else { return try await snapshot() }
     let outgoing = try await withJournal { [scope, author] in
       try $0.scopedPending(scope, author: author, only: eligible)
     }

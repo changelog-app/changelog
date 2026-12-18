@@ -4,6 +4,25 @@ import Testing
 @testable import Core
 
 private actor LiveStore: LiveSyncTransport {
+  let endpoint: (any MembershipTransport)?
+  private var membershipFailure: SyncFailure?
+  init(endpoint: (any MembershipTransport)? = nil) { self.endpoint = endpoint }
+
+  func failMembership(_ failure: SyncFailure?) { membershipFailure = failure }
+  func membership(logID: UUID) async throws -> MembershipStatus {
+    if let membershipFailure { throw membershipFailure }
+    return try await endpoint?.membership(logID: logID) ?? .active
+  }
+  func leave(logID: UUID, joinID: UUID) async throws {
+    try await #require(endpoint).leave(logID: logID, joinID: joinID)
+  }
+  func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+    try await #require(endpoint).removeMember(logID: logID, userID: userID, joinID: joinID)
+  }
+  func deleteLog(logID: UUID) async throws {
+    try await #require(endpoint).deleteLog(logID: logID)
+  }
+
   var rows: [SyncRow] = []
   var uploads: [UUID] = []
   var summaries: [SyncSummary] = []
@@ -77,6 +96,78 @@ struct LiveSyncTests {
     )
   }
 
+}
+
+extension LiveSyncTests {
+  enum Exit: CaseIterable { case leave, remove, delete }
+
+  @Test(arguments: Exit.allCases)
+  func onlyConfirmedAbsenceEndsSync(_ exit: Exit) async throws {
+    try await withJournalFile { url in
+      let hub = InMemorySyncHub(
+        logID: scope.logID, members: [scope.accountID: SyncSession.partnerID])
+      let owner = hub.endpoint(phone: SyncSession.youID)
+      let member = hub.endpoint(phone: scope.accountID)
+      let store = LiveStore(endpoint: member)
+      let journal = Journal(practiceURL: url, readBack: nil)
+      let live = try session(journal, store)
+      let partner = try row(1)
+      await store.add(partner)
+      try await live.synchronize()
+      let saved = try await journal.scopedState(scope)
+      let local = CareEvent(kind: .diaper(.wet), by: live.caregiverID)
+      _ = try await live.appendPractice(local)
+      let bytes = try Data(contentsOf: url)
+
+      switch exit {
+      case .leave: try await member.leave(logID: scope.logID, joinID: SyncSession.partnerID)
+      case .remove:
+        try await owner.removeMember(
+          logID: scope.logID, userID: scope.accountID, joinID: SyncSession.partnerID)
+      case .delete: try await owner.deleteLog(logID: scope.logID)
+      }
+      for failure in [SyncFailure.unavailable, .authentication] {
+        await store.failMembership(failure)
+        let report = try await live.synchronize()
+        #expect(!report.sharingEnded && report.aggregate == .failed)
+        #expect(report.pendingIDs.contains(local.id))
+        #expect(try await live.diagnostics().lastErrorCode == failure.rawValue)
+        let kept = try await journal.scopedState(scope)
+        #expect(kept.confirmed == saved.confirmed && kept.cursor == saved.cursor)
+      }
+      await store.failMembership(nil)
+      #expect(try await live.synchronize().sharingEnded)
+      let cleared = try await journal.scopedState(scope)
+      #expect(cleared.confirmed.isEmpty && cleared.cursor == nil && cleared.lastSync == nil)
+      try await live.receive(row(2), scope: scope)
+      #expect(try await live.synchronize().sharingEnded)
+      #expect(await store.uploads.isEmpty)
+      #expect(try Data(contentsOf: url) == bytes)
+      #expect(try await member.membership(logID: scope.logID) == .none)
+      #expect(try await owner.membership(logID: scope.logID) == (exit == .delete ? .none : .owner))
+      await #expect(throws: SyncFailure.unauthorized) { try await member.upload([partner.line]) }
+      await #expect(throws: SyncFailure.unauthorized) { try await member.catchUp(after: nil) }
+    }
+  }
+
+  @Test func disabledRealJournalNeverSubmitsPendingBytesToLiveTransport() async throws {
+    try await withJournalFile { url in
+      let real = Journal(url: url)
+      let privateEntry = CareEvent(kind: .note("Synthetic private entry"), by: SyncSession.youID)
+      try await real.append(privateEntry)
+      let store = LiveStore()
+      #expect(!SyncPolicy.realDataEnabled)
+      await #expect(throws: SyncSessionError.realDataBlocked) {
+        try await session(real, store).synchronize()
+      }
+      #expect(await store.uploads.isEmpty)
+      #expect(try await real.pendingIDs() == [privateEntry.id])
+    }
+  }
+
+}
+
+extension LiveSyncTests {
   @Test func endingSharingForgetsOnlyThatScopesCheckpoint() async throws {
     try await withJournalFile { url in
       let journal = Journal(practiceURL: url, readBack: nil)

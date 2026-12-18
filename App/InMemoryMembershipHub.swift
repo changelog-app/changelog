@@ -1,4 +1,5 @@
 #if DEBUG
+  import Core
   import Foundation
 
   @MainActor
@@ -64,7 +65,7 @@
       }
 
       private func requireOwner(_ logID: UUID) throws {
-        guard try myStatus(logID: logID) == .owner else { throw MembershipError.forbidden }
+        guard try membership(logID: logID) == .owner else { throw MembershipError.forbidden }
       }
 
       func recoverLog(caregiverID: UUID) throws -> RecoveredMembership? {
@@ -129,8 +130,11 @@
         }.sorted { $0.id.uuidString < $1.id.uuidString }
       }
 
-      func approve(logID: UUID, userID: UUID, joinID: UUID) throws {
-        try requirePending(logID, userID, joinID)
+      func approve(logID: UUID, userID: UUID) throws {
+        try requireOwner(logID)
+        guard hub.logs[logID]?.members[userID]?.status == .pending else {
+          throw MembershipError.forbidden
+        }
         hub.logs[logID]?.members[userID]?.status = .active
       }
 
@@ -149,15 +153,15 @@
       }
 
       func leave(logID: UUID, joinID: UUID) throws {
-        let current = try myStatus(logID: logID)
+        let current = try membership(logID: logID)
         let id = try caller()
-        guard current == .active || current == .pending,
+        guard current == .active,
           hub.logs[logID]?.members[id]?.joinID == joinID
         else { throw MembershipError.forbidden }
         hub.logs[logID]?.members.removeValue(forKey: id)
       }
 
-      func remove(logID: UUID, userID: UUID, joinID: UUID) throws {
+      func removeMember(logID: UUID, userID: UUID, joinID: UUID) throws {
         try requireOwner(logID)
         guard let member = hub.logs[logID]?.members[userID], member.joinID == joinID,
           member.status == .pending || member.status == .active
@@ -171,15 +175,15 @@
         hub.invites = hub.invites.filter { $0.value.logID != logID }
       }
 
-      func myStatus(logID: UUID) throws -> MembershipStatus {
+      func membership(logID: UUID) throws -> MembershipStatus {
         let id = try caller()
         try hub.checkStatus()
-        guard let log = hub.logs[logID], log.practice == practice else { return .removed }
-        return log.members[id]?.status ?? .removed
+        guard let log = hub.logs[logID], log.practice == practice else { return .none }
+        return log.members[id]?.status ?? .none
       }
 
       func fetchLines(logID: UUID) throws -> [String] {
-        let status = try myStatus(logID: logID)
+        let status = try membership(logID: logID)
         guard status == .owner || status == .active else { throw MembershipError.forbidden }
         return hub.logs[logID]!.lines
       }

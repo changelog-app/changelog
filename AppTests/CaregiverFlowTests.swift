@@ -45,8 +45,7 @@ import Testing
       await flow.choose(.add)
       #expect(try await journal.load() == original)
 
-      let pending = try await owner.pendingMembers(logID: logID)
-      try await owner.approve(logID: logID, userID: userID, joinID: #require(pending.first).joinID)
+      try await owner.approve(logID: logID, userID: userID)
       await flow.refresh()
       expectChoice(flow)
       #expect(try await journal.load() == original)
@@ -117,6 +116,39 @@ import Testing
     }
 
     enum ExitPath { case leave, remove, delete }
+
+    @Test func staleApprovalDoesNotApproveReplacementRequest() async throws {
+      let directory = try FileManager.default.url(
+        for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+      ).appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let hub = InMemoryMembershipHub()
+      let owner = hub.endpoint(userID: UUID())
+      let guestID = UUID()
+      let guest = hub.endpoint(userID: guestID)
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+      let flow = CaregiverFlow(
+        account: account, client: owner, directory: directory, project: "test",
+        realJournal: Journal(url: directory.appending(path: "events.jsonl")),
+        recoveryKey: { marker, _, _ in marker })
+      flow.startCreate()
+      await flow.submit(name: "Owner")
+      let log = try #require(flow.liveMembership).log
+      func request() async throws {
+        let invite = try await owner.createInvite(logID: log)
+        _ = try await guest.acceptInvite(
+          code: invite.code, displayName: "Guest", caregiverID: UUID())
+      }
+      try await request()
+      await flow.refresh()
+      let stale = try #require(flow.requests.first)
+      try await owner.decline(logID: log, userID: guestID, joinID: stale.joinID)
+      try await request()
+      await flow.decide(stale, approve: true)
+      let remaining = try await owner.pendingMembers(logID: log)
+      #expect(try #require(remaining.first).joinID != stale.joinID)
+    }
 
     private func join(_ owner: CaregiverFlow, _ guest: CaregiverFlow) async throws {
       owner.startCreate()

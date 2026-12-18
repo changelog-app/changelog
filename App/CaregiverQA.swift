@@ -175,15 +175,11 @@
 
     private func approveGuestIfRequested(in logID: UUID) async throws {
       guard approveGuest else { return }
-      let requests = try await peer.pendingMembers(logID: logID)
-      guard let guest = requests.first(where: { $0.id == localID }) else {
-        throw MembershipError.unavailable
-      }
-      try await peer.approve(logID: logID, userID: guest.id, joinID: guest.joinID)
+      try await peer.approve(logID: logID, userID: localID)
     }
 
-    func approve(logID: UUID, userID: UUID, joinID: UUID) async throws {
-      try await phone.approve(logID: logID, userID: userID, joinID: joinID)
+    func approve(logID: UUID, userID: UUID) async throws {
+      try await phone.approve(logID: logID, userID: userID)
     }
 
     func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
@@ -195,8 +191,8 @@
       try FileManager.default.removeItem(at: guestFile)
     }
 
-    func remove(logID: UUID, userID: UUID, joinID: UUID) async throws {
-      try await phone.remove(logID: logID, userID: userID, joinID: joinID)
+    func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+      try await phone.removeMember(logID: logID, userID: userID, joinID: joinID)
     }
 
     func deleteLog(logID: UUID) async throws {
@@ -207,14 +203,14 @@
       try await phone.decline(logID: logID, userID: userID, joinID: joinID)
     }
 
-    func myStatus(logID: UUID) async throws -> MembershipStatus {
-      let status = try await phone.myStatus(logID: logID)
+    func membership(logID: UUID) async throws -> MembershipStatus {
+      let status = try await phone.membership(logID: logID)
       // Revoke immediately after a successful read. Only a later check can see the removal.
       guard CaregiverQA.pollForRemoval, status == .active else { return status }
       let joined = try await practiceJournal().joinReceipt(logID: logID, joinID: logID)?.completed
       if joined == true, !removedByPeer {
         removedByPeer = true
-        try await peer.remove(logID: logID, userID: localID, joinID: logID)
+        try await peer.removeMember(logID: logID, userID: localID, joinID: logID)
         try FileManager.default.removeItem(at: guestFile)
       }
       return status
