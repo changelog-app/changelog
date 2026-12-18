@@ -181,9 +181,9 @@ class NightlyTests(unittest.TestCase):
         with patch.object(a, "api", api), patch.object(a, "write_json", lambda p, m, b: writes.append((p, b))):
             return a.nightly(REPO, now, sweep), writes
 
-    def test_dispatches_once_a_day_and_alarms_after_26_h_without_both_jobs(self):
+    def test_dispatches_once_a_day_and_alarms_after_26_h_without_both_jobs_passing(self):
         day = datetime(2026, 12, 19, 1, tzinfo=timezone.utc)
-        ran = [{"name": "build", "conclusion": "success"}, {"name": "qa-tour", "conclusion": "failure"}]
+        ran = [{"name": "build", "conclusion": "success"}, {"name": "qa-tour", "conclusion": "success"}]
         today = {"id": 2, "run_attempt": 1, "status": "in_progress", "created_at": "2026-12-19T00:13:00Z"}
         yesterday = {"id": 1, "run_attempt": 1, "status": "completed", "created_at": "2026-12-18T00:13:00Z",
                      "updated_at": "2026-12-18T01:20:00Z"}
@@ -192,12 +192,13 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(self.run_nightly(day, [today, yesterday], ran), ("ok", []))  # Already dispatched today.
         self.assertEqual(self.run_nightly(day, [], sweep=False), ("ok", []))  # First 26 h after the switch: quiet.
         late = day + timedelta(hours=26)
-        result, writes = self.run_nightly(late, [yesterday], [{"name": "build", "conclusion": "success"},
-                                                            {"name": "qa-tour", "conclusion": "skipped"}], sweep=False)
-        self.assertEqual(result, "missed")
+        for tour in ("skipped", "failure", "cancelled"):  # Run 50267891174: 60-min cancel, unvalidated upload.
+            result, writes = self.run_nightly(late, [yesterday], [{"name": "build", "conclusion": "success"},
+                                                                {"name": "qa-tour", "conclusion": tour}], sweep=False)
+            self.assertEqual(result, "missed", tour)
         [(path, body)] = writes
         self.assertEqual(path, f"repos/{REPO}/issues/147/comments")
-        self.assertTrue(body["body"].startswith("Nightly CodeQL build and qa-tour have not both run since the switch"))
+        self.assertTrue(body["body"].startswith("Nightly CodeQL build and qa-tour have not both passed since the switch"))
         posted = {"user": {"id": a.BOT_ID}, "created_at": "x", "updated_at": "x", "body": body["body"]}
         self.assertEqual(self.run_nightly(late, [yesterday], [], sweep=False, comments=[posted]), ("ok", []))  # Once a day.
         recent = yesterday | {"updated_at": "2026-12-20T01:30:00Z"}
