@@ -32,13 +32,7 @@ final class ShippedFlowsTests: XCTestCase {
       try tour.require(tour.app.staticTexts["No entries yet."])
     }
     tour.step("widget-opens-today") {
-      try tour.check(tour.tab("Timeline").isSelected, "Expected Timeline before widget URL")
-      XCUIDevice.shared.press(.home)
-      let url = try XCTUnwrap(URL(string: "changelog://today"))
-      tour.app.open(url)
-      try tour.require(tour.app.buttons["logBottle"])
-      try tour.check(tour.tab("Today").isSelected, "Widget URL did not select Today")
-      try widgetFromSheet(tour, url: url)
+      try widgetLinks(tour)
     }
     settings(tour)
     account(tour)

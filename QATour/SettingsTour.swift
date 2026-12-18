@@ -2,8 +2,18 @@ import XCTest
 
 extension ShippedFlowsTests {
   @MainActor
-  func widgetFromSheet(_ tour: QATour, url: URL) throws {
+  func widgetLinks(_ tour: QATour) throws {
     let app = tour.app
+    try tour.check(tour.tab("Timeline").isSelected, "Expected Timeline before widget URL")
+    XCUIDevice.shared.press(.home)
+    app.open(try XCTUnwrap(URL(string: "changelog://today?extra=1")))
+    try tour.require(app.navigationBars["Timeline"])
+    try tour.check(tour.tab("Timeline").isSelected, "Unexpected widget URL changed tabs")
+    let url = try XCTUnwrap(URL(string: "changelog://today"))
+    XCUIDevice.shared.press(.home)
+    app.open(url)
+    try tour.require(app.buttons["logBottle"])
+    try tour.check(tour.tab("Today").isSelected, "Widget URL did not select Today")
     try tour.press(app.buttons["settings"])
     let done = app.buttons["settingsDone"]
     try tour.require(done)
