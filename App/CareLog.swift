@@ -75,7 +75,7 @@ struct SnapshotPublisher: Sendable {
   static let disabled = Self(write: { _ in }, reload: {}, enabled: false)
 
   let write: @Sendable (WidgetSnapshot) throws -> Void
-  let reload: @Sendable () -> Void
+  var reload: @Sendable () -> Void
   var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
   var preferences: @Sendable () -> (intervalMinutes: Int, volumeUnit: VolumeUnit) = {
     Self.preferences(in: .standard)
@@ -95,6 +95,16 @@ struct SnapshotPublisher: Sendable {
     reload: requestReload,
     publishNursingRunning: NursingRunningFlag.publish)
 
+  static func reloadNow() {
+    WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+  }
+
+  func finishPublication() async {
+    await withCheckedContinuation { continuation in
+      queue.async { continuation.resume() }
+    }
+  }
+
   private static func requestReload() {
     let scheduled = reloadPending.withLock { pending in
       defer { pending = true }
@@ -103,7 +113,7 @@ struct SnapshotPublisher: Sendable {
     guard !scheduled else { return }
     live.queue.asyncAfter(deadline: .now() + .milliseconds(250)) {
       reloadPending.withLock { $0 = false }
-      WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+      reloadNow()
     }
   }
 

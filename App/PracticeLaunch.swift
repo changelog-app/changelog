@@ -60,7 +60,8 @@
         // Unsigned QA builds have neither an App Group nor a readable widget.
         if !CareWidgetFile.hasContainer { return }
       #endif
-      try await CareWidgetFile.select(.practice, reload: SnapshotPublisher.live.reload)
+      try await CareWidgetFile.select(.practice, reload: {})
+      SnapshotPublisher.reloadNow()
     }
 
     private static func upload(_ event: CareEvent, via transport: any SyncTransport) async throws {

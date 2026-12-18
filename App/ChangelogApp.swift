@@ -33,7 +33,7 @@ private struct LocalJournalRoot: View {
 
   var body: some View {
     PebbleRoot(store: store)
-      .task { try? await CareWidgetFile.select(.real, reload: SnapshotPublisher.live.reload) }
+      .task { try? await CareWidgetFile.select(.real, reload: SnapshotPublisher.reloadNow) }
   }
 }
 

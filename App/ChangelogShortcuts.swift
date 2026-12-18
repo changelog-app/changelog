@@ -9,7 +9,12 @@ struct ShortcutEnvironment {
   let publisher: SnapshotPublisher
   var protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
 
-  static var live: Self { Self(journal: CareJournal.shared, defaults: .standard, publisher: .live) }
+  static var live: Self {
+    // Background intents can be suspended as soon as they return their reply.
+    var publisher = SnapshotPublisher.live
+    publisher.reload = SnapshotPublisher.reloadNow
+    return Self(journal: CareJournal.shared, defaults: .standard, publisher: publisher)
+  }
 
   func volume(_ amount: Double) -> Volume {
     let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
@@ -30,6 +35,7 @@ struct ShortcutEnvironment {
         CareEvent(date: date, kind: kind), journal: journal, publisher: publisher,
         protectedDataAvailable: protectedDataAvailable)
     }
+    if case .saved = result { await publisher.finishPublication() }
     if case .alreadyStopped = result {
       // Siri and control replies keep their copy; the "already stopped" banner lands in idea 5.
       let summary = try? await Core.Summary(events: journal.load())
@@ -183,6 +189,7 @@ struct TimerStops {
       let stops = try await CareLog.stopObserved(
         nursingID: observedNursing?.id, pumpID: observedPump?.id, at: .now, journal: env.journal,
         publisher: env.publisher)
+      if !stops.isEmpty { await env.publisher.finishPublication() }
       if stops.count == 2 { return "Both stopped and saved on this iPhone." }
       if let stop = stops.first {
         switch (stop.kind, observedNursing, observedPump) {

@@ -8,8 +8,7 @@ import Testing
 struct CareControlIntentTests {
   private final class FlagProbe: Sendable {
     private let storage = Mutex<[Bool]>([])
-    let queue = DispatchQueue(label: "FlagProbe")
-    var writes: [Bool] { queue.sync { storage.withLock { $0 } } }
+    var writes: [Bool] { storage.withLock { $0 } }
     func publish(_ value: Bool) { storage.withLock { $0.append(value) } }
   }
 
@@ -24,7 +23,7 @@ struct CareControlIntentTests {
       self.suite = suite
       url = FileManager.default.temporaryDirectory.appending(path: "\(suite)/events.jsonl")
       let publisher = SnapshotPublisher(
-        write: { _ in }, reload: {}, publishNursingRunning: flags.publish, queue: flags.queue)
+        write: { _ in }, reload: {}, publishNursingRunning: flags.publish)
       let journal: Journal
       if let readBack {
         journal = Journal(url: url, readBack: readBack)
