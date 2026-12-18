@@ -35,8 +35,9 @@ their original event shape: `id`, `date` (Foundation seconds) and tagged `kind`.
 
 The preview counts events, including hidden history. Its range spans event dates,
 not the time the backup was shared. For a shared ID, compare decoded events,
-including the clock, stored value and unit. Skip exact matches. Reject different
-content even if the quantities are equivalent. A restore never replaces the journal
+including the clock, stored value and unit. Skip exact matches. For example, a
+pre-upgrade backup with `4.2 kilograms` conflicts with `4200 grams` under the same ID;
+restoring that backup to an empty journal keeps `4.2 kilograms`. A restore never replaces the journal
 with only the imported entries. The backup must replay on its own: a correction
 cannot target an entry found only on the destination phone. Restore keeps each
 history’s replay order, using shared IDs as anchors and local events first on

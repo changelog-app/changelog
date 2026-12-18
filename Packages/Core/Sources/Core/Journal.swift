@@ -64,7 +64,6 @@ public actor Journal {
   let readBack: @Sendable (URL, UInt64) throws -> Data
   let isolatedPractice: Bool
   let staged: StagedWrite
-  var checkedGrowthMigration = false
 
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
     self.init(url: url, now: now, staged: StagedWrite())
@@ -374,7 +373,6 @@ extension Journal {
       try Self.createEmptyFile(at: url)
     }
     try Self.verifyProtection(at: url)
-    try migrateGrowthOnOpen()
   }
 
   static func verifyProtection(at url: URL) throws {

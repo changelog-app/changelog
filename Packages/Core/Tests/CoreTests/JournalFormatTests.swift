@@ -10,6 +10,28 @@ struct JournalFormatTests {
     #"{"id":"\#(id)", "v":\#(version),"by":null,"hlc":[10,0],\#(fields)}"#
   }
 
+  @Test func mixedGrowthBackupPreservesStoredUnitsAndJournalBytes() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      try await journal.prepareFile()
+      let fields =
+        #""at":11,"type":"growth","measurement":{"weight":{"unit":"pounds","value":9.25}}"#
+      let bytes = Data((line(fields) + "\n").utf8)
+      try bytes.write(to: url)
+      let events = try await journal.eventsForBackup()
+      guard case .growth(let growth) = try #require(events.first).kind else {
+        Issue.record("Expected growth event")
+        return
+      }
+      #expect(growth.weight?.unit == .pounds && growth.weight?.value == 9.25)
+      #expect(try await journal.load().elementsEqual(events, by: CareEvent.sameRecord))
+      #expect(try Data(contentsOf: url) == bytes)
+      let siblings = try FileManager.default.contentsOfDirectory(
+        atPath: url.deletingLastPathComponent().path)
+      #expect(siblings == [url.lastPathComponent])
+    }
+  }
+
   @Test func appendPreservesMixedHistoryVerbatimAndCountsSkipsPerReplay() async throws {
     try await withJournalFile { url in
       let legacy =

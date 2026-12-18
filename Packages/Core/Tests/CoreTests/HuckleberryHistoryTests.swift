@@ -4,7 +4,8 @@ import Testing
 @testable import Core
 
 struct HuckleberryHistoryTests {
-  @Test func legacyWeightReimportSkipsDeletedRootButRejectsNearMiss() async throws {
+  @Test(arguments: [false, true])
+  func legacyWeightReimportSkipsDeletedRootButRejectsNearMiss(migrate: Bool) async throws {
     let csv = """
       Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By
       Growth,2026-01-05 10:00,,,7.85lbs.oz,,,,
@@ -18,22 +19,36 @@ struct HuckleberryHistoryTests {
       """
     try await withJournalFile { url in
       let journal = Journal(url: url)
-      _ = try await journal.load()
+      try await journal.prepareFile()
       try Data(legacy.utf8).write(to: url)
       let preview = try await journal.previewImport(input)
       #expect(preview.count == 0 && preview.alreadyImported == 1)
       let root = try #require(UUID(uuidString: id))
       try await journal.append(
         CareEvent(kind: .correction(entryID: root, replacement: nil, observed: [root])))
-      let afterDelete = try await journal.previewImport(input)
+      let reopened = Journal(url: url)
+      if migrate {
+        try await reopened.upgradeGrowthStorage()
+        #expect(try String(contentsOf: url, encoding: .utf8).contains(#""unit":"grams""#))
+      }
+      let before = try Data(contentsOf: url)
+      let afterDelete = try await reopened.previewImport(input)
       #expect(afterDelete.count == 0 && afterDelete.alreadyImported == 1)
-      #expect(try await journal.confirmImport(afterDelete) == 0)
-      #expect(Timeline(events: try await journal.load()).entries.isEmpty)
-
+      #expect(try await reopened.confirmImport(afterDelete) == 0)
+      #expect(Timeline(events: try await reopened.load()).entries.isEmpty)
+      #expect(try Data(contentsOf: url) == before)
+    }
+    try await withJournalFile { url in
       let different = legacy.replacingOccurrences(of: "7.85}", with: "\(Double(7.85).nextDown)}")
+      try await Journal(url: url).prepareFile()
       try Data(different.utf8).write(to: url)
-      await #expect(throws: JournalError.restoreConflict) { try await journal.previewImport(input) }
-      #expect(try Data(contentsOf: url) == Data(different.utf8))
+      let reopened = Journal(url: url)
+      if migrate { try await reopened.upgradeGrowthStorage() }
+      let before = try Data(contentsOf: url)
+      await #expect(throws: JournalError.restoreConflict) {
+        try await reopened.previewImport(input)
+      }
+      #expect(try Data(contentsOf: url) == before)
     }
   }
 

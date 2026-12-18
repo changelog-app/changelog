@@ -29,13 +29,6 @@ public struct Weight: Codable, Equatable, Sendable {
     self.unit = representable ? .grams : unit
   }
 
-  public init(from decoder: Decoder) throws {
-    let fields = try decoder.container(keyedBy: CodingKeys.self)
-    try self.init(
-      value: fields.decode(Double.self, forKey: .value),
-      unit: fields.decode(WeightUnit.self, forKey: .unit))
-  }
-
   public func value(in target: WeightUnit) -> Double {
     guard target != unit else { return value }
     if unit == .grams { return value / target.gramsPerUnit }
@@ -60,13 +53,6 @@ public struct Length: Codable, Equatable, Sendable {
     self.unit = representable ? .centimeters : unit
   }
 
-  public init(from decoder: Decoder) throws {
-    let fields = try decoder.container(keyedBy: CodingKeys.self)
-    try self.init(
-      value: fields.decode(Double.self, forKey: .value),
-      unit: fields.decode(LengthUnit.self, forKey: .unit))
-  }
-
   public func value(in target: LengthUnit) -> Double {
     guard target != unit else { return value }
     return target == .centimeters ? value * 2.54 : value / 2.54
@@ -88,7 +74,7 @@ public struct GrowthMeasurement: Codable, Equatable, Sendable {
     isValid(preserving: nil)
   }
 
-  /// An edit can keep an untouched legacy value too large for the base unit.
+  /// An edit can keep an untouched legacy value in its stored unit.
   public func isValid(preserving original: GrowthMeasurement?) -> Bool {
     let values = [weight?.value, length?.value, headCircumference?.value].compactMap { $0 }
     guard !values.isEmpty, values.allSatisfy({ $0.isFinite && $0 > 0 }) else { return false }
@@ -96,5 +82,28 @@ public struct GrowthMeasurement: Codable, Equatable, Sendable {
     if let length, length.unit != .centimeters && length != original?.length { return false }
     guard let head = headCircumference else { return true }
     return head.unit == .centimeters || head == original?.headCircumference
+  }
+
+  var canonicalized: Self {
+    Self(
+      weight: weight.map { Weight(value: $0.value, unit: $0.unit) },
+      length: length.map { Length(value: $0.value, unit: $0.unit) },
+      headCircumference: headCircumference.map { Length(value: $0.value, unit: $0.unit) })
+  }
+}
+
+extension CareEvent {
+  var canonicalizingGrowth: Self {
+    let updated: Kind
+    switch kind {
+    case .growth(let measurement):
+      updated = .growth(measurement.canonicalized)
+    case .correction(let id, .growth(let date, let measurement), let observed):
+      updated = .correction(
+        entryID: id, replacement: .growth(date: date, measurement: measurement.canonicalized),
+        observed: observed)
+    default: return self
+    }
+    return Self(storedID: id, date: date, kind: updated, by: by, hlc: hlc)
   }
 }

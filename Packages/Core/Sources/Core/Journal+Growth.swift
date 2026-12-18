@@ -3,13 +3,30 @@ import Foundation
 extension Journal {
   static let growthCopyPrefix = "growth-history-"
 
-  func migrateGrowthOnOpen() throws {
-    guard !checkedGrowthMigration else { return }
+  private var growthReceipt: URL { url.appendingPathExtension("growth-v1") }
+
+  public var hasUpgradedGrowthStorage: Bool {
+    get throws {
+      guard !isolatedPractice, url.isFileURL else { throw JournalError.invalidLocation }
+      do {
+        try Self.verifyProtection(at: growthReceipt)
+        return true
+      } catch CocoaError.fileReadNoSuchFile {
+        return false
+      }
+    }
+  }
+
+  /// Upgrade local history before the first edit. Later imports retain their stored units.
+  public func upgradeGrowthStorage() throws {
+    guard try !hasUpgradedGrowthStorage else { return }
+    try prepareFile()
     let bytes = try Data(contentsOf: url)
     if let candidate = try Self.canonicalGrowthHistory(bytes, replay: Self.replay(bytes)) {
       try withGrowthOriginal(bytes) { try staged.replace(url, with: candidate) }
     }
-    checkedGrowthMigration = true
+    // Missing and already-canonical journals also need a receipt before accepting other history.
+    try staged.replace(growthReceipt, with: Data())
   }
 
   /// Copy independently of the live inode: a failed swap must not leave a writable alias.
@@ -55,7 +72,9 @@ extension Journal {
   static func canonicalGrowthLine(_ bytes: Data, event: CareEvent, legacy: Bool) -> Data? {
     let path: [String]
     let growth: GrowthMeasurement
-    switch event.kind {
+    let expected = event.canonicalizingGrowth
+    guard expected != event else { return nil }
+    switch expected.kind {
     case .growth(let measurement):
       path = legacy ? ["kind", "growth", "_0"] : ["measurement"]
       growth = measurement
@@ -67,42 +86,44 @@ extension Journal {
       growth = measurement
     default: return nil
     }
-    typealias Object = [String: Any]
-    func converted(_ object: Object, at path: ArraySlice<String>) -> Object? {
-      var result = object
-      if let key = path.first {
-        guard let child = object[key] as? Object,
-          let updated = converted(child, at: path.dropFirst())
-        else { return nil }
-        result[key] = updated
-        return result
-      }
-      var changed = false
-      func replace(_ key: String, _ unit: String?, _ value: Double?) {
-        guard let unit, let value, var field = object[key] as? Object,
-          field["unit"] as? String != unit
-        else { return }
-        field["unit"] = unit
-        field["value"] = value
-        result[key] = field
-        changed = true
-      }
-      replace("weight", growth.weight?.unit.rawValue, growth.weight?.value)
-      replace("length", growth.length?.unit.rawValue, growth.length?.value)
-      replace(
-        "headCircumference", growth.headCircumference?.unit.rawValue,
-        growth.headCircumference?.value)
-      return changed ? result : nil
-    }
     // Serializers can disagree on duplicate keys. Keep the readable original unless the
-    // candidate still fits a line and replays as exactly the same record.
+    // candidate still fits a line and replays as the expected conversion.
     guard let object = try? JSONSerialization.jsonObject(with: bytes) as? Object,
-      let updated = converted(object, at: path[...]),
+      let updated = converted(object, at: path[...], to: growth),
       let line = try? JSONSerialization.data(
         withJSONObject: updated, options: [.sortedKeys, .withoutEscapingSlashes]),
       line.count <= maximumLineBytes,
-      let checked = try? classify(line).events?.first, CareEvent.sameRecord(event, checked)
+      let checked = try? classify(line).events?.first, CareEvent.sameRecord(expected, checked)
     else { return nil }
     return line
+  }
+
+  private typealias Object = [String: Any]
+
+  private static func converted(
+    _ object: Object, at path: ArraySlice<String>, to growth: GrowthMeasurement
+  ) -> Object? {
+    var result = object
+    if let key = path.first {
+      guard let child = object[key] as? Object,
+        let updated = converted(child, at: path.dropFirst(), to: growth)
+      else { return nil }
+      result[key] = updated
+      return result
+    }
+    var changed = false
+    func replace(_ key: String, _ unit: String?, _ value: Double?) {
+      guard let unit, let value, var field = object[key] as? Object,
+        field["unit"] as? String != unit
+      else { return }
+      field["unit"] = unit
+      field["value"] = value
+      result[key] = field
+      changed = true
+    }
+    replace("weight", growth.weight?.unit.rawValue, growth.weight?.value)
+    replace("length", growth.length?.unit.rawValue, growth.length?.value)
+    replace("headCircumference", growth.headCircumference?.unit.rawValue, growth.headCircumference?.value)
+    return changed ? result : nil
   }
 }

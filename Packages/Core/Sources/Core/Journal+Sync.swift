@@ -75,12 +75,6 @@ extension Journal {
     let id: UUID
     let stamp: HLC
     let value: Known
-
-    func storedBytes(_ line: String) -> Data {
-      let bytes = Data(line.utf8)
-      guard case .event(let event, _) = value else { return bytes }
-      return Journal.canonicalGrowthLine(bytes, event: event, legacy: false) ?? bytes
-    }
   }
 
   struct Stamped {
@@ -143,7 +137,7 @@ extension Journal {
 
   // MARK: Merge
 
-  /// §3.1. Keep remote lines verbatim except known growth quantities in legacy units.
+  /// §3.1. Keep accepted remote lines verbatim.
   public func merge(_ lines: [String]) throws -> MergeResult {
     try mergeRecords(lines).result
   }
@@ -186,7 +180,7 @@ extension Journal {
       }
       known[id] = record.value
       matching.append(id)
-      batch.append(record.storedBytes(line))
+      batch.append(contentsOf: line.utf8)
       batch.append(0x0A)
       stamps.append(record.stamp)
       if case .event(let event, _) = record.value {

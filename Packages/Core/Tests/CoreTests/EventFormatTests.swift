@@ -14,10 +14,6 @@ private let legacyGrowthJSON = """
   {"headCircumference":{"unit":"inches","value":14},"length":{"unit":"centimeters","value":50},\
   "weight":{"unit":"pounds","value":8}}
   """
-private let growthJSON = """
-  {"headCircumference":{"unit":"centimeters","value":35.56},"length":{"unit":"centimeters","value":50},\
-  "weight":{"unit":"grams","value":3628.73896}}
-  """
 
 private struct WireFixture {
   let kind: CareEvent.Kind
@@ -83,7 +79,7 @@ private let events: [WireFixture] = [
   .init(.diaper(.mixed), #"{"diaper":{"_0":"mixed"}}"#, #""type":"diaper","diaper":"mixed""#),
   .init(
     .growth(measurement), #"{"growth":{"_0":\#(legacyGrowthJSON)}}"#,
-    #""type":"growth","measurement":\#(growthJSON)"#),
+    #""type":"growth","measurement":\#(legacyGrowthJSON)"#),
   .init(.note("Sample"), #"{"note":{"_0":"Sample"}}"#, #""type":"note","text":"Sample""#),
 ]
 
@@ -111,7 +107,7 @@ private let corrections: [WireFixture] = [
   .correction(
     .growth(date: date, measurement: measurement),
     #"{"growth":{"date":25.125,"measurement":\#(legacyGrowthJSON)}}"#,
-    #"{"kind":"growth","at":978307225125,"measurement":\#(growthJSON)}"#),
+    #"{"kind":"growth","at":978307225125,"measurement":\#(legacyGrowthJSON)}"#),
   .correction(
     .note(date: date, text: "Sample"), #"{"note":{"date":25.125,"text":"Sample"}}"#,
     #"{"kind":"note","at":978307225125,"text":"Sample"}"#),
@@ -134,7 +130,7 @@ private func object(_ data: Data) throws -> NSDictionary {
     let event = try JSONDecoder().decode(CareEvent.self, from: Data(legacy.utf8))
     #expect(event.id == eventID)
     #expect(event.date == date)
-    #expect(event.kind == fixture.kind)
+    #expect(event.canonicalizingGrowth.kind == fixture.kind)
     let encoded = try JSONEncoder().encode(event)
     #expect(try object(encoded) == object(Data(expected.utf8)))
     #expect(try JSONDecoder().decode(CareEvent.self, from: encoded) == event)

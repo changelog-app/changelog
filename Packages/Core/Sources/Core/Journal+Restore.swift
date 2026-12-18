@@ -54,12 +54,9 @@ extension Journal {
       }
     }
 
-    let upgraded = Self.canonicalGrowthHistory(bytes, replay: history)
-    let retained = upgraded ?? bytes
-    let retainedHistory = try upgraded.map(Self.replay) ?? history
     // A v1 combined stop represents two events with one indivisible line.
     var originalLines: [UUID: Range<Int>] = [:]
-    for line in retainedHistory.lines {
+    for line in history.lines {
       let range = line.bytes.startIndex..<(line.bytes.endIndex + 1)
       for (index, event) in (line.events ?? []).enumerated() {
         originalLines[event.id] = index == 0 ? range : range.upperBound..<range.upperBound
@@ -71,15 +68,15 @@ extension Journal {
     var staged = Data()
     for event in merged {
       if let range = originalLines[event.id] {
-        staged.append(retained[range])
+        staged.append(bytes[range])
       } else {
         let line = try BackupEvent.journalLine(event, encoder: encoder)
         staged.append(line)
         staged.append(0x0A)
       }
     }
-    staged.append(retained[retainedHistory.offset...])
-    try installVerified(staged, events: merged, protecting: upgraded == nil ? nil : bytes)
+    staged.append(bytes[history.offset...])
+    try installVerified(staged, events: merged)
     return inserted
   }
 
@@ -110,7 +107,7 @@ extension Journal {
     }
   }
 
-  func installVerified(_ bytes: Data, events: [CareEvent], protecting original: Data?) throws {
+  func installVerified(_ bytes: Data, events: [CareEvent]) throws {
     let stage = stageURL
     try Self.createEmptyFile(at: stage)
     defer { try? FileManager.default.removeItem(at: stage) }
@@ -131,12 +128,9 @@ extension Journal {
       throw JournalError.verificationFailed
     }
     // POSIX rename atomically replaces the live inode on both Darwin and Linux.
-    func swap() throws {
-      guard rename(stage.path, url.path) == 0 else {
-        throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-      }
+    guard rename(stage.path, url.path) == 0 else {
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
     }
-    if let original { try withGrowthOriginal(original, swap: swap) } else { try swap() }
   }
 
   private static func merge(_ local: [CareEvent], _ incoming: [CareEvent]) throws -> [CareEvent] {

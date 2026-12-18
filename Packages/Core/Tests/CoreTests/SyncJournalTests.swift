@@ -172,7 +172,7 @@ struct SyncJournalTests {
 }
 
 extension SyncJournalTests {
-  @Test func legacyGrowthRedeliveryUsesExactCanonicalContentAndClock() async throws {
+  @Test func legacyGrowthRedeliveryUsesExactStoredContentAndClock() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url, now: { now })
       func growth(_ unit: String, _ value: Double, clock: Int = 0) -> String {
@@ -181,16 +181,17 @@ extension SyncJournalTests {
           hlc: "[\(nowMs),\(clock)]")
       }
       let canonical = growth("grams", 4200)
-      let legacy = growth("kilograms", 4.2)
+      let legacy = "  " + growth("kilograms", 4.2)
       #expect(try await journal.merge([legacy]) == MergeResult(appended: 1))
       let stored = try String(contentsOf: url, encoding: .utf8)
-      #expect(stored.contains(#""unit":"grams""#) && !stored.contains("kilograms"))
+      #expect(stored == legacy + "\n")
       let relaunched = Journal(url: url, now: { now })
       #expect(
         try await relaunched.merge([
-          canonical, growth("grams", Double(4200).nextUp), growth("grams", 4200, clock: 1),
+          legacy, canonical, growth("kilograms", Double(4.2).nextUp),
+          growth("kilograms", 4.2, clock: 1),
         ])
-          == MergeResult(duplicates: 1, conflicts: 2))
+          == MergeResult(duplicates: 1, conflicts: 3))
       #expect(try String(contentsOf: url, encoding: .utf8) == stored)
       let files = try names(beside: url)
       #expect(!files.contains { $0.hasPrefix(Journal.growthCopyPrefix) })
