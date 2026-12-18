@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
+from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
 
 REPO = "example/repo"
 HEAD, BASE = "a" * 40, "b" * 40
@@ -27,6 +28,31 @@ class RepairTests(unittest.TestCase):
         self.worker = {"__name__": "fixture"}
         exec(steps[0]["run"], self.worker)
         self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"))
+
+    def test_failed_copilot_session_ends_it_and_reposts_the_last_request_once(self):
+        # #409: session died 20:08:27Z after 9 s; PR read "session running", no nudge; request re-posted by hand 22:31Z.
+        def note(body, at):
+            return {"user": OWNER, "body": body, "created_at": at, "updated_at": at}
+        ask = note("@copilot Fix the failing ci-core test.", "2026-12-18T20:05:00Z")
+        comments, pr = [ask], PR | {"mergeable_state": "clean"}
+        def api(path, **_):
+            return comments if "/comments?" in path else FAILED_SESSION if "/timeline?" in path else pr
+        def post(path, token, body):
+            comments.append(note(body, "2026-12-18T20:30:00Z"))
+            return comments[-1]
+        green = [{"check_runs": [{"id": 5, "name": "ci-core", "app": {"id": 15368}, "head_sha": HEAD,
+                                  "status": "completed", "conclusion": "success"}]}]
+        self.worker.update(api=api, queue=lambda *_: "clear", api_pages=lambda _: green, credential=post,
+                           park=lambda *_: None, detail=lambda *_: "")
+        self.assertTrue(self.worker["idle"](FAILED_SESSION))
+        self.assertFalse(self.worker["idle"]([*FAILED_SESSION, RESTARTED]))
+        self.assertFalse(self.worker["idle"]([*FAILED_SESSION, RESTARTED, SUCCEEDED | {"event": "copilot_work_finished_x"}]))
+        for _ in range(2):
+            self.worker["repair"](pr, REPO, [], 17, "synthetic")
+        self.assertEqual([c["body"] for c in comments[1:]], [f"{ask['body']}\n\n<!-- factory-copilot-retry:v1:{HEAD} -->"])
+        comments[1:] = [note("@copilot Fix ci-core.", "2026-12-18T22:31:00Z")]  # Owner already re-posted.
+        self.worker["repair"](pr, REPO, [], 17, "synthetic")
+        self.assertEqual(len(comments), 2)
 
     def test_one_post_per_head_two_per_pr_then_park_and_no_post_after_halt_or_session_start(self):
         comments, timeline = [], []
@@ -64,7 +90,7 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["repair"]["permissions"]["pull-requests"],
                          "write")
         comments.clear()
-        self.worker["api"] = Mock(side_effect=[[], [], red, [], red, [], [], red | {"labels": [{"name": "factory:halt"}]}])
+        self.worker["api"] = Mock(side_effect=[[], [], [], red, [], red, [], [], red | {"labels": [{"name": "factory:halt"}]}])
         self.worker["repair"](red, REPO, [], 17, "synthetic")
         self.assertFalse(comments)
 

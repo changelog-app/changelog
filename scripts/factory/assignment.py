@@ -142,7 +142,7 @@ def expired(starts, auth, history, sha, now):
         return False
     work = []
     for r in history:
-        if r["event"] not in ("copilot_work_started", "copilot_work_finished"):
+        if r["event"] not in ("copilot_work_started", "copilot_work_finished", "copilot_work_finished_failure"):  # #409
             continue
         if (r.get("performed_via_github_app") or {}).get("id") != 1143301:
             return False
@@ -150,7 +150,7 @@ def expired(starts, auth, history, sha, now):
         if when >= d.timestamp(starts[0]["created_at"]):
             return False
         work.append((when, r["event"]))
-    return not work or max(work)[1] == "copilot_work_finished"
+    return not work or max(work)[1] != "copilot_work_started"
 
 
 def major(read, pull, now=None):

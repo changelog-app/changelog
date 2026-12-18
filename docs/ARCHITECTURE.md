@@ -378,7 +378,9 @@ Assignment live since [#29](https://github.com/kivarsha/changelog/pull/29).
 
 `enable` admits a PR when required `ci-core` + `ci-ios` pass (`ci-ios`
 skipped counts), no Copilot session running or `@copilot` request pending
-(an owner push after the last session is fine, #253), no hold label, author allowlisted,
+(an owner push after the last session is fine, #253; `copilot_work_finished_failure` = inactive, never done: admission
+waits for a later success, repair re-posts the owner's last `@copilot` request once per head, ci-ios debounce stops
+waiting once ci-core is red; other end events stay held; coordinator 2026-12-18, #409), no hold label, author allowlisted,
 Copilot-managed or ready Dependabot. Native merge queue
 ([#143](https://github.com/changelog-app/changelog/issues/143)) tests the
 merge-group SHA against `main`; PR branches need no update. Holds cancel
