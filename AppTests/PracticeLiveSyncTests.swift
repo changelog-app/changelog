@@ -21,14 +21,8 @@ import Testing
           return next != snapshot
         }, makeTransport: { _, _ in probe })
       let user = UUID()
-      let account = SessionAccountService(
-        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
-        cleanup: { _ in await live.stop() })
       let real = directory.appending(path: "private/events.jsonl")
-      let flow = CaregiverFlow(
-        account: account, client: InMemoryMembershipHub().endpoint(userID: user),
-        directory: directory, project: "test", realJournal: Journal(url: real),
-        recoveryKey: { id, _, _ in id })
+      let flow = makeFlow(live, directory: directory, user: user)
       let file = CaregiverMembershipFile(directory: directory, project: "test", userID: user)
       var record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID())
       try file.write(record)
@@ -46,15 +40,90 @@ import Testing
       #expect(await live.fetch(flow: flow) == .noData)
       #expect(probe.since == remote.cursor.createdAt.addingTimeInterval(-5))
       #expect(!FileManager.default.fileExists(atPath: real.path))
-      probe.revoked = true
+      probe.pageFailure = .unauthorized
       snapshot = nil
       #expect(await live.fetch(flow: flow) == .failed)
-      #expect(snapshot == nil)
-      try await account.signOut()
+      #expect(snapshot == nil && live.ready)
+      #expect(try file.read()?.joinID == record.joinID && !file.hasEnded())
+      probe.status = .success(.none)
+      #expect(await live.fetch(flow: flow) == .noData)
+      #expect(snapshot == nil && flow.sharingEnded && !live.ready)
+      #expect(try file.hasEnded() && file.read() == nil)
+      #expect(try await flow.selectedJournal().load().contains { $0.id == event.id })
+      try await flow.account.signOut()
       let pages = probe.pages
       try await flow.restoreForPush()
       #expect(await live.fetch(flow: flow) == .noData)
       #expect(probe.pages == pages && snapshot == nil)
+    }
+
+    @Test func latePushRevocationCannotEndReplacementEnrollment() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let probe = ListenerProbe()
+      var published = false
+      let live = PracticeLiveSync(
+        publish: { _ in
+          published = true
+          return true
+        }, makeTransport: { _, _ in probe })
+      let user = UUID()
+      let flow = makeFlow(live, directory: directory, user: user)
+      let file = CaregiverMembershipFile(directory: directory, project: "test", userID: user)
+      var record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID())
+      record.wasOwner = true
+      try file.write(record)
+      try await flow.restoreForPush()
+      let (gate, release) = AsyncStream<Void>.makeStream()
+      probe.beforeMembership = {
+        for await _ in gate {}
+      }
+      probe.status = .success(.none)
+      let fetch = Task { await live.fetch(flow: flow) }
+      defer { release.finish() }
+      try await wait { probe.checkingMembership }
+      let next = CaregiverMembershipRecord(logID: UUID(), joinID: UUID())
+      try file.write(next)
+      let replacement = CaregiverFlow.LiveMembership(user: user, log: next.logID, join: next.joinID)
+      flow.eligibleMembership = replacement
+      release.finish()
+      #expect(await fetch.value == .noData)
+      #expect(flow.liveMembership == replacement && !flow.sharingEnded && !published)
+      #expect(try file.read()?.joinID == next.joinID && !file.hasEnded())
+    }
+
+    @Test func syncPassEndsPersistedSharingOnlyAfterConfirmedAbsence() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let transport = ListenerProbe()
+      let live = PracticeLiveSync { _, _ in transport }
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+      let flow = CaregiverFlow(
+        account: account, client: InMemoryMembershipHub().endpoint(userID: UUID()),
+        directory: directory, project: "test",
+        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
+        recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })
+      flow.startCreate()
+      await flow.submit(name: "Sample")
+      let member = try #require(flow.liveMembership)
+      let file = CaregiverMembershipFile(directory: directory, project: "test", userID: member.user)
+      await live.start(flow: flow, member: member)
+      try await wait { live.diagnostics?.lastSync != nil }
+      let journal = try flow.selectedJournal()
+      let entries = try await journal.load()
+      transport.status = .failure(.authentication)
+      await live.retry()
+      try await wait { live.diagnostics?.lastErrorCode == "authentication" }
+      #expect(flow.liveMembership == member && !flow.sharingEnded)
+      #expect(try file.read()?.joinID == member.join)
+
+      transport.status = .success(.none)
+      await live.retry()
+      try await wait { flow.sharingEnded }
+      #expect(!live.ready && flow.liveMembership == nil)
+      #expect(try file.hasEnded() && file.read() == nil)
+      #expect(try await journal.load() == entries)
     }
 
     @Test(arguments: [Switch.account, .log])
@@ -109,20 +178,24 @@ import Testing
     private func launch(
       _ live: PracticeLiveSync, scope: SyncScope, directory: URL, probe: ListenerProbe
     ) async throws -> CaregiverFlow {
-      let account = SessionAccountService(
-        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
-        cleanup: { _ in await live.stop() })
-      let flow = CaregiverFlow(
-        account: account, client: InMemoryMembershipHub().endpoint(userID: scope.accountID),
-        directory: directory, project: "test",
-        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
-        recoveryKey: { id, _, _ in id })
+      let flow = makeFlow(live, directory: directory, user: scope.accountID)
       let member = CaregiverFlow.LiveMembership(
         user: scope.accountID, log: scope.logID, join: UUID())
       flow.eligibleMembership = member
       await live.start(flow: flow, member: member)
       try await wait { probe.callbacks != nil && live.diagnostics?.lastSync != nil }
       return flow
+    }
+
+    private func makeFlow(_ live: PracticeLiveSync, directory: URL, user: UUID) -> CaregiverFlow {
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
+        cleanup: { _ in await live.stop() })
+      return CaregiverFlow(
+        account: account, client: InMemoryMembershipHub().endpoint(userID: user),
+        directory: directory, project: "test",
+        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
+        recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })
     }
 
     private func row() throws -> SyncRow {
@@ -153,7 +226,21 @@ import Testing
     var rows = [SyncRow]()
     var pages = 0
     var since: Date?
-    var revoked = false
+    var pageFailure: SyncFailure?
+
+    var status = Result<MembershipStatus, SyncFailure>.success(.active)
+    var beforeMembership: (() async -> Void)?
+    var checkingMembership = false
+    func membership(logID: UUID) async throws -> MembershipStatus {
+      checkingMembership = true
+      await beforeMembership?()
+      return try status.get()
+    }
+    func leave(logID: UUID, joinID: UUID) async throws { throw SyncFailure.unauthorized }
+    func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+      throw SyncFailure.unauthorized
+    }
+    func deleteLog(logID: UUID) async throws { throw SyncFailure.unauthorized }
 
     func listen(
       onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
@@ -173,7 +260,7 @@ import Testing
     ) async throws -> SyncPage {
       pages += 1
       self.since = since
-      if revoked { throw SyncFailure.unauthorized }
+      if let pageFailure { throw pageFailure }
       return SyncPage(scope: scope, rows: rows)
     }
 

@@ -315,9 +315,10 @@ class StopTests(unittest.TestCase):
     existing = ()
     status = ()
 
-    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=()):
+    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked"):
         from scripts.factory import repair
         pr = PR | {"labels": [{"name": label} for label in labels], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
+                   "mergeable_state": state,
                    "head": {"sha": head, "ref": "copilot/x", "repo": REPOSITORY},
                    "base": {"sha": BASE, "ref": "main", "repo": REPOSITORY | {"id": 1}}}
         runs = runs or [self.RED]
@@ -488,6 +489,25 @@ class StopTests(unittest.TestCase):
         self.assertIn((f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
         self.existing = ()
 
+    def test_conflicting_red_head_gets_conflict_repair_before_diagnosis_or_stall(self):
+        # #409 02ea1af: unparked 19:18:23 for conflict repair, stalled 19:18:42 on the stale red; no nudge went out.
+        from scripts.factory import diagnose
+        def bot(body):
+            return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body,
+                    "created_at": "2026-01-01T06:00:00Z", "updated_at": "2026-01-01T06:00:00Z"}
+        rounds = [bot(f"<!-- factory-ci-round:v1:7:{sha}:1 -->") for sha in ("c" * 40, HEAD)]
+        failed = [*rounds, bot(diagnose.REQUEST.format(HEAD)), bot(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")]
+        nudge = bot(f"<!-- factory-watchdog:conflict:v1:{HEAD}:{BASE} -->")
+        older = self.RED | {"id": 4, "head_sha": "c" * 40}
+        for existing, state, acts in ((rounds, "dirty", False), (failed, "dirty", False),
+                                      (failed + [nudge] * 3, "dirty", True), (failed, "blocked", True)):
+            with self.subTest(comments=len(existing), state=state):
+                self.existing, posts = existing, []
+                self.run_stop(lambda path, method, body: posts.append(path), runs=[self.RED, older], state=state)
+                acted = {f"repos/{REPO}/issues/7/labels", f"repos/{REPO}/actions/workflows/factory-diagnose.lock.yml/dispatches"}
+                self.assertEqual(bool(acted & set(posts)), acts, posts)
+        self.existing = ()
+
     def test_stall_from_before_diagnosis_gets_one_diagnosis_and_one_more_round(self):
         # #300: stalled 05:27Z, before #311; its stall notice kept it off the diagnose path (coordinator 2026-12-16).
         from scripts.factory import diagnose
@@ -540,56 +560,3 @@ class StopTests(unittest.TestCase):
         [notice] = [body["body"] for path, body in posts if "factory-ci-stall" in str(body)]
         self.assertNotIn("@", notice)
         self.assertIn("stopped after two red CI rounds", posts[-1][1]["body"])
-
-
-class HomeFallbackTests(unittest.TestCase):
-    """Owner 2026-12-18: the home Mac is an accelerator, never a dependency."""
-    NOW = datetime(2026, 12, 18, 12, tzinfo=timezone.utc)
-
-    def at(self, minutes):
-        return (self.NOW - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    def fallback(self, live=(), cancelled=(), jobs=None, head=HEAD, newest=None):
-        from scripts.factory import guardrail_report
-        posts = []
-        def request(method, path, body=None):
-            if method == "POST":
-                posts.append(path)
-                return {}
-            if "runs?status=cancelled" in path:
-                return {"workflow_runs": list(cancelled)}
-            if "runs?status=queued" in path:
-                return {"workflow_runs": []}
-            if "runs?status=in_progress" in path:
-                return {"workflow_runs": list(live)}
-            if "event=workflow_dispatch" in path:
-                return {"workflow_runs": [newest] if newest else []}
-            if "/jobs?" in path:
-                return {"jobs": jobs[int(path.split("/")[2])]}
-            if path == "pulls/7":
-                return {"head": {"sha": head}}
-            raise AssertionError(path)
-        return guardrail_report.home_fallback(request, self.NOW, sleep=lambda _: None), posts
-
-    def test_unstarted_home_job_moves_to_hosted_once_and_only_for_the_live_head(self):
-        run = {"id": 5, "run_attempt": 1, "path": ".github/workflows/ci.yml", "event": "pull_request", "head_sha": HEAD,
-               "head_branch": "copilot/x", "updated_at": self.at(1), "pull_requests": [{"number": 7}]}
-        waiting = {"labels": ["self-hosted", "changelog-home"], "status": "queued", "runner_name": None,
-                   "conclusion": None, "created_at": self.at(11)}
-        gave_up = waiting | {"status": "completed", "conclusion": "cancelled", "completed_at": self.at(1)}
-        _, posts = self.fallback(live=[run], jobs={5: [waiting]})
-        self.assertEqual(posts, ["actions/runs/5/cancel"])
-        moved, posts = self.fallback(cancelled=[run], jobs={5: [gave_up]})
-        self.assertEqual((moved, posts), ([5], ["actions/runs/5/rerun"]))
-        for case in ({"jobs": {5: [waiting | {"created_at": self.at(9)}]}, "live": [run]},  # Not 10 min yet.
-                     {"jobs": {5: [waiting | {"labels": ["xcode-27"]}]}, "live": [run]},  # Hosted wait: starvation path.
-                     {"jobs": {5: [waiting]}, "live": [run | {"event": "merge_group"}]},
-                     {"jobs": {5: [gave_up]}, "cancelled": [run], "head": "c" * 40},  # Superseded push.
-                     {"jobs": {5: [gave_up | {"completed_at": self.at(9)}]}, "cancelled": [run]},  # Cancelled by hand.
-                     {"jobs": {5: [gave_up | {"runner_name": "home-1"}]}, "cancelled": [run]},
-                     {"jobs": {5: [gave_up]}, "cancelled": [run | {"updated_at": self.at(61)}]}):
-            self.assertEqual(self.fallback(**case), ([], []), case)
-        nightly = run | {"id": 6, "event": "workflow_dispatch", "head_branch": "main", "pull_requests": []}
-        self.assertEqual(self.fallback(cancelled=[nightly], jobs={6: [gave_up]}, newest=nightly),
-                         ([6], ["actions/runs/6/rerun"]))
-        self.assertEqual(self.fallback(cancelled=[nightly], jobs={6: [gave_up]}, newest=nightly | {"id": 8}), ([], []))

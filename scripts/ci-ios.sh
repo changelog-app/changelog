@@ -45,21 +45,7 @@ sys.exit("group.com.kivarsha.changelog" not in groups)
   done
 }
 
-# Home runners (owner 2026-12-18) share one macOS user, three jobs at a time: each job creates its own phone and
-# deletes it on exit; the runner's root-owned job hooks sweep `ci-<runner>-*` phones left by a killed job.
-home_simulator() {
-  local runtime os udid type=com.apple.CoreSimulator.SimDeviceType.iPhone-17
-  IFS=$'\t' read -r runtime os < <(xcrun simctl list -j runtimes available | jq -er '
-    [.runtimes[] | select(.platform == "iOS") | .v = (.version | split(".") | map(tonumber)) | select(.v[0] >= 27)]
-    | max_by(.v) | [.identifier, .version] | @tsv')
-  udid="$(xcrun simctl create "ci-$RUNNER_NAME-$GITHUB_RUN_ID-$GITHUB_JOB" "$type" "$runtime")"
-  # shellcheck disable=SC2064 # Expand now: delete this job's phone.
-  trap "xcrun simctl shutdown $udid >/dev/null 2>&1; xcrun simctl delete $udid >/dev/null 2>&1 || true" EXIT
-  simulator="$udid"$'\t'"iPhone 17"$'\t'"$os"$'\t'"$type"
-}
-
 pick_simulator() {
-  if [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted ]]; then home_simulator; return; fi
   for attempt in 1 2 3; do
     if simulator="$(xcrun simctl list devices available -j | jq -er '
       [
@@ -93,11 +79,11 @@ run_shard() {
   pick_simulator
   IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
   echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
-  # Per-job DerivedData (the runner empties RUNNER_TEMP): no build output outlives a job on a home runner.
   build_args=(-project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile
-              -destination "platform=iOS Simulator,id=$sim_udid" -derivedDataPath "$RUNNER_TEMP/derived")
+              -destination "platform=iOS Simulator,id=$sim_udid")
   if [[ "$shard" == screens ]]; then
-    build_args+=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)
+    build_args+=(-derivedDataPath "$RUNNER_TEMP/derived"
+                 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)
   else
     build_args+=(CODE_SIGNING_ALLOWED=NO)
   fi
@@ -156,8 +142,15 @@ extract() {
   for bundle in $(bundles "$shard"); do
     xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
       --output-path "$attachments-$bundle" >/dev/null
+    # XCTest retry (-test-iterations 2): keep each test's last repetition, the one that passed. Earlier iterations'
+    # attachments duplicated every page and the sets below failed (#401 run 50265498398: extract exit 4).
+    manifest="$attachments-$bundle/manifest.json"
+    jq 'group_by(.testIdentifier) | map((map(.attachments[] | .repetitionNumber // 1) | max) as $last
+        | .[0] + {attachments: [.[].attachments[] | select((.repetitionNumber // 1) == $last)]})' \
+      "$manifest" > "$manifest.last"
+    mv "$manifest.last" "$manifest"
   done
-  if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-night"; fi
+  if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-dark contrast-night"; fi
   for mode in $modes; do
     source="$attachments-QuickLog"
     test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
@@ -186,16 +179,18 @@ extract() {
        | $shot + {file: .exportedFileName}] as $account
       | select(($account | map(.name) | sort) == (
           (if $mode | IN("light", "dark", "night") then ["delete", "delete-erase", "settings", "signed-in", "signin", "tabs"]
-           elif $mode == "ax" then ["delete", "signin"] else [] end) | map("account-\($mode)-\(.)")))
+           elif $mode == "ax" then ["delete", "signin"]
+           elif $mode | startswith("contrast-") then ["delete"] else [] end) | map("account-\($mode)-\(.)")))
       | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle(?:-bottom)?|nursing|pumping(?:-bottom)?|both(?:-bottom)?|bottle-sheet|pump-sheet|pump-after-stop|save-failed|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | map(select(.page | test("^[1-8]$"))) as $pages
       | ($pages | group_by(.screen)) as $groups
-      | select(($groups | map(.[0].screen)) == (if $mode | startswith("contrast-") then ["quick-log"]
+      | select(($groups | map(.[0].screen)) == (if $mode == "contrast-dark" then []
+          elif $mode | startswith("contrast-") then ["quick-log"]
           else ["growth", "quick-log", "timeline"] end))
-      | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
+      | select(if $mode | IN("contrast-light", "contrast-night") then ($pages | map(.page)) == ["1"] else true end)
       | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
       | select(if $mode == "light" or $mode == "night" then
           any($pages[]; .screen == "growth" and .page == "2") else true end)

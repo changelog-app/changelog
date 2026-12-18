@@ -216,6 +216,10 @@ extension ShippedFlowsTests {
       let toggle = app.switches["eraseThisIPhone"]
       try tour.require(toggle)
       try tour.check(toggle.value as? String == "0", "Local erase not off by default")
+      let confirm = app.buttons["confirmAccountDelete"]
+      try tour.require(confirm)
+      try tour.check(confirm.label == "Delete account", "Wrong account deletion label")
+      try tour.check(confirm.isHittable, "Delete account confirmation not hittable")
       if erase {
         try pressControl("eraseThisIPhone", in: tour)
         try tour.check(toggle.value as? String == "1", "Local erase not selected")

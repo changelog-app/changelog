@@ -18,6 +18,7 @@ final class PracticeLiveSync {
   private var membership: CaregiverFlow.LiveMembership?
   private weak var flow: CaregiverFlow?
   @ObservationIgnored private var pass: Task<Void, Never>?
+  @ObservationIgnored private var drain: Task<Void, Never>?
   @ObservationIgnored private var listener: Task<Void, Never>?
   @ObservationIgnored private var delayed: Task<Void, Never>?
   @ObservationIgnored private var wake: AsyncStream<Void>.Continuation?
@@ -41,7 +42,9 @@ final class PracticeLiveSync {
 
   func start(flow: CaregiverFlow, member: CaregiverFlow.LiveMembership) async {
     do {
-      guard let session = try await connect(flow, member), let transport else { return }
+      guard let session = try await connect(flow, member), current(session), !Task.isCancelled,
+        let transport
+      else { return }
       suspend()
       let (stream, continuation) = AsyncStream<Void>.makeStream(
         bufferingPolicy: .bufferingNewest(1))
@@ -61,9 +64,10 @@ final class PracticeLiveSync {
   private func connect(_ flow: CaregiverFlow, _ member: Member) async throws -> SyncSession? {
     guard !Task.isCancelled, member == flow.liveMembership else { return nil }
     if let session, self.flow === flow, membership == member { return session }
-    if session != nil {
+    if session != nil || drain != nil {
       await stop()
-      return try await connect(flow, member)
+      guard !Task.isCancelled, member == flow.liveMembership, drain == nil else { return nil }
+      if let session { return self.flow === flow && membership == member ? session : nil }
     }
     let scope = SyncScope(accountID: member.user, logID: member.log)
     guard let transport = makeTransport(scope, member.join) else { return nil }
@@ -75,36 +79,6 @@ final class PracticeLiveSync {
     self.session = session
     self.transport = transport
     return session
-  }
-
-  enum FetchResult { case newData, noData, failed }
-
-  func fetch(flow: CaregiverFlow) async -> FetchResult {
-    do {
-      guard let member = flow.liveMembership, let session = try await connect(flow, member) else {
-        return .noData
-      }
-      let before = try await session.liveEvents()
-      let result = try await withTaskCancellationHandler {
-        try await session.synchronize(only: [])
-      } onCancel: {
-        Task { @MainActor in
-          if self.session === session, self.listener == nil { await self.stop() }
-        }
-      }
-      if result.catchUpFailed {
-        let error = try await session.diagnostics().lastErrorCode
-        if current(session), !Task.isCancelled, error == SyncFailure.unauthorized.rawValue {
-          flow.eligibleMembership = nil
-        }
-        return .failed
-      }
-      let after = try await session.liveEvents()
-      guard current(session), !Task.isCancelled else { return .noData }
-      let changed = try publish(after)
-      entries = after
-      return changed || before != after ? .newData : .noData
-    } catch { return .failed }
   }
 
   func suspend() {
@@ -129,7 +103,26 @@ final class PracticeLiveSync {
     entries = []
     saveMessage = nil
     diagnostics = nil
-    await old?.invalidate()
+    // Scene, account and erase can all stop the same pass. Every caller needs its disk barrier.
+    if let old {
+      let previous = drain
+      drain = Task {
+        await previous?.value
+        await old.invalidate()
+      }
+    }
+    if let current = drain {
+      await current.value
+      if drain == current { drain = nil }
+    }
+  }
+
+  private func finishEndedMembership(_ session: SyncSession) async {
+    // Ending sharing cancels the foreground pass. Finish durable cleanup outside it.
+    await Task {
+      guard current(session), let membership, let flow else { return }
+      await flow.finishEndedMembership(membership)
+    }.value
   }
 
   private func current(_ candidate: SyncSession) -> Bool {
@@ -166,6 +159,10 @@ final class PracticeLiveSync {
       delayed?.cancel()
       do {
         let result = try await session.synchronize()
+        if result.sharingEnded {
+          await finishEndedMembership(session)
+          continue
+        }
         let events = await reload(session)
         if let events, current(session), !Task.isCancelled, !result.catchUpFailed {
           _ = try publish(events)
@@ -176,7 +173,8 @@ final class PracticeLiveSync {
       }
       guard current(session), !Task.isCancelled else { return }
       if diagnostics?.lastErrorCode == SyncFailure.unauthorized.rawValue {
-        await flow?.refresh()
+        // Confirm on a separate task: ending sharing cancels this pass before local cleanup finishes.
+        await Task { if current(session) { await flow?.refresh() } }.value
         continue
       }
       if diagnostics?.lastErrorCode != nil && connectionError == nil {
@@ -205,6 +203,7 @@ final class PracticeLiveSync {
         connectionError = error as? SyncFailure ?? .unavailable
         wake?.yield(())
         await reload(session)
+        await Task { if current(session) { await flow?.checkMembership() } }.value
       }
       do {
         try await Task.sleep(for: .seconds(delay + Double.random(in: 0...1)))
@@ -258,4 +257,35 @@ final class PracticeLiveSync {
     }
   }
 
+}
+
+extension PracticeLiveSync {
+  enum FetchResult { case newData, noData, failed }
+
+  func fetch(flow: CaregiverFlow) async -> FetchResult {
+    do {
+      guard let member = flow.liveMembership, let session = try await connect(flow, member) else {
+        return .noData
+      }
+      let before = try await session.liveEvents()
+      let result = try await withTaskCancellationHandler {
+        try await session.synchronize(only: [])
+      } onCancel: {
+        Task { @MainActor in
+          if self.session === session, self.listener == nil { await self.stop() }
+        }
+      }
+      guard current(session), !Task.isCancelled else { return .noData }
+      if result.sharingEnded {
+        await finishEndedMembership(session)
+        return .noData
+      }
+      guard !result.catchUpFailed else { return .failed }
+      let after = try await session.liveEvents()
+      guard current(session), !Task.isCancelled else { return .noData }
+      let changed = try publish(after)
+      entries = after
+      return changed || before != after ? .newData : .noData
+    } catch { return .failed }
+  }
 }

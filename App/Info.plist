@@ -12,5 +12,7 @@
 	<array>
 		<string>remote-notification</string>
 	</array>
+	<key>ChangelogKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 </dict>
 </plist>

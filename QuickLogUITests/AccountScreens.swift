@@ -1,4 +1,5 @@
 import UIKit
+import Vision
 import XCTest
 
 extension QuickLogScreenshotTests {
@@ -79,17 +80,21 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func captureDeleteSheet(
-    in app: XCUIApplication, palette: Palette, accessibility: Bool
+    in app: XCUIApplication, palette: Palette, accessibility: Bool, increasedContrast: Bool = false
   ) throws -> [XCTAttachment] {
-    let mode = accessibility ? "ax" : palette.rawValue
+    let mode =
+      increasedContrast ? "contrast-\(palette.rawValue)" : (accessibility ? "ax" : palette.rawValue)
     let toggle = app.switches["eraseThisIPhone"]
     let sheet = app.scrollViews.containing(.switch, identifier: "eraseThisIPhone").firstMatch
     XCTAssertTrue(sheet.waitForExistence(timeout: 10))
     XCTAssertEqual(toggle.value as? String, "0")
-    var shots = [try capture(app, scroll: sheet, named: "account-\(mode)-delete", palette: palette)]
     let confirm = app.buttons["confirmAccountDelete"]
+    if accessibility { revealAccountControl(confirm, in: sheet) }
     checkDeleteControl(confirm, in: sheet)
-    if !accessibility {
+    try assertDeleteAccountInk(confirm, palette: palette)
+    if accessibility { try assertAX5TitleFits(confirm, in: app) }
+    var shots = [try capture(app, scroll: sheet, named: "account-\(mode)-delete", palette: palette)]
+    if !accessibility && !increasedContrast {
       revealAccountControl(toggle, in: sheet)
       toggle.tap()
       XCTAssertEqual(toggle.value as? String, "1")
@@ -101,11 +106,56 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func checkIncreasedContrastDelete() throws {
+  private func assertAX5TitleFits(_ button: XCUIElement, in app: XCUIApplication) throws {
+    // Read the whole screen: cropping to the button would hide overflowing text.
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    let request = VNRecognizeTextRequest()
+    request.recognitionLanguages = ["en-US"]
+    try VNImageRequestHandler(cgImage: image).perform([request])
+    let window = app.frame
+    let lines = (request.results ?? []).compactMap { observation -> (CGFloat, String)? in
+      let box = observation.boundingBox
+      let frame = CGRect(
+        x: window.minX + box.minX * window.width, y: window.minY + (1 - box.maxY) * window.height,
+        width: box.width * window.width, height: box.height * window.height)
+      guard button.frame.contains(frame), let text = observation.topCandidates(1).first else {
+        return nil
+      }
+      return (frame.minY, text.string)
+    }
+    let title = lines.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: " ")
+    XCTAssertEqual(title, "Delete account", "Full AX5 title must render inside the button")
+  }
+
+  @MainActor
+  private func assertDeleteAccountInk(_ button: XCUIElement, palette: Palette) throws {
+    let shot = button.screenshot()
+    let image = try XCTUnwrap(shot.image.cgImage)
+    let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    // Sample the centered text, excluding capsule corners, highlight, and night outline.
+    let interior = bounds.insetBy(dx: bounds.width * 0.20, dy: bounds.height * 0.15)
+    let pixels = try rgbRows(of: shot, in: interior).joined()
+    let ink: Int =
+      switch palette {
+      case .light: 0xFFFFFF
+      case .dark: 0x2A1A06
+      case .night: 0xF0AC68
+      }
+    let matches = pixels.count { pixel in
+      [0, 8, 16].allSatisfy { abs(((pixel >> $0) & 255) - ((ink >> $0) & 255)) <= 6 }
+    }
+    XCTAssertGreaterThan(matches, 12, "No Delete account label ink in \(palette.rawValue)")
+  }
+
+  @MainActor
+  func captureIncreasedContrastDelete(_ palette: Palette) throws -> [XCTAttachment] {
     let app = try launchOnFreshSimulator(
-      .light, arguments: ["-qaJournal", UUID().uuidString, "--fake-account-signed-in"],
+      palette, arguments: ["-qaJournal", UUID().uuidString, "--fake-account-signed-in"],
       gate: "QUICK_LOG_INCREASED_CONTRAST")
     defer { app.terminate() }
+    let probe = app.descendants(matching: .any).matching(identifier: "qaProbe")
+      .matching(NSPredicate(format: "value CONTAINS %@", "contrast=true")).firstMatch
+    XCTAssertTrue(probe.waitForExistence(timeout: 10))
     let gear = app.buttons["settings"]
     XCTAssertTrue(gear.waitForExistence(timeout: 10))
     gear.tap()
@@ -115,7 +165,8 @@ extension QuickLogScreenshotTests {
     let delete = app.buttons["accountDelete"]
     revealAccountControl(delete, in: app.scrollViews.firstMatch)
     delete.tap()
-    checkDeleteControl(app.buttons["confirmAccountDelete"], in: app.scrollViews.firstMatch)
+    return try captureDeleteSheet(
+      in: app, palette: palette, accessibility: false, increasedContrast: true)
   }
 
   @MainActor

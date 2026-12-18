@@ -3,7 +3,6 @@
 from datetime import datetime, timedelta, timezone
 import fnmatch
 import re
-import time
 from urllib.parse import urlencode
 
 from . import diagnose
@@ -16,6 +15,7 @@ ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d
 STALL = "<!-- factory-ci-stall:v1 -->"
 STALLED = "factory:stalled"
 STATUS = 147
+CONFLICT = re.compile(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):[a-f0-9]{40} -->\Z")
 # Runner starvation (#241, #249, #253): "not acquired" costs no runner minutes, so re-run every GAP for up to WINDOW
 # per run, then one visible notice (coordinator 2026-12-16; was 3 retries, 30 min apart). A note every NOTE_EVERY
 # attempts keeps the 4 h stall clock fresh without a comment per retry.
@@ -142,53 +142,6 @@ def starved_out(where, run):
     return (f"{where} CI at {run['head_sha'][:7]} never got a runner in {WINDOW.seconds // 3600} h of re-runs; "
             "re-runs stopped. A push starts a new window."
             f"\n\n<!-- factory-ci-starved:v1:{run['head_sha']} -->")
-
-
-HOME = "changelog-home"
-HOME_WAIT, HOME_RECENT = timedelta(minutes=10), timedelta(hours=1)
-UNSTARTED = {"queued", "waiting", "pending", "requested"}
-
-
-def home_fallback(request, now=None, sleep=time.sleep):
-    """Owner 2026-12-18: the home Mac is an accelerator, never a dependency. A ci.yml home job still without a
-    runner after HOME_WAIT → cancel its run, then re-run it whole while it is still the PR's head (or the newest
-    nightly); ci.yml pick sees the unstarted home job in the previous attempt and picks GitHub-hosted Macs."""
-    now = now or datetime.now(timezone.utc)
-
-    def jobs(run):
-        return request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
-
-    def ours(run):
-        return run["path"] == CI and run["event"] in ("pull_request", "workflow_dispatch")
-
-    cancelled = []
-    for status in ("queued", "in_progress"):
-        for run in request("GET", f"actions/workflows/ci.yml/runs?status={status}&per_page=50")["workflow_runs"]:
-            if ours(run) and any(HOME in (j.get("labels") or []) and j["status"] in UNSTARTED
-                                 and not j.get("runner_name") and now - _time(j["created_at"]) >= HOME_WAIT
-                                 for j in jobs(run)):
-                request("POST", f"actions/runs/{run['id']}/cancel", {})
-                cancelled.append(run["id"])
-    if cancelled:
-        sleep(20)
-    moved = []
-    for run in request("GET", "actions/workflows/ci.yml/runs?status=cancelled&per_page=30")["workflow_runs"]:
-        if not ours(run) or now - _time(run["updated_at"]) > HOME_RECENT or not any(
-                HOME in (j.get("labels") or []) and j["conclusion"] == "cancelled" and not j.get("runner_name")
-                and j.get("completed_at") and _time(j["completed_at"]) - _time(j["created_at"]) >= HOME_WAIT
-                for j in jobs(run)):
-            continue
-        if run["event"] == "pull_request":
-            prs = run.get("pull_requests") or []
-            if len(prs) != 1 or request("GET", f"pulls/{int(prs[0]['number'])}")["head"]["sha"] != run["head_sha"]:
-                continue
-        else:
-            newest = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=1")
-            if run["head_branch"] != "main" or [r["id"] for r in newest["workflow_runs"]] != [run["id"]]:
-                continue
-        request("POST", f"actions/runs/{run['id']}/rerun", {})
-        moved.append(run["id"])
-    return moved
 
 
 def rerun_main(request, now=None):
@@ -326,6 +279,12 @@ def reconcile_red(request, pr, repo, allowed):
                 live["head"]["ref"] == pr["head"]["ref"] and
                 (finish or not any(label["name"] == STALLED for label in live["labels"])))
 
+    def conflicted():
+        # #409 02ea1af 19:18Z: unparked for conflict repair, then stalled on its stale red; no nudge went out.
+        # Conflict repair goes first (same 3-nudge budget as unpark); the merge is a new head with its own CI.
+        nudges = sum(m[1] == head for c in raw if (m := CONFLICT.search(c["body"] or "")))
+        return request("GET", f"pulls/{n}").get("mergeable_state") == "dirty" and nudges < 3
+
     def record(sha, attempt):
         if not current(finish=bool(notices)):
             return False
@@ -339,7 +298,7 @@ def reconcile_red(request, pr, repo, allowed):
         for sha, attempt in keys:
             if len(seen) < 2 and (sha, attempt) not in seen and not record(sha, attempt):
                 return
-        if (len(seen) >= 2 or notices) and current(finish=True):
+        if (len(seen) >= 2 or notices) and not conflicted() and current(finish=True):
             if any(label["name"] == STALLED for label in request("GET", f"pulls/{n}")["labels"]):
                 request("DELETE", f"issues/{n}/labels/{STALLED.replace(':', '%3A')}", {})
             diagnose.request(repo, n, head, request)
@@ -350,6 +309,8 @@ def reconcile_red(request, pr, repo, allowed):
     # The live head is red here. Stall only if it is a later head than the diagnosed one: rounds of older heads
     # recorded after the request are history, not the extra round (#300 stalled 08:41Z on 5777427, ea68654).
     if head != ask[0] or phase == "failed":
+        if conflicted():
+            return
         if not current(finish=True):
             return
         # Not needs:decision: that label means a #79 card.

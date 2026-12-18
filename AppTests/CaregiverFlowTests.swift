@@ -61,6 +61,125 @@ import Testing
       #expect(!(FileManager.default.fileExists(atPath: directory.appending(path: "private").path)))
     }
 
+    @Test(arguments: [ExitPath.leave, .remove, .delete])
+    func confirmedExitKeepsEntriesAndCanRestart(_ path: ExitPath) async throws {
+      let directory = try FileManager.default.url(
+        for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+      ).appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      var offline = false
+      let hub = InMemoryMembershipHub(checkStatus: {
+        if offline { throw MembershipError.unavailable }
+      })
+      let user = UUID()
+      var stops = 0
+      func launch(_ id: UUID) -> CaregiverFlow {
+        exitFlow(id, directory: directory, hub: hub) { stops += 1 }
+      }
+      let owner = launch(UUID())
+      let guest = launch(user)
+      try await join(owner, guest)
+      let binding = try #require(guest.liveMembership)
+      let file = directory.appending(
+        path: "\(user.uuidString)/MembershipPracticeJournal/events.jsonl")
+      let bytes = try Data(contentsOf: file)
+      offline = true
+      await guest.checkMembership()
+      #expect(guest.message == "Couldn't sync. Tap to retry.")
+      #expect(guest.liveMembership == binding && !guest.sharingEnded)
+      offline = false
+      let ownerJoin = try #require(owner.enrollment)
+      switch path {
+      case .leave: await guest.confirm(.leave, enrollment: binding.join)
+      case .remove:
+        await owner.confirm(.remove(try #require(owner.members.first)), enrollment: ownerJoin)
+      case .delete: await owner.confirm(.delete, enrollment: ownerJoin)
+      }
+      await guest.checkMembership()
+      #expect(guest.sharingEnded && guest.liveMembership == nil)
+      #expect(stops == (path == .delete ? 2 : 1))
+      await owner.checkMembership()
+      #expect(owner.members.isEmpty && owner.sharingEnded == (path == .delete))
+      let relaunched = launch(user)
+      try await expectEndedAfterRelaunch(relaunched)
+      relaunched.startCreate()
+      await relaunched.submit(name: "Guest")
+      #expect(try #require(relaunched.liveMembership).log != binding.log)
+      #expect(try Data(contentsOf: file) == bytes)
+    }
+
+    enum ExitPath { case leave, remove, delete }
+
+    private func exitFlow(
+      _ id: UUID, directory: URL, hub: InMemoryMembershipHub, onStop: @escaping () -> Void
+    ) -> CaregiverFlow {
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+      let root = directory.appending(path: id.uuidString)
+      let file = CaregiverMembershipFile(directory: root, project: "test", userID: id)
+      return CaregiverFlow(
+        account: account, client: hub.endpoint(userID: id), directory: root, project: "test",
+        realJournal: Journal(url: root.appending(path: "private/events.jsonl")),
+        recoveryKey: { marker, _, _ in marker },
+        stopSync: {
+          #expect((try? file.hasEnded()) == true)
+          onStop()
+        })
+    }
+
+    private func expectEndedAfterRelaunch(_ flow: CaregiverFlow) async throws {
+      try await flow.restoreForPush()
+      #expect(flow.liveMembership == nil)
+      await flow.refresh()
+      #expect(flow.sharingEnded && flow.liveMembership == nil)
+    }
+
+    @Test func staleApprovalDoesNotApproveReplacementRequest() async throws {
+      let directory = try FileManager.default.url(
+        for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+      ).appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let hub = InMemoryMembershipHub()
+      let owner = hub.endpoint(userID: UUID())
+      let guestID = UUID()
+      let guest = hub.endpoint(userID: guestID)
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+      let flow = CaregiverFlow(
+        account: account, client: owner, directory: directory, project: "test",
+        realJournal: Journal(url: directory.appending(path: "events.jsonl")),
+        recoveryKey: { marker, _, _ in marker })
+      flow.startCreate()
+      await flow.submit(name: "Owner")
+      let log = try #require(flow.liveMembership).log
+      func request() async throws {
+        let invite = try await owner.createInvite(logID: log)
+        _ = try await guest.acceptInvite(
+          code: invite.code, displayName: "Guest", caregiverID: UUID())
+      }
+      try await request()
+      await flow.refresh()
+      let stale = try #require(flow.requests.first)
+      try await owner.decline(logID: log, userID: guestID, joinID: stale.joinID)
+      try await request()
+      await flow.decide(stale, approve: true)
+      let remaining = try await owner.pendingMembers(logID: log)
+      #expect(try #require(remaining.first).joinID != stale.joinID)
+    }
+
+    private func join(_ owner: CaregiverFlow, _ guest: CaregiverFlow) async throws {
+      owner.startCreate()
+      await owner.submit(name: "Owner")
+      await owner.makeInvite()
+      await guest.refresh()
+      guest.scan(try #require(owner.invite).code)
+      await guest.submit(name: "Guest")
+      await owner.refresh()
+      await owner.decide(try #require(owner.requests.first), approve: true)
+      await guest.refresh()
+      await guest.choose(.add)
+    }
+
     private func expectChoice(_ flow: CaregiverFlow) {
       guard case .choice(let summary) = flow.page else {
         Issue.record("Missing history choice")

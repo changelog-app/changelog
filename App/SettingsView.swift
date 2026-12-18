@@ -62,7 +62,8 @@ struct SettingsView: View {
       .onAppear { lastBackupSharedAt = SettingsPreferences.lastBackupSharedAt() }
     }
     .presentationBackground(palette.background)
-    .interactiveDismissDisabled(accountBusy)
+    .disabled(account.service?.isErasing == true)
+    .interactiveDismissDisabled(accountBusy || account.service?.isErasing == true)
     .accessibilityHidden(scenePhase != .active)
     .overlay {
       if scenePhase != .active { palette.background.ignoresSafeArea() }
@@ -144,6 +145,9 @@ struct SettingsView: View {
     }
   }
 
+}
+
+extension SettingsView {
   private var accountStatus: String { account.service?.state.statusText ?? "Checking" }
 
   private var accountAndSharing: some View {
@@ -176,6 +180,7 @@ struct SettingsView: View {
         }
       }
       .accessibilityIdentifier("settingsCaregivers")
+      ErasePhoneButton()
     }
   }
 

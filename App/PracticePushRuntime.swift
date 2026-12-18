@@ -8,16 +8,38 @@ final class PracticePushRuntime {
   static let shared = PracticePushRuntime(store: makeStore())
   let store: QuickLogStore
   let live = PracticeLiveSync()
-  lazy var account: any AccountService = AccountServices.make { [unowned self] erase in
-    try await self.cleanUp(erase: erase)
-  }
-  lazy var flow: CaregiverFlow? = store.accountFiles.map {
-    CaregiversScreen.makeFlow(store: store, account: account, directory: $0.directory)
+  lazy var account: any AccountService = AccountServices.make(
+    storeURLs: store.accountFiles?.storeURLs ?? [],
+    stopSync: { [unowned self] in await self.stopAccountSync() },
+    drainWrites: { [unowned self] in await self.flow?.drainForErase() },
+    cleanup: { [unowned self] in try await self.cleanUp(erase: $0) })
+  lazy var flow: CaregiverFlow? = store.accountFiles.map { files in
+    CaregiversScreen.makeFlow(
+      store: store, account: account, directory: files.directory,
+      stopSync: { [unowned self] in await self.stopMembershipSync() })
   }
   private var token: Data?
   private lazy var devices = PushDevices.live()
 
   init(store: QuickLogStore) { self.store = store }
+
+  private func stopMembershipSync() async {
+    await live.stop()
+    guard allowsPush, member == nil else { return }
+    token = nil
+    try? clearSnapshot()
+    try? await devices.update(member: nil, token: nil, eligible: { nil })
+  }
+
+  private func stopAccountSync() async {
+    // Local erase drops credentials before erasing files. Unregister while still signed in.
+    if account.isErasing {
+      await stopMembershipSync()
+    } else {
+      flow?.disconnectingUser = flow?.currentUser
+      await live.stop()
+    }
+  }
 
   private func cleanUp(erase: Bool) async throws {
     let original = flow?.currentUser
@@ -27,7 +49,7 @@ final class PracticePushRuntime {
     if allowsPush {
       do {
         try clearSnapshot()
-        try await removeDevice()
+        if !account.isErasing { try await removeDevice() }
       } catch {
         // No journal state has been cleared. The same signed-in account may resume.
         if original != nil, flow?.currentUser == original { flow?.disconnectingUser = nil }

@@ -139,6 +139,7 @@ targets:
       - App/AccountService.swift
       - App/BackupFiles.swift
       - App/CaregiverFlow.swift
+      - App/CaregiverFlow+Membership.swift
       - App/CaregiverFlow+Live.swift
       - App/CaregiverIdentity.swift
       - App/CaregiverMembershipRecord.swift

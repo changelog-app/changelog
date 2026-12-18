@@ -229,14 +229,22 @@ legacy `null` shows no attribution. "By" means who logged it.
   this iPhone. Archived entries stay off the timeline and never upload.
 - Delete one entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
-- Leave: stop syncing; delete this user's `devices` rows and membership. The
-  phone keeps its journal.
-- Remove a caregiver (owner): membership deleted; they keep what their phone
-  has. UI says so.
+- Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
+  membership. This cascades to **all** their `devices` for that log and those
+  devices’ `activity_tokens`. Each iPhone keeps its local entries. The owner
+  keeps the shared log. Owners delete the log instead of leaving
+  ([owner choice A](https://github.com/changelog-app/changelog/issues/286#issuecomment-7751063411)).
 - Delete shared log (owner): deletes the log row (cascades). Other phones show
   "Sharing ended. Entries stay on this iPhone." Any caregiver can start a new log
   from their copy.
-- Erase this iPhone: deletes journal, upgrade copy, sync state, tokens, widget key.
+- Erase this iPhone: stop sync, discard late replies, clear the local session,
+  journals (including practice, archives and upgrade copies), sync state and
+  widget data. Verify local deletion before reporting success. No server log
+  or membership deletion. Other iPhones and earlier backups keep their copies.
+  Push registration and widget credentials have no writer yet. When added, use
+  `PhoneCredentials`’ Keychain services. Store this install’s `deviceID` as
+  a UTF-8 UUID in the app’s private group; put the widget key in the App Group.
+  Erase attempts to unregister only that device ID for the signed-in user.
 - Delete account: section 11.
 
 ## 6. Schema (Postgres, `public`)
@@ -370,6 +378,10 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 - After an interrupted create or accept, recover only the caller's membership
   for this nonce and practice flag. A new enrollment gets a new join receipt.
 - `approve_member(log_id, user_id)`: owner only; `pending` → `active`.
+  The app rechecks the displayed name and enrollment before approval. The RPC
+  cannot distinguish a replacement request made between that check and the write.
+  The app offers Leave only after approval. Decline and removal match the
+  displayed enrollment in the DELETE itself.
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
   `(hlc_w, hlc_c)` is greater than stored.
 - `register_widget_key(device_id, key_hash)`: own device.
@@ -398,6 +410,10 @@ An owner cannot leave without deleting the log.
 - Status (Pebble wording): "Waiting to sync", "Synced", "Couldn't sync. Tap to
   retry.", "Sharing ended. Entries stay on this iPhone." Never claim the partner
   has seen something.
+- Check membership before each live sync pass, on foreground, and every five
+  minutes while active. Only an authenticated `membership_status` reply of
+  `removed` sets Core's `sharingEnded` state. Clear the scoped checkpoint and
+  binding; keep the journal. Network, token and server failures keep the binding.
 - Diagnostics screen: last sync, pending count, held events, integrity
   conflicts, last error code. No entry data.
 

@@ -91,11 +91,16 @@ struct LiveMembershipClient: MembershipClient {
     }
   }
 
-  private func status(_ database: PostgrestClient, _ logID: UUID) async throws -> MembershipStatus {
-    try await database.rpc("membership_status", params: scope(logID)).execute().value
+  private func endpoint(_ database: PostgrestClient) throws -> PostgrestMembership {
+    guard let caller = userID else { throw MembershipError.unavailable }
+    return PostgrestMembership(database: database, caller: caller, practice: practice)
   }
 
-  func myStatus(logID: UUID) async throws -> MembershipStatus {
+  private func status(_ database: PostgrestClient, _ logID: UUID) async throws -> MembershipStatus {
+    try await database.membershipStatus(logID: logID, practice: practice)
+  }
+
+  func membership(logID: UUID) async throws -> MembershipStatus {
     try await request { try await status($0, logID) }
   }
 
@@ -104,10 +109,18 @@ struct LiveMembershipClient: MembershipClient {
   }
 
   func pendingMembers(logID: UUID) async throws -> [PendingCaregiver] {
+    try await members(logID: logID, status: "pending")
+  }
+
+  func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
+    try await members(logID: logID, status: "active")
+  }
+
+  private func members(logID: UUID, status: String) async throws -> [PendingCaregiver] {
     try await request { database in
       try await requireOwner(database, logID)
-      return try await database.from("members").select("user_id,display_name")
-        .eq("log_id", value: logID).eq("status", value: "pending")
+      return try await database.from("members").select("user_id,display_name,caregiver_id")
+        .eq("log_id", value: logID).eq("status", value: status).eq("role", value: "member")
         .order("user_id").execute().value
     }
   }
@@ -120,14 +133,25 @@ struct LiveMembershipClient: MembershipClient {
     }
   }
 
-  func decline(logID: UUID, userID: UUID) async throws {
-    try await request { database in
-      try await requireOwner(database, logID)
-      let deleted: [PendingCaregiver] = try await database.from("members").delete()
-        .eq("log_id", value: logID).eq("user_id", value: userID).eq("status", value: "pending")
-        .select("user_id,display_name").execute().value
-      guard deleted.count == 1 else { throw MembershipError.forbidden }
+  func decline(logID: UUID, userID: UUID, joinID: UUID) async throws {
+    try await request {
+      try await endpoint($0).removeMember(
+        logID: logID, userID: userID, joinID: joinID, pendingOnly: true)
     }
+  }
+
+  func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+    try await request {
+      try await endpoint($0).removeMember(logID: logID, userID: userID, joinID: joinID)
+    }
+  }
+
+  func leave(logID: UUID, joinID: UUID) async throws {
+    try await request { try await endpoint($0).leave(logID: logID, joinID: joinID) }
+  }
+
+  func deleteLog(logID: UUID) async throws {
+    try await request { try await endpoint($0).deleteLog(logID: logID) }
   }
 
   func fetchLines(logID: UUID) async throws -> [String] {
