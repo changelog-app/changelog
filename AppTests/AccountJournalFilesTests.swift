@@ -4,6 +4,38 @@ import Testing
 
 @MainActor
 struct AccountJournalFilesTests {
+  @Test func standaloneEraseLeavesWidgetAndJournalAbsentAfterRefresh() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let folder = directory.appending(path: "CareJournal")
+    let url = folder.appending(path: "events.jsonl")
+    let widget = directory.appending(path: "group")
+    let files = AccountJournalFiles(directory: directory) { try CareWidgetFile.erase(in: widget) }
+    let publisher = SnapshotPublisher(
+      write: { try CareWidgetFile.write($0, in: widget) }, reload: {})
+    func open() -> QuickLogStore {
+      QuickLogStore(
+        source: .local(Journal(url: url)), widgetPublisher: publisher, accountFiles: files)
+    }
+    let original = open()
+    await original.refresh()
+    #expect(await original.save(.diaper(.wet)))
+    #expect(try CareWidgetFile.read(in: widget) != nil)
+    let offline = UnconfiguredAccountService {
+      try await original.cleanUpAccount(eraseThisIPhone: true)
+    }
+    try await offline.erasePhone()
+    #expect(original.entries.isEmpty)
+    let reopened = open()
+    await reopened.refresh()
+    #expect(reopened.entries.isEmpty)
+    #expect(reopened.phase == .ready)
+    try LocalErase.verifyAbsent([folder])
+    #expect(try CareWidgetFile.read(in: widget) == nil)
+    #expect(await reopened.save(.diaper(.dirty)))
+    #expect(reopened.entries.count == 1)
+  }
+
   enum Exit: CaseIterable { case signOut, cancel, failure, keep, erase }
 
   @Test(arguments: Exit.allCases)

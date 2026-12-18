@@ -62,10 +62,6 @@ final class QuickLogStore {
     }
   }
 
-  func backup(volumeUnit: VolumeUnit, growthUnits: GrowthUnits) async throws -> Backup {
-    try await Self.readBackup(journal: journal, volumeUnit: volumeUnit, growthUnits: growthUnits)
-  }
-
   func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
     let count = try await updateJournal {
       try await Self.restore(backup.events, journal: $0, publisher: $1)
@@ -73,10 +69,6 @@ final class QuickLogStore {
     defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
     defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
     return count
-  }
-
-  func previewImport(_ file: HuckleberryFile) async throws -> HuckleberryPreview {
-    try await journal.previewImport(file)
   }
 
   func confirmImport(_ preview: HuckleberryPreview) async throws -> Int {
@@ -118,6 +110,13 @@ final class QuickLogStore {
     let pending = failures
     phase = .working
     do {
+      if let accountFiles, pending.isEmpty, try accountFiles.realJournalAbsent {
+        // A foreground/relaunch after erase is not an edit. Leave the journal and widget absent.
+        project([])
+        show(nil)
+        phase = .ready
+        return
+      }
       try await CareJournal.prepareForEdits(journal)
       try await session?.prepare()
     } catch {
@@ -143,10 +142,6 @@ final class QuickLogStore {
     }
     phase = .ready
     await retrySync()
-  }
-
-  func save(_ kind: CareEvent.Kind, at date: Date = Date()) async -> Bool {
-    await save(CareEvent(date: CareLog.eventDate(date, for: kind, in: journal), kind: kind))
   }
 
   func save(_ draft: CareEvent) async -> Bool {
@@ -192,11 +187,6 @@ final class QuickLogStore {
     return await save(
       CareEvent(
         id: eventID, kind: .correction(entryID: id, replacement: replacement, observed: observed)))
-  }
-
-  func undo() async -> Bool {
-    guard let undoEntry else { return false }
-    return await correct(undoEntry.id, replacement: undoEntry.value)
   }
 
   func retry(_ id: UUID) async -> Bool {
@@ -270,7 +260,13 @@ extension QuickLogStore {
       throw error
     }
     if eraseThisIPhone {
-      for event in failures { forget(event.id) }
+      pendingRemovals.removeAll()
+      expectedEntries.removeAll()
+      retryAnchors.removeAll()
+      failures.removeAll()
+      syncState = nil
+      verifiedForSync.removeAll()
+      catchUpFailed = false
       removedEntry = nil
       confirmedPumpStop = nil
       resumedNursing = false

@@ -11,12 +11,13 @@ protocol AccountService: AnyObject, Observable {
   var state: AccountState { get }
   func signIn() async throws
   func signOut() async throws
+  func erasePhone() async throws
   func deleteAccount(eraseThisIPhone: Bool) async throws
   func finishDeletionLocally(eraseThisIPhone: Bool) async throws
 }
 
 enum AccountRequestError: Error {
-  case unavailable, incompleteAuthorization
+  case unavailable, incompleteAuthorization, finishAccountRecovery
   case deletionStatus(Int)
 }
 
@@ -25,6 +26,11 @@ typealias AccountCleanup = @MainActor (_ eraseThisIPhone: Bool) async throws -> 
 @MainActor @Observable
 final class UnconfiguredAccountService: AccountService {
   let state = AccountState.notConfigured
+  private let erase: @MainActor () async throws -> Void
+
+  init(erase: @escaping @MainActor () async throws -> Void) { self.erase = erase }
+
+  func erasePhone() async throws { try await erase() }
 
   func signIn() async throws { throw AccountRequestError.unavailable }
   func signOut() async throws { throw AccountRequestError.unavailable }
@@ -41,17 +47,23 @@ final class SessionAccountService: AccountService {
   private let logout: @MainActor () async throws -> Void
   private let deletion: AccountDeletion
   private let cleanup: AccountCleanup
+  private let stopSync: @MainActor () async -> Void
+  private let eraseCredentials: @MainActor () async throws -> Void
   private var busy = false
   @ObservationIgnored private var sessionTask: Task<Void, Never>?
 
   init(
     deletion: AccountDeletion, authenticate: @escaping @MainActor () async throws -> Void,
-    logout: @escaping @MainActor () async throws -> Void, cleanup: @escaping AccountCleanup
+    logout: @escaping @MainActor () async throws -> Void, cleanup: @escaping AccountCleanup,
+    stopSync: @escaping @MainActor () async -> Void = {},
+    eraseCredentials: (@MainActor () async throws -> Void)? = nil
   ) {
     self.deletion = deletion
     self.authenticate = authenticate
     self.logout = logout
     self.cleanup = cleanup
+    self.stopSync = stopSync
+    self.eraseCredentials = eraseCredentials ?? logout
     self.state = (try? deletion.state()) ?? .recoveryUnavailable
   }
 
@@ -64,7 +76,7 @@ final class SessionAccountService: AccountService {
       deleteRemote: @escaping @MainActor () async throws -> Void,
       cleanup: @escaping AccountCleanup,
       store: AccountDeletionStore = AccountDeletionStore(),
-      cancelAuthorization: Bool = false
+      cancelAuthorization: Bool = false, stopSync: @escaping @MainActor () async -> Void = {}
     ) {
       var signedIn = state == .signedIn
       let subject = "synthetic-apple"
@@ -85,7 +97,7 @@ final class SessionAccountService: AccountService {
         logout: {
           try await logout()
           signedIn = false
-        }, cleanup: cleanup)
+        }, cleanup: cleanup, stopSync: stopSync)
     }
   #endif
 
@@ -132,9 +144,28 @@ final class SessionAccountService: AccountService {
       guard state == .signedIn, let id = deletion.session()?.id else {
         throw AccountRequestError.unavailable
       }
+
+      await stopSync()
       try await cleanup(false)
       guard deletion.session()?.id == id else { throw AccountRequestError.unavailable }
       try await logout()
+    }
+  }
+
+  func erasePhone() async throws {
+    try await run {
+      guard state == .signedOut || state == .signedIn else {
+        throw AccountRequestError.finishAccountRecovery
+      }
+      // Reentrant membership callbacks must lose their scope before the first suspension.
+      state = .signedOut
+      await stopSync()
+      try await eraseCredentials()
+      guard deletion.session() == nil else { throw AccountRequestError.unavailable }
+      try await cleanup(true)
+      guard try deletion.store.read() == nil, deletion.session() == nil else {
+        throw AccountRequestError.unavailable
+      }
     }
   }
 
@@ -153,6 +184,8 @@ final class SessionAccountService: AccountService {
   }
 
   private func finish(_ intent: AccountDeletionIntent) async throws {
+    try deletion.checkOwner(intent)
+    await stopSync()
     try deletion.checkOwner(intent)
     try await cleanup(intent.eraseRequested)
     try deletion.checkOwner(intent)

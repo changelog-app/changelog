@@ -104,28 +104,75 @@ struct LiveMembershipClient: MembershipClient {
   }
 
   func pendingMembers(logID: UUID) async throws -> [PendingCaregiver] {
+    try await members(logID: logID, status: "pending")
+  }
+
+  func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
+    try await members(logID: logID, status: "active")
+  }
+
+  private func members(logID: UUID, status: String) async throws -> [PendingCaregiver] {
     try await request { database in
       try await requireOwner(database, logID)
-      return try await database.from("members").select("user_id,display_name")
-        .eq("log_id", value: logID).eq("status", value: "pending")
+      return try await database.from("members").select("user_id,display_name,caregiver_id")
+        .eq("log_id", value: logID).eq("status", value: status).eq("role", value: "member")
         .order("user_id").execute().value
     }
   }
 
-  func approve(logID: UUID, userID: UUID) async throws {
+  func approve(logID: UUID, userID: UUID, joinID: UUID) async throws {
     try await request { database in
       try await requireOwner(database, logID)
-      try await database.rpc("approve_member", params: ["log_id": logID, "user_id": userID])
-        .execute()
+      try await database.rpc(
+        "approve_member", params: ["log_id": logID, "user_id": userID, "join_id": joinID]
+      ).execute()
     }
   }
 
-  func decline(logID: UUID, userID: UUID) async throws {
+  func decline(logID: UUID, userID: UUID, joinID: UUID) async throws {
+    try await removeMember(logID: logID, userID: userID, joinID: joinID, pendingOnly: true)
+  }
+
+  func remove(logID: UUID, userID: UUID, joinID: UUID) async throws {
+    try await removeMember(logID: logID, userID: userID, joinID: joinID, pendingOnly: false)
+  }
+
+  private func removeMember(
+    logID: UUID, userID: UUID, joinID: UUID, pendingOnly: Bool
+  ) async throws {
+    guard let caller = self.userID, caller != userID else { throw MembershipError.forbidden }
     try await request { database in
       try await requireOwner(database, logID)
+      var query = database.from("members").delete().eq("log_id", value: logID)
+        .eq("user_id", value: userID).eq("role", value: "member").eq("caregiver_id", value: joinID)
+      if pendingOnly { query = query.eq("status", value: "pending") }
+      let deleted: [PendingCaregiver] = try await query.select("user_id,display_name,caregiver_id")
+        .execute().value
+      guard deleted.count == 1 else { throw MembershipError.forbidden }
+    }
+  }
+
+  func leave(logID: UUID, joinID: UUID) async throws {
+    guard let caller = userID else { throw MembershipError.unavailable }
+    try await request { database in
+      let current = try await status(database, logID)
+      guard current == .active || current == .pending else { throw MembershipError.forbidden }
       let deleted: [PendingCaregiver] = try await database.from("members").delete()
-        .eq("log_id", value: logID).eq("user_id", value: userID).eq("status", value: "pending")
-        .select("user_id,display_name").execute().value
+        .eq("log_id", value: logID).eq("user_id", value: caller).eq("role", value: "member")
+        .eq("caregiver_id", value: joinID).select("user_id,display_name,caregiver_id").execute()
+        .value
+      guard deleted.count == 1 else { throw MembershipError.forbidden }
+    }
+  }
+
+  func deleteLog(logID: UUID) async throws {
+    struct Deleted: Decodable { let id: UUID }
+    guard let caller = userID else { throw MembershipError.unavailable }
+    try await request { database in
+      try await requireOwner(database, logID)
+      let deleted: [Deleted] = try await database.from("logs").delete()
+        .eq("id", value: logID).eq("owner_id", value: caller).eq("practice", value: practice)
+        .select("id").execute().value
       guard deleted.count == 1 else { throw MembershipError.forbidden }
     }
   }

@@ -280,4 +280,30 @@ struct LiveSyncTests {
       #expect(skew.warning == expected)
     }
   }
+
+  @Test func eraseDuringCatchUpDoesNotRecreateFilesOrStopAnotherPhone() async throws {
+    try await withJournalFile { url in
+      let folder = url.deletingLastPathComponent()
+      let erased = folder.appendingPathComponent("first")
+      let other = folder.appendingPathComponent("second/events.jsonl")
+      let store = LiveStore()
+      let first = try session(
+        Journal(practiceURL: erased.appendingPathComponent("events.jsonl"), readBack: nil), store)
+      let second = try session(Journal(practiceURL: other, readBack: nil), store)
+      let event = try row(9)
+      await store.add(event)
+      await store.nextPage {
+        await first.invalidate()
+        try LocalErase.remove(erased)
+      }
+      await #expect(throws: CancellationError.self) { try await first.synchronize() }
+      try await first.receive(event, scope: scope)
+      try LocalErase.verifyAbsent([erased])
+      try await second.synchronize()
+      #expect(try await second.liveEvents().contains { $0.id == event.cursor.id })
+      #expect(throws: JournalError.verificationFailed) {
+        try LocalErase.verifyAbsent([erased, other])
+      }
+    }
+  }
 }

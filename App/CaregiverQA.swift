@@ -138,7 +138,7 @@
         let code = try await peer.createInvite(logID: logID).code
         _ = try await phone.acceptInvite(
           code: code, displayName: "Partner", caregiverID: acceptedID)
-        if approveGuest { try await peer.approve(logID: logID, userID: localID) }
+        try await approveGuestIfRequested(in: logID)
         guestLoaded = true
       }
       return try await phone.recoverLog(caregiverID: caregiverID)
@@ -158,7 +158,7 @@
     func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID {
       let accepted = try await phone.acceptInvite(
         code: code, displayName: displayName, caregiverID: caregiverID)
-      if approveGuest { try await peer.approve(logID: accepted, userID: localID) }
+      try await approveGuestIfRequested(in: accepted)
       try JSONEncoder().encode(caregiverID).write(to: guestFile, options: .atomic)
       guestLoaded = true
       return accepted
@@ -173,8 +173,17 @@
       return try await phone.pendingMembers(logID: logID)
     }
 
-    func approve(logID: UUID, userID: UUID) async throws {
-      try await phone.approve(logID: logID, userID: userID)
+    private func approveGuestIfRequested(in logID: UUID) async throws {
+      guard approveGuest else { return }
+      let requests = try await peer.pendingMembers(logID: logID)
+      guard let guest = requests.first(where: { $0.id == localID }) else {
+        throw MembershipError.unavailable
+      }
+      try await peer.approve(logID: logID, userID: guest.id, joinID: guest.joinID)
+    }
+
+    func approve(logID: UUID, userID: UUID, joinID: UUID) async throws {
+      try await phone.approve(logID: logID, userID: userID, joinID: joinID)
     }
 
     func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
@@ -194,8 +203,8 @@
       try await phone.deleteLog(logID: logID)
     }
 
-    func decline(logID: UUID, userID: UUID) async throws {
-      try await phone.decline(logID: logID, userID: userID)
+    func decline(logID: UUID, userID: UUID, joinID: UUID) async throws {
+      try await phone.decline(logID: logID, userID: userID, joinID: joinID)
     }
 
     func myStatus(logID: UUID) async throws -> MembershipStatus {

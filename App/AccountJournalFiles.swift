@@ -4,21 +4,32 @@ import WidgetKit
 
 struct AccountJournalFiles: Sendable {
   let directory: URL
+  var exports: BackupFiles?
   var eraseWidget: @Sendable () throws -> Void = {}
 
-  static let live = Self(directory: URL.applicationSupportDirectory) {
+  var realJournalAbsent: Bool {
+    get throws { try LocalErase.isAbsent(directory.appending(path: "CareJournal")) }
+  }
+
+  static let live = Self(directory: URL.applicationSupportDirectory, exports: .shared) {
     try CareWidgetFile.erase()
-    NursingRunningFlag.publish(false)
+    try NursingRunningFlag.erase()
     WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
   }
 
   func cleanUp(erase: Bool, journal: isolated Journal) async throws {
+    if erase { try await exports?.eraseExports() }
     let sharing = try SharingJournal.select(directory: directory, realJournal: journal)
     try await cleanPractice(erase: erase, journal: sharing)
     if erase { try eraseWidget() }
     try removeIfPresent(directory.appending(path: "CaregiverMembership"))
     if erase { try cleanFolder("PracticeJournal", erase: true) }
     try cleanFolder("CareJournal", erase: erase)
+    if erase {
+      try LocalErase.verifyAbsent(
+        ["CareJournal", "PracticeJournal", "MembershipPracticeJournal", "CaregiverMembership"]
+          .map { directory.appending(path: $0) })
+    }
   }
 
   private func cleanPractice(erase: Bool, journal: isolated Journal) throws {
@@ -45,7 +56,7 @@ struct AccountJournalFiles: Sendable {
       return
     }
     if erase {
-      try removeIfPresent(location)
+      try LocalErase.remove(location)
     } else {
       // Keep local write receipts with the journal so signing back in cannot repeat an archive.
       for sidecar in ["sync-state.json", "confirmed-ids.json"] {

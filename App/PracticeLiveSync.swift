@@ -18,6 +18,7 @@ final class PracticeLiveSync {
   private var membership: CaregiverFlow.LiveMembership?
   private weak var flow: CaregiverFlow?
   @ObservationIgnored private var pass: Task<Void, Never>?
+  @ObservationIgnored private var drain: Task<Void, Never>?
   @ObservationIgnored private var listener: Task<Void, Never>?
   @ObservationIgnored private var delayed: Task<Void, Never>?
   @ObservationIgnored private var wake: AsyncStream<Void>.Continuation?
@@ -78,7 +79,18 @@ final class PracticeLiveSync {
     diagnostics = nil
     connectionError = nil
     subscribed = false
-    await old?.invalidate()
+    // Scene, account and erase can all stop the same pass. Every caller needs its disk barrier.
+    if let old {
+      let previous = drain
+      drain = Task {
+        await previous?.value
+        await old.invalidate()
+      }
+    }
+    if let current = drain {
+      await current.value
+      if drain == current { drain = nil }
+    }
   }
 
   private func current(_ candidate: SyncSession) -> Bool {
@@ -122,7 +134,8 @@ final class PracticeLiveSync {
       }
       guard current(session), !Task.isCancelled else { return }
       if diagnostics?.lastErrorCode == SyncFailure.unauthorized.rawValue {
-        await flow?.refresh()
+        // Confirm on a separate task: ending sharing cancels this pass before local cleanup finishes.
+        await Task { [weak flow] in await flow?.refresh() }.value
         continue
       }
       if diagnostics?.lastErrorCode != nil && connectionError == nil {
@@ -151,6 +164,9 @@ final class PracticeLiveSync {
         connectionError = error as? SyncFailure ?? .unavailable
         wake?.yield(())
         await reload(session)
+        if current(session) {
+          await Task { [weak flow] in await flow?.checkMembership() }.value
+        }
       }
       do {
         try await Task.sleep(for: .seconds(delay + Double.random(in: 0...1)))

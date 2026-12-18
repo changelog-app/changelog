@@ -37,6 +37,11 @@ actor BackupFiles {
 
   func preview(_ backup: Backup) -> BackupPreview { BackupPreview(backup) }
 
+  func eraseExports() throws {
+    try LocalErase.remove(directory)
+    active.removeAll()
+  }
+
   func cleanStaleExports() {
     guard
       let items = try? FileManager.default.contentsOfDirectory(

@@ -4,6 +4,61 @@ import Testing
 @MainActor
 struct AccountLocalSignOutTests {
   @Test(arguments: [false, true])
+  func eraseVerifiesLocalLogout(sessionRetained: Bool) async throws {
+    let subject = "synthetic"
+    var session: DeletionSession? = .init(id: UUID(), appleSubjects: [subject], canInvoke: false)
+    let otherPhoneSession = try #require(session)
+    let peer = SessionAccountService(
+      deletion: AccountDeletion(
+        store: AccountDeletionStore(), session: { otherPhoneSession },
+        authorize: { throw CancellationError() }, submit: { _, _ in Issue.record("Remote delete") }),
+      authenticate: {}, logout: { Issue.record("Other phone logged out") }, cleanup: { _ in })
+    let deletion = AccountDeletion(
+      store: AccountDeletionStore(), session: { session },
+      authorize: { throw CancellationError() }, submit: { _, _ in Issue.record("Remote delete") })
+    var steps = [String]()
+    let phone = SessionAccountService(
+      deletion: deletion, authenticate: {},
+      logout: {
+        steps.append("logout")
+        if !sessionRetained { session = nil }
+      },
+      cleanup: { erase in
+        #expect(erase)
+        steps.append("erase")
+      }, stopSync: { steps.append("drain") })
+    if sessionRetained {
+      await #expect(throws: AccountRequestError.self) { try await phone.erasePhone() }
+      #expect(steps == ["drain", "logout"])
+    } else {
+      try await phone.erasePhone()
+      #expect(steps == ["drain", "logout", "erase"])
+      #expect(try deletion.state() == .signedOut)
+    }
+    #expect(peer.state == .signedIn)
+  }
+
+  @Test(arguments: [false, true])
+  func eraseKeepsUnresolvedDeletion(mismatched: Bool) async throws {
+    let subject = "synthetic"
+    let id = UUID()
+    let pending = AccountDeletionIntent(
+      project: "synthetic", accountID: mismatched ? UUID() : id, appleSubjectDigest: subject,
+      eraseRequested: false, confirmed: false)
+    let store = AccountDeletionStore()
+    try store.save(pending)
+    let deletion = AccountDeletion(
+      store: store, session: { .init(id: id, appleSubjects: [subject], canInvoke: false) },
+      authorize: { throw CancellationError() }, submit: { _, _ in Issue.record("Remote delete") })
+    let phone = SessionAccountService(
+      deletion: deletion, authenticate: {}, logout: { Issue.record("Logged out") },
+      cleanup: { _ in Issue.record("Erased unresolved request") })
+    await #expect(throws: AccountRequestError.self) { try await phone.erasePhone() }
+    #expect(try store.read() == pending)
+    #expect(deletion.session()?.id == id)
+  }
+
+  @Test(arguments: [false, true])
   func signOutAfterServerFailureKeepsJournalsOnlyForOriginalSession(switched: Bool) async throws {
     let subject = "original"
     var session: DeletionSession? = .init(id: UUID(), appleSubjects: [subject], canInvoke: true)

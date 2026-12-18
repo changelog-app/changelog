@@ -21,10 +21,12 @@ struct MembershipInvite: Decodable, Equatable {
 struct PendingCaregiver: Identifiable, Decodable, Equatable {
   let id: UUID
   let displayName: String
+  let joinID: UUID
 
   enum CodingKeys: String, CodingKey {
     case id = "user_id"
     case displayName = "display_name"
+    case joinID = "caregiver_id"
   }
 }
 
@@ -52,8 +54,12 @@ protocol MembershipClient {
   func createInvite(logID: UUID) async throws -> MembershipInvite
   func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID
   func pendingMembers(logID: UUID) async throws -> [PendingCaregiver]
-  func approve(logID: UUID, userID: UUID) async throws
-  func decline(logID: UUID, userID: UUID) async throws
+  func activeMembers(logID: UUID) async throws -> [PendingCaregiver]
+  func approve(logID: UUID, userID: UUID, joinID: UUID) async throws
+  func decline(logID: UUID, userID: UUID, joinID: UUID) async throws
+  func leave(logID: UUID, joinID: UUID) async throws
+  func remove(logID: UUID, userID: UUID, joinID: UUID) async throws
+  func deleteLog(logID: UUID) async throws
   func myStatus(logID: UUID) async throws -> MembershipStatus
   func fetchLines(logID: UUID) async throws -> [String]
 }

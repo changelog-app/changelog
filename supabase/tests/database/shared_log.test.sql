@@ -106,7 +106,7 @@ select is_empty('select * from logs', 'pending user cannot read log');
 select is_empty('select * from events', 'pending user cannot read events');
 select is_empty('select * from summary', 'pending user cannot read summary');
 select throws_ok(format('select put_summary(%L,%L,200,0)', :'log', '{}'), '42501', null, 'pending user cannot write summary');
-select throws_ok(format('select approve_member(%L,%L)', :'log', :'guest'), '42501', null, 'pending user cannot self-approve');
+select throws_ok(format('select approve_member(%L,%L,%L)', :'log', :'guest', :'guest_cg'), '42501', null, 'pending user cannot self-approve');
 select throws_ok(format('update members set status = ''active'' where log_id = %L and user_id = %L', :'log', :'guest'),
                  '42501', null, 'pending user cannot self-approve through the table');
 select is(membership_status(:'log', true), 'pending', 'failed self-approval leaves request pending');
@@ -128,7 +128,7 @@ select is(accept_invite(:'second_invite', 'Guest', gen_random_uuid(), true), :'o
           'failed duplicate binding did not consume invite');
 delete from members where log_id = :'other_log' and user_id = :'guest';
 set local request.jwt.claims to :'owner_claims';
-select approve_member(:'log', :'guest');
+select approve_member(:'log', :'guest', :'guest_cg');
 set local request.jwt.claims to :'guest_claims';
 select ok(is_member(:'log'), 'approved user active');
 select is((select count(*) from logs), 1::bigint, 'active user sees shared log');
@@ -145,7 +145,8 @@ select is_empty(format('update members set display_name = %L where user_id = %L 
 select throws_ok('update members set role = ''owner''', '42501', null, 'cannot grant self owner role');
 select create_log('Guest', gen_random_uuid(), false) as separate_log \gset
 select throws_ok(format('select create_invite(%L, true)', :'log'), '42501', null, 'owner of another log cannot invite here');
-select throws_ok(format('select approve_member(%L,%L)', :'log', :'third'), '42501', null,
+select caregiver_id as pending_third_cg from members where log_id = :'log' and user_id = :'third' \gset
+select throws_ok(format('select approve_member(%L,%L,%L)', :'log', :'third', :'pending_third_cg'), '42501', null,
                  'owner of another log cannot approve here');
 select is_empty(format('delete from members where log_id = %L and user_id = %L returning 1', :'log', :'third'),
                 'owner of another log cannot remove peer here');
@@ -195,7 +196,8 @@ select accept_invite(:'next_code', 'Third', :'guest_cg', true) as new_join \gset
 select isnt((select caregiver_id from members where user_id = :'third' and log_id = :'log'), :'guest_cg'::uuid,
             'supplying departed caregiver ID as a nonce does not reassign attribution');
 set local request.jwt.claims to :'owner_claims';
-select approve_member(:'log', :'third');
+select caregiver_id as rejoined_third_cg from members where log_id = :'log' and user_id = :'third' \gset
+select approve_member(:'log', :'third', :'rejoined_third_cg');
 set local request.jwt.claims to :'third_claims';
 select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log',
                         (:'guest_line'::jsonb || jsonb_build_object('id', gen_random_uuid()))::text),

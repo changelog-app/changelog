@@ -41,6 +41,7 @@ struct MoreScreen: View {
             .accessibilityIdentifier("diagnosticsAccount")
           }
         }
+        ErasePhoneButton()
       } else {
         ProgressView("Opening settings")
       }

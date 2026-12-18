@@ -1,26 +1,42 @@
+import Core
 import CryptoKit
 import Foundation
 import Supabase
 
 @MainActor
 enum AccountServices {
-  static func make(cleanup: @escaping AccountCleanup) -> any AccountService {
-    #if DEBUG && targetEnvironment(simulator)
-      let arguments = ProcessInfo.processInfo.arguments
-      if QAHooks.enabled {
-        return fake(cleanup: cleanup)
-      }
-      let fakeRequested = arguments.contains { $0.hasPrefix("--fake-account-") }
-      if SyntheticSaveScenario.current != nil || fakeRequested {
-        return UnconfiguredAccountService()
-      }
-    #endif
+  static func make(
+    stopSync: @escaping @MainActor () async -> Void, cleanup: @escaping AccountCleanup
+  ) -> any AccountService {
     #if DEBUG
-      if PracticeLaunch.requested { return UnconfiguredAccountService() }
+      let localOnly = UnconfiguredAccountService {
+        await stopSync()
+        try await cleanup(true)
+      }
+      #if targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        if QAHooks.enabled {
+          return fake(cleanup: cleanup, stopSync: stopSync, fallback: localOnly)
+        }
+        let fakeRequested = arguments.contains { $0.hasPrefix("--fake-account-") }
+        if SyntheticSaveScenario.current != nil || fakeRequested { return localOnly }
+      #endif
+      if PracticeLaunch.requested { return localOnly }
     #endif
     guard let client = SyncClient.shared,
       case .configured(let url, let key) = SyncConfig.current
-    else { return UnconfiguredAccountService() }
+    else {
+      return UnconfiguredAccountService {
+        let intent = URL.applicationSupportDirectory.appending(
+          path: "AccountRecovery/deletion.json")
+        guard (try? LocalErase.isAbsent(intent)) == true else {
+          throw AccountRequestError.finishAccountRecovery
+        }
+        await stopSync()
+        try PhoneCredentials.erase()
+        try await cleanup(true)
+      }
+    }
     let service = SessionAccountService(
       deletion: deletion(client: client, url: url, key: key),
       authenticate: {
@@ -30,17 +46,31 @@ enum AccountServices {
           credentials: .init(
             provider: .apple, idToken: credential.token, nonce: credential.rawNonce))
       },
-      logout: {
-        do {
-          try await client.auth.signOut(scope: .local)
-        } catch {
-          // The SDK removes the Keychain session before contacting the logout endpoint.
-          guard client.auth.currentSession == nil else { throw error }
-        }
-        guard client.auth.currentSession == nil else { throw AccountRequestError.unavailable }
-      }, cleanup: cleanup)
+      logout: { try await logout(client) }, cleanup: cleanup, stopSync: stopSync,
+      eraseCredentials: { try await unregisterPhone(client) })
     service.observeSession(changes: client.auth.authStateChanges)
     return service
+  }
+
+  private static func unregisterPhone(_ client: SupabaseClient) async throws {
+    let id = try? PhoneCredentials.registeredDevice()
+    if let deviceID = id, let user = client.auth.currentUser {
+      // RLS plus both filters: never delete another phone, even for the same caregiver.
+      _ = try? await client.from("devices").delete()
+        .eq("user_id", value: user.id).eq("id", value: deviceID).execute()
+    }
+    try? await logout(client)
+    try PhoneCredentials.erase()
+  }
+
+  private static func logout(_ client: SupabaseClient) async throws {
+    do {
+      try await client.auth.signOut(scope: .local)
+    } catch {
+      // The SDK removes the Keychain session before contacting the logout endpoint.
+      guard client.auth.currentSession == nil else { throw error }
+    }
+    guard client.auth.currentSession == nil else { throw AccountRequestError.unavailable }
   }
 
   private static func deletion(client: SupabaseClient, url: URL, key: String) -> AccountDeletion {
@@ -111,11 +141,14 @@ enum AccountServices {
   }
 
   #if DEBUG && targetEnvironment(simulator)
-    private static func fake(cleanup: @escaping AccountCleanup) -> any AccountService {
+    private static func fake(
+      cleanup: @escaping AccountCleanup, stopSync: @escaping @MainActor () async -> Void,
+      fallback: any AccountService
+    ) -> any AccountService {
       let arguments = ProcessInfo.processInfo.arguments
       guard let name = UserDefaults.standard.string(forKey: "qaJournal"),
         UUID(uuidString: name) != nil
-      else { return UnconfiguredAccountService() }
+      else { return fallback }
       let store = AccountDeletionStore(
         url: FileManager.default.temporaryDirectory.appending(
           path: "QATour/\(name)/AccountRecovery/deletion.json"))
@@ -127,7 +160,7 @@ enum AccountServices {
         signedOut || fails || cancels || failCleanup
           || arguments.contains("--fake-account-signed-in")
       else {
-        return UnconfiguredAccountService()
+        return fallback
       }
       return SessionAccountService(
         state: signedOut ? .signedOut : .signedIn, authenticate: {}, logout: {},
@@ -140,7 +173,7 @@ enum AccountServices {
             throw AccountRequestError.unavailable
           }
           try await cleanup(erase)
-        }, store: store, cancelAuthorization: cancels)
+        }, store: store, cancelAuthorization: cancels, stopSync: stopSync)
     }
   #endif
 }

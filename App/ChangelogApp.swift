@@ -44,6 +44,7 @@ struct PebbleRoot: View {
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
   @State private var account: (any AccountService)?
+  @State private var erasing = false
   @State private var caregiverFlow: CaregiverFlow?
   @State private var live = PracticeLiveSync()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
@@ -86,6 +87,7 @@ struct PebbleRoot: View {
           }
         }
       }
+      .disabled(erasing)
       .tabBarMinimizeBehavior(.never)
       .modifier(FeedAccessory(store: store, enabled: useNativeAccessory && showsAccessory))
       .pumpStopSheet(store: store)
@@ -96,6 +98,7 @@ struct PebbleRoot: View {
       .tint(palette.tabSelected)
       .environment(\.pebbleMode, mode)
       .environment(\.pebblePalette, palette)
+      .environment(\.erasePhone, erasePhoneAction)
       .preferredColorScheme(mode == .night ? .dark : nil)
     }
     #if DEBUG && targetEnvironment(simulator)
@@ -114,14 +117,16 @@ struct PebbleRoot: View {
     .environment(live)
     .task {
       if account == nil {
-        let service = AccountServices.make { erase in
-          await live.stop()
-          try await store.cleanUpAccount(eraseThisIPhone: erase)
-        }
+        let service = AccountServices.make(
+          stopSync: { await live.stop() },
+          cleanup: { erase in
+            if erase { await caregiverFlow?.drainForErase() }
+            try await store.cleanUpAccount(eraseThisIPhone: erase)
+          })
         account = service
         if let directory = store.accountFiles?.directory {
           caregiverFlow = CaregiversScreen.makeFlow(
-            store: store, account: service, directory: directory)
+            store: store, account: service, directory: directory, stopSync: { await live.stop() })
           if caregiverFlow?.currentUser == nil { await caregiverFlow?.refresh() }
         }
       }
@@ -136,7 +141,13 @@ struct PebbleRoot: View {
       await live.start(flow: caregiverFlow, member: member)
     }
     .task(id: scenePhase == .active ? caregiverFlow?.currentUser : nil) {
-      if scenePhase == .active { await caregiverFlow?.refresh() }
+      guard scenePhase == .active, let caregiverFlow else { return }
+      await caregiverFlow.refresh()
+      guard caregiverFlow.currentUser != nil else { return }
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: membershipInterval) } catch { return }
+        await caregiverFlow.checkMembership()
+      }
     }
     .onReceive(openToday) { _ in
       page = .today
@@ -180,6 +191,23 @@ struct PebbleRoot: View {
       else { return }
       AccessibilityNotification.Announcement(failureAnnouncement).post()
       lastFailureAnnouncement = failureAnnouncement
+    }
+  }
+
+  private var membershipInterval: Duration {
+    #if DEBUG && targetEnvironment(simulator)
+      if CaregiverQA.pollForRemoval { return .seconds(1) }
+    #endif
+    return .seconds(300)
+  }
+
+  private var erasePhoneAction: (@MainActor @Sendable () async throws -> Void)? {
+    guard let account, store.accountFiles != nil else { return nil }
+    return {
+      guard !erasing else { throw AccountRequestError.unavailable }
+      erasing = true
+      defer { erasing = false }
+      try await account.erasePhone()
     }
   }
 

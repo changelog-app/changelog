@@ -18,12 +18,17 @@
 
     private let now: () -> Date
     private let makeJoinID: () -> UUID
+    private let checkStatus: () throws -> Void
     private var logs: [UUID: Log] = [:]
     private var invites: [String: (logID: UUID, expiresAt: Date)] = [:]
 
-    init(now: @escaping () -> Date = { .now }, makeJoinID: @escaping () -> UUID = { UUID() }) {
+    init(
+      now: @escaping () -> Date = { .now }, makeJoinID: @escaping () -> UUID = { UUID() },
+      checkStatus: @escaping () throws -> Void = {}
+    ) {
       self.now = now
       self.makeJoinID = makeJoinID
+      self.checkStatus = checkStatus
     }
 
     func endpoint(userID: UUID?, practice: Bool = true) -> any MembershipClient {
@@ -109,32 +114,66 @@
       }
 
       func pendingMembers(logID: UUID) throws -> [PendingCaregiver] {
+        try members(logID: logID, status: .pending)
+      }
+
+      func activeMembers(logID: UUID) throws -> [PendingCaregiver] {
+        try members(logID: logID, status: .active)
+      }
+
+      private func members(logID: UUID, status: MembershipStatus) throws -> [PendingCaregiver] {
         try requireOwner(logID)
         return hub.logs[logID]!.members.compactMap { id, member in
-          guard member.status == .pending else { return nil }
-          return PendingCaregiver(id: id, displayName: member.displayName)
+          guard member.status == status else { return nil }
+          return PendingCaregiver(id: id, displayName: member.displayName, joinID: member.joinID)
         }.sorted { $0.id.uuidString < $1.id.uuidString }
       }
 
-      func approve(logID: UUID, userID: UUID) throws {
-        try requirePending(logID, userID)
+      func approve(logID: UUID, userID: UUID, joinID: UUID) throws {
+        try requirePending(logID, userID, joinID)
         hub.logs[logID]?.members[userID]?.status = .active
       }
 
-      func decline(logID: UUID, userID: UUID) throws {
-        try requirePending(logID, userID)
+      func decline(logID: UUID, userID: UUID, joinID: UUID) throws {
+        try requirePending(logID, userID, joinID)
         hub.logs[logID]?.members.removeValue(forKey: userID)
       }
 
-      private func requirePending(_ logID: UUID, _ id: UUID) throws {
+      private func requirePending(_ logID: UUID, _ id: UUID, _ joinID: UUID) throws {
         try requireOwner(logID)
-        guard hub.logs[logID]?.members[id]?.status == .pending else {
+        guard let member = hub.logs[logID]?.members[id], member.status == .pending,
+          member.joinID == joinID
+        else {
           throw MembershipError.forbidden
         }
       }
 
+      func leave(logID: UUID, joinID: UUID) throws {
+        let current = try myStatus(logID: logID)
+        let id = try caller()
+        guard current == .active || current == .pending,
+          hub.logs[logID]?.members[id]?.joinID == joinID
+        else { throw MembershipError.forbidden }
+        hub.logs[logID]?.members.removeValue(forKey: id)
+      }
+
+      func remove(logID: UUID, userID: UUID, joinID: UUID) throws {
+        try requireOwner(logID)
+        guard let member = hub.logs[logID]?.members[userID], member.joinID == joinID,
+          member.status == .pending || member.status == .active
+        else { throw MembershipError.forbidden }
+        hub.logs[logID]?.members.removeValue(forKey: userID)
+      }
+
+      func deleteLog(logID: UUID) throws {
+        try requireOwner(logID)
+        hub.logs.removeValue(forKey: logID)
+        hub.invites = hub.invites.filter { $0.value.logID != logID }
+      }
+
       func myStatus(logID: UUID) throws -> MembershipStatus {
         let id = try caller()
+        try hub.checkStatus()
         guard let log = hub.logs[logID], log.practice == practice else { return .removed }
         return log.members[id]?.status ?? .removed
       }
