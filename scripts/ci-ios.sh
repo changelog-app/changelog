@@ -142,6 +142,13 @@ extract() {
   for bundle in $(bundles "$shard"); do
     xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
       --output-path "$attachments-$bundle" >/dev/null
+    # XCTest retry (-test-iterations 2): keep each test's last repetition, the one that passed. Earlier iterations'
+    # attachments duplicated every page and the sets below failed (#401 run 50265498398: extract exit 4).
+    manifest="$attachments-$bundle/manifest.json"
+    jq 'group_by(.testIdentifier) | map((map(.attachments[] | .repetitionNumber // 1) | max) as $last
+        | .[0] + {attachments: [.[].attachments[] | select((.repetitionNumber // 1) == $last)]})' \
+      "$manifest" > "$manifest.last"
+    mv "$manifest.last" "$manifest"
   done
   if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-night"; fi
   for mode in $modes; do
