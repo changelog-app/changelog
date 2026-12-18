@@ -8,6 +8,7 @@
     private static var scenario: CaregiverScenario?
 
     static var fakeScanner: Bool { QAHooks.enabled && scenario?.joining == true }
+    static var pollForRemoval: Bool { fakeScanner && defaults.bool(forKey: "qaMemberRemoved") }
     static var failUpgrade: Bool {
       QAHooks.enabled && scenario != nil && defaults.bool(forKey: "qaUpgradeFailure")
     }
@@ -29,7 +30,7 @@
       if let scenario { return scenario }
       let fake = CaregiverScenario(
         directory: directory, logID: id, joining: role == "join",
-        approveOnResume: defaults.bool(forKey: "qaJoinApproved"),
+        approveGuest: defaults.bool(forKey: "qaJoinApproved"),
         quickExpiry: defaults.bool(forKey: "qaInviteExpires"))
       scenario = fake
       return fake
@@ -50,20 +51,21 @@
     private let hub: InMemoryMembershipHub
     private let localID = SyncSession.youID
     private let peerID = SyncSession.partnerID
-    private let approveOnResume: Bool
+    private let approveGuest: Bool
     private var quickExpiry: Bool
     private var outstanding: MembershipInvite?
     private var guestLoaded = false
+    private var removedByPeer = false
     private var guestFile: URL { directory.appending(path: "qa-fake-guest.json") }
     private var phone: any MembershipClient { hub.endpoint(userID: localID) }
     private var peer: any MembershipClient { hub.endpoint(userID: peerID) }
     var userID: UUID? { localID }
 
-    init(directory: URL, logID: UUID, joining: Bool, approveOnResume: Bool, quickExpiry: Bool) {
+    init(directory: URL, logID: UUID, joining: Bool, approveGuest: Bool, quickExpiry: Bool) {
       self.directory = directory
       self.logID = logID
       self.joining = joining
-      self.approveOnResume = approveOnResume
+      self.approveGuest = approveGuest
       self.quickExpiry = quickExpiry
       hub = InMemoryMembershipHub(makeJoinID: { joining ? logID : UUID() })
     }
@@ -76,8 +78,7 @@
     func scan() async throws -> String {
       guard joining, !SyncPolicy.realDataEnabled else { throw MembershipError.unavailable }
       try seedPartnerLog()
-      let journal = try SharingJournal.select(
-        directory: directory, realJournal: Journal(url: directory.appending(path: "unused.jsonl")))
+      let journal = try practiceJournal()
       let start = DateComponents(calendar: .current, year: 2026, month: 1, day: 3, hour: 12)
       guard let first = start.date else { throw MembershipError.unavailable }
       let lines = try (0..<132).map { index in
@@ -87,6 +88,12 @@
       }
       guard try await journal.merge(lines).rejected == 0 else { throw JournalError.corrupted }
       return try await peer.createInvite(logID: logID).code
+    }
+
+    private func practiceJournal() throws -> Journal {
+      guard !SyncPolicy.realDataEnabled else { throw MembershipError.unavailable }
+      return try SharingJournal.select(
+        directory: directory, realJournal: Journal(url: directory.appending(path: "unused.jsonl")))
     }
 
     private func seedPartnerLog() throws {
@@ -131,7 +138,7 @@
         let code = try await peer.createInvite(logID: logID).code
         _ = try await phone.acceptInvite(
           code: code, displayName: "Partner", caregiverID: acceptedID)
-        if approveOnResume { try await peer.approve(logID: logID, userID: localID) }
+        try await approveGuestIfRequested(in: logID)
         guestLoaded = true
       }
       return try await phone.recoverLog(caregiverID: caregiverID)
@@ -151,6 +158,7 @@
     func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID {
       let accepted = try await phone.acceptInvite(
         code: code, displayName: displayName, caregiverID: caregiverID)
+      try await approveGuestIfRequested(in: accepted)
       try JSONEncoder().encode(caregiverID).write(to: guestFile, options: .atomic)
       guestLoaded = true
       return accepted
@@ -165,16 +173,47 @@
       return try await phone.pendingMembers(logID: logID)
     }
 
+    private func approveGuestIfRequested(in logID: UUID) async throws {
+      guard approveGuest else { return }
+      try await peer.approve(logID: logID, userID: localID)
+    }
+
     func approve(logID: UUID, userID: UUID) async throws {
       try await phone.approve(logID: logID, userID: userID)
     }
 
-    func decline(logID: UUID, userID: UUID) async throws {
-      try await phone.decline(logID: logID, userID: userID)
+    func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
+      try await phone.activeMembers(logID: logID)
     }
 
-    func myStatus(logID: UUID) async throws -> MembershipStatus {
-      try await phone.myStatus(logID: logID)
+    func leave(logID: UUID, joinID: UUID) async throws {
+      try await phone.leave(logID: logID, joinID: joinID)
+      try FileManager.default.removeItem(at: guestFile)
+    }
+
+    func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+      try await phone.removeMember(logID: logID, userID: userID, joinID: joinID)
+    }
+
+    func deleteLog(logID: UUID) async throws {
+      try await phone.deleteLog(logID: logID)
+    }
+
+    func decline(logID: UUID, userID: UUID, joinID: UUID) async throws {
+      try await phone.decline(logID: logID, userID: userID, joinID: joinID)
+    }
+
+    func membership(logID: UUID) async throws -> MembershipStatus {
+      let status = try await phone.membership(logID: logID)
+      // Revoke immediately after a successful read. Only a later check can see the removal.
+      guard CaregiverQA.pollForRemoval, status == .active else { return status }
+      let joined = try await practiceJournal().joinReceipt(logID: logID, joinID: logID)?.completed
+      if joined == true, !removedByPeer {
+        removedByPeer = true
+        try await peer.removeMember(logID: logID, userID: localID, joinID: logID)
+        try FileManager.default.removeItem(at: guestFile)
+      }
+      return status
     }
 
     func fetchLines(logID: UUID) async throws -> [String] {

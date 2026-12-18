@@ -11,6 +11,13 @@ enum NursingRunningFlag {
   static var isRunning: Bool { defaults?.bool(forKey: key) ?? false }
 
   #if !CONTROL_EXTENSION
+    static func erase() throws {
+      guard let defaults else { throw CocoaError(.fileWriteNoPermission) }
+      defaults.removeObject(forKey: key)
+      guard defaults.object(forKey: key) == nil else { throw CocoaError(.fileWriteUnknown) }
+      ControlCenter.shared.reloadControls(ofKind: kind)
+    }
+
     static func publish(_ isRunning: Bool) {
       guard let defaults else { return }
       defaults.set(isRunning, forKey: key)

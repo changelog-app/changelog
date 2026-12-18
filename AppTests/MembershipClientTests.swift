@@ -22,9 +22,12 @@ import XCTest
         code: invite.code, displayName: "  Guest\n", caregiverID: UUID())
       XCTAssertEqual(joined, log)
       let pending = try await owner.pendingMembers(logID: log)
-      XCTAssertEqual(pending, [PendingCaregiver(id: guestID, displayName: "Guest")])
+      XCTAssertEqual(pending.map(\.id), [guestID])
+      XCTAssertEqual(pending.map(\.displayName), ["Guest"])
       await assertDenied(.forbidden) { _ = try await guest.fetchLines(logID: log) }
-      await assertDenied(.forbidden) { try await guest.approve(logID: log, userID: guestID) }
+      await assertDenied(.forbidden) {
+        try await guest.approve(logID: log, userID: guestID)
+      }
       await assertDenied(.invalidInvite) {
         _ = try await hub.endpoint(userID: UUID(), practice: false)
           .acceptInvite(code: invite.code, displayName: "Other", caregiverID: UUID())
@@ -49,9 +52,10 @@ import XCTest
       }
       let fresh = try await owner.createInvite(logID: log)
       _ = try await guest.acceptInvite(code: fresh.code, displayName: "Guest", caregiverID: UUID())
-      try await owner.decline(logID: log, userID: guestID)
-      let status = try await guest.myStatus(logID: log)
-      XCTAssertEqual(status, .removed)
+      let pending = try await owner.pendingMembers(logID: log)
+      try await owner.decline(logID: log, userID: guestID, joinID: XCTUnwrap(pending.first?.joinID))
+      let status = try await guest.membership(logID: log)
+      XCTAssertEqual(status, .none)
       await assertDenied(.forbidden) { _ = try await guest.fetchLines(logID: log) }
       await assertDenied(.invalidInvite) {
         _ = try await guest.acceptInvite(
@@ -64,6 +68,55 @@ import XCTest
       XCTAssertThrowsError(try client.pinned(to: UUID()))
       await assertDenied(.unavailable) {
         _ = try await client.createLog(displayName: "Owner", caregiverID: UUID())
+      }
+    }
+
+    func testExitRequiresRoleScopeAndCurrentEnrollment() async throws {
+      let hub = InMemoryMembershipHub()
+      let ownerID = UUID()
+      let guestID = UUID()
+      let owner = hub.endpoint(userID: ownerID)
+      let guest = hub.endpoint(userID: guestID)
+      let nonce = UUID()
+      let log = try await owner.createLog(displayName: "Owner", caregiverID: UUID())
+      func join() async throws -> UUID {
+        let invite = try await owner.createInvite(logID: log)
+        _ = try await guest.acceptInvite(
+          code: invite.code, displayName: "Guest", caregiverID: nonce)
+        let recovered = try await guest.recoverLog(caregiverID: nonce)
+        return try XCTUnwrap(recovered?.joinID)
+      }
+      let first = try await join()
+      await assertDenied(.forbidden) {
+        try await guest.leave(logID: log, joinID: first)
+      }
+      try await owner.decline(logID: log, userID: guestID, joinID: first)
+      let second = try await join()
+      await assertDenied(.forbidden) {
+        try await owner.decline(logID: log, userID: guestID, joinID: first)
+      }
+      try await owner.approve(logID: log, userID: guestID)
+      await assertDenied(.forbidden) { try await guest.leave(logID: log, joinID: first) }
+      await assertDenied(.forbidden) {
+        try await owner.removeMember(logID: log, userID: guestID, joinID: first)
+      }
+      await assertDenied(.forbidden) { try await guest.deleteLog(logID: log) }
+      await assertDenied(.forbidden) {
+        try await hub.endpoint(userID: ownerID, practice: false).deleteLog(logID: log)
+      }
+      await assertDenied(.forbidden) { try await owner.leave(logID: log, joinID: second) }
+      let members = try await owner.activeMembers(logID: log)
+      XCTAssertEqual(members.map(\.joinID), [second])
+      try await owner.removeMember(logID: log, userID: guestID, joinID: second)
+      await assertDenied(.forbidden) { _ = try await guest.fetchLines(logID: log) }
+      _ = try await join()
+      let outstanding = try await owner.createInvite(logID: log)
+      try await owner.deleteLog(logID: log)
+      let gone = try await guest.membership(logID: log)
+      XCTAssertEqual(gone, .none)
+      await assertDenied(.invalidInvite) {
+        _ = try await guest.acceptInvite(
+          code: outstanding.code, displayName: "Guest", caregiverID: nonce)
       }
     }
 
@@ -84,7 +137,7 @@ import XCTest
       let wrongScope = try await hub.endpoint(userID: guestID, practice: false)
         .recoverLog(caregiverID: caregiverID)
       XCTAssertNil(wrongScope)
-      try await owner.decline(logID: log, userID: guestID)
+      try await owner.decline(logID: log, userID: guestID, joinID: XCTUnwrap(original?.joinID))
       let second = try await owner.createInvite(logID: log)
       _ = try await guest.acceptInvite(
         code: second.code, displayName: "Guest", caregiverID: caregiverID)

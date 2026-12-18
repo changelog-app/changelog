@@ -129,6 +129,31 @@ class DiagnoseTests(unittest.TestCase):
         self.assertGreater(len(line), 300)
         self.assertIn("strip holds FFF8EC×4579", d.excerpt("2026-12-16T08:09:00.0000000Z " + line))
 
+    def test_excerpt_keeps_the_error_line_past_compile_flag_noise(self):
+        noise = [f"2026-12-18T16:00:{i:02}.0000000Z     builtin-SwiftDriver -- swiftc -module-name M{i} "
+                 "-warnings-as-errors" + " -Xcc -I/x" * 95 for i in range(30)]
+        fail = ("2026-12-18T16:06:44.9349510Z /Users/runner/work/changelog/changelog/QuickLogUITests/"
+                "TodayLayoutEvidence.swift:187: error: -[QuickLogUITests.QuickLogScreenshotTests "
+                "testSyntheticQuickLogNightAX] : XCTAssertEqual failed: (\"XCTWaiterResult(rawValue: 2)\") is not equal "
+                "to (\"XCTWaiterResult(rawValue: 1)\") - night AX5")
+        text = d.excerpt("\n".join([*noise, "    t =   355.07s Tear Down", fail, "** TEST FAILED **"]))
+        self.assertIn("TodayLayoutEvidence.swift:187: error:", text)
+        self.assertIn("** TEST FAILED **", text)
+        self.assertTrue(text.endswith("\n[log excerpt truncated]"))
+        self.assertLessEqual(len(text), d.LOG_CAP + len("\n[log excerpt truncated]"))
+        self.assertLess(text.index("-module-name M0 "), text.index(":187: error:"))
+
+    def test_real_unknown_fix_stays_rejected_and_its_format_parses(self):
+        # #409 run 50342994624, deleted by verify: the agent's format is current; it named no fix.
+        body = (f"Factory diagnosis (v1) {HEAD}\n\nRoot cause:\n- The log excerpt has no compiler `error:` line. It is "
+                "truncated after the dependency compile steps.\n- I checked the explicit `project.yml` targets against "
+                "the new and changed Swift files.\n\nFix:\n- unknown: the first `error:` line (file:line and message) "
+                "from the xcodebuild log, which sits after the truncation point.\n- Unchecked suspects: "
+                "`QuickLogUITests/QuickLogScreenshotTests.swift` calls `snapshotNode(...)`.\n\nCheck:\n- Rerun "
+                "`xcodebuild test -scheme Changelog` and grep the output for the first `error:`.")
+        self.assertFalse(d.valid(body, HEAD))
+        self.assertTrue(d.valid(body.replace("- unknown: the first", "- TodayLayoutEvidence.swift:187: wait for the"), HEAD))
+
     def test_verify_keeps_a_valid_diagnosis_and_deletes_a_malformed_one(self):
         calls = []
         def run(*args, **kwargs):

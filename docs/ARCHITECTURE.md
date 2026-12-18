@@ -109,8 +109,10 @@ Closing Settings does not reset the caregiver flow, deletion recovery or cleanup
 `AccountService` handles Apple authorization and the Supabase session.
 Signing in never shares the real journal. Returning members resume their
 practice log after enrollment checks. The `delete-account` function revokes
-Apple authorization before deleting server data. The app handles local erasure
-separately. About shows account status. Copy diagnostics includes only the state
+Apple authorization before deleting server data. For device-only erase,
+Core orders the steps; the app supplies the sync drain, Keychain, journal and
+widget operations. Settings and Caregivers both offer erase. It never deletes
+a server account or membership. About shows account status. Copy diagnostics includes only the state
 word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 Neither includes an email, Apple subject or account ID.
 
@@ -118,6 +120,8 @@ Caregivers uses the signed-in account for log membership. An invite grants a
 pending membership; only the owner can approve it. Decline deletes the pending
 row under the existing `leave_or_remove` policy. Filtering by log, user and
 pending status protects a just-approved member without a `remove_member` RPC.
+Leaving or removing a member uses the same policy. Foreign keys remove the
+member's device registrations and activity tokens in that transaction.
 With real-data sync off,
 the join flow uses a separate practice journal. Add merges shared lines by
 event ID. Archive keeps a local copy for export outside the active journal.
@@ -567,31 +571,11 @@ CI uploads that IPA for internal testing, build number = run number. altool app 
 + Xcode 27.2 (iOS 27 SDK; vars expression 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
 readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 Xcode (owner decision 2026-12-17: iOS 27 only, iOS 27 SDK; uploads got ITMS-90725 on 26.5):
-every app-running macOS job (shards, `qa-tour`, `testflight`, Agent QA) runs on
-`xcode-27` (or the home Mac, below) with `DEVELOPER_DIR` = Xcode 27.2; `scripts/require-xcode.sh` fails red when the
+every app-running macOS job (shards, `qa-tour`, `testflight`, Agent QA) runs on literal
+`xcode-27` with `DEVELOPER_DIR` = Xcode 27.2; `scripts/require-xcode.sh` fails red when the
 pinned Xcode or its SDK major is missing, never the image default. Only `build` (Swift
 CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 `workflow-invariants.rb` rejects an unpinned macOS job or a dynamic runner.
-
-Home Mac runners (owner decision 2026-12-18; Free plan caps hosted macOS at 5 jobs, pinned at 5 with 5–13
-queued from 01:30Z that day): three repo-level runners on the owner's spare Mac, label `changelog-home`.
-Accelerator, never dependency. Scope: same-repo PR `ci-ios-test`/`ci-ios-screens`, nightly `qa-tour`. CodeQL `build`
-stays hosted (`macos-26` + Xcode 26.6) until CodeQL supports Xcode 27: Xcode 26.6 won't run on macOS 27 (owner 2026-12-18).
-Never: merge groups, main push, `testflight`, Agent QA, Supabase deploy, any job with secrets, environment or
-write token (`workflow-invariants.rb`: only those 3 jobs, only as
-`fromJSON(needs.pick.outputs.<job> || '"<hosted>"')`; no other self-hosted label except the heartbeat).
-Hosted merge-group shards stay the gate to `main`.
-- `pick` (ubuntu, after `paths`, `actions: read`; `scripts/home_runner.py`): home iff no home job waits for a
-  runner, < 3 run, life seen (a home job runs or `home-heartbeat.yml` green ≤ 45 min), and this run's previous
-  attempt left no home job unstarted. Doubt or API error → hosted.
-- `home-heartbeat.yml`: cron 15 min, `permissions: {}`, `echo` on `changelog-home`. Queued beat = home off/full.
-- Fallback (controller `stop`, `guardrail_report.home_fallback`): home job unstarted 10 min → cancel run, re-run
-  whole while still PR head / newest nightly → pick → hosted. Latency 10 min + next controller wake.
-- Hygiene: one macOS user, 3 jobs at once. Each job creates its own phone `ci-<runner>-…`, deleted on exit;
-  DerivedData in `RUNNER_TEMP`. Root-owned job hooks (`scripts/home-runner/`, installed from `main`) sweep
-  leftover phones; after each job delete workspace, `_actions`, `_tool`. Runner ends orphan processes.
-- No runner group (Free plan: Team only). Fork PRs: repo approval `all_external_contributors` + interaction
-  limits (collaborators only). Setup: [owner setup](OWNER-SETUP.md#home-mac-runners).
 
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `xcode-27` + Xcode 27.2, env `factory`, read-only) runs one Copilot CLI session

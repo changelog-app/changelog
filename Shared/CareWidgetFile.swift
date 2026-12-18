@@ -8,6 +8,8 @@ enum CareWidgetFile {
       forSecurityApplicationGroupIdentifier: "group.com.kivarsha.changelog")
   }
 
+  static var storeURL: URL? { container.map(directory(in:)) }
+
   static func read() throws -> WidgetSnapshot? {
     try read(in: container)
   }
@@ -22,11 +24,7 @@ enum CareWidgetFile {
 
   static func erase(in container: URL?) throws {
     guard let container else { throw CocoaError(.fileWriteNoPermission) }
-    do {
-      try FileManager.default.removeItem(at: directory(in: container))
-    } catch CocoaError.fileNoSuchFile {
-      return
-    }
+    try LocalErase.remove(directory(in: container))
   }
 
   private static func directory(in container: URL) -> URL {
