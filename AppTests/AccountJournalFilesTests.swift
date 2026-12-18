@@ -47,6 +47,8 @@ struct AccountJournalFilesTests {
     let publisher = SnapshotPublisher(
       write: { try CareWidgetFile.write($0, in: widget) }, reload: {})
     let events = [CareEvent(kind: .diaper(.wet))]
+    try CareWidgetFile.write(
+      WidgetSnapshot(summary: Summary(events: []), generatedAt: .now), in: widget)
     let files = AccountJournalFiles(directory: directory) {
       #expect(try CareWidgetFile.read(in: widget) != nil)
       try CareWidgetFile.erase(in: widget)

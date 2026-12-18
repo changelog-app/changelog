@@ -108,14 +108,14 @@ struct SnapshotPublisher: Sendable {
     await withCheckedContinuation { continuation in
       queue.async { continuation.resume() }
     }
+  }
 
-    func pausePublication() {
-      gate.activeErases.withLock { $0 += 1 }
-    }
+  func pausePublication() {
+    gate.activeErases.withLock { $0 += 1 }
+  }
 
-    func resumePublication() {
-      gate.activeErases.withLock { $0 -= 1 }
-    }
+  func resumePublication() {
+    gate.activeErases.withLock { $0 -= 1 }
   }
 
   private static func requestReload() {
@@ -146,6 +146,7 @@ struct SnapshotPublisher: Sendable {
   }
 
   private func writeSummary(_ summary: Core.Summary) {
+    guard gate.activeErases.withLock({ $0 == 0 }) else { return }
     publishNursingRunning(summary.openNursing != nil)
     let settings = preferences()
     let snapshot = WidgetSnapshot(
