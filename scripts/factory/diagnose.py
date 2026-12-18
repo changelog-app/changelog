@@ -27,6 +27,9 @@ CI_APP, REQUIRED = 15368, ("ci-core", "ci-ios")
 FAILING = ("ci-core", "ci-ios-test", "ci-ios-screens")
 TIMEOUT = "has exceeded the maximum execution time"
 ERROR = re.compile(r"error|fail|assert|exceeded|cannot find|undefined|violation", re.I)
+# Lines that name the failure. #409 run 50329175926: compile lines (`-warnings-as-errors`, `ErrorReporting.swift`)
+# filled LOG_CAP before `TodayLayoutEvidence.swift:187: error:`; four diagnoses in a row answered `unknown`.
+DECISIVE = re.compile(rf"\berror:|Test Case .* failed|\*\* .*FAILED \*\*|^(?:FAIL|ERROR):|Traceback|{TIMEOUT}", re.I)
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 PATH = re.compile(r"(?<![\w/.-])((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests"
@@ -96,17 +99,24 @@ def failures(repo, head):
 
 
 def excerpt(log):
-    """Error lines with one line of context, timestamps and colour stripped, capped."""
+    """Error lines with one line of context, timestamps and colour stripped, capped; decisive lines claim the cap
+    first, output keeps log order."""
     lines = [ANSI.sub("", STAMP.sub("", line)).rstrip()[:LINE_CAP] for line in log.splitlines()]
-    keep, seen = [], set()
-    for i, line in enumerate(lines):
-        if ERROR.search(line) and not line.lstrip().startswith(("+", "echo ", "if ", "#")):
-            for near in lines[max(i - 1, 0):i + 2]:
-                if near and near not in seen:
-                    seen.add(near)
-                    keep.append(near)
-    text = "\n".join(keep)
-    return text[:LOG_CAP] + ("\n[log excerpt truncated]" if len(text) > LOG_CAP else "")
+    hits = [i for i, line in enumerate(lines)
+            if ERROR.search(line) and not line.lstrip().startswith(("+", "echo ", "if ", "#"))]
+    keep, seen, size, cut = set(), set(), 0, False
+    for tier in ([i for i in hits if DECISIVE.search(lines[i].lstrip())], hits):
+        for i in tier:
+            for j in range(max(i - 1, 0), min(i + 2, len(lines))):
+                if not lines[j] or lines[j] in seen:
+                    continue
+                if size + len(lines[j]) + 1 > LOG_CAP:
+                    cut = True
+                    continue
+                seen.add(lines[j])
+                keep.add(j)
+                size += len(lines[j]) + 1
+    return "\n".join(lines[j] for j in sorted(keep)) + ("\n[log excerpt truncated]" if cut else "")
 
 
 def evidence_paths(evidence, changed):

@@ -4,6 +4,38 @@ import Testing
 
 @MainActor
 struct AccountJournalFilesTests {
+  @Test func standaloneEraseLeavesWidgetAndJournalAbsentAfterRefresh() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let folder = directory.appending(path: "CareJournal")
+    let url = folder.appending(path: "events.jsonl")
+    let widget = directory.appending(path: "group")
+    let files = AccountJournalFiles(directory: directory) { try CareWidgetFile.erase(in: widget) }
+    let publisher = SnapshotPublisher(
+      write: { try CareWidgetFile.write($0, in: widget) }, reload: {})
+    func open() -> QuickLogStore {
+      QuickLogStore(
+        source: .local(Journal(url: url)), widgetPublisher: publisher, accountFiles: files)
+    }
+    let original = open()
+    await original.refresh()
+    #expect(await original.save(.diaper(.wet)))
+    #expect(try CareWidgetFile.read(in: widget) != nil)
+    let offline = UnconfiguredAccountService {
+      try await original.cleanUpAccount(eraseThisIPhone: true)
+    }
+    try await offline.erasePhone()
+    #expect(original.entries.isEmpty)
+    let reopened = open()
+    await reopened.refresh()
+    #expect(reopened.entries.isEmpty)
+    #expect(reopened.phase == .ready)
+    try LocalErase.verifyAbsent([folder])
+    #expect(try CareWidgetFile.read(in: widget) == nil)
+    #expect(await reopened.save(.diaper(.dirty)))
+    #expect(reopened.entries.count == 1)
+  }
+
   enum Exit: CaseIterable { case signOut, cancel, failure, keep, erase }
 
   @Test(arguments: Exit.allCases)
@@ -71,10 +103,16 @@ struct AccountJournalFilesTests {
     let logID = UUID()
     _ = try await sharing.prepareSharing()
     try await sharing.finishJoin(logID: logID, joinID: joinID, choice: .archive, lines: [])
+    let checkpoint = directory.appending(
+      path: "MembershipPracticeJournal", directoryHint: .isDirectory
+    )
+    .appending(path: "live-\(UUID().uuidString)-\(logID.uuidString).json")
+    try Data("{}".utf8).write(to: checkpoint)
     let cache = directory.appending(path: "CaregiverMembership")
     try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
     try await AccountJournalFiles(directory: directory).cleanUp(erase: erase, journal: real)
     #expect(!FileManager.default.fileExists(atPath: cache.path))
+    #expect(!FileManager.default.fileExists(atPath: checkpoint.path))
     #expect(try await sharing.archivedLogIDs() == (erase ? [] : [joinID]))
     let receipt = try await sharing.joinReceipt(logID: logID, joinID: joinID)
     #expect(receipt?.completed == (erase ? nil : true))

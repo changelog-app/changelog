@@ -3,8 +3,8 @@ import SwiftUI
 
 struct QuickLogView: View {
   let store: QuickLogStore
+  let account: AccountHolder
   let now: Date
-
   @Environment(\.pebblePalette) private var palette
   @Environment(\.pebbleMode) private var mode
   @Environment(\.scenePhase) private var scenePhase
@@ -12,21 +12,7 @@ struct QuickLogView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage("nextFeedIntervalMinutes") private var intervalMinutes = 0
   @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
-  private enum Sheet: Identifiable {
-    case bottle, pump
-    case addAmount(UUID, TimelineEntry)
-    case settings(focusEstimate: Bool)
-
-    var id: String {
-      switch self {
-      case .bottle: "bottle"
-      case .pump: "pastPump"
-      case .addAmount(let target, _): target.uuidString
-      case .settings: "settings"
-      }
-    }
-  }
-  @State private var sheet: Sheet?
+  @State private var sheet: QuickLogSheet?
 
   var body: some View {
     Group {
@@ -41,6 +27,11 @@ struct QuickLogView: View {
       }
     }
     .modifier(AddNoteAction(store: store))
+    .id(store.eraseGeneration)
+    .onChange(of: store.eraseGeneration) {
+      if case .settings = sheet { return }
+      sheet = nil
+    }
     .toolbar {
       if scenePhase == .active {
         ToolbarItem(placement: .topBarLeading) {
@@ -61,7 +52,7 @@ struct QuickLogView: View {
       case .pump: PumpEntrySheet(mode: .past, store: store)
       case .addAmount(let target, let entry):
         PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
-      case .settings(let focusEstimate): SettingsView(store: store, focusEstimate: focusEstimate)
+      case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
       }
     }
   }

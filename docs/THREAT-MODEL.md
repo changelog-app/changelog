@@ -72,8 +72,8 @@ proof of enforcement.
   rule + file; planner accepts only exact template text (rule, path, line,
   message limited to plain characters, 200 max; no code excerpt).
 - 2026-12-15: two-caregiver sync on Supabase Free
-  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), planned, not
-  active). Owner accepts: no app end-to-end encryption; automatic server
+  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), practice journals
+  only). Owner accepts: no app end-to-end encryption; automatic server
   deploys after merge without review; quiet-week pause. Deltas below
   ([design §17](sync-design.md#17-threat-model-deltas)).
 - 2026-12-15: Agent QA ([ADR 0018](decisions/0018-agent-qa.md)). Owner
@@ -120,9 +120,11 @@ proof of enforcement.
   `-syncPractice fake` connect a separate practice journal to an in-memory
   transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
   That demo never sends entries to the network or widget snapshot. In a
-  configured build, Caregivers talks to Supabase for membership and reads
-  approved practice log entries. It never uses the demo transport or sends
-  journal entries. Siri and Controls still use the local journal.
+  configured build, Caregivers sends and receives entries only for the separate
+  membership practice journal, after log creation or approval and join choice.
+  The signed-in account and log scope uploads, callbacks and catch-up.
+  Diagnostics contains counts, times and error codes, never entries or tokens.
+  Siri and Controls still use the local journal.
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
   CI; publishable key public by design.
@@ -141,6 +143,10 @@ proof of enforcement.
   minutes. A pending member cannot read entries or approve their own request.
   Archive keeps pre-join history outside the shared journal.
 - Paused project: availability loss only; phones keep data.
+- Leaving or removal revokes access to the log and deletes that caregiver's
+  device registrations and activity tokens for the log. It cannot revoke
+  entries already on a phone. Deleting the shared log also leaves those copies.
+  Erase this iPhone affects only this phone, not earlier backups or exports.
 
 ## Credentials and admission
 

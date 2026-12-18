@@ -281,7 +281,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
               ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
                "bottle-sheet", "pump-sheet", "pump-after-stop")]
     shots += [f"quick-log-{mode}-save-failed" for mode in ("light", "night")]
-    shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
+    shots += ["quick-log-ax-nursing", "quick-log-ax-both-bottom"]
+    shots += ["quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
     shots += ["quick-log-night-ax-both-bottom", "quick-log-night-ax-idle-bottom"]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
     # Named sets (#366 run 50159071357 dropped every Settings capture): scripts/screenshot-sets/*.json, name → mode.
@@ -293,7 +294,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "night", "ax")]
 
-    def export(self, names, tour=None, script=SCRIPT):
+    def export(self, names, tour=None, script=SCRIPT, retry=False):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("test", "screens"):
             export = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Extract synthetic screenshots")
@@ -318,10 +319,11 @@ esac
             )
             def bundle(name):
                 if name in self.registry:
-                    return "-QuickLogDark" if self.registry[name] == "dark" else "-QuickLog"
+                    mode = self.registry[name]
+                    return {"dark": "-QuickLogDark"}.get(mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
                 if name.startswith("widget-"):
                     return "-Widget"
-                if name.startswith(("quick-log-contrast-", "timeline-contrast-")):
+                if name.startswith(("quick-log-contrast-", "timeline-contrast-", "account-contrast-")):
                     return "-QuickLogContrast"
                 if "-night-ax-" in name:
                     return "-QuickLogNightAX"
@@ -352,6 +354,13 @@ esac
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
                     })
+                if retry:  # Iteration 1 failed after capturing; iteration 2 passed (#401 run 50265498398).
+                    for entries in by_test.values():
+                        stale = [{**e, "exportedFileName": f"stale-{e['exportedFileName']}", "repetitionNumber": 1}
+                                 for e in entries]
+                        for e in stale:
+                            (attachments / e["exportedFileName"]).write_bytes(png)
+                        entries[:] = stale + [{**e, "repetitionNumber": 2} for e in entries]
                 (attachments / "manifest.json").write_text(json.dumps([
                     {"testIdentifier": f"{'WidgetScreenshotTests' if test == 'testSyntheticWidgets' else 'QuickLogScreenshotTests'}/{test}()",
                      "attachments": entries}
@@ -420,6 +429,11 @@ esac
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("scripts/screenshot-sets", result.stdout)
 
+    def test_retried_test_ships_only_its_passing_iteration(self):
+        result, exported = self.export(self.shots, retry=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exported, sorted(f"{name}.png" for name in self.shots))
+
     def test_rejects_missing_or_duplicate_pages(self):
         for missing in self.shots:
             with self.subTest(missing=missing):
@@ -433,6 +447,10 @@ esac
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
+
+    def test_rejects_duplicate_ax_both_running_screenshot(self):
+        result, _ = self.export([*self.shots, "quick-log-ax-both-bottom"])
+        self.assertNotEqual(result.returncode, 0)
 
 
 class QATourManifestTests(unittest.TestCase):

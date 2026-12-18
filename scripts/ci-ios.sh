@@ -154,12 +154,19 @@ extract() {
   for bundle in $(bundles "$shard"); do
     xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
       --output-path "$attachments-$bundle" >/dev/null
+    # XCTest retry (-test-iterations 2): keep each test's last repetition, the one that passed. Earlier iterations'
+    # attachments duplicated every page and the sets below failed (#401 run 50265498398: extract exit 4).
+    manifest="$attachments-$bundle/manifest.json"
+    jq 'group_by(.testIdentifier) | map((map(.attachments[] | .repetitionNumber // 1) | max) as $last
+        | .[0] + {attachments: [.[].attachments[] | select((.repetitionNumber // 1) == $last)]})' \
+      "$manifest" > "$manifest.last"
+    mv "$manifest.last" "$manifest"
   done
   # Named sets, one file each in scripts/screenshot-sets/ (mode → exact PNG names from that mode's test). Owner
   # 2026-12-18: merge-main conflicts hit this file and tests/test_ci_ios.py; a PR adding a set adds one file only.
   local sets
   if ! sets="$(jq -es '
-      def ok: type == "object" and (keys - ["light", "dark", "night", "ax"] | length == 0)
+      def ok: type == "object" and (keys - ["light", "dark", "night", "ax", "night-ax", "contrast-light", "contrast-dark", "contrast-night"] | length == 0)
         and all(.[]; type == "array" and all(.[]; type == "string" and test("^[a-z0-9]+(-[a-z0-9]+)*$")));
       select(all(.[]; ok) and ([.[][][]] | length) == ([.[][][]] | unique | length))
       | reduce .[] as $set ({}; reduce ($set | to_entries[]) as $e (.; .[$e.key] += $e.value))
@@ -167,7 +174,7 @@ extract() {
     echo "::error::scripts/screenshot-sets: unknown mode, bad name, or a name in two sets."
     exit 1
   fi
-  if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-night"; fi
+  if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-dark contrast-night"; fi
   for mode in $modes; do
     source="$attachments-QuickLog"
     test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
@@ -202,9 +209,10 @@ extract() {
        | $shot + {file: .exportedFileName}]
       | map(select(.page | test("^[1-8]$"))) as $pages
       | ($pages | group_by(.screen)) as $groups
-      | select(($groups | map(.[0].screen)) == (if $mode | startswith("contrast-") then ["quick-log"]
+      | select(($groups | map(.[0].screen)) == (if $mode == "contrast-dark" then []
+          elif $mode | startswith("contrast-") then ["quick-log"]
           else ["growth", "quick-log", "timeline"] end))
-      | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
+      | select(if $mode | IN("contrast-light", "contrast-night") then ($pages | map(.page)) == ["1"] else true end)
       | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
       | select(if $mode == "light" or $mode == "night" then
           any($pages[]; .screen == "growth" and .page == "2") else true end)
@@ -216,7 +224,7 @@ extract() {
       | select($states == (if $mode == "light" or $mode == "dark" or $mode == "night" then
            ["both", "both-bottom", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping", "pumping-bottom"]
            + (if $mode == "dark" then [] else ["save-failed"] end)
-          elif $mode == "ax" then ["nursing"]
+          elif $mode == "ax" then ["both-bottom", "nursing"]
           elif $mode == "night-ax" then ["both-bottom", "idle-bottom"]
           else [] end))
       | map(select(.screen == "quick-log" or .page == "practice" or (.page | test("^[1-8]$"))))

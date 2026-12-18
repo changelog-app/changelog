@@ -6,6 +6,7 @@ struct CaregiverMembershipRecord: Codable, Equatable {
   let joinID: UUID
   var choice: JoinChoice?
   var completed = false
+  var wasOwner: Bool?
 }
 
 struct CaregiverMembershipFile {
@@ -38,4 +39,23 @@ struct CaregiverMembershipFile {
   }
 
   func clear() throws { try FileManager.default.removeItem(at: url) }
+
+  private var endedURL: URL { url.deletingPathExtension().appendingPathExtension("ended") }
+
+  func hasEnded() throws -> Bool {
+    do {
+      _ = try Data(contentsOf: endedURL)
+      return true
+    } catch CocoaError.fileReadNoSuchFile {
+      return false
+    }
+  }
+
+  func markEnded() throws {
+    try Data().write(to: endedURL, options: [.atomic, .completeFileProtection])
+  }
+
+  func clearEnded() throws {
+    if try hasEnded() { try FileManager.default.removeItem(at: endedURL) }
+  }
 }

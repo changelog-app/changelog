@@ -1,17 +1,23 @@
 import Core
-import Supabase
 import SwiftUI
 
 struct CaregiversScreen: View {
-  @State private var flow: CaregiverFlow
+  let flow: CaregiverFlow
   @State private var scanner = false
   @State private var name = "Caregiver"
+  @State private var confirmation: ExitConfirmation?
   @FocusState private var editingName: Bool
-  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.minTapTarget
 
-  init(store: QuickLogStore, account: any AccountService, directory: URL) {
+  init(flow: CaregiverFlow) {
+    self.flow = flow
+  }
+
+  static func makeFlow(
+    store: QuickLogStore, account: any AccountService, directory: URL,
+    stopSync: @escaping () async -> Void
+  ) -> CaregiverFlow {
     var client: (any MembershipClient)?
     var prepare: CaregiverFlow.PrepareSharing = { try await $0.prepareSharing() }
     #if DEBUG && targetEnvironment(simulator)
@@ -24,12 +30,10 @@ struct CaregiversScreen: View {
     #else
       client = LiveMembershipClient()
     #endif
-    _flow = State(
-      initialValue: CaregiverFlow(
-        account: account, client: client, directory: directory, project: CaregiverIdentity.project,
-        realJournal: store.sharingSourceJournal, recoveryKey: CaregiverIdentity.recoveryKey,
-        prepareSharing: prepare,
-        refreshJournal: store.refresh))
+    return CaregiverFlow(
+      account: account, client: client, directory: directory, project: CaregiverIdentity.project,
+      realJournal: store.sharingSourceJournal, recoveryKey: CaregiverIdentity.recoveryKey,
+      prepareSharing: prepare, refreshJournal: store.refresh, stopSync: stopSync)
   }
 
   var body: some View {
@@ -48,31 +52,49 @@ struct CaregiversScreen: View {
         if flow.accountChanged {
           ProgressView("Checking account")
         } else if flow.available {
-          content
+          content.disabled(flow.busy)
         } else {
           Text("Sharing isn't available for this journal.")
         }
       }
+      if let membership = flow.liveMembership {
+        syncStatusLink.id(membership.join)
+      }
       if flow.busy { ProgressView("Please wait") }
       if let message = flow.message {
         Text(message).accessibilityIdentifier("caregiverError")
+        if message == "Couldn't sync. Tap to retry." {
+          action("Retry", id: "caregiverRetryMembership") { await flow.checkMembership() }
+        }
       }
+      ErasePhoneButton().disabled(flow.busy)
     }
     .buttonStyle(.bordered)
     .controlSize(.large)
-    .disabled(flow.busy)
     .navigationBarBackButtonHidden(flow.busy)
     .refreshable { await flow.refresh() }
-    .task(id: scenePhase) {
-      if scenePhase == .active { await flow.refresh() }
+    .task {
+      if case .opening = flow.page, !flow.busy { await flow.refresh() }
     }
-    .task { await observeSession() }
     .onChange(of: flow.currentUser) { previous, current in
       if previous != nil, previous != current {
         name = "Caregiver"
         scanner = false
+        confirmation = nil
       }
-      Task { await flow.refresh() }
+    }
+    .alert(
+      confirmation?.title ?? "",
+      isPresented: Binding(
+        get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+      presenting: confirmation
+    ) { item in
+      Button(item.button, role: .destructive) {
+        Task { await flow.confirm(item.action, enrollment: item.enrollment) }
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { item in
+      Text(item.message)
     }
     .onChange(of: flow.message) {
       if let message = flow.message { AccessibilityNotification.Announcement(message).post() }
@@ -85,25 +107,13 @@ struct CaregiversScreen: View {
     }
   }
 
-  private func observeSession() async {
-    #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.enabled { return }
-    #endif
-    guard let client = SyncClient.shared else { return }
-    var previous = flow.currentUser
-    for await _ in client.auth.authStateChanges {
-      guard !Task.isCancelled else { break }
-      if previous != flow.currentUser {
-        previous = flow.currentUser
-        await flow.refresh()
-      }
-    }
-  }
+}
 
+extension CaregiversScreen {
   @ViewBuilder private var content: some View {
     switch flow.page {
     case .opening:
-      if flow.message != nil { refreshButton } else { ProgressView("Checking sharing") }
+      if !flow.busy { refreshButton }
     case .home:
       Button(
         SyncPolicy.realDataEnabled ? "Create a shared log" : "Try sharing with practice entries"
@@ -112,6 +122,15 @@ struct CaregiversScreen: View {
         flow.startCreate()
       }
       .accessibilityIdentifier("caregiverCreate")
+      Button("Join a partner’s log") { scanner = true }
+        .accessibilityIdentifier("caregiverJoin")
+    case .ended:
+      heading("Sharing ended. Entries stay on this iPhone.", id: "caregiverSharingEnded")
+      Button("Start a new shared log") {
+        name = "Caregiver"
+        flow.startCreate()
+      }
+      .accessibilityIdentifier("caregiverRestart")
       Button("Join a partner’s log") { scanner = true }
         .accessibilityIdentifier("caregiverJoin")
     case .create: profile(joining: false)
@@ -134,10 +153,12 @@ struct CaregiversScreen: View {
       )
       action("Add", id: "caregiverAdd") { await flow.choose(.add) }
       action("Archive", id: "caregiverArchive") { await flow.choose(.archive) }
+      exitButton(.leave)
     case .resuming(let choice):
       Text(choice == .add ? "Finish adding your entries." : "Finish archiving your entries.")
         .accessibilityIdentifier("caregiverResumeChoice")
       action("Continue", id: "caregiverResume") { await flow.choose(choice) }
+      exitButton(.leave)
     case .joined(let count, let conflicts):
       heading("You’ve joined the log.", id: "caregiverJoined")
       Text(
@@ -150,8 +171,36 @@ struct CaregiversScreen: View {
           .accessibilityIdentifier("caregiverConflicts")
       }
       refreshButton
+      exitButton(.leave)
     }
   }
+
+  private var syncStatusLink: some View {
+    NavigationLink {
+      #if DEBUG && targetEnvironment(simulator)
+        if let journal = outageFixture {
+          CaregiverSyncStatusFixture(journal: journal)
+        } else {
+          CaregiverLiveStatus(sharingEnded: flow.sharingEnded)
+        }
+      #else
+        CaregiverLiveStatus(sharingEnded: flow.sharingEnded)
+      #endif
+    } label: {
+      Label("Sync status", systemImage: "icloud")
+        .frame(minHeight: Pebble.Size.minTapTarget)
+    }
+    .accessibilityIdentifier("caregiverSyncStatus")
+  }
+
+  #if DEBUG && targetEnvironment(simulator)
+    private var outageFixture: Journal? {
+      guard QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSyncOutage"),
+        let member = flow.liveMembership
+      else { return nil }
+      return try? flow.practiceJournal(for: member)
+    }
+  #endif
 
   @ViewBuilder private func profile(joining: Bool) -> some View {
     if flow.account.state != .signedIn {
@@ -198,11 +247,60 @@ struct CaregiversScreen: View {
       action("Decline", id: "caregiverDecline") { await flow.decide(member, approve: false) }
         .accessibilityLabel("Decline \(member.displayName)")
     }
+    ForEach(flow.members) { member in
+      exitButton(.remove(member))
+    }
     refreshButton
+    exitButton(.delete)
+  }
+
+  private func exitButton(_ action: CaregiverFlow.Exit) -> some View {
+    let item = flow.enrollment.map { ExitConfirmation(action: action, enrollment: $0) }
+    return Button(item?.label ?? "", role: .destructive) { confirmation = item }
+      .accessibilityIdentifier(item?.identifier ?? "")
   }
 
   private var refreshButton: some View {
     action("Refresh", id: "caregiverRefresh") { await flow.refresh() }
+  }
+
+  private struct ExitConfirmation {
+    let action: CaregiverFlow.Exit
+    let enrollment: UUID
+
+    var label: String {
+      switch action {
+      case .leave: "Leave the shared log"
+      case .remove(let member): "Remove \(member.displayName)"
+      case .delete: "Delete the shared log"
+      }
+    }
+
+    var title: String { "\(label)?" }
+
+    var button: String {
+      switch action {
+      case .leave: "Leave"
+      case .remove: "Remove"
+      case .delete: "Delete"
+      }
+    }
+
+    var identifier: String { "caregiver\(button)" }
+
+    var message: String {
+      switch action {
+      case .leave:
+        "Every iPhone signed in as you stops syncing. Entries already on those iPhones stay there. "
+          + "Your partner keeps the shared log."
+      case .remove(let member):
+        "Every iPhone signed in as \(member.displayName) stops syncing. "
+          + "Entries already on \(member.displayName)’s iPhones stay there. You keep the shared log."
+      case .delete:
+        "It’s deleted from the sync server. Each iPhone keeps all entries it already has, "
+          + "including ones your partner logged."
+      }
+    }
   }
 
   private func heading(_ title: String, id: String) -> some View {

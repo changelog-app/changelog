@@ -13,6 +13,54 @@ public enum Attribution {
 
 public enum SyncStatus: Equatable, Sendable {
   case waiting, synced, failed
+
+  public var text: String {
+    switch self {
+    case .waiting: "Waiting to sync"
+    case .synced: "Synced"
+    case .failed: "Couldn't sync. Tap to retry."
+    }
+  }
+}
+
+public struct ClockSkewMonitor: Sendable {
+  private var previousOutside = false
+  public private(set) var warning = false
+
+  public init() {}
+
+  public mutating func record(serverTime: Date, arrival: Date) {
+    let outside = abs(serverTime.timeIntervalSince(arrival)) > 120
+    warning = outside && previousOutside
+    previousOutside = outside
+  }
+}
+
+public struct SyncDiagnostics: Equatable, Sendable {
+  public let lastSync: Date?
+  public let pendingCount: Int
+  public let heldCount: Int
+  public let integrityConflictCount: Int
+  public let lastErrorCode: String?
+  public let serverMaybePaused: Bool
+  public let clockSkewWarning: Bool
+  public let status: SyncStatus
+
+  public init(
+    lastSync: Date? = nil, pendingCount: Int = 0, heldCount: Int = 0,
+    integrityConflictCount: Int = 0,
+    lastErrorCode: String? = nil, serverMaybePaused: Bool = false, clockSkewWarning: Bool = false,
+    status: SyncStatus = .waiting
+  ) {
+    self.lastSync = lastSync
+    self.pendingCount = pendingCount
+    self.heldCount = heldCount
+    self.integrityConflictCount = integrityConflictCount
+    self.lastErrorCode = lastErrorCode
+    self.serverMaybePaused = serverMaybePaused
+    self.clockSkewWarning = clockSkewWarning
+    self.status = status
+  }
 }
 
 public struct SyncStateSnapshot: Equatable, Sendable {
@@ -20,6 +68,12 @@ public struct SyncStateSnapshot: Equatable, Sendable {
   let failed: Set<UUID>
   public let pendingIDs: Set<UUID>
   public let catchUpFailed: Bool
+  var passStatus: SyncStatus?
+  public internal(set) var sharingEnded = false
+
+  static var ended: Self {
+    Self(confirmed: [], failed: [], pendingIDs: [], catchUpFailed: false, sharingEnded: true)
+  }
 
   public var pendingCount: Int { pendingIDs.count }
 
@@ -29,6 +83,7 @@ public struct SyncStateSnapshot: Equatable, Sendable {
   }
 
   public var aggregate: SyncStatus {
+    if let passStatus { return passStatus }
     if !pendingIDs.isDisjoint(with: failed) { return .failed }
     return pendingIDs.isEmpty ? .synced : .waiting
   }

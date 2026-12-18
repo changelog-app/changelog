@@ -61,16 +61,32 @@ insert into activity_tokens(device_id, session_id, token) values (:'phone', :'se
 insert into devices(id,log_id,user_id) values (:'spare', :'log', :'guest');
 delete from devices where id = :'spare';
 select is_empty(format('select 1 from devices where id = %L', :'spare'), 'device owner can delete device');
+select jsonb_build_object('v', 2, 'id', gen_random_uuid(), 'type', 'bottle', 'at', 100,
+                          'hlc', jsonb_build_array(100, 0), 'by', caregiver_id)::text as guest_line
+from members where log_id = :'log' and user_id = :'guest' \gset
+insert into events(log_id, line) values (:'log', :'guest_line');
+select put_summary(:'log', '{"last_feed_at_ms":100}', 100, 0);
 
 set local request.jwt.claims to :'owner_claims';
+insert into devices(id, log_id, user_id) values (:'spare', :'log', :'owner');
+insert into activity_tokens values (:'spare', :'session', 'synthetic-owner');
 delete from members where log_id = :'log' and user_id = :'guest';
 reset role;
 -- Probe as postgres: an invisible row could still receive pushes.
 select is_empty(format('select 1 from devices where id = %L', :'phone'), 'removing member removes push destination');
 select is_empty(format('select 1 from activity_tokens where device_id = %L', :'phone'), 'removing member removes activity token');
+select is((select count(*) from devices d join activity_tokens t on t.device_id = d.id where d.id = :'spare'),
+          1::bigint, 'removing peer preserves owner device and token');
+select is((select line from events where log_id = :'log'), :'guest_line', 'removal preserves former member entries');
 set local role authenticated;
 set local request.jwt.claims to :'guest_claims';
 select ok(not is_member(:'log'), 'owner removed active member');
+select is(membership_status(:'log', false), 'removed', 'removed member sees removed status');
+select is_empty(format('select 1 from %I where %I = %L', relation, scope, :'log'), 'removal revokes reads of ' || relation)
+from (values ('logs', 'id'), ('events', 'log_id'), ('summary', 'log_id'), ('members', 'log_id')) t(relation, scope);
+select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log',
+                        (:'guest_line'::jsonb || jsonb_build_object('id', gen_random_uuid()))::text),
+                 '42501', null, 'removed member cannot append');
 select throws_ok(:'add_phone', '42501', null, 'removed member cannot re-register device');
 select throws_ok(format('select register_widget_key(%L, sha256(%L::bytea))', :'phone', 'replacement-key'),
                  '42501', null, 'removed member cannot register another widget key');
