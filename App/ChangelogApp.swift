@@ -44,7 +44,6 @@ struct PebbleRoot: View {
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
   @State private var account: (any AccountService)?
-  @State private var erasing = false
   @State private var caregiverFlow: CaregiverFlow?
   @State private var live = PracticeLiveSync()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
@@ -90,7 +89,7 @@ struct PebbleRoot: View {
           }
         }
       }
-      .disabled(erasing)
+      .disabled(account?.isErasing == true)
       .tabBarMinimizeBehavior(.never)
       .modifier(FeedAccessory(store: store, enabled: useNativeAccessory && showsAccessory))
       .pumpStopSheet(store: store)
@@ -120,16 +119,18 @@ struct PebbleRoot: View {
     .environment(live)
     .task {
       if account == nil {
+        weak var sharing: CaregiverFlow?
         let service = AccountServices.make(
-          stopSync: { await live.stop() },
-          cleanup: { erase in
-            if erase { await caregiverFlow?.drainForErase() }
-            try await store.cleanUpAccount(eraseThisIPhone: erase)
-          })
+          storeURLs: store.accountFiles?.storeURLs ?? [],
+          stopSync: { [live] in await live.stop() },
+          drainWrites: { await sharing?.drainForErase() },
+          cleanup: { [store] in try await store.cleanUpAccount(eraseThisIPhone: $0) })
         account = service
         if let directory = store.accountFiles?.directory {
           caregiverFlow = CaregiversScreen.makeFlow(
-            store: store, account: service, directory: directory, stopSync: { await live.stop() })
+            store: store, account: service, directory: directory,
+            stopSync: { [live] in await live.stop() })
+          sharing = caregiverFlow
           if caregiverFlow?.currentUser == nil { await caregiverFlow?.refresh() }
         }
       }
@@ -206,12 +207,7 @@ struct PebbleRoot: View {
 
   private var erasePhoneAction: (@MainActor @Sendable () async throws -> Void)? {
     guard let account, store.accountFiles != nil else { return nil }
-    return {
-      guard !erasing else { throw AccountRequestError.unavailable }
-      erasing = true
-      defer { erasing = false }
-      try await account.erasePhone()
-    }
+    return { try await account.erasePhone() }
   }
 
   private var showsAccessory: Bool {

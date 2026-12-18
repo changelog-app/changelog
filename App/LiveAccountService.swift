@@ -6,17 +6,19 @@ import Supabase
 @MainActor
 enum AccountServices {
   static func make(
-    stopSync: @escaping @MainActor () async -> Void, cleanup: @escaping AccountCleanup
+    storeURLs: [URL], stopSync: @escaping @MainActor () async -> Void,
+    drainWrites: @escaping @MainActor () async -> Void, cleanup: @escaping AccountCleanup
   ) -> any AccountService {
     #if DEBUG
-      let localOnly = UnconfiguredAccountService {
-        await stopSync()
-        try await cleanup(true)
-      }
+      let localOnly = UnconfiguredAccountService(
+        storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites, cleanup: cleanup,
+        checkRecovery: {}, eraseCredentials: {}, verifyCredentials: {})
       #if targetEnvironment(simulator)
         let arguments = ProcessInfo.processInfo.arguments
         if QAHooks.enabled {
-          return fake(cleanup: cleanup, stopSync: stopSync, fallback: localOnly)
+          return fake(
+            cleanup: cleanup, storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites,
+            fallback: localOnly)
         }
         let fakeRequested = arguments.contains { $0.hasPrefix("--fake-account-") }
         if SyntheticSaveScenario.current != nil || fakeRequested { return localOnly }
@@ -26,16 +28,16 @@ enum AccountServices {
     guard let client = SyncClient.shared,
       case .configured(let url, let key) = SyncConfig.current
     else {
-      return UnconfiguredAccountService {
-        let intent = URL.applicationSupportDirectory.appending(
-          path: "AccountRecovery/deletion.json")
-        guard (try? LocalErase.isAbsent(intent)) == true else {
-          throw AccountRequestError.finishAccountRecovery
-        }
-        await stopSync()
-        try PhoneCredentials.erase()
-        try await cleanup(true)
-      }
+      return UnconfiguredAccountService(
+        storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites, cleanup: cleanup,
+        checkRecovery: {
+          let intent = URL.applicationSupportDirectory.appending(
+            path: "AccountRecovery/deletion.json")
+          guard (try? LocalErase.isAbsent(intent)) == true else {
+            throw AccountRequestError.finishAccountRecovery
+          }
+        },
+        eraseCredentials: PhoneCredentials.erase, verifyCredentials: PhoneCredentials.verifyAbsent)
     }
     let service = SessionAccountService(
       deletion: deletion(client: client, url: url, key: key),
@@ -46,8 +48,10 @@ enum AccountServices {
           credentials: .init(
             provider: .apple, idToken: credential.token, nonce: credential.rawNonce))
       },
-      logout: { try await logout(client) }, cleanup: cleanup, stopSync: stopSync,
-      eraseCredentials: { try await unregisterPhone(client) })
+      logout: { try await logout(client) }, cleanup: cleanup, storeURLs: storeURLs,
+      stopSync: stopSync,
+      drainWrites: drainWrites, eraseCredentials: { try await unregisterPhone(client) },
+      verifyCredentials: PhoneCredentials.verifyAbsent)
     service.observeSession(changes: client.auth.authStateChanges)
     return service
   }
@@ -142,8 +146,9 @@ enum AccountServices {
 
   #if DEBUG && targetEnvironment(simulator)
     private static func fake(
-      cleanup: @escaping AccountCleanup, stopSync: @escaping @MainActor () async -> Void,
-      fallback: any AccountService
+      cleanup: @escaping AccountCleanup, storeURLs: [URL],
+      stopSync: @escaping @MainActor () async -> Void,
+      drainWrites: @escaping @MainActor () async -> Void, fallback: any AccountService
     ) -> any AccountService {
       let arguments = ProcessInfo.processInfo.arguments
       guard let name = UserDefaults.standard.string(forKey: "qaJournal"),
@@ -173,7 +178,8 @@ enum AccountServices {
             throw AccountRequestError.unavailable
           }
           try await cleanup(erase)
-        }, store: store, cancelAuthorization: cancels, stopSync: stopSync)
+        }, store: store, cancelAuthorization: cancels, storeURLs: storeURLs, stopSync: stopSync,
+        drainWrites: drainWrites)
     }
   #endif
 }

@@ -17,6 +17,7 @@ struct AccountLocalSignOutTests {
       store: AccountDeletionStore(), session: { session },
       authorize: { throw CancellationError() }, submit: { _, _ in Issue.record("Remote delete") })
     var steps = [String]()
+    weak var observedPhone: SessionAccountService?
     let phone = SessionAccountService(
       deletion: deletion, authenticate: {},
       logout: {
@@ -26,15 +27,23 @@ struct AccountLocalSignOutTests {
       cleanup: { erase in
         #expect(erase)
         steps.append("erase")
-      }, stopSync: { steps.append("drain") })
+      },
+      stopSync: {
+        #expect(observedPhone?.state == .signedIn)
+        #expect(observedPhone?.isErasing == true)
+        steps.append("stop")
+      }, drainWrites: { steps.append("drain") })
+    observedPhone = phone
     if sessionRetained {
       await #expect(throws: AccountRequestError.self) { try await phone.erasePhone() }
-      #expect(steps == ["drain", "logout"])
+      #expect(steps == ["stop", "drain", "logout"])
+      #expect(phone.state == .signedIn)
     } else {
       try await phone.erasePhone()
-      #expect(steps == ["drain", "logout", "erase"])
-      #expect(try deletion.state() == .signedOut)
+      #expect(steps == ["stop", "drain", "logout", "erase"])
+      #expect(phone.state == .signedOut)
     }
+    #expect(!phone.isErasing)
     #expect(peer.state == .signedIn)
   }
 

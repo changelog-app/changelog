@@ -56,7 +56,7 @@ final class CaregiverFlow {
     self.stopSync = stopSync
   }
 
-  var currentUser: UUID? { account.state == .signedIn ? client?.userID : nil }
+  var currentUser: UUID? { !account.isErasing && account.state == .signedIn ? client?.userID : nil }
   var accountChanged: Bool { recordedUser != nil && recordedUser != currentUser }
   var available: Bool { client != nil }
 
@@ -355,15 +355,17 @@ extension CaregiverFlow {
   func drainForErase() async {
     revision &+= 1
     let task = currentOperation
+    currentOperation = nil
     task?.cancel()
     _ = await task?.result
+    busy = false
     needsRefresh = false
     reset()
     page = .home
   }
 
   func run(_ failure: String, _ operation: @escaping @MainActor () async throws -> Void) async {
-    guard !busy else { return }
+    guard !busy, !account.isErasing else { return }
     revision &+= 1
     busy = true
     message = nil
@@ -372,18 +374,20 @@ extension CaregiverFlow {
       try await operation()
     }
     currentOperation = task
-    do {
-      try await withTaskCancellationHandler {
-        try await task.value
-      } onCancel: {
-        task.cancel()
-      }
-    } catch is CancellationError {
+    let result = await withTaskCancellationHandler {
+      await task.result
+    } onCancel: {
+      task.cancel()
+    }
+    guard currentOperation == task else { return }
+    switch result {
+    case .success: break
+    case .failure(is CancellationError):
       message = "Canceled."
-    } catch MembershipError.invalidInvite {
+    case .failure(MembershipError.invalidInvite):
       cancelProfile()
       message = "This invite can’t be used. Ask your partner for a new code."
-    } catch {
+    case .failure:
       if let recordedUser, recordedUser != currentUser { reset() }
       message = failure
     }

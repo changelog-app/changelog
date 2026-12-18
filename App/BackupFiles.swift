@@ -25,7 +25,7 @@ actor BackupFiles {
   }
 
   static let shared = BackupFiles()
-  private let directory: URL
+  let directory: URL
   private var active: Set<UUID> = []
 
   init(

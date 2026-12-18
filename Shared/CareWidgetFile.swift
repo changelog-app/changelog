@@ -8,6 +8,8 @@ enum CareWidgetFile {
       forSecurityApplicationGroupIdentifier: "group.com.kivarsha.changelog")
   }
 
+  static var storeURL: URL? { container.map(directory(in:)) }
+
   static func read() throws -> WidgetSnapshot? {
     try read(in: container)
   }

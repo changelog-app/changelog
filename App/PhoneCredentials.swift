@@ -24,21 +24,33 @@ enum PhoneCredentials {
   }
 
   static func erase() throws {
+    for query in try queries() {
+      let status = SecItemDelete(query)
+      guard status == errSecSuccess || status == errSecItemNotFound else {
+        throw AccountRequestError.unavailable
+      }
+    }
+  }
+
+  static func verifyAbsent() throws {
     // SDK currentSession also returns nil for undecodable or inaccessible Keychain items.
     // Check OSStatus directly, including sessions belonging to a previous project configuration.
+    for query in try queries() {
+      guard SecItemCopyMatching(query, nil) == errSecItemNotFound else {
+        throw AccountRequestError.unavailable
+      }
+    }
+  }
+
+  private static func queries() throws -> [CFDictionary] {
     let group = try privateGroup()
-    for (service, accessGroup) in [
+    return [
       (authService, group), (deviceService, group), (widgetService, "group.com.kivarsha.changelog"),
-    ] {
-      let query =
-        [
-          kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-          kSecAttrAccessGroup as String: accessGroup,
-        ] as CFDictionary
-      let status = SecItemDelete(query)
-      guard status == errSecSuccess || status == errSecItemNotFound,
-        SecItemCopyMatching(query, nil) == errSecItemNotFound
-      else { throw AccountRequestError.unavailable }
+    ].map { service, accessGroup in
+      [
+        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+        kSecAttrAccessGroup as String: accessGroup,
+      ] as CFDictionary
     }
   }
 }

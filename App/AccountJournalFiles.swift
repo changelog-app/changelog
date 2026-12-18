@@ -5,13 +5,24 @@ import WidgetKit
 struct AccountJournalFiles: Sendable {
   let directory: URL
   var exports: BackupFiles?
+  var widgetURL: URL?
   var eraseWidget: @Sendable () throws -> Void = {}
+
+  var storeURLs: [URL] {
+    let journals = [
+      "CareJournal", "PracticeJournal", "MembershipPracticeJournal", "CaregiverMembership",
+    ]
+    return journals.map { directory.appending(path: $0) }
+      + [exports?.directory, widgetURL].compactMap { $0 }
+  }
 
   var realJournalAbsent: Bool {
     get throws { try LocalErase.isAbsent(directory.appending(path: "CareJournal")) }
   }
 
-  static let live = Self(directory: URL.applicationSupportDirectory, exports: .shared) {
+  static let live = Self(
+    directory: URL.applicationSupportDirectory, exports: .shared, widgetURL: CareWidgetFile.storeURL
+  ) {
     try CareWidgetFile.erase()
     try NursingRunningFlag.erase()
     WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
@@ -26,9 +37,7 @@ struct AccountJournalFiles: Sendable {
     if erase { try cleanFolder("PracticeJournal", erase: true) }
     try cleanFolder("CareJournal", erase: erase)
     if erase {
-      try LocalErase.verifyAbsent(
-        ["CareJournal", "PracticeJournal", "MembershipPracticeJournal", "CaregiverMembership"]
-          .map { directory.appending(path: $0) })
+      try LocalErase.verifyAbsent(storeURLs)
     }
   }
 

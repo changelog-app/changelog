@@ -1,6 +1,27 @@
 import Foundation
 
-public enum LocalErase {
+public struct LocalErase: Sendable {
+  private let storeURLs: [URL]
+
+  public init(storeURLs: [URL]) { self.storeURLs = storeURLs }
+
+  /// Never start deleting journal data while a writer or local credential can still use it.
+  @MainActor
+  public func run(
+    stopSync: () async -> Void, drainWrites: () async -> Void,
+    eraseCredentials: () async throws -> Void, verifyCredentials: () throws -> Void,
+    eraseStores: () async throws -> Void
+  ) async throws {
+    await stopSync()
+    await drainWrites()
+    try await eraseCredentials()
+    try verifyCredentials()
+    try await eraseStores()
+    try Self.verifyAbsent(storeURLs)
+    // Store cleanup can suspend. Check credentials again before reporting success.
+    try verifyCredentials()
+  }
+
   /// `fileExists` also returns false for unreadable paths. Only ENOENT proves erasure.
   public static func isAbsent(_ url: URL) throws -> Bool {
     do {
