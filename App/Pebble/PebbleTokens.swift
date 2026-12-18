@@ -53,6 +53,8 @@ struct PebblePalette {
   let mockGlassBar: Color
   let controlOutline: Color?
 
+  var stopColors: (fill: Color, label: Color) { (stopFill, stopLabel) }
+
   func estimateOutline(for contrast: ColorSchemeContrast) -> Color {
     contrast == .increased ? textSecondary : estimateOutline
   }

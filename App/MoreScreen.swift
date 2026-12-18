@@ -292,6 +292,7 @@ private struct DeleteAccountSheet: View {
   let retrying: Bool
   let confirm: (Bool) -> Void
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.pebblePalette) private var palette
   @State private var erase = false
 
   var body: some View {
@@ -313,10 +314,19 @@ private struct DeleteAccountSheet: View {
           if retrying { Text("This includes entries added since your first request.") }
         }
         Text("Apple will ask you to confirm it's you.")
-        Button("Delete account", role: .destructive) { confirm(erase) }
-          .buttonStyle(.borderedProminent)
-          .controlSize(.large)
-          .accessibilityIdentifier("confirmAccountDelete")
+        Button(role: .destructive) {
+          confirm(erase)
+        } label: {
+          Text("Delete account")
+            .font(Pebble.TypeStyle.logButtonLabel)
+            .foregroundStyle(palette.stopColors.label)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Pebble.Spacing.cardPaddingHorizontal)
+            .frame(maxWidth: .infinity, minHeight: Pebble.Size.SheetPrimary.height)
+        }
+        .buttonStyle(PebbleButtonStyle(stop: true))
+        .accessibilityIdentifier("confirmAccountDelete")
       }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {

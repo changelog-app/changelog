@@ -76,6 +76,7 @@ Names match `pebble-tokens.json > color`. Build a `PebblePalette` struct with on
 | `tabSelected` | `#2E2418` | `#F5EADB` | `#E8A15E` | Tab tint |
 
 Other colors:
+- The Delete account confirmation uses `stopLabel` on `stopFill` at both contrast settings, with the Stop outline at night.
 - `tabSelectedFill` is the selected-tab highlight used in the mockups. With the native tab bar, set only `.tint(palette.tabSelected)` and let the system draw the selection.
 - `mockGlassBar` is how the mockups fake the Liquid Glass bar. Use the native bar.
 - `controlOutline` (night only, `#7F5227`) is the 1.5 pt outline drawn inside every raised control at night.
@@ -567,7 +568,7 @@ Measured with the WCAG 2.x formula on the token colors. Targets are this product
 | Chip glyph on chip | 3:1 | 6.6 | 7.5 | 8.3 |
 | Log button label | 4.5:1 | 14.4 | 13.5 | 9.7 |
 | Log button glyph | 3:1 | 5.9 | 8.9 | 9.7 |
-| Stop label on Stop | 4.5:1 | 6.1 | 9.3 | 8.5 |
+| Stop or Delete account label on Stop fill | 4.5:1 | 6.1 | 9.3 | 8.5 |
 | Estimate outline on background | 3:1 | 3.2 | 3.3 | 3.2 |
 | Inactive tab label on mock glass bar | 4.5:1 | 7.2 | 7.7 | 4.9 |
 | Night control outline on background | 3:1 | n/a | n/a | 3.1 |

@@ -141,7 +141,8 @@ struct PebbleButtonStyle: ButtonStyle {
             fill: fill, pressed: pressed && !opacityOnly)
         } else {
           RaisedSurface(
-            shape: Capsule(), fill: stop ? palette.stopFill : fill, pressed: pressed && !opacityOnly
+            shape: Capsule(), fill: stop ? palette.stopColors.fill : fill,
+            pressed: pressed && !opacityOnly
           )
           .overlay {
             if stop, let outline = palette.nightStopOutline {
