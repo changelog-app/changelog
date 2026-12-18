@@ -62,8 +62,8 @@ extension QATourTests {
 
   @MainActor
   private func openCaregivers() {
-    press(app.tabBars.buttons["More"])
-    press(app.buttons["moreCaregivers"])
+    press(app.buttons["settings"])
+    press(app.buttons["settingsCaregivers"])
     XCTAssertTrue(app.navigationBars["Caregivers"].waitForExistence(timeout: 5))
   }
 

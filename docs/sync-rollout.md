@@ -134,8 +134,8 @@ Owner setup: O3. blocked_by: 6, 7.
 - Native Sign in with Apple with nonce, then `signInWithIdToken` (§11).
 - `delete-account` function (§11) with Apple calls stubbed in Deno tests.
 - In-app "Delete account" with confirmation and fresh Apple authorization;
-  journal kept unless "Erase this iPhone" is also chosen.
-- Signing out keeps the journal; Diagnostics shows account state.
+  journal kept unless "Also erase the journal on this iPhone" is on.
+- Signing out keeps the journal; Settings > About shows account state.
 - Server cleanup uses the [shared-log migration](../supabase/migrations/20261217140000_shared_log.sql):
   deleting the Auth user cascades to `invites.consumed_by`. Never set it to
   `NULL`; an unexpired invite would become usable again.
@@ -154,7 +154,7 @@ Owner setup: O3. blocked_by: 6, 7.
 
 Owner setup: none. blocked_by: 5, 8.
 
-- More > Caregivers: create a log (practice while the flag is off), choose a
+- Settings > Caregivers: create a log (practice while the flag is off), choose a
   display name, show a QR holding only the invite code (10 minutes, single use).
 - Partner scans, signs in, accepts; owner approves the pending member.
 - Join prompt: "This iPhone has 132 entries from Jan 3 to Jan 5. Add them to the

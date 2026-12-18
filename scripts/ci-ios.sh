@@ -182,10 +182,11 @@ extract() {
       | select(($backup | map(.name) | sort) == (if $mode == "light" or $mode == "dark" or $mode == "night" then
             ["backup-\($mode)-export", "backup-\($mode)-huckleberry", "backup-\($mode)-restore"] else [] end))
       | [.[] | select(.testIdentifier | endswith($test_id)) | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>account-" + $mode + "-(?:signin|delete))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>account-" + $mode + "-(?:tabs|settings|signin|signed-in|delete|delete-erase))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}] as $account
-      | select(($account | map(.name) | sort) == (if $mode | IN("light", "dark", "night", "ax") then
-            ["account-\($mode)-delete", "account-\($mode)-signin"] else [] end))
+      | select(($account | map(.name) | sort) == (
+          (if $mode | IN("light", "dark", "night") then ["delete", "delete-erase", "settings", "signed-in", "signin", "tabs"]
+           elif $mode == "ax" then ["delete", "signin"] else [] end) | map("account-\($mode)-\(.)")))
       | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle(?:-bottom)?|nursing|pumping(?:-bottom)?|both(?:-bottom)?|bottle-sheet|pump-sheet|pump-after-stop|save-failed|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot

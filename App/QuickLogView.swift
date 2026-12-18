@@ -3,8 +3,8 @@ import SwiftUI
 
 struct QuickLogView: View {
   let store: QuickLogStore
+  let account: AccountHolder
   let now: Date
-
   @Environment(\.pebblePalette) private var palette
   @Environment(\.pebbleMode) private var mode
   @Environment(\.scenePhase) private var scenePhase
@@ -61,7 +61,7 @@ struct QuickLogView: View {
       case .pump: PumpEntrySheet(mode: .past, store: store)
       case .addAmount(let target, let entry):
         PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
-      case .settings(let focusEstimate): SettingsView(store: store, focusEstimate: focusEstimate)
+      case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
       }
     }
   }

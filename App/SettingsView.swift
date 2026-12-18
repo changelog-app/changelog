@@ -2,8 +2,21 @@ import Core
 import SwiftUI
 import UIKit
 
+@MainActor @Observable
+final class AccountHolder {
+  private(set) var service: (any AccountService)?
+
+  func load(store: QuickLogStore) {
+    guard service == nil else { return }
+    service = AccountServices.make { erase in
+      try await store.cleanUpAccount(eraseThisIPhone: erase)
+    }
+  }
+}
+
 struct SettingsView: View {
   let store: QuickLogStore
+  let account: AccountHolder
   let focusEstimate: Bool
 
   @Environment(\.dismiss) private var dismiss
@@ -14,9 +27,11 @@ struct SettingsView: View {
   @State private var lastBackupSharedAt: Date?
   @State private var copied = false
   @State private var didFocusEstimate = false
+  @State private var accountBusy = false
 
-  init(store: QuickLogStore, focusEstimate: Bool) {
+  init(store: QuickLogStore, account: AccountHolder, focusEstimate: Bool) {
     self.store = store
+    self.account = account
     self.focusEstimate = focusEstimate
   }
 
@@ -40,12 +55,15 @@ struct SettingsView: View {
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
+            .disabled(accountBusy)
             .accessibilityIdentifier("settingsDone")
         }
       }
       .onAppear { lastBackupSharedAt = SettingsPreferences.lastBackupSharedAt() }
     }
     .presentationBackground(palette.background)
+    .interactiveDismissDisabled(accountBusy)
+    .task { account.load(store: store) }
     .accessibilityHidden(scenePhase != .active)
     .overlay {
       if scenePhase != .active { palette.background.ignoresSafeArea() }
@@ -55,6 +73,7 @@ struct SettingsView: View {
   private var settingsScroll: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Pebble.Spacing.cardPaddingHorizontal) {
+        accountAndSharing
         section("Next feed estimate") {
           Toggle("Show next feed estimate", isOn: estimateEnabled)
             .frame(minHeight: Pebble.Size.minTapTarget)
@@ -97,11 +116,17 @@ struct SettingsView: View {
         }
         section("About") {
           Text("Version \(version) (\(build))").accessibilityIdentifier("versionFooter")
+          Text("Account: \(accountStatus)")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Account")
+            .accessibilityValue(accountStatus)
+            .accessibilityIdentifier("diagnosticsAccount")
           if let syncStatus { Text(syncStatus) }
           if let date = lastBackupSharedAt {
             Text("Last backup shared: \(date.formatted(date: .abbreviated, time: .shortened))")
           }
           SettingsAction("Copy diagnostics", symbol: "doc.on.doc", action: copyDiagnostics)
+            .disabled(account.service == nil)
             .accessibilityIdentifier("copyDiagnostics")
           if copied { Text("Diagnostics copied.") }
         }
@@ -118,6 +143,66 @@ struct SettingsView: View {
       preferences.intervalMinutes = SettingsPreferences.estimateInterval(
         enabled: enabled, current: preferences.intervalMinutes)
     }
+  }
+
+  private var accountStatus: String { account.service?.state.statusText ?? "Checking" }
+
+  private var accountAndSharing: some View {
+    VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapToday) {
+      Text("Account and sharing").font(.headline).accessibilityAddTraits(.isHeader)
+      settingsLink("Account", subtitle: accountStatus, symbol: "person.crop.circle") {
+        if let service = account.service {
+          AccountScreen(account: service, busy: $accountBusy)
+        }
+      }
+      .disabled(account.service == nil)
+      .accessibilityHint("Opens account settings")
+      .accessibilityIdentifier("settingsAccount")
+
+      settingsLink(
+        "Caregivers",
+        subtitle: store.syncEnabled ? "Shared with Partner (practice)" : "Only you, on this iPhone",
+        symbol: "person.2"
+      ) {
+        if let service = account.service, let directory = store.accountFiles?.directory {
+          CaregiversScreen(store: store, account: service, directory: directory)
+        } else {
+          SettingsPage(title: "Caregivers") {
+            if store.syncEnabled {
+              Text("You and Partner share this practice journal. Your own journal stays separate.")
+            } else {
+              Text("Sharing isn't available for this journal.")
+            }
+          }
+        }
+      }
+      .accessibilityIdentifier("settingsCaregivers")
+    }
+  }
+
+  private func settingsLink<Destination: View>(
+    _ title: String, subtitle: String, symbol: String,
+    @ViewBuilder destination: @escaping () -> Destination
+  ) -> some View {
+    NavigationLink {
+      destination()
+    } label: {
+      HStack {
+        AccountChipLabel(symbol: symbol, size: Pebble.Size.SettingsRow.chip) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.headline)
+            Text(subtitle).font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
+          }
+        }
+        Image(systemName: "chevron.right").foregroundStyle(palette.textSecondary)
+      }
+      .padding(.horizontal, Pebble.Size.SettingsRow.paddingHorizontal)
+      .padding(.vertical, Pebble.Spacing.cardFooterTopGap)
+      .frame(maxWidth: .infinity, minHeight: Pebble.Size.SettingsRow.minHeight, alignment: .leading)
+    }
+    .buttonStyle(PebbleButtonStyle(radius: Pebble.Size.SettingsRow.radius))
+    .accessibilityLabel(title)
+    .accessibilityValue(subtitle)
   }
 
   private var version: String {
@@ -139,6 +224,7 @@ struct SettingsView: View {
   }
 
   private func copyDiagnostics() {
+    guard let state = account.service?.state else { return }
     let sync: DiagnosticsReport.SyncState =
       if store.syncEnabled {
         switch store.aggregateSyncStatus {
@@ -151,7 +237,7 @@ struct SettingsView: View {
       }
     let report = DiagnosticsReport(
       version: version, build: build, iOSVersion: UIDevice.current.systemVersion,
-      syncState: sync, backupShared: lastBackupSharedAt != nil)
+      syncState: sync, backupShared: lastBackupSharedAt != nil, account: state)
     UIPasteboard.general.setItems(
       [["public.utf8-plain-text": report.text]],
       options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(600)])

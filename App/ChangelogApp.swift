@@ -35,7 +35,7 @@ private struct LocalJournalRoot: View {
 }
 
 struct PebbleRoot: View {
-  private enum Page { case today, timeline, growth, more }
+  private enum Page { case today, timeline, growth }
 
   let store: QuickLogStore
   @Environment(\.colorScheme) private var colorScheme
@@ -43,7 +43,7 @@ struct PebbleRoot: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
-  @State private var account: (any AccountService)?
+  @State private var account = AccountHolder()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
@@ -68,7 +68,7 @@ struct PebbleRoot: View {
       let palette = Pebble.palette(for: mode)
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
-          navigation(palette) { QuickLogView(store: store, now: now) }
+          navigation(palette) { QuickLogView(store: store, account: account, now: now) }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
@@ -77,9 +77,6 @@ struct PebbleRoot: View {
         }
         Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
           journalNavigation(palette) { GrowthScreen(store: store) }
-        }
-        Tab("More", systemImage: "ellipsis", value: Page.more) {
-          journalNavigation(palette) { MoreScreen(store: store, account: $account) }
         }
       }
       .tabBarMinimizeBehavior(.never)
