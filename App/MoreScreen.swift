@@ -317,8 +317,7 @@ private struct DeleteAccountSheet: View {
         Button(role: .destructive) {
           confirm(erase)
         } label: {
-          Text("Delete account")
-            .font(Pebble.TypeStyle.logButtonLabel)
+          Text("Delete account").font(Pebble.TypeStyle.logButtonLabel)
             .foregroundStyle(palette.stopColors.label)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)

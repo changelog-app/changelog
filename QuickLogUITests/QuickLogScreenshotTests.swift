@@ -136,6 +136,9 @@ final class QuickLogScreenshotTests: XCTestCase {
     )
     try captureIncreasedContrastEstimate(.light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
     try captureIncreasedContrastEstimate(.night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
+    for palette in [Palette.light, .dark, .night] {
+      try captureAccount(palette, increasedContrast: true)
+    }
   }
 
   @MainActor
