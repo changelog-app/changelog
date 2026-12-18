@@ -1,4 +1,5 @@
 import UIKit
+import Vision
 import XCTest
 
 extension QuickLogScreenshotTests {
@@ -19,10 +20,11 @@ extension QuickLogScreenshotTests {
       ]
     }
     let app = try launchOnFreshSimulator(palette, arguments: arguments)
-    if accessibility {
-      let ax5 = app.descendants(matching: .any).matching(identifier: "qaProbe")
-        .matching(NSPredicate(format: "value CONTAINS %@", "ax5=true")).firstMatch
-      XCTAssertTrue(ax5.waitForExistence(timeout: 10))
+    let flags = [accessibility ? "ax5=true" : nil, increasedContrast ? "contrast=true" : nil]
+    for flag in flags.compactMap({ $0 }) {
+      let probe = app.descendants(matching: .any).matching(identifier: "qaProbe")
+        .matching(NSPredicate(format: "value CONTAINS %@", flag)).firstMatch
+      XCTAssertTrue(probe.waitForExistence(timeout: 10), "Expected \(flag) for account-\(mode)")
     }
     let more = app.tabBars.buttons["More"]
     XCTAssertTrue(more.waitForExistence(timeout: 10))
@@ -52,6 +54,29 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(confirm.isHittable)
     add(try capture(app, scroll: sheet, named: "account-\(mode)-delete", palette: palette))
     try assertDeleteAccountInk(confirm, palette: palette)
+    if accessibility { try assertAX5TitleFits(confirm, in: app) }
+  }
+
+  @MainActor
+  private func assertAX5TitleFits(_ button: XCUIElement, in app: XCUIApplication) throws {
+    // Read the whole screen: cropping to the button would hide overflowing text.
+    let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    let request = VNRecognizeTextRequest()
+    request.recognitionLanguages = ["en-US"]
+    try VNImageRequestHandler(cgImage: image).perform([request])
+    let window = app.frame
+    let lines = (request.results ?? []).compactMap { observation -> (CGFloat, String)? in
+      let box = observation.boundingBox
+      let frame = CGRect(
+        x: window.minX + box.minX * window.width, y: window.minY + (1 - box.maxY) * window.height,
+        width: box.width * window.width, height: box.height * window.height)
+      guard button.frame.contains(frame), let text = observation.topCandidates(1).first else {
+        return nil
+      }
+      return (frame.minY, text.string)
+    }
+    let title = lines.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: " ")
+    XCTAssertEqual(title, "Delete account", "Full AX5 title must render inside the button")
   }
 
   @MainActor
