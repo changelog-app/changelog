@@ -98,11 +98,6 @@ final class CaregiverFlow {
     page = sharingEnded ? .ended : .home
   }
 
-  func signIn() async {
-    await run("Couldn’t sign in. Try again.") { try await self.account.signIn() }
-    if currentUser != nil { await refresh() }
-  }
-
   func refresh() async {
     if accountChanged {
       reset()
@@ -270,15 +265,6 @@ extension CaregiverFlow {
 }
 
 extension CaregiverFlow {
-  /// Restore offline eligibility for a silent launch. Transport still verifies server enrollment.
-  func restoreForPush() async throws {
-    guard !SyncPolicy.realDataEnabled, let user = currentUser, disconnectingUser != user,
-      liveMembership == nil, !busy, record == nil, !sharingEnded, !accountChanged
-    else { return }
-    let scope = try scope()
-    if let cached = try scope.file.read() { try await resumePractice(scope, cached) }
-  }
-
   func showStatus(_ scope: Scope, _ record: CaregiverMembershipRecord) async throws {
     let status = try await scope.client.membership(logID: record.logID)
     try check(scope)

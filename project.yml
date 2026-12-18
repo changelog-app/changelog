@@ -141,6 +141,7 @@ targets:
       - App/CaregiverFlow.swift
       - App/CaregiverFlow+Membership.swift
       - App/CaregiverFlow+Live.swift
+      - App/CaregiverFlow+Push.swift
       - App/CaregiverIdentity.swift
       - App/CaregiverMembershipRecord.swift
       - App/CareControlIntents.swift

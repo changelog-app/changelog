@@ -8,6 +8,11 @@ extension CaregiverFlow {
     let file: CaregiverMembershipFile
   }
 
+  func signIn() async {
+    await run("Couldn’t sign in. Try again.") { try await self.account.signIn() }
+    if currentUser != nil { await refresh() }
+  }
+
   func makeInvite() async {
     await run("Couldn’t create an invite. Try again.") {
       let scope = try self.scope()
