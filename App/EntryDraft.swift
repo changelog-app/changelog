@@ -16,7 +16,12 @@ struct EntryDraft {
   var kind: Kind
   var date: Date
   var amount = ""
-  private var originalAmount: (volume: Volume, text: String, kind: Kind)?
+  private struct OriginalAmount {
+    let volume: Volume
+    let text: String
+    let kind: Kind
+  }
+  private var originalAmount: OriginalAmount?
   var unit =
     UserDefaults.standard.string(forKey: "bottleVolumeUnit")
     .flatMap(VolumeUnit.init(rawValue:)) ?? .milliliters
@@ -73,7 +78,7 @@ struct EntryDraft {
       amount = volume.value.formatted(
         .number.grouping(.never).precision(.significantDigits(1...17)))
       unit = volume.unit
-      originalAmount = (volume, amount, kind)
+      originalAmount = OriginalAmount(volume: volume, text: amount, kind: kind)
     }
   }
 
@@ -88,13 +93,13 @@ struct EntryDraft {
   }
 
   var amountValidation: SheetVolume.Validation {
-    if let originalAmount, originalAmount.volume.value.isFinite, originalAmount.volume.value > 0,
+    guard let originalAmount, originalAmount.volume.value.isFinite, originalAmount.volume.value > 0,
       originalAmount.kind == kind, originalAmount.volume.unit == unit,
       originalAmount.text == amount
-    {
-      return .valid(originalAmount.volume)
+    else {
+      return SheetVolume.parse(amount, unit: unit, locale: .current)
     }
-    return SheetVolume.parse(amount, unit: unit, locale: .current)
+    return .valid(originalAmount.volume)
   }
 
   var replacement: Entry {

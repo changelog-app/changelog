@@ -9,9 +9,9 @@ struct SheetVolumeTests {
     (VolumeUnit.milliliters, "500", "500.1", 500.0, 500.1),
     (VolumeUnit.fluidOunces, "16", "16.1", 16.0, 16.1),
   ])
-  func typedLimit(unit: VolumeUnit, at: String, above: String, maximum: Double, excess: Double) {
+  func typedLimit(unit: VolumeUnit, limit: String, above: String, maximum: Double, excess: Double) {
     #expect(
-      SheetVolume.parse(at, unit: unit, locale: locale)
+      SheetVolume.parse(limit, unit: unit, locale: locale)
         == .valid(Volume(value: maximum, unit: unit)))
     #expect(
       SheetVolume.parse(above, unit: unit, locale: locale)

@@ -46,11 +46,9 @@ struct BottleEntrySheet: View {
 
   private func loadDraftIfReady() {
     guard !initialized, store.phase == .ready else { return }
-    if case .bottle(let last, _) = store.summary?.lastBottle?.kind,
-      let saved = SheetVolume.suggested(last, in: unit)
-    {
-      previousAmount = saved
-      amount = SheetVolume.text(saved, in: unit, locale: locale)
+    if case .bottle(let last, _) = store.summary?.lastBottle?.kind {
+      previousAmount = SheetVolume.suggested(last, in: unit)
+      if let previousAmount { amount = SheetVolume.text(previousAmount, in: unit, locale: locale) }
     }
     previousMilk = store.lastMilkType
     milk = previousMilk
