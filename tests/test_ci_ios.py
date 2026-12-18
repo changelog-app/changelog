@@ -292,6 +292,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"account-{mode}-{screen}" for mode in ("light", "dark", "night")
               for screen in ("tabs", "settings", "signed-in", "delete-erase")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
+    shots += [f"account-contrast-{mode}-delete" for mode in ("light", "dark", "night")]
     shots += [f"widget-home-{size}-{state}-{mode}" for size in ("small", "medium", "large")
               for state in ("idle", "running") for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
@@ -323,7 +324,7 @@ esac
             def bundle(name):
                 if name.startswith("widget-"):
                     return "-Widget"
-                if name.startswith(("quick-log-contrast-", "timeline-contrast-")):
+                if name.startswith(("quick-log-contrast-", "timeline-contrast-", "account-contrast-")):
                     return "-QuickLogContrast"
                 if "-night-ax-" in name:
                     return "-QuickLogNightAX"

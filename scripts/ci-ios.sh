@@ -157,7 +157,7 @@ extract() {
     xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
       --output-path "$attachments-$bundle" >/dev/null
   done
-  if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-night"; fi
+  if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-dark contrast-night"; fi
   for mode in $modes; do
     source="$attachments-QuickLog"
     test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
@@ -186,16 +186,18 @@ extract() {
        | $shot + {file: .exportedFileName}] as $account
       | select(($account | map(.name) | sort) == (
           (if $mode | IN("light", "dark", "night") then ["delete", "delete-erase", "settings", "signed-in", "signin", "tabs"]
-           elif $mode == "ax" then ["delete", "signin"] else [] end) | map("account-\($mode)-\(.)")))
+           elif $mode == "ax" then ["delete", "signin"]
+           elif $mode | startswith("contrast-") then ["delete"] else [] end) | map("account-\($mode)-\(.)")))
       | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle(?:-bottom)?|nursing|pumping(?:-bottom)?|both(?:-bottom)?|bottle-sheet|pump-sheet|pump-after-stop|save-failed|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | map(select(.page | test("^[1-8]$"))) as $pages
       | ($pages | group_by(.screen)) as $groups
-      | select(($groups | map(.[0].screen)) == (if $mode | startswith("contrast-") then ["quick-log"]
+      | select(($groups | map(.[0].screen)) == (if $mode == "contrast-dark" then []
+          elif $mode | startswith("contrast-") then ["quick-log"]
           else ["growth", "quick-log", "timeline"] end))
-      | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
+      | select(if $mode | IN("contrast-light", "contrast-night") then ($pages | map(.page)) == ["1"] else true end)
       | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
       | select(if $mode == "light" or $mode == "night" then
           any($pages[]; .screen == "growth" and .page == "2") else true end)

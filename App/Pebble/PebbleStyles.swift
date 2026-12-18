@@ -150,7 +150,7 @@ struct PebbleDestructiveButtonStyle: ButtonStyle {
       .font(.headline.bold())
       .multilineTextAlignment(.center)
       .fixedSize(horizontal: false, vertical: true)
-      .foregroundStyle(palette.stopLabel)
+      .foregroundStyle(palette.stopColors.label)
       .padding(.horizontal, Pebble.Size.DestructiveButton.sideMargin)
       .padding(.vertical, Pebble.Size.captionGap)
       .frame(maxWidth: .infinity, minHeight: Pebble.Size.DestructiveButton.height)
@@ -178,7 +178,8 @@ private struct PebblePressSurface: ViewModifier {
             fill: fill, pressed: pressed && !opacityOnly)
         } else {
           RaisedSurface(
-            shape: Capsule(), fill: stop ? palette.stopFill : fill, pressed: pressed && !opacityOnly
+            shape: Capsule(), fill: stop ? palette.stopColors.fill : fill,
+            pressed: pressed && !opacityOnly
           )
           .overlay {
             if stop, let outline = palette.nightStopOutline {
