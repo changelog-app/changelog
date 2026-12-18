@@ -488,7 +488,8 @@ capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
 `ci-ios-screens` (PR only: night-AX, dark, Increase Contrast, then Home Screen
 widget capture last, since its appearance switch left later launches light; skipped elsewhere). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
-test 48.8 min, screens 40.8 (run 50153075478), so `ci-ios-test` allows 60 min.
+test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
+(`ci-ios-test` 75 min, `ci-ios-screens` 70: #398 test hit 60:00 and #397 screens 50:03, each in a passing retry).
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
@@ -505,7 +506,13 @@ controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
 scripts ci-ios runs; pinned by test, grows only); any doubt runs it. PR shards wait
 on ubuntu `paths` (retro 2026-12-17: 878 Mac-min/2 days on superseded pushes): 4 min,
 then while Copilot's session still works (≤60 min); a newer push cancels the run
-before any Mac. Session check fails → start. Main push reuses
+before any Mac. Session check fails → start. Owner 2026-12-18 Mac budget: then `paths` waits for
+this run's ci-core (≤20 min); red → `core=failed`, both shards skip and gate `ci-ios` fails naming
+ci-core (12/191 PR runs took a Mac with ci-core red: 171 Mac-min/day). `ci-ios-screens` runs only
+when a changed path draws (`ci_paths.SCREENS`, or App/Controls/Shared Swift declaring a View, Shape,
+style, Widget or App; deleted Swift counts): 4 of the last 30 idea PRs skip it. Merge group and nightly
+qa-tour are the backstop. `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
+Main push reuses
 merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does

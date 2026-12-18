@@ -209,8 +209,11 @@ def collect():
         print("::warning::Quick Log screenshot artifact lookup failed.")
         evidence = None
     body = (pr["body"] or "")[:8_000]  # Claimed evidence, checked against plan and diff (#206 screenshots).
-    shots = ("present; the factory links it under your verdict" if evidence and evidence != "pending" else
-             "CI still running" if evidence == "pending" else "none found")
+    shots = ("CI still running" if evidence == "pending" else "none found" if not evidence else
+             "present; the factory links it under your verdict" + ("" if " " in evidence else
+             # One green-run artifact: ci-ios-screens skipped because no changed path draws (owner 2026-12-18 Mac budget).
+             ". Light and night captures only: no changed path draws, so the dark, night-AX, contrast and widget "
+             "shard skipped by design; do not require those captures"))
     adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
     text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\n"
             f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
