@@ -566,9 +566,11 @@ jobs:
         shell: bash
         run: |
           out="$RUNNER_TEMP/qa-tour"
-          screenshots="$(jq -er --slurpfile expected QATour/qa-tour-steps.json '
+          # Expected steps: QATour/steps/<first word of the step id>.json (owner 2026-12-18: one central list kept
+          # conflicting on merge-main).
+          screenshots="$(jq -er --slurpfile expected <(cat QATour/steps/*.json) '
             select(.version == 1 and .caregiver == "Partner")
-            | select(([.steps[] | "\(.mode):\(.id)"] | sort) == ($expected[0] | flatten | sort))
+            | select(([.steps[] | "\(.mode):\(.id)"] | sort) == ($expected | flatten | sort))
             | select(all(.steps[];
                 (.status | IN("passed", "failed", "notShipped", "notCovered"))
                 and (if .status == "passed" then .reason == null else (.reason | length > 0) end)

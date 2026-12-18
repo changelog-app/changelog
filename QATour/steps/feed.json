@@ -1,0 +1,8 @@
+[
+  "ax5:feed-retry-persisted",
+  "ax5:feed-retry-saved",
+  "ax5:feed-save-failed",
+  "light:feed-retry-persisted",
+  "light:feed-retry-saved",
+  "light:feed-save-failed"
+]

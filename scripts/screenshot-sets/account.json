@@ -1,0 +1,18 @@
+{
+  "light": [
+    "account-light-delete",
+    "account-light-signin"
+  ],
+  "dark": [
+    "account-dark-delete",
+    "account-dark-signin"
+  ],
+  "night": [
+    "account-night-delete",
+    "account-night-signin"
+  ],
+  "ax": [
+    "account-ax-delete",
+    "account-ax-signin"
+  ]
+}

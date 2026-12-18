@@ -155,6 +155,18 @@ extract() {
     xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
       --output-path "$attachments-$bundle" >/dev/null
   done
+  # Named sets, one file each in scripts/screenshot-sets/ (mode → exact PNG names from that mode's test). Owner
+  # 2026-12-18: merge-main conflicts hit this file and tests/test_ci_ios.py; a PR adding a set adds one file only.
+  local sets
+  if ! sets="$(jq -es '
+      def ok: type == "object" and (keys - ["light", "dark", "night", "ax"] | length == 0)
+        and all(.[]; type == "array" and all(.[]; type == "string" and test("^[a-z0-9]+(-[a-z0-9]+)*$")));
+      select(all(.[]; ok) and ([.[][][]] | length) == ([.[][][]] | unique | length))
+      | reduce .[] as $set ({}; reduce ($set | to_entries[]) as $e (.; .[$e.key] += $e.value))
+    ' "${BASH_SOURCE[0]%/*}/screenshot-sets/"*.json)"; then
+    echo "::error::scripts/screenshot-sets: unknown mode, bad name, or a name in two sets."
+    exit 1
+  fi
   if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-night"; fi
   for mode in $modes; do
     source="$attachments-QuickLog"
@@ -171,12 +183,8 @@ extract() {
       source="$attachments-QuickLogContrast"
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast()"
     fi
-    # Named sets: exact PNG names per mode from this mode's test; adding a set is one line here.
-    pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
-      def named($mode): [
-        (if $mode | IN("light", "dark", "night", "ax") then ["account-\($mode)-delete", "account-\($mode)-signin"] else [] end),
-        ({light: ["settings-gear", "settings-light", "settings-estimate-off-tap", "settings-ax5", "settings-estimate-off-tap-ax5"], dark: ["settings-dark"], night: ["settings-night"]}[$mode] // [])
-      ] | add;
+    pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" --argjson sets "$sets" '
+      def named($mode): $sets[$mode] // [];
       [.[] | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore|Huckleberry)(?<mode>Light|Dark|Night)\\(\\)$")) as $test
        | select(($test.mode | ascii_downcase) == $mode)
        | ("backup-" + $mode + "-" + ($test.screen | ascii_downcase)) as $name
