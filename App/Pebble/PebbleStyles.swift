@@ -48,6 +48,14 @@ extension View {
   func pebbleRecessed(radius: CGFloat) -> some View {
     background { RecessedSurface(radius: radius) }
   }
+
+  func pebbleBanner(verticalPadding: CGFloat = Pebble.Spacing.bannerPaddingVertical) -> some View {
+    padding(.leading, Pebble.Spacing.bannerPaddingLeading)
+      .padding(.trailing, Pebble.Spacing.bannerPaddingTrailing)
+      .padding(.vertical, verticalPadding)
+      .frame(maxWidth: .infinity, minHeight: Pebble.Size.bannerMinHeight, alignment: .leading)
+      .pebbleRaised(radius: Pebble.Radius.banner)
+  }
 }
 
 private struct RaisedSurface<Surface: InsettableShape>: View {
@@ -123,17 +131,46 @@ private struct RecessedSurface: View {
 }
 
 struct PebbleButtonStyle: ButtonStyle {
+  var radius: CGFloat?
+  var fill: Color?
+  var stop = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.modifier(
+      PebblePressSurface(radius: radius, fill: fill, stop: stop, pressed: configuration.isPressed))
+  }
+}
+
+struct PebbleDestructiveButtonStyle: ButtonStyle {
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.isEnabled) private var isEnabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.headline.bold())
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
+      .foregroundStyle(palette.stopLabel)
+      .padding(.horizontal, Pebble.Size.DestructiveButton.sideMargin)
+      .padding(.vertical, Pebble.Size.captionGap)
+      .frame(maxWidth: .infinity, minHeight: Pebble.Size.DestructiveButton.height)
+      .modifier(PebblePressSurface(stop: true, pressed: configuration.isPressed))
+      .opacity(isEnabled ? 1 : Pebble.Size.disabledOpacity)
+  }
+}
+
+private struct PebblePressSurface: ViewModifier {
   @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var radius: CGFloat?
   var fill: Color?
   var stop = false
+  let pressed: Bool
 
-  func makeBody(configuration: Configuration) -> some View {
+  func body(content: Content) -> some View {
     let opacityOnly = mode.isStill(reduceMotion: reduceMotion)
-    let pressed = configuration.isPressed
-    configuration.label
+    content
       .background {
         if let radius {
           RaisedSurface(
@@ -145,7 +182,7 @@ struct PebbleButtonStyle: ButtonStyle {
           )
           .overlay {
             if stop, let outline = palette.nightStopOutline {
-              Capsule().strokeBorder(outline, lineWidth: 2)
+              Capsule().strokeBorder(outline, lineWidth: Pebble.Size.DestructiveButton.nightOutline)
             }
           }
         }

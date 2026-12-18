@@ -289,6 +289,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += ["quick-log-night-ax-both-bottom", "quick-log-night-ax-idle-bottom"]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
     shots += [f"account-{mode}-{screen}" for mode in ("light", "dark", "night", "ax") for screen in ("signin", "delete")]
+    shots += [f"account-{mode}-{screen}" for mode in ("light", "dark", "night")
+              for screen in ("tabs", "settings", "signed-in", "delete-erase")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
     shots += [f"widget-home-{mode}" for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")

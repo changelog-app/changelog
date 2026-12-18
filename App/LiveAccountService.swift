@@ -159,18 +159,34 @@ enum AccountServices {
           path: "QATour/\(name)/AccountRecovery/deletion.json"))
       let signedOut = arguments.contains("--fake-account-signed-out")
       let fails = arguments.contains("--fake-account-delete-failure")
+      let failsSignIn = arguments.contains("--fake-account-sign-in-failure")
+      let failsLogout = arguments.contains("--fake-account-logout-failure")
+      let slowDelete = arguments.contains("--fake-account-slow-delete")
+      if arguments.contains("--fake-account-recovery-unavailable") {
+        return unavailableRecovery(store: store, cleanup: cleanup)
+      }
       let cancels = arguments.contains("--fake-account-delete-cancel")
       var failCleanup = arguments.contains("--fake-account-cleanup-failure")
       guard
         signedOut || fails || cancels || failCleanup
-          || arguments.contains("--fake-account-signed-in")
+          || failsLogout || arguments.contains("--fake-account-signed-in")
       else {
         return fallback
       }
       return SessionAccountService(
-        state: signedOut ? .signedOut : .signedIn, authenticate: {}, logout: {},
+        state: signedOut ? .signedOut : .signedIn,
+        authenticate: {
+          if failsSignIn {
+            try await Task.sleep(for: .seconds(4))
+            throw AccountRequestError.unavailable
+          }
+        },
+        logout: {
+          if failsLogout { throw AccountRequestError.unavailable }
+        },
         deleteRemote: {
-          if fails { throw AccountRequestError.deletionStatus(403) }
+          if slowDelete { try await Task.sleep(for: .seconds(4)) }
+          if fails { throw URLError(.timedOut) }
         },
         cleanup: { erase in
           if failCleanup {
@@ -180,6 +196,18 @@ enum AccountServices {
           try await cleanup(erase)
         }, store: store, cancelAuthorization: cancels, storeURLs: storeURLs, stopSync: stopSync,
         drainWrites: drainWrites)
+    }
+
+    private static func unavailableRecovery(
+      store: AccountDeletionStore, cleanup: @escaping AccountCleanup
+    ) -> any AccountService {
+      let deletion = AccountDeletion(
+        project: "other-synthetic-build", store: store, session: { nil },
+        authorize: { throw AccountRequestError.unavailable },
+        submit: { _, _ in throw AccountRequestError.unavailable })
+      return SessionAccountService(
+        deletion: deletion, authenticate: { throw AccountRequestError.unavailable },
+        logout: {}, cleanup: cleanup)
     }
   #endif
 }

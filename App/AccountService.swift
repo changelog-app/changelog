@@ -5,6 +5,17 @@ import Observation
 enum AccountState: Equatable {
   case notConfigured, signedOut, signedIn, recoveryUnavailable
   case deletionRecovery(confirmed: Bool, eraseRequested: Bool, canRetryRemote: Bool)
+
+  var statusText: String {
+    switch self {
+    case .notConfigured: "Sync isn't set up in this build"
+    case .signedOut: "Not signed in"
+    case .signedIn: "Signed in with Apple"
+    case .deletionRecovery(let confirmed, _, _):
+      confirmed ? "Account deleted" : "Deletion not confirmed"
+    case .recoveryUnavailable: "Can't verify the deletion request"
+    }
+  }
 }
 
 @MainActor

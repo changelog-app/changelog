@@ -35,7 +35,7 @@ private struct LocalJournalRoot: View {
 }
 
 struct PebbleRoot: View {
-  private enum Page { case today, timeline, growth, more }
+  private enum Page { case today, timeline, growth }
 
   let store: QuickLogStore
   @Environment(\.colorScheme) private var colorScheme
@@ -43,8 +43,7 @@ struct PebbleRoot: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
   @State private var page: Page = .today
-  @State private var account: (any AccountService)?
-  @State private var caregiverFlow: CaregiverFlow?
+  @State private var account = AccountHolder()
   @State private var live = PracticeLiveSync()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
@@ -70,8 +69,7 @@ struct PebbleRoot: View {
       let palette = Pebble.palette(for: mode)
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
-          navigation(palette) { QuickLogView(store: store, now: now) }
-            .id(store.eraseGeneration)
+          navigation(palette) { QuickLogView(store: store, account: account, now: now) }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
@@ -83,13 +81,8 @@ struct PebbleRoot: View {
           journalNavigation(palette) { GrowthScreen(store: store) }
             .id(store.eraseGeneration)
         }
-        Tab("More", systemImage: "ellipsis", value: Page.more) {
-          journalNavigation(palette) {
-            MoreScreen(store: store, account: account, caregiverFlow: caregiverFlow)
-          }
-        }
       }
-      .disabled(account?.isErasing == true)
+      .disabled(account.service?.isErasing == true)
       .tabBarMinimizeBehavior(.never)
       .modifier(FeedAccessory(store: store, enabled: useNativeAccessory && showsAccessory))
       .pumpStopSheet(store: store)
@@ -118,34 +111,23 @@ struct PebbleRoot: View {
     .task { await BackupFiles.shared.cleanStaleExports() }
     .environment(live)
     .task {
-      if account == nil {
-        weak var sharing: CaregiverFlow?
-        let service = AccountServices.make(
-          storeURLs: store.accountFiles?.storeURLs ?? [],
-          stopSync: { [live] in await live.stop() },
-          drainWrites: { await sharing?.drainForErase() },
-          cleanup: { [store] in try await store.cleanUpAccount(eraseThisIPhone: $0) })
-        account = service
-        if let directory = store.accountFiles?.directory {
-          caregiverFlow = CaregiversScreen.makeFlow(
-            store: store, account: service, directory: directory,
-            stopSync: { [live] in await live.stop() })
-          sharing = caregiverFlow
-          if caregiverFlow?.currentUser == nil { await caregiverFlow?.refresh() }
-        }
+      if account.service == nil {
+        account.load(store: store, live: live)
+        if account.caregiverFlow?.currentUser == nil { await account.caregiverFlow?.refresh() }
       }
-      if let caregiverFlow { await live.observeAccounts(flow: caregiverFlow) }
+      if let flow = account.caregiverFlow { await live.observeAccounts(flow: flow) }
     }
-    .task(id: scenePhase == .active ? caregiverFlow?.liveMembership : nil) {
-      guard scenePhase == .active, let caregiverFlow, let member = caregiverFlow.liveMembership
+    .task(id: scenePhase == .active ? account.caregiverFlow?.liveMembership : nil) {
+      guard scenePhase == .active, let flow = account.caregiverFlow,
+        let member = flow.liveMembership
       else {
         await live.stop()
         return
       }
-      await live.start(flow: caregiverFlow, member: member)
+      await live.start(flow: flow, member: member)
     }
-    .task(id: scenePhase == .active ? caregiverFlow?.currentUser : nil) {
-      guard scenePhase == .active, let caregiverFlow else { return }
+    .task(id: scenePhase == .active ? account.caregiverFlow?.currentUser : nil) {
+      guard scenePhase == .active, let caregiverFlow = account.caregiverFlow else { return }
       await caregiverFlow.refresh()
       guard caregiverFlow.currentUser != nil else { return }
       while !Task.isCancelled {
@@ -206,7 +188,7 @@ struct PebbleRoot: View {
   }
 
   private var erasePhoneAction: (@MainActor @Sendable () async throws -> Void)? {
-    guard let account, store.accountFiles != nil else { return nil }
+    guard let account = account.service, store.accountFiles != nil else { return nil }
     return { try await account.erasePhone() }
   }
 

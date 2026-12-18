@@ -8,6 +8,7 @@ struct DiagnosticsReport {
   let iOSVersion: String
   let syncState: SyncState
   let backupShared: Bool
+  let account: AccountState
 
   var text: String {
     """
@@ -16,6 +17,17 @@ struct DiagnosticsReport {
     iOS version: \(iOSVersion)
     Sync state: \(syncState.rawValue)
     Last backup shared: \(backupShared ? "yes" : "no")
+    account: \(accountWord)
     """
+  }
+
+  private var accountWord: String {
+    switch account {
+    case .notConfigured: "notConfigured"
+    case .signedOut: "signedOut"
+    case .signedIn: "signedIn"
+    case .deletionRecovery: "deletionRecovery"
+    case .recoveryUnavailable: "recoveryUnavailable"
+    }
   }
 }

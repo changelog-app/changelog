@@ -102,12 +102,14 @@ extension QATourTests {
       self.press(self.app.buttons["logDiaper"])
       self.press(self.app.buttons["Wet"])
       self.assertSaved("Wet diaper saved on this iPhone")
-      self.press(self.app.tabBars.buttons["More"])
-      XCTAssertTrue(self.app.navigationBars["More"].waitForExistence(timeout: 5))
+      self.press(self.app.buttons["settings"])
+      XCTAssertTrue(self.app.navigationBars["Settings"].waitForExistence(timeout: 5))
     } canceled: {
+      self.press(self.app.buttons["settingsDone"])
       self.press(self.app.tabBars.buttons["Timeline"])
       XCTAssertTrue(self.element("timelineRow").waitForExistence(timeout: 5))
-      self.press(self.app.tabBars.buttons["More"])
+      self.press(self.app.tabBars.buttons["Today"])
+      self.press(self.app.buttons["settings"])
     } result: {
       let success = self.element("erase-phone-result")
       XCTAssertTrue(success.waitForExistence(timeout: 10))
@@ -124,7 +126,7 @@ extension QATourTests {
     _ dialog: ExitDialog, setup: () -> Void,
     canceled: () -> Void = {}, result: () -> Void
   ) {
-    let route = dialog == .erase ? "more-erase" : "caregiver-\(dialog.rawValue)"
+    let route = dialog == .erase ? "settings-erase" : "caregiver-\(dialog.rawValue)"
     step("\(route)-dialog", flow: "caregivers") {
       setup()
       press(app.buttons[dialog.trigger])

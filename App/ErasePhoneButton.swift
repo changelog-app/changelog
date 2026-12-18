@@ -32,7 +32,7 @@ struct ErasePhoneButton: View {
               message = "Erased from this iPhone."
             } catch AccountRequestError.finishAccountRecovery {
               message =
-                "Open More > Account to resolve the account deletion request before erasing this iPhone."
+                "Open Settings > Account to resolve the account deletion request before erasing this iPhone."
             } catch {
               message = "Couldn't finish erasing this iPhone. Try again."
             }

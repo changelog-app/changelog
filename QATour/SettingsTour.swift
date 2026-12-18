@@ -20,14 +20,13 @@ extension ShippedFlowsTests {
       try tour.press(gear)
       try tour.require(app.navigationBars["Settings"])
       try tour.require(enabled)
-      try tour.check(enabled.isHittable, "Estimate toggle is not visible in Settings")
-      if interval.exists { try tour.press(enabled) }
+      if interval.exists { try tour.pressSettingsAction("estimateEnabled") }
     }
     estimateOffTap(tour, fromSettings: true)
     tour.step("settings-estimate-on") {
       try tour.check(!interval.exists, "Interval is visible before enabling the estimate")
-      try tour.press(enabled)
-      try tour.press(interval)
+      try tour.pressSettingsAction("estimateEnabled")
+      try tour.pressSettingsAction("feedInterval")
       try tour.press(app.buttons["2 h 30 min"])
       try tour.press(done)
       try tour.require(tour.labeled("Next feed estimate: after the first feed"))
@@ -101,7 +100,9 @@ extension QATourTests {
     step("settings", flow: "settings") {
       press(app.buttons["settings"])
       XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
-      XCTAssertTrue(app.switches["estimateEnabled"].isHittable)
+      XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
+      XCTAssertTrue(app.buttons["settingsCaregivers"].exists)
+      XCTAssertTrue(app.switches["estimateEnabled"].exists)
       XCTAssertTrue(app.buttons["feedInterval"].exists)
       try assertPalette(mode)
     }
