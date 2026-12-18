@@ -1,0 +1,38 @@
+{
+  "\/home\/runner\/work\/changelog\/changelog\/Packages\/Core\/Sources\/Core\/HuckleberryCSV.swift" : {
+    "dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryCSV.d",
+    "diagnostics" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryCSV.dia",
+    "object" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryCSV.swift.o",
+    "swift-dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryCSV.swiftdeps"
+  },
+  "\/home\/runner\/work\/changelog\/changelog\/Packages\/Core\/Sources\/Core\/HuckleberryID.swift" : {
+    "dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryID.d",
+    "diagnostics" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryID.dia",
+    "object" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryID.swift.o",
+    "swift-dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryID.swiftdeps"
+  },
+  "\/home\/runner\/work\/changelog\/changelog\/Packages\/Core\/Sources\/Core\/HuckleberryPreview.swift" : {
+    "dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryPreview.d",
+    "diagnostics" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryPreview.dia",
+    "object" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryPreview.swift.o",
+    "swift-dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryPreview.swiftdeps"
+  },
+  "\/home\/runner\/work\/changelog\/changelog\/Packages\/Core\/Sources\/Core\/HuckleberryRows.swift" : {
+    "dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryRows.d",
+    "diagnostics" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryRows.dia",
+    "object" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryRows.swift.o",
+    "swift-dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HuckleberryRows.swiftdeps"
+  },
+  "\/home\/runner\/work\/changelog\/changelog\/Packages\/Core\/Sources\/Core\/HybridClock.swift" : {
+    "dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HybridClock.d",
+    "diagnostics" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HybridClock.dia",
+    "object" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HybridClock.swift.o",
+    "swift-dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/HybridClock.swiftdeps"
+  },
+  "\/home\/runner\/work\/changelog\/changelog\/Packages\/Core\/Sources\/Core\/Journal+Import.swift" : {
+    "dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/Journal+Import.d",
+    "diagnostics" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/Journal+Import.dia",
+    "object" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/Journal+Import.swift.o",
+    "swift-dependencies" : "\/home\/runner\/work\/changelog\/changelog\/.widget-mode-validation-8080\/.build\/x86_64-unknown-linux-gnu\/debug\/Core.build\/Journal+Import.swiftdeps"
+  }
+}

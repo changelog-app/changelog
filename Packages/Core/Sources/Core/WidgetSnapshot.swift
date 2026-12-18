@@ -132,7 +132,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   }
 
   public func today(on date: Date, calendar: Calendar = .current) -> Today? {
-    guard let today else { return nil }
+    // A changed time zone can invalidate the saved day boundary without a midnight rollover.
+    guard let today, calendar.startOfDay(for: today.day) == today.day else { return nil }
     let day = calendar.startOfDay(for: date)
     return today.day == day ? today : Today(day: day)
   }

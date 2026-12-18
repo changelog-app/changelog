@@ -145,4 +145,13 @@ struct WidgetSnapshotTests {
     #expect(totals.day == calendar.startOfDay(for: snapshot.generatedAt))
     #expect(totals.feeds == 0 && totals.bottleTotal == 0 && totals.wet == 0 && totals.dirty == 0)
   }
+
+  @Test func changedTimeZoneDoesNotReportFalseZeroTotals() throws {
+    let data = Data(
+      #"{"generatedAt":43200,"today":{"day":0,"feeds":2,"wet":0,"dirty":0,"bottleTotal":30}}"#.utf8)
+    let snapshot = try JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: 3600))
+    #expect(snapshot.today(on: snapshot.generatedAt, calendar: calendar) == nil)
+  }
 }

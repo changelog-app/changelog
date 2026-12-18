@@ -26,12 +26,6 @@ enum CareWidgetFile {
     do {
       mode = try JSONDecoder().decode(Mode.self, from: Data(contentsOf: url))
     } catch CocoaError.fileReadNoSuchFile {
-      // Older installs have a snapshot but no mode directory until the first app launch.
-      do {
-        _ = try FileManager.default.attributesOfItem(atPath: url.deletingLastPathComponent().path)
-      } catch CocoaError.fileReadNoSuchFile {
-        return try readReal(container)
-      }
       return nil
     }
     switch mode {
