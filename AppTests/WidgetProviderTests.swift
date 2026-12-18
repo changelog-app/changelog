@@ -43,7 +43,7 @@ struct WidgetProviderTests {
 
   @Test(arguments: [
     (0.0, "just now"), (59, "just now"), (60, "1 min ago"), (8101, "2 h 15 min ago"),
-    (93_600, "26 h ago"), (-120, "in 2 min"),
+    (93_600, "26 h ago"), (93_900, "26 h 5 min ago"), (-120, "in 2 min"),
   ])
   func minuteCopy(seconds: Double, expected: String) {
     #expect(MinuteText.ago(now.addingTimeInterval(-seconds), now: now) == expected)

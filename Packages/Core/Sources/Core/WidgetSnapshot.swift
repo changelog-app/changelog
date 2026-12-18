@@ -132,7 +132,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   }
 
   public func today(on date: Date, calendar: Calendar = .current) -> Today? {
-    guard let today, today.day == calendar.startOfDay(for: generatedAt) else { return nil }
+    guard let today else { return nil }
     let day = calendar.startOfDay(for: date)
     return today.day == day ? today : Today(day: day)
   }
