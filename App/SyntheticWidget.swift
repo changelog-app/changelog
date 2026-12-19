@@ -1,15 +1,11 @@
-#if DEBUG && targetEnvironment(simulator)
+#if DEBUG
   import Core
   import Foundation
 
-  extension SyntheticSaveScenario {
-    private enum WidgetState: String { case idle, running, right, dense }
+  enum SyntheticWidget: String {
+    case idle, running, right, dense
 
-    func widgetSnapshot(now: Date) -> WidgetSnapshot? {
-      guard let name = UserDefaults.standard.string(forKey: "syntheticWidget"),
-        let state = WidgetState(rawValue: name)
-      else { return nil }
-
+    func snapshot(now: Date) -> WidgetSnapshot {
       func ago(_ minutes: Int) -> Date { now - TimeInterval(minutes * 60) }
       func bottle(_ minutes: Int, _ amount: Double) -> CareEvent {
         CareEvent(
@@ -31,11 +27,11 @@
         CareEvent(date: ago(45), kind: .diaper(.wet)),
       ]
       events += nursing(645, .left) + nursing(530, .right) + nursing(260, .left)
-      switch state {
+      switch self {
       case .idle: break
       case .running, .right:
         events.append(
-          CareEvent(date: ago(12), kind: .nursingStart(side: state == .right ? .right : .left)))
+          CareEvent(date: ago(12), kind: .nursingStart(side: self == .right ? .right : .left)))
       case .dense:
         // 18 feeds and 11 diapers in 24 hours; 14 marks in 12 hours with clusters in both lanes.
         events += [655, 404, 385].map { bottle($0, 60) }

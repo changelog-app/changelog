@@ -40,3 +40,34 @@ private struct CareWidgetView: View {
       family == .accessoryRectangular ? Color.clear : palette.surfaceRaised, for: .widget)
   }
 }
+
+#if DEBUG
+  private func previewEntry(_ state: SyntheticWidget) -> CareWidgetEntry {
+    let now = Calendar.current.date(bySettingHour: 14, minute: 41, second: 0, of: .now) ?? .now
+    return CareWidgetEntry(date: now, content: .ready(state.snapshot(now: now)))
+  }
+
+  #Preview(as: .systemSmall) {
+    ChangelogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    previewEntry(.dense)
+  }
+
+  #Preview(as: .systemMedium) {
+    ChangelogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    previewEntry(.dense)
+  }
+
+  #Preview(as: .systemLarge) {
+    ChangelogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    previewEntry(.dense)
+  }
+#endif

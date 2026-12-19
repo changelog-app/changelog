@@ -250,7 +250,8 @@ private struct CareHomeFace: View {
     HStack(spacing: 6) {
       if content.practice { practice }
       if let start {
-        Image(systemName: "clock").font(.system(size: 14))
+        Image(systemName: "clock").widgetAccentedRenderingMode(.accentedDesaturated)
+          .font(.system(size: 14)).accessibilityHidden(true)
         Text("Started \(start, format: .dateTime.hour().minute())")
       } else if let estimate {
         Circle().strokeBorder(

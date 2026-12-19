@@ -3,6 +3,13 @@
   import SwiftUI
   import WidgetKit
 
+  extension SyntheticSaveScenario {
+    func widgetSnapshot(now: Date) -> WidgetSnapshot? {
+      UserDefaults.standard.string(forKey: "syntheticWidget")
+        .flatMap(SyntheticWidget.init(rawValue:))?.snapshot(now: now)
+    }
+  }
+
   /// Freeze the clock for face comparisons. The installed widget tests use the live timeline.
   struct QAWidgetFaces: View {
     let appearance: String
