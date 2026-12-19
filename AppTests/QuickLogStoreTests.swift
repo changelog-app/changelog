@@ -1,32 +1,10 @@
 import Foundation
-import Synchronization
 import Testing
 
 @testable import Core
 
 extension SnapshotPublisher {
   static let discarding = Self(write: { _ in }, reload: {})
-}
-
-final class SnapshotProbe: Sendable {
-  enum Call: Equatable {
-    case write(feed: Date?, diaper: Date?)
-    case reload
-  }
-
-  private let storage = Mutex<[Call]>([])
-  var calls: [Call] { storage.withLock { $0 } }
-
-  func publisher(failingWrite: Bool = false) -> SnapshotPublisher {
-    SnapshotPublisher(
-      write: { snapshot in
-        self.storage.withLock {
-          $0.append(.write(feed: snapshot.lastFeedStart, diaper: snapshot.lastDiaper))
-        }
-        if failingWrite { throw CocoaError(.fileWriteOutOfSpace) }
-      },
-      reload: { self.storage.withLock { $0.append(.reload) } })
-  }
 }
 
 @MainActor
@@ -146,7 +124,8 @@ struct QuickLogStoreTests {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let journal = Journal(url: directory.appending(path: "events.jsonl"))
-    let store = QuickLogStore(journal: journal, publisher: .discarding)
+    let probe = SnapshotProbe()
+    let store = QuickLogStore(journal: journal, publisher: probe.publisher())
     await store.refresh()
     #expect(store.lastMilkType == nil)
     #expect(await store.save(.bottle(amount: nil, milk: .formula)))
@@ -156,10 +135,15 @@ struct QuickLogStoreTests {
     await store.refresh()
     let bottle = try #require(store.summary?.lastBottle)
     #expect(bottle.kind == .bottle(amount: nil, milk: .formula))
-    #expect(await store.correct(bottle.id, replacement: .bottle(date: bottle.date, amount: nil)))
+    let amount = Volume(value: 20, unit: .milliliters)
+    #expect(await store.correct(bottle.id, replacement: .bottle(date: bottle.date, amount: amount)))
+    #expect(probe.snapshot?.lastFeed?.amount == 20)
     #expect(store.lastMilkType == nil)
     #expect(await store.correct(bottle.id, replacement: nil))
     #expect(store.lastMilkType == .formula)
+    #expect(probe.snapshot?.lastFeed?.amount == nil)
+    #expect(await store.undo())
+    #expect(probe.snapshot?.lastFeed?.amount == 20)
   }
 
   @Test func addingAmountUpdatesOnlyThePumpShownInTheSheet() async throws {

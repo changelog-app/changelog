@@ -19,6 +19,7 @@ struct NursingRunningFlagTests {
     let store = QuickLogStore(journal: journal, publisher: publisher)
     await store.refresh()
     #expect(store.phase == .ready)
+    publisher.queue.sync {}
     let restored = writes.withLock { $0 }
     #expect(restored == [true])
 
@@ -26,6 +27,7 @@ struct NursingRunningFlagTests {
     let relaunched = QuickLogStore(journal: journal, publisher: publisher)
     await relaunched.refresh()
     #expect(relaunched.phase == .unavailable)
+    publisher.queue.sync {}
     let preserved = writes.withLock { $0 }
     #expect(preserved == [true])
   }

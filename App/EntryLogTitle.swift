@@ -18,15 +18,6 @@ extension CareEvent {
   }
 }
 
-extension VolumeUnit {
-  var displayName: String {
-    switch self {
-    case .milliliters: "mL"
-    case .fluidOunces: "fl oz"
-    }
-  }
-}
-
 extension MilkType {
   var displayName: String {
     switch self {
@@ -120,18 +111,6 @@ extension Entry {
 }
 
 extension Volume {
-  func value(in unit: VolumeUnit) -> Double {
-    guard self.unit != unit else { return value }
-    let millilitersPerUSFluidOunce = 29.5735295625
-    return unit == .milliliters
-      ? value * millilitersPerUSFluidOunce : value / millilitersPerUSFluidOunce
-  }
-
-  func formattedValue(in unit: VolumeUnit) -> String {
-    guard self.unit != unit else { return value.formatted() }
-    return value(in: unit).formatted(.number.precision(.significantDigits(1...3)))
-  }
-
   fileprivate func description(in unit: VolumeUnit, spoken: Bool) -> String {
     let number = formattedValue(in: unit)
     let singular = number == 1.formatted()

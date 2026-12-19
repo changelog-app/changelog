@@ -517,15 +517,17 @@ Live Activity payloads (`timestamp` = server now, seconds):
 - On every launch and merge: end activities whose session is closed, and
   duplicates for the same `sessionID`. `staleDate` = start + 3 h. Max 8 h active
   (doc).
-- Widgets (#230 snapshot rule unchanged: times only, no pumps):
-  - After every merge the app writes the App Group snapshot and calls
+- Widgets:
+  - After every real-journal merge the app writes the local
+    [App Group snapshot](decisions/0002-storage.md#widget-snapshot) and calls
     `reloadTimelines` (free while foreground, doc).
   - `WidgetPushHandler` (iOS 26, doc) uploads `widget_token`; widget extension
     target gets the Push Notifications capability.
   - Widget push only reloads (doc). On reload the provider calls the
     `widget-summary` function with header `x-widget-key` (random 32 bytes per
     device, stored in the App Group Keychain; `sha256` registered via
-    `register_widget_key`). Returns `summary` times for that device's log. Falls
+    `register_widget_key`). Returns only `summary` times for that device's log.
+    Feed details, totals and recent entry kinds stay out of this response. Falls
     back to the snapshot. No shared refresh token (avoids the refresh race in
     supabase-swift #703).
   - Widget shows "Updated 3:05 AM".

@@ -100,14 +100,17 @@ QUIET, SESSION_CAP, POLL, CORE_CAP = 240, 3600, 30, 1200
 # build critic (review.WAIT), then hold a must-fix head for its fix push, which cancels this run before any Mac.
 CRITIC_CAP, HOLD_CAP = 1800, 4500
 COPILOT_APP, BOT = 1143301, 41898282
+RED = ("failure", "timed_out")
+SESSION_ENDS = ("copilot_work_finished", "copilot_work_finished_failure")
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
 
 
 def working(timeline):
     """Copilot's session on this PR started and has not finished (its own app's events only)."""
     marks = [e["event"] for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == COPILOT_APP
-             and e.get("event") in ("copilot_work_started", "copilot_work_finished")]
-    return marks.count("copilot_work_started") > marks.count("copilot_work_finished")
+             and e.get("event", "").startswith("copilot_work_")]
+    # `copilot_work_finished_failure` ends a session too (#409 20:08Z: died after 9 s, read as running).
+    return marks.count("copilot_work_started") > sum(m in SESSION_ENDS for m in marks)
 
 
 def debounce(sleep=time.sleep, clock=time.monotonic):
@@ -115,6 +118,11 @@ def debounce(sleep=time.sleep, clock=time.monotonic):
     sleep(QUIET)
     number = os.environ.get("PR_NUMBER", "")
     while number.isdigit() and int(number) > 0 and clock() - start < SESSION_CAP:
+        try:
+            if core_state() in RED:  # No Mac run to wait for (#409: paths ran 58.5 min after ci-core went red).
+                break
+        except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
+            pass
         try:
             timeline = [e for page in gh(f"issues/{int(number)}/timeline?per_page=100") for e in page]
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
@@ -124,7 +132,7 @@ def debounce(sleep=time.sleep, clock=time.monotonic):
             break
         print("Copilot is still working on this PR; ci-ios waits for its session to finish.")
         sleep(POLL)
-    if core(sleep, clock) in ("failure", "timed_out"):
+    if core(sleep, clock) in RED:
         print("ci-core failed on this head; the iOS shards skip (no Mac for a red Linux check).")
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print("core=failed", file=output)
@@ -165,17 +173,26 @@ def hold(number, head, sleep=time.sleep, clock=time.monotonic):
     print("::warning::No fix push in time; starting ci-ios on this head.", file=sys.stderr)
 
 
+def core_state():
+    """This run's ci-core conclusion once completed, else None."""
+    run, attempt = os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    if not (run.isdigit() and attempt.isdigit()):
+        return None
+    jobs = [j for page in gh(f"actions/runs/{int(run)}/attempts/{int(attempt)}/jobs?per_page=100")
+            for j in page["jobs"] if j["name"] == "ci-core"]
+    return jobs[0]["conclusion"] if len(jobs) == 1 and jobs[0]["status"] == "completed" else None
+
+
 def core(sleep=time.sleep, clock=time.monotonic):
     """This run's ci-core conclusion, or None (unknown, still running at CORE_CAP)."""
     run, attempt, start = os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_RUN_ATTEMPT", ""), clock()
     while run.isdigit() and attempt.isdigit() and clock() - start < CORE_CAP:
         try:
-            jobs = [j for page in gh(f"actions/runs/{int(run)}/attempts/{int(attempt)}/jobs?per_page=100")
-                    for j in page["jobs"] if j["name"] == "ci-core"]
+            state = core_state()
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
             return None
-        if len(jobs) == 1 and jobs[0]["status"] == "completed":
-            return jobs[0]["conclusion"]
+        if state:
+            return state
         sleep(POLL)
     return None
 

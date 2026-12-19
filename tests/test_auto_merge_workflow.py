@@ -1,9 +1,11 @@
 import json
 import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from scripts.factory import admission as a
+from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
 
 REVIEW_GATE = a.review_gate
 REQUEST_MARK = "<!-- factory-review-requested:v1:" + "a" * 40 + " -->"
@@ -435,6 +437,29 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(a.reconcile(7), f"session_waiting:{self.head}:{self.base}")
         self.assertEqual(self.writes, [])
 
+    def test_failed_copilot_session_is_inactive_never_done_until_a_later_success(self):
+        # #409: session died 20:08:27Z; admission read session_waiting even after the 21:28Z success.
+        self.p.update(draft=True, assignees=[{"id": 198982749}])
+        ask = {"event": "commented", "body": "@copilot Fix ci-core.", "created_at": "2026-12-18T21:40:00Z"}
+        api, waiting = self.api, f"session_waiting:{self.head}:{self.base}"
+        for timeline, reason in (
+                (FAILED_SESSION, waiting),                                    # Died: not a success.
+                ([*FAILED_SESSION, RESTARTED], waiting),                      # Retry running.
+                ([*FAILED_SESSION, RESTARTED, SUCCEEDED], None),              # Later verified success.
+                ([*FAILED_SESSION, RESTARTED, SUCCEEDED | {"event": "copilot_work_finished_cancelled"}], waiting),
+                ([*FAILED_SESSION, RESTARTED, SUCCEEDED | {"performed_via_github_app": {"id": 1}}], waiting),
+                ([*FAILED_SESSION, RESTARTED, SUCCEEDED, ask], waiting)):     # Newer request pending.
+            with self.subTest(events=[e["event"] for e in timeline[4:]]):
+                def reads(path, **kw):
+                    return (timeline if path.startswith("issues/7/timeline") else [] if path.startswith("pulls/7/comments")
+                            else api(path, **kw))
+                self.writes.clear()
+                self.p["draft"], self.q["mergeQueueEntry"] = True, None
+                later = a.datetime.fromisoformat("2026-12-18T21:30:00+00:00")
+                with patch.object(a, "api", reads), patch.object(a, "pushed", return_value=later):
+                    self.assertEqual(a.reconcile(7), reason)
+                self.assertEqual(self.writes, [] if reason else ["ready", "enqueue"])
+
     def test_owner_push_after_last_copilot_session_still_admits(self):
         # #253: owner lint fix + conflict merge after Copilot's 20:40Z finish; ready gate waited 70+ min.
         self.p.update(draft=True, assignees=[{"id": 198982749}])
@@ -506,3 +531,42 @@ class AdmissionTests(unittest.TestCase):
         self.comments.append(stale | {"body": stale["body"].replace(self.base, self.head)})
         a.reconcile(7)
         self.assertEqual(self.writes, ["enqueue"])
+
+
+class SettleTests(unittest.TestCase):
+    # #409: Copilot's reply woke the controller at 21:26:39, its session ended 21:28:31; the review request waited.
+    REPLY = {"id": 5, "user": {"id": 198982749, "login": "Copilot", "type": "Bot"},
+             "performed_via_github_app": {"id": 1143301}, "issue_url": "https://api.github.com/repos/o/r/issues/7"}
+
+    def run_settle(self, timelines, reply=REPLY, event="issue_comment", payload=None):
+        reads, sleeps, clock = [], [], [0.0]
+        def api(path, **_):
+            reads.append(path)
+            return dict(reply) if path == "issues/comments/5" else timelines.pop(0) if len(timelines) > 1 else timelines[0]
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+        payload = payload or {"action": "created", "issue": {"number": 7, "pull_request": {}}, "comment": {"id": 5}}
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            json.dump(payload, f)
+            f.flush()
+            with patch.dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_EVENT_PATH=f.name), \
+                    patch.object(a, "repo", "o/r", create=True), patch.object(a, "api", api):
+                a.settle(sleep, lambda: clock[0])
+        return reads, sleeps
+
+    def test_waits_for_the_session_a_verified_copilot_reply_announces_then_reconciles(self):
+        running, done = [*FAILED_SESSION, RESTARTED], [*FAILED_SESSION, RESTARTED, SUCCEEDED]
+        reads, sleeps = self.run_settle([running, running, done])
+        self.assertEqual(sleeps, [a.SETTLE_POLL] * 2)
+        self.assertEqual(reads[0], "issues/comments/5")
+        _, sleeps = self.run_settle([running])  # Never ends: bounded.
+        self.assertEqual(sum(sleeps), a.SETTLE)
+        edited = {"action": "edited", "issue": {"number": 7, "pull_request": {}}, "comment": {"id": 5}}
+        for reply, event, payload in ((self.REPLY | {"user": {"id": 1}}, "issue_comment", None),  # Not Copilot.
+                                      (self.REPLY | {"performed_via_github_app": None}, "issue_comment", None),
+                                      (self.REPLY, "workflow_run", None), (self.REPLY, "issue_comment", edited)):
+            with self.subTest(reply=reply, event=event, payload=payload):
+                reads, sleeps = self.run_settle([running], reply, event, payload)
+                self.assertEqual(sleeps, [])
+                self.assertFalse([r for r in reads if "/timeline" in r])

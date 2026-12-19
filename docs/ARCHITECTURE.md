@@ -1,5 +1,6 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a local dates-only snapshot.
+Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a separate
+[local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
@@ -31,7 +32,7 @@ flowchart LR
     Save --> Core[Core package]
     Intent -->|Last feed| Core
     Core --> Journal[On-device JSON Lines journal]
-    Save -->|Verified dates| Snapshot[App Group snapshot]
+    Save -->|Verified care summary| Snapshot[App Group snapshot]
     Save -->|Verified running state| Flag[App Group nursingRunning Boolean]
     Flag --> Controls
     Snapshot --> Widget[Home and Lock Screen widgets]
@@ -83,6 +84,9 @@ Notes never enter Siri replies or widget snapshots.
 Debug launch argument `-syncPractice fake` selects a separate, seeded
 `PracticeJournal/events.jsonl`. `SyncSession` owns the journal and transport;
 the real journal has no transport. Practice writes never publish widget snapshots.
+While practice is active, Care times shows “Practice” without reading the real snapshot.
+On upgrade, open the app once to select the journal. A missing or unreadable selection
+never authorizes a real snapshot read.
 After a verified save or foreground refresh, the store uploads unconfirmed
 lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
 show who logged each entry and whether its upload was confirmed.
@@ -150,21 +154,28 @@ same membership from the server.
 
 ### Widget acceptance check
 
-Use a clean iPhone simulator with the App Group available. Add **Care times**
-to the Home Screen. Check for “No entries yet.” Start a synthetic nursing
-session and log a diaper through Siri. Check that both times appear without
-reopening Changelog. The Lock Screen should still have no Changelog widget.
-Add **Care times** below the clock. Check that VoiceOver reads both times and
-that hiding locked-screen data redacts them. These checks stay manual.
+On a clean iPhone simulator with the App Group available, add **Care times**.
+Check for “No entries yet.” Start synthetic nursing and log a diaper through Siri.
+Check both times without reopening Changelog. Elapsed times advance in whole minutes,
+even past 24 hours. The timeline supplies 180 minute-aligned entries and requests
+refresh after 60 minutes. At local midnight, yesterday's totals become zero.
+
+Check medium and large with the estimate on, off and during nursing. Only the idle,
+enabled state with a feed shows an estimated clock time. Check bottle units and recent
+entry kinds on large. Tap each size to open Today. Verify VoiceOver reads each section once.
+The Lock Screen starts without a Changelog widget. Add **Care times** below the clock;
+check that it and StandBy expose only times and redact them when locked data is hidden.
 
 PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
 once and without retry, after night-AX (whose retry absorbs the #214 first
 launch timeout). Widgets are never placed before it. The shard signs
 the app and widget ad hoc and checks both App Group entitlements before any
-test. The test places the Home Screen widget through SpringBoard once, checks
-for fresh synthetic times, and captures it in light, then switches the system to
-dark and captures it again (a second fresh simulator costs a 7–11 min migration).
-`quick-log-screenshots-screens` must hold both widget PNGs. See
+test. Before closing #359, capture all three Home sizes through SpringBoard with
+fresh synthetic data, idle and nursing, in system light and dark. The
+`quick-log-screenshots-screens` artifact must contain all 12
+`widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
+Leave Changelog on Timeline, go Home, then tap the installed widget.
+Verify the warm app opens Today. See
 `ci-ios-screens-failure` and the job log if placement fails. Preview renders do
 not count. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
 posterboard editor failed at a different SpringBoard step in each of 3 CI runs;
@@ -378,7 +389,9 @@ Assignment live since [#29](https://github.com/kivarsha/changelog/pull/29).
 
 `enable` admits a PR when required `ci-core` + `ci-ios` pass (`ci-ios`
 skipped counts), no Copilot session running or `@copilot` request pending
-(an owner push after the last session is fine, #253), no hold label, author allowlisted,
+(an owner push after the last session is fine, #253; `copilot_work_finished_failure` = inactive, never done: admission
+waits for a later success, repair re-posts the owner's last `@copilot` request once per head, ci-ios debounce stops
+waiting once ci-core is red; other end events stay held; coordinator 2026-12-18, #409), no hold label, author allowlisted,
 Copilot-managed or ready Dependabot. Native merge queue
 ([#143](https://github.com/changelog-app/changelog/issues/143)) tests the
 merge-group SHA against `main`; PR branches need no update. Holds cancel
@@ -396,6 +409,11 @@ after, PR sat 4 h, went DIRTY) → re-enqueue once per head (PR marker + one #14
 `queue_timed_out`. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
+
+Handoff contracts (factory review 2026-12-18): `tests/test_handoff_contracts.py` replays real planner, review,
+QA judge outputs (`tests/handoff/`) and each prompt's output template through every verifier, controller code
+included (#384 titled plan, #378/#389 judge grant, decision receipts); a model or prompt change that drifts a
+format fails ci-core.
 
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 once per PR (build critic model, no tools, threat detection; collect sends
@@ -565,7 +583,8 @@ merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
-per day when `build` and `qa-tour` have not both run in 26 h; ubuntu `release-gate` skips one that already passed on a re-run.
+per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); controller job `flakes` (sweep wake) posts one #147 line per day of first-attempt
+XCTest failures in ci-ios shards, retried or not, costliest sites first (factory review 2026-12-18); ubuntu `release-gate` skips one that already passed on a re-run.
 They were 881 + 542 Mac-min/day per push. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs
