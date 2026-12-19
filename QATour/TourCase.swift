@@ -132,7 +132,11 @@ class TourCase: XCTestCase {
     } catch {
       XCTFail("Screenshot not saved: \(error.localizedDescription)")
     }
-    guard audit, app.state == .runningForeground else { return }
+    // Debug run 50446561699: an audit over an open alert or action sheet dismissed it and the
+    // Settings sheet below, so every caregiver dialog's Cancel step failed and its trigger search
+    // cost ~80 s. Audit screens, not system dialogs.
+    let dialog = app.alerts.firstMatch.exists || app.sheets.firstMatch.exists
+    guard audit, app.state == .runningForeground, !dialog else { return }
     var issues: [String] = []
     do {
       try app.performAccessibilityAudit { issue in
