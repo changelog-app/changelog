@@ -80,6 +80,14 @@ struct WidgetProviderTests {
     #expect(entry.retryDate == now.addingTimeInterval(15 * 60))
   }
 
+  @Test func pumpAloneKeepsStopAndMinuteUpdates() {
+    let snapshot = WidgetSnapshot(
+      summary: Summary(events: [CareEvent(date: now, kind: .pumpStart)]), generatedAt: now)
+    let entry = CareWidgetProvider { snapshot }.entry(isPreview: false, now: now)
+    #expect(entry.content.snapshot?.runningPumpStart == now)
+    #expect(entry.timeline.entries.count == 181)
+  }
+
   @Test func populatedTimelineCoversThreeHoursOnMinuteBoundaries() {
     let entry = CareWidgetProvider().entry(isPreview: true, now: now)
     let dates = entry.timeline.entries.map(\.date)

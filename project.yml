@@ -68,6 +68,8 @@ targets:
       - App/Pebble/PebbleTokens.swift
       - App/Pebble/PebbleWidgetTokens.swift
       - App/SyntheticWidget.swift
+      - App/QuickLogIntent.swift
+      - App/OpenQuickLogIntents.swift
       - Shared/CareDayLine.swift
       - App/Assets.xcassets
     dependencies:
@@ -76,6 +78,7 @@ targets:
       base:
         INFOPLIST_FILE: Widgets/Info.plist
         CODE_SIGN_ENTITLEMENTS: Widgets/ChangelogWidgets.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_EXTENSION
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.widgets
         TARGETED_DEVICE_FAMILY: "1"
@@ -126,6 +129,7 @@ targets:
     platform: iOS
     sources:
       - ControlIntentTests/AppMode
+      - App/QuickLogIntent.swift
       - App/CareControlIntents.swift
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift

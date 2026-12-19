@@ -101,7 +101,12 @@ struct SnapshotPublisher: Sendable {
     publishNursingRunning: NursingRunningFlag.publish)
 
   static func reloadNow() {
-    WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+    reloadWidgets { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
+  }
+
+  static func reloadWidgets(_ reload: (String) -> Void) {
+    reload(CareWidgetFile.kind)
+    reload(CareWidgetFile.quickLogKind)
   }
 
   func finishPublication() async {

@@ -47,6 +47,51 @@ struct CareControlIntentTests {
     return intent
   }
 
+  @Test func quickLogStopsOnlyTheRequestedSession() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let env = fixture.env
+    for action: QuickLogAction in [.startNursing, .startPumping, .wet, .dirty, .stopPumping] {
+      try await QuickLogIntent(action: action).save(env: env) { .real }
+    }
+    let events = try await env.journal.load()
+    try #require(events.count == 5)
+    #expect(
+      events.map(\.kind) == [
+        .nursingStart(side: nil), .pumpStart, .diaper(.wet), .diaper(.dirty),
+        .pumpStop(startID: events[1].id),
+      ])
+    let stop = QuickLogIntent(action: .stopNursing)
+    try await stop.save(env: env) { .real }
+    let finished = try await env.journal.load()
+    #expect(finished.last?.kind == .nursingStop(startID: events[0].id))
+    await #expect(throws: CareIntentError.self) { try await stop.save(env: env) { .real } }
+    #expect(fixture.flags.writes == [true, true, true, true, true, false])
+  }
+
+  @Test func quickLogRejectsStaleRealButtonsAndUnverifiedSaves() async throws {
+    let fixture = try Fixture(readBack: { _, _ in Data() })
+    defer { fixture.cleanUp() }
+    let intent = QuickLogIntent(action: .wet)
+    for mode: CareWidgetFile.Mode? in [.practice, .membershipPractice, nil] {
+      await #expect(throws: CareIntentError.self) {
+        try await intent.save(env: fixture.env) { mode }
+      }
+    }
+    let before = try await fixture.env.journal.load()
+    #expect(before.isEmpty)
+    await #expect(throws: CareIntentError.self) {
+      try await intent.save(env: fixture.env) { .real }
+    }
+    #expect(fixture.flags.writes.isEmpty)
+  }
+
+  @Test func publicationReloadsBothWidgets() {
+    var kinds: [String] = []
+    SnapshotPublisher.reloadWidgets { kinds.append($0) }
+    #expect(kinds == ["ChangelogCareTimes", "ChangelogQuickLog"])
+  }
+
   @Test func repeatedToggleSavesOneStartAndMatchingStop() async throws {
     let fixture = try Fixture()
     defer { fixture.cleanUp() }
