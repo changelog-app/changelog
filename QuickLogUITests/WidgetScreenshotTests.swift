@@ -59,7 +59,7 @@ final class WidgetScreenshotTests: XCTestCase {
 extension WidgetScreenshotTests {
   @MainActor
   private func captureQuickLogFaces(in app: XCUIApplication) {
-    for fixture in QuickLogFixture.allCases {
+    for fixture: QuickLogFixture in [.idle, .running, .both] {
       for mode in ["light", "dark"] {
         app.terminate()
         app.launchArguments =

@@ -18,7 +18,7 @@ struct QuickLogFace: View {
   @Environment(\.redactionReasons) private var redaction
 
   private var small: Bool { family == .systemSmall }
-  private var opensApp: Bool { content.practice || content.unavailable }
+  private var opensApp: Bool { content.quickLogOverride != nil }
   private var timesOnly: Bool { !showsBackground || content.practice }
   private var snapshot: WidgetSnapshot? { content.snapshot }
   private var nursing: Date? { snapshot?.runningFeedStart }
@@ -160,8 +160,8 @@ struct QuickLogFace: View {
     let name = buttonName(title, action: action, speech: speech, start: start)
     Group {
       #if WIDGET_EXTENSION
-        if opensApp {
-          Button(intent: OpenQuickLogAppIntent()) { label }
+        if let intent = content.quickLogOverride {
+          Button(intent: intent) { label }
         } else if let action {
           Button(intent: QuickLogIntent(action: action)) { label }
         } else {

@@ -7,6 +7,19 @@ import WidgetKit
 struct WidgetProviderTests {
   private let now = Date(timeIntervalSinceReferenceDate: 700_000_000)
 
+  @Test func quickLogOverridesEveryActionOutsideAvailableRealContent() throws {
+    let practice = WidgetSnapshot(
+      practiceRunningFeedStart: now, lastFeedStart: now, lastDiaper: nil, generatedAt: now)
+    for content: CareWidgetContent in [
+      .emptyDemo, .ready(practice), .practiceUnavailable, .unavailable,
+    ] {
+      let _: OpenQuickLogAppIntent = try #require(content.quickLogOverride)
+    }
+    #expect(CareWidgetContent.empty.quickLogOverride == nil)
+    let real = WidgetSnapshot(summary: Summary(events: []), generatedAt: now)
+    #expect(CareWidgetContent.ready(real).quickLogOverride == nil)
+  }
+
   @MainActor
   @Test func practiceMarkerMatchesAcrossStates() {
     let snapshot = WidgetSnapshot(

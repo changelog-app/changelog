@@ -12,6 +12,12 @@ extension ShippedFlowsTests {
           try tour.require(face)
           let labels = face.buttons.allElementsBoundByIndex.map(\.label).sorted()
           try tour.check(labels == fixture.buttons(for: size), "\(size) buttons: \(labels)")
+          if fixture == .practice { try tour.require(face.staticTexts["Practice"]) }
+          if fixture == .unavailable { try tour.require(face.staticTexts["Unavailable"]) }
+        }
+        if fixture == .practice || fixture == .unavailable {
+          tour.note = "Check that every button opens Changelog without logging."
+          return
         }
         tour.note =
           "On device, check Tinted and Clear. Verify Bottle opens without saving. "

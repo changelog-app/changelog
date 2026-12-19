@@ -14,9 +14,14 @@ extension XCTestCase {
   }
 
   enum QuickLogFixture: String, CaseIterable {
-    case idle, running, both
+    case idle, running, both, practice, unavailable
 
     func buttons(for size: HomeSize) -> [String] {
+      if self == .practice || self == .unavailable {
+        var titles = ["Nursing", "Bottle", "Wet", "Dirty"]
+        if size == .medium { titles.append("Pump") }
+        return titles.map { "Open Changelog, \($0)" }.sorted()
+      }
       var labels = [
         self == .idle ? "Start nursing" : "Stop nursing, 12 minutes",
         "Log bottle", "Log wet diaper", "Log dirty diaper",
