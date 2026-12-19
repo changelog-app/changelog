@@ -91,11 +91,10 @@ extension QuickLogStore {
   }
 
   static func restore(
-    _ events: [CareEvent], journal: isolated Journal, publisher: SnapshotPublisher
-  ) throws -> (Int, RestoredSnapshot?) {
+    _ events: [CareEvent], journal: isolated Journal
+  ) throws -> Int {
     try requirePreparedJournal(journal)
-    let count = try journal.restore(events)
-    return snapshotAfterWrite(count, journal: journal, publisher: publisher)
+    return try journal.restore(events)
   }
 
   static func confirmImport(
@@ -110,7 +109,7 @@ extension QuickLogStore {
     try CareJournal.prepareForEdits(journal)
   }
 
-  private static func snapshotAfterWrite(
+  static func snapshotAfterWrite(
     _ count: Int, journal: isolated Journal, publisher: SnapshotPublisher
   ) -> (Int, RestoredSnapshot?) {
     // A later reload failure must not turn a verified write into a failed write.
@@ -216,6 +215,7 @@ extension QuickLogStore {
         syncState = state
         verifiedForSync = verifiedForSync.filter { state.status(for: $0) != .synced }
         catchUpFailed = state.catchUpFailed
+        // Only practice sessions sync. Their merged events stay out of the shared widget.
         project(try await session.journal.load())
       } catch {
         catchUpFailed = true

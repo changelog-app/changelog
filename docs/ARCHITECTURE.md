@@ -1,5 +1,6 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a local dates-only snapshot.
+Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a separate
+[local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
@@ -31,7 +32,7 @@ flowchart LR
     Save --> Core[Core package]
     Intent -->|Last feed| Core
     Core --> Journal[On-device JSON Lines journal]
-    Save -->|Verified dates| Snapshot[App Group snapshot]
+    Save -->|Verified care summary| Snapshot[App Group snapshot]
     Save -->|Verified running state| Flag[App Group nursingRunning Boolean]
     Flag --> Controls
     Snapshot --> Widget[Home and Lock Screen widgets]
@@ -83,6 +84,9 @@ Notes never enter Siri replies or widget snapshots.
 Debug launch argument `-syncPractice fake` selects a separate, seeded
 `PracticeJournal/events.jsonl`. `SyncSession` owns the journal and transport;
 the real journal has no transport. Practice writes never publish widget snapshots.
+While practice is active, Care times shows “Practice” without reading the real snapshot.
+On upgrade, open the app once to select the journal. A missing or unreadable selection
+never authorizes a real snapshot read.
 After a verified save or foreground refresh, the store uploads unconfirmed
 lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
 show who logged each entry and whether its upload was confirmed.
@@ -150,21 +154,28 @@ same membership from the server.
 
 ### Widget acceptance check
 
-Use a clean iPhone simulator with the App Group available. Add **Care times**
-to the Home Screen. Check for “No entries yet.” Start a synthetic nursing
-session and log a diaper through Siri. Check that both times appear without
-reopening Changelog. The Lock Screen should still have no Changelog widget.
-Add **Care times** below the clock. Check that VoiceOver reads both times and
-that hiding locked-screen data redacts them. These checks stay manual.
+On a clean iPhone simulator with the App Group available, add **Care times**.
+Check for “No entries yet.” Start synthetic nursing and log a diaper through Siri.
+Check both times without reopening Changelog. Elapsed times advance in whole minutes,
+even past 24 hours. The timeline supplies 180 minute-aligned entries and requests
+refresh after 60 minutes. At local midnight, yesterday's totals become zero.
+
+Check medium and large with the estimate on, off and during nursing. Only the idle,
+enabled state with a feed shows an estimated clock time. Check bottle units and recent
+entry kinds on large. Tap each size to open Today. Verify VoiceOver reads each section once.
+The Lock Screen starts without a Changelog widget. Add **Care times** below the clock;
+check that it and StandBy expose only times and redact them when locked data is hidden.
 
 PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
 once and without retry, after night-AX (whose retry absorbs the #214 first
 launch timeout). Widgets are never placed before it. The shard signs
 the app and widget ad hoc and checks both App Group entitlements before any
-test. The test places the Home Screen widget through SpringBoard once, checks
-for fresh synthetic times, and captures it in light, then switches the system to
-dark and captures it again (a second fresh simulator costs a 7–11 min migration).
-`quick-log-screenshots-screens` must hold both widget PNGs. See
+test. Before closing #359, capture all three Home sizes through SpringBoard with
+fresh synthetic data, idle and nursing, in system light and dark. The
+`quick-log-screenshots-screens` artifact must contain all 12
+`widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
+Leave Changelog on Timeline, go Home, then tap the installed widget.
+Verify the warm app opens Today. See
 `ci-ios-screens-failure` and the job log if placement fails. Preview renders do
 not count. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
 posterboard editor failed at a different SpringBoard step in each of 3 CI runs;
