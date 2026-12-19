@@ -37,12 +37,24 @@ select json_build_object('sub', :'peer', 'role', 'authenticated')::text as peer_
        json_build_object('sub', :'owner', 'role', 'authenticated')::text as owner_claims \gset
 set local role authenticated;
 set local request.jwt.claims to :'peer_claims';
+select ok(not has_function_privilege('anon','register_timer_token(uuid,uuid,uuid,text,uuid)','execute'),
+          'timer registration requires authentication');
+select register_timer_token(:'phone',:'log',:'pcg','b0');
+select register_timer_token(:'phone',:'log',:'pcg','b1',:'job');
+select register_timer_token(:'phone',:'log',:'pcg','b2',:'job');
+select is((select pts_token from devices where id = :'phone'),'b0','activity rotation preserves push-to-start');
+select is((select token from activity_tokens where device_id = :'phone' and session_id = :'job'),
+          'b2','session token rotates before background token registration');
 select throws_ok(format('select register_push_device(%L,%L,%L,%L)', :'phone',:'log','a1',:'cg'),
                  '42501', null, 'registration rejects a stale caregiver binding');
 select register_push_device(:'phone',:'log','a1',:'pcg');
 select register_push_device(:'phone',:'log','a2',:'pcg');
 update devices set widget_token = 'widget-one' where id = :'phone';
 set local request.jwt.claims to :'owner_claims';
+select throws_ok(format('select register_timer_token(%L,%L,%L,%L)', :'phone',:'log',:'cg','ba'),
+                 '42501', null, 'timer registration cannot overwrite a peer device');
+select throws_ok(format('select register_timer_token(%L,%L,%L,%L,%L)', :'phone',:'other',:'cg','ba',:'job'),
+                 '42501', null, 'timer registration rejects the real journal');
 select throws_ok(format('select register_push_device(%L,%L,%L,%L)', :'phone',:'log','aa',:'cg'),
                  '42501', null, 'registration cannot take over peer device');
 select throws_ok(format('select register_push_device(%L,%L,%L,%L)', :'phone',:'other','aa',:'cg'),

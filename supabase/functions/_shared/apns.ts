@@ -223,8 +223,23 @@ type ActivityStart = {
 };
 type ActivityEvent = ActivityStart | ActivityUpdate | ActivityEnd;
 
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+function isUUID(value: unknown): boolean {
+  return typeof value === "string" && uuid.test(value);
+}
+
 function activityPayload(event: ActivityEvent, timestamp: number) {
-  // Select fields explicitly. Domain records can contain private text.
+  // Database JSON is untyped. Never copy text or objects through an allowed key.
+  if (
+    !Number.isSafeInteger(timestamp) ||
+    !Number.isSafeInteger(event.startedAtMs) ||
+    !["start", "update", "end"].includes(event.kind) ||
+    (event.kind === "end" && !Number.isSafeInteger(event.endedAtMs)) ||
+    (event.kind === "start" &&
+      (!isUUID(event.sessionID) || !isUUID(event.byID) ||
+        typeof event.channelId !== "string" || !event.channelId))
+  ) throw new Error("Invalid Live Activity event");
+
   const aps = {
     timestamp,
     event: event.kind,
@@ -327,6 +342,9 @@ export function broadcast(
   event: ActivityUpdate | ActivityEnd,
   nowSeconds: number,
 ): APNsRequest {
+  if (event.kind !== "update" && event.kind !== "end") {
+    throw new Error("Invalid broadcast event");
+  }
   return {
     url: `${PUSH}/4/broadcasts/apps/${BUNDLE_ID}`,
     method: "POST",
