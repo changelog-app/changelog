@@ -65,8 +65,18 @@ latest feed start, latest diaper and snapshot generation time. Allow these optio
   source exists. Never fall back to the real snapshot
   ([#289 choice A](https://github.com/changelog-app/changelog/issues/289#issuecomment-7751059348)).
 
-Never include notes, pump or growth entries, names or milk type. Read older files
-without these optional fields. Lock Screen and StandBy widgets show only times;
+[Owner choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168)
+(Project chat, 2026-12-19) adds, for the day line widgets
+([`widgets-addendum.md`](../design/widgets-addendum.md)):
+
+- Last diaper kind: wet, dirty or mixed.
+- Running pump start time only. No pump amounts.
+- Up to 48 day line marks: nursing, bottle or diaper entries that started in the
+  12 hours before generation, each with date, kind and nursing side only.
+
+Never include notes, growth entries, names, milk type, or pump data beyond the
+running pump start. Read older files without these optional fields.
+Lock Screen and StandBy widgets show only times;
 the remote `widget-summary` stays times-only. After journal verification, atomically replace
 `Library/Application Support/WidgetSnapshot/snapshot.json` in the App Group
 and request a widget reload. Exclude the directory from backups. Protect the

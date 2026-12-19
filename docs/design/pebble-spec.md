@@ -6,6 +6,7 @@ The tokens in `pebble-tokens.json` are the source of truth for values; this file
 
 Pumping, concurrent nursing and pumping timers, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
+Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, Timeline only.
 
 Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All sizes are in points.
 
@@ -475,6 +476,8 @@ confirmation. Use the active Pebble palette throughout.
 - iOS 26 Liquid Glass ignores `unselectedItemTintColor` and normal-state appearance colours. Unselected items keep system vibrancy, near-white over the night background. #300 measured 3600 near-white pixels in Timeline and Growth, unchanged across image swap, glyph tint and appearance. The night tab check covers app-drawn pixels: the selected item is amber, and the bar outside unselected items has no near-white.
 
 ### Home Screen widget
+Replaced by [`widgets-addendum.md`](widgets-addendum.md). The text below describes the shipped widget until that lands.
+
 Care times is read-only. Tap anywhere to open Today. Use `.containerBackground(palette.surfaceRaised, for: .widget)`
 in system light and dark appearance. Mark all care data `.privacySensitive()`.
 VoiceOver reads each section as one summary. Use text styles and layouts that fit larger type.
