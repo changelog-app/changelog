@@ -209,6 +209,7 @@ targets:
     platform: iOS
     sources:
       - QATour
+      - QuickLogUITests/HomeWidgetEvidence.swift
       - QuickLogUITests/SwitchLabelEvidence.swift
     dependencies:
       - target: Changelog

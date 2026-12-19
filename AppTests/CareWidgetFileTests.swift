@@ -55,6 +55,17 @@ struct CareWidgetFileTests {
     try CareWidgetFile.erase(in: container)
     #expect(try CareWidgetFile.selection(in: container)?.mode == .practice)
   }
+
+  @Test func missingAppGroupIsUnavailable() {
+    let entry = CareWidgetProvider { try CareWidgetFile.selectedSnapshot(in: nil) }
+      .entry(isPreview: false)
+    guard case .unavailable = entry.content else {
+      Issue.record("Missing App Group must not look like an empty journal")
+      return
+    }
+    #expect(entry.retryDate != nil)
+  }
+
   @Test func coldPublicationRequiresExistingNormalSelection() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }

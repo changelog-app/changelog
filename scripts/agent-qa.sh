@@ -3,15 +3,20 @@
 # prepare: build, boot, install, tools. run: one Copilot CLI session (simulator + write tools only).
 # check: validate report.json, summarize. Output: $RUNNER_TEMP/agent-qa.
 set -euo pipefail
+# shellcheck source=scripts/app-group.sh
+source "$(dirname "${BASH_SOURCE[0]}")/app-group.sh"
 out="$RUNNER_TEMP/agent-qa"
 state="$RUNNER_TEMP/agent-qa.env"
 COPILOT_CLI=1.0.127 SIM_MCP=2.2.1 FB_IDB=1.7.7
 
 prepare() {
+  local app="$RUNNER_TEMP/qa-derived/Build/Products/Debug-iphonesimulator/Changelog.app"
   mkdir -p "$out"
   xcodegen generate
   xcodebuild -project Changelog.xcodeproj -scheme Changelog -sdk iphonesimulator -configuration Debug \
-    -onlyUsePackageVersionsFromResolvedFile -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO -quiet build
+    -onlyUsePackageVersionsFromResolvedFile -derivedDataPath "$RUNNER_TEMP/qa-derived" \
+    "${simulator_signing_args[@]}" -quiet build
+  check_app_group "$app"
   # Newest iOS 27+ runtime (owner decision 2026-12-17: iOS 27 only); prefer iPhone 17 on it.
   pick="$(xcrun simctl list devices available -j | jq -er '
     [.devices | to_entries[] | select(.key | test("SimRuntime\\.iOS-[0-9-]+$")) | .key as $runtime
@@ -24,7 +29,7 @@ prepare() {
   IFS=$'\t' read -r sim_type runtime sim_name sim_os <<< "$pick"
   udid="$(xcrun simctl create AgentQA "$sim_type" "$runtime")"
   xcrun simctl bootstatus "$udid" -b >/dev/null
-  xcrun simctl install "$udid" "$RUNNER_TEMP/qa-derived/Build/Products/Debug-iphonesimulator/Changelog.app"
+  xcrun simctl install "$udid" "$app"
   brew tap facebook/fb >/dev/null
   brew install --quiet facebook/fb/idb-companion
   pipx install --quiet "fb-idb==$FB_IDB"

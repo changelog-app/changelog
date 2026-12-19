@@ -36,7 +36,7 @@ enum CareWidgetFile {
   static func selectedSnapshot(
     in container: URL?, readReal: (URL?) throws -> WidgetSnapshot? = read(in:)
   ) throws -> WidgetSnapshot? {
-    guard let container else { return nil }
+    guard let container else { throw CocoaError(.fileReadNoPermission) }
     guard let selection = try selection(in: container) else { return nil }
     switch selection.mode {
     case .real: return try readReal(container)
