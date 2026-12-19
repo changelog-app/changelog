@@ -61,8 +61,9 @@ final class ShippedFlowsTests: XCTestCase {
     shortcuts(tour)
     privacy(tour)
     huckleberry(tour)
-    // Restore changes the shared display units; keep the milliliter scenarios ahead of it.
+    // Restore changes the shared display units; the pump tour sets its own baseline.
     backup(tour)
+    pumpStopOunces(tour)
     try tour.finish()
   }
 }
@@ -152,10 +153,6 @@ extension ShippedFlowsTests {
       try tour.require(tour.labeled("Nursing, left side"))
     }
     tour.step("concurrent-timers") {
-      try tour.press(app.buttons["settings"])
-      try tour.pressSettingsAction("bottleVolumeUnit")
-      try tour.press(app.buttons["Fluid ounces"])
-      try tour.press(app.buttons["settingsDone"])
       try tour.press(app.buttons["logPump"])
       try tour.press(app.buttons["Start pumping"])
       try tour.require(tour.element("runningPump"))
@@ -165,25 +162,14 @@ extension ShippedFlowsTests {
     }
     tour.step("pump-stop-amount") {
       try tour.press(app.buttons["stopPumping"])
-      try tour.require(app.buttons["skipPumpAmount"])
-      for value in [2, 3, 4] {
-        let chip = app.buttons["amountChip\(value)"]
-        try tour.require(chip)
-        try tour.check(
-          chip.label == "\(value) fluid ounces", "Unexpected pump preset: \(chip.label)")
-      }
-      try tour.check(!app.buttons["amountChip60"].exists, "Milliliter preset shown in fluid ounces")
-      try tour.press(app.buttons["amountChip3"])
-      let amount = tour.element("amountValue")
-      try tour.check(amount.value as? String == "3 fluid ounces", "Unexpected selected pump amount")
-      tour.preserveEvidence()
+      try checkPumpPresets(tour, unit: "mL", spokenUnit: "milliliters", values: [60, 90, 120])
+      try tour.press(app.buttons["amountChip60"])
       try tour.press(app.buttons["addPumpAmount"])
       try tour.require(tour.banner("Pump amount saved on this iPhone"))
     }
     tour.step("past-pump") {
       try tour.press(app.buttons["logPump"])
       try tour.press(app.buttons["Log a past pump"])
-      try tour.press(app.buttons["Milliliters"])
       try tour.press(app.buttons["amountChip90"])
       try tour.press(app.buttons["savePump"])
       try tour.require(tour.banner("Pump saved on this iPhone"))
