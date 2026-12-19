@@ -155,6 +155,8 @@ final class QATour {
   }
 
   func accessibilityAudit() -> [String] {
+    // An audit over an open alert or action sheet dismisses it (debug run 50446561699).
+    if app.alerts.firstMatch.exists || app.sheets.firstMatch.exists { return [] }
     var issues: [String] = []
     do {
       try app.performAccessibilityAudit { issue in
