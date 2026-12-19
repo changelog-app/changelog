@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -266,17 +267,17 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += ["quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
     shots += ["quick-log-night-ax-both-bottom", "quick-log-night-ax-idle-bottom"]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
-    shots += [f"account-{mode}-{screen}" for mode in ("light", "dark", "night", "ax") for screen in ("signin", "delete")]
-    shots += [f"account-{mode}-{screen}" for mode in ("light", "dark", "night")
-              for screen in ("tabs", "settings", "signed-in", "delete-erase")]
+    # Named sets (#366 run 50159071357 dropped every Settings capture): scripts/screenshot-sets/*.json, name → mode.
+    registry = {name: mode for path in sorted((SCRIPT.parent / "screenshot-sets").glob("*.json"))
+                for mode, names in json.loads(path.read_text()).items() for name in names}
+    shots += sorted(registry)
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
-    shots += [f"account-contrast-{mode}-delete" for mode in ("light", "dark", "night")]
     shots += [f"widget-home-{size}-{state}-{mode}" for size in ("small", "medium", "large")
               for state in ("idle", "running") for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "night", "ax")]
 
-    def export(self, names, retry=False):
+    def export(self, names, script=SCRIPT, retry=False):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("test", "screens"):
             export = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Extract synthetic screenshots")
@@ -300,13 +301,16 @@ esac
                 "ScLbtAAAAABJRU5ErkJggg=="
             )
             def bundle(name):
+                if name in self.registry:
+                    mode = self.registry[name]
+                    return {"dark": "-QuickLogDark"}.get(mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
                 if name.startswith("widget-"):
                     return "-Widget"
                 if name.startswith(("quick-log-contrast-", "timeline-contrast-", "account-contrast-")):
                     return "-QuickLogContrast"
                 if "-night-ax-" in name:
                     return "-QuickLogNightAX"
-                if "-dark-" in name:
+                if "-dark-" in name + "-":
                     return "-QuickLogDark"
                 return "-QuickLog"
 
@@ -325,7 +329,7 @@ esac
                         "-QuickLogNightAX": "testSyntheticQuickLogNightAX",
                         "-Widget": "testSyntheticWidgets",
                     }[suffix]
-                    if suffix == "-QuickLog" and "-night-" in name:
+                    if suffix == "-QuickLog" and ("-night-" in name + "-" or self.registry.get(name) == "night"):
                         test = "testSyntheticQuickLogNight"
                     if name.startswith("backup-"):
                         _, mode, screen = name.split("-")
@@ -346,7 +350,7 @@ esac
                     for test, entries in by_test.items()
                 ]))
             results = [subprocess.run(
-                ["bash", str(SCRIPT), "extract", shard],
+                ["bash", str(script), "extract", shard],
                 capture_output=True, text=True, env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
                 },
@@ -362,6 +366,27 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(exported, sorted(f"{name}.png" for name in names))
 
+    def test_a_new_set_is_one_file_and_bad_sets_block(self):
+        # Owner 2026-12-18: 10 of 14 merge-main conflicts hit this file or ci-ios.sh; a set is now one file.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copy(SCRIPT, root / "ci-ios.sh")
+            shutil.copytree(SCRIPT.parent / "screenshot-sets", root / "screenshot-sets")
+            new = root / "screenshot-sets" / "caregivers.json"
+            new.write_text(json.dumps({"light": ["caregiver-invite"], "night": ["caregiver-invite-night"]}))
+            self.registry = {**type(self).registry, "caregiver-invite": "light", "caregiver-invite-night": "night"}
+            result, exported = self.export([*self.shots, "caregiver-invite", "caregiver-invite-night"], script=root / "ci-ios.sh")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("caregiver-invite-night.png", exported)
+            result, _ = self.export([*self.shots, "caregiver-invite"], script=root / "ci-ios.sh")  # Night capture missing.
+            self.assertNotEqual(result.returncode, 0)
+            for bad in ({"sepia": ["caregiver-invite"]}, {"light": ["settings-gear"]}, {"light": ["Caregiver Invite"]}):
+                with self.subTest(bad=bad):
+                    new.write_text(json.dumps(bad))
+                    result, _ = self.export(self.shots, script=root / "ci-ios.sh")
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("scripts/screenshot-sets", result.stdout)
+
     def test_retried_test_ships_only_its_passing_iteration(self):
         result, exported = self.export(self.shots, retry=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -376,7 +401,7 @@ esac
                         "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
                         "quick-log-contrast-light-1", "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete",
-                        "widget-home-medium-running-dark"):
+                        "settings-night", "widget-home-medium-running-dark"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
@@ -406,7 +431,7 @@ class QATourManifestTests(unittest.TestCase):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["qa-tour"]["steps"]
         validate = next(step for step in steps if step.get("name") == "Validate QA tour")
         repo = WORKFLOWS.parent.parent
-        expected = json.loads((repo / "QATour/qa-tour-steps.json").read_text())
+        expected = [[s for path in sorted((repo / "QATour/steps").glob("*.json")) for s in json.loads(path.read_text())]]
         png = base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
             "ScLbtAAAAABJRU5ErkJggg=="
