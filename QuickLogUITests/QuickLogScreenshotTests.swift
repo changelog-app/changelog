@@ -225,7 +225,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     }
     seedJournal(app) { name, title in
       guard let onConfirmation else { return }
-      assertSaved(title, in: app)
+      self.assertSaved(title, in: app)
       let shot = XCTAttachment(screenshot: app.screenshot())
       shot.name = "quick-log-\(palette.rawValue)-\(name)-saved"
       shot.lifetime = .keepAlways
