@@ -1,11 +1,17 @@
-# Owner decision 2026-12-14: cross-family adversarial review. Each role pins one model.
+# Owner decision 2026-12-14: cross-family adversarial review. Owner 2026-12-17: always latest.
+# Roles pin a family. The daily resolver (factory-models.yml) bumps each family to its newest GA version.
+families:
+  opus: claude-opus-5.5
+  sonnet: claude-sonnet-5.5
+  astra: gpt-6.2-astra
+  sol: gpt-6.2-sol
 roles:
-  planner: claude-opus-5.5?effort=high
-  plan_critic: gpt-6.2-astra
-  threat_detection: gpt-6.2-astra
-  implementer: gpt-6.2-sol
-  implementer_sensitive: gpt-6.2-astra
-  build_critic: claude-sonnet-5.5
-  dependabot: gpt-6.2-sol
-  qa_agent: claude-sonnet-5.5
-  qa_judge: gpt-6.2-astra
+  planner: opus?effort=high
+  plan_critic: astra
+  threat_detection: astra
+  implementer: sol
+  implementer_sensitive: astra
+  build_critic: sonnet
+  dependabot: sol
+  qa_agent: sonnet
+  qa_judge: astra
