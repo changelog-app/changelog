@@ -127,16 +127,17 @@ private struct CaregiverSyncStatus: View {
       timerButton("Stop practice feed", kind: .nursingStop(startID: open.id))
     } else {
       timerButton("Start practice feed", kind: .nursingStart(side: nil))
-      if let latest = rows.compactMap({ timeline.session($0.id) }).first(where: {
-        $0.kind == .nursing
-      }),
-        let stop = entries.first(where: { timeline.undoReplacement(stopID: $0.id)?.id == latest.id }
-        )
-      {
-        timerButton("Undo practice feed stop", kind: .stopUndone(stopID: stop.id))
+      if let stop = latestFeedStop(in: timeline) {
+        timerButton("Undo practice feed stop", kind: .stopUndone(stopID: stop))
       }
     }
     if let saveMessage { Text(saveMessage) }
+  }
+
+  private func latestFeedStop(in timeline: Timeline) -> UUID? {
+    let sessions = timeline.entries.lazy.compactMap { timeline.session($0.id) }
+    guard let latest = sessions.first(where: { $0.kind == .nursing }) else { return nil }
+    return entries.first { timeline.undoReplacement(stopID: $0.id)?.id == latest.id }?.id
   }
 
   private func timerButton(_ title: LocalizedStringKey, kind: CareEvent.Kind) -> some View {
