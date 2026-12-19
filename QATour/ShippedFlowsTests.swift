@@ -35,12 +35,14 @@ final class ShippedFlowsTests: XCTestCase {
       try widgetLinks(tour)
     }
     practiceWidgetFaces(tour)
+    widgetDayLine(tour)
     settings(tour)
     account(tour)
     practiceSync(tour)
     practiceStaleStop(tour)
     quickLog(tour)
     todayEnd(tour)
+    tour.assertQuickLogReachable("quick-log-reach")
 
     for mode in ["light", "night"] {
       tour.launch(mode)

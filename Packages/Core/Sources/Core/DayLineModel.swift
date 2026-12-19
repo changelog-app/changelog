@@ -50,6 +50,63 @@ public struct DayLineModel: Sendable {
     return Array(sequence(first: first, next: next).prefix(while: { $0 < window.upperBound }))
   }
 
+  public struct AxisCandidate: Sendable {
+    public let date: Date
+    public let centerX: Double
+    public let width: Double
+
+    public init(date: Date, centerX: Double, width: Double) {
+      self.date = date
+      self.centerX = centerX
+      self.width = width
+    }
+  }
+
+  public enum AxisLabelKind: Hashable, Sendable {
+    case now
+    case hour(Date)
+  }
+
+  public struct AxisLabel: Sendable {
+    public let kind: AxisLabelKind
+    public let minX: Double
+    public let maxX: Double
+    public var centerX: Double { (minX + maxX) / 2 }
+  }
+
+  public func axisLabelHours(calendar: Calendar, folded: Bool) -> [Date] {
+    clockHours(calendar: calendar).filter { date in
+      let hour = calendar.component(.hour, from: date)
+      return folded ? hour == 6 || hour == 18 : hour.isMultiple(of: 6)
+    }
+  }
+
+  /// Place "now" first within its half-open window, then hours in time order.
+  public func axisLabels(
+    candidates: [AxisCandidate], now: AxisCandidate?, width: Double, gap: Double
+  ) -> [AxisLabel] {
+    func frame(_ label: AxisCandidate, kind: AxisLabelKind) -> AxisLabel {
+      let left =
+        label.width > width
+        ? (width - label.width) / 2
+        : min(max(0, label.centerX - label.width / 2), width - label.width)
+      return AxisLabel(kind: kind, minX: left, maxX: left + label.width)
+    }
+    var placed: [AxisLabel] = []
+    if let now, window.contains(now.date) {
+      placed.append(frame(now, kind: .now))
+    }
+    for hour in candidates.sorted(by: { $0.date < $1.date }) where hour.width <= width {
+      let label = frame(hour, kind: .hour(hour.date))
+      if placed.allSatisfy({
+        label.minX >= $0.maxX + gap || $0.minX >= label.maxX + gap
+      }) {
+        placed.append(label)
+      }
+    }
+    return placed
+  }
+
   public func marks(width: Double, feedChip: Double, diaperChip: Double) -> [Mark] {
     let sorted = entries.sorted { $0.value.date < $1.value.date }
     return [.feed, .diaper].flatMap { (lane: Lane) -> [Mark] in

@@ -118,6 +118,37 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
+  func captureDayLineNearHour(_ palette: Palette, ax5: Bool = false) throws -> XCTAttachment {
+    var arguments = [
+      "-qaJournal", UUID().uuidString, "-qaDayLineFixture", "YES", "-qaDayLineNearHour", "YES",
+      "-qaNow", "2025-12-15T06:05", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+    ]
+    if ax5 {
+      arguments += [
+        "-UIPreferredContentSizeCategoryName",
+        UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+      ]
+    }
+    let app = try launchOnFreshSimulator(palette, arguments: arguments)
+    let timeline = app.tabBars.buttons["Timeline"]
+    XCTAssertTrue(timeline.waitForExistence(timeout: Self.busyTimeout))
+    timeline.tap()
+    let line = element("timelineDayLine", in: app)
+    XCTAssertTrue(line.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(line.label.hasPrefix("Day line,"), "Capture must show the full-day axis")
+    if ax5 { XCTAssertGreaterThan(line.frame.height, 78) }
+    let scroll = app.scrollViews.firstMatch
+    var layout = try TodayLayout(snapshot: app.snapshot())
+    for _ in 0..<8 where !layout.viewport.contains(line.frame) {
+      drag(scroll, from: 0.65, to: 0.48)
+      layout = try TodayLayout(snapshot: app.snapshot())
+    }
+    XCTAssertTrue(layout.viewport.contains(line.frame), "Day line must be fully visible")
+    let mode = ax5 ? "ax" : palette.rawValue
+    return try capture(app, scroll: scroll, named: "timeline-\(mode)-near-hour", palette: palette)
+  }
+
+  @MainActor
   func captureEntries(
     _ app: XCUIApplication, mode: String, palette: Palette
   ) throws -> [XCTAttachment] {

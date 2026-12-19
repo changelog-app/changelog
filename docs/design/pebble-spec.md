@@ -279,6 +279,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
 
 ### Today, idle (no feed running)
 
+- At AX1–AX5, put log buttons before Last feed. Keep at least one button tappable without scrolling.
 - The running card becomes a **Last feed** card (recessed, same size):
   - Header: chip and "Last feed".
   - Time since the feed ended: "Ended 12 min ago".
@@ -476,25 +477,9 @@ confirmation. Use the active Pebble palette throughout.
 - iOS 26 Liquid Glass ignores `unselectedItemTintColor` and normal-state appearance colours. Unselected items keep system vibrancy, near-white over the night background. #300 measured 3600 near-white pixels in Timeline and Growth, unchanged across image swap, glyph tint and appearance. The night tab check covers app-drawn pixels: the selected item is amber, and the bar outside unselected items has no near-white.
 
 ### Home Screen widget
-Replaced by [`widgets-addendum.md`](widgets-addendum.md). The text below describes the shipped widget until that lands.
-
-Care times is read-only. Tap anywhere to open Today. Use `.containerBackground(palette.surfaceRaised, for: .widget)`
-in system light and dark appearance. Mark all care data `.privacySensitive()`.
-VoiceOver reads each section as one summary. Use text styles and layouts that fit larger type.
-
-- Small (`systemSmall`), including StandBy: "Changelog" caption, feed and diaper glyphs.
-  Show only times: "Feed started" with elapsed minutes while nursing, otherwise "Last feed" with time ago.
-- Medium (`systemMedium`): last feed on the left, with time ago, kind and nursing side or bottle amount.
-  A running feed replaces it: "Nursing, left · 12 min". On the right, show the last diaper time.
-  Add "Next feed estimate: around 3:40 PM" only when the shared interval rule yields an estimate.
-  Hide the estimate while nursing or when the interval is off.
-- Large (`systemLarge`): medium layout on top. Below, show today's feed count, bottle total in
-  the selected unit, and wet and dirty diaper counts. Show up to five recent entries,
-  newest first: nursing, bottle or diaper glyph and clock time only.
-
-All families use whole minutes: "just now" under a minute, "12 min ago", "2 h 15 min ago",
-even "26 h 5 min ago". Never show seconds or an estimate countdown. Use "No entries yet."
-for an empty journal and "Unavailable" when the snapshot cannot be read.
+Care times uses the [12-hour day line](widgets-addendum.md#5-care-times-per-family)
+in all three sizes. Tap anywhere to open Today. StandBy shows times only.
+Use whole minutes, never seconds or an estimate countdown.
 
 ### Lock Screen widget (accessoryRectangular)
 - Opt-in through the widget gallery. System rendered, no glyphs. Two rows:
@@ -620,7 +605,7 @@ These are ratios, not a glare test. Check the night palette on a real phone at l
 All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibilitySize`):
 - **Running card:** stack header, timer and status. The timer caps at 76 pt and may wrap the units to the next line.
 - **Log buttons:**
-  - Show idle log controls after the cards as a vertical stack of full-width raised rows (min height 64, glyph leading, label trailing).
+  - Stack log buttons before the cards as full-width raised rows (min height 64, glyph leading, label trailing). Match VoiceOver order to the layout.
   - Then show records and the estimate.
 - **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.

@@ -7,14 +7,7 @@ extension QATourTests {
     launchDayLine(mode)
     step(mode == .ax5 ? "timeline-dayline-ax5" : "timeline-dayline", flow: "timeline") {
       let line = try openTimelineDayLine()
-      if mode == .ax5 {
-        let scroll = app.scrollViews.firstMatch
-        for _ in 0..<8 where !dayLineViewport.contains(line.frame) {
-          drag(scroll, from: 0.65, to: 0.48)
-        }
-        XCTAssertTrue(dayLineViewport.contains(line.frame), "Both day-line plots must be visible")
-        XCTAssertGreaterThan(line.frame.height, 78, "AX5 did not fold the AM and PM plots")
-      }
+      if mode == .ax5 { showFoldedDayLine(line) }
       let value = line.value as? String ?? ""
       if mode == .night { XCTAssertEqual(line.label, "Tonight") }
       XCTAssertTrue(value.contains("1 in progress."), value)
@@ -40,18 +33,37 @@ extension QATourTests {
           "Day line did not highlight the 12:36 PM bottle")
       }
     }
+    if mode != .dark {
+      launchDayLine(mode, nearHour: true)
+      step("timeline-dayline-near-hour", flow: "timeline") {
+        let line = try openTimelineDayLine()
+        XCTAssertTrue(line.label.hasPrefix("Day line,"), "Capture must show the full-day axis")
+        if mode == .ax5 { showFoldedDayLine(line) }
+      }
+    }
   }
 
   @MainActor
-  private func launchDayLine(_ mode: Mode) {
+  private func showFoldedDayLine(_ line: XCUIElement) {
+    let scroll = app.scrollViews.firstMatch
+    for _ in 0..<8 where !dayLineViewport.contains(line.frame) {
+      drag(scroll, from: 0.65, to: 0.48)
+    }
+    XCTAssertTrue(dayLineViewport.contains(line.frame), "Both day-line plots must be visible")
+    XCTAssertGreaterThan(line.frame.height, 78, "AX5 did not fold the AM and PM plots")
+  }
+
+  @MainActor
+  private func launchDayLine(_ mode: Mode, nearHour: Bool = false) {
+    let original = mode == .night ? "2025-12-15T03:12" : "2025-12-14T14:41"
     launch(
       mode,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaDayLineFixture", "YES",
-        "-qaNow", mode == .night ? "2025-12-15T03:12" : "2025-12-14T14:41",
+        "-qaNow", nearHour ? "2025-12-15T06:05" : original,
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         "-nextFeedIntervalMinutes", "180", "-bottleVolumeUnit", "milliliters",
-      ])
+      ] + (nearHour ? ["-qaDayLineNearHour", "YES"] : []))
   }
 
   @MainActor

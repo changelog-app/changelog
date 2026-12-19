@@ -1,0 +1,5 @@
+{
+  "light": ["timeline-light-near-hour"],
+  "night": ["timeline-night-near-hour"],
+  "ax": ["timeline-ax-near-hour"]
+}
