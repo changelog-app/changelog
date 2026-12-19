@@ -377,7 +377,8 @@ jobs:
       (github.event_name != 'issues' || github.event.action == 'labeled' || github.event.action == 'unlabeled')
     environment: factory-write
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # 5 of 15: a verified Copilot reply waits for its session end before reconciling (admission.settle).
+    timeout-minutes: 15
     concurrency: factory-admission
     permissions:
       # actions: dispatch the build critic (factory-review) once per managed PR.

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from urllib.parse import quote
 
 from scripts import ci_paths
@@ -616,6 +617,31 @@ def public_reason(row, reason):
     return reason if reason in codes else "stale_revision"
 
 
+SETTLE, SETTLE_POLL = 300, 20
+
+
+def settle(sleep=time.sleep, clock=time.monotonic):
+    """Copilot replies ~2 min before its session ends (#409: reply 21:26:39, `copilot_work_finished` 21:28:31) and
+    nothing else wakes the controller then, so the review request waited for cron (median 3.9 min, p75 8.2, up to
+    17.5; coordinator 2026-12-18). On a verified Copilot reply, wait <=5 min for that session to end, then reconcile."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "issue_comment":
+        return
+    with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
+        event = json.load(source)
+    issue, cid = event.get("issue") or {}, (event.get("comment") or {}).get("id")
+    if event.get("action") != "created" or "pull_request" not in issue or type(cid) is not int or cid <= 0:
+        return
+    c = api(f"issues/comments/{cid}")
+    if ((c.get("user") or {}).get("id") != 198982749 or (c.get("performed_via_github_app") or {}).get("id") != 1143301
+            or c.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{int(issue['number'])}"):
+        return
+    start = clock()
+    while ci_paths.working(api(f"issues/{int(issue['number'])}/timeline?per_page=100", pages=True)):
+        if clock() - start >= SETTLE:
+            return
+        sleep(SETTLE_POLL)
+
+
 def main():
     global repo, owner, name, allowed, issue_token
     repo = os.environ["GH_REPO"]
@@ -624,6 +650,10 @@ def main():
     if not os.environ["GH_TOKEN"] or not isinstance(allowed, list) or not all(type(a) is str for a in allowed):
         raise SystemExit("Invalid merge credentials or author configuration")
     issue_token = os.environ.pop("ISSUE_TOKEN")
+    try:
+        settle()
+    except errors:
+        print("::warning::Copilot session settle skipped.")
     skipped, reasons = [], []
     for row in api("pulls?state=open&base=main&per_page=100", pages=True):
         n = row["number"]
