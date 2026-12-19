@@ -121,6 +121,9 @@ select push_claim(:'restore',:'restore_lease')->>'id' as restore_bg \gset
 select push_finish(:'restore_bg',:'restore_lease',200,null);
 select push_claim(:'restore',:'restore_lease')->>'id' as restore_create \gset
 select push_activity_finish(:'restore_create',:'restore_lease',201,null,'third');
+select push_claim(:'restore',:'restore_lease')->>'id' as restore_start \gset
+select push_activity_finish(:'restore_start',:'restore_lease',400,'BadDeviceToken',null);
+select is((select pts_token from devices where id=:'b'),null,'bad PTS token cleared when it still matches');
 
 select gen_random_uuid() as batch_stop,gen_random_uuid() as batch_undo \gset
 select pg_temp.append(:'lg',:'owner',:'batch_stop','nursingStop',jsonb_build_object('start',:'root'));

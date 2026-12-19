@@ -1,7 +1,15 @@
 export const BUNDLE_ID = "com.kivarsha.changelog";
-const PUSH = "https://api.push.apple.com";
-const CHANNELS =
-  `https://api-manage-broadcast.push.apple.com:2196/1/apps/${BUNDLE_ID}/channels`;
+const ENDPOINTS = {
+  production: {
+    push: "https://api.push.apple.com",
+    management: "https://api-manage-broadcast.push.apple.com:2196",
+  },
+  sandbox: {
+    push: "https://api.sandbox.push.apple.com",
+    management: "https://api-manage-broadcast.sandbox.push.apple.com:2195",
+  },
+} as const;
+const CHANNELS = `1/apps/${BUNDLE_ID}/channels`;
 const TIMEOUT_MS = 10_000;
 
 const utf8 = new TextEncoder();
@@ -276,7 +284,7 @@ function activityPayload(event: ActivityEvent, timestamp: number) {
 }
 
 interface APNsRequest {
-  url: string;
+  path: string;
   method: "POST" | "DELETE";
   headers: Record<string, string>;
   payload?: object;
@@ -289,7 +297,7 @@ function device(
 ): APNsRequest {
   if (!/^[\da-f]+$/i.test(token)) throw new Error("Invalid device token");
   return {
-    url: `${PUSH}/3/device/${token}`,
+    path: `3/device/${token}`,
     method: "POST",
     headers: {
       "apns-push-type": type,
@@ -324,7 +332,7 @@ export function activityToken(
 }
 export function channelCreate(): APNsRequest {
   return {
-    url: CHANNELS,
+    path: CHANNELS,
     method: "POST",
     headers: {},
     payload: { "message-storage-policy": 1, "push-type": "LiveActivity" },
@@ -332,7 +340,7 @@ export function channelCreate(): APNsRequest {
 }
 export function channelDelete(channelId: string): APNsRequest {
   return {
-    url: CHANNELS,
+    path: CHANNELS,
     method: "DELETE",
     headers: { "apns-channel-id": channelId },
   };
@@ -346,7 +354,7 @@ export function broadcast(
     throw new Error("Invalid broadcast event");
   }
   return {
-    url: `${PUSH}/4/broadcasts/apps/${BUNDLE_ID}`,
+    path: `4/broadcasts/apps/${BUNDLE_ID}`,
     method: "POST",
     headers: {
       "apns-channel-id": channelId,
@@ -362,22 +370,22 @@ export async function sendAPNs(
   request: APNsRequest,
   jwt: string,
   fetcher = fetch,
+  environment: keyof typeof ENDPOINTS = "production",
 ) {
-  if (new URL(request.url).origin !== PUSH && request.url !== CHANNELS) {
-    throw new Error("Invalid APNs host");
-  }
+  const management = request.path === CHANNELS;
+  const origin = ENDPOINTS[environment][management ? "management" : "push"];
   const start = performance.now();
   const headers = new Headers(request.headers);
   headers.set("authorization", ["bearer", jwt].join(" "));
   if (request.payload) headers.set("content-type", "application/json");
-  const response = await fetcher(request.url, {
+  const response = await fetcher(`${origin}/${request.path}`, {
     method: request.method,
     headers,
     body: JSON.stringify(request.payload),
     redirect: "error",
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  const channelId = request.method === "POST" && request.url === CHANNELS &&
+  const channelId = request.method === "POST" && management &&
       response.status === 201
     ? response.headers.get("apns-channel-id")
     : null;
