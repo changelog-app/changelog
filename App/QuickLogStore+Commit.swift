@@ -37,6 +37,25 @@ extension QuickLogStore {
 
   var lastMilkType: MilkType? { summary?.lastMilkType }
 
+  func save(_ kind: CareEvent.Kind, at date: Date = Date()) async -> Bool {
+    await save(
+      CareEvent(date: CareLog.eventDate(date, for: kind, in: sharingSourceJournal), kind: kind))
+  }
+
+  func undo() async -> Bool {
+    guard let undoEntry else { return false }
+    return await correct(undoEntry.id, replacement: undoEntry.value)
+  }
+
+  func backup(volumeUnit: VolumeUnit, growthUnits: GrowthUnits) async throws -> Backup {
+    try await Self.readBackup(
+      journal: sharingSourceJournal, volumeUnit: volumeUnit, growthUnits: growthUnits)
+  }
+
+  func previewImport(_ file: HuckleberryFile) async throws -> HuckleberryPreview {
+    try await sharingSourceJournal.previewImport(file)
+  }
+
   func pumpAmountTarget(for entryID: UUID) -> UUID? {
     timeline.pumpAmountTarget(for: entryID)
   }
@@ -72,20 +91,25 @@ extension QuickLogStore {
   }
 
   static func restore(
-    _ events: [CareEvent], journal: isolated Journal, publisher: SnapshotPublisher
-  ) throws -> (Int, RestoredSnapshot?) {
-    let count = try journal.restore(events)
-    return snapshotAfterWrite(count, journal: journal, publisher: publisher)
+    _ events: [CareEvent], journal: isolated Journal
+  ) throws -> Int {
+    try requirePreparedJournal(journal)
+    return try journal.restore(events)
   }
 
   static func confirmImport(
     _ preview: HuckleberryPreview, journal: isolated Journal, publisher: SnapshotPublisher
   ) throws -> (Int, RestoredSnapshot?) {
+    try requirePreparedJournal(journal)
     let count = try journal.confirmImport(preview)
     return snapshotAfterWrite(count, journal: journal, publisher: publisher)
   }
 
-  private static func snapshotAfterWrite(
+  private static func requirePreparedJournal(_ journal: isolated Journal) throws {
+    try CareJournal.prepareForEdits(journal)
+  }
+
+  static func snapshotAfterWrite(
     _ count: Int, journal: isolated Journal, publisher: SnapshotPublisher
   ) -> (Int, RestoredSnapshot?) {
     // A later reload failure must not turn a verified write into a failed write.
@@ -191,6 +215,7 @@ extension QuickLogStore {
         syncState = state
         verifiedForSync = verifiedForSync.filter { state.status(for: $0) != .synced }
         catchUpFailed = state.catchUpFailed
+        // Only practice sessions sync. Their merged events stay out of the shared widget.
         project(try await session.journal.load())
       } catch {
         catchUpFailed = true

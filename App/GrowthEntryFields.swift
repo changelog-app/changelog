@@ -2,6 +2,7 @@ import Core
 import SwiftUI
 
 struct GrowthDraft {
+  var inputUnits: GrowthUnits?
   var weight: GrowthField
   var length: GrowthField
   var head: GrowthField
@@ -20,68 +21,94 @@ struct GrowthDraft {
 }
 
 struct GrowthField {
-  private var number: Double?
-  private var units: GrowthUnits
-  private let isWeight: Bool
-  private var typedText: String?
+  private enum Quantity {
+    case weight(Weight?)
+    case length(Length?)
+  }
+  private var quantity: Quantity
+  private var input: (text: String, units: GrowthUnits)?
 
   init(weight: Weight?) {
-    number = weight?.value
-    units = weight?.unit == .pounds ? .imperial : .metric
-    isWeight = true
+    quantity = .weight(weight)
   }
 
   init(length: Length?) {
-    number = length?.value
-    units = length?.unit == .inches ? .imperial : .metric
-    isWeight = false
+    quantity = .length(length)
   }
 
-  var weight: Weight? { number.map { Weight(value: $0, unit: units.weightUnit) } }
-  var length: Length? { number.map { Length(value: $0, unit: units.lengthUnit) } }
-  var isInvalid: Bool { number == nil && !(typedText ?? "").isEmpty }
+  var weight: Weight? {
+    if case .weight(let weight) = quantity { return weight }
+    return nil
+  }
+
+  var length: Length? {
+    if case .length(let length) = quantity { return length }
+    return nil
+  }
+
+  var isInvalid: Bool { weight == nil && length == nil && !(input?.text ?? "").isEmpty }
 
   func text(in displayUnits: GrowthUnits, locale: Locale) -> String {
-    if let typedText, units == displayUnits || isInvalid { return typedText }
-    let value =
-      isWeight
-      ? weight?.value(in: displayUnits.weightUnit)
-      : length?.value(in: displayUnits.lengthUnit)
-    guard let value else { return "" }
-    return value.formatted(
-      .number.locale(locale).grouping(.never).precision(.significantDigits(1...12)))
+    if let input, input.units == displayUnits || isInvalid { return input.text }
+    switch quantity {
+    case .weight(let weight):
+      return weight.map { displayUnits.text($0, includeUnit: false, locale: locale) } ?? ""
+    case .length(let length):
+      return length.map { displayUnits.text($0, includeUnit: false, locale: locale) } ?? ""
+    }
   }
 
   mutating func setText(_ text: String, units: GrowthUnits, locale: Locale) {
-    // Only typing changes the raw quantity. Display conversions never feed back into storage.
-    typedText = text
-    self.units = units
+    input = (text, units)
+    let value = Self.parse(text, locale: locale)
+    switch quantity {
+    case .weight: quantity = .weight(value.map { Weight(value: $0, unit: units.weightUnit) })
+    case .length: quantity = .length(value.map { Length(value: $0, unit: units.lengthUnit) })
+    }
+  }
+
+  private static func parse(_ text: String, locale: Locale) -> Double? {
     let parts = text.components(separatedBy: locale.decimalSeparator ?? ".")
     guard parts.count <= 2,
       parts.allSatisfy({ $0.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains) }),
       let value = try? Double(text, format: .number.locale(locale), lenient: false),
       value.isFinite, value > 0
     else {
-      number = nil
-      return
+      return nil
     }
-    number = value
+    return value
+  }
+}
+
+struct GrowthUnitPicker: View {
+  let title: LocalizedStringKey
+  @Binding var units: GrowthUnits
+
+  var body: some View {
+    Picker(title, selection: $units) {
+      Text("Metric").tag(GrowthUnits.metric)
+      Text("Imperial").tag(GrowthUnits.imperial)
+    }
+    .pickerStyle(.segmented)
   }
 }
 
 struct GrowthEntryFields: View {
   @Binding var draft: GrowthDraft
-  @AppStorage("growthUnits") private var units = GrowthUnits.metric
+  var preferences = SettingsPreferences()
   @Environment(\.locale) private var locale
 
+  private var units: GrowthUnits { draft.inputUnits ?? preferences.growthUnits }
+
   var body: some View {
-    Picker("Units", selection: $units) {
-      Text("Metric").tag(GrowthUnits.metric)
-      Text("Imperial").tag(GrowthUnits.imperial)
-    }
-    .pickerStyle(.segmented)
+    GrowthUnitPicker(
+      title: "Entry units", units: Binding(get: { units }, set: { draft.inputUnits = $0 })
+    )
     .disabled(draft.hasInvalidField)
     .accessibilityIdentifier("measurementUnits")
+    .onAppear {
+      if draft.inputUnits == nil { draft.inputUnits = preferences.growthUnits }
+    }
     field("Weight (\(units.weightUnit.symbol))", $draft.weight, id: "measurementWeight")
     field("Length (\(units.lengthUnit.symbol))", $draft.length, id: "measurementLength")
     field("Head circumference (\(units.lengthUnit.symbol))", $draft.head, id: "measurementHead")

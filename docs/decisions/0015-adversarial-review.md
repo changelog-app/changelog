@@ -34,14 +34,17 @@ must-fix into the one published plan; comment line `Critic (plan-critic): …`.
 Build: first time a managed PR has Copilot finished, admission posts a
 request marker and dispatches `factory-review` (+1 workflow, no new secrets).
 Coordinator decision 2026-12-17 (efficiency retro, owner asked 08:34Z): the
-critic runs beside CI, not after green; a must-fix waits ≤45 min for this
+critic runs beside CI, not after green (requested on the wake after the session ends; a verified Copilot
+reply waits ≤5 min for that end, coordinator 2026-12-18: marker delay median 3.9 min, p75 8.2); a must-fix waits ≤45 min for this
 head's CI, and one round carries the must-fix plus any red CI. A red-CI nudge
 waits ≤30 min for a pending verdict. Admission still needs green + verdict. Critic gets plan, PR description, changed-file list, screenshot
-artifact presence and up to 150 KB of whole-file diffs (app code first;
+artifact presence (one look at collect, no wait: factory review 2026-12-18) and up to 150 KB of whole-file diffs (app code first;
 generated/binary listed only; two env-sized chunks). Files left out →
 `factory:critic-partial` + #147 row, never a must-fix (#223). Checks each
 acceptance criterion and evidence requirement (tests, screenshots); missing
-or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Verdict
+or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Owner 2026-12-18 Mac budget:
+PRs changing no path that draws skip `ci-ios-screens`; the critic is told dark, night-AX, contrast
+and widget captures are absent by design there and must not require them. Verdict
 comment lists must-fix and nits; route verifies or deletes it. Must-fix →
 one owner-PAT `@copilot` round linking the verdict (plus this head's failed
 checks when red) → next green head admits.

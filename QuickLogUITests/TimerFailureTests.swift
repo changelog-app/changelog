@@ -81,13 +81,16 @@ import XCTest
     /// Merge group 49901748482: `Left` was tapped after a scroll-to-visible on a migrating
     /// simulator, and `stopNursing` was still missing 10 s later. Tap again only while the
     /// button is still shown.
+    @MainActor
     private func tap(
       _ button: XCUIElement, until target: XCUIElement, file: StaticString = #filePath,
       line: UInt = #line
     ) {
       XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
       for _ in 0..<3 {
-        if button.exists && button.isHittable { button.tap() }
+        // Merge group 50248674490: reading `isHittable` while the button still laid out failed the test
+        // ("Activation point invalid"); the wait polls instead.
+        if button.wait(for: \.isHittable, toEqual: true, timeout: 5) { button.tap() }
         if target.waitForExistence(timeout: 20) { return }
       }
       XCTFail("\(target) never appeared", file: file, line: line)

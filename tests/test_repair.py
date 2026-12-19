@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
+from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
 
 REPO = "example/repo"
 HEAD, BASE = "a" * 40, "b" * 40
@@ -27,6 +28,31 @@ class RepairTests(unittest.TestCase):
         self.worker = {"__name__": "fixture"}
         exec(steps[0]["run"], self.worker)
         self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"))
+
+    def test_failed_copilot_session_ends_it_and_reposts_the_last_request_once(self):
+        # #409: session died 20:08:27Z after 9 s; PR read "session running", no nudge; request re-posted by hand 22:31Z.
+        def note(body, at):
+            return {"user": OWNER, "body": body, "created_at": at, "updated_at": at}
+        ask = note("@copilot Fix the failing ci-core test.", "2026-12-18T20:05:00Z")
+        comments, pr = [ask], PR | {"mergeable_state": "clean"}
+        def api(path, **_):
+            return comments if "/comments?" in path else FAILED_SESSION if "/timeline?" in path else pr
+        def post(path, token, body):
+            comments.append(note(body, "2026-12-18T20:30:00Z"))
+            return comments[-1]
+        green = [{"check_runs": [{"id": 5, "name": "ci-core", "app": {"id": 15368}, "head_sha": HEAD,
+                                  "status": "completed", "conclusion": "success"}]}]
+        self.worker.update(api=api, queue=lambda *_: "clear", api_pages=lambda _: green, credential=post,
+                           park=lambda *_: None, detail=lambda *_: "")
+        self.assertTrue(self.worker["idle"](FAILED_SESSION))
+        self.assertFalse(self.worker["idle"]([*FAILED_SESSION, RESTARTED]))
+        self.assertFalse(self.worker["idle"]([*FAILED_SESSION, RESTARTED, SUCCEEDED | {"event": "copilot_work_finished_x"}]))
+        for _ in range(2):
+            self.worker["repair"](pr, REPO, [], 17, "synthetic")
+        self.assertEqual([c["body"] for c in comments[1:]], [f"{ask['body']}\n\n<!-- factory-copilot-retry:v1:{HEAD} -->"])
+        comments[1:] = [note("@copilot Fix ci-core.", "2026-12-18T22:31:00Z")]  # Owner already re-posted.
+        self.worker["repair"](pr, REPO, [], 17, "synthetic")
+        self.assertEqual(len(comments), 2)
 
     def test_one_post_per_head_two_per_pr_then_park_and_no_post_after_halt_or_session_start(self):
         comments, timeline = [], []
@@ -64,7 +90,7 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["repair"]["permissions"]["pull-requests"],
                          "write")
         comments.clear()
-        self.worker["api"] = Mock(side_effect=[[], [], red, [], red, [], [], red | {"labels": [{"name": "factory:halt"}]}])
+        self.worker["api"] = Mock(side_effect=[[], [], [], red, [], red, [], [], red | {"labels": [{"name": "factory:halt"}]}])
         self.worker["repair"](red, REPO, [], 17, "synthetic")
         self.assertFalse(comments)
 
@@ -315,9 +341,10 @@ class StopTests(unittest.TestCase):
     existing = ()
     status = ()
 
-    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=()):
+    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked"):
         from scripts.factory import repair
         pr = PR | {"labels": [{"name": label} for label in labels], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
+                   "mergeable_state": state,
                    "head": {"sha": head, "ref": "copilot/x", "repo": REPOSITORY},
                    "base": {"sha": BASE, "ref": "main", "repo": REPOSITORY | {"id": 1}}}
         runs = runs or [self.RED]
@@ -486,6 +513,25 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[third, self.RED, older], head="e" * 40)
         self.assertIn(f"<!-- factory-ci-round:v1:7:{'e' * 40}:1 -->", str(posts))
         self.assertIn((f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
+        self.existing = ()
+
+    def test_conflicting_red_head_gets_conflict_repair_before_diagnosis_or_stall(self):
+        # #409 02ea1af: unparked 19:18:23 for conflict repair, stalled 19:18:42 on the stale red; no nudge went out.
+        from scripts.factory import diagnose
+        def bot(body):
+            return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body,
+                    "created_at": "2026-01-01T06:00:00Z", "updated_at": "2026-01-01T06:00:00Z"}
+        rounds = [bot(f"<!-- factory-ci-round:v1:7:{sha}:1 -->") for sha in ("c" * 40, HEAD)]
+        failed = [*rounds, bot(diagnose.REQUEST.format(HEAD)), bot(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")]
+        nudge = bot(f"<!-- factory-watchdog:conflict:v1:{HEAD}:{BASE} -->")
+        older = self.RED | {"id": 4, "head_sha": "c" * 40}
+        for existing, state, acts in ((rounds, "dirty", False), (failed, "dirty", False),
+                                      (failed + [nudge] * 3, "dirty", True), (failed, "blocked", True)):
+            with self.subTest(comments=len(existing), state=state):
+                self.existing, posts = existing, []
+                self.run_stop(lambda path, method, body: posts.append(path), runs=[self.RED, older], state=state)
+                acted = {f"repos/{REPO}/issues/7/labels", f"repos/{REPO}/actions/workflows/factory-diagnose.lock.yml/dispatches"}
+                self.assertEqual(bool(acted & set(posts)), acts, posts)
         self.existing = ()
 
     def test_stall_from_before_diagnosis_gets_one_diagnosis_and_one_more_round(self):

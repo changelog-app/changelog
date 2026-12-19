@@ -1,12 +1,52 @@
 import UIKit
 import XCTest
 
+@MainActor
+private struct TodayLayout {
+  let frames: [String: CGRect]
+  let tray: CGRect?
+  let viewport: CGRect
+  let scroll: CGRect
+  var clearanceTop: CGFloat { tray?.minY ?? viewport.maxY }
+
+  init(snapshot: any XCUIElementSnapshot) throws {
+    var frames: [String: CGRect] = [:]
+    var scrollFrame: CGRect?
+    var navigationFrame: CGRect?
+    var tabFrame: CGRect?
+    func visit(_ node: any XCUIElementSnapshot) {
+      if !node.identifier.isEmpty, frames[node.identifier] == nil {
+        frames[node.identifier] = node.frame
+      }
+      switch node.elementType {
+      case .scrollView where scrollFrame == nil: scrollFrame = node.frame
+      case .navigationBar where navigationFrame == nil: navigationFrame = node.frame
+      case .tabBar where tabFrame == nil: tabFrame = node.frame
+      default: break
+      }
+      for child in node.children { visit(child) }
+    }
+    visit(snapshot)
+    self.frames = frames
+    tray = frames["logTray"] ?? frames["pinnedTray"]
+    scroll = try XCTUnwrap(scrollFrame)
+    let top = max(scroll.minY, try XCTUnwrap(navigationFrame).maxY)
+    let dock = try XCTUnwrap(tray ?? tabFrame)
+    viewport = CGRect(
+      x: scroll.minX, y: top, width: scroll.width, height: min(scroll.maxY, dock.minY) - top)
+  }
+
+  func normalizedY(_ position: CGFloat) -> CGFloat { (position - scroll.minY) / scroll.height }
+}
+
 extension QuickLogScreenshotTests {
+  private static let contentSizeArgument = "-UIPreferredContentSizeCategoryName"
+
   @MainActor
   func relaunchAtAX5(_ app: XCUIApplication) {
     app.terminate()
     app.launchArguments += [
-      "-UIPreferredContentSizeCategoryName",
+      Self.contentSizeArgument,
       UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
     ]
     app.launch()
@@ -53,6 +93,10 @@ extension QuickLogScreenshotTests {
       let image = try XCTUnwrap(app.screenshot().image.cgImage)
       try assertAXTray(app, image: image, palette: .dark, named: "\(title) dark AX5")
     }
+    app.tabBars.buttons["Today"].tap()
+    startAXPump(app)
+    try assertAXSwitchLabels(app, palette: .dark)
+    stopAXPump(app)
     app.terminate()
     app.launchArguments = arguments
     app.launch()
@@ -72,49 +116,94 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func exerciseAXPumpStops(_ app: XCUIApplication) throws -> [XCTAttachment] {
+  func startAXPump(_ app: XCUIApplication) {
     let logPump = app.buttons["logPump"]
     let scroll = app.scrollViews.firstMatch
     let stopPump = app.buttons["stopPumping"]
-    let stopNursing = app.buttons["stopNursing"]
 
-    func startPump() {
-      for _ in 0..<7 where !logPump.isHittable {
-        let above = logPump.frame.midY < scroll.frame.midY
-        drag(scroll, from: above ? 0.25 : 0.85, to: above ? 0.85 : 0.25)
-      }
-      XCTAssertTrue(logPump.isHittable)
-      logPump.tap()
-      let start = app.buttons["Start pumping"]
-      XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
-      start.tap()
-      if !stopPump.waitForExistence(timeout: 10), start.exists, start.isHittable {
-        start.tap()
-      }
-      XCTAssertTrue(stopPump.waitForExistence(timeout: 10))
+    // At AX sizes the banner sits in the scroll flow; its dismissal moves logPump mid-tap.
+    waitForBannerToClear(app)
+    for _ in 0..<7 where !logPump.isHittable {
+      let above = logPump.frame.midY < scroll.frame.midY
+      drag(scroll, from: above ? 0.25 : 0.85, to: above ? 0.85 : 0.25)
     }
+    tapWhenEnabled(logPump)
+    let start = app.buttons["Start pumping"]
+    tapWhenEnabled(start)
+    XCTAssertTrue(stopPump.waitForExistence(timeout: Self.busyTimeout))
+  }
 
-    startPump()
-    assertPinned(app, "stopPumping", "stopNursing", "switchSide")
-    assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
-    let both = try capture(
-      app, scroll: scroll, named: "quick-log-night-ax-both-bottom", palette: .night)
+  @MainActor
+  func stopAXPump(_ app: XCUIApplication) {
+    let stopPump = app.buttons["stopPumping"]
     stopPump.tap()
     let skip = app.buttons["skipPumpAmount"]
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
     skip.tap()
     XCTAssertTrue(stopPump.waitForNonExistence(timeout: 10))
+  }
+
+  @MainActor
+  func assertAXSwitchLabels(_ app: XCUIApplication, palette: Palette) throws {
+    let ax5Arguments = app.launchArguments
+    let sizeFlag = try XCTUnwrap(ax5Arguments.firstIndex(of: Self.contentSizeArgument))
+    let sizeValue = ax5Arguments.index(after: sizeFlag)
+    guard ax5Arguments.indices.contains(sizeValue) else {
+      return XCTFail("Missing Dynamic Type launch argument value")
+    }
+    let sizes: [UIContentSizeCategory] = [
+      .accessibilityMedium, .accessibilityLarge, .accessibilityExtraLarge,
+      .accessibilityExtraExtraLarge,
+    ]
+    try assertBothSwitchLabels(app, context: "\(palette.rawValue) AX5")
+    for (index, size) in sizes.enumerated() {
+      app.terminate()
+      var arguments = ax5Arguments
+      arguments[sizeValue] = size.rawValue
+      app.launchArguments = arguments
+      app.launch()
+      try assertBothSwitchLabels(app, context: "\(palette.rawValue) AX\(index + 1)")
+    }
+    app.terminate()
+    app.launchArguments = ax5Arguments
+    app.launch()
+    XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10))
+  }
+
+  @MainActor
+  private func assertBothSwitchLabels(_ app: XCUIApplication, context: String) throws {
+    let button = app.buttons["switchSide"]
+    XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10), context)
+    assertPinned(app, "switchSide", "stopNursing", "stopPumping")
+    for side in ["left", "right"] {
+      try assertSwitchLabelReads(button, expected: "Switch to \(side)", context: context)
+      tapWhenEnabled(button)
+      waitForLabel(
+        element("runningFeed", in: app), "Nursing, \(side) side", in: app, context: context)
+    }
+  }
+
+  @MainActor
+  private func exerciseAXPumpStops(_ app: XCUIApplication) throws -> [XCTAttachment] {
+    let scroll = app.scrollViews.firstMatch
+    let stopNursing = app.buttons["stopNursing"]
+
+    startAXPump(app)
+    assertPinned(app, "stopPumping", "stopNursing", "switchSide")
+    try assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
+    let both = try capture(
+      app, scroll: scroll, named: "quick-log-night-ax-both-bottom", palette: .night)
+    try assertAXSwitchLabels(app, palette: .night)
+    stopAXPump(app)
     XCTAssertTrue(stopNursing.isHittable)
 
-    startPump()
+    startAXPump(app)
     stopNursing.tap()
     XCTAssertTrue(stopNursing.waitForNonExistence(timeout: 10))
     assertPinned(app, "stopPumping")
-    stopPump.tap()
-    XCTAssertTrue(skip.waitForExistence(timeout: 10))
-    skip.tap()
-    XCTAssertTrue(stopPump.waitForNonExistence(timeout: 10))
-    assertTodayBottom(
+    try assertTodayBottom(app, rows: ["lastDiaper"], showsEstimate: true)
+    stopAXPump(app)
+    try assertTodayBottom(
       app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true, pinned: false)
     let idle = try capture(
       app, scroll: scroll, named: "quick-log-night-ax-idle-bottom", palette: .night)
@@ -122,87 +211,66 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func assertPumpBannerClearance(_ app: XCUIApplication) throws {
-    XCTAssertTrue(app.staticTexts["savedBanner"].waitForExistence(timeout: 10))
-    let tree = try app.snapshot()
-    func find(
-      _ node: any XCUIElementSnapshot, matching matches: (any XCUIElementSnapshot) -> Bool
-    ) -> (any XCUIElementSnapshot)? {
-      if matches(node) { return node }
-      for child in node.children {
-        if let match = find(child, matching: matches) { return match }
-      }
-      return nil
+  func snapshotNode(
+    _ node: any XCUIElementSnapshot, matching matches: (any XCUIElementSnapshot) -> Bool
+  ) -> (any XCUIElementSnapshot)? {
+    if matches(node) { return node }
+    for child in node.children {
+      if let match = snapshotNode(child, matching: matches) { return match }
     }
-
-    XCTAssertNotNil(
-      find(tree) { $0.identifier == "savedBanner" && $0.label == "Pump saved on this iPhone" },
-      "Pump-stop banner disappeared before the clearance check")
-    let scrollFrame = try XCTUnwrap(find(tree) { $0.elementType == .scrollView }?.frame)
-    let viewport = scrollFrame.intersection(tree.frame)
-    let trayFrame = try XCTUnwrap(find(tree) { $0.identifier == "logTray" }?.frame)
-    let estimateFrame = try XCTUnwrap(find(tree) { $0.identifier == "nextFeedEstimate" }?.frame)
-    XCTAssertFalse(trayFrame.isEmpty)
-    XCTAssertFalse(estimateFrame.isEmpty)
-    XCTAssertTrue(viewport.contains(estimateFrame))
-    XCTAssertLessThanOrEqual(estimateFrame.maxY + 12, trayFrame.minY + 1)
+    return nil
   }
 
   @MainActor
   func assertTodayBottom(
     _ app: XCUIApplication, rows: [String], showsEstimate: Bool, pinned: Bool = true
-  ) {
+  ) throws {
     let scroll = app.scrollViews.firstMatch
-    let estimate = element("nextFeedEstimate", in: app)
-    let tray = todayTray(in: app)
     let ids = rows + (showsEstimate ? ["nextFeedEstimate"] : [])
     guard let bottomID = ids.last else { return XCTFail("No bottom content to check") }
-    let bottom = element(bottomID, in: app)
-
-    func viewport() -> CGRect {
-      let top = max(scroll.frame.minY, app.navigationBars.firstMatch.frame.maxY)
-      let bottom = min(scroll.frame.maxY, dockTop(app))
-      return CGRect(
-        x: scroll.frame.minX, y: top, width: scroll.frame.width, height: bottom - top)
-    }
-
-    func scrollTowardBottom() {
-      let bounds = viewport()
-      guard bounds.height > 0 else { return }
-      let start = (bounds.minY + bounds.height * 0.88 - scroll.frame.minY) / scroll.frame.height
-      let end = (bounds.minY + bounds.height * 0.12 - scroll.frame.minY) / scroll.frame.height
+    // Measure one hierarchy per scroll position. Separate live frame queries timed out on a busy simulator.
+    var layout = try TodayLayout(snapshot: app.snapshot())
+    func move(from start: CGFloat, to end: CGFloat) throws {
       drag(scroll, from: start, to: end)
+      layout = try TodayLayout(snapshot: app.snapshot())
     }
-
-    func clearsTray(_ target: XCUIElement) -> Bool {
-      guard target.exists else { return false }
-      let frame = target.frame
-      return !frame.isEmpty && viewport().contains(frame) && target.isHittable
-        && frame.maxY + 12 <= (tray.exists ? tray.frame.minY : viewport().maxY) + 1
-    }
-
-    XCTAssertEqual(tray.exists, pinned)
-    for _ in 0..<8 {
-      let before = bottom.exists ? bottom.frame : .null
-      scrollTowardBottom()
-      if clearsTray(bottom), bottom.frame == before { break }
-    }
-    XCTAssertTrue(clearsTray(bottom), "\(bottomID) does not clear the log tray")
-    XCTAssertEqual(estimate.exists, showsEstimate)
-    for id in ids.reversed() {
-      let target = element(id, in: app)
-      for _ in 0..<8 {
-        guard target.exists, !clearsTray(target) else { break }
-        let bounds = viewport()
-        let offset = (bounds.midY - target.frame.midY) / scroll.frame.height
-        let start = (bounds.midY - scroll.frame.minY) / scroll.frame.height
-        let limit = bounds.height * 0.38 / scroll.frame.height
-        drag(scroll, from: start, to: start + min(limit, max(-limit, offset)))
+    func scrollTowardBottom() throws {
+      let bounds = layout.viewport
+      guard bounds.height > 0, layout.scroll.height > 0 else {
+        return XCTFail("Empty Today viewport")
       }
-      XCTAssertTrue(clearsTray(target), "\(id) does not clear the log tray")
+      let start = bounds.minY + bounds.height * 0.88
+      let end = bounds.minY + bounds.height * 0.12
+      try move(from: layout.normalizedY(start), to: layout.normalizedY(end))
     }
-    for _ in 0..<8 where !clearsTray(bottom) { scrollTowardBottom() }
-    XCTAssertTrue(clearsTray(bottom))
+    func clearsTray(_ id: String) -> Bool {
+      guard let frame = layout.frames[id], !frame.isEmpty else { return false }
+      return layout.viewport.contains(frame) && frame.maxY + 12 <= layout.clearanceTop + 1
+        && element(id, in: app).isHittable
+    }
+
+    XCTAssertEqual(layout.tray != nil, pinned)
+    for _ in 0..<8 {
+      let before = layout.frames[bottomID]
+      try scrollTowardBottom()
+      if layout.frames[bottomID] == before, clearsTray(bottomID) { break }
+    }
+    XCTAssertTrue(clearsTray(bottomID), "\(bottomID) does not clear the log tray")
+    XCTAssertEqual(layout.frames["nextFeedEstimate"] != nil, showsEstimate)
+    for id in ids.reversed() {
+      for _ in 0..<8 {
+        guard let frame = layout.frames[id], !clearsTray(id) else { break }
+        let bounds = layout.viewport
+        let offset = bounds.midY - frame.midY
+        let limit = bounds.height * 0.38
+        try move(
+          from: layout.normalizedY(bounds.midY),
+          to: layout.normalizedY(bounds.midY + min(limit, max(-limit, offset))))
+      }
+      XCTAssertTrue(clearsTray(id), "\(id) does not clear the log tray")
+    }
+    for _ in 0..<8 where !clearsTray(bottomID) { try scrollTowardBottom() }
+    XCTAssertTrue(clearsTray(bottomID))
   }
 
   @MainActor
@@ -216,7 +284,7 @@ extension QuickLogScreenshotTests {
     // After relaunch, wait for the journal before testing the idle state.
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
     if stop.exists {
-      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+      waitForBannerToClear(app)
       XCTAssertTrue(stop.isHittable)
       let before = scroll.frame
       stop.tap()
@@ -241,7 +309,7 @@ extension QuickLogScreenshotTests {
       if !accessibility { XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1) }
     }
     if outlineRGB != nil {
-      XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+      waitForBannerToClear(app)
     }
     for attempt in 0...8 {
       let viewport = scroll.frame.intersection(app.frame)
@@ -291,7 +359,7 @@ extension QuickLogScreenshotTests {
   private func assertEstimateStaysVisibleOnSave(
     _ app: XCUIApplication, estimate: XCUIElement
   ) throws {
-    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 12))
+    waitForBannerToClear(app)
     let before = estimate.frame
     app.buttons["logDiaper"].tap()
     let wet = app.buttons["Wet"]

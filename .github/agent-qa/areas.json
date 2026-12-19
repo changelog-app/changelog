@@ -13,15 +13,15 @@
     {"area": "Timeline", "product": "Editable timeline",
      "check": "Partner: edit an entry, delete it (confirm), undo the delete."},
     {"area": "Growth", "product": "Raw growth measurements",
-     "check": "Add a measurement in metric units, then one in imperial units; both show as entered in the Growth tab."},
+     "check": "Select Metric on Growth. Add 4.2 kg. Add 21 lb and 9.5 in using the sheet's Imperial picker. Growth must still select Metric. Check Growth and Timeline: 4.2 kg and 9.53 kg, 24.13 cm. Switch Growth to Imperial; check both screens: 9.26 lb and 21 lb, 9.5 in. Switch back. Each new sheet defaults to the display units. Check light, dark, night and AX5; VoiceOver reads the same rounded values. Capture Growth in both units in light and night."},
     {"area": "Notes", "product": "Raw growth measurements",
      "check": "Timeline: add a free-text note, edit it, delete it."},
     {"area": "Next-feed estimate", "product": "Next-feed estimate",
-     "check": "Settings app > Changelog > Feed interval 3 h; check the estimate in Changelog; set it back to Off."},
+     "check": "Today > Settings (gear) > Next feed estimate: Show next feed estimate on, Feed interval 3 h; check the estimate on Today; turn it off after."},
     {"area": "Siri shortcuts", "product": "Siri App Shortcuts",
      "check": "Siri can't be spoken here. Shortcuts app: run the Changelog log-bottle shortcut and the last-feed question; check the entry in Changelog and the reply."},
-    {"area": "Widgets", "product": "Home widget and opt-in Lock Screen widget",
-     "check": "Home Screen: long-press, add the Changelog widget; it shows times only, no amounts or notes."},
+    {"area": "Widgets", "product": "Care times widgets",
+     "check": "Add each Care times Home Screen size. Check idle and running feeds in light and dark. Small shows times only. Medium adds feed details and the enabled estimate when idle. Large adds today's totals and up to five recent kinds and times. No seconds or notes. Leave Changelog on Timeline, tap the widget and check Today opens."},
     {"area": "Dark mode", "product": "Cross-cutting",
      "check": "Settings app > Developer > Dark Appearance on; check Quick log, Timeline and Growth; off after."},
     {"area": "Largest text", "product": "Cross-cutting",
@@ -29,6 +29,6 @@
     {"area": "App switcher privacy", "product": "Cross-cutting",
      "check": "ui_swipe from the bottom edge centre (2 points above the bottom) to mid-screen with duration 0.8, then ui_view: the Changelog card hides entries. Tap the card to return. Repeat with the bottle sheet open and an amount typed."},
     {"area": "Night palette", "product": "Cross-cutting",
-     "check": "Settings app > Changelog > Night palette On, Off, Automatic; check Quick log each time."}
+     "check": "Today > Settings (gear) > Display > Night palette On, Off, Automatic; check Quick log each time."}
   ]
 }

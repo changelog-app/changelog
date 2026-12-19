@@ -198,22 +198,26 @@ printf '%s\\n' "$@" >> build-args
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         gate = jobs["ci-ios"]
         self.assertEqual(gate["needs"], ["proof", "paths", "ci-ios-test", "ci-ios-screens"])
-        self.assertEqual(gate["if"], jobs["ci-ios-test"]["if"])
+        # Owner 2026-12-18 Mac budget: a red ci-core skips the shard but the gate still runs and fails.
+        self.assertEqual(gate["if"], jobs["ci-ios-test"]["if"].replace(" && needs.paths.outputs.core != 'failed'", ""))
         self.assertIn("github.event_name == 'pull_request'", jobs["ci-ios-screens"]["if"])
         [step] = gate["steps"]
-        for event, test, screens, ok in (
-            ("pull_request", "success", "success", True),
-            ("pull_request", "success", "skipped", False),
-            ("pull_request", "success", "failure", False),
-            ("pull_request", "failure", "success", False),
-            ("pull_request", "cancelled", "success", False),  # Starved shard: not a pass.
-            ("merge_group", "success", "skipped", True),
-            ("merge_group", "failure", "skipped", False),
-            ("push", "success", "skipped", True),
+        for event, test, screens, ok, extra in (
+            ("pull_request", "success", "success", True, {}),
+            ("pull_request", "success", "skipped", False, {}),
+            ("pull_request", "success", "failure", False, {}),
+            ("pull_request", "failure", "success", False, {}),
+            ("pull_request", "cancelled", "success", False, {}),  # Starved shard: not a pass.
+            ("pull_request", "success", "skipped", True, {"WANT_SCREENS": "false"}),  # No changed path draws.
+            ("pull_request", "success", "success", False, {"WANT_SCREENS": "false"}),
+            ("pull_request", "skipped", "skipped", False, {"CORE": "failed"}),  # Red ci-core: no Mac, still red.
+            ("merge_group", "success", "skipped", True, {}),
+            ("merge_group", "failure", "skipped", False, {}),
+            ("push", "success", "skipped", True, {}),
         ):
-            with self.subTest(event=event, test=test, screens=screens):
+            with self.subTest(event=event, test=test, screens=screens, extra=extra):
                 result = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True,
-                                        env=os.environ | {"EVENT": event, "TEST": test, "SCREENS": screens})
+                                        env=os.environ | {"EVENT": event, "TEST": test, "SCREENS": screens} | extra)
                 self.assertEqual(result.returncode == 0, ok, result.stdout)
 
     def test_failed_background_boot_stops_before_any_test(self):
@@ -253,20 +257,26 @@ printf '%s\\n' "$@" >> build-args
 class QuickLogScreenshotExportTests(unittest.TestCase):
     shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
              for mode in ("light", "dark", "night", "ax")]
+    shots += ["growth-light-2", "growth-night-2"]
     shots += [f"quick-log-{mode}-{state}" for mode in ("light", "dark", "night") for state in
               ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
                "bottle-sheet", "pump-sheet", "pump-after-stop")]
     shots += [f"quick-log-{mode}-save-failed" for mode in ("light", "night")]
-    shots += ["quick-log-ax-nursing", "quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
+    shots += ["quick-log-ax-nursing", "quick-log-ax-both-bottom"]
+    shots += ["quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
     shots += ["quick-log-night-ax-both-bottom", "quick-log-night-ax-idle-bottom"]
     shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
     shots += [f"account-{mode}-{screen}" for mode in ("light", "dark", "night", "ax") for screen in ("signin", "delete")]
+    shots += [f"account-{mode}-{screen}" for mode in ("light", "dark", "night")
+              for screen in ("tabs", "settings", "signed-in", "delete-erase")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
-    shots += [f"widget-home-{mode}" for mode in ("light", "dark")]
+    shots += [f"account-contrast-{mode}-delete" for mode in ("light", "dark", "night")]
+    shots += [f"widget-home-{size}-{state}-{mode}" for size in ("small", "medium", "large")
+              for state in ("idle", "running") for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "night", "ax")]
 
-    def export(self, names):
+    def export(self, names, retry=False):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("test", "screens"):
             export = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Extract synthetic screenshots")
@@ -292,7 +302,7 @@ esac
             def bundle(name):
                 if name.startswith("widget-"):
                     return "-Widget"
-                if name.startswith(("quick-log-contrast-", "timeline-contrast-")):
+                if name.startswith(("quick-log-contrast-", "timeline-contrast-", "account-contrast-")):
                     return "-QuickLogContrast"
                 if "-night-ax-" in name:
                     return "-QuickLogNightAX"
@@ -323,6 +333,13 @@ esac
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
                     })
+                if retry:  # Iteration 1 failed after capturing; iteration 2 passed (#401 run 50265498398).
+                    for entries in by_test.values():
+                        stale = [{**e, "exportedFileName": f"stale-{e['exportedFileName']}", "repetitionNumber": 1}
+                                 for e in entries]
+                        for e in stale:
+                            (attachments / e["exportedFileName"]).write_bytes(png)
+                        entries[:] = stale + [{**e, "repetitionNumber": 2} for e in entries]
                 (attachments / "manifest.json").write_text(json.dumps([
                     {"testIdentifier": f"{'WidgetScreenshotTests' if test == 'testSyntheticWidgets' else 'QuickLogScreenshotTests'}/{test}()",
                      "attachments": entries}
@@ -338,12 +355,17 @@ esac
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
-        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-2"]
+        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-3"]
         result, exported = self.export([
             *reversed(names), "Screenshot", "quick-log-dark-10", "timeline-night-19", "growth-light-idle",
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(exported, sorted(f"{name}.png" for name in names))
+
+    def test_retried_test_ships_only_its_passing_iteration(self):
+        result, exported = self.export(self.shots, retry=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exported, sorted(f"{name}.png" for name in self.shots))
 
     def test_rejects_missing_or_duplicate_pages(self):
         for missing in self.shots:
@@ -353,10 +375,15 @@ esac
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
                         "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
-                        "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete"):
+                        "quick-log-contrast-light-1", "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete",
+                        "widget-home-medium-running-dark"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
+
+    def test_rejects_duplicate_ax_both_running_screenshot(self):
+        result, _ = self.export([*self.shots, "quick-log-ax-both-bottom"])
+        self.assertNotEqual(result.returncode, 0)
 
 
 class QATourManifestTests(unittest.TestCase):
@@ -444,3 +471,25 @@ class QATourManifestTests(unittest.TestCase):
             with self.subTest(change=change):
                 result, _ = self.validate(change)
                 self.assertNotEqual(result.returncode, 0)
+
+
+class RequireXcodeTests(unittest.TestCase):
+    def test_reads_all_version_output_so_xcodebuild_never_hits_a_closed_pipe(self):
+        # Main #1488 run 50229502260: `xcodebuild -version | head -1` died on SIGPIPE (Broken pipe, exit 134).
+        script = (Path(__file__).resolve().parents[1] / "scripts/require-xcode.sh").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            developer = root / "Xcode_26.6.app/Contents/Developer"
+            developer.mkdir(parents=True)
+            (root / "require-xcode.sh").write_text(script.replace("/Applications/", f"{root}/"))
+            for command, body in {
+                "xcodebuild": "import sys, time\nprint('Xcode 26.6', flush=True)\ntime.sleep(0.3)\n"
+                              "sys.stdout.write('Build version 17F00\\n' * 20000)\n",
+                "xcrun": "print('26.6')\n",
+            }.items():
+                stub = root / command
+                stub.write_text("#!/usr/bin/env python3\n" + body)
+                stub.chmod(0o755)
+            result = subprocess.run(["bash", str(root / "require-xcode.sh"), "26.6"], capture_output=True, text=True,
+                                    env=os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "DEVELOPER_DIR": str(developer)})
+        self.assertEqual((result.returncode, result.stdout), (0, "Xcode 26.6, iOS SDK 26.6\n"), result.stderr)

@@ -20,24 +20,27 @@ proof of enforcement.
   reject the whole file if a row is malformed. Show counts and dates before
   confirmation. Never log file names, row contents or notes. Use only synthetic
   exports for tests and screenshots.
-- Adding the Lock Screen widget can reveal feed and diaper times to anyone
-  holding the iPhone. Values use system privacy redaction. Gallery previews
-  use synthetic times. The widget extension has no access to the private
-  journal. Its App Group snapshot contains dates only, stays unreadable until
-  the first unlock after restart, and is excluded from backup
-  ([recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823)).
+- Anyone viewing a medium or large Home Screen widget can see feed details.
+  The large widget also reveals today's totals and up to five recent entry kinds and times.
+  Lock Screen and StandBy expose feed and diaper times only. Mark all care values
+  `privacySensitive` for system redaction. Gallery previews use synthetic data.
+  The extension cannot read the private journal. Its local App Group file holds only
+  the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
+  pumps, growth, names and milk type. The file stays unreadable until first unlock
+  after restart and is excluded from backups. The remote widget summary still returns times only.
 - On internal TestFlight builds, a locked Control Center can reveal whether nursing is running.
   If locked logging works after first unlock, anyone holding the phone can log care through a configured control.
-  The controls extension shares the widget App Group entitlement but reads only `nursingRunning`, never the dates snapshot.
+  The controls extension shares the widget App Group entitlement but reads only `nursingRunning`, never the widget snapshot.
   It cannot access the app-private journal. The app alone verifies and writes entries
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678)).
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up
   ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
-- Sync opt-in upgrade keeps the pre-upgrade journal beside it for 7 days,
-  same file protection, in device backups too, then deletes it
-  ([recorded choice B](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)).
+- The [sync opt-in upgrade](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)
+  and [growth unit migration](https://github.com/changelog-app/changelog/issues/377#issuecomment-7805919887)
+  keep the pre-upgrade journal beside it for 7 days with the same file protection.
+  Device backups can include it. The next open after expiry removes the local copy.
 - 2026-12-11: owner authorized publication before hardening after a scan of
   all refs, commits, issues and PRs (15 commits, no personal-term hits, only
   noreply author emails). Scan did not cover artifacts, logs, attachments or
@@ -71,8 +74,8 @@ proof of enforcement.
   rule + file; planner accepts only exact template text (rule, path, line,
   message limited to plain characters, 200 max; no code excerpt).
 - 2026-12-15: two-caregiver sync on Supabase Free
-  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), planned, not
-  active). Owner accepts: no app end-to-end encryption; automatic server
+  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), practice journals
+  only). Owner accepts: no app end-to-end encryption; automatic server
   deploys after merge without review; quiet-week pause. Deltas below
   ([design §17](sync-design.md#17-threat-model-deltas)).
 - 2026-12-15: Agent QA ([ADR 0018](decisions/0018-agent-qa.md)). Owner
@@ -118,8 +121,12 @@ proof of enforcement.
 - `SyncPolicy.realDataEnabled` is false. Only Debug launches with
   `-syncPractice fake` connect a separate practice journal to an in-memory
   transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
-  No network or widget snapshot receives practice entries. Siri and Controls
-  still use the local journal.
+  That demo never sends entries to the network or widget snapshot. In a
+  configured build, Caregivers sends and receives entries only for the separate
+  membership practice journal, after log creation or approval and join choice.
+  The signed-in account and log scope uploads, callbacks and catch-up.
+  Diagnostics contains counts, times and error codes, never entries or tokens.
+  Siri and Controls still use the local journal.
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
   CI; publishable key public by design.
@@ -132,8 +139,16 @@ proof of enforcement.
   Apple key theft: attacker revokes users' Apple tokens. Both: revoke at Apple,
   replace.
 - Push content passes through Apple: times and random IDs only.
-- Invites: in-person QR, 10 min, single use, owner approval. No links.
+- Invites: the camera reads a code in person. The QR contains no link, journal
+  data or account identifier. Keep the code in memory and out of diagnostics.
+  Redemption checks the practice flag and consumes the code once within ten
+  minutes. A pending member cannot read entries or approve their own request.
+  Archive keeps pre-join history outside the shared journal.
 - Paused project: availability loss only; phones keep data.
+- Leaving or removal revokes access to the log and deletes that caregiver's
+  device registrations and activity tokens for the log. It cannot revoke
+  entries already on a phone. Deleting the shared log also leaves those copies.
+  Erase this iPhone affects only this phone, not earlier backups or exports.
 
 ## Credentials and admission
 

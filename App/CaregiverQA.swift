@@ -1,0 +1,227 @@
+#if DEBUG && targetEnvironment(simulator)
+  import Core
+  import Foundation
+
+  @MainActor
+  enum CaregiverQA {
+    private static let defaults = UserDefaults.standard
+    private static var scenario: CaregiverScenario?
+
+    static var fakeScanner: Bool { QAHooks.enabled && scenario?.joining == true }
+    static var pollForRemoval: Bool { fakeScanner && defaults.bool(forKey: "qaMemberRemoved") }
+    static var failUpgrade: Bool {
+      QAHooks.enabled && scenario != nil && defaults.bool(forKey: "qaUpgradeFailure")
+    }
+
+    nonisolated static func interruptUpgrade(_ journal: Journal) async throws -> UUID {
+      let legacy =
+        #"{"id":"00000000-0000-4000-8100-000000000001","date":25,"kind":{"pumpStart":{}}}"#
+      return try await journal.interruptPracticeUpgrade(legacy: Data((legacy + "\n").utf8))
+    }
+
+    static func client(directory: URL) -> (any MembershipClient)? {
+      guard QAHooks.enabled,
+        let name = defaults.string(forKey: "qaJournal"), let id = UUID(uuidString: name),
+        let role = defaults.string(forKey: "qaCaregivers"), ["owner", "join"].contains(role),
+        directory.standardizedFileURL.path
+          == FileManager.default.temporaryDirectory.appending(path: "QATour/\(name)")
+          .standardizedFileURL.path
+      else { return nil }
+      if let scenario { return scenario }
+      let fake = CaregiverScenario(
+        directory: directory, logID: id, joining: role == "join",
+        approveGuest: defaults.bool(forKey: "qaJoinApproved"),
+        quickExpiry: defaults.bool(forKey: "qaInviteExpires"))
+      scenario = fake
+      return fake
+    }
+
+    static func scan() async throws -> String {
+      guard fakeScanner, let scenario else { throw MembershipError.unavailable }
+      return try await scenario.scan()
+    }
+  }
+
+  /// Only the other phone is scripted. Actions from the UI still pass through the membership hub.
+  @MainActor
+  private final class CaregiverScenario: MembershipClient {
+    let joining: Bool
+    private let directory: URL
+    private let logID: UUID
+    private let hub: InMemoryMembershipHub
+    private let localID = SyncSession.youID
+    private let peerID = SyncSession.partnerID
+    private let approveGuest: Bool
+    private var quickExpiry: Bool
+    private var outstanding: MembershipInvite?
+    private var guestLoaded = false
+    private var removedByPeer = false
+    private var guestFile: URL { directory.appending(path: "qa-fake-guest.json") }
+    private var phone: any MembershipClient { hub.endpoint(userID: localID) }
+    private var peer: any MembershipClient { hub.endpoint(userID: peerID) }
+    var userID: UUID? { localID }
+
+    init(directory: URL, logID: UUID, joining: Bool, approveGuest: Bool, quickExpiry: Bool) {
+      self.directory = directory
+      self.logID = logID
+      self.joining = joining
+      self.approveGuest = approveGuest
+      self.quickExpiry = quickExpiry
+      hub = InMemoryMembershipHub(makeJoinID: { joining ? logID : UUID() })
+    }
+
+    func pinned(to userID: UUID) throws -> any MembershipClient {
+      _ = try phone.pinned(to: userID)
+      return self
+    }
+
+    func scan() async throws -> String {
+      guard joining, !SyncPolicy.realDataEnabled else { throw MembershipError.unavailable }
+      try seedPartnerLog()
+      let journal = try practiceJournal()
+      let start = DateComponents(calendar: .current, year: 2026, month: 1, day: 3, hour: 12)
+      guard let first = start.date else { throw MembershipError.unavailable }
+      let lines = try (0..<132).map { index in
+        let date = first.addingTimeInterval(Double(index) * 1_320)
+        let id = try Self.localEntryID(index)
+        return try Self.line(CareEvent(id: id, date: date, kind: .diaper(.wet)))
+      }
+      guard try await journal.merge(lines).rejected == 0 else { throw JournalError.corrupted }
+      return try await peer.createInvite(logID: logID).code
+    }
+
+    private func practiceJournal() throws -> Journal {
+      guard !SyncPolicy.realDataEnabled else { throw MembershipError.unavailable }
+      return try SharingJournal.select(
+        directory: directory, realJournal: Journal(url: directory.appending(path: "unused.jsonl")))
+    }
+
+    private func seedPartnerLog() throws {
+      let event = CareEvent(
+        id: peerID, date: Date(timeIntervalSince1970: 1_767_614_400),
+        kind: .note("Sample shared entry"), by: peerID)
+      var lines = try [Self.line(event)]
+      if UserDefaults.standard.bool(forKey: "qaJoinConflict") {
+        // A stop isn't a timeline row. Replacing the first local diaper would drop the count.
+        let conflict = try CareEvent(
+          id: Self.localEntryID(0), date: event.date, kind: .pumpStop(startID: peerID), by: peerID)
+        try lines.append(Self.line(conflict))
+      }
+      hub.seed(logID: logID, ownerID: peerID, lines: lines)
+    }
+
+    private static func localEntryID(_ index: Int) throws -> UUID {
+      let suffix = String(format: "%012d", index)
+      guard let id = UUID(uuidString: "00000000-0000-4000-8100-\(suffix)") else {
+        throw MembershipError.unavailable
+      }
+      return id
+    }
+
+    private static func line(_ event: CareEvent) throws -> String {
+      guard let encoded = String(data: try JSONEncoder().encode(event), encoding: .utf8) else {
+        throw JournalError.corrupted
+      }
+      return encoded
+    }
+
+    func createLog(displayName: String, caregiverID: UUID) async throws -> UUID {
+      try await phone.createLog(displayName: displayName, caregiverID: caregiverID)
+    }
+
+    func recoverLog(caregiverID: UUID) async throws -> RecoveredMembership? {
+      if joining, !guestLoaded, FileManager.default.fileExists(atPath: guestFile.path) {
+        // The hub lives in memory. Recreate the guest the first launch actually accepted.
+        // Only its synthetic journal identifier survives; never store the invite.
+        let acceptedID = try JSONDecoder().decode(UUID.self, from: Data(contentsOf: guestFile))
+        try seedPartnerLog()
+        let code = try await peer.createInvite(logID: logID).code
+        _ = try await phone.acceptInvite(
+          code: code, displayName: "Partner", caregiverID: acceptedID)
+        try await approveGuestIfRequested(in: logID)
+        guestLoaded = true
+      }
+      return try await phone.recoverLog(caregiverID: caregiverID)
+    }
+
+    func createInvite(logID: UUID) async throws -> MembershipInvite {
+      var invite = try await phone.createInvite(logID: logID)
+      if quickExpiry {
+        quickExpiry = false
+        invite = MembershipInvite(code: invite.code, expiresAt: .now.addingTimeInterval(2))
+        hub.seedInvite(code: invite.code, expiresAt: invite.expiresAt, logID: logID)
+      }
+      outstanding = invite
+      return invite
+    }
+
+    func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID {
+      let accepted = try await phone.acceptInvite(
+        code: code, displayName: displayName, caregiverID: caregiverID)
+      try await approveGuestIfRequested(in: accepted)
+      try JSONEncoder().encode(caregiverID).write(to: guestFile, options: .atomic)
+      guestLoaded = true
+      return accepted
+    }
+
+    func pendingMembers(logID: UUID) async throws -> [PendingCaregiver] {
+      if let invite = outstanding, invite.expiresAt > .now {
+        _ = try await peer.acceptInvite(
+          code: invite.code, displayName: "Partner", caregiverID: peerID)
+        outstanding = nil
+      }
+      return try await phone.pendingMembers(logID: logID)
+    }
+
+    private func approveGuestIfRequested(in logID: UUID) async throws {
+      guard approveGuest else { return }
+      try await peer.approve(logID: logID, userID: localID)
+    }
+
+    func approve(logID: UUID, userID: UUID) async throws {
+      try await phone.approve(logID: logID, userID: userID)
+    }
+
+    func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
+      try await phone.activeMembers(logID: logID)
+    }
+
+    func leave(logID: UUID, joinID: UUID) async throws {
+      try await phone.leave(logID: logID, joinID: joinID)
+      try FileManager.default.removeItem(at: guestFile)
+    }
+
+    func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+      try await phone.removeMember(logID: logID, userID: userID, joinID: joinID)
+    }
+
+    func deleteLog(logID: UUID) async throws {
+      try await phone.deleteLog(logID: logID)
+    }
+
+    func decline(logID: UUID, userID: UUID, joinID: UUID) async throws {
+      try await phone.decline(logID: logID, userID: userID, joinID: joinID)
+    }
+
+    func membership(logID: UUID) async throws -> MembershipStatus {
+      let status = try await phone.membership(logID: logID)
+      // Revoke immediately after a successful read. Only a later check can see the removal.
+      guard CaregiverQA.pollForRemoval, status == .active else { return status }
+      let joined = try await practiceJournal().joinReceipt(logID: logID, joinID: logID)?.completed
+      if joined == true, !removedByPeer {
+        removedByPeer = true
+        try await peer.removeMember(logID: logID, userID: localID, joinID: logID)
+        try FileManager.default.removeItem(at: guestFile)
+      }
+      return status
+    }
+
+    func fetchLines(logID: UUID) async throws -> [String] {
+      let lines = try await phone.fetchLines(logID: logID)
+      if UserDefaults.standard.bool(forKey: "qaInterruptFetch") {
+        throw MembershipError.unavailable
+      }
+      return lines
+    }
+  }
+#endif

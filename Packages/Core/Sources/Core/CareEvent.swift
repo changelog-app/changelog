@@ -12,6 +12,13 @@ public struct Volume: Codable, Equatable, Sendable {
     self.value = value
     self.unit = unit
   }
+
+  public func value(in unit: VolumeUnit) -> Double {
+    guard self.unit != unit else { return value }
+    let millilitersPerUSFluidOunce = 29.5735295625
+    return unit == .milliliters
+      ? value * millilitersPerUSFluidOunce : value / millilitersPerUSFluidOunce
+  }
 }
 
 public enum Side: String, Codable, CaseIterable, Sendable {
@@ -52,7 +59,7 @@ public struct CareEvent: Codable, Equatable, Identifiable, Sendable {
     case correction(entryID: UUID, replacement: Entry?, observed: [UUID] = [])
   }
 
-  public struct HLC: Equatable, Sendable {
+  public struct HLC: Codable, Equatable, Sendable {
     public let wall: Int64
     public let counter: Int64
 

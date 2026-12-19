@@ -189,6 +189,16 @@ module FactoryWorkflowInvariants
           job["env"].is_a?(Hash) && job["env"]["DEVELOPER_DIR"] == "/Applications/Xcode_#{version}.app/Contents/Developer" &&
           Array(job["steps"]).any? { |s| s.is_a?(Hash) && s["run"] == "bash scripts/require-xcode.sh #{version}" && !s.key?("if") }
       end
+      # Coordinator 2026-12-17: the Swift CodeQL cache reuses package outputs only. Every repo target recompiles under
+      # the tracer: purge before `codeql init`, tripwire in the traced build.
+      steps = Array(job["steps"]).select { |s| s.is_a?(Hash) }
+      if path == CI && steps.any? { |s| s["uses"].to_s.start_with?("actions/cache") }
+        init = steps.index { |s| s["uses"].to_s.start_with?("github/codeql-action/init@") }
+        purge = steps.index { |s| s["run"].to_s.include?('rm -rf "$build/Intermediates.noindex/Changelog.build"') }
+        traced = init && steps[init..].find { |s| s["run"].to_s.include?("xcodebuild") }
+        raise ArgumentError, "CodeQL cache without full repo recompile" unless id == "build" && purge && init &&
+          purge < init && traced["run"].include?("for target in Changelog ChangelogWidgets ChangelogControls Core; do")
+      end
       perm = mapping(job.fetch("permissions", {}))
       raise ArgumentError, "invalid permissions" unless (perm.values - %w[none read write]).empty?
       writes = perm.select { |_, v| v == "write" }.keys

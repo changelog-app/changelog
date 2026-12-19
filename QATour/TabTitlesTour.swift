@@ -38,6 +38,11 @@ final class TabTitlesTour: XCTestCase {
       for tab in Tab.allCases {
         tour.step("tab-title-\(tab.rawValue.lowercased())", audit: true, flow: Self.flow) {
           tour.note = (before ? "Base capture; inline checks disabled. " : "") + Self.voiceOver
+          if tab == .today && !before {
+            try tour.require(tour.tab(tab.rawValue))
+            let labels = tour.app.tabBars.buttons.allElementsBoundByIndex.map(\.label)
+            try tour.check(labels == Tab.allCases.map(\.rawValue), "Unexpected tab bar: \(labels)")
+          }
           try select(tab, in: tour)
           try assertTitle(tab.rawValue, on: tab, in: tour, before: before)
         }
@@ -161,10 +166,22 @@ final class TabTitlesTour: XCTestCase {
     pixels: TabTitlePixels, tour: QATour
   ) throws {
     let first = cards.first.frame
-    let top = try pixels.firstSurface(from: bar.maxY - 4, to: first.midY)
-    let gap = top - bar.maxY
+    let gap: CGFloat
+    if tab == .growth {
+      let picker = tour.app.segmentedControls["growthDisplayUnits"]
+      try tour.require(picker)
+      let frame = picker.frame
+      let pickerGap = frame.minY - bar.maxY
+      try tour.check(
+        abs(pickerGap - tab.gap) <= 2, "Growth picker top gap: \(pickerGap) pt, expected 16 ±2.")
+      let trayTop = try pixels.firstSurface(from: frame.maxY, to: first.midY)
+      gap = trayTop - frame.maxY
+    } else {
+      let top = try pixels.firstSurface(from: bar.maxY - 4, to: first.midY)
+      gap = top - bar.maxY
+    }
     try tour.check(
-      abs(gap - tab.gap) <= 2, "\(tab.rawValue) top gap: \(gap) pt, expected \(tab.gap) ±2.")
+      abs(gap - tab.gap) <= 2, "\(tab.rawValue) card top gap: \(gap) pt, expected \(tab.gap) ±2.")
     guard tour.mode != "ax5" else { return }
 
     try tour.require(cards.next)

@@ -1,6 +1,21 @@
 import Core
 import SwiftUI
 
+enum QuickLogSheet: Identifiable {
+  case bottle, pump
+  case addAmount(UUID, TimelineEntry)
+  case settings(focusEstimate: Bool)
+
+  var id: String {
+    switch self {
+    case .bottle: "bottle"
+    case .pump: "pastPump"
+    case .addAmount(let target, _): target.uuidString
+    case .settings: "settings"
+    }
+  }
+}
+
 struct AddNoteAction: ViewModifier {
   let store: QuickLogStore
   @State private var presented = false
@@ -124,8 +139,11 @@ struct NursingSwitchButton: View {
         .font(.system(size: min(glyphSize, Pebble.Size.pillGlyphMax)))
         .accessibilityHidden(true)
       title.font(Pebble.TypeStyle.pillLabel)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
     .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+    .padding(.vertical, 4)
     .frame(
       maxWidth: fillsWidth || typeSize.isAccessibilitySize ? .infinity : nil,
       minHeight: fillsWidth ? Pebble.Size.TimelineSwitchInRow.height : Pebble.Size.pillHeight)

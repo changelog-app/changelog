@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.factory import autonomy as a, canary as c
+from scripts.factory import autonomy as a, canary as c, flakes
 
 NOW = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
 DAY = "2026-12-16"
@@ -128,8 +128,9 @@ class CodeQLFindingTests(unittest.TestCase):
                  {"annotation_level": "failure", "path": ".github", "start_line": 1, "message": "Process completed with exit code 1."}]
         def api(path, **_):
             if "/workflows/ci.yml/runs?" in path:
+                self.assertIn("event=workflow_dispatch", path)  # Owner 2026-12-18: nightly build only.
                 return {"workflow_runs": [{"id": 3, "run_attempt": 1, "path": ".github/workflows/ci.yml",
-                                           "head_branch": "main", "event": "push"}]}
+                                           "head_branch": "main", "event": "workflow_dispatch"}]}
             if "/jobs?" in path:
                 return {"jobs": [{"name": "ci-core", "id": 4, "conclusion": "success"},
                                  {"name": "build", "id": 5, "conclusion": conclusion}]}
@@ -161,6 +162,90 @@ class CodeQLFindingTests(unittest.TestCase):
         self.assertEqual(posted[0][0], "labels")
         self.assertEqual(self.scan(issues=[finding_idea()])[0], [22])
         self.assertEqual(self.scan(conclusion="success"), ([], []))
+
+
+class NightlyTests(unittest.TestCase):
+    """Owner 2026-12-18 Mac budget: Swift CodeQL build and qa-tour nightly on main tip, with a missed-run alarm."""
+
+    def run_nightly(self, now, runs, jobs=(), sweep=True, comments=()):
+        writes = []
+        def api(path, **_):
+            if "/workflows/ci.yml/runs?" in path:
+                self.assertIn("branch=main&event=workflow_dispatch", path)
+                return {"workflow_runs": list(runs)}
+            if "/attempts/" in path:
+                return {"jobs": list(jobs)}
+            if "/issues/147/comments" in path:
+                return list(comments)
+            self.fail(path)
+        with patch.object(a, "api", api), patch.object(a, "write_json", lambda p, m, b: writes.append((p, b))):
+            return a.nightly(REPO, now, sweep), writes
+
+    def test_dispatches_once_a_day_and_alarms_after_26_h_without_both_jobs_passing(self):
+        day = datetime(2026, 12, 19, 1, tzinfo=timezone.utc)
+        ran = [{"name": "build", "conclusion": "success"}, {"name": "qa-tour", "conclusion": "success"}]
+        today = {"id": 2, "run_attempt": 1, "status": "in_progress", "created_at": "2026-12-19T00:13:00Z"}
+        yesterday = {"id": 1, "run_attempt": 1, "status": "completed", "created_at": "2026-12-18T00:13:00Z",
+                     "updated_at": "2026-12-18T01:20:00Z"}
+        result, writes = self.run_nightly(day, [yesterday], ran)
+        self.assertEqual((result, [p for p, _ in writes]), ("dispatched", [f"repos/{REPO}/actions/workflows/ci.yml/dispatches"]))
+        self.assertEqual(self.run_nightly(day, [today, yesterday], ran), ("ok", []))  # Already dispatched today.
+        self.assertEqual(self.run_nightly(day, [], sweep=False), ("ok", []))  # First 26 h after the switch: quiet.
+        late = day + timedelta(hours=26)
+        for tour in ("skipped", "failure", "cancelled"):  # Run 50267891174: 60-min cancel, unvalidated upload.
+            result, writes = self.run_nightly(late, [yesterday], [{"name": "build", "conclusion": "success"},
+                                                                {"name": "qa-tour", "conclusion": tour}], sweep=False)
+            self.assertEqual(result, "missed", tour)
+        [(path, body)] = writes
+        self.assertEqual(path, f"repos/{REPO}/issues/147/comments")
+        self.assertTrue(body["body"].startswith("Nightly CodeQL build and qa-tour have not both passed since the switch"))
+        posted = {"user": {"id": a.BOT_ID}, "created_at": "x", "updated_at": "x", "body": body["body"]}
+        self.assertEqual(self.run_nightly(late, [yesterday], [], sweep=False, comments=[posted]), ("ok", []))  # Once a day.
+        recent = yesterday | {"updated_at": "2026-12-20T01:30:00Z"}
+        self.assertEqual(self.run_nightly(late, [recent], ran, sweep=False), ("ok", []))
+
+
+class FirstAttemptTests(unittest.TestCase):
+    # #390 screens job 155494168015: Dark failed iteration 1 at TodayLayoutEvidence.swift:100, passed on retry.
+    LOG = "\n".join([
+        "2026-12-18T22:38:13.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDark]' started.",
+        "2026-12-18T22:45:14.1Z /Users/runner/work/changelog/changelog/QuickLogUITests/TodayLayoutEvidence.swift:100: "
+        "error: -[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDark] : Failed to terminate",
+        "2026-12-18T22:45:14.2Z /Users/runner/work/changelog/changelog/QuickLogUITests/SyntheticJournal.swift:9: "
+        "error: -[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDark] : later error",
+        "2026-12-18T22:45:20.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDark]' failed (426.290 seconds).",
+        "2026-12-18T22:45:21.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDark]' started.",
+        "2026-12-18T22:55:53.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDark]' passed (633.054 seconds).",
+        "2026-12-18T22:56:00.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogNightAX]' started.",
+        "2026-12-18T22:59:00.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogNightAX]' failed (180.000 seconds).",
+    ])
+
+    def test_records_each_failed_attempt_with_its_first_error_site_even_when_the_retry_passed(self):
+        self.assertEqual(flakes.attempts(self.LOG), [("testSyntheticQuickLogDark", 426.29, "TodayLayoutEvidence.swift:100"),
+                                                     ("testSyntheticQuickLogNightAX", 180.0, "unknown site")])
+        self.assertEqual([flakes.mode(t) for t in ("testSyntheticQuickLog", "testSyntheticQuickLogNightAX",
+                                                   "testBackupRestoreDark", "testSyntheticQuickLogIncreasedContrast")],
+                         ["light", "night-ax", "dark", "contrast"])
+        run = {"id": 9, "head_sha": "a" * 40, "event": "pull_request"}
+        jobs = [{"id": 1, "name": "ci-ios-screens", "runner_name": "r", "conclusion": "success"},
+                {"id": 2, "name": "ci-ios-test", "runner_name": "", "conclusion": "cancelled"},  # Never got a runner.
+                {"id": 3, "name": "ci-core", "runner_name": "r", "conclusion": "success"}]
+        logs = []
+        def read(*args):
+            if "/logs" in args[-1]:
+                logs.append(args[-1])
+                return self.LOG
+            self.assertIn("ci.yml/runs?created=%3E%3D2026-12-18T00:00:00Z", args[-1])
+            return json.dumps([{"workflow_runs": [run]}])
+        with patch.object(flakes, "read", read), patch.object(flakes, "api", return_value={"jobs": jobs}):
+            rows, count = flakes.collect("example/changelog", datetime(2026, 12, 19, tzinfo=timezone.utc))
+        self.assertEqual((count, logs), (1, ["repos/example/changelog/actions/jobs/1/logs"]))
+        self.assertEqual(rows[0] | {"seconds": 0}, {"test": "testSyntheticQuickLogDark", "mode": "dark", "seconds": 0,
+                         "site": "TodayLayoutEvidence.swift:100", "sha": "aaaaaaa", "run": 9, "event": "pull_request"})
+        self.assertEqual(flakes.line(rows + rows[:1], 3, "2026-12-19"), (
+            "First-attempt XCTest failures, 24 h: 3 in 3 ci-ios shard jobs, 17 test-min. Costliest: "
+            "`TodayLayoutEvidence.swift:100` testSyntheticQuickLogDark ×2, 14 min; `unknown site` testSyntheticQuickLogNightAX"
+            " ×1, 3 min.\n\n<!-- factory-flakes:v1:2026-12-19 -->"))
 
 
 class DrillTests(unittest.TestCase):

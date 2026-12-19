@@ -162,8 +162,13 @@ extension QATourTests {
   }
 
   @MainActor
-  private func openBackupFromSettings(_ id: String) {
+  func openBackupFromSettings(_ id: String) {
     press(app.buttons["settings"])
+    pressSettingsRow(id)
+  }
+
+  @MainActor
+  func pressSettingsRow(_ id: String) {
     let scroll = app.scrollViews["settingsScroll"]
     let row = app.buttons[id]
     XCTAssertTrue(scroll.waitForExistence(timeout: 10))

@@ -149,7 +149,7 @@ def redesigns(repo, runs, limit=3):
             if posted >= limit:
                 return posted
             posted += card(repo, f"qa-redesign:{head[1]}:{i}", f"Agent QA: {flow} needs redesign.",
-                           f"Agent QA run {head[1]}, judged in {comment['html_url']}", [reason])
+                           f"Agent QA run {head[1]}, judged in {comment['html_url']}", [reason], owner=True)
     return posted
 
 

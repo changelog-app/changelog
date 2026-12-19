@@ -14,7 +14,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Quiet-week pause | Accepted (no keep-awake job) |
 | Partner's nursing on your Lock Screen | Automatic (Live Activity push-to-start) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
-| Partner's existing entries at join | Merge after showing a count |
+| Partner's existing entries at join | After approval, show count and date range. Add merges by ID; Archive keeps them on this iPhone for export. |
 | Start | Groundwork now; two-phone trial with made-up entries before any real entry leaves a phone |
 | Pumping | Nursing and pumping may run at the same time; at most one of each per log in normal use (`docs/design/pump-addendum.md`) |
 
@@ -64,7 +64,7 @@ compares it too.
 | `pumpAmount` | `stop` (stop ID or past pump ID), `amountValue`, `amountUnit` |
 | `stopUndone` | `stop` (nursing or pump stop ID) |
 | `diaper` | `diaper` (`wet`, `dirty`, `mixed`) |
-| `growth` | `measurement` with `weight?`, `length?`, `headCircumference?`; each has `value` and `unit` (`kilograms`/`pounds`, `centimeters`/`inches`) |
+| `growth` | `measurement` with `weight?` (`value`, `unit: "grams"`), `length?` and `headCircumference?` (`value`, `unit: "centimeters"`) |
 | `note` | `text` |
 | `correction` | `entry` (entry ID), `replacement` (entry object or `null` = delete), `observed` (array of event IDs) |
 
@@ -80,9 +80,13 @@ observations; they decode with `observed: []`.
 
 Rules:
 
-- Events are immutable. Equality is semantic (decoded values); never compare
-  bytes across devices. Each phone stores received lines verbatim and never
-  re-encodes another phone's event.
+- Events are immutable. Compare decoded values, not bytes, across devices.
+  Stored quantity and unit both count, including in correction replacements.
+  Receiving a line does not convert it. The separate one-time local
+  [growth upgrade](decisions/0002-storage.md#growth-and-notes) changes storage
+  units, not event IDs, dates, caregiver IDs or clocks. If the
+  converted line would exceed 4096 bytes or decode to a different event, keep
+  the readable original.
 - Keep valid unknown types, enum values and future versions verbatim. Skip
   them during replay. `Journal.skippedLineCount()` counts them; no UI yet.
 - A malformed complete line blocks reads and writes. Ignore the final fragment
@@ -220,16 +224,27 @@ legacy `null` shows no attribution. "By" means who logged it.
 
 ## 5. Deletion semantics
 
+- Join: show the count and date range of visible local entries after approval.
+  Add merges by event ID. Archive retains the pre-join journal for export on
+  this iPhone. Archived entries stay off the timeline and never upload.
 - Delete one entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
-- Leave: stop syncing; delete this user's `devices` rows and membership. The
-  phone keeps its journal.
-- Remove a caregiver (owner): membership deleted; they keep what their phone
-  has. UI says so.
+- Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
+  membership. This cascades to **all** their `devices` for that log and those
+  devices’ `activity_tokens`. Each iPhone keeps its local entries. The owner
+  keeps the shared log. Owners delete the log instead of leaving
+  ([owner choice A](https://github.com/changelog-app/changelog/issues/286#issuecomment-7751063411)).
 - Delete shared log (owner): deletes the log row (cascades). Other phones show
   "Sharing ended. Entries stay on this iPhone." Any caregiver can start a new log
   from their copy.
-- Erase this iPhone: deletes journal, upgrade copy, sync state, tokens, widget key.
+- Erase this iPhone: stop sync, discard late replies, clear the local session,
+  journals (including practice, archives and upgrade copies), sync state and
+  widget data. Verify local deletion before reporting success. No server log
+  or membership deletion. Other iPhones and earlier backups keep their copies.
+  Push registration and widget credentials have no writer yet. When added, use
+  `PhoneCredentials`’ Keychain services. Store this install’s `deviceID` as
+  a UTF-8 UUID in the app’s private group; put the widget key in the App Group.
+  Erase attempts to unregister only that device ID for the signed-in user.
 - Delete account: section 11.
 
 ## 6. Schema (Postgres, `public`)
@@ -345,13 +360,24 @@ RLS enabled on every table. Helper `is_member(log uuid) returns boolean`
 RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 
 - `create_log(display_name, caregiver_id, practice bool) returns uuid`: log +
-  owner membership (`active`).
-- `create_invite(log_id) returns text`: owner only; random 128-bit code, stores
-  `sha256(code)`, `expires_at = now() + 10 min`; returns code for an in-person QR.
-  Single use. No links.
-- `accept_invite(code, display_name, caregiver_id) returns uuid`: hash matches,
-  unexpired, unconsumed; inserts `pending` member; consumes.
+  owner membership (`active`). For create and accept, the `caregiver_id`
+  argument is a private recovery nonce scoped to this project and account.
+  The server assigns a separate random caregiver ID for public attribution.
+- `create_invite(log_id, practice)` returns `code` and `expires_at` to the owner.
+  Store only `sha256(code)` and the ten-minute expiry. The in-person QR holds
+  only the random 128-bit code.
+- `accept_invite(code, display_name, caregiver_id, practice) returns uuid`:
+  require a matching practice flag and an unexpired, unused code. Consume it
+  and insert a `pending` member in the same statement.
+- `membership_status(log_id, practice)` returns the caller's status without
+  granting pending members access to journal lines.
+- After an interrupted create or accept, recover only the caller's membership
+  for this nonce and practice flag. A new enrollment gets a new join receipt.
 - `approve_member(log_id, user_id)`: owner only; `pending` → `active`.
+  The app rechecks the displayed name and enrollment before approval. The RPC
+  cannot distinguish a replacement request made between that check and the write.
+  The app offers Leave only after approval. Decline and removal match the
+  displayed enrollment in the DELETE itself.
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
   `(hlc_w, hlc_c)` is greater than stored.
 - `register_widget_key(device_id, key_hash)`: own device.
@@ -365,17 +391,25 @@ An owner cannot leave without deleting the log.
 - Publication: add `events` to `supabase_realtime`.
 - Subscribe `postgres_changes` INSERT on `public.events`, filter
   `log_id=eq.<log>`; RLS applies (doc). Payload `new.line` → `Journal.merge`.
-- Realtime has no replay. On subscribe, foreground, reconnect and background
-  push: catch up with `select line, created_at from events where log_id = $1
-  and created_at > $cursor - interval '5 seconds' order by created_at limit 500`
-  (paginate), dedupe by ID, advance cursor to the max `created_at` seen.
-- Upload: pending = journal IDs minus the persisted set of server-confirmed IDs
-  (derived; crash-safe). Batch insert `{log_id, line}`; duplicate key = already
-  uploaded (treat as confirmed). After each successful upload also call
-  `put_summary` from the local projection.
+- Realtime has no replay. On subscribe, foreground and reconnect, rewind the
+  durable cursor by five seconds. Read pages of 500 ordered by `(created_at, id)`,
+  using the last pair on each page as the exclusive lower bound for the next.
+  Advance the durable cursor only after verifying the page locally. A live
+  insert never advances it. Background push uses the same catch-up when enabled.
+- Batch insert pending `{log_id, line}` records. Read back the stored rows,
+  including on duplicate key. Confirm only semantically equal lines. Keep
+  same-ID conflicts locally and exclude them from further upload attempts.
+- Scope confirmations, conflicts, cursor and pending summary work by account
+  and log. Drop late results when that scope changes. Retry `put_summary`
+  after a successful catch-up in the current pass, even if no upload remains.
+  A failed page leaves the summary pending.
 - Status (Pebble wording): "Waiting to sync", "Synced", "Couldn't sync. Tap to
   retry.", "Sharing ended. Entries stay on this iPhone." Never claim the partner
   has seen something.
+- Check membership before each live sync pass, on foreground, and every five
+  minutes while active. Only an authenticated `membership_status` reply of
+  `removed` sets Core's `sharingEnded` state. Clear the scoped checkpoint and
+  binding; keep the journal. Network, token and server failures keep the binding.
 - Diagnostics screen: last sync, pending count, held events, integrity
   conflicts, last error code. No entry data.
 
@@ -483,15 +517,17 @@ Live Activity payloads (`timestamp` = server now, seconds):
 - On every launch and merge: end activities whose session is closed, and
   duplicates for the same `sessionID`. `staleDate` = start + 3 h. Max 8 h active
   (doc).
-- Widgets (#230 snapshot rule unchanged: times only, no pumps):
-  - After every merge the app writes the App Group snapshot and calls
+- Widgets:
+  - After every real-journal merge the app writes the local
+    [App Group snapshot](decisions/0002-storage.md#widget-snapshot) and calls
     `reloadTimelines` (free while foreground, doc).
   - `WidgetPushHandler` (iOS 26, doc) uploads `widget_token`; widget extension
     target gets the Push Notifications capability.
   - Widget push only reloads (doc). On reload the provider calls the
     `widget-summary` function with header `x-widget-key` (random 32 bytes per
     device, stored in the App Group Keychain; `sha256` registered via
-    `register_widget_key`). Returns `summary` times for that device's log. Falls
+    `register_widget_key`). Returns only `summary` times for that device's log.
+    Feed details, totals and recent entry kinds stay out of this response. Falls
     back to the snapshot. No shared refresh token (avoids the refresh race in
     supabase-swift #703).
   - Widget shows "Updated 3:05 AM".
@@ -520,11 +556,11 @@ Live Activity payloads (`timestamp` = server now, seconds):
   sending the request. A `410` means the original Auth user is already gone;
   it does not identify the person holding the phone.
 - Signing out or deleting the account keeps both journals by default. "Also
-  erase this iPhone" removes both journals, their upgrade copies and the
+  erase the journal on this iPhone" removes both journals, their upgrade copies and the
   widget snapshot. Other phones keep their copies.
 - A protected, backup-excluded file records an unfinished deletion. The app
   keeps the account binding and erase choice, not the Apple code or token.
-  After interruption, More → Account offers cleanup separately. If the
+  After interruption, Settings → Account offers cleanup separately. If the
   server result is unknown, local-only erase requires the original erase
   choice, another confirmation and the same Apple identity.
   Local cleanup alone never proves the server deleted the account.
@@ -614,7 +650,7 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 - TestFlight build: `testflight` job writes `Config/Sync.xcconfig` from
   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; Info.plist keys
   `ChangelogSyncURL`, `ChangelogSyncKey`. PR builds get empty values; Account
-  and Diagnostics show "Sync isn't set up in this build".
+  and Settings > About show "Sync isn't set up in this build".
 - Signing: archive embeds target entitlements. After distribution export,
   `codesign -d --entitlements -` must show production push and the shared App
   Group on app and widget. Only the app gets Sign in with Apple
@@ -625,7 +661,7 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 
 - `SyncPolicy.realDataEnabled = false` (compile-time) until the owner reports the
   trial passed; then a one-line follow-up PR flips it.
-- Practice mode: More > Caregivers > "Try sharing with practice entries" creates
+- Practice mode: Settings > Caregivers > "Try sharing with practice entries" creates
   a `practice = true` log and a separate local practice journal seeded with
   made-up entries. Real journal never uploads while the flag is false (unit
   test).

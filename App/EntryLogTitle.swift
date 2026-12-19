@@ -18,15 +18,6 @@ extension CareEvent {
   }
 }
 
-extension VolumeUnit {
-  var displayName: String {
-    switch self {
-    case .milliliters: "mL"
-    case .fluidOunces: "fl oz"
-    }
-  }
-}
-
 extension MilkType {
   var displayName: String {
     switch self {
@@ -39,28 +30,45 @@ extension MilkType {
 extension GrowthUnits {
   var weightUnit: WeightUnit { self == .metric ? .kilograms : .pounds }
   var lengthUnit: LengthUnit { self == .metric ? .centimeters : .inches }
+
+  func text(
+    _ weight: Weight, includeUnit: Bool = true, locale: Locale = .autoupdatingCurrent
+  ) -> String {
+    growthText(
+      converted: (weight.value(in: weightUnit), weightUnit.symbol),
+      recorded: (weight.value, weight.unit.symbol), includeUnit: includeUnit, locale: locale)
+  }
+
+  func text(
+    _ length: Length, includeUnit: Bool = true, locale: Locale = .autoupdatingCurrent
+  ) -> String {
+    growthText(
+      converted: (length.value(in: lengthUnit), lengthUnit.symbol),
+      recorded: (length.value, length.unit.symbol), includeUnit: includeUnit, locale: locale)
+  }
+}
+
+private func growthText(
+  converted: (value: Double, symbol: String), recorded: (value: Double, symbol: String),
+  includeUnit: Bool, locale: Locale
+) -> String {
+  let representable = converted.value > 0 && converted.value.isFinite
+  let (value, symbol) = representable ? converted : recorded
+  let style = FloatingPointFormatStyle<Double>.number.locale(locale)
+    .grouping(.never).precision(.fractionLength(0...2))
+  let text = value.formatted(style)
+  // Keep tiny readings distinct from zero and extreme legacy readings legible.
+  let scientific = value > 0 && (text == 0.0.formatted(style) || value >= 1e16)
+  let number = scientific ? value.formatted(style.notation(.scientific)) : text
+  return includeUnit || !representable ? "\(number) \(symbol)" : number
 }
 
 extension GrowthMeasurement {
   fileprivate func logTitle(in units: GrowthUnits) -> String {
-    let weightUnit = units.weightUnit
-    let lengthUnit = units.lengthUnit
-    func quantity(_ raw: Double, _ unit: String, as value: Double, _ dest: String) -> String {
-      if unit == dest || value == 0 {
-        return "\(raw.formatted(.number.precision(.significantDigits(1...15)))) \(unit)"
-      }
-      return "\(value.formatted(.number.precision(.significantDigits(1...4)))) \(dest)"
-    }
-    return [
-      weight.map {
-        "Weight \(quantity($0.value, $0.unit.symbol, as: $0.value(in: weightUnit), weightUnit.symbol))"
-      },
-      length.map {
-        "Length \(quantity($0.value, $0.unit.symbol, as: $0.value(in: lengthUnit), lengthUnit.symbol))"
-      },
-      headCircumference.map {
-        "Head circumference \(quantity($0.value, $0.unit.symbol, as: $0.value(in: lengthUnit), lengthUnit.symbol))"
-      },
+    [
+      weight.map { "Weight \(units.text($0))" },
+      length.map { "Length \(units.text($0))" },
+      headCircumference.map { "Head circumference \(units.text($0))" },
     ].compactMap { $0 }.joined(separator: ", ")
   }
 }
@@ -103,18 +111,6 @@ extension Entry {
 }
 
 extension Volume {
-  func value(in unit: VolumeUnit) -> Double {
-    guard self.unit != unit else { return value }
-    let millilitersPerUSFluidOunce = 29.5735295625
-    return unit == .milliliters
-      ? value * millilitersPerUSFluidOunce : value / millilitersPerUSFluidOunce
-  }
-
-  func formattedValue(in unit: VolumeUnit) -> String {
-    guard self.unit != unit else { return value.formatted() }
-    return value(in: unit).formatted(.number.precision(.significantDigits(1...3)))
-  }
-
   fileprivate func description(in unit: VolumeUnit, spoken: Bool) -> String {
     let number = formattedValue(in: unit)
     let singular = number == 1.formatted()

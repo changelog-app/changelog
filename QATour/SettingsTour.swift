@@ -2,6 +2,37 @@ import XCTest
 
 extension ShippedFlowsTests {
   @MainActor
+  func widgetLinks(_ tour: QATour) throws {
+    let app = tour.app
+    try tour.check(tour.tab("Timeline").isSelected, "Expected Timeline before widget URL")
+    XCUIDevice.shared.press(.home)
+    app.open(try XCTUnwrap(URL(string: "changelog://today?extra=1")))
+    try tour.require(app.navigationBars["Timeline"])
+    try tour.check(tour.tab("Timeline").isSelected, "Unexpected widget URL changed tabs")
+    let url = try XCTUnwrap(URL(string: "changelog://today"))
+    XCUIDevice.shared.press(.home)
+    app.open(url)
+    try tour.require(app.buttons["logBottle"])
+    try tour.check(tour.tab("Today").isSelected, "Widget URL did not select Today")
+    try tour.press(app.buttons["settings"])
+    let done = app.buttons["settingsDone"]
+    try tour.require(done)
+    XCUIDevice.shared.press(.home)
+    app.open(url)
+    try tour.check(done.waitForNonExistence(timeout: 10), "Widget URL left Settings open")
+    try tour.press(app.buttons["logBottle"])
+    try tour.press(app.buttons["Milliliters"])
+    try tour.press(app.buttons["amountChip120"])
+    XCUIDevice.shared.press(.home)
+    app.open(url)
+    let amount = tour.element("amountValue")
+    try tour.require(amount)
+    try tour.check((amount.value as? String)?.contains("120") == true, "Bottle draft changed")
+    try tour.press(app.buttons["Cancel"])
+    try tour.require(app.buttons["logBottle"])
+  }
+
+  @MainActor
   func settings(_ tour: QATour) {
     let app = tour.app
     let gear = app.buttons["settings"]
@@ -20,14 +51,13 @@ extension ShippedFlowsTests {
       try tour.press(gear)
       try tour.require(app.navigationBars["Settings"])
       try tour.require(enabled)
-      try tour.check(enabled.isHittable, "Estimate toggle is not visible in Settings")
-      if interval.exists { try tour.press(enabled) }
+      if interval.exists { try tour.pressSettingsAction("estimateEnabled") }
     }
     estimateOffTap(tour, fromSettings: true)
     tour.step("settings-estimate-on") {
       try tour.check(!interval.exists, "Interval is visible before enabling the estimate")
-      try tour.press(enabled)
-      try tour.press(interval)
+      try tour.pressSettingsAction("estimateEnabled")
+      try tour.pressSettingsAction("feedInterval")
       try tour.press(app.buttons["2 h 30 min"])
       try tour.press(done)
       try tour.require(tour.labeled("Next feed estimate: after the first feed"))
@@ -101,7 +131,9 @@ extension QATourTests {
     step("settings", flow: "settings") {
       press(app.buttons["settings"])
       XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
-      XCTAssertTrue(app.switches["estimateEnabled"].isHittable)
+      XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
+      XCTAssertTrue(app.buttons["settingsCaregivers"].exists)
+      XCTAssertTrue(app.switches["estimateEnabled"].exists)
       XCTAssertTrue(app.buttons["feedInterval"].exists)
       try assertPalette(mode)
     }

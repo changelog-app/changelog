@@ -161,10 +161,10 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
   - Build it custom. Wrap it in `.accessibilityRepresentation { Picker("Milk", selection: $milk) { ... }.pickerStyle(.segmented) }`.
   - Selection is optional: none on first use. Read the last bottle's milk type from the protected journal ([owner choice B](https://github.com/changelog-app/changelog/issues/243#issuecomment-7734191079)). Do not copy it to `UserDefaults`.
 - **Amount control** (section 9):
-  - **Prefilled** with the last bottle amount, because a bottle is a prepared quantity and usually repeats.
+  - Prefill with the last bottle amount only if valid in the selected unit. Otherwise leave the amount blank and omit its suggestion chip.
   - Caption "Same as the last bottle" when either value came from memory.
   - Chips 60, 90, 120, 150, with the matching chip selected.
-- **Keep** the repo's existing validation string "Enter an amount greater than zero, or leave it blank." for typed values.
+- Disable "Log bottle" for malformed, nonpositive or over-limit input. Show the matching inline hint from section 10. Blank is valid.
 - **Saved banner:** "Bottle saved on this iPhone", unchanged.
 
 ## 9. Amount control (Bottle and Pump)
@@ -179,6 +179,10 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
 | Clear | Text button "Clear amount", 44 tall, `textSecondary`. Hidden when empty |
 | VoiceOver | Stepper and value form one adjustable element: label "Amount", value "120 milliliters" or "Not set", with `.accessibilityAdjustableAction` stepping by one step. Chips read "120 milliliters", and the suggestion "Last pump, 110 milliliters" |
 
+Typed amounts must be positive and at most 500 mL or 16 fl oz, depending on the selected unit. Apply this limit in bottle and pump sheets and the entry editor. If a unit change puts the amount over the limit, show the hint and disable saving; do not clamp.
+
+The editor accepts an unchanged legacy amount, even above the limit, so other fields remain editable. This limit applies only in the app. Siri and Shortcuts stay unchanged ([owner choice A](https://github.com/changelog-app/changelog/issues/303#issuecomment-7805921939)).
+
 ## 10. Copy
 
 | Where | String |
@@ -191,6 +195,8 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
 | Timeline row time | Start time, as for nursing |
 | Summary and sync | "Sunday, 14 December. 3 feeds, 2 pumps, 2 diapers, 1 in progress." / "Since 8 PM: 3 feeds, 1 pump, 3 diapers, 2 in progress." / "1 entry waiting to sync: the pump in progress" / "2 entries waiting to sync: the feed and the pump in progress" |
 | Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "Same as the last bottle", "Clear amount", "Log bottle" |
+| Malformed or nonpositive amount | "Enter an amount greater than zero, or leave it blank." |
+| Over-limit amount, selected unit | "Enter up to 500 mL, or leave it blank." / "Enter up to 16 fl oz, or leave it blank." |
 | Pump sheet, log | "Log a past pump", "Total from both sides.", "Last: 110", "DURATION AND TIME", "Duration", "Not set", "Ended", "Now", "Log pump" |
 | Pump sheet, after Stop | "Pump", "Pump saved, 14 min", "2:58 to 3:12 AM. Add the amount now or later.", "Add amount", "Not now" |
 | Banners | "Pump saved on this iPhone", "Pump amount saved on this iPhone", "Already stopped by Partner at 3:10 AM", "Undo", "Couldn't save the pump" / "Your entry is kept on this screen." / "Retry" / "Discard" |

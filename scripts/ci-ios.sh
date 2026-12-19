@@ -142,8 +142,15 @@ extract() {
   for bundle in $(bundles "$shard"); do
     xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
       --output-path "$attachments-$bundle" >/dev/null
+    # XCTest retry (-test-iterations 2): keep each test's last repetition, the one that passed. Earlier iterations'
+    # attachments duplicated every page and the sets below failed (#401 run 50265498398: extract exit 4).
+    manifest="$attachments-$bundle/manifest.json"
+    jq 'group_by(.testIdentifier) | map((map(.attachments[] | .repetitionNumber // 1) | max) as $last
+        | .[0] + {attachments: [.[].attachments[] | select((.repetitionNumber // 1) == $last)]})' \
+      "$manifest" > "$manifest.last"
+    mv "$manifest.last" "$manifest"
   done
-  if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-night"; fi
+  if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-dark contrast-night"; fi
   for mode in $modes; do
     source="$attachments-QuickLog"
     test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
@@ -168,20 +175,25 @@ extract() {
       | select(($backup | map(.name) | sort) == (if $mode == "light" or $mode == "dark" or $mode == "night" then
             ["backup-\($mode)-export", "backup-\($mode)-huckleberry", "backup-\($mode)-restore"] else [] end))
       | [.[] | select(.testIdentifier | endswith($test_id)) | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>account-" + $mode + "-(?:signin|delete))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>account-" + $mode + "-(?:tabs|settings|signin|signed-in|delete|delete-erase))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}] as $account
-      | select(($account | map(.name) | sort) == (if $mode | IN("light", "dark", "night", "ax") then
-            ["account-\($mode)-delete", "account-\($mode)-signin"] else [] end))
+      | select(($account | map(.name) | sort) == (
+          (if $mode | IN("light", "dark", "night") then ["delete", "delete-erase", "settings", "signed-in", "signin", "tabs"]
+           elif $mode == "ax" then ["delete", "signin"]
+           elif $mode | startswith("contrast-") then ["delete"] else [] end) | map("account-\($mode)-\(.)")))
       | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle(?:-bottom)?|nursing|pumping(?:-bottom)?|both(?:-bottom)?|bottle-sheet|pump-sheet|pump-after-stop|save-failed|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | map(select(.page | test("^[1-8]$"))) as $pages
       | ($pages | group_by(.screen)) as $groups
-      | select(($groups | map(.[0].screen)) == (if $mode | startswith("contrast-") then ["quick-log"]
+      | select(($groups | map(.[0].screen)) == (if $mode == "contrast-dark" then []
+          elif $mode | startswith("contrast-") then ["quick-log"]
           else ["growth", "quick-log", "timeline"] end))
-      | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
+      | select(if $mode | IN("contrast-light", "contrast-night") then ($pages | map(.page)) == ["1"] else true end)
       | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
+      | select(if $mode == "light" or $mode == "night" then
+          any($pages[]; .screen == "growth" and .page == "2") else true end)
       | map(select(.page == "practice")) as $practice
       | select(($practice | map(.screen) | sort) ==
           (if $mode == "night-ax" or ($mode | startswith("contrast-"))
@@ -190,7 +202,7 @@ extract() {
       | select($states == (if $mode == "light" or $mode == "dark" or $mode == "night" then
            ["both", "both-bottom", "bottle-sheet", "idle", "nursing", "pump-after-stop", "pump-sheet", "pumping", "pumping-bottom"]
            + (if $mode == "dark" then [] else ["save-failed"] end)
-          elif $mode == "ax" then ["nursing"]
+          elif $mode == "ax" then ["both-bottom", "nursing"]
           elif $mode == "night-ax" then ["both-bottom", "idle-bottom"]
           else [] end))
       | map(select(.screen == "quick-log" or .page == "practice" or (.page | test("^[1-8]$"))))
@@ -203,13 +215,16 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testSyntheticWidgets()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-home-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-home-(small|medium|large)-(idle|running)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
-      | select(map(.name) == ["widget-home-dark", "widget-home-light"])
+      | select(map(.name) == ([
+          ("small", "medium", "large") as $size | ("idle", "running") as $state
+          | ("light", "dark") | "widget-home-\($size)-\($state)-\(.)"
+        ] | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need one Home Screen PNG per appearance (Lock Screen: #358)."
+      echo "::error::Widget evidence blocked: need 12 Home Screen PNGs (size × feed state × appearance)."
       exit 1
     fi
     copy "$source" "$shots"

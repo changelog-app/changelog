@@ -76,6 +76,7 @@ Names match `pebble-tokens.json > color`. Build a `PebblePalette` struct with on
 | `tabSelected` | `#2E2418` | `#F5EADB` | `#E8A15E` | Tab tint |
 
 Other colors:
+- The Delete account confirmation uses `stopLabel` on `stopFill` at both contrast settings, with the Stop outline at night.
 - `tabSelectedFill` is the selected-tab highlight used in the mockups. With the native tab bar, set only `.tint(palette.tabSelected)` and let the system draw the selection.
 - `mockGlassBar` is how the mockups fake the Liquid Glass bar. Use the native bar.
 - `controlOutline` (night only, `#7F5227`) is the 1.5 pt outline drawn inside every raised control at night.
@@ -220,10 +221,10 @@ Pebble's capsule and tray rules:
 | Waiting to sync | `icloud.and.arrow.up` |
 | Sync failed / save failed | `exclamationmark.circle` |
 | Retry | `arrow.counterclockwise` |
-| Caregivers (More) | `person.2` |
+| Caregivers (Settings): invite a partner or scan their QR | `person.2` |
 | Add entry (Timeline nav) | `plus` |
 | Disclosure | `chevron.right` |
-| Tabs | Today `clock`, Timeline `list.bullet`, Growth `chart.line.uptrend.xyaxis`, More `ellipsis` |
+| Tabs | Today `clock`, Timeline `list.bullet`, Growth `chart.line.uptrend.xyaxis` |
 
 The custom glyphs are 24 × 24 outline paths with a 1.8 stroke and round caps and joins. Two ways to use them:
 - **Preferred:** turn them into custom SF Symbols with the SF Symbols app's template, so they follow Dynamic Type and weight.
@@ -233,9 +234,20 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 
 ## 10. Screens
 
+### Caregivers (Settings)
+
+With real-data sync off, label the journal “Practice journal” and keep Today
+on the local journal. Show the invite as a QR with a text countdown. VoiceOver
+reads the time remaining, never the code. After expiry, offer “New code”.
+
+Scanning asks the partner to sign in and choose a display name. Show “Waiting
+for approval” until the owner approves. Then show the count and date range
+of local entries before offering Add or Archive. Explain that archived entries
+stay off the shared timeline and can be exported from Settings > Export backup.
+
 ### Today (Quick log), with a feed running
 
-Today offers "Add note". Find Caregivers in More. Show
+Today offers "Add note". Find Caregivers in Settings. Show
 the start time and record ages without attribution or sync status. Debug
 practice mode adds the caregiver and sync state to each entry. Records
 stay read-only except a pump missing its amount: tap it to add the amount.
@@ -318,8 +330,13 @@ Section rules:
 
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
 Growth lists measurements newest first. Show only the recorded weight, length
-and head circumference. Use kg/cm or lb/in according to the caregiver's
-choice. No charts, percentiles or judgments. Use the `plus` button to add
+and head circumference. Per the [owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656),
+show a Metric / Imperial switch above the list, even when empty. Leave `screenMargin`
+above the switch and between the switch and the measurement tray. The switch sets the same
+display units as Settings for both Growth and Timeline. Use kg/cm or lb/in with
+at most two decimal places. Drop trailing zeros. VoiceOver reads the same values.
+The editor defaults to the display units; changing input units leaves the list alone.
+No charts, percentiles or judgments. Use the `plus` button to add
 a measurement; tap a row to edit or remove it.
 
 Today and Timeline can add a note. Timeline shows the text inline and wraps
@@ -336,18 +353,20 @@ notifications and Siri.
 
 Sections, in order:
 
-1. **Next feed estimate** (`settingsEstimate`). Defaults to Off (`0` in
+1. **Account and sharing.** Account (`settingsAccount`) shows its status.
+   Caregivers (`settingsCaregivers`) opens the sharing page.
+2. **Next feed estimate** (`settingsEstimate`). Defaults to Off (`0` in
    `nextFeedIntervalMinutes`). Turning it on from Off writes `180` (3 h).
    Enabling an already-on estimate keeps its interval. Show the picker only
    while on: 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h.
-2. **Display.** Night palette: Off, On or Automatic. Keep `nightPalette`.
-3. **Units.** Bottle: mL or fl oz (`bottleVolumeUnit`). Growth: kg and cm
-   or lb and in (`growthUnits`). Entry sheets and backup use the same keys.
-4. **Data.** Export backup (`settingsExport`) and Restore backup
+3. **Display.** Night palette: Off, On or Automatic. Keep `nightPalette`.
+4. **Units.** Bottle: mL or fl oz (`bottleVolumeUnit`). Growth: kg and cm
+   or lb and in (`growthUnits`). Backup includes both preferences.
+5. **Data.** Export backup (`settingsExport`) and Restore backup
    (`settingsRestore`) push shared backup screens. Offer Import from
    Huckleberry when available.
-5. **About.** Show "Version X (Y)" (`versionFooter`) here, not on Today.
-   Show sync status when sync exists, independent of More tab diagnostics.
+6. **About.** Show "Version X (Y)" (`versionFooter`), then the account status
+   (`diagnosticsAccount`). Show sync status when sync exists.
    Show "Last backup shared" with its time when known.
 
 Keep all existing preference keys and values. The only new key is
@@ -356,9 +375,10 @@ It stays on device, out of backups and sync. Sharing does not prove a file
 can be restored.
 
 Copy diagnostics (`copyDiagnostics`) is optional and user-initiated. Copy only
-app version, build, iOS version, sync state (`off`, `synced`, `waiting`, `failed`)
-and whether a backup was shared (yes/no). No journal content, timestamps,
-counts, preferences, names, notes, device name or IDs. Keep the pasteboard
+app version, build, iOS version, sync state (`off`, `synced`, `waiting`, `failed`),
+whether a backup was shared (yes/no), and the [account state word](account-addendum.md#about-section)
+([owner choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
+No journal content, timestamps, counts, preferences, names, notes, device name or IDs. Keep the pasteboard
 local to the device and expire the copy after 10 minutes.
 
 ### Huckleberry import
@@ -449,26 +469,36 @@ confirmation. Use the active Pebble palette throughout.
 - Label "Add note" on Today and "Add entry" on Timeline.
 
 ### Tab bar
-- Native `TabView` with the `Tab` API: Today, Timeline, Growth and More.
-  More holds Caregivers, Account and Diagnostics
-  ([owner choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040)).
+- Native `TabView` with the `Tab` API: Today, Timeline and Growth.
+  The Today gear opens Settings ([#345](https://github.com/changelog-app/changelog/issues/345)).
 - `.tint(palette.tabSelected)`. At night, set inactive icons and labels to `tabInactive` (`#A87244`) in all tab item layouts, for both standard and scroll-edge appearances. Restore both appearances when leaving night. Keep the native glass background.
 - iOS 26 Liquid Glass ignores `unselectedItemTintColor` and normal-state appearance colours. Unselected items keep system vibrancy, near-white over the night background. #300 measured 3600 near-white pixels in Timeline and Growth, unchanged across image swap, glyph tint and appearance. The night tab check covers app-drawn pixels: the selected item is amber, and the bar outside unselected items has no near-white.
 
-### Home Screen widget (systemSmall)
-- Background: `.containerBackground(palette.surfaceRaised, for: .widget)`. Follow system light or dark appearance.
-- Rows (times only, no amounts or sides):
-  - "Changelog" (caption, `textSecondary`).
-  - Nursing glyph, "Feed started" and elapsed time while running; otherwise "Last feed" and time ago.
-  - Diaper glyph, "Diaper", "45m ago".
+### Home Screen widget
+Care times is read-only. Tap anywhere to open Today. Use `.containerBackground(palette.surfaceRaised, for: .widget)`
+in system light and dark appearance. Mark all care data `.privacySensitive()`.
+VoiceOver reads each section as one summary. Use text styles and layouts that fit larger type.
+
+- Small (`systemSmall`), including StandBy: "Changelog" caption, feed and diaper glyphs.
+  Show only times: "Feed started" with elapsed minutes while nursing, otherwise "Last feed" with time ago.
+- Medium (`systemMedium`): last feed on the left, with time ago, kind and nursing side or bottle amount.
+  A running feed replaces it: "Nursing, left · 12 min". On the right, show the last diaper time.
+  Add "Next feed estimate: around 3:40 PM" only when the shared interval rule yields an estimate.
+  Hide the estimate while nursing or when the interval is off.
+- Large (`systemLarge`): medium layout on top. Below, show today's feed count, bottle total in
+  the selected unit, and wet and dirty diaper counts. Show up to five recent entries,
+  newest first: nursing, bottle or diaper glyph and clock time only.
+
+All families use whole minutes: "just now" under a minute, "12 min ago", "2 h 15 min ago",
+even "26 h 5 min ago". Never show seconds or an estimate countdown. Use "No entries yet."
+for an empty journal and "Unavailable" when the snapshot cannot be read.
 
 ### Lock Screen widget (accessoryRectangular)
 - Opt-in through the widget gallery. System rendered, no glyphs. Two rows:
   - "Feed started" and elapsed time, or "Last feed" and time ago.
   - "Last change" / "8 min ago".
 - Mark the values `.privacySensitive()`, so they redact when the user has turned on hiding data on the locked screen.
-- Both families: "No entries yet." for an empty journal; "Unavailable" when the snapshot cannot be read.
-  Leave the estimate row for later ([recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823)).
+- Keep feed details, estimates, totals and recent entries off the Lock Screen.
 
 ## 12. Motion
 
@@ -562,7 +592,7 @@ Measured with the WCAG 2.x formula on the token colors. Targets are this product
 | Chip glyph on chip | 3:1 | 6.6 | 7.5 | 8.3 |
 | Log button label | 4.5:1 | 14.4 | 13.5 | 9.7 |
 | Log button glyph | 3:1 | 5.9 | 8.9 | 9.7 |
-| Stop label on Stop | 4.5:1 | 6.1 | 9.3 | 8.5 |
+| Stop or Delete account label on Stop fill | 4.5:1 | 6.1 | 9.3 | 8.5 |
 | Estimate outline on background | 3:1 | 3.2 | 3.3 | 3.2 |
 | Inactive tab label on mock glass bar | 4.5:1 | 7.2 | 7.7 | 4.9 |
 | Night control outline on background | 3:1 | n/a | n/a | 3.1 |
@@ -584,7 +614,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
   - Then show records and the estimate.
 - **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
-- **Bottom accessory:** pin Switch and the active Stop controls above the tab bar. Stack them when they do not fit side by side. Keep them tappable without scrolling, including when nursing and pumping run together.
+- **Bottom accessory:** pin Switch and the active Stop controls above the tab bar. Stack them when they do not fit side by side. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling, including when nursing and pumping run together.
 - **AX tray:** Today, Timeline and Growth use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
 - **Tab bar:** native, with Large Content Viewer.
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with both timers running.

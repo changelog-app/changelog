@@ -1,5 +1,6 @@
 import Core
 import Foundation
+import Synchronization
 import WidgetKit
 
 #if canImport(UIKit)
@@ -7,8 +8,6 @@ import WidgetKit
 #endif
 
 #if DEBUG && targetEnvironment(simulator)
-  import Synchronization
-
   final class SyntheticSaveScenario: Sendable {
     enum Fault { case beforeAppend, afterAppend }
 
@@ -53,6 +52,10 @@ enum CareJournal {
   static let shared = Journal(
     url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appending(path: "CareJournal/events.jsonl"))
+
+  static func prepareForEdits(_ journal: isolated Journal) throws {
+    if journal === shared { try journal.upgradeGrowthStorage() }
+  }
 }
 
 enum CommitResult: Equatable, Sendable {
@@ -68,22 +71,87 @@ enum CommitResult: Equatable, Sendable {
 }
 
 struct SnapshotPublisher: Sendable {
+  private final class PublicationGate: Sendable {
+    let activeErases = Mutex(0)
+  }
+
+  private let gate = PublicationGate()
+  private static let reloadPending = Mutex(false)
+  static let disabled = Self(write: { _ in }, reload: {}, enabled: false)
+
   let write: @Sendable (WidgetSnapshot) throws -> Void
-  let reload: @Sendable () -> Void
+  var reload: @Sendable () -> Void
   var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
+  var preferences: @Sendable () -> (intervalMinutes: Int, volumeUnit: VolumeUnit) = {
+    Self.preferences(in: .standard)
+  }
+  private(set) var enabled = true
+  var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
+
+  static func preferences(in defaults: UserDefaults) -> (
+    intervalMinutes: Int, volumeUnit: VolumeUnit
+  ) {
+    let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
+    return (defaults.integer(forKey: "nextFeedIntervalMinutes"), unit ?? .milliliters)
+  }
 
   static let live = Self(
     write: { try CareWidgetFile.write($0) },
-    reload: { WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind) },
+    reload: requestReload,
     publishNursingRunning: NursingRunningFlag.publish)
 
+  static func reloadNow() {
+    WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+  }
+
+  func finishPublication() async {
+    await withCheckedContinuation { continuation in
+      queue.async { continuation.resume() }
+    }
+  }
+
+  func pausePublication() {
+    gate.activeErases.withLock { $0 += 1 }
+  }
+
+  func resumePublication() {
+    gate.activeErases.withLock { $0 -= 1 }
+  }
+
+  private static func requestReload() {
+    let scheduled = reloadPending.withLock { pending in
+      defer { pending = true }
+      return pending
+    }
+    guard !scheduled else { return }
+    live.queue.asyncAfter(deadline: .now() + .milliseconds(250)) {
+      reloadPending.withLock { $0 = false }
+      reloadNow()
+    }
+  }
+
   func publish(_ events: [CareEvent]) {
-    publish(Core.Summary(events: events))
+    enqueue { writeSummary(Core.Summary(events: events)) }
   }
 
   func publish(_ summary: Core.Summary) {
+    enqueue { writeSummary(summary) }
+  }
+
+  private func enqueue(_ write: @escaping @Sendable () -> Void) {
+    guard enabled else { return }
+    gate.activeErases.withLock { count in
+      if count == 0 { queue.async(execute: write) }
+    }
+  }
+
+  private func writeSummary(_ summary: Core.Summary) {
+    guard gate.activeErases.withLock({ $0 == 0 }) else { return }
     publishNursingRunning(summary.openNursing != nil)
-    let snapshot = WidgetSnapshot(summary: summary, generatedAt: .now)
+    let settings = preferences()
+    let snapshot = WidgetSnapshot(
+      summary: summary, generatedAt: .now, intervalMinutes: settings.intervalMinutes,
+      volumeUnit: settings.volumeUnit)
     do {
       try write(snapshot)
       reload()
@@ -109,6 +177,7 @@ enum CareLog {
     protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
   ) async -> CommitResult {
     do {
+      try CareJournal.prepareForEdits(journal)
       let choice = try milk ?? Core.Summary(events: journal.load()).lastMilkType
       try journal.append(CareEvent(kind: .bottle(amount: amount, milk: choice)))
       _ = try? load(journal: journal, publisher: publisher)
@@ -124,13 +193,13 @@ enum CareLog {
     nursingID: UUID?, pumpID: UUID?, at date: Date, journal: isolated Journal,
     publisher: SnapshotPublisher
   ) throws -> [CareEvent] {
+    try CareJournal.prepareForEdits(journal)
     let stops = try journal.stopObserved(nursingID: nursingID, pumpID: pumpID, at: date)
     if !stops.isEmpty { _ = try? load(journal: journal, publisher: publisher) }
     return stops
   }
 
-  // Keep the read, snapshot write and reload in one journal actor turn. A later
-  // shortcut save cannot publish first and then be overwritten by this snapshot.
+  // Enqueue in journal order so a later shortcut save cannot be overwritten.
   static func load(
     journal: isolated Journal, recovering event: CareEvent? = nil, publisher: SnapshotPublisher?
   ) throws -> [CareEvent] {
@@ -146,6 +215,7 @@ enum CareLog {
   ) async -> CommitResult {
     do {
       do {
+        try CareJournal.prepareForEdits(journal)
         #if DEBUG && targetEnvironment(simulator)
           let fault = SyntheticSaveScenario.current?.takeFault(for: event, in: journal)
           if fault == .beforeAppend { return .notConfirmed }

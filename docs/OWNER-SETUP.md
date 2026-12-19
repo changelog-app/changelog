@@ -91,9 +91,11 @@ the `factory:critic-skipped` label, which Factory status shows.
 lists only what needs your attention, plus a count of work that's moving
 normally. Canary results and the weekly digest arrive there as comments.
 The canary runs every day until the autonomy gate on #84 first passes, then
-only on Mondays (UTC). **Decisions** holds your questions and stall alerts: after four
-hours without progress, the factory posts one card for the oldest eligible
-item, saying when progress stopped and what it checked.
+only on Mondays (UTC). **Decisions** holds your questions, privacy alerts and
+Agent QA redesign calls, and only those mention you. Since 2026-12-18, stall
+alerts go to Factory status as one line without a mention: after four hours
+without progress, the factory notes the oldest eligible item, when progress
+stopped and what it checked.
 
 GitHub's scheduled runs aren't firing right now, so a Copilot Automation
 called **Factory heartbeat (user)** wakes the factory once a day at 14:00 UTC.
@@ -401,7 +403,7 @@ tracking. Adding the signing capabilities alone doesn't send journal entries.
 Real entries stay on the phones until you finish this.
 
 1. Install the latest TestFlight build on both phones.
-2. On one phone open More > Caregivers > Try sharing with practice entries,
+2. On one phone tap the gear on Today, then Caregivers > Try sharing with practice entries,
    then show the code. Scan it on the other phone and approve it.
 3. Work through the checklist with practice entries only: start nursing while
    the other phone is open, locked, swiped closed, in Low Power Mode, in Sleep

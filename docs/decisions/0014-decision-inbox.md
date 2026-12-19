@@ -56,3 +56,8 @@ checks each; a disagreement shows both cases and the factory's pick stands
 unless the question is an owner class. High-risk and sensitive-area guards
 above stay; their card asks an owner-class question. No override machinery:
 the owner asks the coordinator for follow-ups.
+
+Owner 2026-12-18 (coordinator relay; "No progress" pings did not help): factory-health notes leave #79. Four-hour
+stall and autonomy-gate failures become one #147 line, same `factory-health` marker and dedupe, no @mention; the
+coordinator watches #147. #79 and its @mention stay for owner classes: decisions, privacy revert, Agent QA redesign
+(design, [ADR 0018](0018-agent-qa.md)), anything the factory can't fix itself.

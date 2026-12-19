@@ -51,13 +51,27 @@ Older bottles decode without a milk type. Builds predating pumping cannot
 read journals containing pump events.
 
 ## Widget snapshot
-[Recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823):
-share dates only: running nursing start, latest feed start, latest diaper and
-snapshot generation time. After journal verification, atomically replace
+[Recorded choice A on #359](https://github.com/changelog-app/changelog/issues/359#issuecomment-7796461196)
+amends [#230 choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823)
+for the local App Group file only. Keep the four dates: running nursing start,
+latest feed start, latest diaper and snapshot generation time. Allow these optional fields:
+
+- Running nursing side; last feed date and kind with nursing side or bottle amount.
+- Next-feed estimate as a date, only when the interval yields an estimate.
+- Local day, feed count, bottle volume total, wet count and dirty count; preferred volume unit.
+- Up to five recent nursing, bottle or diaper entries, each with kind and date only.
+- A Boolean identifying synthetic practice data. Practice saves and partner merges do not
+  publish snapshots. In practice, show “Practice” without care data until a practice-only
+  source exists. Never fall back to the real snapshot
+  ([#289 choice A](https://github.com/changelog-app/changelog/issues/289#issuecomment-7751059348)).
+
+Never include notes, pump or growth entries, names or milk type. Read older files
+without these optional fields. Lock Screen and StandBy show only times;
+the remote `widget-summary` stays times-only. After journal verification, atomically replace
 `Library/Application Support/WidgetSnapshot/snapshot.json` in the App Group
 and request a widget reload. Exclude the directory from backups. Protect the
 file with `completeUntilFirstUserAuthentication`. A snapshot failure does not
-undo a journal save. Widgets follow system appearance. Defer the estimate row.
+undo a journal save. Widgets follow system appearance.
 
 ## Timeline corrections
 Append corrections against the original entry ID (start ID for timed sessions).
@@ -73,10 +87,23 @@ caregivers this before deletion. Follow-up: design a purge for deleted
 data, including what happens to existing backups.
 
 ## Growth and notes
-[Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
-keep measurements in their entered units in the same journal. Store only
-the growth unit preference in `UserDefaults`. Convert for display. Notes
-and measurements use Timeline corrections and the same deletion policy:
+[Owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656)
+amends [choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
+store weight in grams, length and head circumference in centimeters. Do not round on save.
+Growth and Settings share the `growthUnits` display preference. Growth and Timeline
+use it for every measurement. The editor starts in those units; its picker changes input only.
+
+[Recorded choice B on #377](https://github.com/changelog-app/changelog/issues/377#issuecomment-7805919887):
+run an explicit one-time local upgrade of existing measurements, including correction history.
+Keep a protected copy of the original journal for seven days. If conversion would overflow,
+keep the original quantity. Choice B replaces the no-rewrite default in
+[plan item 3](https://github.com/changelog-app/changelog/issues/377#issuecomment-7804976320).
+It does not authorize conversion on journal reads, export, restore or sync.
+Those operations keep the stored form, including mixed units. Only Huckleberry
+reimport compares legacy pounds with imported grams by exact conversion.
+See the [pre-grams reader check](../backup-format.md#downgrade-check) for downgrade limits.
+
+Notes and measurements use Timeline corrections and the same deletion policy:
 removal hides the entry, but does not erase its original or edited values.
 Never include notes in Siri replies, widgets or Lock Screen content.
 Earlier builds cannot read journals containing these new event kinds.

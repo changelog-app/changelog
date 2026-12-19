@@ -1,23 +1,6 @@
 import Core
 import SwiftUI
 
-enum SheetVolume {
-  static func parse(_ text: String, unit: VolumeUnit, locale: Locale) -> Volume? {
-    let parts = text.components(separatedBy: locale.decimalSeparator ?? ".")
-    guard !text.isEmpty, parts.count <= 2,
-      parts.allSatisfy({ $0.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains) }),
-      let value = try? Double(text, format: .number.locale(locale), lenient: false),
-      value.isFinite, value > 0
-    else { return nil }
-    return Volume(value: value, unit: unit)
-  }
-
-  static func text(_ volume: Volume, in unit: VolumeUnit, locale: Locale) -> String {
-    volume.value(in: unit).formatted(
-      .number.locale(locale).grouping(.never).precision(.significantDigits(1...15)))
-  }
-}
-
 struct MilkTypeControl: View {
   @Binding var milk: MilkType?
   var showsClearButton = false
@@ -84,6 +67,7 @@ struct AmountControl: View {
   @Binding var amount: String
   @Binding var unit: VolumeUnit
   let kind: Kind
+  let validation: SheetVolume.Validation
   var suggestion: Volume?
   var caption: String?
   let fieldID: String
@@ -99,8 +83,11 @@ struct AmountControl: View {
   @FocusState private var focused: Bool
 
   private var isEditing: Binding<Bool> { editing ?? $localEditing }
-  private var volume: Volume? { SheetVolume.parse(amount, unit: unit, locale: locale) }
-  private var maximum: Double { unit == .milliliters ? 500 : 16 }
+  private var volume: Volume? {
+    if case .tooLarge(let entered) = validation { return entered }
+    return validation.volume
+  }
+  private var maximum: Double { Double(SheetVolume.maximum(for: unit)) }
   private var step: Double { unit == .milliliters ? 10 : 0.5 }
   private var presets: [Int] {
     if unit == .milliliters { return kind == .bottle ? [60, 90, 120, 150] : [60, 90, 120] }
@@ -123,6 +110,7 @@ struct AmountControl: View {
             .accessibilityIdentifier(fieldID)
           Button {
             finishEditing()
+            if let hint = validation.hint { AccessibilityNotification.Announcement(hint).post() }
           } label: {
             Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
           }
@@ -136,12 +124,10 @@ struct AmountControl: View {
       if let caption {
         Text(caption).font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
       }
-      if !amount.isEmpty && volume == nil {
-        Label(
-          "Enter an amount greater than zero, or leave it blank.",
-          systemImage: "exclamationmark.circle"
-        )
-        .font(Pebble.TypeStyle.rowSubtitle)
+      if let hint = validation.hint {
+        Label(hint, systemImage: "exclamationmark.circle")
+          .font(Pebble.TypeStyle.rowSubtitle)
+          .fixedSize(horizontal: false, vertical: true)
       }
       chips
       if !amount.isEmpty {
@@ -249,6 +235,7 @@ struct AmountControl: View {
   }
 
   private var chips: some View {
+    let suggestion = SheetVolume.suggested(self.suggestion, in: unit)
     let layout =
       typeSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(spacing: Pebble.Size.AmountChip.gap))
@@ -256,11 +243,10 @@ struct AmountControl: View {
     return layout {
       if let suggestion {
         let text = SheetVolume.text(suggestion, in: unit, locale: locale)
-        if let value = SheetVolume.parse(text, unit: unit, locale: locale)?.value {
-          chip(
-            text: text, title: "Last: \(number(value))", label: "Last pump, \(spoken(value))",
-            id: "lastPumpAmount")
-        }
+        let value = suggestion.value(in: unit)
+        chip(
+          text: text, title: "Last: \(number(value))", label: "Last pump, \(spoken(value))",
+          id: "lastPumpAmount")
       }
       ForEach(presets, id: \.self) { value in
         let text = number(Double(value))
@@ -270,7 +256,8 @@ struct AmountControl: View {
   }
 
   private func chip(text: String, title: String, label: String, id: String) -> some View {
-    let selected = volume != nil && volume == SheetVolume.parse(text, unit: unit, locale: locale)
+    let selected =
+      volume != nil && volume == SheetVolume.parse(text, unit: unit, locale: locale).volume
     return Button {
       amount = text
       finishEditing()

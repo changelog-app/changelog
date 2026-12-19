@@ -31,6 +31,9 @@ final class ShippedFlowsTests: XCTestCase {
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.app.staticTexts["No entries yet."])
     }
+    tour.step("widget-opens-today") {
+      try widgetLinks(tour)
+    }
     settings(tour)
     account(tour)
     practiceSync(tour)

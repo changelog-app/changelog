@@ -68,7 +68,7 @@ def revert(repo, before, after):
             "body": "Privacy check failed on a push to `main`. This PR restores the previous tree. Owner review required.",
         })["number"]
     app("POST", f"{root}/issues/{number}/labels", {"labels": LABELS})
-    card(repo, f"privacy:{after}", "privacy check failed", f"Opened #{number} to restore the previous tree.")
+    card(repo, f"privacy:{after}", "privacy check failed", f"Opened #{number} to restore the previous tree.", owner=True)
     return number
 
 

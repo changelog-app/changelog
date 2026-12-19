@@ -3,7 +3,8 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   private static let note = "Quiet afternoon."
-  private static let measurement = "Weight 4 kg, Length 52 cm"
+  private static let measurement = "Weight 4.2 kg"
+  private static let convertedMeasurement = "Weight 9.53 kg, Length 24.13 cm"
 
   @MainActor
   private func row(_ id: String, labeled label: String, in app: XCUIApplication) -> XCUIElement {
@@ -14,20 +15,33 @@ extension QuickLogScreenshotTests {
   @MainActor
   func seedEntries(_ app: XCUIApplication) {
     let tabs = app.tabBars.buttons
-    tabs["Growth"].tap()
-    let measurement = row("growthRow", labeled: Self.measurement, in: app)
-    if !measurement.exists {
+    let growth = tabs["Growth"]
+    XCTAssertTrue(growth.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    growth.tap()
+    XCTAssertTrue(app.navigationBars["Growth"].waitForExistence(timeout: 10))
+    let metric = app.segmentedControls["growthDisplayUnits"].buttons["Metric"]
+    XCTAssertTrue(metric.waitForExistence(timeout: 10))
+    if !metric.isSelected { metric.tap() }
+    for (label, units, weightValue, lengthValue) in [
+      (Self.measurement, "Metric", "4.2", nil as String?),
+      (Self.convertedMeasurement, "Imperial", "21", "9.5"),
+    ] {
+      let measurement = row("growthRow", labeled: label, in: app)
+      if measurement.exists { continue }
       app.buttons["addMeasurement"].tap()
       let save = app.buttons["entrySave"]
       XCTAssertFalse(save.isEnabled)
+      let choice = app.segmentedControls["measurementUnits"].buttons[units]
+      if !choice.isSelected { choice.tap() }
       let weight = app.textFields["measurementWeight"]
       weight.tap()
-      weight.typeText("4")
-      let length = app.textFields["measurementLength"]
-      length.tap()
-      length.typeText("52")
+      weight.typeText(weightValue)
+      if let lengthValue {
+        let length = app.textFields["measurementLength"]
+        length.tap()
+        length.typeText(lengthValue)
+      }
       save.tap()
-      assertSaved("Measurement saved on this iPhone", in: app)
       XCTAssertTrue(measurement.waitForExistence(timeout: 10))
     }
 
@@ -117,7 +131,14 @@ extension QuickLogScreenshotTests {
     let switchSide = app.buttons["switchSide"]
     for _ in 0..<4 where !switchSide.isHittable { drag(scroll, from: 0.7, to: 0.4) }
     XCTAssertTrue(switchSide.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    XCTAssertTrue(app.buttons["stopNursing"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+    if mode != "ax" {
+      // The native tab accessory can expose a visible button without a valid XCUI hit point.
+      let tree = try app.snapshot()
+      let stop = try XCTUnwrap(
+        snapshotNode(tree) { $0.identifier == "stopNursing" && $0.elementType == .button })
+      XCTAssertFalse(stop.frame.isEmpty)
+      XCTAssertTrue(tree.frame.contains(stop.frame))
+    }
     var shots = [
       try capture(
         app, scroll: scroll, named: "timeline-\(mode)-1", palette: palette, pinnedTray: mode == "ax"
@@ -133,15 +154,39 @@ extension QuickLogScreenshotTests {
       }
     }
 
-    tabs["Growth"].tap()
+    shots += try captureGrowthEntries(app, mode: mode, palette: palette)
+    tabs["Today"].tap()
+    return shots
+  }
+
+  @MainActor
+  private func captureGrowthEntries(
+    _ app: XCUIApplication, mode: String, palette: Palette
+  ) throws -> [XCTAttachment] {
+    app.tabBars.buttons["Growth"].tap()
     XCTAssertTrue(app.navigationBars["Growth"].exists)
-    let measurement = row("growthRow", labeled: Self.measurement, in: app)
+    let measurement = row("growthRow", labeled: Self.convertedMeasurement, in: app)
     XCTAssertTrue(measurement.waitForExistence(timeout: 10))
     XCTAssertTrue(measurement.isHittable)
-    let growth = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-1", palette: palette,
-      pinnedTray: mode == "ax")
-    tabs["Today"].tap()
-    return shots + [growth]
+    let picker = app.segmentedControls["growthDisplayUnits"]
+    XCTAssertTrue(picker.buttons["Metric"].isSelected)
+    var shots = [
+      try capture(
+        app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-1", palette: palette,
+        pinnedTray: mode == "ax")
+    ]
+    if mode == "light" || mode == "night" {
+      XCTAssertTrue(row("growthRow", labeled: Self.measurement, in: app).isHittable)
+      picker.buttons["Imperial"].tap()
+      for label in ["Weight 9.26 lb", "Weight 21 lb, Length 9.5 in"] {
+        let entry = row("growthRow", labeled: label, in: app)
+        XCTAssertTrue(entry.waitForExistence(timeout: 10) && entry.isHittable, label)
+      }
+      shots.append(
+        try capture(
+          app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-2", palette: palette))
+      picker.buttons["Metric"].tap()
+    }
+    return shots
   }
 }

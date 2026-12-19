@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from urllib.parse import quote
 
 from scripts import ci_paths
@@ -189,6 +190,11 @@ def pushed(p):
         raise ValueError("Cannot verify current head push")
     return datetime.fromisoformat(activity["timestamp"])
 
+def session_mark(event):
+    """#409 20:08Z: a session that died ends with `copilot_work_finished_failure`; that still ends it (parity)."""
+    return "copilot_work_finished" if event == "copilot_work_finished_failure" else event
+
+
 def finished(n, p):
     events = api(f"issues/{n}/timeline?per_page=100", pages=True)
     work = sorted((e for e in events if e["event"].startswith("copilot_work_")), key=lambda e: e["created_at"])
@@ -196,9 +202,11 @@ def finished(n, p):
         return False
     times = [datetime.fromisoformat(e["created_at"]) for e in work]
     if (any(e["performed_via_github_app"]["id"] != 1143301 or
-            e["event"] != ("copilot_work_finished" if i % 2 else "copilot_work_started")
+            session_mark(e["event"]) != ("copilot_work_finished" if i % 2 else "copilot_work_started")
             for i, e in enumerate(work)) or any(a >= b for a, b in zip(times, times[1:]))):
         return False
+    if work[-1]["event"] != "copilot_work_finished":
+        return False  # Died (`_failure`) or unknown end: inactive, never done. Wait for a later success (#409).
     # A push after the last session (owner fix, conflict merge: #253) is fine; only a running session or a
     # pending @copilot request waits.
     if pushed(p) is None:
@@ -332,6 +340,8 @@ def removal_gate(p, q, rules):
     if (not re.fullmatch("[0-9a-f]{40}", group.get("oid") or "") or parents.get("totalCount") != 2 or len(nodes) != 2 or
             not all(re.fullmatch("[0-9a-f]{40}", c["oid"]) for c in nodes)):
         return "queue_unverified"
+    if p["head"]["sha"] == nodes[1]["oid"] and reason == "checks_timed_out":
+        return None if requeue_timed_out(p, event["createdAt"]) else f"queue_timed_out:{p['head']['sha']}"
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
         retry = requeue_starved(p, group["oid"], event["createdAt"], rules)
         return None if retry is True else f"queue_{'starved' if retry == 'wait' else 'failed'}:{p['head']['sha']}"
@@ -339,6 +349,26 @@ def removal_gate(p, q, rules):
     if last is None or last <= datetime.fromisoformat(event["createdAt"]):
         return "queue_unverified"
     return None
+
+def requeue_timed_out(p, removed_at):
+    """Owner 2026-12-18 (#385: dropped at 04:13Z for `checks_timed_out`, its merge group went green after, then sat 4 h
+    and went DIRTY): a Mac wait outran the queue's check timeout. Re-queue once per head, one #147 line. True
+    re-enqueues (also for the same removal after a lost enqueue); False holds."""
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
+        return False
+    head = p["head"]["sha"]
+    prefix = f"<!-- factory-requeue-timeout:v1:{head}:"
+    marker = f"{prefix}{removed_at} -->"
+    seen = [c for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True)
+            if c["user"]["id"] == 41898282 and prefix in (c["body"] or "")]
+    if any(marker in c["body"] for c in seen):
+        return True
+    if seen:
+        return False
+    note = f"Re-queued #{p['number']} at {head[:7]}: merge queue checks outran the queue's check timeout."
+    issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{note}\n\n{marker}"})
+    issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": note})
+    return True
 
 def issue_write(path, method, body):
     """Actions-token write; nested objects become `key[sub]=value` fields."""
@@ -603,12 +633,37 @@ def public_reason(row, reason):
     head, base = row["head"]["sha"], row["base"]["sha"]
     if not all(re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (head, base)):
         return "merge_error"
-    if reason in (f"queue_failed:{head}", f"queue_starved:{head}"):
+    if reason in (f"queue_failed:{head}", f"queue_starved:{head}", f"queue_timed_out:{head}"):
         return reason
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
                                                   "review_waiting", "review_fix", "closing_mismatch",
                                                   "batch_incomplete")]
     return reason if reason in codes else "stale_revision"
+
+
+SETTLE, SETTLE_POLL = 300, 20
+
+
+def settle(sleep=time.sleep, clock=time.monotonic):
+    """Copilot replies ~2 min before its session ends (#409: reply 21:26:39, `copilot_work_finished` 21:28:31) and
+    nothing else wakes the controller then, so the review request waited for cron (median 3.9 min, p75 8.2, up to
+    17.5; coordinator 2026-12-18). On a verified Copilot reply, wait <=5 min for that session to end, then reconcile."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "issue_comment":
+        return
+    with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
+        event = json.load(source)
+    issue, cid = event.get("issue") or {}, (event.get("comment") or {}).get("id")
+    if event.get("action") != "created" or "pull_request" not in issue or type(cid) is not int or cid <= 0:
+        return
+    c = api(f"issues/comments/{cid}")
+    if ((c.get("user") or {}).get("id") != 198982749 or (c.get("performed_via_github_app") or {}).get("id") != 1143301
+            or c.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{int(issue['number'])}"):
+        return
+    start = clock()
+    while ci_paths.working(api(f"issues/{int(issue['number'])}/timeline?per_page=100", pages=True)):
+        if clock() - start >= SETTLE:
+            return
+        sleep(SETTLE_POLL)
 
 
 def main():
@@ -619,6 +674,10 @@ def main():
     if not os.environ["GH_TOKEN"] or not isinstance(allowed, list) or not all(type(a) is str for a in allowed):
         raise SystemExit("Invalid merge credentials or author configuration")
     issue_token = os.environ.pop("ISSUE_TOKEN")
+    try:
+        settle()
+    except errors:
+        print("::warning::Copilot session settle skipped.")
     skipped, reasons = [], []
     for row in api("pulls?state=open&base=main&per_page=100", pages=True):
         n = row["number"]

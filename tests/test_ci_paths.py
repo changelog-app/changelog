@@ -1,9 +1,12 @@
 import os
+from pathlib import Path
 import re
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from scripts import ci_paths
+from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 ROOT = WORKFLOWS.parents[1]
@@ -46,21 +49,49 @@ class CiPathsTests(unittest.TestCase):
         with patch.dict(os.environ, {"GH_REPO": "o/r", **env}), patch.object(ci_paths, "gh", gh), \
                 patch("builtins.print") as printed:
             ci_paths.main(mode)
-        return printed.call_args.args[0]
+        lines = [c.args[0] for c in printed.call_args_list if "file" not in c.kwargs]
+        return lines[0] if len(lines) == 1 else lines
 
     def test_skip_only_when_no_trigger_path_changed_and_fails_closed(self):
         docs = [[{"filename": "docs/a.md"}, {"filename": "scripts/factory/x.py"}]]
         renamed = [[{"filename": "docs/a.md", "previous_filename": "App/a.swift"}]]
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
-        self.assertEqual(self.run_mode("skip", {"pulls/7/files": docs}, **pr), "skip=true")
-        self.assertEqual(self.run_mode("skip", {"pulls/7/files": renamed}, **pr), "skip=false")
-        self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "docs/a.md"}] * 3000]}, **pr), "skip=false")
+        skip = lambda responses, **env: self.run_mode("skip", responses, **env)[0]  # noqa: E731
+        self.assertEqual(skip({"pulls/7/files": docs}, **pr), "skip=true")
+        self.assertEqual(skip({"pulls/7/files": renamed}, **pr), "skip=false")
+        self.assertEqual(skip({"pulls/7/files": [[{"filename": "docs/a.md"}] * 3000]}, **pr), "skip=false")
+        # Owner 2026-12-18 Mac budget: supabase-only PRs skip Mac like docs/factory-only; Core-only still runs.
+        self.assertEqual(skip({"pulls/7/files": [[{"filename": "supabase/migrations/1.sql"}, {"filename": "docs/a.md"}]]}, **pr),
+                         "skip=true")
+        self.assertEqual(skip({"pulls/7/files": [[{"filename": "Packages/Core/Sources/Core/Feed.swift"}]]}, **pr), "skip=false")
         group = {"EVENT": "merge_group", "BASE_SHA": "b" * 40, "HEAD_SHA": "c" * 40}
         compare = f"compare/{'b' * 40}...{'c' * 40}"
-        self.assertEqual(self.run_mode("skip", {compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
-        self.assertEqual(self.run_mode("skip", {compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), "skip=false")  # API error → run ci-ios.
+        self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
+        self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
+        self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "screens=true"])  # API error → run all.
+
+    def test_screens_run_only_for_paths_that_draw(self):
+        # Owner 2026-12-18 Mac budget. Data: #271, #308, #351, #394 of the last 30 idea PRs touched no screen path.
+        root = Path(__file__).resolve().parents[1]
+        read = lambda path: (root / path).read_text() if (root / path).exists() else None  # noqa: E731
+        for path, draws in (("App/QuickLogView.swift", True), ("App/QuickLogStore.swift", False),
+                            ("App/SyncClient.swift", False), ("App/Pebble/PebbleTokens.swift", True),
+                            ("App/Assets.xcassets/AccentColor.colorset/Contents.json", True),
+                            ("App/Gone.swift", True), ("Widgets/Anything.swift", True), ("QuickLogUITests/X.swift", True),
+                            ("AppTests/SettingsTests.swift", False), ("Packages/Core/Sources/Core/Feed.swift", False),
+                            ("QATour/QATour.swift", False), ("supabase/functions/x.ts", False), ("project.yml", True),
+                            (".github/workflows/ci.yml", True), ("scripts/ci-ios.sh", True), ("docs/PRODUCT.md", False)):
+            with self.subTest(path=path):
+                self.assertIs(ci_paths.screen(path, read), draws)
+        self.assertTrue(ci_paths.screens(None))
+        self.assertFalse(ci_paths.screens(["App/QuickLogStore.swift", "AppTests/A.swift", "docs/a.md"], read))
+        pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
+        with patch.object(ci_paths, "read_file", read):
+            self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/SyncClient.swift"}]]}, **pr),
+                             ["skip=false", "screens=false"])
+            self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/QuickLogView.swift"}]]}, **pr),
+                             ["skip=false", "screens=true"])
 
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
         sha, tested = "c" * 40, "a" * 40
@@ -102,7 +133,7 @@ class DebounceTests(unittest.TestCase):
             if isinstance(page, Exception):
                 raise page
             return [page]
-        with patch.dict(os.environ, PR_NUMBER="7"), patch.object(ci_paths, "gh", gh):
+        with patch.dict(os.environ, PR_NUMBER="7", GITHUB_RUN_ID=""), patch.object(ci_paths, "gh", gh):
             ci_paths.debounce(sleep, lambda: clock[0])
         return sleeps
 
@@ -111,6 +142,10 @@ class DebounceTests(unittest.TestCase):
         self.assertTrue(ci_paths.working([started]))
         self.assertFalse(ci_paths.working([started, finished]))
         self.assertFalse(ci_paths.working([self.event("copilot_work_started", app=1)]))
+        self.assertFalse(ci_paths.working(FAILED_SESSION))
+        self.assertTrue(ci_paths.working([*FAILED_SESSION, RESTARTED]))
+        self.assertTrue(ci_paths.working([*FAILED_SESSION, RESTARTED, SUCCEEDED | {"event": "copilot_work_finished_x"}]))
+        self.assertFalse(ci_paths.working([*FAILED_SESSION, RESTARTED, SUCCEEDED]))
         self.assertEqual(self.run_debounce([[]]), [240])  # Human PR or finished session: quiet window only.
         self.assertEqual(self.run_debounce([[started], [started], [started, finished]]), [240, 30, 30])
         self.assertEqual(sum(self.run_debounce([[started]] * 500)), ci_paths.SESSION_CAP)  # Never past the cap.
@@ -119,4 +154,41 @@ class DebounceTests(unittest.TestCase):
         step = job["steps"][-1]
         self.assertEqual(step["run"], "python3 -I scripts/ci_paths.py debounce")
         self.assertEqual(step["if"], "github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'")
-        self.assertGreater(job["timeout-minutes"] * 60, ci_paths.SESSION_CAP + 300)
+        self.assertEqual(step["id"], "debounce")
+        self.assertGreater(job["timeout-minutes"] * 60, ci_paths.QUIET + ci_paths.SESSION_CAP + ci_paths.CORE_CAP + 60)
+
+    def test_red_ci_core_keeps_the_shards_off_a_mac(self):
+        # Owner 2026-12-18 Mac budget: 12 of 191 PR runs took a Mac with ci-core already red (171 Mac-min/day).
+        clock = [0.0]
+        def sleep(seconds):
+            clock[0] += seconds
+        def run(states, tmp, timeline=()):
+            states = list(states)
+            def gh(path):
+                if path.startswith("issues/7/timeline"):
+                    return [list(timeline)]
+                self.assertEqual(path, "actions/runs/9/attempts/2/jobs?per_page=100")
+                state = states.pop(0) if len(states) > 1 else states[0]
+                if isinstance(state, Exception):
+                    raise state
+                return [{"jobs": [{"name": "ci-core", "status": state[0], "conclusion": state[1]}, {"name": "paths"}]}]
+            out = Path(tmp, "out")
+            out.write_text("")
+            with patch.dict(os.environ, PR_NUMBER="7", GITHUB_RUN_ID="9", GITHUB_RUN_ATTEMPT="2", GITHUB_OUTPUT=str(out)), \
+                    patch.object(ci_paths, "gh", gh):
+                ci_paths.debounce(sleep, lambda: clock[0])
+            return out.read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(run([("in_progress", None), ("completed", "failure")], tmp), "core=failed\n")
+            self.assertEqual(run([("completed", "success")], tmp), "")
+            self.assertEqual(run([("in_progress", None)] * 100, tmp), "")  # Still running at CORE_CAP: run the shards.
+            self.assertEqual(run([ValueError("api")], tmp), "")  # Doubt: run the shards.
+            # #409: Copilot read as working for 58.5 min while ci-core was already red. Known red stops the wait.
+            clock[0] = 0.0
+            self.assertEqual(run([("completed", "failure")], tmp, [self.event("copilot_work_started")]), "core=failed\n")
+            self.assertEqual(clock[0], ci_paths.QUIET)
+        job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        for shard in ("ci-ios-test", "ci-ios-screens"):
+            self.assertIn("needs.paths.outputs.core != 'failed'", job[shard]["if"])
+        self.assertIn("needs.paths.outputs.screens != 'false'", job["ci-ios-screens"]["if"])
+        self.assertNotIn("screens", job["ci-ios-test"]["if"])
