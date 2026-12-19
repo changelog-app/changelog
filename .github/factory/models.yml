@@ -3,7 +3,7 @@
 families:
   opus: claude-opus-5.5
   sonnet: claude-sonnet-5.5
-  astra: gpt-6.2-astra
+  astra: gpt-6.3-astra
   sol: gpt-6.2-sol
 roles:
   planner: opus?effort=high
