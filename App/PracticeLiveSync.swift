@@ -26,10 +26,11 @@ final class PracticeLiveSync {
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var connectionError: SyncFailure?
   private var subscribed = false
-  private let publish: ([CareEvent]) throws -> Bool
+  typealias Publisher = ([CareEvent], CaregiverFlow.LiveMembership, Bool) throws -> Bool
+  private let publish: Publisher
 
   init(
-    publish: @escaping ([CareEvent]) throws -> Bool = { _ in false },
+    publish: @escaping Publisher = { _, _, _ in false },
     makeTransport: @escaping (SyncScope, UUID) -> (any PracticeListeningTransport)?
   ) {
     self.publish = publish
@@ -50,6 +51,7 @@ final class PracticeLiveSync {
         bufferingPolicy: .bufferingNewest(1))
       wake = continuation
       await reload(session)
+      _ = try? await publishWidget(session)
       guard current(session), !Task.isCancelled else { return }
       pass = Task { await self.process(stream, session: session) }
       listener = Task { await self.listen(transport, session: session) }
@@ -135,6 +137,7 @@ final class PracticeLiveSync {
     do {
       guard case .saved = try await session.appendPractice(event), current(session) else { return }
       saveMessage = "Wet diaper saved on this iPhone."
+      _ = try? await publishWidget(session)
       await reload(session)
       if current(session) { wake?.yield(()) }
     } catch {
@@ -163,9 +166,9 @@ final class PracticeLiveSync {
           await finishEndedMembership(session)
           continue
         }
-        let events = await reload(session)
-        if let events, current(session), !Task.isCancelled, !result.catchUpFailed {
-          _ = try publish(events)
+        await reload(session)
+        if current(session), !Task.isCancelled, !result.catchUpFailed {
+          _ = try? await publishWidget(session)
         }
       } catch {
         guard current(session), !Task.isCancelled else { return }
@@ -215,6 +218,12 @@ final class PracticeLiveSync {
   private func checkCallback(_ session: SyncSession, scope: SyncScope) throws {
     guard current(session), scope.accountID == membership?.user, scope.logID == membership?.log
     else { throw CancellationError() }
+  }
+
+  private func publishWidget(_ session: SyncSession) async throws -> Bool {
+    let state = try await session.practiceWidgetState()
+    guard current(session), !Task.isCancelled, let membership else { return false }
+    return try publish(state.events, membership, state.hasPendingUploads)
   }
 
   private func connected(_ session: SyncSession, scope: SyncScope) throws {
@@ -288,7 +297,8 @@ extension PracticeLiveSync {
       }
       let after = try await session.liveEvents()
       guard current(session), !Task.isCancelled else { return .noData }
-      let changed = try publish(after)
+      let changed = try await publishWidget(session)
+      guard current(session), !Task.isCancelled else { return .noData }
       entries = after
       return changed || before != after ? .newData : .noData
     } catch { return .failed }

@@ -1,5 +1,88 @@
 import Core
 import SwiftUI
+import WidgetKit
+
+struct CareWidgetFace: View {
+  let snapshot: WidgetSnapshot
+  let now: Date
+  let family: WidgetFamily
+  let palette: PebblePalette
+
+  private var home: Bool { family != .accessoryRectangular }
+  private var compact: Bool { family == .systemSmall || !home }
+  private var practice: Bool { snapshot.practice == true }
+  private var empty: Bool {
+    snapshot.runningFeedStart == nil && snapshot.lastFeedStart == nil && snapshot.lastDiaper == nil
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: home ? 4 : 0) {
+      if compact {
+        if home {
+          Text(practice ? "Practice" : "Changelog")
+            .font(.caption).fontWeight(.semibold)
+          updated
+        } else if practice {
+          Text("Practice · Updated \(snapshot.generatedAt, format: .dateTime.hour().minute())")
+            .font(.caption2).lineLimit(1).minimumScaleFactor(0.5)
+        } else {
+          updated
+        }
+      } else {
+        HStack {
+          Text(practice ? "Changelog · Practice" : "Changelog")
+          Spacer()
+          updated
+        }
+        .foregroundStyle(palette.textSecondary)
+      }
+      if empty {
+        Text("No entries yet.")
+      } else if compact {
+        compactRow(
+          snapshot.runningFeedStart == nil ? "Last feed" : "Feed started",
+          glyph: "glyph-nurse", date: snapshot.runningFeedStart ?? snapshot.lastFeedStart)
+        compactRow("Diaper", glyph: "glyph-diaper", date: snapshot.lastDiaper)
+      } else {
+        CareDetailsView(
+          snapshot: snapshot, now: now, large: family == .systemLarge, palette: palette)
+      }
+    }
+    .font(compact ? .caption : .subheadline)
+    .foregroundStyle(home ? palette.textPrimary : Color.primary)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
+  }
+
+  private var updated: some View {
+    Text("Updated \(snapshot.generatedAt, format: .dateTime.hour().minute())")
+      .font(.caption2)
+  }
+
+  private func compactRow(_ label: LocalizedStringKey, glyph: String, date: Date?) -> some View {
+    HStack(spacing: 3) {
+      if home {
+        Image(decorative: glyph)
+          .resizable().scaledToFit().frame(width: 16, height: 16)
+          .foregroundStyle(palette.chipGlyph)
+      }
+      Text(label)
+      Spacer(minLength: 0)
+      if let date {
+        if date > now {
+          Text(date, format: .dateTime.hour().minute())
+        } else {
+          Text(MinuteText.ago(date, now: now))
+        }
+      } else {
+        Text("Not logged")
+      }
+    }
+    .monospacedDigit()
+    .lineLimit(1)
+    .minimumScaleFactor(0.6)
+  }
+}
 
 struct CareDetailsView: View {
   let snapshot: WidgetSnapshot

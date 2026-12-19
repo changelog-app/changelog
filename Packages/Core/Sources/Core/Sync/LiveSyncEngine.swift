@@ -54,6 +54,10 @@ actor LiveSyncEngine {
     try await withJournal { try $0.load() }
   }
 
+  func widgetState() async throws -> (events: [CareEvent], hasPendingUploads: Bool) {
+    try await withJournal { [scope, author] in try $0.scopedWidgetState(scope, author: author) }
+  }
+
   func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
     guard !sharingEnded, event.by == author else { throw SyncFailure.unauthorized }
     return try await withJournal { [scope] in try $0.appendPractice(event, scope: scope) }

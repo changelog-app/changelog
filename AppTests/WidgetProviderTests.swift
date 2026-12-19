@@ -1,9 +1,48 @@
 import Core
 import Foundation
+import Synchronization
 import Testing
 
 struct WidgetProviderTests {
   private let now = Date(timeIntervalSinceReferenceDate: 700_000_000)
+
+  @Test(arguments: [true, false])
+  func requestRechecksEnrollmentAndPendingWritesAfterNetworkWait(switchLog: Bool) async throws {
+    let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
+    let selected = Mutex(CareWidgetFile.Selection(mode: .membershipPractice, member: member))
+    let fetched = Mutex(false)
+    let endpoint = try #require(URL(string: "https://example.invalid/functions/v1/widget-summary"))
+    let access = WidgetCredentials.Access(
+      device: UUID(), user: member.user, log: member.log, join: member.join, endpoint: endpoint,
+      key: Data(repeating: 0, count: 32))
+    let pending = WidgetSnapshot(
+      practiceRunningFeedStart: nil, lastFeedStart: now, lastDiaper: nil, generatedAt: now)
+    let sources = CareWidgetProvider.Sources(
+      selection: { selected.withLock { $0 } }, access: { access },
+      fallback: { scope in
+        #expect(scope == member && fetched.withLock { $0 })
+        return .init(member: member, snapshot: pending, hasPendingUploads: true)
+      },
+      fetch: { url, key in
+        #expect(url == endpoint && key == access.key)
+        fetched.withLock { $0 = true }
+        if switchLog {
+          selected.withLock { $0.member = .init(user: member.user, log: UUID(), join: UUID()) }
+        }
+        let json =
+          #"{"last_feed_at_ms":1,"last_diaper_at_ms":2,"nursing_since_ms":null,"updated_at_ms":3}"#
+        return try JSONDecoder().decode(PracticeWidgetTimes.self, from: Data(json.utf8))
+      })
+    let result = await CareWidgetProvider(sources: sources) {
+      Issue.record("Membership request opened the real snapshot")
+      return nil
+    }.refreshedEntry(isPreview: false)
+    switch result.content {
+    case .ready(let snapshot): #expect(!switchLog && snapshot == pending)
+    case .unavailable: #expect(switchLog)
+    default: Issue.record("Unexpected practice timeline state")
+    }
+  }
 
   @Test func previewUsesSyntheticTimesWithoutReadingFile() {
     let provider = CareWidgetProvider {

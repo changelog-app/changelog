@@ -26,7 +26,10 @@ struct AccountJournalFilesTests {
     await publisher.finishPublication()
     #expect(try CareWidgetFile.read(in: widget) != nil)
     let practiceEvents = [CareEvent(kind: .diaper(.wet))]
-    #expect(try CareWidgetFile.writePractice(practiceEvents, in: widget, now: .now))
+    let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
+    #expect(
+      try CareWidgetFile.writePractice(
+        practiceEvents, for: member, hasPendingUploads: true, in: widget))
     let offline = UnconfiguredAccountService {
       try await original.cleanUpAccount(eraseThisIPhone: true)
     }
@@ -39,7 +42,7 @@ struct AccountJournalFilesTests {
     try LocalErase.verifyAbsent([folder, push])
     await publisher.finishPublication()
     #expect(try CareWidgetFile.read(in: widget) == nil)
-    #expect(try CareWidgetFile.read(in: widget, practice: true) == nil)
+    #expect(try CareWidgetFile.fallback(for: member, in: widget) == nil)
     #expect(await reopened.save(.diaper(.dirty)))
     #expect(reopened.entries.count == 1)
     await publisher.finishPublication()

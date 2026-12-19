@@ -112,6 +112,21 @@ extension Journal {
     try saveScoped(state, scope: scope)
   }
 
+  func scopedWidgetState(_ scope: SyncScope, author: UUID) throws -> (
+    events: [CareEvent], hasPendingUploads: Bool
+  ) {
+    let state = try scopedState(scope)
+    let history = try Self.replay(verifiedJournalBytes())
+    let pending = try Self.pendingLines(
+      in: history, excluding: state.confirmed.union(state.conflicts),
+      only: nil, author: author)
+    let visible = state.confirmed.union(pending.map(\.id))
+    return (
+      history.events.filter { visible.contains($0.id) },
+      !pending.isEmpty || state.summaryRevision != nil
+    )
+  }
+
   func recordSync(_ scope: SyncScope) throws {
     var state = try scopedState(scope)
     state.lastSync = now()

@@ -6,9 +6,11 @@ extension SupabaseSyncTransport: PracticeListeningTransport {}
 extension PracticeLiveSync {
   convenience init() {
     self.init(
-      publish: { events in
-        let changed = try CareWidgetFile.writePractice(events)
-        let selected = try CareWidgetFile.selectForPublication(.membershipPractice)
+      publish: { events, member, pending in
+        let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
+        let changed = try CareWidgetFile.writePractice(
+          events, for: scope, hasPendingUploads: pending)
+        let selected = try CareWidgetFile.selectMember(scope)
         guard changed || selected else { return false }
         WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
         return true

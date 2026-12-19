@@ -7,6 +7,47 @@ import Testing
   struct PracticeLiveSyncTests {
     enum Switch { case account, log }
 
+    @Test func deferredRestoreCannotAuthorizeRealWidgetOrDeviceRemoval() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let live = PracticeLiveSync { _, _ in nil }
+      let flow = makeFlow(live, directory: directory, user: UUID())
+      flow.page = .home
+      let (gate, release) = AsyncStream<Void>.makeStream()
+      let operation = Task {
+        await flow.run("Synthetic wait") { for await _ in gate {} }
+      }
+      defer { release.finish() }
+      try await wait { flow.busy }
+      try await flow.restoreForPush()
+      #expect(flow.liveMembership == nil && flow.widgetSelectionUnresolved)
+      release.finish()
+      await operation.value
+      try await flow.restoreForPush()
+      #expect(!flow.widgetSelectionUnresolved)
+    }
+
+    @Test func widgetFailureDoesNotBlockListeningOrInvalidateSavedEntry() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let transport = ListenerProbe()
+      var sawPending = false
+      let live = PracticeLiveSync(
+        publish: { _, _, pending in
+          sawPending = sawPending || pending
+          throw CocoaError(.fileWriteNoPermission)
+        }, makeTransport: { _, _ in transport })
+      let flow = try await launch(
+        live, scope: SyncScope(accountID: UUID(), logID: UUID()), directory: directory,
+        probe: transport)
+      await live.addPracticeEntry()
+      #expect(live.ready && sawPending && live.saveMessage == "Wet diaper saved on this iPhone.")
+      #expect(try await !flow.selectedJournal().load().isEmpty)
+      await live.stop()
+    }
+  }
+
+  extension PracticeLiveSyncTests {
     @Test func coldPushRestoresOnlyPracticeAndPublishesMergedSnapshot() async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
@@ -15,7 +56,7 @@ import Testing
       probe.rows = [remote]
       var snapshot: WidgetSnapshot?
       let live = PracticeLiveSync(
-        publish: { events in
+        publish: { events, _, _ in
           let next = WidgetSnapshot(summary: Summary(events: events), generatedAt: .distantPast)
           defer { snapshot = next }
           return next != snapshot
@@ -60,7 +101,7 @@ import Testing
       let probe = ListenerProbe()
       probe.pageFailure = failure
       let live = PracticeLiveSync(
-        publish: { _ in
+        publish: { _, _, _ in
           Issue.record("Failed push published a snapshot")
           return false
         }, makeTransport: { _, _ in probe })
@@ -84,7 +125,7 @@ import Testing
       let probe = ListenerProbe()
       var published = false
       let live = PracticeLiveSync(
-        publish: { _ in
+        publish: { _, _, _ in
           published = true
           return true
         }, makeTransport: { _, _ in probe })

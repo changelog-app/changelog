@@ -34,6 +34,7 @@ final class ShippedFlowsTests: XCTestCase {
     tour.step("widget-opens-today") {
       try widgetLinks(tour)
     }
+    practiceWidgetFaces(tour)
     settings(tour)
     account(tour)
     practiceSync(tour)

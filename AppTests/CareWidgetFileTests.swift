@@ -43,6 +43,18 @@ final class SnapshotProbe: Sendable {
 }
 
 struct CareWidgetFileTests {
+  private let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
+
+  @Test func eraseDropsBoundSelectionButKeepsIsolatedDemo() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
+    try CareWidgetFile.erase(in: container)
+    #expect(try CareWidgetFile.selection(in: container) == nil)
+    try CareWidgetFile.select(.practice, in: container) {}
+    try CareWidgetFile.erase(in: container)
+    #expect(try CareWidgetFile.selection(in: container)?.mode == .practice)
+  }
   @Test func coldPublicationRequiresExistingNormalSelection() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
@@ -88,11 +100,15 @@ struct CareWidgetFileTests {
       ),
       hlc: .init(wall: 1_767_582_000_000 + 25 * 3_600_000, counter: 0))
     let events = [diaper, future]
-    try CareWidgetFile.select(.membershipPractice, in: container) {}
-    #expect(try CareWidgetFile.writePractice(events, in: container, now: now))
+    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
+    func write(_ time: Date) throws -> Bool {
+      try CareWidgetFile.writePractice(
+        events, for: member, hasPendingUploads: false, in: container, now: time)
+    }
+    #expect(try write(now))
     #expect(try CareWidgetFile.selectedSnapshot(in: container)?.lastDiaper == now)
-    #expect(try !CareWidgetFile.writePractice(events, in: container, now: now + 60))
-    #expect(try CareWidgetFile.writePractice(events, in: container, now: now + 26 * 3_600))
+    #expect(try !write(now + 60))
+    #expect(try write(now + 26 * 3_600))
     #expect(try CareWidgetFile.selectedSnapshot(in: container)?.lastDiaper == corrected)
   }
 
@@ -103,19 +119,32 @@ struct CareWidgetFileTests {
     let now = Date(timeIntervalSince1970: 1_767_582_000)
     let feed = CareEvent(date: now, kind: .nursingStart(side: .left))
     try CareWidgetFile.write(local, in: container)
-    #expect(try CareWidgetFile.writePractice([feed], in: container, now: now))
+    #expect(
+      try CareWidgetFile.writePractice(
+        [feed], for: member, hasPendingUploads: true, in: container, now: now))
     #expect(try CareWidgetFile.selectedSnapshot(in: container) == nil)
     try CareWidgetFile.select(.real, in: container) {}
     #expect(try CareWidgetFile.selectedSnapshot(in: container) == local)
 
-    try CareWidgetFile.select(.membershipPractice, in: container) {}
+    _ = try CareWidgetFile.selectMember(member, in: container)
     let practice = try #require(try CareWidgetFile.selectedSnapshot(in: container))
     #expect(practice.practice == true)
     #expect(practice.runningFeedStart == now)
     let url = container.appending(path: "Library/Application Support/WidgetSnapshot/practice.json")
     let fields = try #require(
       JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-    #expect(Set(fields.keys) == ["practice", "runningFeedStart", "lastFeedStart", "generatedAt"])
+    let times = try #require(fields["snapshot"] as? [String: Any])
+    #expect(Set(times.keys) == ["practice", "runningFeedStart", "lastFeedStart", "generatedAt"])
+    #expect(fields["hasPendingUploads"] as? Bool == true)
+    for other in [
+      CareWidgetFile.Member(user: UUID(), log: member.log, join: member.join),
+      CareWidgetFile.Member(user: member.user, log: UUID(), join: member.join),
+      CareWidgetFile.Member(user: member.user, log: member.log, join: UUID()),
+    ] {
+      _ = try CareWidgetFile.selectMember(other, in: container)
+      #expect(try CareWidgetFile.selectedSnapshot(in: container) == nil)
+    }
+    _ = try CareWidgetFile.selectMember(member, in: container)
 
     try Data("invalid".utf8).write(to: url)
     #expect(throws: DecodingError.self) { try CareWidgetFile.selectedSnapshot(in: container) }
@@ -123,10 +152,9 @@ struct CareWidgetFileTests {
     let demo = try #require(try CareWidgetFile.selectedSnapshot(in: container))
     #expect(demo.practice == true && demo.lastFeedStart == nil)
 
-    try CareWidgetFile.select(.membershipPractice, in: container) {}
+    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
     #expect(try CareWidgetFile.clearPractice(in: container))
-    let cleared = try #require(try CareWidgetFile.selectedSnapshot(in: container))
-    #expect(cleared.practice == true && cleared.runningFeedStart == nil)
+    #expect(try CareWidgetFile.selectedSnapshot(in: container) == nil)
     try CareWidgetFile.select(.real, in: container) {}
     #expect(try CareWidgetFile.selectedSnapshot(in: container) == local)
   }

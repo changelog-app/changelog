@@ -1,4 +1,5 @@
 import Core
+import CryptoKit
 import Supabase
 import UIKit
 import WidgetKit
@@ -12,6 +13,7 @@ final class PracticePushRuntime {
     storeURLs: store.accountFiles?.storeURLs ?? [],
     stopSync: { [unowned self] in await self.stopAccountSync() },
     drainWrites: { [unowned self] in await self.flow?.drainForErase() },
+    revokeDevice: { [unowned self] in try await self.removeDevice() },
     cleanup: { [unowned self] in try await self.cleanUp(erase: $0) })
   lazy var flow: CaregiverFlow? = store.accountFiles.map { files in
     CaregiversScreen.makeFlow(
@@ -32,13 +34,9 @@ final class PracticePushRuntime {
   }
 
   private func stopAccountSync() async {
-    // Local erase drops credentials before erasing files. Unregister while still signed in.
-    if account.isErasing {
-      await stopMembershipSync()
-    } else {
-      flow?.disconnectingUser = flow?.currentUser
-      await live.stop()
-    }
+    flow?.disconnectingUser = flow?.currentUser
+    await live.stop()
+    if allowsPush { try? clearSnapshot() }
   }
 
   private func cleanUp(erase: Bool) async throws {
@@ -62,13 +60,12 @@ final class PracticePushRuntime {
   private func removeDevice() async throws {
     switch account.state {
     case .deletionRecovery(confirmed: false, _, _):
-      // Explicit local recovery may have no usable session. Keep a failed removal
-      // on disk; it must finish under the old identity before another device binds.
-      try? await devices.update(member: nil, token: nil, eligible: { nil })
+      try await devices.update(
+        member: nil, token: nil, eligible: { nil }, recoveringUser: account.deletionUser)
     case .deletionRecovery(confirmed: true, _, _):
       // The account DELETE already cascaded to its devices.
       try await devices.update(
-        member: nil, token: nil, eligible: { nil }, deletedUser: account.confirmedDeletedUser)
+        member: nil, token: nil, eligible: { nil }, deletedUser: account.deletionUser)
     default:
       try await devices.update(member: nil, token: nil, eligible: { nil })
     }
@@ -91,9 +88,24 @@ final class PracticePushRuntime {
     flow?.liveMembership
   }
 
-  func selectForegroundWidget() {
-    let mode: CareWidgetFile.Mode = allowsPush && member != nil ? .membershipPractice : .real
-    if (try? CareWidgetFile.selectForPublication(mode, normalLaunch: true)) == true {
+  func selectForegroundWidget() async {
+    if allowsPush, member == nil { try? await flow?.restoreForPush() }
+    guard !Task.isCancelled else { return }
+    selectWidget(normalLaunch: true)
+  }
+
+  private func selectWidget(normalLaunch: Bool = false) {
+    let changed: Bool?
+    if allowsPush, let member {
+      changed = try? CareWidgetFile.selectMember(
+        .init(user: member.user, log: member.log, join: member.join), normalLaunch: normalLaunch)
+    } else {
+      let waiting = allowsPush && flow?.widgetSelectionUnresolved == true
+      changed = try? CareWidgetFile.selectForPublication(
+        waiting ? .membershipPractice : .real,
+        normalLaunch: normalLaunch)
+    }
+    if changed == true {
       SnapshotPublisher.reloadNow()
     }
   }
@@ -103,12 +115,14 @@ final class PracticePushRuntime {
   }
 
   func membershipChanged(previous: CaregiverFlow.LiveMembership?) async {
-    if allowsPush, previous != nil, previous != member { try? clearSnapshot() }
+    guard previous != member else { return }
     await reconcile(requestToken: true)
   }
 
   func reconcile(requestToken: Bool) async {
     guard allowsPush else { return }
+    selectWidget()
+    guard flow?.widgetSelectionUnresolved != true else { return }
     let current = member
     if current == nil { try? clearSnapshot() }
     if current != nil, requestToken { UIApplication.shared.registerForRemoteNotifications() }
@@ -126,17 +140,20 @@ final class PracticePushRuntime {
   func fetch() async -> PracticeLiveSync.FetchResult {
     guard allowsPush, let flow else { return .noData }
     guard let user = flow.currentUser, flow.disconnectingUser != user else {
-      try? clearSnapshot()
+      await reconcile(requestToken: false)
       return .noData
     }
-    do { try await flow.restoreForPush() } catch { return .failed }
+    do { try await flow.restoreForPush() } catch {
+      selectWidget()
+      return .failed
+    }
     guard member != nil else {
-      try? clearSnapshot()
+      await reconcile(requestToken: false)
       return .noData
     }
     guard !Task.isCancelled else { return .noData }
     let result = await live.fetch(flow: flow)
-    if member == nil { await reconcile(requestToken: false) }
+    await reconcile(requestToken: false)
     return result
   }
 
@@ -162,37 +179,69 @@ final class PracticePushRuntime {
 
 extension PushDevices {
   fileprivate static func live() -> PushDevices {
-    let file = PushDeviceFile(
+    let file = PushDeviceFile<Binding>(
       directory: URL.applicationSupportDirectory.appending(path: "PushDevice"),
       project: CaregiverIdentity.project)
+    let pending = PushDeviceFile<Revocation>(
+      directory: URL.applicationSupportDirectory.appending(path: "PendingDeviceRevocation"),
+      project: CaregiverIdentity.project)
     return PushDevices(
-      load: file.read, save: file.write,
-      connect: { user in
-        guard let client = SyncClient.shared, client.auth.currentUser?.id == user,
-          case .configured(let url, let key) = SyncConfig.current
+      load: {
+        if let binding = try file.read() { return binding }
+        // Keychain can outlive the app container after reinstall.
+        guard let access = try WidgetCredentials.read() else { return nil }
+        guard case .configured(let url, _) = SyncConfig.current,
+          access.endpoint == url.appending(path: "functions/v1/widget-summary")
         else { throw AccountRequestError.unavailable }
-        let session = try await client.auth.session
-        guard session.user.id == user, client.auth.currentUser?.id == user else {
-          throw AccountRequestError.unavailable
-        }
-        let database = PostgrestClient(
-          url: url.appending(path: "rest/v1"), headers: ["apikey": key],
-          logger: nil, fetch: { try await network.data(for: $0) }, retryEnabled: false
-        ).setAuth(session.accessToken)
-        return Connection(
-          register: { binding, token in
-            try await database.rpc(
-              "register_push_device",
-              params: [
-                "p_device": binding.device.uuidString, "p_log": binding.member.log.uuidString,
-                "p_token": token, "p_caregiver": binding.member.join.uuidString,
-              ]
-            ).execute()
-          },
-          remove: { binding in
-            try await database.from("devices").delete().eq("id", value: binding.device)
-              .eq("user_id", value: user).eq("log_id", value: binding.member.log).execute()
-          })
+        return Binding(
+          device: access.device,
+          member: Member(user: access.user, log: access.log, join: access.join))
+      }, save: file.write, stagedToken: WidgetCredentials.staged, clearKey: WidgetCredentials.clear,
+      quarantine: .init(read: pending.read, write: pending.write),
+      connect: connect)
+  }
+
+  private static func connect(user: UUID) async throws -> Connection {
+    guard let client = SyncClient.shared, client.auth.currentUser?.id == user,
+      case .configured(let url, let key) = SyncConfig.current
+    else { throw AccountRequestError.unavailable }
+    let session = try await client.auth.session
+    guard session.user.id == user, client.auth.currentUser?.id == user else {
+      throw AccountRequestError.unavailable
+    }
+    let database = PostgrestClient(
+      url: url.appending(path: "rest/v1"), headers: ["apikey": key],
+      logger: nil, fetch: { try await network.data(for: $0) }, retryEnabled: false
+    ).setAuth(session.accessToken)
+    return Connection(
+      register: { binding, token in
+        try await database.rpc(
+          "register_push_device",
+          params: [
+            "p_device": binding.device.uuidString, "p_log": binding.member.log.uuidString,
+            "p_token": token, "p_caregiver": binding.member.join.uuidString,
+          ] as [String: String?]
+        ).execute()
+      },
+      remove: { target in
+        try await database.from("devices").delete().eq("id", value: target.device)
+          .eq("user_id", value: user).execute()
+      },
+      registerWidgetKey: { binding in
+        let member = binding.member
+        let access = try WidgetCredentials.provision(
+          device: binding.device, user: member.user, log: member.log, join: member.join,
+          endpoint: url.appending(path: "functions/v1/widget-summary"))
+        let digest = hex(Data(SHA256.hash(data: access.key)))
+        try await database.rpc(
+          "register_widget_key",
+          params: ["device_id": binding.device.uuidString, "key_hash": "\\x" + digest]
+        ).execute()
+      },
+      uploadWidgetToken: { binding, token in
+        try await database.from("devices").update(["widget_token": token])
+          .eq("id", value: binding.device).eq("user_id", value: user)
+          .eq("log_id", value: binding.member.log).select("id").single().execute()
       })
   }
 

@@ -30,6 +30,7 @@ final class CaregiverFlow {
   var checkingMembership = false
   private(set) var revision: UInt = 0
   var eligibleMembership: LiveMembership?
+  var unreadableWidgetUser: UUID?
   var disconnectingUser: UUID?
   var endedMembership: LiveMembership?
   var invite: MembershipInvite?
@@ -40,7 +41,6 @@ final class CaregiverFlow {
   var page = Page.opening
   private(set) var busy = false
   var message: String?
-
   init(
     account: any AccountService, client: (any MembershipClient)?, directory: URL, project: String,
     realJournal: Journal, recoveryKey: @escaping (UUID, UUID, String) -> UUID,
