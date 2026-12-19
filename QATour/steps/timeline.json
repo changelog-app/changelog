@@ -1,6 +1,7 @@
 [
   "ax5:timeline-add-menu",
   "ax5:timeline-dayline-ax5",
+  "ax5:timeline-dayline-near-hour",
   "ax5:timeline-growth-imperial",
   "ax5:timeline-growth-metric",
   "dark:timeline-add-menu",
@@ -9,6 +10,7 @@
   "dark:timeline-growth-metric",
   "light:timeline-add-menu",
   "light:timeline-dayline",
+  "light:timeline-dayline-near-hour",
   "light:timeline-dayline-tapped",
   "light:timeline-edit-saved",
   "light:timeline-editor",
@@ -19,6 +21,7 @@
   "light:timeline-restored",
   "night:timeline-add-menu",
   "night:timeline-dayline",
+  "night:timeline-dayline-near-hour",
   "night:timeline-edit-saved",
   "night:timeline-editor",
   "night:timeline-growth-imperial",

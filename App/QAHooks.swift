@@ -126,7 +126,10 @@
       }
 
       let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
-      if calendar.component(.hour, from: now) < 6, let yesterday {
+      let morningFixture =
+        calendar.component(.hour, from: now) < 6
+        || defaults.bool(forKey: "qaDayLineNearHour")
+      if morningFixture, let yesterday {
         nurse(yesterday, 20, 40, .left, duration: 14)
         log(yesterday, 21, 5, .diaper(.wet))
         nurse(yesterday, 22, 30, .right, duration: 12)

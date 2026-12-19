@@ -102,8 +102,8 @@ The 2 h after now holds the next-feed estimate.
    - Drawn only when now is inside the window.
 9. **Labels** under the lanes:
    - Clock hours divisible by 3 (Care times, large Timeline) or 6 (Timeline at default size). Use `Date.FormatStyle` hour only, e.g. "3 AM".
-   - Drop a label within 50 min of now.
-   - "now" in Bold `textPrimary`, centred on now.
+   - "now" in Bold `textPrimary`, centred on now where it fits.
+   - Clamp by measured half-width. Place "now" first, then hours in time order. Drop any hour label less than 4 pt from a kept label. Keep its tick.
 
 ### Clusters (dense days)
 
@@ -559,6 +559,7 @@ struct DayLine: View {
   - Quick log with nursing and pumping together; check both widgets update within seconds.
   - Cross midnight: today's counters reset, and the 12-hour line doesn't.
 - **Timeline:**
+  - At 06:05, keep "now" and the 6 AM tick. Hide the colliding hour label. Capture the full-day axis in light, night and AX5.
   - Tap marks and clusters; check the row highlight.
   - Night palette at low brightness.
   - AX5 with both timers on the smallest iPhone.
