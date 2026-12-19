@@ -58,15 +58,8 @@ TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
     -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building
 
 # XCUIDevice exposes Home but not Lock. Use Agent QA's idb hardware input to lock, then wake.
-xcrun simctl terminate "$udid" com.kivarsha.changelog || true
-for attempt in 1 2 3; do
-  if xcrun simctl launch "$udid" com.kivarsha.changelog; then break; fi
-  if [[ "$attempt" == 3 ]]; then
-    echo "::error::Could not launch com.kivarsha.changelog on $udid after 3 attempts."
-    exit 1
-  fi
-  sleep 2
-done
+# No relaunch: a launch without -qaTimerCapture loads the real journal and FeedTimers.reconcile ends the
+# tour's activity (run 50544978071: Lock Screen empty after relaunch).
 idb ui button LOCK --udid "$udid"
 sleep 2
 idb ui button LOCK --udid "$udid"
@@ -85,6 +78,12 @@ for mode in light dark; do
     fi
     previous="$reading"
   done
+  if [[ ! -f "$out/$mode-live-lock-screen.png" ]]; then
+    xcrun simctl io "$udid" screenshot "$out/$mode-lock-screen-miss.png" || true
+    echo "Lock Screen elements:"
+    idb ui describe-all --udid "$udid" --json | jq -r '[.. | objects | select(.AXUniqueId or .AXLabel)
+      | "\(.AXUniqueId // "-"): \((.AXLabel // "") | .[0:60])"] | unique | .[0:40][]' || true
+  fi
   for surface in lock-screen island; do
     if [[ "$(file -b --mime-type "$out/$mode-live-$surface.png")" != image/png ]]; then
       echo "::error::Missing $mode $surface feed timer evidence (#288)."
