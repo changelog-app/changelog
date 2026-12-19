@@ -82,6 +82,33 @@ final class QATour {
     app.launch()
   }
 
+  func assertQuickLogReachable(_ id: String) {
+    let journal = UUID()
+    launch("ax5", journal: journal, extra: ["-qaShortcut", "bottle"])
+    step(id, audit: true, flow: "quick-log") {
+      try requireProbe("reply=Bottle saved on this iPhone.")
+      launch("ax5", journal: journal, hour: "12")
+      try requireProbe("ax5=true")
+      let feed = element("lastFeed")
+      try require(feed)
+      try check(feed.label.contains("Bottle"), "Expected a bottle in Last feed")
+
+      let bar = app.navigationBars["Today"]
+      let tabs = app.tabBars.firstMatch
+      try require(bar)
+      try require(tabs)
+      let top = bar.frame.maxY
+      let bottom = tabs.frame.minY
+      let reachable = ["logBottle", "logDiaper", "logNursing", "logPump"].contains { id in
+        let button = app.buttons[id]
+        guard button.exists, button.isEnabled, button.isHittable else { return false }
+        let frame = button.frame
+        return frame.minY >= top && frame.maxY <= bottom
+      }
+      try check(reachable, "No quick log button fully visible and tappable before scrolling")
+    }
+  }
+
   func step(
     _ id: String, mode: String? = nil, capture: Bool = true, audit: Bool = false,
     flow: String? = nil,
