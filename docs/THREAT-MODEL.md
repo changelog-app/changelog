@@ -135,8 +135,10 @@ proof of enforcement.
   Siri and Controls still use the local journal.
 - A locked phone can read its practice enrollment and device binding after
   the first unlock. Both are excluded from backup. The binding stores IDs,
-  not the APNs token. The practice widget snapshot contains dates only and
-  is separate from the local journal's snapshot. Sign-out removes the device
+  not the APNs token. The separate practice snapshot binds its dates and pending-upload
+  flag to the enrolled account, log and join. A different enrollment cannot reuse it.
+  The extension stages its APNs token in a protected App Group file excluded from backups.
+  Sign-out removes the device
   before clearing the session; server-side membership removal cascades to devices.
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in

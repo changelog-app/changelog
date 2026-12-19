@@ -293,6 +293,7 @@ create table devices (
   widget_key_hash bytea unique check (octet_length(widget_key_hash) = 32),
   last_bg_push_at timestamptz, bg_dirty boolean not null default false,
   last_widget_push_at timestamptz, widget_dirty boolean not null default false,
+  widget_source_at timestamptz,       -- newest event awaiting a widget refresh
   updated_at timestamptz not null default now(),
   foreign key (log_id, user_id) references members on delete cascade
 );
@@ -459,6 +460,8 @@ events.created_by`).
   wait. The dirty sweep reserves a fresh slot for one coalesced catch-up.
 - Feed or diaper events, and nursing session changes: `widget` to each
   destination with a `widget_token` (same 20-minute rule). Pump events: no widget.
+  If the push precedes the summary write, keep one catch-up pending. Send it
+  when the slot is due and the summary update time covers the event.
 - Nursing session state (TypeScript projection of that session, parity with
   Swift via shared JSON fixtures in `fixtures/sync/` at the repo root, read by
   both Core tests and Deno tests):
