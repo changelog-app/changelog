@@ -133,7 +133,10 @@ fi
 export TEST_RUNNER_QA_TOUR_DIR="$out/baseline"
 status=0
 # One run per mode: XCUIDevice appearance alone leaves the app light (#211), so set it on the simulator first.
-for mode in light dark night ax5; do
+modes=(light dark night ax5)
+if [[ "${QA_TOUR_DEBUG_EXITS:-0}" == 1 ]]; then modes=(light); fi
+export TEST_RUNNER_QA_TOUR_DEBUG_EXITS="${QA_TOUR_DEBUG_EXITS:-0}"
+for mode in "${modes[@]}"; do
   xcrun simctl ui "$udid" appearance "$([ "$mode" = dark ] && echo dark || echo light)"
   TEST_RUNNER_QA_TOUR_MODE="$mode" xcodebuild "${args[@]}" -parallel-testing-enabled NO \
     -only-testing:QATour/QATourTests \

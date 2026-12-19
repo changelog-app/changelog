@@ -16,7 +16,7 @@ permissions: {}
 
 jobs:
   release-gate:
-    # MEASURE BRANCH ONLY (never merged): both QA tour parts with the audit fix.
+    # DEBUG BRANCH ONLY (never merged): trace why alert Cancel closes Settings.
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -104,6 +104,7 @@ jobs:
         env:
           QA_TOUR_DIR: ${{ runner.temp }}/qa-tour
           QA_TOUR_PART: modes
+          QA_TOUR_DEBUG_EXITS: "1"
         run: bash scripts/qa-tour.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

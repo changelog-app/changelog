@@ -137,7 +137,13 @@ extension QATourTests {
       XCTAssertTrue(confirmButton(dialog).exists)
     }
     step("\(route)-result", flow: "caregivers") {
+      let probe = element("qaProbe")
+      print("EXITTRACE \(dialog.rawValue) before: \(probe.value as? String ?? "-")")
       app.buttons["Cancel"].tap()
+      for wait in [0, 2, 3] {
+        sleep(UInt32(wait))
+        print("EXITTRACE \(dialog.rawValue) +\(wait)s caregivers=\(app.navigationBars["Caregivers"].exists) settings=\(app.navigationBars["Settings"].exists): \(probe.value as? String ?? "-")")
+      }
       XCTAssertTrue(app.buttons[dialog.trigger].waitForExistence(timeout: 5))
       canceled()
       press(app.buttons[dialog.trigger])

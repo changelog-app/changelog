@@ -55,7 +55,7 @@ struct SettingsView: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { dismiss() }
+          Button("Done") { QATraceHook("settings done"); dismiss() }
             .disabled(accountBusy)
             .accessibilityIdentifier("settingsDone")
         }
@@ -63,7 +63,9 @@ struct SettingsView: View {
       .onAppear { lastBackupSharedAt = SettingsPreferences.lastBackupSharedAt() }
     }
     .presentationBackground(palette.background)
+    .onDisappear { QATraceHook("settings disappear") }
     .onReceive(openToday) { _ in
+      QATraceHook("settings openToday")
       if !accountBusy && account.service?.isErasing != true { dismiss() }
     }
     .disabled(account.service?.isErasing == true)

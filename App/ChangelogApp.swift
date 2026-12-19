@@ -159,8 +159,11 @@ struct PebbleRoot: View {
       }
     }
     .onReceive(openToday) { _ in
+      QATraceHook("app openToday")
       page = .today
     }
+    .onChange(of: page) { _, new in QATraceHook("page \(new)") }
+    .onChange(of: scenePhase) { _, new in QATraceHook("app phase \(new)") }
     .onOpenURL { url in
       if url == CareWidgetFile.todayURL {
         NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)

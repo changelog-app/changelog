@@ -73,6 +73,8 @@ struct CaregiversScreen: View {
     .controlSize(.large)
     .navigationBarBackButtonHidden(flow.busy)
     .refreshable { await flow.refresh() }
+    .onDisappear { QATraceHook("caregivers disappear") }
+    .onChange(of: flow.busy) { _, new in QATraceHook("caregivers busy \(new)") }
     .task {
       if case .opening = flow.page, !flow.busy { await flow.refresh() }
     }
@@ -86,13 +88,13 @@ struct CaregiversScreen: View {
     .alert(
       confirmation?.title ?? "",
       isPresented: Binding(
-        get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+        get: { confirmation != nil }, set: { QATraceHook("alert set \($0)"); if !$0 { confirmation = nil } }),
       presenting: confirmation
     ) { item in
       Button(item.button, role: .destructive) {
         Task { await flow.confirm(item.action, enrollment: item.enrollment) }
       }
-      Button("Cancel", role: .cancel) {}
+      Button("Cancel", role: .cancel) { QATraceHook("alert cancel") }
     } message: { item in
       Text(item.message)
     }

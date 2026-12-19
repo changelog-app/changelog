@@ -46,6 +46,9 @@ struct QuickLogView: View {
         }
       }
     }
+    .onChange(of: sheet?.id) { old, new in QATraceHook("sheet \(old ?? "nil")>\(new ?? "nil")") }
+    .onChange(of: scenePhase) { _, new in QATraceHook("today phase \(new)") }
+    .onChange(of: store.eraseGeneration) { _, new in QATraceHook("erase gen \(new)") }
     .sheet(item: $sheet) { sheet in
       switch sheet {
       case .bottle: BottleEntrySheet(store: store)

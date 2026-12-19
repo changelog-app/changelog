@@ -10,6 +10,11 @@ final class QATourTests: TourCase {
   @MainActor
   func testTour() throws {
     let mode = try startTour()
+    if ProcessInfo.processInfo.environment["QA_TOUR_DEBUG_EXITS"] == "1" {
+      launch(mode)
+      sharingExits(at: mode)
+      return finishTour()
+    }
     discardFailures(at: mode)
     launch(mode)
     if mode == .ax5 {

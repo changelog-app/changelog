@@ -3,6 +3,12 @@
   import SwiftUI
 
   @MainActor
+  @Observable final class QATrace {
+    static let shared = QATrace()
+    var lines: [String] = []
+    static func add(_ line: String) { shared.lines.append(line) }
+  }
+
   enum QAHooks {
     private static let defaults = UserDefaults.standard
     private static let directory = defaults.string(forKey: "qaJournal").flatMap { name -> URL? in
@@ -107,7 +113,14 @@
         .font(.system(size: 1))
         .foregroundStyle(.clear)
         .accessibilityIdentifier("qaProbe")
-        .accessibilityValue("\(flags);announcement=\(announcement ?? "");reply=\(reply ?? "")")
+        .accessibilityValue(
+          "\(flags);announcement=\(announcement ?? "");reply=\(reply ?? "");trace=\(QATrace.shared.lines.suffix(14).joined(separator: "|"))")
     }
   }
 #endif
+
+@MainActor func QATraceHook(_ line: String) {
+  #if DEBUG && targetEnvironment(simulator)
+    QATrace.add(line)
+  #endif
+}
