@@ -65,6 +65,10 @@ struct FeedTimerPlan {
     return id
   }
 
+  static func tokenSessions(_ open: [Timeline.Session]) -> Set<UUID> {
+    Set(open.filter { $0.by != nil && $0.kind == .nursing }.map(\.id))
+  }
+
   var end: [String] = []
   var keep: [(String, Timeline.Session)] = []
   var start: [Timeline.Session] = []

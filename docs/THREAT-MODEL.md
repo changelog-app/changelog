@@ -155,7 +155,8 @@ proof of enforcement.
   channel identifiers and timer times. The start alert says “Timer started.”
   No sound, side, name, amount, kind or note travels in the payload. Someone
   looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
-  from the local timer cache. Only enrolled practice sessions upload activity tokens.
+  from the local timer cache. Only enrolled practice nursing sessions upload
+  activity tokens. Pumping and private-journal timers keep their tokens on the phone.
 - Invites: the camera reads a code in person. The QR contains no link, journal
   data or account identifier. Keep the code in memory and out of diagnostics.
   Redemption checks the practice flag and consumes the code once within ten

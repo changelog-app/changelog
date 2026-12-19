@@ -480,7 +480,9 @@ events.created_by`).
 Provider token: ES256 JWT, header `{alg: ES256, kid: APNS_KEY_ID}`, claims
 `{iss: APPLE_TEAM_ID, iat}`. Reuse up to 50 minutes and refresh no more often
 than every 20 minutes; share across isolates through `apns_token_cache` (doc).
-Production hosts only (TestFlight uses production).
+The deployed worker and self-test use production APNs (including TestFlight).
+Channel management uses port 2196 in production; sandbox tests use
+`api-manage-broadcast.sandbox.push.apple.com:2195`.
 
 | Kind | Request | Headers | Payload |
 |---|---|---|---|
@@ -524,7 +526,8 @@ Live Activity payloads (`timestamp` = server now, seconds):
 - Info.plist: `NSSupportsLiveActivities = YES`.
 - Local start (this phone taps Start, nursing or pumping): app starts the
   activity in the foreground with `pushType: .token`; uploads the activity token
-  to `activity_tokens` only for an eligible practice session. A verified local
+  to `activity_tokens` only for an eligible practice nursing session. Pumping
+  uses a local timer and never uploads its activity token. A verified local
   undo that reopens the session starts a new activity on the undoing phone.
   Relevance: nursing 100, pumping 50.
 - Remote start: upload `pushToStartTokenUpdates` to `devices.pts_token`. The app

@@ -263,11 +263,10 @@ extension PracticeLiveSync {
   @discardableResult
   private func reload(_ session: SyncSession, localWrite: CareEvent? = nil) async -> [CareEvent]? {
     do {
-      let replay = try await session.liveEvents()
       let report = try await session.diagnostics()
       let state = try await session.snapshot()
+      let events = try await session.liveEvents()
       guard current(session), let membership else { return nil }
-      let events = replay.count >= entries.count ? replay : entries
       entries = events
       let scoped = timerEvents(events, state: state)
       let start = localWrite.flatMap { event in

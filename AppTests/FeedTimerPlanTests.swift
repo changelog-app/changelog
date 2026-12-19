@@ -20,6 +20,30 @@ struct FeedTimerPlanTests {
     #expect(token(session, by: session) == nil)
   }
 
+  @Test func localPumpStartsAtLowerRelevanceWithoutAnUploadableToken() throws {
+    let pump = CareEvent(kind: .pumpStart, by: author)
+    let nursing = CareEvent(kind: .nursingStart(side: nil), by: author)
+    let projection = FeedTimerPlan.Projection([pump, nursing])
+    let plan = FeedTimerPlan(
+      projection: projection, existing: [], practiceAuthor: nil, now: now)
+    let session = try #require(plan.start.first { $0.id == pump.id })
+    #if canImport(ActivityKit)
+      #expect(FeedTimers.content(for: session)?.relevanceScore == 50)
+    #endif
+
+    let remote = FeedTimerPlan(
+      projection: projection, existing: [], practiceAuthor: other, now: now)
+    #expect(remote.start.isEmpty)
+    let eligible = FeedTimerPlan.tokenSessions(projection.open)
+    func token(for id: UUID) -> UUID? {
+      FeedTimerPlan.eligibleToken(
+        sessionID: id.uuidString, byID: author.uuidString, practiceAuthor: author,
+        practiceSessions: eligible)
+    }
+    #expect(token(for: session.id) == nil)
+    #expect(token(for: nursing.id) == nursing.id)
+  }
+
   @Test func pushBeforeMergeSurvivesButDuplicateAndExpiredUnknownEnd() {
     let remote = UUID()
     let timers = [

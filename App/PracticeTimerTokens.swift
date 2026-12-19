@@ -52,7 +52,7 @@ final class PracticeTimerTokens {
   func observe(_ sessions: [Timeline.Session], member: Member) {
     guard current() == member else { return }
     select(member)
-    eligible = Set(sessions.filter { $0.by != nil }.map(\.id))
+    eligible = FeedTimerPlan.tokenSessions(sessions)
     sources.removeAll()
     var active = Set<String>()
     for timer in Timer.activities {

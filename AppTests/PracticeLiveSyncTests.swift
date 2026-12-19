@@ -7,6 +7,32 @@ import Testing
   struct PracticeLiveSyncTests {
     enum Switch { case account, log }
 
+    @Test func restoringTimersAfterArchiveUsesTheSmallerJournal() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let probe = ListenerProbe()
+      let archived = try row(.nursingStart(side: nil))
+      probe.rows = [archived, try row()].sorted { $0.cursor < $1.cursor }
+      var projected: [UUID] = []
+      let live = PracticeLiveSync(
+        reconcileTimers: { events, _, _ in projected = events.map(\.id) },
+        makeTransport: { _, _ in probe })
+      let member = CaregiverFlow.LiveMembership(user: UUID(), log: UUID(), join: UUID())
+      let flow = makeFlow(live, directory: directory, user: member.user)
+      flow.eligibleMembership = member
+      #expect(await live.fetch(flow: flow) == .newData)
+      try #require(live.entries.count > 1)
+      #expect(projected.contains(archived.cursor.id))
+
+      let journal = try flow.selectedJournal()
+      let replacement = try row()
+      try await journal.finishJoin(
+        logID: member.log, joinID: member.join, choice: .archive, lines: [replacement.line])
+      await live.restoreTimers(flow: flow)
+      #expect(live.entries.map(\.id) == [replacement.cursor.id])
+      #expect(!projected.contains(archived.cursor.id))
+    }
+
     @Test func practiceFeedStartStopAndUndoUseTheEnrolledJournal() async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
@@ -220,6 +246,9 @@ import Testing
       #expect(try await journal.load() == beforeSignOut)
     }
 
+  }
+
+  extension PracticeLiveSyncTests {
     private func launch(
       _ live: PracticeLiveSync, scope: SyncScope, directory: URL, probe: ListenerProbe
     ) async throws -> CaregiverFlow {
@@ -243,8 +272,8 @@ import Testing
         recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })
     }
 
-    private func row() throws -> SyncRow {
-      let event = CareEvent(kind: .diaper(.wet), by: UUID())
+    private func row(_ kind: CareEvent.Kind = .diaper(.wet)) throws -> SyncRow {
+      let event = CareEvent(kind: kind, by: UUID())
       let bytes = try JSONEncoder().encode(event)
       return try SyncRow(
         cursor: SyncCursor(createdAt: .now, id: event.id),

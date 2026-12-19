@@ -132,7 +132,7 @@ enum FeedTimers {
     }.value
   }
 
-  private static func content(for session: Timeline.Session) -> ActivityContent<
+  static func content(for session: Timeline.Session) -> ActivityContent<
     FeedTimerAttributes.ContentState
   >? {
     guard let millis = Int(exactly: (session.start.timeIntervalSince1970 * 1000).rounded()) else {
