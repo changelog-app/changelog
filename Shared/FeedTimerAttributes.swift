@@ -36,9 +36,9 @@ enum FeedTimerKindCache {
     return FeedTimerKind(rawValue: raw)
   }
 
-  static func store(_ kind: FeedTimerKind, for identifier: String, in directory: URL? = directory)
-    throws
-  {
+  static func store(
+    _ kind: FeedTimerKind, for identifier: String, in directory: URL? = directory
+  ) throws {
     let url = try file(for: identifier, in: directory)
     var parent = url.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)

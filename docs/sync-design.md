@@ -691,6 +691,9 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   one advancing timer. Stop on the other phone, then tap **Undo practice feed stop**.
   Both phones should show one timer counting from the original start. A feed started
   from Today uses the private journal and cannot test remote delivery.
+  Keep [#288](https://github.com/changelog-app/changelog/issues/288) open until
+  the owner records the TestFlight build and results from both phones, with
+  synthetic light and dark screenshots of the Lock Screen and Dynamic Island.
 - To check background catch-up, lock the recipient's phone, record a synthetic
   feed on the other phone and inspect the recipient's widget before opening
   the app. Silent pushes are best-effort. Low Power Mode can throttle them;
@@ -717,6 +720,10 @@ Seven lines: `device-background`, `device-widgets`, `device-liveactivity`,
 Each reports name, status, reason and milliseconds. No tokens, keys or IDs.
 Only a deploy run with all seven passing proves the spike. A missing-secret
 notice is not proof. A failed check blocks ideas 7–14 pending an owner decision.
+The [production deploy on December 19](https://github.com/changelog-app/changelog/actions/runs/50433299020/job/155611794213)
+passed all seven probes for `com.kivarsha.changelog`, including channel create
+(201), broadcast (200) and delete (204). No device subscribes to the probe
+channel; the two-phone trial in §15 tests delivery.
 
 ## 17. Threat model deltas
 
