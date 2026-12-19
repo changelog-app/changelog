@@ -16,7 +16,7 @@ echo "Feed timer: $(git rev-parse HEAD), iPhone 17, $runtime"
 TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
   xcodebuild -project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile \
     -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$RUNNER_TEMP/derived" \
-    -parallel-testing-enabled NO -only-testing:QATour/FeedTimerTour/testExpandedIsland \
+    -parallel-testing-enabled NO -only-testing:QATour/FeedTimerTour \
     -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building
 
 # XCUIDevice exposes Home but not Lock. Use Agent QA's idb hardware input to lock, then wake.

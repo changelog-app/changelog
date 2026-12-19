@@ -208,7 +208,8 @@ final class QuickLogScreenshotTests: XCTestCase {
 
   @MainActor
   func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
-    let app = try launchOnFreshSimulator(palette, estimateEnabled: true)
+    let app = try launchOnFreshSimulator(
+      palette, estimateEnabled: true, arguments: ["-qaInAppTimersOnly"])
     // Appearance runs and retries can reuse the journal; only a fresh journal has no feeds.
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
     if app.staticTexts["Nothing here yet. Your first entry starts the day."].exists {

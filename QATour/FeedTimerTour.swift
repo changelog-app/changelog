@@ -1,3 +1,4 @@
+import Vision
 import XCTest
 
 final class FeedTimerTour: XCTestCase {
@@ -11,7 +12,7 @@ final class FeedTimerTour: XCTestCase {
     let app = XCUIApplication()
     let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     app.launchArguments = [
-      "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-nightPalette", "off",
+      "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-nightPalette", "off", "-qaTimerCapture",
     ]
     app.launch()
     let start = app.buttons["logNursing"]
@@ -26,6 +27,10 @@ final class FeedTimerTour: XCTestCase {
     noSide.tap()
     allowTimerIfPrompted(on: board)
     XCTAssertTrue(stop.waitForExistence(timeout: 30))
+    let active = app.staticTexts.matching(identifier: "qaTimerStatus")
+      .matching(NSPredicate(format: "value == %@", "active")).firstMatch
+    XCTAssertTrue(
+      active.waitForExistence(timeout: 30), "ActivityKit did not start the saved feed timer.")
     XCUIDevice.shared.press(.home)
     XCTAssertTrue(board.wait(for: .runningForeground, timeout: 10))
     for mode in ["light", "dark"] {
@@ -38,29 +43,55 @@ final class FeedTimerTour: XCTestCase {
   @MainActor
   private func captureIsland(on board: XCUIApplication, to url: URL) async throws {
     let capsule = board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.033))
-    let expanded = board.descendants(matching: .any).matching(identifier: "feedTimerExpanded")
-      .firstMatch
-    for _ in 0..<3 where !expanded.exists {
+    for _ in 0..<3 {
       allowTimerIfPrompted(on: board)
-      capsule.press(forDuration: 1)
-      if expanded.waitForExistence(timeout: 3) { break }
-    }
-    XCTAssertTrue(expanded.exists, "Missing expanded timer in SpringBoard.")
-    XCTAssertLessThan(expanded.frame.midY, board.frame.height / 3)
-    var previous: String?
-    for _ in 0..<10 {
-      let reading = "\(expanded.label) \(expanded.value as? String ?? "")"
-      if reading.contains("Feeding"), reading.contains(where: \.isNumber) {
-        if let previous, previous != reading {
-          try XCUIScreen.main.screenshot().pngRepresentation.write(
-            to: url, options: .withoutOverwriting)
-          return
+      var previous = try islandSeconds(in: XCUIScreen.main.screenshot())
+      if previous == nil { capsule.press(forDuration: 1) }
+      for _ in 0..<5 {
+        let shot = XCUIScreen.main.screenshot()
+        if let seconds = try islandSeconds(in: shot) {
+          if let previous, seconds > previous {
+            try shot.pngRepresentation.write(to: url, options: .withoutOverwriting)
+            return
+          }
+          previous = seconds
         }
-        previous = reading
+        try await Task.sleep(for: .seconds(1))
       }
-      try await Task.sleep(for: .seconds(1))
     }
-    XCTFail("Expanded Island did not expose a running Feeding timer.")
+    XCTFail("Expanded Island did not show Feeding and an advancing elapsed time.")
+  }
+
+  @MainActor
+  private func islandSeconds(in shot: XCUIScreenshot) throws -> Int? {
+    let request = VNRecognizeTextRequest()
+    // Expanded Island content sits below the status clock in the upper third of SpringBoard.
+    request.regionOfInterest = CGRect(x: 0, y: 0.67, width: 1, height: 0.29)
+    request.usesLanguageCorrection = false
+    try VNImageRequestHandler(cgImage: XCTUnwrap(shot.image.cgImage)).perform([request])
+    let lines = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+      .compactMap { $0.topCandidates(1).first?.string }
+    return Self.elapsedSeconds(in: lines)
+  }
+
+  private static func elapsedSeconds(in lines: [String]) -> Int? {
+    guard let label = lines.firstIndex(where: { $0.split(separator: " ").contains("Feeding") })
+    else { return nil }
+    for word in lines[label...].joined(separator: " ").split(whereSeparator: \.isWhitespace) {
+      guard let time = word.wholeMatch(of: /([0-9]{1,3}):([0-5][0-9])/),
+        let minutes = Int(time.1), let seconds = Int(time.2)
+      else { continue }
+      return minutes * 60 + seconds
+    }
+    return nil
+  }
+
+  func testIslandReadingRequiresFeedLabelAndElapsedTime() {
+    XCTAssertNil(Self.elapsedSeconds(in: ["9:41", "Feeding"]))
+    XCTAssertNil(Self.elapsedSeconds(in: ["0:17"]))
+    XCTAssertNil(Self.elapsedSeconds(in: ["Feeding", "0:71"]))
+    XCTAssertEqual(Self.elapsedSeconds(in: ["Feeding", "0:17"]), 17)
+    XCTAssertEqual(Self.elapsedSeconds(in: ["Feeding 1:02"]), 62)
   }
 
   @MainActor

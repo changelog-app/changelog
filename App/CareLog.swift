@@ -141,6 +141,10 @@ struct SnapshotPublisher: Sendable {
 
   func publishTimers(_ events: [CareEvent]) {
     guard enabled else { return }
+    #if DEBUG && targetEnvironment(simulator)
+      // In-app screenshot tours exercise journal timers without SpringBoard consent UI.
+      if ProcessInfo.processInfo.arguments.contains("-qaInAppTimersOnly") { return }
+    #endif
     gate.activeErases.withLock { count in
       if count == 0 { FeedTimers.reconcile(events) }
     }

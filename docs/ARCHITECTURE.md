@@ -203,9 +203,11 @@ Neither test proves SpringBoard presentation or delivery to another phone.
 On timer PRs, `ci-ios-screens` runs `bash scripts/capture-feed-timer.sh` after the other
 screenshots. It reuses the shard’s ad-hoc-signed build and verified App Group entitlements.
 The script creates a separate, signed-out iPhone 17 simulator and deletes it on exit.
-`FeedTimerTour` starts synthetic nursing with **No side**, goes Home and expands the Island.
+`FeedTimerTour` starts synthetic nursing with **No side** and waits for ActivityKit to report
+the session active before going Home. It reads “Feeding” and the advancing elapsed time
+from the expanded Island’s pixels; SpringBoard need not expose the widget’s identifier.
 The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
-Each capture requires the surface’s own identifier, “Feeding” and an advancing elapsed time.
+The Lock Screen check requires the card’s identifier, “Feeding” and an advancing elapsed time.
 
 Before closing [#288](https://github.com/changelog-app/changelog/issues/288), inspect all four
 PNGs in the `feed-timer-surfaces` artifact for the reviewed build:
