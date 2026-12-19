@@ -10,11 +10,19 @@ if [[ ! "$(command -v idb_companion)" -ef "$companion" ]]; then
   echo "::error::Feed timer capture requires idb-companion 1.7.8 on PATH."
   exit 1
 fi
-runtime="$(xcrun simctl list runtimes -j | jq -er '
+device_type=com.apple.CoreSimulator.SimDeviceType.iPhone-17
+runtimes="$(xcrun simctl list runtimes -j)"
+runtime="$(jq -r --arg device "$device_type" '
   [.runtimes[] | select(.isAvailable and (.identifier | contains(".iOS-")))
+   | select(any(.supportedDeviceTypes[]?; .identifier == $device))
    | {identifier, v: (.version | split(".") | map(tonumber))} | select(.v[0] >= 27)]
-  | max_by(.v).identifier // empty')"
-udid="$(xcrun simctl create FeedTimerCapture com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")"
+  | max_by(.v).identifier // empty' <<< "$runtimes")"
+if [[ -z "$runtime" ]]; then
+  seen="$(jq -r '[.runtimes[].identifier] | join(", ")' <<< "$runtimes")"
+  echo "::error::No available iOS 27+ runtime supports $device_type. Runtimes seen: ${seen:-none}." >&2
+  exit 1
+fi
+udid="$(xcrun simctl create FeedTimerCapture "$device_type" "$runtime")"
 trap 'xcrun simctl delete "$udid"' EXIT
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl ui "$udid" appearance light
