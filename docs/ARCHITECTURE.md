@@ -516,7 +516,9 @@ comment text. Rewritten only after
 admission ran. Owner decision 2026-12-13: no open-work table, provenance
 replay or log metrics. Credential health: read latest controller run.
 Comments: daily canary and drill evidence; weekly digest (PRs stopped after
-two red CI rounds, merged guardrail changes, token expiry). Retro files no
+two red CI rounds, merged guardrail changes, token expiry; PR flow, retro
+2026-12-19: last 10 merged Copilot PRs with a Mac round vs previous 10, per PR
+Mac rounds, Mac-min, share on red rounds, median ready→merge, Copilot sessions). Retro files no
 proposals. Compare agent docs and README status with merged work; batch
 README updates in one PR with `humanizer`, manually: retro has no approved
 PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):

@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timedelta, timezone
 import json
+from statistics import median
 import os
 import re
 import sys
@@ -136,6 +137,61 @@ def report(repo, now):
     digest(repo, int(target), now)
 
 
+CI = ".github/workflows/ci.yml"
+MAC = ("ci-ios-test", "ci-ios-screens", "ci-ios-timer")
+APP_PRS = 10
+
+
+def rounds(repo, pr):
+    """(Mac-min, green) per CI run attempt on the PR's branch where a Mac job got a runner."""
+    query = urlencode({"event": "pull_request", "branch": pr["head"]["ref"], "per_page": 100})
+    out = []
+    for run in api(f"repos/{repo}/actions/runs?{query}")["workflow_runs"]:
+        if run["path"] != CI or not pr["created_at"] <= run["created_at"] <= pr["merged_at"]:
+            continue
+        for attempt in range(1, int(run["run_attempt"]) + 1):
+            jobs = [j for j in api(f"repos/{repo}/actions/runs/{int(run['id'])}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+                    if j["name"] in MAC and j.get("runner_name") and j.get("started_at") and j.get("completed_at")]
+            if jobs:
+                minutes = sum((timestamp(j["completed_at"]) - timestamp(j["started_at"])).total_seconds() for j in jobs) / 60
+                out.append((minutes, all(j["conclusion"] == "success" for j in jobs)))
+    return out
+
+
+def flow(repo):
+    """Retro 2026-12-19 "how to decide": last APP_PRS merged Copilot PRs with a Mac round vs the APP_PRS before."""
+    # Keyed by number: `sort=updated` pages shift while read.
+    merged = sorted({pr["number"]: pr for page in range(1, 4) for pr in api(
+        f"repos/{repo}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100&page={page}")
+        if pr.get("merged_at") and (pr["user"]["id"] == COPILOT or any(a["id"] == COPILOT for a in pr["assignees"]))
+    }.values(), key=lambda pr: pr["merged_at"], reverse=True)
+    rows = []
+    for pr in merged:
+        if len(rows) == 2 * APP_PRS:
+            break
+        if not (done := rounds(repo, pr)):
+            continue
+        events = api(f"repos/{repo}/issues/{int(pr['number'])}/timeline?per_page=100", paginate=True)
+        ready = max((e["created_at"] for e in events if e.get("event") == "ready_for_review"), default=pr["created_at"])
+        rows.append({"n": pr["number"], "rounds": len(done), "mac": sum(m for m, _ in done),
+                     "red": sum(m for m, green in done if not green),
+                     "hours": (timestamp(pr["merged_at"]) - timestamp(ready)).total_seconds() / 3600,
+                     "copilot": sum(e.get("event") == "copilot_work_started" for e in events)})
+    if len(rows) < 2 * APP_PRS:
+        return f"PR flow: {len(rows)} app PRs merged, fewer than {2 * APP_PRS} to compare."
+    def stats(group):
+        mac = sum(r["mac"] for r in group)
+        return (sum(r["rounds"] for r in group) / len(group), mac / len(group),
+                100 * sum(r["red"] for r in group) / mac if mac else 0,
+                median(r["hours"] for r in group), sum(r["copilot"] for r in group) / len(group))
+    new, old = stats(rows[:APP_PRS]), stats(rows[APP_PRS:])
+    span = sorted(r["n"] for r in rows[:APP_PRS])
+    return (f"PR flow, last {APP_PRS} app PRs (#{span[0]}–#{span[-1]}) vs previous {APP_PRS}: "
+            f"Mac rounds/PR {new[0]:.1f} vs {old[0]:.1f}; Mac-min/PR {new[1]:.0f} vs {old[1]:.0f}; "
+            f"on red rounds {new[2]:.0f}% vs {old[2]:.0f}%; ready→merge median {new[3]:.1f} h vs {old[3]:.1f} h; "
+            f"Copilot sessions/PR {new[4]:.1f} vs {old[4]:.1f}.")
+
+
 def digest(repo, number, now):
     """Last completed ISO week: stopped PRs, merged guardrail changes, token reminder. Posted once."""
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -159,6 +215,10 @@ def digest(repo, number, now):
         lines.append("Stopped after two red CI rounds: " + ", ".join(f"#{n}" for n in sorted(stalled)) + ".")
     if changes:
         lines.append("Merged guardrail changes:\n" + "\n".join(f"- #{n}: {category}" for n, category in changes))
+    try:
+        lines.append(flow(repo))
+    except (KeyError, ValueError, TypeError, RuntimeError, OSError, AttributeError):
+        lines.append("PR flow unavailable.")
     lines += ["Review agent docs and README status against merged work. Batch updates in one PR.",
               f"Recorded assignment token expiry: {expiry}. Renew privately and update the recorded date."]
     if issue(repo, number) is not None:
