@@ -3,25 +3,125 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func testSettingsStaysOpenAcrossDynamicTypeBoundary() throws {
+  func testSheetsStayOpenAcrossDynamicTypeBoundary() throws {
     let app = try launchOnFreshSimulator(
       .light,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaTestDynamicType", "YES",
-        "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue,
+        "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-bottleVolumeUnit", "milliliters",
       ])
-    let gear = app.buttons["settings"]
-    XCTAssertTrue(gear.waitForExistence(timeout: 10))
-    gear.tap()
+    XCTAssertTrue(sizeProbe("large", in: app).waitForExistence(timeout: 10))
+    tapWhenEnabled(app.buttons["settings"])
     let settings = app.navigationBars["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 10))
-    let probe = app.descendants(matching: .any).matching(identifier: "qaProbe")
+    let caregiversLink = app.buttons["settingsCaregivers"]
+    for _ in 0..<4 where !caregiversLink.isHittable { app.scrollViews["settingsScroll"].swipeUp() }
+    tapWhenEnabled(caregiversLink)
+    let caregivers = app.navigationBars["Caregivers"]
+    try acrossSizeBoundary(in: app, retaining: caregivers)
+    tapWhenEnabled(caregivers.buttons.firstMatch)
+    XCTAssertTrue(settings.waitForExistence(timeout: 10))
+    tapWhenEnabled(app.buttons["settingsDone"])
+
+    tapWhenEnabled(app.buttons["logBottle"])
+    let clear = app.buttons["Clear amount"]
+    if clear.exists { clear.tap() }
+    let amount = element("amountValue", in: app)
+    tapWhenEnabled(amount)
+    let field = app.textFields["bottleAmount"]
+    tapWhenEnabled(field)
+    field.typeText("75")
+    tapWhenEnabled(app.buttons["Done"])
+    XCTAssertEqual(amount.value as? String, "75 milliliters")
+    try acrossSizeBoundary(in: app, retaining: app.navigationBars["Bottle"]) {
+      XCTAssertEqual(amount.value as? String, "75 milliliters")
+    }
+    tapWhenEnabled(app.buttons["Cancel"])
+
+    tapWhenEnabled(app.buttons["logDiaper"])
+    tapWhenEnabled(app.buttons["Wet"])
+    assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
+    tapWhenEnabled(app.buttons["logNursing"])
+    tapWhenEnabled(app.buttons["Left"])
+    XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
+    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    let diaper = app.buttons.matching(identifier: "timelineRow")
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Diaper, wet")).firstMatch
+    tapWhenEnabled(diaper)
+    try acrossSizeBoundary(in: app, retaining: app.navigationBars["Edit entry"])
+    tapWhenEnabled(app.buttons["Cancel"])
+
+    tapWhenEnabled(app.tabBars.buttons["Growth"])
+    tapWhenEnabled(app.buttons["addMeasurement"])
+    try acrossSizeBoundary(in: app, retaining: app.navigationBars["Add measurement"])
+    tapWhenEnabled(app.buttons["Cancel"])
+
+    let tray = element("pinnedTray", in: app)
+    let stop = app.buttons.matching(identifier: "stopNursing")
+    try acrossSizeBoundary(in: app, retaining: app.navigationBars["Growth"]) {
+      XCTAssertEqual(stop.count, 1, "Expected one running-feed control")
+      if sizeProbe("accessibility1", in: app).exists {
+        XCTAssertTrue(tray.exists)
+        XCTAssertTrue(tray.frame.contains(stop.firstMatch.frame))
+        let gap = app.tabBars.firstMatch.frame.minY - tray.frame.maxY
+        XCTAssertLessThan(gap, 44, "Unexpected space for a second accessory")
+      } else {
+        XCTAssertFalse(tray.exists, "Standard text size should use the native accessory")
+        XCTAssertFalse(stop.firstMatch.frame.isEmpty)
+      }
+    }
+  }
+
+  @MainActor
+  func testSettingsStaysOpenDuringDynamicTypeAudit() throws {
+    let app = try launchOnFreshSimulator(
+      .light,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue,
+      ])
+    tapWhenEnabled(app.buttons["settings"])
+    let settings = app.navigationBars["Settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 10))
+    app.open(try XCTUnwrap(URL(string: "changelog://qa-text-size/accessibility1")))
+    XCTAssertTrue(sizeProbe("large", in: app).waitForExistence(timeout: 10))
+    XCTAssertTrue(settings.exists)
+
+    var findings: [String] = []
+    do {
+      try app.performAccessibilityAudit(for: .dynamicType) { issue in
+        findings.append(issue.compactDescription)
+        return true
+      }
+    } catch {
+      findings.append("Audit error: \(error)")
+    }
+    if !findings.isEmpty {
+      let attachment = XCTAttachment(string: findings.joined(separator: "\n"))
+      attachment.name = "Settings Dynamic Type audit"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings closed during the audit")
+  }
+
+  @MainActor
+  private func acrossSizeBoundary(
+    in app: XCUIApplication, retaining element: XCUIElement, check: () -> Void = {}
+  ) throws {
+    XCTAssertTrue(element.waitForExistence(timeout: 10))
     for size in ["accessibility1", "large"] {
       app.open(try XCTUnwrap(URL(string: "changelog://qa-text-size/\(size)")))
-      let resized = probe.matching(NSPredicate(format: "value CONTAINS %@", "size=\(size);"))
-      XCTAssertTrue(resized.firstMatch.waitForExistence(timeout: 10), "Expected text size \(size)")
-      XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings closed at \(size)")
+      XCTAssertTrue(sizeProbe(size, in: app).waitForExistence(timeout: 10), "Expected \(size)")
+      XCTAssertTrue(element.waitForExistence(timeout: 5), "\(element) closed at \(size)")
+      check()
     }
+  }
+
+  @MainActor
+  private func sizeProbe(_ size: String, in app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any).matching(identifier: "qaProbe")
+      .matching(NSPredicate(format: "value CONTAINS %@", "size=\(size);")).firstMatch
   }
 
   @MainActor

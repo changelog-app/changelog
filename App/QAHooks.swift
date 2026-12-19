@@ -87,7 +87,7 @@
     }()
 
     static var enabled: Bool { journal != nil }
-    static var testDynamicType: Bool { enabled && defaults.bool(forKey: "qaTestDynamicType") }
+    static let testDynamicType = enabled && defaults.bool(forKey: "qaTestDynamicType")
     static var dayLineFixture: Bool { enabled && defaults.bool(forKey: "qaDayLineFixture") }
     static var failShare: Bool { enabled && defaults.bool(forKey: "qaFailShare") }
 

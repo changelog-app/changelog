@@ -21,27 +21,12 @@ struct ChangelogApp: App {
 
 private struct LocalJournalRoot: View {
   @Environment(\.scenePhase) private var scenePhase
-  #if DEBUG && targetEnvironment(simulator)
-    @State private var qaTypeSize: DynamicTypeSize?
-  #endif
 
   var body: some View {
     #if DEBUG && targetEnvironment(simulator)
       let requested = UserDefaults.standard.string(forKey: "qaWidgetAppearance")
       if QAHooks.enabled, let appearance = requested {
         QAWidgetFaces(appearance: appearance)
-      } else if QAHooks.testDynamicType {
-        journal
-          .transformEnvironment(\.dynamicTypeSize) { size in
-            if let qaTypeSize { size = qaTypeSize }
-          }
-          .onOpenURL { url in
-            switch url.absoluteString {
-            case "changelog://qa-text-size/accessibility1": qaTypeSize = .accessibility1
-            case "changelog://qa-text-size/large": qaTypeSize = .large
-            default: break
-            }
-          }
       } else {
         journal
       }
@@ -73,7 +58,7 @@ struct PebbleRoot: View {
   private var live: PracticeLiveSync { runtime.live }
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.dynamicTypeSize) private var systemTypeSize
   private var preferences = SettingsPreferences()
   @State private var page: Page = .today
   @State private var account = AccountHolder()
@@ -81,6 +66,7 @@ struct PebbleRoot: View {
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
+    @State private var qaTypeSize = DynamicTypeSize.large
   #endif
 
   init(runtime: PracticePushRuntime) {
@@ -88,6 +74,25 @@ struct PebbleRoot: View {
   }
 
   var body: some View {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.testDynamicType {
+        journal.dynamicTypeSize(qaTypeSize)
+      } else {
+        journal
+      }
+    #else
+      journal
+    #endif
+  }
+
+  private var typeSize: DynamicTypeSize {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.testDynamicType { return qaTypeSize }
+    #endif
+    return systemTypeSize
+  }
+
+  private var journal: some View {
     @Bindable var store = store
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     TimelineView(.everyMinute) { context in
@@ -119,7 +124,7 @@ struct PebbleRoot: View {
       .tabBarMinimizeBehavior(.never)
       // Switch the accessory, not the tab hierarchy that owns the sheets.
       .tabViewBottomAccessory(isEnabled: nativeAccessoryEnabled) {
-        if nativeAccessoryEnabled { RunningFeedAccessory(store: store) }
+        RunningFeedAccessory(store: store)
       }
       .pumpStopSheet(store: store)
       .sheet(isPresented: $store.timelinePastPumpPresented) {
@@ -194,6 +199,15 @@ struct PebbleRoot: View {
       page = .today
     }
     .onOpenURL { url in
+      #if DEBUG && targetEnvironment(simulator)
+        if QAHooks.testDynamicType {
+          switch url.absoluteString {
+          case "changelog://qa-text-size/accessibility1": qaTypeSize = .accessibility1
+          case "changelog://qa-text-size/large": qaTypeSize = .large
+          default: break
+          }
+        }
+      #endif
       if url == CareWidgetFile.todayURL {
         NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
       }
@@ -264,7 +278,8 @@ extension PebbleRoot {
   ) -> some View {
     navigation(palette) {
       VStack(spacing: 0) {
-        content().clipped()
+        // Keep the sheet owner mounted. At standard sizes, clip outside the visible screen.
+        content().clipShape(Rectangle().inset(by: typeSize.isAccessibilitySize ? 0 : -4096))
         if typeSize.isAccessibilitySize, showsAccessory {
           RunningFeedAccessory(store: store).pinnedFeedTray()
         }
