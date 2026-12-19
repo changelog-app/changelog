@@ -29,14 +29,18 @@ struct CareShortcutsTests {
 
   @Test(arguments: VolumeUnit.allCases)
   func bottleUsesStoredUnit(unit: VolumeUnit) async throws {
-    try await Self.withEnvironment { env, _ in
+    let probe = SnapshotProbe()
+    try await Self.withEnvironment(publisher: probe.publisher()) { env, _ in
       env.defaults.set(unit.rawValue, forKey: "bottleVolumeUnit")
       var bottle = LogBottleIntent()
       bottle.amount = 2.5
       let reply = try await bottle.reply(env: env)
       #expect(reply == "Bottle saved on this iPhone.")
       let kinds = try await env.journal.load().map(\.kind)
-      #expect(kinds == [.bottle(amount: Volume(value: 2.5, unit: unit))])
+      let amount = Volume(value: 2.5, unit: unit)
+      #expect(kinds == [.bottle(amount: amount)])
+      #expect(probe.snapshot?.lastFeed?.amount == amount.value(in: .milliliters))
+      #expect(probe.calls.last == .reload)
     }
   }
 

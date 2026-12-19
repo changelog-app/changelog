@@ -41,9 +41,8 @@ class ReviewTests(unittest.TestCase):
             {"artifacts": [{"id": 7, "name": name + "-screens", "expired": False}]},  # ci-ios-screens shard.
         ]
         repo = "o/r"
-        with patch.object(review.time, "sleep") as sleep:
-            self.assertEqual(review.screenshots(repo, 211, HEAD), SHARD_URLS)
-        sleep.assert_called_once_with(15)
+        self.assertEqual(review.screenshot_status(repo, 211, HEAD), "pending")  # One look; collect never waits.
+        self.assertEqual(review.screenshot_status(repo, 211, HEAD), SHARD_URLS)
         self.assertEqual(api.call_args_list, [
             call(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={HEAD}"),
             call(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={HEAD}"),
@@ -53,15 +52,7 @@ class ReviewTests(unittest.TestCase):
 
     @patch.object(review, "api", return_value={"workflow_runs": []})
     def test_screenshot_link_is_optional(self, _):
-        self.assertIsNone(review.screenshots("example/changelog", 211, HEAD))
-
-    @patch.object(review, "screenshot_status", return_value="pending")
-    def test_screenshot_poll_times_out_as_pending(self, status):
-        with patch.object(review.time, "monotonic", side_effect=[0, 599, 600]), \
-                patch.object(review.time, "sleep") as sleep:
-            self.assertEqual(review.screenshots("o/r", 211, HEAD), "pending")
-        status.assert_called_once_with("o/r", 211, HEAD)
-        sleep.assert_called_once_with(1)
+        self.assertIsNone(review.screenshot_status("example/changelog", 211, HEAD))
 
     @patch.object(review, "pull")
     @patch.object(review, "api")
@@ -134,7 +125,7 @@ class ReviewTests(unittest.TestCase):
                 patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
                            GITHUB_OUTPUT=str(Path(directory, "out"))), \
                 patch.object(review, "api", side_effect=api), \
-                patch.object(review, "screenshots", return_value=SCREENSHOTS_URL):
+                patch.object(review, "screenshot_status", return_value=SCREENSHOTS_URL):
             review.collect()
             text = Path(directory, "out").read_text()
         self.assertTrue(text.endswith(f"partial=false\nscreenshots_url={SCREENSHOTS_URL}\n"))
@@ -167,7 +158,7 @@ class ReviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
                            GITHUB_OUTPUT=str(Path(directory, "out"))), \
-                patch.object(review, "api", side_effect=api), patch.object(review, "screenshots", return_value=None):
+                patch.object(review, "api", side_effect=api), patch.object(review, "screenshot_status", return_value=None):
             review.collect()
             text = Path(directory, "out").read_text()
         self.assertIn("Published plan:\n\nPlan for #4:\n\nFactory plan (v1)\nGrowth steps.\n\n"

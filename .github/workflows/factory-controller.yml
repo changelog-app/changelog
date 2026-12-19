@@ -377,7 +377,8 @@ jobs:
       (github.event_name != 'issues' || github.event.action == 'labeled' || github.event.action == 'unlabeled')
     environment: factory-write
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # 5 of 15: a verified Copilot reply waits for its session end before reconciling (admission.settle).
+    timeout-minutes: 15
     concurrency: factory-admission
     permissions:
       # actions: dispatch the build critic (factory-review) once per managed PR.
@@ -696,7 +697,9 @@ jobs:
               return len(work) % 2 == 0 and all(
                   (e.get("performed_via_github_app") or {}).get("id") == 1143301 and
                   (i == 0 or work[i-1]["created_at"] < e["created_at"]) and
-                  e["event"] == ("copilot_work_finished" if i % 2 else "copilot_work_started")
+                  # `copilot_work_finished_failure` ends a session too (#409 20:08Z: died after 9 s).
+                  {"copilot_work_finished_failure": "copilot_work_finished"}.get(e["event"], e["event"])
+                  == ("copilot_work_finished" if i % 2 else "copilot_work_started")
                   for i, e in enumerate(work))
 
 
@@ -837,6 +840,22 @@ jobs:
                          for c in comments)
 
 
+          def retry_text(timeline, comments, owner, head):
+              """#409 20:08Z: Copilot's session died after 9 s (`copilot_work_finished_failure`) and its request was lost.
+              Re-post the owner's last `@copilot` request from before that session, once per head (coordinator
+              2026-12-18 did this by hand). Skipped when the owner already wrote after the failure."""
+              work = sorted((e for e in timeline if e["event"].startswith("copilot_work_")), key=lambda e: e["created_at"])
+              if not work or work[-1]["event"] != "copilot_work_finished_failure" or not idle(timeline):
+                  return None
+              marker = f"<!-- factory-copilot-retry:v1:{head} -->"
+              mine = [c for c in comments if c["user"]["id"] == owner]
+              asks = [c for c in mine if "@copilot" in c["body"] and c["created_at"] < work[-2]["created_at"]]
+              if (not asks or any(marker in c["body"] for c in mine)
+                      or any(c["created_at"] > work[-1]["created_at"] for c in mine)):
+                  return None
+              return f"{asks[-1]['body']}\n\n{marker}"
+
+
           def repair(pr, repo, allowed, owner, token):
               if not eligible(pr, repo, allowed):
                   return
@@ -844,6 +863,13 @@ jobs:
               root = f"repos/{repo}"
               issue = f"{root}/issues/{n}"
               comments = api(issue + "/comments?per_page=100", paginate=True)
+              retry = retry_text(api(issue + "/timeline?per_page=100", paginate=True), comments, owner, head)
+              if retry:
+                  posted = credential(issue + "/comments", token, retry)
+                  if posted["user"]["id"] != owner or posted["body"] != retry:
+                      raise ValueError("Retry receipt not verified")
+                  print(f"Copilot request re-posted on #{n} after a failed session.")
+                  return
               ask = review_fix(comments, repo, n, head, owner)
               if ask:
                   # One round: wait for this head's CI (bounded), then fold any red into the must-fix round.
@@ -1022,3 +1048,22 @@ jobs:
           SWEEP: ${{ needs.wake.outputs.sweep }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: python3 -m scripts.factory.autonomy daily
+
+  flakes:
+    # Factory review 2026-12-18: first-attempt XCTest failures, retried or not; one #147 line per UTC day.
+    # Own job: reading ~120 shard logs takes minutes, beyond autonomy's 10.
+    needs: wake
+    if: >-
+      needs.wake.outputs.sweep == 'true' && github.ref == 'refs/heads/main' &&
+      vars.FACTORY_PLANNER_ENABLED == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency: {group: factory-flakes, cancel-in-progress: false}
+    permissions: {actions: read, contents: read, issues: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -m scripts.factory.flakes

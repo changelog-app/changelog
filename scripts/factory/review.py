@@ -6,7 +6,6 @@ import os
 import re
 import secrets
 import sys
-import time
 
 from .owner_identity import is_owner, owner_login
 from .watchdog import BOT_ID, GitHubOperationError, api, run, timestamp
@@ -28,7 +27,6 @@ PARTIAL = "factory:critic-partial"
 # Generated or binary: listed with line counts, never inlined.
 SUMMARIZED = re.compile(r"\.lock\.yml$|\.(?:png|jpe?g|gif|webp|pdf|zip|ipa)$|(?:^|/)pebble-tokens\.json$"
                         r"|\.pbxproj$|(?:^|/)Package\.resolved$")
-SCREENSHOT_WAIT = 600
 
 
 def bot(c):
@@ -121,17 +119,6 @@ def screenshot_status(repo, n, head):
     return "pending" if pending else None
 
 
-def screenshots(repo, n, head):
-    deadline = time.monotonic() + SCREENSHOT_WAIT
-    status = screenshot_status(repo, n, head)
-    while status == "pending" and (remaining := deadline - time.monotonic()) > 0:
-        time.sleep(min(15, remaining))
-        if time.monotonic() >= deadline:
-            break
-        status = screenshot_status(repo, n, head)
-    return status
-
-
 def rank(path):
     """App code first, then tests, other code and config, docs last."""
     if path.endswith(".swift") or path.startswith(("App/", "Packages/")):
@@ -204,7 +191,9 @@ def collect():
     files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
     diffs, unreviewed = diff_sections(files)
     try:
-        evidence = screenshots(repo, n, head)
+        # One look, no 10-min poll: the critic reads no images; admission links them on green (factory review
+        # 2026-12-18: 10 of 14 reviews spent >=10 min in collect).
+        evidence = screenshot_status(repo, n, head)
     except GitHubOperationError:
         print("::warning::Quick Log screenshot artifact lookup failed.")
         evidence = None

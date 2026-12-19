@@ -271,7 +271,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
               for screen in ("tabs", "settings", "signed-in", "delete-erase")]
     shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
     shots += [f"account-contrast-{mode}-delete" for mode in ("light", "dark", "night")]
-    shots += [f"widget-home-{mode}" for mode in ("light", "dark")]
+    shots += [f"widget-home-{size}-{state}-{mode}" for size in ("small", "medium", "large")
+              for state in ("idle", "running") for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "night", "ax")]
 
@@ -374,7 +375,8 @@ esac
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
                         "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
-                        "quick-log-contrast-light-1", "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete"):
+                        "quick-log-contrast-light-1", "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete",
+                        "widget-home-medium-running-dark"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
@@ -469,3 +471,25 @@ class QATourManifestTests(unittest.TestCase):
             with self.subTest(change=change):
                 result, _ = self.validate(change)
                 self.assertNotEqual(result.returncode, 0)
+
+
+class RequireXcodeTests(unittest.TestCase):
+    def test_reads_all_version_output_so_xcodebuild_never_hits_a_closed_pipe(self):
+        # Main #1488 run 50229502260: `xcodebuild -version | head -1` died on SIGPIPE (Broken pipe, exit 134).
+        script = (Path(__file__).resolve().parents[1] / "scripts/require-xcode.sh").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            developer = root / "Xcode_26.6.app/Contents/Developer"
+            developer.mkdir(parents=True)
+            (root / "require-xcode.sh").write_text(script.replace("/Applications/", f"{root}/"))
+            for command, body in {
+                "xcodebuild": "import sys, time\nprint('Xcode 26.6', flush=True)\ntime.sleep(0.3)\n"
+                              "sys.stdout.write('Build version 17F00\\n' * 20000)\n",
+                "xcrun": "print('26.6')\n",
+            }.items():
+                stub = root / command
+                stub.write_text("#!/usr/bin/env python3\n" + body)
+                stub.chmod(0o755)
+            result = subprocess.run(["bash", str(root / "require-xcode.sh"), "26.6"], capture_output=True, text=True,
+                                    env=os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "DEVELOPER_DIR": str(developer)})
+        self.assertEqual((result.returncode, result.stdout), (0, "Xcode 26.6, iOS SDK 26.6\n"), result.stderr)

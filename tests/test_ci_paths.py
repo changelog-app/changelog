@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import ci_paths
+from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 ROOT = WORKFLOWS.parents[1]
@@ -141,6 +142,10 @@ class DebounceTests(unittest.TestCase):
         self.assertTrue(ci_paths.working([started]))
         self.assertFalse(ci_paths.working([started, finished]))
         self.assertFalse(ci_paths.working([self.event("copilot_work_started", app=1)]))
+        self.assertFalse(ci_paths.working(FAILED_SESSION))
+        self.assertTrue(ci_paths.working([*FAILED_SESSION, RESTARTED]))
+        self.assertTrue(ci_paths.working([*FAILED_SESSION, RESTARTED, SUCCEEDED | {"event": "copilot_work_finished_x"}]))
+        self.assertFalse(ci_paths.working([*FAILED_SESSION, RESTARTED, SUCCEEDED]))
         self.assertEqual(self.run_debounce([[]]), [240])  # Human PR or finished session: quiet window only.
         self.assertEqual(self.run_debounce([[started], [started], [started, finished]]), [240, 30, 30])
         self.assertEqual(sum(self.run_debounce([[started]] * 500)), ci_paths.SESSION_CAP)  # Never past the cap.
@@ -157,13 +162,13 @@ class DebounceTests(unittest.TestCase):
         clock = [0.0]
         def sleep(seconds):
             clock[0] += seconds
-        def run(states, tmp):
-            pages = iter(states)
+        def run(states, tmp, timeline=()):
+            states = list(states)
             def gh(path):
                 if path.startswith("issues/7/timeline"):
-                    return [[]]
+                    return [list(timeline)]
                 self.assertEqual(path, "actions/runs/9/attempts/2/jobs?per_page=100")
-                state = next(pages)
+                state = states.pop(0) if len(states) > 1 else states[0]
                 if isinstance(state, Exception):
                     raise state
                 return [{"jobs": [{"name": "ci-core", "status": state[0], "conclusion": state[1]}, {"name": "paths"}]}]
@@ -178,6 +183,10 @@ class DebounceTests(unittest.TestCase):
             self.assertEqual(run([("completed", "success")], tmp), "")
             self.assertEqual(run([("in_progress", None)] * 100, tmp), "")  # Still running at CORE_CAP: run the shards.
             self.assertEqual(run([ValueError("api")], tmp), "")  # Doubt: run the shards.
+            # #409: Copilot read as working for 58.5 min while ci-core was already red. Known red stops the wait.
+            clock[0] = 0.0
+            self.assertEqual(run([("completed", "failure")], tmp, [self.event("copilot_work_started")]), "core=failed\n")
+            self.assertEqual(clock[0], ci_paths.QUIET)
         job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("ci-ios-test", "ci-ios-screens"):
             self.assertIn("needs.paths.outputs.core != 'failed'", job[shard]["if"])

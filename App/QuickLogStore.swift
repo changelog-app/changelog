@@ -57,19 +57,19 @@ final class QuickLogStore {
       session = nil
     case .practice(let session):
       journal = session.journal
-      publisher = SnapshotPublisher(write: { _ in }, reload: {})
+      publisher = .disabled
       self.session = session
       self.accountFiles = nil
     }
   }
 
   func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
-    let count = try await updateJournal {
-      try await Self.restore(backup.events, journal: $0, publisher: $1)
+    try await updateJournal { journal, publisher in
+      let count = try await Self.restore(backup.events, journal: journal)
+      defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
+      defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
+      return await Self.snapshotAfterWrite(count, journal: journal, publisher: publisher)
     }
-    defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
-    defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
-    return count
   }
 
   func confirmImport(_ preview: HuckleberryPreview) async throws -> Int {
@@ -124,7 +124,7 @@ final class QuickLogStore {
       unavailable()
       return
     }
-    guard await load(recovering: pending, publish: summary == nil || !pending.isEmpty) else {
+    guard await load(recovering: pending, publish: true) else {
       return
     }
     if let session {
@@ -255,7 +255,8 @@ extension QuickLogStore {
     let previousPhase = phase
     phase = .working
     do {
-      try await accountFiles.cleanUp(erase: eraseThisIPhone, journal: journal)
+      try await accountFiles.cleanUp(
+        erase: eraseThisIPhone, journal: journal, widgetPublisher: publisher)
     } catch {
       phase = previousPhase
       throw error

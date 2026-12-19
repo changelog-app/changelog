@@ -91,6 +91,13 @@ final class PracticePushRuntime {
     flow?.liveMembership
   }
 
+  func selectForegroundWidget() {
+    let mode: CareWidgetFile.Mode = allowsPush && member != nil ? .membershipPractice : .real
+    if (try? CareWidgetFile.selectForPublication(mode, normalLaunch: true)) == true {
+      SnapshotPublisher.reloadNow()
+    }
+  }
+
   func accountChanged() {
     if flow?.disconnectingUser != flow?.currentUser { flow?.disconnectingUser = nil }
   }
@@ -134,7 +141,10 @@ final class PracticePushRuntime {
   }
 
   private func clearSnapshot() throws {
-    if try CareWidgetFile.clearPractice() {
+    let cleared = try CareWidgetFile.clearPractice()
+    // An unreadable selection already hides the snapshot; it must not prevent sign-out.
+    let selected = (try? CareWidgetFile.selectForPublication(.real)) == true
+    if cleared || selected {
       WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
     }
   }
@@ -143,8 +153,7 @@ final class PracticePushRuntime {
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.enabled { return QAHooks.makeStore() }
       if let scenario = SyntheticSaveScenario.current {
-        return QuickLogStore(
-          journal: scenario.journal, publisher: SnapshotPublisher(write: { _ in }, reload: {}))
+        return QuickLogStore(journal: scenario.journal, publisher: .disabled)
       }
     #endif
     return QuickLogStore(journal: CareJournal.shared)

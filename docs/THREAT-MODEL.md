@@ -20,15 +20,17 @@ proof of enforcement.
   reject the whole file if a row is malformed. Show counts and dates before
   confirmation. Never log file names, row contents or notes. Use only synthetic
   exports for tests and screenshots.
-- Adding the Lock Screen widget can reveal feed and diaper times to anyone
-  holding the iPhone. Values use system privacy redaction. Gallery previews
-  use synthetic times. The widget extension has no access to the private
-  journal. Its App Group snapshot contains dates only, stays unreadable until
-  the first unlock after restart, and is excluded from backup
-  ([recorded choice A](https://github.com/changelog-app/changelog/issues/230#issuecomment-7732025823)).
+- Anyone viewing a medium or large Home Screen widget can see feed details.
+  The large widget also reveals today's totals and up to five recent entry kinds and times.
+  Lock Screen and StandBy expose feed and diaper times only. Mark all care values
+  `privacySensitive` for system redaction. Gallery previews use synthetic data.
+  The extension cannot read the private journal. Its local App Group file holds only
+  the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
+  pumps, growth, names and milk type. The file stays unreadable until first unlock
+  after restart and is excluded from backups. The remote widget summary still returns times only.
 - On internal TestFlight builds, a locked Control Center can reveal whether nursing is running.
   If locked logging works after first unlock, anyone holding the phone can log care through a configured control.
-  The controls extension shares the widget App Group entitlement but reads only `nursingRunning`, never the dates snapshot.
+  The controls extension shares the widget App Group entitlement but reads only `nursingRunning`, never the widget snapshot.
   It cannot access the app-private journal. The app alone verifies and writes entries
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678)).
 - Timeline deletion hides an entry from app reads. Original values remain

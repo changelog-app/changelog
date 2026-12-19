@@ -26,6 +26,20 @@ struct WidgetSnapshotTests {
     #expect(snapshot.lastDiaper == diaper.date)
   }
 
+  @Test func membershipPracticeEncodesOnlyTimesAndPracticeLabel() throws {
+    let snapshot = WidgetSnapshot(
+      practiceRunningFeedStart: midnight, lastFeedStart: midnight, lastDiaper: midnight,
+      generatedAt: midnight)
+    let data = try JSONEncoder().encode(snapshot)
+    let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(
+      Set(fields.keys) == [
+        "runningFeedStart", "lastFeedStart", "lastDiaper", "generatedAt", "practice",
+      ])
+    #expect(fields["practice"] as? Bool == true)
+    #expect(try JSONDecoder().decode(WidgetSnapshot.self, from: data) == snapshot)
+  }
+
   @Test(arguments: [false, true])
   func stoppedFeedUsesLatestStartNotStop(bottleIsLater: Bool) {
     let nursing = CareEvent(date: midnight, kind: .nursingStart(side: .left))
@@ -34,12 +48,17 @@ struct WidgetSnapshotTests {
     let stop = CareEvent(
       date: midnight.addingTimeInterval(600), kind: .nursingStop(startID: nursing.id))
     let snapshot = WidgetSnapshot(
-      summary: Summary(events: [nursing, bottle, stop]), generatedAt: stop.date)
+      summary: Summary(events: [nursing, bottle, stop]), generatedAt: stop.date, intervalMinutes: 90
+    )
     #expect(snapshot.runningFeedStart == nil)
     #expect(snapshot.lastFeedStart == (bottleIsLater ? bottle.date : nursing.date))
+    #expect(snapshot.lastFeed?.date == snapshot.lastFeedStart)
+    #expect(snapshot.lastFeed?.kind == (bottleIsLater ? .bottle : .nursing))
+    #expect(snapshot.lastFeed?.side == (bottleIsLater ? nil : .left))
+    #expect(snapshot.nextFeedAround == snapshot.lastFeedStart?.addingTimeInterval(5400))
   }
 
-  @Test func encodedSnapshotContainsOnlyAllowedDates() throws {
+  @Test func encodedSnapshotContainsOnlyAllowedDetails() throws {
     let nursing = CareEvent(date: midnight, kind: .nursingStart(side: .right))
     let bottle = CareEvent(
       date: midnight.addingTimeInterval(60),
@@ -55,15 +74,98 @@ struct WidgetSnapshotTests {
     let pump = CareEvent(
       date: generatedAt, kind: .pump(amount: .init(value: 75, unit: .milliliters), duration: 60))
     let summary = Summary(events: [nursing, bottle, diaper, pump, note, growth, edit])
-    let snapshot = WidgetSnapshot(summary: summary, generatedAt: generatedAt)
+    let snapshot = WidgetSnapshot(
+      summary: summary, generatedAt: generatedAt, intervalMinutes: 90, volumeUnit: .fluidOunces,
+      practice: true)
     let data = try JSONEncoder().encode(snapshot)
     let decoder = JSONDecoder()
-    let dates = try decoder.decode([String: Date].self, from: data)
+    let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     #expect(
-      dates == [
-        "runningFeedStart": nursing.date, "lastFeedStart": bottle.date,
-        "lastDiaper": diaper.date, "generatedAt": generatedAt,
+      Set(fields.keys) == [
+        "runningFeedStart", "lastFeedStart", "lastDiaper", "generatedAt", "runningFeedSide",
+        "lastFeed", "today", "recent", "volumeUnit", "practice",
       ])
+    let lastFeed = try #require(fields["lastFeed"] as? [String: Any])
+    #expect(Set(lastFeed.keys) == ["date", "kind", "amount"])
+    let today = try #require(fields["today"] as? [String: Any])
+    #expect(Set(today.keys) == ["day", "feeds", "bottleTotal", "wet", "dirty"])
+    let recent = try #require(fields["recent"] as? [[String: Any]])
+    #expect(recent.allSatisfy { Set($0.keys) == ["date", "kind"] })
+    #expect(snapshot.recent?.map(\.kind) == [.diaper, .bottle, .nursing])
+    #expect(snapshot.runningFeedSide == .right)
+    #expect(snapshot.lastFeed?.amount == 20)
+    #expect(snapshot.nextFeedAround == nil)
+    #expect(snapshot.volumeUnit == .fluidOunces)
+    #expect(snapshot.practice == true)
     #expect(try decoder.decode(WidgetSnapshot.self, from: data) == snapshot)
+  }
+
+  @Test func decodesDatesOnlySnapshot() throws {
+    let data = Data(
+      #"{"runningFeedStart":10,"lastFeedStart":20,"lastDiaper":30,"generatedAt":40}"#.utf8)
+    let snapshot = try JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    #expect(snapshot.runningFeedStart == Date(timeIntervalSinceReferenceDate: 10))
+    #expect(snapshot.lastFeedStart == Date(timeIntervalSinceReferenceDate: 20))
+    #expect(snapshot.lastDiaper == Date(timeIntervalSinceReferenceDate: 30))
+    #expect(snapshot.generatedAt == Date(timeIntervalSinceReferenceDate: 40))
+    #expect(snapshot.runningFeedSide == nil && snapshot.nextFeedAround == nil)
+    #expect(snapshot.lastFeed == nil && snapshot.recent == nil)
+    #expect(snapshot.today(on: snapshot.generatedAt) == nil)
+    #expect(snapshot.volumeUnit == nil && snapshot.practice == nil)
+  }
+
+  @Test func latestFiveAndLocalDayTotalsUseVisibleEntries() throws {
+    let day = Calendar.current.startOfDay(for: midnight)
+    let prior = CareEvent(date: day - 1, kind: .nursingStart(side: .left))
+    let wet = CareEvent(date: day, kind: .diaper(.wet))
+    let dirty = CareEvent(date: day + 1, kind: .diaper(.dirty))
+    let mixed = CareEvent(date: day + 2, kind: .diaper(.mixed))
+    let unknown = CareEvent(date: day + 3, kind: .bottle(amount: nil))
+    let bottle = CareEvent(
+      date: day + 4, kind: .bottle(amount: .init(value: 2, unit: .fluidOunces)))
+    let removed = CareEvent(
+      date: day + 5, kind: .bottle(amount: .init(value: 90, unit: .milliliters)))
+    let removal = CareEvent(
+      date: day + 6, kind: .correction(entryID: removed.id, replacement: nil))
+    let snapshot = WidgetSnapshot(
+      summary: Summary(events: [prior, wet, dirty, mixed, unknown, bottle, removed, removal]),
+      generatedAt: day + 7)
+    let today = try #require(snapshot.today(on: day + 8))
+    #expect(today.day == day && today.feeds == 2 && today.wet == 2 && today.dirty == 2)
+    #expect(abs(today.bottleTotal - 59.147059125) < 0.000_001)
+    #expect(snapshot.lastFeed?.amount == today.bottleTotal)
+    #expect(snapshot.recent?.map(\.date) == [bottle, unknown, mixed, dirty, wet].map(\.date))
+    let nextDay = try #require(Calendar.current.date(byAdding: .day, value: 1, to: day))
+    let stale = try #require(snapshot.today(on: nextDay))
+    #expect(stale.day == nextDay && stale.feeds == 0 && stale.bottleTotal == 0)
+    #expect(stale.wet == 0 && stale.dirty == 0)
+  }
+
+  @Test func decodedRecentListIsBounded() throws {
+    let rows = (1...6).map { #"{"date":\#($0),"kind":"diaper"}"# }.joined(separator: ",")
+    let data = Data(#"{"generatedAt":0,"recent":[\#(rows)]}"#.utf8)
+    let snapshot = try JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    #expect(snapshot.recent?.count == 5)
+  }
+
+  @Test func oldStoredDayShowsZeroTotalsRegardlessOfGenerationTime() throws {
+    let data = Data(
+      #"{"generatedAt":176400,"today":{"day":0,"feeds":2,"wet":1,"dirty":1,"bottleTotal":30}}"#.utf8
+    )
+    let snapshot = try JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+    let totals = try #require(snapshot.today(on: snapshot.generatedAt, calendar: calendar))
+    #expect(totals.day == calendar.startOfDay(for: snapshot.generatedAt))
+    #expect(totals.feeds == 0 && totals.bottleTotal == 0 && totals.wet == 0 && totals.dirty == 0)
+  }
+
+  @Test func changedTimeZoneDoesNotReportFalseZeroTotals() throws {
+    let data = Data(
+      #"{"generatedAt":43200,"today":{"day":0,"feeds":2,"wet":0,"dirty":0,"bottleTotal":30}}"#.utf8)
+    let snapshot = try JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: 3600))
+    #expect(snapshot.today(on: snapshot.generatedAt, calendar: calendar) == nil)
   }
 }

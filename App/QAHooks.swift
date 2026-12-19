@@ -12,7 +12,7 @@
     private static let journal = directory.map {
       Journal(url: $0.appending(path: "CareJournal/events.jsonl"))
     }
-    private static let publisher = SnapshotPublisher(write: { _ in }, reload: {})
+    private static let publisher = SnapshotPublisher.disabled
     private static let fixedDate: Date? = {
       guard journal != nil, let text = defaults.string(forKey: "qaNow") else { return nil }
       let formatter = DateFormatter()

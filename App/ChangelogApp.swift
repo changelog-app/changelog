@@ -10,17 +10,34 @@ struct ChangelogApp: App {
         if PracticeLaunch.requested {
           PracticeLaunch()
         } else {
-          PebbleRoot(runtime: .shared)
+          LocalJournalRoot()
         }
       #else
-        PebbleRoot(runtime: .shared)
+        LocalJournalRoot()
       #endif
     }
   }
 }
 
+private struct LocalJournalRoot: View {
+  @Environment(\.scenePhase) private var scenePhase
+
+  var body: some View {
+    PebbleRoot(runtime: .shared)
+      .task(id: scenePhase) {
+        guard scenePhase == .active else { return }
+        PracticePushRuntime.shared.selectForegroundWidget()
+      }
+  }
+}
+
 struct PebbleRoot: View {
   private enum Page { case today, timeline, growth }
+  private struct RefreshTrigger: Equatable {
+    let phase: ScenePhase
+    let intervalMinutes: Int
+    let volumeUnit: VolumeUnit
+  }
 
   @State private var runtime: PracticePushRuntime
   private var store: QuickLogStore { runtime.store }
@@ -29,7 +46,7 @@ struct PebbleRoot: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
-  @AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
+  private var preferences = SettingsPreferences()
   @State private var page: Page = .today
   @State private var account = AccountHolder()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
@@ -52,7 +69,7 @@ struct PebbleRoot: View {
         let now = context.date
       #endif
       let hour = Calendar.current.component(.hour, from: now)
-      let mode = nightSetting.mode(system: colorScheme, hour: hour)
+      let mode = preferences.nightSetting.mode(system: colorScheme, hour: hour)
       let palette = Pebble.palette(for: mode)
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
@@ -88,7 +105,11 @@ struct PebbleRoot: View {
         if QAHooks.enabled { QAProbe(reply: qaReply, announcement: lastFailureAnnouncement) }
       }
     #endif
-    .task(id: scenePhase) {
+    .task(
+      id: RefreshTrigger(
+        phase: scenePhase, intervalMinutes: preferences.intervalMinutes,
+        volumeUnit: preferences.volumeUnit)
+    ) {
       guard scenePhase == .active else { return }
       #if DEBUG && targetEnvironment(simulator)
         if qaReply == nil { qaReply = await QAHooks.shortcutReply() }
@@ -140,6 +161,11 @@ struct PebbleRoot: View {
     .onReceive(openToday) { _ in
       page = .today
     }
+    .onOpenURL { url in
+      if url == CareWidgetFile.todayURL {
+        NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
+      }
+    }
     .sensoryFeedback(.success, trigger: store.savedCount)
     .sensoryFeedback(.warning, trigger: store.failedCount)
     .onChange(of: store.aggregateSyncStatus) { previous, status in
@@ -181,7 +207,9 @@ struct PebbleRoot: View {
       lastFailureAnnouncement = failureAnnouncement
     }
   }
+}
 
+extension PebbleRoot {
   private var membershipInterval: Duration {
     #if DEBUG && targetEnvironment(simulator)
       if CaregiverQA.pollForRemoval { return .seconds(1) }

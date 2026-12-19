@@ -26,16 +26,10 @@ enum FeedText {
   static func ago(_ date: Date, now: Date) -> String {
     let interval = now.timeIntervalSince(date)
     if (-60...0).contains(interval) { return "just now" }
-    let minutes = Int(abs(interval)) / 60
-    guard minutes > 0 else { return "just now" }
-    if minutes >= 24 * 60 {
+    if abs(interval) >= 24 * 60 * 60 {
       return Date.AnchoredRelativeFormatStyle(anchor: date).format(now)
     }
-    let hours = minutes / 60
-    let remainder = minutes % 60
-    let parts = [hours > 0 ? "\(hours) h" : nil, remainder > 0 ? "\(remainder) min" : nil]
-    let value = parts.compactMap { $0 }.joined(separator: " ")
-    return interval >= 0 ? "\(value) ago" : "in \(value)"
+    return MinuteText.ago(date, now: now)
   }
 
   static func lastFeedLines(

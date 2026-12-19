@@ -36,6 +36,7 @@ struct SettingsView: View {
   }
 
   var body: some View {
+    let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     NavigationStack {
       ScrollViewReader { proxy in
         settingsScroll
@@ -62,6 +63,9 @@ struct SettingsView: View {
       .onAppear { lastBackupSharedAt = SettingsPreferences.lastBackupSharedAt() }
     }
     .presentationBackground(palette.background)
+    .onReceive(openToday) { _ in
+      if !accountBusy && account.service?.isErasing != true { dismiss() }
+    }
     .disabled(account.service?.isErasing == true)
     .interactiveDismissDisabled(accountBusy || account.service?.isErasing == true)
     .accessibilityHidden(scenePhase != .active)
@@ -249,6 +253,9 @@ extension SettingsView {
     AccessibilityNotification.Announcement("Diagnostics copied.").post()
   }
 
+}
+
+extension SettingsView {
   private func backupLink(_ start: BackupContent.Start, symbol: String, id: String) -> some View {
     NavigationLink {
       BackupContent(store: store, start: start)

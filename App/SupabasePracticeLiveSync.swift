@@ -7,7 +7,9 @@ extension PracticeLiveSync {
   convenience init() {
     self.init(
       publish: { events in
-        guard try CareWidgetFile.writePractice(events) else { return false }
+        let changed = try CareWidgetFile.writePractice(events)
+        let selected = try CareWidgetFile.selectForPublication(.membershipPractice)
+        guard changed || selected else { return false }
         WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
         return true
       },
