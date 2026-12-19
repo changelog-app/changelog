@@ -93,12 +93,12 @@ struct QuickLogView: View {
   private var journalScroll: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapToday) {
+        if typeSize.isAccessibilitySize { actions }
         if let summary = store.summary {
           cards(summary)
         } else if store.phase != .unavailable {
           ProgressView("Opening journal")
         }
-        if typeSize.isAccessibilitySize { actions }
         FailedEntryBanners(store: store)
         if let summary = store.summary {
           RecordTray(store: store, summary: summary, now: now) { entry in

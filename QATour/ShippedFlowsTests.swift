@@ -41,6 +41,7 @@ final class ShippedFlowsTests: XCTestCase {
     practiceStaleStop(tour)
     quickLog(tour)
     todayEnd(tour)
+    tour.assertQuickLogReachable("quick-log-reach")
 
     for mode in ["light", "night"] {
       tour.launch(mode)

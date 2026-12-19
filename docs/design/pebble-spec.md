@@ -279,6 +279,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
 
 ### Today, idle (no feed running)
 
+- At AX1–AX5, put log buttons before Last feed. Keep at least one button tappable without scrolling.
 - The running card becomes a **Last feed** card (recessed, same size):
   - Header: chip and "Last feed".
   - Time since the feed ended: "Ended 12 min ago".
@@ -613,7 +614,7 @@ These are ratios, not a glare test. Check the night palette on a real phone at l
 All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibilitySize`):
 - **Running card:** stack header, timer and status. The timer caps at 76 pt and may wrap the units to the next line.
 - **Log buttons:**
-  - Show idle log controls after the cards as a vertical stack of full-width raised rows (min height 64, glyph leading, label trailing).
+  - Stack log buttons before the cards as full-width raised rows (min height 64, glyph leading, label trailing). Match VoiceOver order to the layout.
   - Then show records and the estimate.
 - **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.

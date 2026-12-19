@@ -70,6 +70,7 @@ final class TabTitlesTour: XCTestCase {
       try assertTitle("Tonight", on: .today, in: tour, before: before)
       if let todayFailure { throw todayFailure }
     }
+    if !before { tour.assertQuickLogReachable("quick-log-reach-compact") }
     try tour.finish()
   }
 
@@ -167,7 +168,11 @@ final class TabTitlesTour: XCTestCase {
   ) throws {
     let first = cards.first.frame
     let gap: CGFloat
-    if tab == .growth {
+    if tab == .today && tour.mode == "ax5" {
+      let bottle = tour.app.buttons["logBottle"]
+      try tour.require(bottle)
+      gap = bottle.frame.minY - bar.maxY
+    } else if tab == .growth {
       let picker = tour.app.segmentedControls["growthDisplayUnits"]
       try tour.require(picker)
       let frame = picker.frame
@@ -181,7 +186,7 @@ final class TabTitlesTour: XCTestCase {
       gap = top - bar.maxY
     }
     try tour.check(
-      abs(gap - tab.gap) <= 2, "\(tab.rawValue) card top gap: \(gap) pt, expected \(tab.gap) ±2.")
+      abs(gap - tab.gap) <= 2, "\(tab.rawValue) top gap: \(gap) pt, expected \(tab.gap) ±2.")
     guard tour.mode != "ax5" else { return }
 
     try tour.require(cards.next)
