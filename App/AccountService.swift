@@ -21,7 +21,7 @@ enum AccountState: Equatable {
 @MainActor
 protocol AccountService: AnyObject, Observable {
   var state: AccountState { get }
-  var confirmedDeletedUser: UUID? { get }
+  var deletionUser: UUID? { get }
   var isErasing: Bool { get }
   func signIn() async throws
   func signOut() async throws
@@ -31,7 +31,7 @@ protocol AccountService: AnyObject, Observable {
 }
 
 extension AccountService {
-  var confirmedDeletedUser: UUID? { nil }
+  var deletionUser: UUID? { nil }
 }
 
 enum AccountRequestError: Error {
@@ -102,9 +102,8 @@ final class SessionAccountService: AccountService {
   private var busy = false
   @ObservationIgnored private var sessionTask: Task<Void, Never>?
 
-  var confirmedDeletedUser: UUID? {
-    guard let intent = try? deletion.store.read(), intent.confirmed else { return nil }
-    return intent.accountID
+  var deletionUser: UUID? {
+    try? deletion.store.read()?.accountID
   }
 
   init(

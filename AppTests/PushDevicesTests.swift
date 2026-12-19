@@ -12,6 +12,10 @@ struct PushDevicesTests {
     let (release, canFinish) = AsyncStream<Void>.makeStream()
     let devices = PushDevices(
       load: { binding }, save: { binding = $0 },
+      clearKey: { id in
+        #expect(id == binding?.device)
+        calls.append("clear key")
+      },
       connect: { user in
         #expect(user == member.user)
         return PushDevices.Connection(
@@ -23,7 +27,8 @@ struct PushDevicesTests {
             calls.append("register")
           },
           remove: { row in
-            #expect(row == binding)
+            #expect(row.device == binding?.device)
+            #expect(row.user == member.user)
             calls.append("delete")
           })
       })
@@ -40,7 +45,7 @@ struct PushDevicesTests {
     try await register.value
     try await cleanup.value
     try await devices.update(member: member, token: Data([255]), eligible: { active })
-    #expect(calls == ["register", "delete"])
+    #expect(calls == ["register", "delete", "clear key"])
     #expect(binding == nil)
   }
 
@@ -51,6 +56,7 @@ struct PushDevicesTests {
     var binding: PushDevices.Binding? = previous
     let devices = PushDevices(
       load: { binding }, save: { binding = $0 },
+      clearKey: { _ in Issue.record("Cleared local key before server revocation") },
       connect: { user in
         #expect(user == old.user)
         return PushDevices.Connection(
@@ -61,5 +67,82 @@ struct PushDevicesTests {
       try await devices.update(member: new, token: Data([1]), eligible: { new })
     }
     #expect(binding == previous)
+  }
+
+  @Test func widgetTokenRetriesWithoutAppTokenAndPreservesConcurrentRotation() async throws {
+    let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    let first = WidgetCredentials.StagedToken(revision: UUID(), token: Data([10, 255]))
+    let removed = WidgetCredentials.StagedToken(revision: UUID(), token: nil)
+    var staged = first
+    var binding: PushDevices.Binding?
+    var sent = [String?]()
+    let devices = PushDevices(
+      load: { binding }, save: { binding = $0 }, stagedToken: { staged },
+      connect: { _ in
+        .init(
+          register: { _, appToken in #expect(appToken == nil) }, remove: { _ in },
+          uploadWidgetToken: { row, token in
+            #expect(row.device == binding?.device)
+            sent.append(token)
+            if sent.count == 1 { throw URLError(.notConnectedToInternet) }
+            if sent.count == 2 { staged = removed }
+          })
+      })
+    await #expect(throws: URLError.self) {
+      try await devices.update(member: member, token: nil, eligible: { member })
+    }
+    #expect(binding != nil)
+    #expect(binding?.widgetTokenRevision == nil)
+    try await devices.update(member: member, token: nil, eligible: { member })
+    #expect(binding?.widgetTokenRevision == first.revision)
+    try await devices.update(member: member, token: nil, eligible: { member })
+    try await devices.update(member: member, token: nil, eligible: { member })
+    #expect(sent == ["0aff", "0aff", nil])
+    #expect(binding?.widgetTokenRevision == removed.revision)
+  }
+
+  @Test func explicitRecoveryQuarantinesRevocationBeforeClearingKey() async throws {
+    let old = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    let new = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    let original = PushDevices.Binding(device: UUID(), member: old)
+    let target = PushDevices.Revocation(device: original.device, user: old.user)
+    var binding: PushDevices.Binding? = original
+    var quarantine: PushDevices.Revocation?
+    var canRevoke = false
+    var hasKey = true
+    var calls: [String] = []
+    func open() -> PushDevices {
+      PushDevices(
+        load: { binding }, save: { binding = $0 },
+        clearKey: { id in
+          #expect(id == original.device && quarantine == target)
+          hasKey = false
+        }, quarantine: .init(read: { quarantine }, write: { quarantine = $0 }),
+        connect: { user in
+          if user == old.user && !canRevoke { throw MembershipError.unavailable }
+          return .init(
+            register: { _, _ in calls.append("register") },
+            remove: { row in
+              #expect(row == target && user == old.user)
+              calls.append("revoke")
+            })
+        })
+    }
+    let devices = open()
+    await #expect(throws: MembershipError.self) {
+      try await devices.update(member: nil, token: nil, eligible: { nil }, recoveringUser: new.user)
+    }
+    #expect(binding == original && hasKey && quarantine == nil)
+    try await devices.update(member: nil, token: nil, eligible: { nil }, recoveringUser: old.user)
+    #expect(binding == nil && !hasKey && quarantine == target)
+    let reopened = open()
+    await #expect(throws: MembershipError.self) {
+      try await reopened.update(member: new, token: nil, eligible: { new })
+    }
+    #expect(calls.isEmpty && binding == nil && quarantine == target)
+    canRevoke = true
+    try await reopened.update(member: new, token: nil, eligible: { new })
+    #expect(calls == ["revoke", "register"])
+    #expect(binding?.member == new && quarantine == nil)
   }
 }

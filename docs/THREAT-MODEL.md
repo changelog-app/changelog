@@ -138,8 +138,11 @@ proof of enforcement.
   not the APNs token. The separate practice snapshot binds its dates and pending-upload
   flag to the enrolled account, log and join. A different enrollment cannot reuse it.
   The extension stages its APNs token in a protected App Group file excluded from backups.
-  Sign-out removes the device
-  before clearing the session; server-side membership removal cascades to devices.
+  Sign-out removes the device before clearing the session. Membership removal cascades to devices.
+  During explicit local recovery from an unconfirmed account deletion, the old session may be gone.
+  If revocation fails, erase the usable local key and retain only the device and account IDs
+  for retry. A previously copied key may still work until the server revokes it.
+  Block a new widget registration while revocation is outstanding.
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
   CI; publishable key public by design.
