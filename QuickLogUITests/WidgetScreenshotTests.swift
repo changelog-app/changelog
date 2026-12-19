@@ -165,6 +165,7 @@ final class WidgetScreenshotTests: XCTestCase {
     try requireVisible(
       section("No entries yet.", on: springboard), "empty practice widget",
       on: springboard, family: "large")
+    XCTAssertFalse(springboard.descendants(matching: .any)["widgetDayLine"].exists)
     let rows = [
       "Nursing", "Last feed", "Diaper", "Next feed estimate", "Last 12 hours", "by bottle",
     ]

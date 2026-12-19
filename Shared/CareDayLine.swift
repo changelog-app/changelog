@@ -70,6 +70,7 @@ struct CareDayLine: View {
   let side: Side?
   let estimate: Date?
   let timesOnly: Bool
+  let axisOnly: Bool
   let summary: String
 
   @Environment(\.widgetRenderingMode) private var mode
@@ -87,13 +88,25 @@ struct CareDayLine: View {
   private var hidden: Bool { redaction.contains(.privacy) }
 
   var body: some View {
+    if axisOnly || hidden || timesOnly {
+      drawing.accessibilityHidden(true)
+    } else {
+      drawing
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("widgetDayLine")
+        .accessibilityLabel("Last 12 hours")
+        .accessibilityValue(summary)
+    }
+  }
+
+  private var drawing: some View {
     GeometryReader { proxy in
       let width = proxy.size.width
       let current = width * window.fraction(for: now)
       ZStack(alignment: .topLeading) {
         axis(current: current)
         if line.labelHeight > 0 { labels }
-        if !hidden {
+        if !hidden && !axisOnly {
           Group {
             lane(above: true, width: width)
             lane(above: false, width: width)
@@ -116,11 +129,6 @@ struct CareDayLine: View {
     }
     .padding(.horizontal, feed / 2 + 1)
     .frame(height: line.height)
-    .accessibilityElement(children: .ignore)
-    .accessibilityIdentifier("widgetDayLine")
-    .accessibilityLabel("Last 12 hours")
-    .accessibilityValue(hidden ? "" : summary)
-    .accessibilityHidden(hidden || timesOnly)
   }
 
   private var hours: [Date] {

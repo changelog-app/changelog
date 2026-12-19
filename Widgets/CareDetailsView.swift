@@ -71,10 +71,11 @@ private struct CareHomeFace: View {
   private var running: Bool { start != nil }
   private var feed: Date? { start ?? snapshot?.lastFeedStart }
   private var diaper: Date? { snapshot?.lastDiaper }
+  private var isEmpty: Bool { feed == nil && diaper == nil }
   private var estimate: Date? { timesOnly || running ? nil : snapshot?.nextFeedAround }
   private var gap: CGFloat { large ? Grid.flexMinLarge : Grid.flexMinSmallMedium }
   var body: some View {
-    if feed == nil && diaper == nil {
+    if isEmpty {
       empty
     } else if small {
       smallFace
@@ -226,8 +227,8 @@ private struct CareHomeFace: View {
       now: now, family: family, palette: palette, marks: marks, running: start,
       side: timesOnly ? nil : snapshot?.runningFeedSide,
       estimate: timesOnly ? nil : snapshot?.visibleEstimate(now: now),
-      timesOnly: timesOnly, summary: lineSpeech(marks))
-    if large {
+      timesOnly: timesOnly, axisOnly: isEmpty, summary: lineSpeech(marks))
+    if large && !isEmpty {
       let shape = RoundedRectangle(cornerRadius: Grid.largeTray.radius)
       VStack(alignment: .leading, spacing: Grid.trayGap) {
         Text("Last 12 hours").font(.caption.weight(.semibold))
