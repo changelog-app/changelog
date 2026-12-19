@@ -149,7 +149,9 @@ Decisions comment once they're unparked. Answer that one.
 Subscribe to **Factory status** for the weekly digest, or set
 `FACTORY_CONTROLS_ISSUE` to another open issue's number to post it there.
 It lists PRs stalled after two red CI rounds and merged guardrail changes,
-and points to open decisions. Use the idea form to propose a fix.
+and points to open decisions. Its PR flow line compares the last 10 merged
+Copilot PRs with the 10 before them: Mac rounds and minutes per PR, the share
+of Mac time spent on red rounds, time from ready to merge, and Copilot sessions. Use the idea form to propose a fix.
 
 The first assignment token expires on 2027-01-11, so set a private reminder
 to renew it. After each renewal, replace the secret in `factory-assign` and
