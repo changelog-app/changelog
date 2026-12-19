@@ -26,12 +26,13 @@ final class PracticeLiveSync {
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var connectionError: SyncFailure?
   private var subscribed = false
-  private let publish: ([CareEvent]) throws -> Bool
+  typealias Publisher = ([CareEvent], CaregiverFlow.LiveMembership, Bool) throws -> Bool
+  private let publish: Publisher
   typealias TimerProjection = ([CareEvent], CaregiverFlow.LiveMembership, UUID?) -> Void
   private let reconcileTimers: TimerProjection
 
   init(
-    publish: @escaping ([CareEvent]) throws -> Bool = { _ in false },
+    publish: @escaping Publisher = { _, _, _ in false },
     reconcileTimers: @escaping TimerProjection = { _, _, _ in },
     makeTransport: @escaping (SyncScope, UUID) -> (any PracticeListeningTransport)?
   ) {
@@ -54,6 +55,7 @@ final class PracticeLiveSync {
         bufferingPolicy: .bufferingNewest(1))
       wake = continuation
       await reload(session)
+      _ = try? await publishWidget(session)
       guard current(session), !Task.isCancelled else { return }
       pass = Task { await self.process(stream, session: session) }
       listener = Task { await self.listen(transport, session: session) }
@@ -155,6 +157,7 @@ extension PracticeLiveSync {
     do {
       guard case .saved = try await session.appendPractice(event), current(session) else { return }
       saveMessage = message
+      _ = try? await publishWidget(session)
       await reload(session, localWrite: event)
       if current(session) { wake?.yield(()) }
     } catch {
@@ -191,9 +194,9 @@ extension PracticeLiveSync {
           await finishEndedMembership(session)
           continue
         }
-        let events = await reload(session)
-        if let events, current(session), !Task.isCancelled, !result.catchUpFailed {
-          _ = try publish(events)
+        await reload(session)
+        if current(session), !Task.isCancelled, !result.catchUpFailed {
+          _ = try? await publishWidget(session)
         }
       } catch {
         guard current(session), !Task.isCancelled else { return }
@@ -243,6 +246,12 @@ extension PracticeLiveSync {
   private func checkCallback(_ session: SyncSession, scope: SyncScope) throws {
     guard current(session), scope.accountID == membership?.user, scope.logID == membership?.log
     else { throw CancellationError() }
+  }
+
+  private func publishWidget(_ session: SyncSession) async throws -> Bool {
+    let state = try await session.practiceWidgetState()
+    guard current(session), !Task.isCancelled, let membership else { return false }
+    return try publish(state.events, membership, state.hasPendingUploads)
   }
 
   private func connected(_ session: SyncSession, scope: SyncScope) throws {
@@ -329,7 +338,8 @@ extension PracticeLiveSync {
       let after = try await session.liveEvents()
       guard current(session), !Task.isCancelled else { return .noData }
       reconcileTimers(timerEvents(after, state: result), member, nil)
-      let changed = try publish(after)
+      let changed = try await publishWidget(session)
+      guard current(session), !Task.isCancelled else { return .noData }
       entries = after
       return changed || before != after ? .newData : .noData
     } catch { return .failed }

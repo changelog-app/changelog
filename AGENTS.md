@@ -35,6 +35,8 @@ information, secrets or private fixtures. Keep Core independent of UI and
 backend frameworks. Test affected behavior. Run applicable checks; never
 claim unrun checks passed. UI feature or flow change → add or extend its
 `QATour/` steps (replace the flow's probe); missing steps = review must-fix.
+Volume preset changes: set units in Settings. Check the visible unit and
+spoken chip labels; see [pump spec §9](docs/design/pump-addendum.md#9-amount-control-bottle-and-pump).
 Update product, architecture and decision docs
 when affected. Docs touched → caveman full + update stale statements.
 Code defines current behavior: flag discrepancies, fix docs.

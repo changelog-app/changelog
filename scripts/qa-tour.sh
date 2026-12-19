@@ -6,6 +6,13 @@ set -euo pipefail
 # shellcheck source=scripts/app-group.sh
 source "$(dirname "${BASH_SOURCE[0]}")/app-group.sh"
 out="${QA_TOUR_DIR:?}"
+# Coordinator 2026-12-18 (option B): nightly CI runs `shipped` (shipped flows + tab titles) and `modes` (the per-mode
+# tour) as two 60-min jobs; job `qa-tour` merges and validates. `all` (default) runs both here.
+part="${QA_TOUR_PART:-all}"
+if [[ ! "$part" =~ ^(all|shipped|modes)$ ]]; then
+  echo "::error::QA_TOUR_PART must be all, shipped or modes." >&2
+  exit 1
+fi
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 mkdir -p "$out"
 xcodegen generate
@@ -106,19 +113,22 @@ xcodebuild "${args[@]}" -quiet build-for-testing
 check_app_group "$RUNNER_TEMP/qa-derived/Build/Products/Debug-iphonesimulator/Changelog.app"
 export TEST_RUNNER_QA_TOUR_COMMIT="${GITHUB_SHA:-local}"
 export TEST_RUNNER_QA_TOUR_DEVICE="$sim_name, iOS $sim_os"
-xcrun simctl ui "$udid" appearance light
-TEST_RUNNER_QA_TOUR_DIR="$out" xcodebuild "${args[@]}" -parallel-testing-enabled NO \
-  -only-testing:QATour/ShippedFlowsTests \
-  -resultBundlePath "$RUNNER_TEMP/QATour-shipped.xcresult" test-without-building
+if [[ "$part" != modes ]]; then
+  xcrun simctl ui "$udid" appearance light
+  TEST_RUNNER_QA_TOUR_DIR="$out" xcodebuild "${args[@]}" -parallel-testing-enabled NO \
+    -only-testing:QATour/ShippedFlowsTests \
+    -resultBundlePath "$RUNNER_TEMP/QATour-shipped.xcresult" test-without-building
 
-tab_titles "$out/tab-titles"
-jq --slurpfile tab "$out/tab-titles/manifest.json" '
-  .steps += [$tab[0].steps[] | . + {device: $tab[0].device}]
-' "$out/manifest.json" > "$out/manifest-merged.json"
-mv "$out/manifest-merged.json" "$out/manifest.json"
-mv "$out"/tab-titles/*.png "$out/"
-rm "$out/tab-titles/manifest.json"
-rmdir "$out/tab-titles"
+  tab_titles "$out/tab-titles"
+  jq --slurpfile tab "$out/tab-titles/manifest.json" '
+    .steps += [$tab[0].steps[] | . + {device: $tab[0].device}]
+  ' "$out/manifest.json" > "$out/manifest-merged.json"
+  mv "$out/manifest-merged.json" "$out/manifest.json"
+  mv "$out"/tab-titles/*.png "$out/"
+  rm "$out/tab-titles/manifest.json"
+  rmdir "$out/tab-titles"
+  if [[ "$part" == shipped ]]; then exit; fi
+fi
 
 export TEST_RUNNER_QA_TOUR_DIR="$out/baseline"
 status=0
@@ -135,17 +145,23 @@ if ! jq -e '.steps | length > 0' "$manifest" >/dev/null 2>&1; then
   echo "::error::QA tour wrote no steps."
   exit 1
 fi
+# Part `modes` writes its steps to modes.json; job `qa-tour` adds them to the shipped manifest.
+target="$out/manifest.json"
+if [[ "$part" == modes ]]; then
+  echo '{"steps": []}' > "$out/modes.json"
+  target="$out/modes.json"
+fi
 jq --slurpfile baseline "$manifest" '
   .steps += [$baseline[0].steps[]
     | select((.flow | IN("growth", "note", "caregivers", "settings", "backup")) or .id == "timeline-add-menu")
     | {id, mode, audit, source: .screenshot, screenshot: "\(.mode)-\(.id).png",
        status: (if .status == "pass" then "passed" else "failed" end),
        reason: (if .status == "pass" then null else ((.failures + [.note // empty]) | join("; ")) end)}]
-' "$out/manifest.json" > "$out/manifest-merged.json"
+' "$target" > "$out/manifest-merged.json"
 while IFS=$'\t' read -r source screenshot; do
   cp "$out/baseline/$source" "$out/$screenshot"
 done < <(jq -r '.steps[] | select(has("source")) | [.source, .screenshot] | @tsv' "$out/manifest-merged.json")
-jq 'del(.steps[].source)' "$out/manifest-merged.json" > "$out/manifest.json"
+jq 'del(.steps[].source)' "$out/manifest-merged.json" > "$target"
 rm "$out/manifest-merged.json"
 {
   echo "### QA tour"

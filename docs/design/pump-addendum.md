@@ -130,7 +130,7 @@ Shared: `.presentationDetents([.large])`, `.presentationDragIndicator(.visible)`
 - **Close:** a leading 44 pt glass circle with `xmark` (label "Cancel").
 - **Amount control:** see section 9. It starts **empty** ("Not set").
   - Suggestion chip "Last: 110": the last pump's amount. Tapping fills the value; nothing is prefilled.
-  - Then chips 60, 90, 120.
+  - Presets follow the selected unit (section 9).
   - Caption: "Total from both sides."
 - **Section label** "DURATION AND TIME", then:
   - Row "Duration", recessed, radius 30, min height 68.
@@ -175,7 +175,7 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
 | Stepper | Recessed, radius 34, height 84, padding 14. Raised 56 pt circles with `minus` / `plus` (`.buttonRepeatBehavior(.enabled)`). Step 10 mL or 0.5 fl oz. Range 0 to 500 mL / 0 to 16 fl oz. Minus is disabled (opacity 0.38) when empty |
 | Value | `amountValue`: `.system(size: amountSize, weight: .bold)` with `.monospacedDigit()`, `@ScaledMetric(relativeTo: .largeTitle) var amountSize = 44`. Unit at 20 pt Semibold in `textSecondary`. Empty: "Not set" at 26 pt Semibold in `textSecondary`. Tapping the value opens a decimal-pad `TextField` (repo parsing) |
 | Caption | `rowSubtitle` in `textSecondary`, 8 below the stepper |
-| Chips | Raised capsules, 44 tall, gap 10, `pillLabel` at 16. The suggestion chip is 1.8× wider. Selected: fill `chipFill`, text `chipGlyph`, 1.5 pt `chipGlyph` stroke. fl oz chips: 2, 3, 4, 5 |
+| Chips | Raised capsules, 44 tall, gap 10, `pillLabel` at 16. The suggestion chip is 1.8× wider. Selected: fill `chipFill`, text `chipGlyph`, 1.5 pt `chipGlyph` stroke. Show the pump unit once next to the preset row. mL: bottle 60, 90, 120, 150; pump 60, 90, 120. fl oz: bottle 2, 3, 4, 5; pump 2, 3, 4 |
 | Clear | Text button "Clear amount", 44 tall, `textSecondary`. Hidden when empty |
 | VoiceOver | Stepper and value form one adjustable element: label "Amount", value "120 milliliters" or "Not set", with `.accessibilityAdjustableAction` stepping by one step. Chips read "120 milliliters", and the suggestion "Last pump, 110 milliliters" |
 

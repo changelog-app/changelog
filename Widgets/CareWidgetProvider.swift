@@ -3,13 +3,8 @@ import Foundation
 import WidgetKit
 
 struct CareWidgetEntry: WidgetKit.TimelineEntry {
-  enum Content {
-    case empty, unavailable
-    case ready(WidgetSnapshot)
-  }
-
   let date: Date
-  let content: Content
+  let content: CareWidgetContent
 
   var isEmptyPractice: Bool {
     guard case .ready(let snapshot) = content, snapshot.practice == true else { return false }
@@ -18,8 +13,11 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
   }
 
   var retryDate: Date? {
-    guard case .unavailable = content else { return nil }
-    return date.addingTimeInterval(15 * 60)
+    switch content {
+    case .unavailable, .practiceUnavailable: return date.addingTimeInterval(15 * 60)
+    case .ready where isEmptyPractice: return date.addingTimeInterval(60 * 60)
+    default: return nil
+    }
   }
 
   var timeline: WidgetKit.Timeline<Self> {
@@ -39,9 +37,26 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
 }
 
 struct CareWidgetProvider: TimelineProvider {
-  let read: @Sendable () throws -> WidgetSnapshot?
+  struct Sources: Sendable {
+    var selection: @Sendable () throws -> CareWidgetFile.Selection? = {
+      try CareWidgetFile.selection()
+    }
+    var access: @Sendable () throws -> WidgetCredentials.Access? = WidgetCredentials.read
+    var fallback: @Sendable (CareWidgetFile.Member) throws -> CareWidgetFile.Fallback? = {
+      try CareWidgetFile.fallback(for: $0)
+    }
+    var fetch: @Sendable (URL, Data) async throws -> PracticeWidgetTimes = PracticeWidgetRequest
+      .fetch
+  }
 
-  init(read: @escaping @Sendable () throws -> WidgetSnapshot? = CareWidgetFile.read) {
+  let read: @Sendable () throws -> WidgetSnapshot?
+  let sources: Sources
+
+  init(
+    sources: Sources = Sources(),
+    read: @escaping @Sendable () throws -> WidgetSnapshot? = CareWidgetFile.read
+  ) {
+    self.sources = sources
     self.read = read
   }
 
@@ -49,15 +64,50 @@ struct CareWidgetProvider: TimelineProvider {
     entry(isPreview: true)
   }
 
-  func getSnapshot(in context: Context, completion: @escaping (CareWidgetEntry) -> Void) {
-    completion(entry(isPreview: context.isPreview))
+  func getSnapshot(in context: Context, completion: @escaping @Sendable (CareWidgetEntry) -> Void) {
+    let preview = context.isPreview
+    Task { completion(await refreshedEntry(isPreview: preview)) }
   }
 
   func getTimeline(
-    in context: Context, completion: @escaping (WidgetKit.Timeline<CareWidgetEntry>) -> Void
+    in context: Context,
+    completion: @escaping @Sendable (WidgetKit.Timeline<CareWidgetEntry>) -> Void
   ) {
-    let entry = entry(isPreview: context.isPreview)
-    completion(entry.timeline)
+    let preview = context.isPreview
+    Task { completion(await refreshedEntry(isPreview: preview).timeline) }
+  }
+
+  func refreshedEntry(isPreview: Bool) async -> CareWidgetEntry {
+    guard !isPreview else { return entry(isPreview: true) }
+    do {
+      let selection = try sources.selection()
+      if selection?.mode == .practice { return CareWidgetEntry(date: .now, content: .emptyDemo) }
+      guard let selected = selection, selected.mode == .membershipPractice else {
+        let local = entry(isPreview: false)
+        guard selection == (try sources.selection()) else {
+          return CareWidgetEntry(date: .now, content: .unavailable)
+        }
+        return local
+      }
+      let unavailable = CareWidgetEntry(date: .now, content: .practiceUnavailable)
+      guard !SyncPolicy.realDataEnabled, let member = selected.member else { return unavailable }
+      var server: PracticeWidgetTimes?
+      if let access = try? sources.access(), member == access.member {
+        server = try? await sources.fetch(access.endpoint, access.key)
+        if (try? sources.access()) != access { server = nil }
+      }
+      // Re-read after the network wait. A save, account switch or removal may have won the race.
+      let fallback = try? sources.fallback(member)
+      guard selected == (try sources.selection()) else {
+        return CareWidgetEntry(date: .now, content: .unavailable)
+      }
+      guard
+        let snapshot = PracticeWidgetTimes.choose(
+          server: server, fallback: fallback?.snapshot,
+          hasPendingUploads: fallback?.hasPendingUploads == true)
+      else { return unavailable }
+      return CareWidgetEntry(date: .now, content: .ready(snapshot))
+    } catch { return CareWidgetEntry(date: .now, content: .unavailable) }
   }
 
   func entry(isPreview: Bool, now: Date = .now) -> CareWidgetEntry {
@@ -88,4 +138,45 @@ struct CareWidgetProvider: TimelineProvider {
       return CareWidgetEntry(date: now, content: .unavailable)
     }
   }
+}
+
+private final class PracticeWidgetRequest: NSObject, URLSessionTaskDelegate {
+  private static let session: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.timeoutIntervalForRequest = 5
+    configuration.timeoutIntervalForResource = 5
+    configuration.urlCache = nil
+    configuration.httpCookieStorage = nil
+    configuration.urlCredentialStorage = nil
+    return URLSession(
+      configuration: configuration, delegate: PracticeWidgetRequest(), delegateQueue: nil)
+  }()
+
+  static func fetch(endpoint: URL, key: Data) async throws -> PracticeWidgetTimes {
+    guard endpoint.scheme == "https", key.count == 32 else { throw URLError(.badURL) }
+    var request = URLRequest(
+      url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+    let header = key.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    request.setValue(header, forHTTPHeaderField: "x-widget-key")
+    let (data, response) = try await session.data(for: request)
+    guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+      throw URLError(.badServerResponse)
+    }
+
+    return try JSONDecoder().decode(PracticeWidgetTimes.self, from: data)
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    // Never forward the widget key to a redirected endpoint.
+    completionHandler(nil)
+  }
+}
+
+extension WidgetCredentials.Access {
+  fileprivate var member: CareWidgetFile.Member { .init(user: user, log: log, join: join) }
 }

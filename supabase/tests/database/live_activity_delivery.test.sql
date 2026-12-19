@@ -86,6 +86,12 @@ select is((select pts_token from devices where id=:'a'),null,'unregistered PTS t
 
 select is_empty('select from push_channels()','recently ended generation retained');
 update push_private.retired_channels set ended_at=now()-interval '12 hours 1 second';
+select vault.create_secret('https://aaaaaaaaaaaaaaaaaaaa.supabase.co','project_url');
+select vault.create_secret('synthetic-hook','push_hook_secret');
+select push_private.sweep();
+select ok(exists(select from net.http_request_queue where convert_from(body,'UTF8')::jsonb='{"sweep":"channels"}'
+    and headers->>'x-hook-secret'=push_private.signature('synthetic-hook',
+    (headers->>'x-hook-expiry')::bigint,'sweep:channels')), 'retired channel schedules cleanup after session reopens');
 select push_channels() as cleanup \gset
 select is_empty('select from push_channels()','second sweep cannot queue second deletion');
 select push_lease(:'cleanup')->>'lease' as cleanup_lease \gset

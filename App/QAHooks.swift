@@ -2,6 +2,35 @@
   import ActivityKit
   import Core
   import SwiftUI
+  import WidgetKit
+
+  /// Unsigned simulators cannot install App Group widgets. Render their actual faces at widget sizes.
+  struct QAWidgetFaces: View {
+    let appearance: String
+    private var palette: PebblePalette { appearance == "light" ? .light : .dark }
+
+    var body: some View {
+      let updated = QAHooks.date(.now)
+      let snapshot = WidgetSnapshot(
+        practiceRunningFeedStart: nil, lastFeedStart: updated - 240, lastDiaper: updated - 900,
+        generatedAt: updated)
+      VStack(spacing: 24) {
+        CareWidgetFace(
+          snapshot: snapshot, now: updated + 60, family: .systemSmall, palette: palette
+        )
+        .padding(12)
+        .frame(width: 158, height: 158)
+        .background(palette.surfaceRaised)
+        .accessibilityIdentifier("smallWidgetFace")
+        CareWidgetFace(
+          snapshot: snapshot, now: updated + 60, family: .accessoryRectangular, palette: palette
+        )
+        .frame(width: 160, height: 68)
+        .accessibilityIdentifier("lockWidgetFace")
+      }
+      .preferredColorScheme(appearance == "light" ? .light : .dark)
+    }
+  }
 
   @MainActor
   enum QAHooks {

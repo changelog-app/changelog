@@ -43,6 +43,8 @@ flowchart LR
     Save -->|Verified timer start| LocalTimer[Local Live Activity]
     Cloud -. nursing push-to-start and channel updates .-> APNs
     APNs -. timers .-> OtherTimer[Partner Lock Screen and Dynamic Island]
+    APNs -. widget reload .-> Widget
+    Widget <-->|Widget key; practice times only| Cloud
 ```
 
 | App view | Responsibility |
@@ -99,7 +101,10 @@ sync subscribes to inserts, catches up missed pages and uploads pending lines.
 Caregivers shows sync status and diagnostics. Practice event inserts enqueue
 silent pushes for the other caregiver's devices. A wake runs catch-up before
 writing a separate, times-only practice snapshot in the App Group and reloading the widget.
-Care times labels these times “Practice.” Ending sharing clears that snapshot and
+Widget pushes also ask WidgetKit to reload Care times without opening the app.
+The provider fetches four times from `widget-summary` with a device key, not an Auth session.
+A failed fetch or pending local uploads select the practice snapshot. Care times labels
+these times “Practice” and shows when the chosen source was updated. Ending sharing clears that snapshot and
 reveals the untouched local snapshot. A push cannot switch the widget out of demo mode.
 Foreground catch-up covers missed wakes.
 The timer uses ActivityKit. Nursing and pumping start locally after a verified write.
@@ -177,6 +182,11 @@ enabled state with a feed shows an estimated clock time. Check bottle units and 
 entry kinds on large. Tap each size to open Today. Verify VoiceOver reads each section once.
 The Lock Screen starts without a Changelog widget. Add **Care times** below the clock;
 check that it and StandBy expose only times and redact them when locked data is hidden.
+
+On two enrolled phones, log a synthetic bottle on one. Without opening the app on
+the other, check its “Practice” label, feed time and “Updated” time. Disconnect
+the recipient and reload: only its practice snapshot may appear. A pump must
+not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
 once and without retry, after night-AX (whose retry absorbs the #214 first
@@ -669,7 +679,10 @@ when `App/` or `Packages/` changed since the last run.
 
 QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs that skip
 `ci-ios-screens`), never
-as a required check. `scripts/qa-tour.sh` runs target `QATour` on a fresh
+as a required check. Coordinator 2026-12-18 (option B; run 50419238343 stopped at 60 min before the modes): Mac jobs
+`qa-tour-shipped` (shipped flows + tab titles + Release hook check) and `qa-tour-modes` (light, dark, night, AX5)
+run 60 min each (`QA_TOUR_PART`); ubuntu `qa-tour` merges both artifacts and validates, so its success means both
+passed. Fold back into one job only if the fixed tour fits 60 min with margin. `scripts/qa-tour.sh` runs target `QATour` on a fresh
 simulator with synthetic entries. `ci-ios` builds the target without running it.
 The tour uses the same signing and entitlement check. Widget step installs the
 small Care times widget before saving a synthetic bottle.

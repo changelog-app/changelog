@@ -153,6 +153,7 @@ const keypair = crypto.subtle.generateKey(
 async function fixture(options: {
   upstream?: (request: Request) => Response | Promise<Response>;
   live?: { kind: string; direct?: boolean };
+  kind?: "background" | "widget";
   validate?: () => string | null;
   failFinish?: boolean;
   leaseUnavailable?: boolean;
@@ -201,6 +202,18 @@ async function fixture(options: {
             (options.live ? "push_activity_validate" : "push_validate"),
       );
       if (!options.live) assert(url.pathname === `/3/device/${token}`);
+      if (options.kind === "widget") {
+        assert(request.headers.get("apns-push-type") === "widgets");
+        assert(
+          request.headers.get("apns-topic") ===
+            "com.kivarsha.changelog.push-type.widgets",
+        );
+        assert(
+          await request.text() === JSON.stringify({
+            aps: { "content-changed": true },
+          }),
+        );
+      }
       return await (options.upstream?.(request) ?? new Response());
     }
     assert(
@@ -298,7 +311,7 @@ async function fixture(options: {
         state = "sending";
         return Response.json({
           id: 123,
-          kind: options.live?.kind ?? "background",
+          kind: options.live?.kind ?? options.kind ?? "background",
         });
       case "push_activity_validate":
         assert(options.live && args.p_id === 123 && args.p_lease === log);
@@ -386,6 +399,17 @@ Deno.test("worker sends each Live Activity claim to its route and records Apple'
     );
   }
 });
+
+Deno.test("signed dirty sweep sends only widget reload flag and records permanent rejection", async () => {
+  const { handler, calls, results } = await fixture({
+    kind: "widget",
+    upstream: () => Response.json({ reason: "Unregistered" }, { status: 410 }),
+  });
+  assert((await handler(invoke({ sweep: "dirty" }))).status === 204);
+  assert(calls.includes("push_dirty") && calls.includes("send"));
+  assert(results[0].p_status === 410 && results[0].p_reason === "Unregistered");
+});
+
 Deno.test("deleting an entry previously reclassified as a feed wakes widgets, pure pump history does not", async () => {
   for (
     const editedTarget of [

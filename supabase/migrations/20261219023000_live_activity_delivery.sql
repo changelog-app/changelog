@@ -258,8 +258,7 @@ begin
   if exists (select from public.push_pending()) or exists (
     select from public.push_jobs where created_at <= now() - interval '1 day'
   ) then perform push_private.wake('{"sweep":"pending"}'); end if;
-  if exists (select from public.devices d join public.members m on (m.log_id,m.user_id)=(d.log_id,d.user_id)
-    where m.status='active' and d.bg_dirty and d.apns_token is not null and d.last_bg_push_at <= now() - interval '20 minutes')
+  if exists (select from push_private.dirty_slots where bg_due or widget_due)
     then perform push_private.wake('{"sweep":"dirty"}'); end if;
   if exists (select from push_private.retired_channels where channel_deleted_at is null and retry_after<=now()
     and ended_at < now() - interval '12 hours')

@@ -7,7 +7,8 @@ import Supabase
 enum AccountServices {
   static func make(
     storeURLs: [URL], stopSync: @escaping @MainActor () async -> Void,
-    drainWrites: @escaping @MainActor () async -> Void, cleanup: @escaping AccountCleanup
+    drainWrites: @escaping @MainActor () async -> Void,
+    revokeDevice: @escaping @MainActor () async throws -> Void, cleanup: @escaping AccountCleanup
   ) -> any AccountService {
     #if DEBUG
       let localOnly = UnconfiguredAccountService(
@@ -50,21 +51,15 @@ enum AccountServices {
       },
       logout: { try await logout(client) }, cleanup: cleanup, storeURLs: storeURLs,
       stopSync: stopSync,
-      drainWrites: drainWrites, eraseCredentials: { try await unregisterPhone(client) },
+      drainWrites: drainWrites,
+      eraseCredentials: {
+        try await revokeDevice()
+        try await logout(client)
+        try PhoneCredentials.erase()
+      },
       verifyCredentials: PhoneCredentials.verifyAbsent)
     service.observeSession(changes: client.auth.authStateChanges)
     return service
-  }
-
-  private static func unregisterPhone(_ client: SupabaseClient) async throws {
-    let id = try? PhoneCredentials.registeredDevice()
-    if let deviceID = id, let user = client.auth.currentUser {
-      // RLS plus both filters: never delete another phone, even for the same caregiver.
-      _ = try? await client.from("devices").delete()
-        .eq("user_id", value: user.id).eq("id", value: deviceID).execute()
-    }
-    try? await logout(client)
-    try PhoneCredentials.erase()
   }
 
   private static func logout(_ client: SupabaseClient) async throws {

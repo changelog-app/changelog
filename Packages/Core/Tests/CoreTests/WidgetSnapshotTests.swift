@@ -1,9 +1,63 @@
-import Core
 import Foundation
 import Testing
 
+@testable import Core
+
 struct WidgetSnapshotTests {
   private let midnight = Date(timeIntervalSince1970: 86_400)
+
+  @Test func retainedPracticeHistoryDoesNotEnterAnotherEnrollmentsFallback() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(practiceURL: url, readBack: nil)
+      _ = try await journal.prepareSharing()
+      let old = SyncScope(accountID: UUID(), logID: UUID())
+      let current = SyncScope(accountID: UUID(), logID: UUID())
+      let author = UUID()
+      let previous = CareEvent(kind: .diaper(.wet), by: UUID())
+      let pending = CareEvent(kind: .bottle(amount: nil), by: author)
+      let remote = CareEvent(kind: .diaper(.dirty), by: UUID())
+      func line(_ event: CareEvent) throws -> String {
+        try #require(String(data: try Journal.line(for: event), encoding: .utf8))
+      }
+      try await journal.mergeScoped([line(previous)], scope: old)
+      try await journal.mergeScoped([line(remote)], scope: current)
+      _ = try await journal.appendPractice(pending, scope: current)
+      let state = try await journal.scopedWidgetState(current, author: author)
+      #expect(Set(state.events.map(\.id)) == [remote.id, pending.id])
+      #expect(state.hasPendingUploads)
+      #expect(try await journal.load().contains { $0.id == previous.id })
+    }
+  }
+
+  @Test func completeServerSummaryReplacesEveryFallbackFieldUnlessPending() throws {
+    let response = Data(
+      #"{"last_feed_at_ms":null,"last_diaper_at_ms":75000,"nursing_since_ms":null,"updated_at_ms":80001}"#
+        .utf8)
+    let server = try JSONDecoder().decode(PracticeWidgetTimes.self, from: response)
+    let local = WidgetSnapshot(
+      practiceRunningFeedStart: midnight, lastFeedStart: midnight, lastDiaper: nil,
+      generatedAt: midnight)
+    let chosen = try #require(
+      PracticeWidgetTimes.choose(server: server, fallback: local, hasPendingUploads: false))
+    #expect(chosen.runningFeedStart == nil && chosen.lastFeedStart == nil)
+    #expect(chosen.lastDiaper == Date(timeIntervalSince1970: 75))
+    #expect(chosen.generatedAt == Date(timeIntervalSince1970: 80.001))
+    #expect(chosen.practice == true)
+    #expect(
+      PracticeWidgetTimes.choose(server: server, fallback: local, hasPendingUploads: true) == local)
+    #expect(
+      PracticeWidgetTimes.choose(server: nil, fallback: local, hasPendingUploads: false) == local)
+    let real = WidgetSnapshot(summary: Summary(events: []), generatedAt: midnight)
+    #expect(
+      PracticeWidgetTimes.choose(server: nil, fallback: real, hasPendingUploads: false) == nil)
+  }
+
+  @Test func partialResponseCannotEraseFallbackTimes() {
+    let partial = Data(#"{"updated_at_ms":70000}"#.utf8)
+    #expect(throws: DecodingError.self) {
+      try JSONDecoder().decode(PracticeWidgetTimes.self, from: partial)
+    }
+  }
 
   @Test(arguments: [false, true])
   func noCareTimesWithoutEntries(includeOrphanStop: Bool) {

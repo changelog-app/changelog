@@ -395,6 +395,8 @@ jobs:
     outputs:
       build: ${{ steps.gate.outputs.build }}
       qa_tour: ${{ steps.gate.outputs.qa_tour }}
+      qa_tour_shipped: ${{ steps.gate.outputs.qa_tour_shipped }}
+      qa_tour_modes: ${{ steps.gate.outputs.qa_tour_modes }}
     steps:
       - name: Skip release jobs that passed in an earlier attempt
         id: gate
@@ -415,9 +417,17 @@ jobs:
           build="$BUILD"
           qa_tour="$QA_TOUR"
           case "$passed" in *" build "*) build=false ;; esac
+          qa_tour_shipped=true
+          qa_tour_modes=true
           case "$passed" in *" qa-tour "*) qa_tour=false ;; esac
-          echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "qa_tour=$qa_tour" >> "$GITHUB_OUTPUT"
+          case "$passed" in *" qa-tour-shipped "*|*" qa-tour "*) qa_tour_shipped=false ;; esac
+          case "$passed" in *" qa-tour-modes "*|*" qa-tour "*) qa_tour_modes=false ;; esac
+          {
+            echo "build=$build"
+            echo "qa_tour=$qa_tour"
+            echo "qa_tour_shipped=$qa_tour_shipped"
+            echo "qa_tour_modes=$qa_tour_modes"
+          } >> "$GITHUB_OUTPUT"
 
   build:
     # Owner 2026-12-18 Mac budget: nightly on main tip (release-gate), one at a time. The tip holds every merged SHA,
@@ -551,18 +561,19 @@ jobs:
           echo "Swift CodeQL findings: $(wc -l < "$RUNNER_TEMP/findings" | tr -d ' ')" >> "$GITHUB_STEP_SUMMARY"
           test ! -s "$RUNNER_TEMP/findings"
 
-  qa-tour:
+  qa-tour-shipped:
     # Owner request 2026-12-15: QA pass of every shipped flow (QATour/). Evidence for daily review; never required.
     # Owner 2026-12-18 Mac budget: nightly on main tip with `build`; backstop for PRs that skip ci-ios-screens.
+    # Coordinator 2026-12-18 (option B): one 60-min tour stopped before its modes (run 50419238343: build 13 +
+    # shipped 31 + tab titles 15 min); this part runs shipped flows and tab titles.
     needs: release-gate
-    if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour == 'true' }}
+    if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour_shipped == 'true' }}
     concurrency:
-      group: main-qa-tour
+      group: main-qa-tour-shipped
       cancel-in-progress: false
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    # 36-42 min before #354 added the growth and notes tour; 45 min cut runs 49952526769, 49994919553.
     timeout-minutes: 60
     permissions:
       contents: read
@@ -577,7 +588,96 @@ jobs:
       - name: Run QA tour
         env:
           QA_TOUR_DIR: ${{ runner.temp }}/qa-tour
+          QA_TOUR_PART: shipped
         run: bash scripts/qa-tour.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-tour-shipped
+          path: ${{ runner.temp }}/qa-tour
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Verify Release excludes QA hooks
+        shell: bash
+        run: |
+          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
+            -onlyUsePackageVersionsFromResolvedFile -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/qa-release" CODE_SIGNING_ALLOWED=NO build
+          strings "$RUNNER_TEMP/qa-release/Build/Products/Release-iphonesimulator/Changelog.app/Changelog" \
+            > "$RUNNER_TEMP/qa-release-strings.txt"
+          if grep -Eq 'syncPractice|qa(Journal|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
+            echo "::error::QA hooks present in Release app"
+            exit 1
+          fi
+
+  qa-tour-modes:
+    # Owner request 2026-12-15: QA pass of every shipped flow (QATour/). Evidence for daily review; never required.
+    # Owner 2026-12-18 Mac budget: nightly on main tip with `build`; backstop for PRs that skip ci-ios-screens.
+    # Coordinator 2026-12-18 (option B): one 60-min tour stopped before its modes (run 50419238343: build 13 +
+    # shipped 31 + tab titles 15 min); this part runs the light, dark, night and AX5 tour.
+    needs: release-gate
+    if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour_modes == 'true' }}
+    concurrency:
+      group: main-qa-tour-modes
+      cancel-in-progress: false
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Run QA tour
+        env:
+          QA_TOUR_DIR: ${{ runner.temp }}/qa-tour
+          QA_TOUR_PART: modes
+        run: bash scripts/qa-tour.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-tour-modes
+          path: ${{ runner.temp }}/qa-tour
+          if-no-files-found: warn
+          retention-days: 14
+
+  qa-tour:
+    # Merges both parts and validates the tour as one manifest; its success means both parts passed (#413 alarm).
+    needs: [release-gate, qa-tour-shipped, qa-tour-modes]
+    if: >-
+      ${{ !cancelled() && needs.release-gate.outputs.qa_tour == 'true' &&
+      contains(fromJSON('["success","skipped"]'), needs.qa-tour-shipped.result) &&
+      contains(fromJSON('["success","skipped"]'), needs.qa-tour-modes.result) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Merge QA tour parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          parts="$RUNNER_TEMP/qa-tour-parts"
+          out="$RUNNER_TEMP/qa-tour"
+          # A part skipped on a re-run passed in an earlier attempt; its artifact belongs to this run.
+          gh run download "$RUN_ID" -n qa-tour-shipped -D "$parts/shipped"
+          gh run download "$RUN_ID" -n qa-tour-modes -D "$parts/modes"
+          mkdir -p "$out"
+          cp "$parts"/shipped/*.png "$parts"/modes/*.png "$out/"
+          jq --slurpfile modes "$parts/modes/modes.json" '.steps += $modes[0].steps' \
+            "$parts/shipped/manifest.json" > "$out/manifest.json"
       - name: Validate QA tour
         shell: bash
         run: |
@@ -611,18 +711,6 @@ jobs:
           path: ${{ runner.temp }}/qa-tour
           if-no-files-found: warn
           retention-days: 14
-      - name: Verify Release excludes QA hooks
-        shell: bash
-        run: |
-          xcodebuild -project Changelog.xcodeproj -scheme Changelog \
-            -onlyUsePackageVersionsFromResolvedFile -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/qa-release" CODE_SIGNING_ALLOWED=NO build
-          strings "$RUNNER_TEMP/qa-release/Build/Products/Release-iphonesimulator/Changelog.app/Changelog" \
-            > "$RUNNER_TEMP/qa-release-strings.txt"
-          if grep -Eq 'syncPractice|qa(Journal|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
-            echo "::error::QA hooks present in Release app"
-            exit 1
-          fi
 
   testflight:
     # Owner decision 2026-12-14: TestFlight install path. Missing settings fail the job; never a silent skip (#338 outage).

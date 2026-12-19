@@ -138,6 +138,11 @@ public actor SyncSession {
     return try await live.events()
   }
 
+  public func practiceWidgetState() async throws -> (events: [CareEvent], hasPendingUploads: Bool) {
+    guard let live, isPractice else { throw SyncSessionError.realDataBlocked }
+    return try await live.widgetState()
+  }
+
   public func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
     guard let live, isPractice else { throw SyncSessionError.realDataBlocked }
     return try await live.appendPractice(event)

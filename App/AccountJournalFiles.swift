@@ -25,6 +25,7 @@ struct AccountJournalFiles: Sendable {
     directory: URL.applicationSupportDirectory, exports: .shared, widgetURL: CareWidgetFile.storeURL
   ) {
     try CareWidgetFile.erase()
+    try WidgetCredentials.eraseStaged()
     try NursingRunningFlag.erase()
     WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
   }

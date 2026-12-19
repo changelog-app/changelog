@@ -1,5 +1,119 @@
 import Core
 import SwiftUI
+import WidgetKit
+
+enum CareWidgetContent {
+  case empty, emptyDemo, unavailable, practiceUnavailable
+  case ready(WidgetSnapshot)
+}
+
+struct CareWidgetHeader: View {
+  let content: CareWidgetContent
+  let family: WidgetFamily
+  let palette: PebblePalette
+
+  var title: String? {
+    let practice =
+      switch content {
+      case .emptyDemo, .practiceUnavailable: true
+      case .ready(let snapshot): snapshot.practice == true
+      case .empty, .unavailable: false
+      }
+    switch family {
+    case .accessoryRectangular: return practice ? "Practice" : nil
+    case .systemSmall: return practice ? "Practice" : "Changelog"
+    default: return practice ? "Changelog · Practice" : "Changelog"
+    }
+  }
+
+  var body: some View {
+    switch family {
+    case .accessoryRectangular:
+      if let title, case .ready(let snapshot) = content {
+        Text("\(title) · Updated \(snapshot.generatedAt, format: .dateTime.hour().minute())")
+          .font(.caption2).lineLimit(1).minimumScaleFactor(0.5)
+      } else if let title {
+        Text(title).font(.caption2)
+      } else {
+        updated
+      }
+    case .systemSmall:
+      if let title { Text(title).font(.caption).fontWeight(.semibold) }
+      updated
+    default:
+      HStack {
+        if let title { Text(title) }
+        Spacer()
+        updated
+      }
+      .foregroundStyle(palette.textSecondary)
+    }
+  }
+
+  @ViewBuilder private var updated: some View {
+    if case .ready(let snapshot) = content {
+      Text("Updated \(snapshot.generatedAt, format: .dateTime.hour().minute())").font(.caption2)
+    }
+  }
+}
+
+struct CareWidgetFace: View {
+  let snapshot: WidgetSnapshot
+  let now: Date
+  let family: WidgetFamily
+  let palette: PebblePalette
+
+  private var home: Bool { family != .accessoryRectangular }
+  private var compact: Bool { family == .systemSmall || !home }
+  private var empty: Bool {
+    snapshot.runningFeedStart == nil && snapshot.lastFeedStart == nil && snapshot.lastDiaper == nil
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: home ? 4 : 0) {
+      CareWidgetHeader(content: .ready(snapshot), family: family, palette: palette)
+      if empty {
+        Text("No entries yet.")
+      } else if compact {
+        compactRow(
+          snapshot.runningFeedStart == nil ? "Last feed" : "Feed started",
+          glyph: "glyph-nurse", date: snapshot.runningFeedStart ?? snapshot.lastFeedStart)
+        compactRow("Diaper", glyph: "glyph-diaper", date: snapshot.lastDiaper)
+      } else {
+        CareDetailsView(
+          snapshot: snapshot, now: now, large: family == .systemLarge, palette: palette)
+      }
+    }
+    .font(compact ? .caption : .subheadline)
+    .foregroundStyle(home ? palette.textPrimary : Color.primary)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
+  }
+
+  private func compactRow(_ label: LocalizedStringKey, glyph: String, date: Date?) -> some View {
+    HStack(spacing: 3) {
+      if home {
+        Image(decorative: glyph)
+          .resizable().scaledToFit().frame(width: 16, height: 16)
+          .foregroundStyle(palette.chipGlyph)
+      }
+      Text(label)
+      Spacer(minLength: 0)
+      if let date {
+        if date > now {
+          Text(date, format: .dateTime.hour().minute())
+        } else {
+          Text(MinuteText.ago(date, now: now))
+        }
+      } else {
+        Text("Not logged")
+      }
+    }
+    .monospacedDigit()
+    .lineLimit(1)
+    .minimumScaleFactor(0.6)
+  }
+}
 
 struct CareDetailsView: View {
   let snapshot: WidgetSnapshot

@@ -34,6 +34,7 @@ final class ShippedFlowsTests: XCTestCase {
     tour.step("widget-opens-today") {
       try widgetLinks(tour)
     }
+    practiceWidgetFaces(tour)
     settings(tour)
     account(tour)
     practiceSync(tour)
@@ -61,9 +62,10 @@ final class ShippedFlowsTests: XCTestCase {
     shortcuts(tour)
     privacy(tour)
     huckleberry(tour)
-    // Restore changes the shared display units; keep the milliliter scenarios ahead of it.
+    // Restore changes the shared display units; both later tours set their own baseline.
     backup(tour)
     widgetLatestFeed(tour)
+    pumpStopOunces(tour)
     try tour.finish()
   }
 }
@@ -162,7 +164,7 @@ extension ShippedFlowsTests {
     }
     tour.step("pump-stop-amount") {
       try tour.press(app.buttons["stopPumping"])
-      try tour.require(app.buttons["skipPumpAmount"])
+      try checkPumpPresets(tour, unit: "mL", spokenUnit: "milliliters", values: [60, 90, 120])
       try tour.press(app.buttons["amountChip60"])
       try tour.press(app.buttons["addPumpAmount"])
       try tour.require(tour.banner("Pump amount saved on this iPhone"))

@@ -470,7 +470,9 @@ class QATourManifestTests(unittest.TestCase):
         for shard in ("test", "screens"):
             build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
             self.assertNotIn("CAPTURE_QA_TOUR", build["env"])
-        self.assertTrue(any(step.get("run") == "bash scripts/qa-tour.sh" for step in jobs["qa-tour"]["steps"]))
+        for part in ("shipped", "modes"):
+            run = next(step for step in jobs[f"qa-tour-{part}"]["steps"] if step.get("run") == "bash scripts/qa-tour.sh")
+            self.assertEqual(run["env"]["QA_TOUR_PART"], part)
 
     def test_tour_status_bar_override_uses_values_simctl_accepts(self):
         # Main run 49973716778: `--batteryState unplugged` → "Invalid batteryState", exit 117 after a green tour.
@@ -479,9 +481,10 @@ class QATourManifestTests(unittest.TestCase):
         self.assertTrue(states)
         self.assertLessEqual(set(states), {"charging", "charged", "discharging"})
 
-    def validate(self, change=lambda steps, out: None):
+    def validate(self, change=lambda steps, out: None, split=False):
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["qa-tour"]["steps"]
         validate = next(step for step in steps if step.get("name") == "Validate QA tour")
+        merge = next(step for step in steps if step.get("name") == "Merge QA tour parts")
         repo = WORKFLOWS.parent.parent
         expected = [[s for path in sorted((repo / "QATour/steps").glob("*.json")) for s in json.loads(path.read_text())]]
         png = base64.b64decode(
@@ -489,8 +492,9 @@ class QATourManifestTests(unittest.TestCase):
             "ScLbtAAAAABJRU5ErkJggg=="
         )
         with tempfile.TemporaryDirectory() as directory:
-            out = Path(directory) / "qa-tour"
-            out.mkdir()
+            # Option B: the shipped and modes parts arrive as artifacts; job qa-tour merges them, then validates.
+            out = Path(directory) / ("artifacts/qa-tour-shipped" if split else "qa-tour")
+            out.mkdir(parents=True)
             summary = Path(directory) / "summary"
             rows = []
             for key in (key for group in expected for key in group):
@@ -505,15 +509,39 @@ class QATourManifestTests(unittest.TestCase):
                     row["spokenReply"] = "Saved on this iPhone."
                 rows.append(row)
             change(rows, out)
+            env, script = {}, validate["run"]
+            if split:
+                modes = Path(directory) / "artifacts/qa-tour-modes"
+                modes.mkdir()
+                half = len(rows) // 2
+                for row in rows[half:]:
+                    if row.get("screenshot"):
+                        (out / row["screenshot"]).rename(modes / row["screenshot"])
+                (modes / "modes.json").write_text(json.dumps({"steps": rows[half:]}))
+                rows = rows[:half]
+                (Path(directory) / "bin").mkdir()
+                gh = Path(directory) / "bin/gh"  # gh run download <run> -n <name> -D <dir>
+                gh.write_text('#!/bin/sh\nmkdir -p "$7" && cp -R "$ARTIFACTS/$5/." "$7"\n')
+                gh.chmod(0o755)
+                env = {"PATH": f"{gh.parent}:{os.environ['PATH']}", "ARTIFACTS": str(out.parent), "RUN_ID": "1"}
+                script = merge["run"] + "\n" + validate["run"]
             (out / "manifest.json").write_text(json.dumps({
                 "version": 1, "caregiver": "Partner", "steps": rows,
             }))
             result = subprocess.run(
-                ["bash", "-eo", "pipefail", "-c", validate["run"]],
+                ["bash", "-eo", "pipefail", "-c", script],
                 cwd=repo, capture_output=True, text=True,
-                env=os.environ | {"RUNNER_TEMP": directory, "GITHUB_STEP_SUMMARY": str(summary)},
+                env=os.environ | {"RUNNER_TEMP": directory, "GITHUB_STEP_SUMMARY": str(summary)} | env,
             )
             return result, summary.read_text() if summary.exists() else ""
+
+    def test_merged_parts_validate_like_one_tour(self):
+        # Coordinator 2026-12-18 option B: run 50419238343 stopped at 60 min before the modes; two parts, one validation.
+        result, summary = self.validate(split=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("- passed:", summary)
+        result, _ = self.validate(lambda steps, _: steps.pop(), split=True)  # A modes step went missing.
+        self.assertNotEqual(result.returncode, 0)
 
     def test_accepts_failed_selector_with_screenshot_and_documented_privacy_gap(self):
         result, summary = self.validate(
