@@ -151,6 +151,12 @@ proof of enforcement.
   replace.
 - Background and widget push bodies contain only an APS refresh flag. Apple
   sees the destination token and timing, not journal entries or caregiver IDs.
+- `widget-summary` accepts a device secret instead of a user JWT. A copied
+  key can read the last feed, last diaper, nursing start and summary update
+  times for one active practice membership. It cannot read entries or write.
+  Keep the random 32-byte key in shared Keychain storage; register only its
+  SHA-256 digest. Check membership on each read. Deleting the device revokes
+  its key and push tokens. Never cache the response or log the credential.
 - Invites: the camera reads a code in person. The QR contains no link, journal
   data or account identifier. Keep the code in memory and out of diagnostics.
   Redemption checks the practice flag and consumes the code once within ten

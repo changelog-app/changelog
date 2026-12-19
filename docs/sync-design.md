@@ -241,10 +241,8 @@ legacy `null` shows no attribution. "By" means who logged it.
   journals (including practice, archives and upgrade copies), sync state and
   widget data. Verify local deletion before reporting success. No server log
   or membership deletion. Other iPhones and earlier backups keep their copies.
-  Push registration and widget credentials have no writer yet. When added, use
-  `PhoneCredentials`’ Keychain services. Store this install’s `deviceID` as
-  a UTF-8 UUID in the app’s private group; put the widget key in the App Group.
-  Erase attempts to unregister only that device ID for the signed-in user.
+  Erase unregisters this phone's device binding, not another phone's tokens.
+  Delete the widget key from the shared Keychain group.
 - Delete account: section 11.
 
 ## 6. Schema (Postgres, `public`)
@@ -294,7 +292,7 @@ create table devices (
   apns_token text, pts_token text, widget_token text,
   widget_key_hash bytea unique check (octet_length(widget_key_hash) = 32),
   last_bg_push_at timestamptz, bg_dirty boolean not null default false,
-  last_widget_push_at timestamptz,
+  last_widget_push_at timestamptz, widget_dirty boolean not null default false,
   updated_at timestamptz not null default now(),
   foreign key (log_id, user_id) references members on delete cascade
 );
@@ -443,8 +441,8 @@ An owner cannot leave without deleting the log.
    token only if the device still holds the rejected value.
 4. `pg_cron` job `push-sweep`, every minute: if any job or delivery is pending
    with an expired lease and younger than 10 minutes, `net.http_post` body
-   `{"sweep":"pending"}`; if any device has `bg_dirty` and `last_bg_push_at <
-   now() - 20 min`, body `{"sweep":"dirty"}`; if any `la_sessions` row ended more
+   `{"sweep":"pending"}`; if a background or widget refresh is dirty and its
+   20-minute slot is due, body `{"sweep":"dirty"}`; if any `la_sessions` row ended more
    than 12 h ago with a live channel, `{"sweep":"channels"}` (reserved for
    Live Activities). The pending sweep also runs to prune jobs older than
    1 day; deliveries cascade. No function call while idle.
@@ -535,14 +533,15 @@ Live Activity payloads (`timestamp` = server now, seconds):
   - After every real-journal merge the app writes the local
     [App Group snapshot](decisions/0002-storage.md#widget-snapshot) and calls
     `reloadTimelines` (free while foreground, doc).
-  - `WidgetPushHandler` (iOS 26, doc) uploads `widget_token`; widget extension
-    target gets the Push Notifications capability.
+  - `WidgetPushHandler` stages WidgetKit’s token. The signed-in app uploads
+    it for its practice device and retries on foreground and background catch-up.
   - Widget push only reloads (doc). On reload the provider calls the
     `widget-summary` function with header `x-widget-key` (random 32 bytes per
     device, stored in the App Group Keychain; `sha256` registered via
     `register_widget_key`). Returns only `summary` times for that device's log.
-    Feed details, totals and recent entry kinds stay out of this response. Falls
-    back to the snapshot. No shared refresh token (avoids the refresh race in
+    Feed details, totals and recent entry kinds stay out of this response.
+    During the trial, use the separate practice snapshot if the request fails
+    or local uploads are pending. No shared refresh token (avoids the refresh race in
     supabase-swift #703).
   - Widget shows "Updated 3:05 AM".
 
@@ -624,8 +623,8 @@ Bundle ID and APNs hosts are constants in code. `supabase/config.toml` sets
 `[functions.apns-selftest] verify_jwt = false`. The function checks the project
 secret key before any side effect ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).
 `push` uses `verify_jwt = false` and verifies the signed job or sweep.
-`delete-account` uses `verify_jwt = true`. The planned `widget-summary`
-function authenticates the widget key instead of a user JWT.
+`delete-account` uses `verify_jwt = true`. `widget-summary` uses
+`verify_jwt = false` and authenticates the widget key instead of a user JWT.
 
 ## 14. CI and deploy
 

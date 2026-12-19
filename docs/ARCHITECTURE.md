@@ -40,6 +40,8 @@ flowchart LR
     PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. silent push .-> APNs[APNs]
     APNs -. best-effort wake .-> Other[Other phone: practice catch-up and widget snapshot]
+    APNs -. widget reload .-> Widget
+    Widget <-->|Widget key; practice times only| Cloud
 ```
 
 | App view | Responsibility |
@@ -96,7 +98,10 @@ sync subscribes to inserts, catches up missed pages and uploads pending lines.
 Caregivers shows sync status and diagnostics. Practice event inserts enqueue
 silent pushes for the other caregiver's devices. A wake runs catch-up before
 writing a separate, times-only practice snapshot in the App Group and reloading the widget.
-Care times labels these times “Practice.” Ending sharing clears that snapshot and
+Widget pushes also ask WidgetKit to reload Care times without opening the app.
+The provider fetches four times from `widget-summary` with a device key, not an Auth session.
+A failed fetch or pending local uploads select the practice snapshot. Care times labels
+these times “Practice” and shows when the chosen source was updated. Ending sharing clears that snapshot and
 reveals the untouched local snapshot. A push cannot switch the widget out of demo mode.
 Foreground catch-up covers missed wakes.
 Live Activity updates and real-journal sync remain rollout steps.
@@ -170,6 +175,11 @@ enabled state with a feed shows an estimated clock time. Check bottle units and 
 entry kinds on large. Tap each size to open Today. Verify VoiceOver reads each section once.
 The Lock Screen starts without a Changelog widget. Add **Care times** below the clock;
 check that it and StandBy expose only times and redact them when locked data is hidden.
+
+On two enrolled phones, log a synthetic bottle on one. Without opening the app on
+the other, check its “Practice” label, feed time and “Updated” time. Disconnect
+the recipient and reload: only its practice snapshot may appear. A pump must
+not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
 once and without retry, after night-AX (whose retry absorbs the #214 first
