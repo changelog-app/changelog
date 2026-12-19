@@ -231,7 +231,9 @@ a fresh simulator’s migration; locally it creates a signed-out one and deletes
 the session active before going Home. It reads “Feeding” and the advancing elapsed time
 from the expanded Island’s pixels; SpringBoard need not expose the widget’s identifier.
 The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
-The Lock Screen check requires the card’s identifier, “Feeding” and an advancing elapsed time.
+SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
+Vision OCR (`scripts/ocr-lines.swift`) must find “Feeding” and an elapsed time that advances between two
+screenshots. On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
 
 Before closing [#288](https://github.com/changelog-app/changelog/issues/288), inspect all four
 PNGs in the `feed-timer-surfaces` artifact for the reviewed build:

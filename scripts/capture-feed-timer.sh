@@ -57,6 +57,17 @@ TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
     -parallel-testing-enabled NO -only-testing:QATour/FeedTimerTour \
     -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building
 
+# The Lock Screen card has no accessibility tree (run 50547164797: idb listed only clock and date while the PNG showed
+# "Feeding 2:55"). Read it like the Island: OCR, "Feeding" then an elapsed time that advances.
+ocr="$RUNNER_TEMP/ocr-lines"
+xcrun swiftc -O -o "$ocr" "$(dirname "${BASH_SOURCE[0]}")/ocr-lines.swift"
+card_seconds() {
+  xcrun simctl io "$udid" screenshot "$1" >/dev/null 2>&1 || return 1
+  "$ocr" "$1" | awk '/Feeding/ { seen = 1; next }
+    seen && /^[0-9]+:[0-5][0-9]$/ { split($0, t, ":"); print t[1] * 60 + t[2]; found = 1; exit }
+    END { exit !found }'
+}
+
 # XCUIDevice exposes Home but not Lock. Use Agent QA's idb hardware input to lock, then wake.
 # No relaunch: a launch without -qaTimerCapture loads the real journal and FeedTimers.reconcile ends the
 # tour's activity (run 50544978071: Lock Screen empty after relaunch).
@@ -79,21 +90,18 @@ for mode in light dark; do
       idb ui tap --udid "$udid" "$x" "$y"
       continue
     fi
-    reading="$(jq -ers '
-      [.. | objects | select(.AXUniqueId == "feedTimerLockScreen")
-       | [.AXLabel, .AXValue] | map(strings) | join(" ")
-       | select(contains("Feeding") and test("[0-9]"))] | unique | select(length == 1) | first' <<< "$tree")" || continue
-    if [[ -n "$previous" && "$reading" != "$previous" ]]; then
-      xcrun simctl io "$udid" screenshot "$out/$mode-live-lock-screen.png"
+    shot="$RUNNER_TEMP/lock-$mode.png"
+    seconds="$(card_seconds "$shot")" || continue
+    if [[ -n "$previous" && "$seconds" -gt "$previous" ]]; then
+      mv "$shot" "$out/$mode-live-lock-screen.png"
       break
     fi
-    previous="$reading"
+    previous="$seconds"
   done
   if [[ ! -f "$out/$mode-live-lock-screen.png" ]]; then
     xcrun simctl io "$udid" screenshot "$out/$mode-lock-screen-miss.png" || true
-    echo "Lock Screen elements:"
-    idb ui describe-all --udid "$udid" --json | jq -r '[.. | objects | select(.AXUniqueId or .AXLabel)
-      | "\(.AXUniqueId // "-"): \((.AXLabel // "") | .[0:60])"] | unique | .[0:40][]' || true
+    echo "Lock Screen text:"
+    "$ocr" "$out/$mode-lock-screen-miss.png" || true
   fi
   for surface in lock-screen island; do
     if [[ "$(file -b --mime-type "$out/$mode-live-$surface.png")" != image/png ]]; then
