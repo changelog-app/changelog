@@ -559,7 +559,11 @@ weekly.
 [#153](https://github.com/changelog-app/changelog/issues/153) automates
 canary, drill and verdict (evidence on #147, verdict changes on #84, FAIL →
 #147 line, owner 2026-12-18); interventions = owner labels, assignments, comments outside #79
-(heartbeat comment on #147 excluded), human dispatches; read gap → unknown.
+(heartbeat comment on #147 excluded), human dispatches; read gap → unknown. Controller writes with the owner token
+are excluded only with proof (retro 2026-12-19): GitHub names an App, an unedited comment is exactly a controller
+template (nudge, conflict, review fix, diagnosis fix, batch; retry = earlier owner ask + marker), or Copilot's agent
+assigned its own PR within 60 s of creation and its app logged the session within 10 min. #84 row shows the excluded
+count. Controller issue assignments leave no receipt, so they still count.
 
 [Owner's decision](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651784643)
 preauthorizes only a trusted controller `factory:canary` idea with canary
