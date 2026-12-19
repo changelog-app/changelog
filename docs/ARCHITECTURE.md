@@ -214,9 +214,11 @@ Its nursing steps cover start, relaunch with elapsed time,
 and stop after a verified save. The caregiver steps cover practice start, stop and undo.
 Neither test proves SpringBoard presentation or delivery to another phone.
 
-On timer PRs, `ci-ios-screens` runs `bash scripts/capture-feed-timer.sh` after the other
-screenshots. It reuses the shard’s ad-hoc-signed build and verified App Group entitlements.
-The script creates a separate, signed-out iPhone 17 simulator and deletes it on exit.
+On timer PRs, the path-gated `ci-ios-timer` job runs `bash scripts/capture-feed-timer.sh`.
+It is not a required check. It builds its own ad-hoc-signed app and verifies the App Group
+entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 or newer) to skip
+a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
+`idb` installs in the background while the app builds.
 `FeedTimerTour` starts synthetic nursing with **No side** and waits for ActivityKit to report
 the session active before going Home. It reads “Feeding” and the advancing elapsed time
 from the expanded Island’s pixels; SpringBoard need not expose the widget’s identifier.

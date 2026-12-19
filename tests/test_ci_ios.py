@@ -449,20 +449,23 @@ esac
 
 
 class QATourManifestTests(unittest.TestCase):
-    def test_timer_capture_uses_only_the_signed_screens_build(self):
+    def test_timer_capture_runs_in_own_path_gated_job(self):
+        # Run 50480788287: capture inside ci-ios-screens hit the 70-min timeout after the full screens pass.
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         scripts = WORKFLOWS.parent.parent / "scripts"
         tour = (scripts / "qa-tour.sh").read_text()
         self.assertNotIn("capture-feed-timer.sh", tour)
         self.assertNotIn("FRESH_TIMER_SIMULATOR", tour)
-        capture = [(name, step) for name, job in jobs.items() for step in job.get("steps", [])
+        capture = [name for name, job in jobs.items() for step in job.get("steps", [])
                    if "bash scripts/capture-feed-timer.sh" in step.get("run", "")]
-        self.assertEqual([name for name, _ in capture], ["ci-ios-screens"])
-        self.assertIn("needs.paths.outputs.timer == 'true'", capture[0][1]["if"])
-        self.assertIn("steps.screens.outputs.signed_build_ready == 'true'", capture[0][1]["if"])
-        steps = jobs["ci-ios-screens"]["steps"]
-        build = next(i for i, step in enumerate(steps) if step.get("run") == "bash scripts/ci-ios.sh screens")
-        self.assertLess(build, steps.index(capture[0][1]))
+        self.assertEqual(capture, ["ci-ios-timer"])
+        job = jobs["ci-ios-timer"]
+        self.assertIn("needs.paths.outputs.timer == 'true'", job["if"])
+        self.assertIn("github.event_name == 'pull_request'", job["if"])
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        script = (scripts / "capture-feed-timer.sh").read_text()
+        self.assertIn('"${simulator_signing_args[@]}" build-for-testing', script)
+        self.assertIn("check_app_group", script)
 
     def test_required_ios_leaves_tour_to_dedicated_job(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]

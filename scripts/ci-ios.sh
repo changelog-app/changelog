@@ -79,7 +79,6 @@ run_shard() {
   xcodebuild "${build_args[@]}" build-for-testing
   if [[ "$shard" == screens ]]; then
     check_app_group "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app"
-    echo "signed_build_ready=true" >> "${GITHUB_OUTPUT:-/dev/null}"
   fi
   xcrun simctl boot "$sim_udid"
   xcrun simctl ui "$sim_udid" appearance light

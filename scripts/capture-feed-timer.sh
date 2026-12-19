@@ -1,8 +1,49 @@
 #!/usr/bin/env bash
-# Requires the signed ci-ios-screens build. Never lock a pre-existing simulator.
+# #288 evidence on SpringBoard: feed timer on the Lock Screen and in the Dynamic Island, light and dark.
+# CI job ci-ios-timer: builds the signed app itself; never locks a simulator outside CI.
 set -euo pipefail
+# shellcheck source=scripts/app-group.sh
+source "$(dirname "${BASH_SOURCE[0]}")/app-group.sh"
 out="${RUNNER_TEMP:?}/feed-timer-shots"
-mkdir "$out"
+mkdir -p "$out"
+# Agent QA's idb (companion 1.7.8, fb-idb 1.7.7), installed while the app builds.
+(export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+ brew tap facebook/fb && brew install --quiet facebook/fb/idb-companion && pipx install --quiet fb-idb==1.7.7) \
+  > "$RUNNER_TEMP/idb-install.log" 2>&1 &
+idb_install=$!
+device_type=com.apple.CoreSimulator.SimDeviceType.iPhone-17
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  # The image's iPhone 17 on the newest iOS 27+ runtime: creating one failed as "Incompatible device" (17de8c2's
+  # round) and a new phone migrates 7-11 min. The ephemeral runner discards it.
+  pick="$(xcrun simctl list devices available -j | jq -er --arg device "$device_type" '
+    [.devices | to_entries[] | select(.key | test("SimRuntime\\.iOS-[0-9-]+$"))
+     | (.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)) as $v
+     | select($v[0] >= 27) | .value[] | select(.deviceTypeIdentifier == $device)
+     | {udid, v: $v, os: ($v | map(tostring) | join("."))}]
+    | max_by(.v) | select(. != null) | [.udid, .os] | @tsv')" || { echo "::error::No iOS 27+ iPhone 17 simulator on this runner." >&2; exit 1; }
+  IFS=$'\t' read -r udid sim_os <<< "$pick"
+else
+  runtime="$(xcrun simctl list runtimes -j | jq -er --arg device "$device_type" '
+    [.runtimes[] | select(.isAvailable and (.identifier | contains(".iOS-")))
+     | select(any(.supportedDeviceTypes[]?; .identifier == $device))
+     | {identifier, v: (.version | split(".") | map(tonumber))} | select(.v[0] >= 27)] | max_by(.v).identifier')"
+  udid="$(xcrun simctl create FeedTimerCapture "$device_type" "$runtime")"
+  sim_os="${runtime##*.iOS-}"
+  trap 'xcrun simctl delete "$udid"' EXIT
+fi
+# Boot now: data migration overlaps the build (ci-ios.sh does the same).
+xcrun simctl boot "$udid" 2>/dev/null || true
+args=(-project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile
+      -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$RUNNER_TEMP/derived")
+xcodebuild "${args[@]}" "${simulator_signing_args[@]}" build-for-testing
+check_app_group "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app"
+xcrun simctl bootstatus "$udid" -b
+xcrun simctl ui "$udid" appearance light
+if ! wait "$idb_install"; then
+  cat "$RUNNER_TEMP/idb-install.log" >&2
+  echo "::error::idb install failed."
+  exit 1
+fi
 command -v idb >/dev/null
 # --version reports build time, not the release. Check the linked Homebrew executable.
 companion="$(brew --cellar facebook/fb/idb-companion)/1.7.8/bin/idb_companion"
@@ -10,26 +51,9 @@ if [[ ! "$(command -v idb_companion)" -ef "$companion" ]]; then
   echo "::error::Feed timer capture requires idb-companion 1.7.8 on PATH."
   exit 1
 fi
-device_type=com.apple.CoreSimulator.SimDeviceType.iPhone-17
-runtimes="$(xcrun simctl list runtimes -j)"
-runtime="$(jq -r --arg device "$device_type" '
-  [.runtimes[] | select(.isAvailable and (.identifier | contains(".iOS-")))
-   | select(any(.supportedDeviceTypes[]?; .identifier == $device))
-   | {identifier, v: (.version | split(".") | map(tonumber))} | select(.v[0] >= 27)]
-  | max_by(.v).identifier // empty' <<< "$runtimes")"
-if [[ -z "$runtime" ]]; then
-  seen="$(jq -r '[.runtimes[].identifier] | join(", ")' <<< "$runtimes")"
-  echo "::error::No available iOS 27+ runtime supports $device_type. Runtimes seen: ${seen:-none}." >&2
-  exit 1
-fi
-udid="$(xcrun simctl create FeedTimerCapture "$device_type" "$runtime")"
-trap 'xcrun simctl delete "$udid"' EXIT
-xcrun simctl bootstatus "$udid" -b
-xcrun simctl ui "$udid" appearance light
-echo "Feed timer: $(git rev-parse HEAD), iPhone 17, $runtime"
+echo "Feed timer: $(git rev-parse HEAD), iPhone 17, iOS $sim_os ($udid)"
 TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
-  xcodebuild -project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile \
-    -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$RUNNER_TEMP/derived" \
+  xcodebuild "${args[@]}" "${simulator_signing_args[@]}" \
     -parallel-testing-enabled NO -only-testing:QATour/FeedTimerTour \
     -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building
 

@@ -246,7 +246,6 @@ jobs:
       - name: Generate project
         run: xcodegen generate
       - name: Build and test simulator
-        id: screens
         env:
           CAPTURE_QUICK_LOG: "true"
         run: bash scripts/ci-ios.sh screens
@@ -260,21 +259,6 @@ jobs:
           path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
           retention-days: 7
-      - name: Capture feed timer on SpringBoard
-        id: timer
-        if: ${{ !cancelled() && needs.paths.outputs.timer == 'true' && steps.screens.outputs.signed_build_ready == 'true' }}
-        run: |
-          brew tap facebook/fb
-          brew install --quiet facebook/fb/idb-companion
-          pipx install --quiet fb-idb==1.7.7
-          bash scripts/capture-feed-timer.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && (steps.timer.outcome == 'success' || steps.timer.outcome == 'failure') }}
-        with:
-          name: feed-timer-surfaces
-          path: ${{ runner.temp }}/feed-timer-shots/*.png
-          if-no-files-found: warn
-          retention-days: 7
       # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
       - name: Export failure screenshots
         if: failure() && github.event_name == 'pull_request'
@@ -287,6 +271,40 @@ jobs:
             ${{ runner.temp }}/ci-ios-failure/*/*.png
             ${{ runner.temp }}/ci-ios-failure/*/manifest.json
           if-no-files-found: ignore
+          retention-days: 7
+
+  ci-ios-timer:
+    # #288 evidence: feed timer on the Lock Screen and in the Dynamic Island, light and dark. Own job, path-gated
+    # (ci_paths.TIMER): inside ci-ios-screens it ran out of the 70 min after the full pass (run 50480788287: brew idb +
+    # a fresh simulator's 7-11 min migration). Not part of the required gate; the critic reads its evidence.
+    needs: paths
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.timer == 'true' &&
+      needs.paths.outputs.core != 'failed' }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Generate project
+        run: xcodegen generate
+      - name: Capture feed timer on SpringBoard
+        run: bash scripts/capture-feed-timer.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: feed-timer-surfaces
+          path: ${{ runner.temp }}/feed-timer-shots/*.png
+          if-no-files-found: warn
           retention-days: 7
 
   ci-ios:
