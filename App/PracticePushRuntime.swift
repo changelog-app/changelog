@@ -7,7 +7,9 @@ import WidgetKit
 final class PracticePushRuntime {
   static let shared = PracticePushRuntime(store: makeStore())
   let store: QuickLogStore
-  let live = PracticeLiveSync()
+  lazy var live = PracticeLiveSync(timers: { [unowned self] in
+    self.reconcileTimers($0, member: $1, localStart: $2)
+  })
   lazy var account: any AccountService = AccountServices.make(
     storeURLs: store.accountFiles?.storeURLs ?? [],
     stopSync: { [unowned self] in await self.stopAccountSync() },
@@ -20,12 +22,31 @@ final class PracticePushRuntime {
   }
   private var token: Data?
   private lazy var devices = PushDevices.live()
+  private lazy var timerTokens = PracticeTimerTokens(
+    devices: devices, current: { [unowned self] in self.member })
+  private var timerRevision = 0
 
   init(store: QuickLogStore) { self.store = store }
+
+  private func reconcileTimers(
+    _ events: [CareEvent], member: PushDevices.Member, localStart: UUID?
+  ) {
+    guard allowsPush, self.member == member else { return }
+    timerRevision += 1
+    let revision = timerRevision
+    FeedTimers.reconcile(events, practiceAuthor: member.join, localStart: localStart)
+    Task {
+      await FeedTimers.drain()
+      guard self.member == member, timerRevision == revision else { return }
+      timerTokens.observe(Timeline(events: events, now: .now).openSessions, member: member)
+    }
+  }
 
   private func stopMembershipSync() async {
     await live.stop()
     guard allowsPush, member == nil else { return }
+    timerTokens.select(nil)
+    await FeedTimers.clear(practice: true)
     token = nil
     try? clearSnapshot()
     try? await devices.update(member: nil, token: nil, eligible: { nil })
@@ -48,6 +69,8 @@ final class PracticePushRuntime {
     await live.stop()
     if allowsPush {
       do {
+        timerTokens.select(nil)
+        await FeedTimers.clear(practice: true)
         try clearSnapshot()
         if !account.isErasing { try await removeDevice() }
       } catch {
@@ -103,13 +126,18 @@ final class PracticePushRuntime {
   }
 
   func membershipChanged(previous: CaregiverFlow.LiveMembership?) async {
-    if allowsPush, previous != nil, previous != member { try? clearSnapshot() }
+    if allowsPush, previous != nil, previous != member {
+      timerTokens.select(nil)
+      await FeedTimers.clear(practice: true)
+      try? clearSnapshot()
+    }
     await reconcile(requestToken: true)
   }
 
   func reconcile(requestToken: Bool) async {
     guard allowsPush else { return }
     let current = member
+    timerTokens.select(current)
     if current == nil { try? clearSnapshot() }
     if current != nil, requestToken { UIApplication.shared.registerForRemoteNotifications() }
     try? await devices.update(
@@ -121,6 +149,15 @@ final class PracticePushRuntime {
     token = value
     guard member != nil else { return }
     await reconcile(requestToken: false)
+  }
+
+  func restoreTimerObservers() async {
+    // ActivityKit can wake the process for a token without presenting a scene.
+    guard allowsPush, let flow, flow.currentUser != nil else { return }
+    try? await flow.restoreForPush()
+    guard let current = member else { return }
+    timerTokens.select(current)
+    await live.restoreTimers(flow: flow)
   }
 
   func fetch() async -> PracticeLiveSync.FetchResult {
@@ -192,6 +229,14 @@ extension PushDevices {
           remove: { binding in
             try await database.from("devices").delete().eq("id", value: binding.device)
               .eq("user_id", value: user).eq("log_id", value: binding.member.log).execute()
+          },
+          registerTimer: { binding, token, sessionID in
+            var params = [
+              "p_device": binding.device.uuidString, "p_log": binding.member.log.uuidString,
+              "p_token": token, "p_caregiver": binding.member.join.uuidString,
+            ]
+            params["p_session"] = sessionID?.uuidString
+            try await database.rpc("register_timer_token", params: params).execute()
           })
       })
   }

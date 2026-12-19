@@ -1,0 +1,112 @@
+import ActivityKit
+import Core
+import Foundation
+
+/// Only the enrolled practice journal can populate eligible session IDs.
+/// A real-journal timer still has an ActivityKit token, but no upload path.
+@MainActor
+final class PracticeTimerTokens {
+  typealias Member = PushDevices.Member
+  typealias Kind = PushDevices.TokenKind
+  typealias Timer = Activity<FeedTimerAttributes>
+
+  private var member: Member?
+  private var eligible: Set<UUID> = []
+  private var pushToStart: Task<Void, Never>?
+  private var observations: [String: Task<Void, Never>] = [:]
+  private var sources: [Kind: String] = [:]
+  private var sent: [Kind: Data] = [:]
+  private let current: () -> Member?
+  private let devices: PushDevices
+
+  init(devices: PushDevices, current: @escaping () -> Member?) {
+    self.devices = devices
+    self.current = current
+  }
+
+  func select(_ next: Member?) {
+    if next != member {
+      pushToStart?.cancel()
+      pushToStart = nil
+      for task in observations.values { task.cancel() }
+      observations.removeAll()
+      sources.removeAll()
+      sent.removeAll()
+      eligible = []
+      member = next
+    }
+    guard let next, current() == next else { return }
+    if pushToStart == nil {
+      pushToStart = Task {
+        for await token in Timer.pushToStartTokenUpdates {
+          guard !Task.isCancelled else { return }
+          await upload(token, kind: .pushToStart, member: next)
+        }
+      }
+    }
+    if let token = Timer.pushToStartToken {
+      Task { await upload(token, kind: .pushToStart, member: next) }
+    }
+  }
+
+  func observe(_ sessions: [Timeline.Session], member: Member) {
+    guard current() == member else { return }
+    select(member)
+    eligible = Set(sessions.filter { $0.by != nil }.map(\.id))
+    sources.removeAll()
+    var active = Set<String>()
+    for timer in Timer.activities {
+      let attr = timer.attributes
+      guard
+        let session = FeedTimerPlan.eligibleToken(
+          sessionID: attr.sessionID, byID: attr.byID, practiceAuthor: member.join,
+          practiceSessions: eligible),
+        timer.activityState == .active || timer.activityState == .stale
+      else { continue }
+      let kind = Kind.activity(session)
+      sources[kind] = timer.id
+      active.insert(timer.id)
+      if observations[timer.id] == nil {
+        observations[timer.id] = Task {
+          for await token in timer.pushTokenUpdates {
+            guard !Task.isCancelled else { return }
+            await upload(token, kind: kind, member: member, source: timer.id)
+          }
+        }
+      }
+      if let token = timer.pushToken {
+        Task { await upload(token, kind: kind, member: member, source: timer.id) }
+      }
+    }
+    for id in Set(observations.keys).subtracting(active) {
+      observations.removeValue(forKey: id)?.cancel()
+    }
+    sent = sent.filter { key, _ in permits(key, for: member, source: sources[key]) }
+  }
+
+  private func permits(_ kind: Kind, for member: Member, source: String?) -> Bool {
+    guard !SyncPolicy.realDataEnabled, self.member == member, current() == member else {
+      return false
+    }
+    switch kind {
+    case .pushToStart: return true
+    case .activity(let id): return eligible.contains(id) && source != nil && sources[kind] == source
+    case .notifications: return false
+    }
+  }
+
+  private func upload(_ token: Data, kind: Kind, member: Member, source: String? = nil) async {
+    guard !Task.isCancelled, !token.isEmpty, permits(kind, for: member, source: source),
+      sent[kind] != token
+    else { return }
+    do {
+      try await devices.update(
+        member: member, token: token,
+        eligible: { self.permits(kind, for: member, source: source) ? member : nil },
+        kind: kind)
+      if permits(kind, for: member, source: source) { sent[kind] = token }
+    } catch {
+      // The next foreground reconciliation retries the current ActivityKit token.
+    }
+  }
+}

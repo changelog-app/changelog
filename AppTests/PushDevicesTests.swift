@@ -3,6 +3,38 @@ import Testing
 
 @MainActor
 struct PushDevicesTests {
+  @Test func timerRotationSharesDeviceBindingAndRejectsIneligibleSession() async throws {
+    let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    let session = UUID()
+    var binding: PushDevices.Binding?
+    var rows: [PushDevices.Binding] = []
+    var tokens: [String] = []
+    var sessions: [UUID?] = []
+    let devices = PushDevices(
+      load: { binding }, save: { binding = $0 },
+      connect: { _ in
+        .init(
+          register: { _, _ in Issue.record("Used notification registration for a timer") },
+          remove: { _ in },
+          registerTimer: { row, hex, sessionID in
+            rows.append(row)
+            tokens.append(hex)
+            sessions.append(sessionID)
+          })
+      })
+    try await devices.update(
+      member: member, token: Data([1]), eligible: { member }, kind: .pushToStart)
+    try await devices.update(
+      member: member, token: Data([2]), eligible: { nil }, kind: .activity(UUID()))
+    try await devices.update(
+      member: member, token: Data([3]), eligible: { member }, kind: .activity(session))
+    try await devices.update(
+      member: member, token: Data([4]), eligible: { member }, kind: .activity(session))
+    #expect(tokens == ["01", "03", "04"])
+    #expect(sessions == [nil, session, session])
+    #expect(rows.count == 3 && rows.allSatisfy { $0 == binding })
+  }
+
   @Test func logoutDrainsRegistrationAndRejectsLateToken() async throws {
     let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
     var active: PushDevices.Member? = member

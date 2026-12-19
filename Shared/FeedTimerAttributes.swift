@@ -53,6 +53,24 @@ enum FeedTimerKindCache {
     try LocalErase.remove(file(for: identifier, in: directory))
   }
 
+  static func removeClosed(_ ids: Set<UUID>, in directory: URL? = directory) throws {
+    guard !ids.isEmpty else { return }
+    guard let directory else { throw CocoaError(.fileWriteNoPermission) }
+    let files: [URL]
+    do {
+      files = try FileManager.default.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: [.fileResourceTypeKey])
+    } catch CocoaError.fileReadNoSuchFile {
+      return
+    }
+    for file in files {
+      guard let id = UUID(uuidString: file.lastPathComponent), ids.contains(id),
+        try file.resourceValues(forKeys: [.fileResourceTypeKey]).fileResourceType == .regular
+      else { continue }
+      try LocalErase.remove(file)
+    }
+  }
+
   static func erase(in directory: URL? = directory) throws {
     guard let directory else { throw CocoaError(.fileWriteNoPermission) }
     try LocalErase.remove(directory)

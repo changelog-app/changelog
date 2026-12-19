@@ -39,6 +39,13 @@ final class PushDevices {
   struct Connection {
     let register: @MainActor (Binding, String) async throws -> Void
     let remove: @MainActor (Binding) async throws -> Void
+    var registerTimer: @MainActor (Binding, String, UUID?) async throws -> Void = { _, _, _ in
+      throw CocoaError(.featureUnsupported)
+    }
+  }
+  enum TokenKind: Hashable {
+    case notifications, pushToStart
+    case activity(UUID)
   }
   private let load: () throws -> Binding?
   private let save: (Binding?) throws -> Void
@@ -46,6 +53,8 @@ final class PushDevices {
   private var previous: (user: UUID, connection: Connection)?
   private var tail: Task<Void, Error>?
   private var generation = 0
+  private var desired: Member?
+  private var nextUpdate = 0
 
   init(
     load: @escaping () throws -> Binding?, save: @escaping (Binding?) throws -> Void,
@@ -58,9 +67,15 @@ final class PushDevices {
 
   func update(
     member: Member?, token: Data?, eligible: @escaping () -> Member?,
-    deletedUser: UUID? = nil
+    deletedUser: UUID? = nil, kind: TokenKind = .notifications
   ) async throws {
-    generation += 1
+    if let member, eligible() != member { return }
+    if desired != member {
+      desired = member
+      generation += 1
+    }
+    nextUpdate += 1
+    let updateID = nextUpdate
     let revision = generation
     let predecessor = tail
     let task = Task {
@@ -92,10 +107,15 @@ final class PushDevices {
       let active = binding ?? Binding(device: UUID(), member: member)
       try save(active)
       previous = (member.user, connection)
-      try await connection.register(active, token.map { String(format: "%02x", $0) }.joined())
+      let hex = token.map { String(format: "%02x", $0) }.joined()
+      switch kind {
+      case .notifications: try await connection.register(active, hex)
+      case .pushToStart: try await connection.registerTimer(active, hex, nil)
+      case .activity(let session): try await connection.registerTimer(active, hex, session)
+      }
     }
     tail = task
-    defer { if generation == revision { tail = nil } }
+    defer { if nextUpdate == updateID { tail = nil } }
     try await task.value
   }
 }

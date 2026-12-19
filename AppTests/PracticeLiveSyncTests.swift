@@ -7,6 +7,29 @@ import Testing
   struct PracticeLiveSyncTests {
     enum Switch { case account, log }
 
+    @Test func practiceFeedStartStopAndUndoUseTheEnrolledJournal() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let probe = ListenerProbe()
+      let live = PracticeLiveSync { _, _ in probe }
+      let flow = try await launch(
+        live, scope: SyncScope(accountID: UUID(), logID: UUID()), directory: directory, probe: probe
+      )
+      let journal = try flow.selectedJournal()
+      await live.addPracticeTimer(.nursingStart(side: nil))
+      let start = try #require(Timeline(events: live.entries).openSessions.first)
+      #expect(start.by == flow.liveMembership?.join)
+      await live.addPracticeTimer(.nursingStop(startID: start.id))
+      let stop = try #require(live.entries.first { $0.kind == .nursingStop(startID: start.id) })
+      #expect(Timeline(events: live.entries).openSessions.isEmpty)
+      await live.addPracticeTimer(.stopUndone(stopID: stop.id))
+      #expect(Timeline(events: try await journal.load()).openSessions.map(\.id) == [start.id])
+      await live.stop()
+      let saved = try await journal.load()
+      await live.addPracticeTimer(.nursingStart(side: nil))
+      #expect(try await journal.load() == saved)
+    }
+
     @Test func coldPushRestoresOnlyPracticeAndPublishesMergedSnapshot() async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }

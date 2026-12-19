@@ -1,0 +1,156 @@
+import ActivityKit
+import Core
+import Foundation
+import Synchronization
+
+enum FeedTimers {
+  typealias Timer = Activity<FeedTimerAttributes>
+  private static let tail = Mutex<Task<Void, Never>?>(nil)
+  private static let observed = Mutex<[String]>([])
+  private static let pending = Mutex<[UUID: Set<UUID>]>([:])
+
+  // Enqueue synchronously on the journal turn. ActivityKit suspension must
+  // never let an earlier start land after a newer verified stop or erase.
+  @discardableResult
+  static func enqueue(_ work: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+    tail.withLock { previous in
+      let next = Task { [previous] in
+        await previous?.value
+        await work()
+      }
+      previous = next
+      return next
+    }
+  }
+
+  static func drain() async {
+    let last = tail.withLock { $0 }
+    await last?.value
+  }
+
+  static func reconcile(
+    _ events: [CareEvent], practiceAuthor: UUID? = nil, localStart: UUID? = nil
+  ) {
+    enqueue {
+      let projection = FeedTimerPlan.Projection(events)
+      let timers = oldestObservedFirst()
+      let plan = makePlan(
+        projection, timers: timers, practiceAuthor: practiceAuthor, localStart: localStart)
+      let byID = Dictionary(uniqueKeysWithValues: timers.map { ($0.id, $0) })
+      let removed = Set(plan.end)
+      let retained = Set(
+        timers.filter { !removed.contains($0.id) }.map { $0.attributes.sessionID.lowercased() })
+      for id in plan.end {
+        guard let timer = byID[id] else { continue }
+        await timer.end(nil, dismissalPolicy: .immediate)
+        if !retained.contains(timer.attributes.sessionID.lowercased()) {
+          try? FeedTimerKindCache.remove(for: timer.attributes.sessionID)
+        }
+      }
+      try? FeedTimerKindCache.removeClosed(projection.closed)
+      let changed = Set(projection.open.compactMap { cache($0) ? $0.id : nil })
+      for (id, session) in plan.keep {
+        if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
+        guard let timer = byID[id], let content = content(for: session) else { continue }
+        let updated =
+          timer.content.state != content.state || timer.content.staleDate != content.staleDate
+        if changed.contains(session.id) || updated {
+          await timer.update(content)
+        }
+      }
+      guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+      for session in plan.start {
+        guard let content = content(for: session) else { continue }
+        let id = session.id.uuidString.lowercased()
+        let attributes = FeedTimerAttributes(
+          sessionID: id, byID: practiceAuthor?.uuidString.lowercased() ?? id)
+        do {
+          let created = try Timer.request(
+            attributes: attributes, content: content, pushType: .token)
+          observed.withLock { $0.append(created.id) }
+          if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
+        } catch {
+          // A denied/background request cannot undo the save.
+        }
+      }
+    }
+  }
+
+  private static func makePlan(
+    _ projection: FeedTimerPlan.Projection, timers: [Timer], practiceAuthor: UUID?,
+    localStart: UUID?
+  ) -> FeedTimerPlan {
+    let existing = timers.map {
+      FeedTimerPlan.Existing(
+        activityID: $0.id, sessionID: $0.attributes.sessionID, byID: $0.attributes.byID,
+        staleDate: $0.content.staleDate)
+    }
+    let requested = pending.withLock { waiting -> Set<UUID> in
+      guard let practiceAuthor else { return [] }
+      if let localStart { waiting[practiceAuthor, default: []].insert(localStart) }
+      waiting[practiceAuthor]?.subtract(projection.closed)
+      return waiting[practiceAuthor] ?? []
+    }
+    return FeedTimerPlan(
+      projection: projection, existing: existing, practiceAuthor: practiceAuthor,
+      localStarts: requested,
+      replace: localStart.flatMap { projection.reopened.contains($0) ? $0 : nil },
+      now: .now)
+  }
+
+  private static func oldestObservedFirst() -> [Timer] {
+    let active = Timer.activities.filter {
+      $0.activityState == .active || $0.activityState == .stale
+    }
+    return observed.withLock { order in
+      let timers = Dictionary(uniqueKeysWithValues: active.map { ($0.id, $0) })
+      order.removeAll { timers[$0] == nil }
+      let known = Set(order)
+      order += active.map(\.id).filter { !known.contains($0) }
+      return order.compactMap { timers[$0] }
+    }
+  }
+
+  static func clear(practice: Bool) async {
+    await enqueue {
+      var retained: [String: FeedTimerKind] = [:]
+      for timer in Timer.activities {
+        let attr = timer.attributes
+        guard (attr.sessionID.lowercased() != attr.byID.lowercased()) == practice else {
+          retained[attr.sessionID] = FeedTimerKindCache.resolve(identifier: attr.sessionID)
+          continue
+        }
+        await timer.end(nil, dismissalPolicy: .immediate)
+        try? FeedTimerKindCache.remove(for: attr.sessionID)
+      }
+      if practice {
+        pending.withLock { $0.removeAll() }
+        // Also remove hints written before remote starts arrived.
+        try? FeedTimerKindCache.erase()
+        for (id, kind) in retained { try? FeedTimerKindCache.store(kind, for: id) }
+      }
+    }.value
+  }
+
+  private static func content(for session: Timeline.Session) -> ActivityContent<
+    FeedTimerAttributes.ContentState
+  >? {
+    guard let millis = Int(exactly: (session.start.timeIntervalSince1970 * 1000).rounded()) else {
+      return nil
+    }
+    return ActivityContent(
+      state: .init(startedAtMs: millis, endedAtMs: nil),
+      staleDate: session.start.addingTimeInterval(3 * 60 * 60),
+      relevanceScore: session.kind == .nursing ? 100 : 50)
+  }
+
+  private static func cache(_ session: Timeline.Session) -> Bool {
+    let id = session.id.uuidString.lowercased()
+    let kind: FeedTimerKind = session.kind == .nursing ? .nursing : .pumping
+    guard FeedTimerKindCache.resolve(identifier: id) != kind else { return false }
+    do {
+      try FeedTimerKindCache.store(kind, for: id)
+      return true
+    } catch { return false }
+  }
+}
