@@ -29,6 +29,7 @@ else
      | {identifier, v: (.version | split(".") | map(tonumber))} | select(.v[0] >= 27)] | max_by(.v).identifier')"
   udid="$(xcrun simctl create FeedTimerCapture "$device_type" "$runtime")"
   sim_os="${runtime##*.iOS-}"
+  sim_os="${sim_os//-/.}"
   trap 'xcrun simctl delete "$udid"' EXIT
 fi
 # Boot now: data migration overlaps the build (ci-ios.sh does the same).
@@ -59,11 +60,14 @@ TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
 
 # The Lock Screen card has no accessibility tree (run 50547164797: idb listed only clock and date while the PNG showed
 # "Feeding 2:55"). Read it like the Island: OCR, "Feeding" then an elapsed time that advances.
+# Vision runs inside the simulator: on the macOS CI host it fails (run 50548936390).
 ocr="$RUNNER_TEMP/ocr-lines"
-xcrun swiftc -O -o "$ocr" "$(dirname "${BASH_SOURCE[0]}")/ocr-lines.swift"
+xcrun --sdk iphonesimulator swiftc -O -target "arm64-apple-ios$sim_os-simulator" -o "$ocr" \
+  "$(dirname "${BASH_SOURCE[0]}")/ocr-lines.swift"
+read_text() { xcrun simctl spawn "$udid" "$ocr" "$1"; }
 card_seconds() {
   xcrun simctl io "$udid" screenshot "$1" >/dev/null 2>&1 || return 1
-  "$ocr" "$1" | awk '/Feeding/ { seen = 1; next }
+  read_text "$1" | awk '/Feeding/ { seen = 1; next }
     seen && /^[0-9]+:[0-5][0-9]$/ { split($0, t, ":"); print t[1] * 60 + t[2]; found = 1; exit }
     END { exit !found }'
 }
@@ -101,7 +105,7 @@ for mode in light dark; do
   if [[ ! -f "$out/$mode-live-lock-screen.png" ]]; then
     xcrun simctl io "$udid" screenshot "$out/$mode-lock-screen-miss.png" || true
     echo "Lock Screen text:"
-    "$ocr" "$out/$mode-lock-screen-miss.png" || true
+    read_text "$out/$mode-lock-screen-miss.png" || true
   fi
   for surface in lock-screen island; do
     if [[ "$(file -b --mime-type "$out/$mode-live-$surface.png")" != image/png ]]; then

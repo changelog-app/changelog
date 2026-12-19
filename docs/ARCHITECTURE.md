@@ -232,7 +232,7 @@ the session active before going Home. It reads “Feeding” and the advancing e
 from the expanded Island’s pixels; SpringBoard need not expose the widget’s identifier.
 The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
 SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
-Vision OCR (`scripts/ocr-lines.swift`) must find “Feeding” and an elapsed time that advances between two
+Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI) must find “Feeding” and an elapsed time that advances between two
 screenshots. On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
 
 Before closing [#288](https://github.com/changelog-app/changelog/issues/288), inspect all four
