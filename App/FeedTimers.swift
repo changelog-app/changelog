@@ -102,13 +102,16 @@ enum FeedTimers {
     let active = Timer.activities.filter {
       $0.activityState == .active || $0.activityState == .stale
     }
-    return observed.withLock { order in
-      let timers = Dictionary(uniqueKeysWithValues: active.map { ($0.id, $0) })
-      order.removeAll { timers[$0] == nil }
+    let activeIDs = active.map(\.id)
+    let liveIDs = Set(activeIDs)
+    let orderedIDs = observed.withLock { order in
+      order.removeAll { !liveIDs.contains($0) }
       let known = Set(order)
-      order += active.map(\.id).filter { !known.contains($0) }
-      return order.compactMap { timers[$0] }
+      order += activeIDs.filter { !known.contains($0) }
+      return order
     }
+    let timers = Dictionary(uniqueKeysWithValues: active.map { ($0.id, $0) })
+    return orderedIDs.compactMap { timers[$0] }
   }
 
   static func clear(practice: Bool) async {
