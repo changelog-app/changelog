@@ -1,6 +1,9 @@
 [
   "light:widget-latest-feed",
   "light:widget-opens-today",
+  "light:widget-day-line-bottle",
+  "light:widget-day-line-left",
+  "light:widget-day-line-right",
   "light:widget-practice-times",
   "dark:widget-practice-times",
   "night:widget-practice-times",

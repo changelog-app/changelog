@@ -40,17 +40,59 @@ final class WidgetScreenshotTests: XCTestCase {
       XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
       XCUIDevice.shared.press(.home)
       if size != .small {
-        try removeWidget(showing: "Feed started", on: springboard)
+        try removeWidget(showing: "Nursing, left", on: springboard)
         try addHomeWidget(size, on: springboard)
       }
       try capture(size, around: nil, on: springboard, since: seedStart)
-      section("Feed started", on: springboard).tap()
+      section("Nursing, left", on: springboard).tap()
       XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
       XCTAssertTrue(
         app.tabBars.buttons["Today"].wait(for: \.isSelected, toEqual: true, timeout: 10),
         "Widget tap must leave Timeline")
     }
     try assertPracticeWidget(in: app, on: springboard)
+    captureFixedFaces(in: app)
+  }
+
+  @MainActor
+  private func captureFixedFaces(in app: XCUIApplication) {
+    for state in ["idle", "running", "dense"] {
+      for mode in ["light", "dark"] {
+        app.terminate()
+        app.launchArguments =
+          ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+          + widgetFaceArguments(state, mode: mode)
+        app.launch()
+        let running = state == "running"
+        let sizes: [HomeSize] =
+          state == "dense" ? [mode == "light" ? .medium : .large] : HomeSize.allCases
+        for size in sizes {
+          let face = element("widget-\(size.rawValue)", in: app)
+          XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
+          let labels = face.descendants(matching: .any).allElementsBoundByIndex.map(\.label)
+            .joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+          for text in [
+            running ? "Nursing, left side" : "Last feed, bottle, 120 milliliters",
+            running ? "12 minutes elapsed" : "2 hours 5 minutes ago",
+            "Last diaper, wet, 45 minutes ago", "Last 12 hours",
+          ] {
+            XCTAssertTrue(labels.contains(text), "\(text) missing: \(labels)")
+          }
+          if size != .small {
+            XCTAssertTrue(labels.contains(running ? "2:29 PM" : "around 3:36 PM"), labels)
+          }
+          if state == "dense" {
+            let line = face.descendants(matching: .any)
+              .matching(NSPredicate(format: "label == %@", "Last 12 hours")).firstMatch
+            XCTAssertTrue((line.value as? String)?.contains("8 feeds and 6 diapers") == true)
+          }
+          let attachment = XCTAttachment(screenshot: face.screenshot())
+          attachment.name = "widget-face-\(size.rawValue)-\(state)-\(mode)"
+          attachment.lifetime = .keepAlways
+          add(attachment)
+        }
+      }
+    }
   }
 
   @MainActor
@@ -63,7 +105,8 @@ final class WidgetScreenshotTests: XCTestCase {
     let interval = app.buttons["feedInterval"]
     if !interval.exists { enabled.tap() }
     interval.tap()
-    app.buttons["2 h 30 min"].tap()
+    // A fresh save plus two hours lands inside the day line's estimate window.
+    app.buttons["2 h"].tap()
     app.buttons["settingsDone"].tap()
     app.terminate()
     app.launch()
@@ -74,7 +117,7 @@ final class WidgetScreenshotTests: XCTestCase {
     let estimate = element("nextFeedEstimate", in: app)
     XCTAssertTrue(estimate.waitForExistence(timeout: 10))
     let text = estimate.label
-    XCTAssertTrue(text.contains("Every 2 h 30 min, from your setting"), text)
+    XCTAssertTrue(text.contains("Every 2 h, from your setting"), text)
     let time = try XCTUnwrap(
       text.range(of: #"around \d{1,2}:\d{2}(?:\s*[AP]M)?"#, options: .regularExpression))
     return String(text[time]).split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -86,7 +129,7 @@ final class WidgetScreenshotTests: XCTestCase {
   ) throws {
     XCUIDevice.shared.press(.home)
     try requireVisible(
-      section("Feed started", on: springboard), "installed running widget",
+      section("Nursing, left", on: springboard), "installed running widget",
       on: springboard, family: "large")
     let pageControl = springboard.pageIndicators["Page control"]
     let widgetPage = try XCTUnwrap(pageControl.value as? String)
@@ -111,7 +154,7 @@ final class WidgetScreenshotTests: XCTestCase {
       settle()
     }
     XCTAssertEqual(pageControl.value as? String, widgetPage)
-    let practice = section("Changelog · Practice", on: springboard)
+    let practice = section("Practice", on: springboard)
     _ = practice.waitForExistence(timeout: 60)
     try requireVisible(
       practice, "Practice label after mode switch", on: springboard,
@@ -120,7 +163,7 @@ final class WidgetScreenshotTests: XCTestCase {
       section("No entries yet.", on: springboard), "empty practice widget",
       on: springboard, family: "large")
     let rows = [
-      "Feed started", "Last feed", "Diaper", "Next feed estimate", "Recent entries", "by bottle",
+      "Nursing", "Last feed", "Diaper", "Next feed estimate", "Last 12 hours", "by bottle",
     ]
     for row in rows {
       XCTAssertFalse(section(row, on: springboard).exists, row)
@@ -148,20 +191,20 @@ final class WidgetScreenshotTests: XCTestCase {
     _ size: HomeSize, around: String?, on springboard: XCUIApplication, since seedStart: Date
   ) throws {
     let running = around == nil
-    let feed = section(running ? "Feed started" : "Last feed", on: springboard)
-    let diaper = section("Diaper", on: springboard)
+    let feed = section(running ? "Nursing, left" : "Last feed, bottle", on: springboard)
+    let diaper = section("Last diaper, wet", on: springboard)
     // WidgetKit can coalesce reloads after the journal save.
     _ = feed.waitForExistence(timeout: 60)
     try requireVisible(feed, "current feed", on: springboard, family: size.rawValue, wait: false)
     try requireVisible(diaper, "current diaper", on: springboard, family: size.rawValue)
-    let recent = section("Recent entries", on: springboard)
-    XCTAssertEqual(recent.exists, size == .large, "Wrong widget gallery page")
+    try requireVisible(
+      section("Last 12 hours", on: springboard), "day line", on: springboard, family: size.rawValue)
+    XCTAssertEqual(
+      section("by bottle", on: springboard).exists, size == .large, "Wrong widget gallery page")
     let estimate = section("Next feed estimate", on: springboard)
-    if size != .small {
-      XCTAssertTrue(feed.label.contains(running ? "Nursing, left" : "120 mL"), feed.label)
-    }
+    XCTAssertTrue(feed.label.contains(running ? "elapsed" : "120 milliliters"), feed.label)
     // Must see the fresh journal, not the gallery fixture. SpringBoard can flatten sections.
-    let age = try XCTUnwrap(diaper.label.firstMatch(of: /\b(just now|(\d+) min ago)\b/))
+    let age = try XCTUnwrap(diaper.label.firstMatch(of: /\b(just now|(\d+) minutes? ago)\b/))
     let minutes = try XCTUnwrap(Int(age.2 ?? "0"))
     XCTAssertLessThanOrEqual(minutes, min(44, Int(Date().timeIntervalSince(seedStart) / 60) + 1))
     let seconds = #"(?i)\b\d+\s*s(ec(ond)?s?)?\b"#
