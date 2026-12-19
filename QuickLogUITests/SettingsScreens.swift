@@ -1,6 +1,29 @@
+import UIKit
 import XCTest
 
 extension QuickLogScreenshotTests {
+  @MainActor
+  func testSettingsStaysOpenAcrossDynamicTypeBoundary() throws {
+    let app = try launchOnFreshSimulator(
+      .light,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-qaTestDynamicType", "YES",
+        "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue,
+      ])
+    let gear = app.buttons["settings"]
+    XCTAssertTrue(gear.waitForExistence(timeout: 10))
+    gear.tap()
+    let settings = app.navigationBars["Settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 10))
+    let probe = app.descendants(matching: .any).matching(identifier: "qaProbe")
+    for size in ["accessibility1", "large"] {
+      app.open(try XCTUnwrap(URL(string: "changelog://qa-text-size/\(size)")))
+      let resized = probe.matching(NSPredicate(format: "value CONTAINS %@", "size=\(size);"))
+      XCTAssertTrue(resized.firstMatch.waitForExistence(timeout: 10), "Expected text size \(size)")
+      XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings closed at \(size)")
+    }
+  }
+
   @MainActor
   func captureSettings(_ palette: Palette) throws {
     let app = try launchOnFreshSimulator(

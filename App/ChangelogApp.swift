@@ -21,12 +21,27 @@ struct ChangelogApp: App {
 
 private struct LocalJournalRoot: View {
   @Environment(\.scenePhase) private var scenePhase
+  #if DEBUG && targetEnvironment(simulator)
+    @State private var qaTypeSize: DynamicTypeSize?
+  #endif
 
   var body: some View {
     #if DEBUG && targetEnvironment(simulator)
       let requested = UserDefaults.standard.string(forKey: "qaWidgetAppearance")
       if QAHooks.enabled, let appearance = requested {
         QAWidgetFaces(appearance: appearance)
+      } else if QAHooks.testDynamicType {
+        journal
+          .transformEnvironment(\.dynamicTypeSize) { size in
+            if let qaTypeSize { size = qaTypeSize }
+          }
+          .onOpenURL { url in
+            switch url.absoluteString {
+            case "changelog://qa-text-size/accessibility1": qaTypeSize = .accessibility1
+            case "changelog://qa-text-size/large": qaTypeSize = .large
+            default: break
+            }
+          }
       } else {
         journal
       }
@@ -84,6 +99,7 @@ struct PebbleRoot: View {
       let hour = Calendar.current.component(.hour, from: now)
       let mode = preferences.nightSetting.mode(system: colorScheme, hour: hour)
       let palette = Pebble.palette(for: mode)
+      let nativeAccessoryEnabled = !typeSize.isAccessibilitySize && showsAccessory
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
           navigation(palette) { QuickLogView(store: store, account: account, now: now) }
@@ -101,7 +117,10 @@ struct PebbleRoot: View {
       }
       .disabled(account.service?.isErasing == true)
       .tabBarMinimizeBehavior(.never)
-      .modifier(FeedAccessory(store: store, enabled: useNativeAccessory && showsAccessory))
+      // Switch the accessory, not the tab hierarchy that owns the sheets.
+      .tabViewBottomAccessory(isEnabled: nativeAccessoryEnabled) {
+        if nativeAccessoryEnabled { RunningFeedAccessory(store: store) }
+      }
       .pumpStopSheet(store: store)
       .sheet(isPresented: $store.timelinePastPumpPresented) {
         PumpEntrySheet(mode: .past, store: store)
@@ -244,20 +263,11 @@ extension PebbleRoot {
     _ palette: PebblePalette, @ViewBuilder content: () -> Content
   ) -> some View {
     navigation(palette) {
-      if typeSize.isAccessibilitySize {
-        VStack(spacing: 0) {
-          content().clipped()
-          if showsAccessory {
-            RunningFeedAccessory(store: store).pinnedFeedTray()
-          }
+      VStack(spacing: 0) {
+        content().clipped()
+        if typeSize.isAccessibilitySize, showsAccessory {
+          RunningFeedAccessory(store: store).pinnedFeedTray()
         }
-      } else {
-        content()
-          .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !useNativeAccessory, showsAccessory {
-              RunningFeedAccessory(store: store).background(.bar)
-            }
-          }
       }
     }
   }
@@ -271,10 +281,6 @@ extension PebbleRoot {
     }
   }
 
-  private var useNativeAccessory: Bool {
-    !typeSize.isAccessibilitySize
-  }
-
   private var failureAnnouncement: String? {
     switch store.banner {
     case .alreadyStopped(let author, let date): return alreadyStoppedMessage(by: author, at: date)
@@ -283,22 +289,6 @@ extension PebbleRoot {
     case .unreadable: return "Can't read your journal. Reload it to keep logging."
     case .alreadySaved: return "Already saved. You can remove this entry in Timeline."
     default: return nil
-    }
-  }
-
-  private struct FeedAccessory: ViewModifier {
-    let store: QuickLogStore
-    let enabled: Bool
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    func body(content: Content) -> some View {
-      if !typeSize.isAccessibilitySize {
-        content.tabViewBottomAccessory(isEnabled: enabled) {
-          if enabled { RunningFeedAccessory(store: store) }
-        }
-      } else {
-        content
-      }
     }
   }
 

@@ -87,6 +87,7 @@
     }()
 
     static var enabled: Bool { journal != nil }
+    static var testDynamicType: Bool { enabled && defaults.bool(forKey: "qaTestDynamicType") }
     static var dayLineFixture: Bool { enabled && defaults.bool(forKey: "qaDayLineFixture") }
     static var failShare: Bool { enabled && defaults.bool(forKey: "qaFailShare") }
 
@@ -236,7 +237,7 @@
 
     var body: some View {
       let flags =
-        "contrast=\(contrast == .increased);motion=\(reduceMotion);ax5=\(typeSize == .accessibility5)"
+        "contrast=\(contrast == .increased);motion=\(reduceMotion);ax5=\(typeSize == .accessibility5);size=\(typeSize)"
       Text("QA probe")
         .font(.system(size: 1))
         .foregroundStyle(.clear)
