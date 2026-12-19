@@ -30,6 +30,8 @@ final class CaregiverFlow {
   var checkingMembership = false
   private(set) var revision: UInt = 0
   var eligibleMembership: LiveMembership?
+  var disconnectingUser: UUID?
+  var endedMembership: LiveMembership?
   var invite: MembershipInvite?
   var requests: [PendingCaregiver] = []
   var members: [PendingCaregiver] = []
@@ -96,15 +98,11 @@ final class CaregiverFlow {
     page = sharingEnded ? .ended : .home
   }
 
-  func signIn() async {
-    await run("Couldn’t sign in. Try again.") { try await self.account.signIn() }
-    if currentUser != nil { await refresh() }
-  }
-
   func refresh() async {
     if accountChanged {
       reset()
     }
+
     if busy {
       needsRefresh = true
       return
@@ -115,7 +113,7 @@ final class CaregiverFlow {
     }
     await run("Couldn’t check sharing. Try refreshing.") {
       let scope = try self.scope()
-      if try scope.file.hasEnded() {
+      if try self.needsEndCleanup(scope) {
         if let cached = try scope.file.read() {
           try await self.endSharing(scope, cached)
           return
@@ -353,6 +351,8 @@ extension CaregiverFlow {
 
   func drainForErase() async {
     revision &+= 1
+    busy = true
+    eligibleMembership = nil
     let task = currentOperation
     currentOperation = nil
     task?.cancel()

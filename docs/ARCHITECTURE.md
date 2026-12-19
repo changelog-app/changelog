@@ -38,8 +38,8 @@ flowchart LR
     Snapshot --> Widget[Home and Lock Screen widgets]
     Core --> PracticeJournal[Separate practice journal]
     PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
-    Cloud -. future push .-> APNs[APNs]
-    APNs -. wakes .-> Other[Other phone: catch-up, Live Activity, widgets]
+    Cloud -. silent push .-> APNs[APNs]
+    APNs -. best-effort wake .-> Other[Other phone: practice catch-up and widget snapshot]
 ```
 
 | App view | Responsibility |
@@ -83,8 +83,8 @@ prevents later imports or sync deliveries from being rewritten on relaunch.
 Notes never enter Siri replies or widget snapshots.
 Debug launch argument `-syncPractice fake` selects a separate, seeded
 `PracticeJournal/events.jsonl`. `SyncSession` owns the journal and transport;
-the real journal has no transport. Practice writes never publish widget snapshots.
-While practice is active, Care times shows “Practice” without reading the real snapshot.
+the real journal has no transport. The in-memory demo never publishes widget snapshots.
+In demo mode, Care times shows “Practice” without reading either journal’s snapshot.
 On upgrade, open the app once to select the journal. A missing or unreadable selection
 never authorizes a real snapshot read.
 After a verified save or foreground refresh, the store uploads unconfirmed
@@ -93,8 +93,13 @@ show who logged each entry and whether its upload was confirmed.
 Each phone keeps its journal. In a configured build the owner or approved
 caregiver who finishes joining can log a synthetic practice entry. Foreground
 sync subscribes to inserts, catches up missed pages and uploads pending lines.
-Caregivers shows sync status and diagnostics. Background pushes, Live Activity
-updates and real-journal sync remain rollout steps.
+Caregivers shows sync status and diagnostics. Practice event inserts enqueue
+silent pushes for the other caregiver's devices. A wake runs catch-up before
+writing a separate, times-only practice snapshot in the App Group and reloading the widget.
+Care times labels these times “Practice.” Ending sharing clears that snapshot and
+reveals the untouched local snapshot. A push cannot switch the widget out of demo mode.
+Foreground catch-up covers missed wakes.
+Live Activity updates and real-journal sync remain rollout steps.
 The server checks each insert against the member’s assigned caregiver ID.
 Practice samples from before enrollment stay local unless the server already
 has the matching line. A phone never uploads a line on another member’s behalf.

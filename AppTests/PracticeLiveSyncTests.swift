@@ -7,6 +7,113 @@ import Testing
   struct PracticeLiveSyncTests {
     enum Switch { case account, log }
 
+    @Test func coldPushRestoresOnlyPracticeAndPublishesMergedSnapshot() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let probe = ListenerProbe()
+      let remote = try row()
+      probe.rows = [remote]
+      var snapshot: WidgetSnapshot?
+      let live = PracticeLiveSync(
+        publish: { events in
+          let next = WidgetSnapshot(summary: Summary(events: events), generatedAt: .distantPast)
+          defer { snapshot = next }
+          return next != snapshot
+        }, makeTransport: { _, _ in probe })
+      let user = UUID()
+      let real = directory.appending(path: "private/events.jsonl")
+      let flow = makeFlow(live, directory: directory, user: user)
+      let file = CaregiverMembershipFile(directory: directory, project: "test", userID: user)
+      var record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID())
+      try file.write(record)
+      try await flow.restoreForPush()
+      #expect(await live.fetch(flow: flow) == .noData)
+      #expect(probe.pages == 0 && snapshot == nil)
+
+      record.wasOwner = true
+      try file.write(record)
+      try await flow.restoreForPush()
+      #expect(await live.fetch(flow: flow) == .newData)
+      #expect(live.entries.contains { $0.id == remote.cursor.id })
+      let event = try #require(live.entries.first { $0.id == remote.cursor.id })
+      #expect(snapshot?.lastDiaper == event.date)
+      #expect(await live.fetch(flow: flow) == .noData)
+      #expect(probe.since == remote.cursor.createdAt.addingTimeInterval(-5))
+      #expect(!FileManager.default.fileExists(atPath: real.path))
+      snapshot = nil
+      probe.status = .success(.none)
+      #expect(await live.fetch(flow: flow) == .noData)
+      #expect(snapshot == nil && flow.sharingEnded && !live.ready)
+      #expect(try file.hasEnded() && file.read() == nil)
+      #expect(try await flow.selectedJournal().load().contains { $0.id == event.id })
+      try await flow.account.signOut()
+      let pages = probe.pages
+      try await flow.restoreForPush()
+      #expect(await live.fetch(flow: flow) == .noData)
+      #expect(probe.pages == pages && snapshot == nil)
+    }
+
+    @Test(arguments: [SyncFailure.authentication, .unavailable, .unauthorized])
+    func failedPushDropsOnlyUnauthorizedEligibility(_ failure: SyncFailure) async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let probe = ListenerProbe()
+      probe.pageFailure = failure
+      let live = PracticeLiveSync(
+        publish: { _ in
+          Issue.record("Failed push published a snapshot")
+          return false
+        }, makeTransport: { _, _ in probe })
+      let user = UUID()
+      let flow = makeFlow(live, directory: directory, user: user)
+      let file = CaregiverMembershipFile(directory: directory, project: "test", userID: user)
+      let record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID(), wasOwner: true)
+      try file.write(record)
+      try await flow.restoreForPush()
+      let member = try #require(flow.liveMembership)
+      #expect(await live.fetch(flow: flow) == .failed)
+      #expect(flow.liveMembership == (failure == .unauthorized ? nil : member))
+      #expect(try file.read() == record && !file.hasEnded())
+      #expect(!flow.sharingEnded)
+    }
+
+    @Test(arguments: [MembershipStatus.active, .none])
+    func latePushCannotClearReplacementEnrollment(_ status: MembershipStatus) async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let probe = ListenerProbe()
+      var published = false
+      let live = PracticeLiveSync(
+        publish: { _ in
+          published = true
+          return true
+        }, makeTransport: { _, _ in probe })
+      let user = UUID()
+      let flow = makeFlow(live, directory: directory, user: user)
+      let file = CaregiverMembershipFile(directory: directory, project: "test", userID: user)
+      var record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID())
+      record.wasOwner = true
+      try file.write(record)
+      try await flow.restoreForPush()
+      let (gate, release) = AsyncStream<Void>.makeStream()
+      probe.beforeMembership = {
+        for await _ in gate {}
+      }
+      probe.status = .success(status)
+      probe.pageFailure = .unauthorized
+      let fetch = Task { await live.fetch(flow: flow) }
+      defer { release.finish() }
+      try await wait { probe.checkingMembership }
+      let next = CaregiverMembershipRecord(logID: record.logID, joinID: UUID())
+      try file.write(next)
+      let replacement = CaregiverFlow.LiveMembership(user: user, log: next.logID, join: next.joinID)
+      flow.eligibleMembership = replacement
+      release.finish()
+      #expect(await fetch.value == .noData)
+      #expect(flow.liveMembership == replacement && !flow.sharingEnded && !published)
+      #expect(try file.read()?.joinID == next.joinID && !file.hasEnded())
+    }
+
     @Test func syncPassEndsPersistedSharingOnlyAfterConfirmedAbsence() async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
@@ -93,20 +200,24 @@ import Testing
     private func launch(
       _ live: PracticeLiveSync, scope: SyncScope, directory: URL, probe: ListenerProbe
     ) async throws -> CaregiverFlow {
-      let account = SessionAccountService(
-        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
-        cleanup: { _ in await live.stop() })
-      let flow = CaregiverFlow(
-        account: account, client: InMemoryMembershipHub().endpoint(userID: scope.accountID),
-        directory: directory, project: "test",
-        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
-        recoveryKey: { id, _, _ in id })
+      let flow = makeFlow(live, directory: directory, user: scope.accountID)
       let member = CaregiverFlow.LiveMembership(
         user: scope.accountID, log: scope.logID, join: UUID())
       flow.eligibleMembership = member
       await live.start(flow: flow, member: member)
       try await wait { probe.callbacks != nil && live.diagnostics?.lastSync != nil }
       return flow
+    }
+
+    private func makeFlow(_ live: PracticeLiveSync, directory: URL, user: UUID) -> CaregiverFlow {
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
+        cleanup: { _ in await live.stop() })
+      return CaregiverFlow(
+        account: account, client: InMemoryMembershipHub().endpoint(userID: user),
+        directory: directory, project: "test",
+        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
+        recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })
     }
 
     private func row() throws -> SyncRow {
@@ -134,9 +245,19 @@ import Testing
     }
 
     var callbacks: Callbacks?
+    var rows = [SyncRow]()
+    var pages = 0
+    var since: Date?
+    var pageFailure: SyncFailure?
 
     var status = Result<MembershipStatus, SyncFailure>.success(.active)
-    func membership(logID: UUID) async throws -> MembershipStatus { try status.get() }
+    var beforeMembership: (() async -> Void)?
+    var checkingMembership = false
+    func membership(logID: UUID) async throws -> MembershipStatus {
+      checkingMembership = true
+      await beforeMembership?()
+      return try status.get()
+    }
     func leave(logID: UUID, joinID: UUID) async throws { throw SyncFailure.unauthorized }
     func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
       throw SyncFailure.unauthorized
@@ -159,7 +280,10 @@ import Testing
     func page(
       scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int
     ) async throws -> SyncPage {
-      SyncPage(scope: scope, rows: [])
+      pages += 1
+      self.since = since
+      if let pageFailure { throw pageFailure }
+      return SyncPage(scope: scope, rows: rows)
     }
 
     func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws {}

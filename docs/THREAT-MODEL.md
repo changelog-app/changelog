@@ -104,6 +104,12 @@ proof of enforcement.
   Only the server uses the APNs token cache. RLS has no client policies;
   neither client role has table privileges. Check output excludes keys,
   tokens and channel IDs.
+- `push` verifies an expiring signature bound to one job or sweep, not a
+  client JWT. The pg_net request queue never holds the Vault secret. Replay
+  within the window can only repeat the same idempotent action. Clients cannot
+  claim jobs or reserve delivery slots. Before sending, check the device,
+  active membership and token again. A rejection for an old token must not
+  erase its replacement.
 
 - `delete-account` requires a gateway-verified JWT. Supabase Auth identifies
   the caller; the request body cannot choose the account. Before deleting any
@@ -127,6 +133,11 @@ proof of enforcement.
   The signed-in account and log scope uploads, callbacks and catch-up.
   Diagnostics contains counts, times and error codes, never entries or tokens.
   Siri and Controls still use the local journal.
+- A locked phone can read its practice enrollment and device binding after
+  the first unlock. Both are excluded from backup. The binding stores IDs,
+  not the APNs token. The practice widget snapshot contains dates only and
+  is separate from the local journal's snapshot. Sign-out removes the device
+  before clearing the session; server-side membership removal cascades to devices.
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
   CI; publishable key public by design.
@@ -138,7 +149,8 @@ proof of enforcement.
 - APNs key theft: attacker pushes to app users (no data access). Sign in with
   Apple key theft: attacker revokes users' Apple tokens. Both: revoke at Apple,
   replace.
-- Push content passes through Apple: times and random IDs only.
+- Background and widget push bodies contain only an APS refresh flag. Apple
+  sees the destination token and timing, not journal entries or caregiver IDs.
 - Invites: the camera reads a code in person. The QR contains no link, journal
   data or account identifier. Keep the code in memory and out of diagnostics.
   Redemption checks the practice flag and consumes the code once within ten

@@ -11,6 +11,7 @@ struct AccountJournalFiles: Sendable {
   var storeURLs: [URL] {
     let journals = [
       "CareJournal", "PracticeJournal", "MembershipPracticeJournal", "CaregiverMembership",
+      "PushDevice",
     ]
     return journals.map { directory.appending(path: $0) }
       + [exports?.directory, widgetURL].compactMap { $0 }
@@ -41,7 +42,10 @@ struct AccountJournalFiles: Sendable {
     try await cleanPractice(erase: erase, journal: sharing)
     if erase { try eraseWidget() }
     try removeIfPresent(directory.appending(path: "CaregiverMembership"))
-    if erase { try cleanFolder("PracticeJournal", erase: true) }
+    if erase {
+      try cleanFolder("PracticeJournal", erase: true)
+      try cleanFolder("PushDevice", erase: true)
+    }
     try cleanFolder("CareJournal", erase: erase)
     if erase {
       try LocalErase.verifyAbsent(storeURLs)

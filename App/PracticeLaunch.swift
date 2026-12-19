@@ -21,7 +21,7 @@
 
     @ViewBuilder private var content: some View {
       if let store {
-        PebbleRoot(store: store)
+        PebbleRoot(runtime: PracticePushRuntime(store: store))
       } else if unavailable {
         ContentUnavailableView("Can't open the practice journal", systemImage: "book.closed")
       } else {

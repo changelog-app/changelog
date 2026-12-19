@@ -43,6 +43,94 @@ final class SnapshotProbe: Sendable {
 }
 
 struct CareWidgetFileTests {
+  @Test func coldPublicationRequiresExistingNormalSelection() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    func select(_ mode: CareWidgetFile.Mode, normalLaunch: Bool = false) throws -> Bool {
+      try CareWidgetFile.selectForPublication(mode, in: container, normalLaunch: normalLaunch)
+    }
+
+    #expect(try !select(.real))
+    #expect(try !select(.membershipPractice))
+    #expect(try CareWidgetFile.selectedSnapshot(in: container) == nil)
+    try CareWidgetFile.select(.practice, in: container) {}
+    #expect(try !select(.real))
+    #expect(try !select(.membershipPractice))
+    #expect(try CareWidgetFile.selectedSnapshot(in: container)?.practice == true)
+
+    #expect(try select(.real, normalLaunch: true))
+    #expect(try select(.membershipPractice))
+    #expect(try !select(.membershipPractice))
+    #expect(try select(.real))
+    #expect(try !select(.practice))
+
+    let url = container.appending(path: "Library/Application Support/WidgetMode/mode.json")
+    let corrupt = Data("invalid".utf8)
+    try corrupt.write(to: url)
+    #expect(throws: DecodingError.self) { try select(.real) }
+    #expect(throws: DecodingError.self) { try select(.membershipPractice) }
+    #expect(try Data(contentsOf: url) == corrupt)
+    #expect(try select(.membershipPractice, normalLaunch: true))
+    try FileManager.default.removeItem(at: url)
+    #expect(try select(.real, normalLaunch: true))
+  }
+
+  @Test func practiceWidgetHoldsFutureCorrectionUntilEligible() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let now = Date(timeIntervalSince1970: 1_767_582_000)
+    let diaper = CareEvent(date: now, kind: .diaper(.wet))
+    let corrected = now.addingTimeInterval(-300)
+    let future = CareEvent(
+      date: now,
+      kind: .correction(
+        entryID: diaper.id, replacement: .diaper(date: corrected, kind: .wet), observed: [diaper.id]
+      ),
+      hlc: .init(wall: 1_767_582_000_000 + 25 * 3_600_000, counter: 0))
+    let events = [diaper, future]
+    try CareWidgetFile.select(.membershipPractice, in: container) {}
+    #expect(try CareWidgetFile.writePractice(events, in: container, now: now))
+    #expect(try CareWidgetFile.selectedSnapshot(in: container)?.lastDiaper == now)
+    #expect(try !CareWidgetFile.writePractice(events, in: container, now: now + 60))
+    #expect(try CareWidgetFile.writePractice(events, in: container, now: now + 26 * 3_600))
+    #expect(try CareWidgetFile.selectedSnapshot(in: container)?.lastDiaper == corrected)
+  }
+
+  @Test func onlyMembershipModeReadsPushedTimes() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let local = WidgetSnapshot(summary: Summary(events: []), generatedAt: .distantPast)
+    let now = Date(timeIntervalSince1970: 1_767_582_000)
+    let feed = CareEvent(date: now, kind: .nursingStart(side: .left))
+    try CareWidgetFile.write(local, in: container)
+    #expect(try CareWidgetFile.writePractice([feed], in: container, now: now))
+    #expect(try CareWidgetFile.selectedSnapshot(in: container) == nil)
+    try CareWidgetFile.select(.real, in: container) {}
+    #expect(try CareWidgetFile.selectedSnapshot(in: container) == local)
+
+    try CareWidgetFile.select(.membershipPractice, in: container) {}
+    let practice = try #require(try CareWidgetFile.selectedSnapshot(in: container))
+    #expect(practice.practice == true)
+    #expect(practice.runningFeedStart == now)
+    let url = container.appending(path: "Library/Application Support/WidgetSnapshot/practice.json")
+    let fields = try #require(
+      JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    #expect(Set(fields.keys) == ["practice", "runningFeedStart", "lastFeedStart", "generatedAt"])
+
+    try Data("invalid".utf8).write(to: url)
+    #expect(throws: DecodingError.self) { try CareWidgetFile.selectedSnapshot(in: container) }
+    try CareWidgetFile.select(.practice, in: container) {}
+    let demo = try #require(try CareWidgetFile.selectedSnapshot(in: container))
+    #expect(demo.practice == true && demo.lastFeedStart == nil)
+
+    try CareWidgetFile.select(.membershipPractice, in: container) {}
+    #expect(try CareWidgetFile.clearPractice(in: container))
+    let cleared = try #require(try CareWidgetFile.selectedSnapshot(in: container))
+    #expect(cleared.practice == true && cleared.runningFeedStart == nil)
+    try CareWidgetFile.select(.real, in: container) {}
+    #expect(try CareWidgetFile.selectedSnapshot(in: container) == local)
+  }
+
   @MainActor
   @Test func saveReturnsWhileWidgetWriterIsBlocked() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
