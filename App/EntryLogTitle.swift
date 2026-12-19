@@ -4,16 +4,16 @@ import Foundation
 extension CareEvent {
   var savedTitle: String {
     switch kind {
-    case .bottle: "Bottle saved on this iPhone"
-    case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved on this iPhone"
-    case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved on this iPhone"
-    case .growth: "Measurement saved on this iPhone"
-    case .note: "Note saved on this iPhone"
-    case .pumpStart, .pumpStop, .pump: "Pump saved on this iPhone"
-    case .pumpAmount: "Pump amount saved on this iPhone"
+    case .bottle: "Bottle saved"
+    case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved"
+    case .nursingStart, .nursingSwitch, .nursingStop: "Feed saved"
+    case .growth: "Measurement saved"
+    case .note: "Note saved"
+    case .pumpStart, .pumpStop, .pump: "Pump saved"
+    case .pumpAmount: "Pump amount saved"
     case .stopUndone: "Session resumed"
     case .correction(_, nil, _): "Entry removed from Timeline"
-    case .correction: "Changes saved on this iPhone"
+    case .correction: "Changes saved"
     }
   }
 }

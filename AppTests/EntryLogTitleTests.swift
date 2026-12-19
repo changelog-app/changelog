@@ -3,6 +3,32 @@ import Foundation
 import Testing
 
 struct EntryLogTitleTests {
+  @Test func saveConfirmationsNameTheEntryWithoutStorageCopy() {
+    let id = UUID()
+    let amount = Volume(value: 120, unit: .milliliters)
+    let examples: [(CareEvent.Kind, String)] = [
+      (.bottle(amount: amount), "Bottle saved"),
+      (.diaper(.wet), "Wet diaper saved"),
+      (.diaper(.dirty), "Dirty diaper saved"),
+      (.diaper(.mixed), "Mixed diaper saved"),
+      (.nursingStart(side: nil), "Feed saved"),
+      (.nursingSwitch(startID: id, side: .right), "Feed saved"),
+      (.nursingStop(startID: id), "Feed saved"),
+      (.growth(GrowthMeasurement(weight: Weight(value: 4, unit: .kilograms))), "Measurement saved"),
+      (.note("Example note"), "Note saved"),
+      (.pumpStart, "Pump saved"),
+      (.pumpStop(startID: id), "Pump saved"),
+      (.pump(amount: amount, duration: nil), "Pump saved"),
+      (.pumpAmount(stopID: id, amount: amount), "Pump amount saved"),
+      (.stopUndone(stopID: id), "Session resumed"),
+      (.correction(entryID: id, replacement: nil), "Entry removed from Timeline"),
+      (.correction(entryID: id, replacement: .diaper(date: .now, kind: .wet)), "Changes saved"),
+    ]
+    for (kind, title) in examples {
+      #expect(CareEvent(kind: kind).savedTitle == title)
+    }
+  }
+
   @Test func shortNursingEntryUsesSubMinuteDuration() {
     let start = Date(timeIntervalSinceReferenceDate: 0)
     let entry = Entry.nursing(start: start, end: start.addingTimeInterval(59), side: .left)

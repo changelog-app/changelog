@@ -165,6 +165,7 @@ targets:
       - App/EntryLogTitle.swift
       - App/FeedText.swift
       - App/GrowthEntryFields.swift
+      - App/JournalSyncFeedback.swift
       - App/LogBottleIntent.swift
       - App/Pebble
       - App/MembershipClient.swift

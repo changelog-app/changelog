@@ -45,7 +45,7 @@ extension QATourTests {
       step("caregiver-sync-offline-save", flow: "caregivers") {
         press(app.buttons["practiceAddEntry"])
         XCTAssertTrue(
-          app.staticTexts["Wet diaper saved on this iPhone."].waitForExistence(timeout: 5))
+          app.staticTexts["Wet diaper saved."].waitForExistence(timeout: 5))
         XCTAssertEqual(element("practiceEntryCount").label, "3 practice entries")
         XCTAssertTrue(app.buttons["practiceSyncRetry"].exists)
       }

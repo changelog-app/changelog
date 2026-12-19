@@ -41,7 +41,7 @@ import Testing
         live, scope: SyncScope(accountID: UUID(), logID: UUID()), directory: directory,
         probe: transport)
       await live.addPracticeEntry()
-      #expect(live.ready && sawPending && live.saveMessage == "Wet diaper saved on this iPhone.")
+      #expect(live.ready && sawPending && live.saveMessage == "Wet diaper saved.")
       #expect(try await !flow.selectedJournal().load().isEmpty)
       await live.stop()
     }

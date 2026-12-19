@@ -154,7 +154,7 @@ struct FeedCard: View {
 
   private func savedStatus(at date: Date, sync: RowSync?) -> String {
     let time = "At \(date.formatted(date: .omitted, time: .shortened))"
-    return sync?.subtitle(after: time, saved: true) ?? "\(time). Saved on this iPhone."
+    return sync?.subtitle(after: time, saved: true) ?? "\(time)."
   }
 
   private func completedFeed(
