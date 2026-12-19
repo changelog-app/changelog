@@ -30,6 +30,10 @@ extension ShippedFlowsTests {
     try tour.check((amount.value as? String)?.contains("120") == true, "Bottle draft changed")
     try tour.press(app.buttons["Cancel"])
     try tour.require(app.buttons["logBottle"])
+    tour.note = """
+      Check widget-home-large screenshots in quick-log-screenshots-screens. In light and dark, \
+      idle and running, look for the semicolon between totals and five unclipped recent entries.
+      """
   }
 
   @MainActor

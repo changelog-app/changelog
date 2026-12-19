@@ -486,8 +486,9 @@ VoiceOver reads each section as one summary. Use text styles and layouts that fi
   Add "Next feed estimate: around 3:40 PM" only when the shared interval rule yields an estimate.
   Hide the estimate while nursing or when the interval is off.
 - Large (`systemLarge`): medium layout on top. Below, show today's feed count, bottle total in
-  the selected unit, and wet and dirty diaper counts. Show up to five recent entries,
-  newest first: nursing, bottle or diaper glyph and clock time only.
+  the selected unit, and wet and dirty diaper counts. Separate feed and diaper totals with a
+  semicolon. Show up to five recent entries, newest first: nursing, bottle or diaper glyph
+  and clock time only.
 
 All families use whole minutes: "just now" under a minute, "12 min ago", "2 h 15 min ago",
 even "26 h 5 min ago". Never show seconds or an estimate countdown. Use "No entries yet."

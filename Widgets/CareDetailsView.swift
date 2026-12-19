@@ -29,19 +29,13 @@ struct CareDetailsView: View {
       }
       if large {
         if let today = snapshot.today(on: now) {
+          let feedLabel = today.feeds == 1 ? "feed" : "feeds"
           Divider()
           VStack(alignment: .leading, spacing: 2) {
             heading("Today")
-            ViewThatFits(in: .horizontal) {
-              HStack {
-                feedTotals(today)
-                diaperTotals(today)
-              }
-              VStack(alignment: .leading) {
-                feedTotals(today)
-                diaperTotals(today)
-              }
-            }
+            Text(
+              "\(today.feeds) \(feedLabel) · \(volume(today.bottleTotal)) by bottle; \(today.wet) wet · \(today.dirty) dirty"
+            )
           }
           .accessibilityElement(children: .combine)
         }
@@ -115,15 +109,5 @@ struct CareDetailsView: View {
     let unit = snapshot.volumeUnit ?? .milliliters
     let amount = Volume(value: milliliters, unit: .milliliters)
     return "\(amount.formattedValue(in: unit)) \(unit.displayName)"
-  }
-
-  private func feedTotals(_ today: WidgetSnapshot.Today) -> Text {
-    Text(
-      "\(today.feeds) \(today.feeds == 1 ? "feed" : "feeds") · \(volume(today.bottleTotal)) by bottle"
-    )
-  }
-
-  private func diaperTotals(_ today: WidgetSnapshot.Today) -> Text {
-    Text("\(today.wet) wet · \(today.dirty) dirty")
   }
 }

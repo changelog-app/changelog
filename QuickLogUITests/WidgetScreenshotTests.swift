@@ -29,6 +29,9 @@ final class WidgetScreenshotTests: XCTestCase {
     seedJournal(app)
     app.buttons["stopNursing"].tap()
     assertSaved("Feed saved on this iPhone", in: app)
+    tapWhenEnabled(app.buttons["logDiaper"])
+    tapWhenEnabled(app.buttons["Wet"])
+    assertSaved("Wet diaper saved on this iPhone", in: app)
     app.buttons["logBottle"].tap()
     app.buttons["amountChip120"].tap()
     app.buttons["saveBottle"].tap()
@@ -43,9 +46,11 @@ final class WidgetScreenshotTests: XCTestCase {
       if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
     }
 
-    app.activate()
-    app.buttons["logNursing"].tap()
-    app.buttons["Left"].tap()
+    app.terminate()
+    app.launchArguments = ["-nightPalette", "off", "-bottleVolumeUnit", "fluidOunces"]
+    app.launch()
+    tapWhenEnabled(app.buttons["logNursing"])
+    tapWhenEnabled(app.buttons["Left"])
     assertSaved("Feed saved on this iPhone", in: app)
     for size in HomeSize.allCases {
       app.tabBars.buttons["Timeline"].tap()
@@ -55,7 +60,7 @@ final class WidgetScreenshotTests: XCTestCase {
         try removeWidget(showing: "Feed started", on: springboard)
         try addHomeWidget(size, on: springboard)
       }
-      try capture(size, around: nil, on: springboard, since: seedStart)
+      try capture(size, around: nil, totalsUnit: "fl oz", on: springboard, since: seedStart)
       section("Feed started", on: springboard).tap()
       XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
       XCTAssertTrue(
@@ -190,7 +195,8 @@ final class WidgetScreenshotTests: XCTestCase {
 
   @MainActor
   private func capture(
-    _ size: HomeSize, around: String?, on springboard: XCUIApplication, since seedStart: Date
+    _ size: HomeSize, around: String?, totalsUnit: String = "mL",
+    on springboard: XCUIApplication, since seedStart: Date
   ) throws {
     let running = around == nil
     let feed = section(running ? "Feed started" : "Last feed", on: springboard)
@@ -217,6 +223,19 @@ final class WidgetScreenshotTests: XCTestCase {
       XCUIDevice.shared.appearance = mode == "light" ? .light : .dark
       settle()
       XCTAssertFalse(section("Practice", on: springboard).exists, "Expected the real journal")
+      if size == .large {
+        let totals = section("by bottle", on: springboard)
+        try requireVisible(totals, "Today totals", on: springboard, family: size.rawValue)
+        let summary = totals.label
+        XCTAssertTrue(summary.contains("\(totalsUnit) by bottle;"), summary)
+        XCTAssertNotNil(summary.firstMatch(of: /; \d+ wet · \d+ dirty/), summary)
+        try requireVisible(recent, "recent entries", on: springboard, family: size.rawValue)
+        let recentLabel = recent.label
+        let heading = try XCTUnwrap(
+          recentLabel.range(of: "Recent entries", options: .caseInsensitive))
+        let times = recentLabel[heading.upperBound...].matches(of: /\b\d{1,2}:\d{2}\b/)
+        XCTAssertEqual(times.count, 5, recentLabel)
+      }
       if let around, size != .small {
         try requireVisible(estimate, "next feed estimate", on: springboard, family: size.rawValue)
         let text = estimate.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
