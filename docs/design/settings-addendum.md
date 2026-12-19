@@ -1,0 +1,332 @@
+# Pebble addendum: Settings
+
+Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that file.
+- **Replaces:** the Settings layout in §10 "Settings", and the row visuals in [`account-addendum.md`](account-addendum.md) §2. Account and Caregivers content and IDs are unchanged.
+- **Adds:** the Sync with caregivers switch, a Customize section (Log buttons, Time shortcuts) and an automatic feed interval.
+- **Unchanged:** preference keys and values not listed here, backup contents, Copy diagnostics fields.
+
+**Status: confirmed by the owner 2026-12-19.** Variant B "Grouped trays". Decisions are in section 1.
+
+**Mockups:** in `mockups/settings/`. iPhone 17 Pro, 402 × 874 pt at 3x. "Whole page" frames are scroll captures, taller than the screen. Synthetic data only: 9:41 AM (light, dark), 3:12 AM (night); not signed in; sync off; estimate on, automatic; night palette automatic; mL and kg, cm; version 1.0 (1423).
+
+<img src="mockups/settings/settings-light-screen.png" width="170"> <img src="mockups/settings/settings-night-screen.png" width="170"> <img src="mockups/settings/log-buttons-light.png" width="170"> <img src="mockups/settings/time-shortcuts-light.png" width="170">
+
+## 1. Decisions (owner)
+
+| Topic | Decision | Source |
+|---|---|---|
+| Layout | **B "Grouped trays":** one raised tray per section, rows separated by inset lines, small-caps headers, footnotes under trays. Not chosen: A (each row its own raised row) and C (category pages). Comparison: `mockups/settings/settings-compare.png` | owner, chat 2026-12-19 |
+| Design language | Every row uses one anatomy: chip, title, optional subtitle, one trailing control. No title with an indented picker below it. No inset buttons | owner, chat 2026-12-19 |
+| Controls | Switches for on/off. Right-aligned values for choices. A compact two-option toggle only where both options are short | owner, chat 2026-12-19 |
+| Order | Account and Caregivers stay first | owner, chat 2026-12-19 |
+| Sync | Switch "Sync with caregivers". On: entries sync through Supabase. Off: this iPhone only. Fully local mode stays supported and needs no account | owner, chat 2026-12-19 |
+| Sync off while sharing | **A, works like Leave:** a confirmation, then both phones keep everything logged so far and nothing new syncs. Reuse the Leave flow from #408 | owner, chat 2026-12-19 |
+| Storage wording | Stated once, by the Sync row. Logging and Today stop repeating it ([#446](https://github.com/changelog-app/changelog/issues/446)) | owner, chat 2026-12-19 |
+| Feed interval | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h. Under Automatic: "Estimates the next feed from the last 48 hours of feed logs." | owner, [#453](https://github.com/changelog-app/changelog/issues/453) |
+| Estimate default | New installs: on, Automatic. A fixed interval someone already picked stays. Turning the switch on from Off selects Automatic | owner, #453 |
+| Log buttons | People choose which buttons show and their order. Hiding a button removes it from Today's log buttons and the Quick log widget only | owner, chat 2026-12-19 |
+| Time shortcuts | Three "ago" values, default 5, 15 and 30 min. Time ring switch for long-press time picking, default on. Settings uses the "ago" pill style from the Radial quick log round | owner, chat 2026-12-19 |
+
+## 2. Notes for other documents
+
+- **Pump addendum §2:** reordering log buttons amends "each slot belongs to its session; nothing moves between slots". Slots follow the user's order (section 7).
+- **Night inline title:** the shipped night capture shows the Settings title in white. §6 says `textPrimary` (amber). Set the title color explicitly on Settings and its pages.
+- **"Saved on this iPhone":** copy changes for log confirmations, Today and Siri are tracked in #446, not here.
+
+## 3. Layout
+
+Settings stays a sheet opened by Today's gear: inline title "Settings", Done (`settingsDone`), one `ScrollView` (`settingsScroll`) with `PebbleBackground`. Top to bottom:
+
+| Section header | Rows | Footnote |
+|---|---|---|
+| ACCOUNT AND SHARING | Account, Caregivers, Sync with caregivers | none |
+| NEXT FEED ESTIMATE (`settingsEstimate`) | Show next feed estimate; Feed interval (only while on) | Only while Feed interval is Automatic |
+| CUSTOMIZE | Log buttons, Time shortcuts | none |
+| DISPLAY | Night palette | none |
+| UNITS | Bottle volume, Growth units | none |
+| DATA | Export backup; Restore backup and Import from Huckleberry (only while sync is off); Erase this iPhone | Erase busy and result text, when present |
+| ABOUT | Version, Account, Sync, Last backup (when known), Copy diagnostics | "Diagnostics copied." after copying |
+
+Spacing, on a 4 pt grid:
+
+| Item | Value |
+|---|---|
+| Side margin | 16 (`screenMargin`) |
+| Header | `sectionHeader` (12/15 Semibold, uppercase, tracking 0.6), `textSecondary`, leading inset 12, 8 above its tray |
+| Tray | `.pebbleRaised(radius: 26)`. Night: the §4 1.5 pt `controlOutline` around the tray, not around each row |
+| Row | Min height 64. Padding 8 top and bottom, 12 leading, 14 trailing |
+| Separator | 1 pt `separator`, from x = 58 inside the tray to the trailing edge. None above the first row |
+| Footnote | `estimateFootnote` (13/17 Regular), `textSecondary`, 8 below the tray, leading inset 12 |
+| Between sections | 28 from a tray or footnote to the next header |
+| First header | 15 below the Done button |
+
+## 4. Row anatomy
+
+One component, `SettingsRow`, for every row on the page and its subpages:
+
+```
+[chip 34] 12 [title / subtitle ............] 12 [trailing]
+```
+
+- **Chip:** 34 pt circle, `chipFill`, SF Symbol at 18 in `chipGlyph`. Destructive rows color the glyph `destructiveText`. Reuse `AccountChipLabel`.
+- **Title:** `.headline` (`rowTitle`), `textPrimary`. Destructive: `destructiveText`.
+- **Subtitle (optional):** `rowSubtitle`, `textSecondary`. Subtitles show state, not instructions: "Not signed in", "This iPhone only", "10 PM to 6 AM".
+- **Trailing:** exactly one of the kinds below. The whole row is the tap target.
+
+| Kind | Used by | Spec |
+|---|---|---|
+| Disclosure | Account, Caregivers, Log buttons, Time shortcuts, Export, Restore, Import | `chevron.right`, 15 pt Semibold, `textSecondary`. Row is a `NavigationLink` with `PebbleButtonStyle` press feedback |
+| Switch | Sync, Show next feed estimate, Time ring, each log button | `PebbleSwitchStyle` (section 5) |
+| Value menu | Feed interval, Night palette | `Picker(.menu)` whose label is the whole row. Trailing value in `.body`, `textSecondary`, then `chevron.up.chevron.down` 15 pt Semibold, gap 5 |
+| Two-option toggle | Bottle volume, Growth units | Section 5 |
+| Pill menu | Time shortcut values | Section 5 |
+| Info value | About: Version, Account, Sync, Last backup | `.body`, `textSecondary`, no chevron. Not a button |
+| None | Erase this iPhone, Copy diagnostics | Action rows. Erase opens the existing confirmation dialog |
+| Switch + handle | Log buttons page | Switch, 16 gap, `line.3.horizontal` 22 in `textSecondary` (hit area 44 × 44) |
+
+Chips (SF Symbols): Account `person.crop.circle`, Caregivers `person.2`, Sync `arrow.triangle.2.circlepath`, Show next feed estimate `clock`, Feed interval `timer`, Log buttons `rectangle.grid.2x2`, Time shortcuts `clock.arrow.circlepath`, Night palette `moon`, Bottle volume custom `glyph-bottle`, Growth units `ruler`, Export `square.and.arrow.up`, Restore `folder`, Import `square.and.arrow.down`, Erase `trash`, Version `info.circle`, About Account `person.crop.circle`, About Sync `arrow.triangle.2.circlepath`, Last backup `clock`, Copy diagnostics `doc.on.doc`. Log button rows use the four custom glyphs (§9).
+
+## 5. Controls
+
+### `PebbleSwitchStyle`
+
+A custom `ToggleStyle`, because the system switch's off track is below 3:1 on Pebble surfaces. Keep `Toggle` so VoiceOver reads "switch button, on/off".
+
+| Part | Value |
+|---|---|
+| Track | 63 × 28, capsule |
+| Knob | 37 × 24 capsule, 2 inset. Leading when off, trailing when on |
+| Off track | Fill and 1.5 pt inside stroke per table below |
+| Off knob, light | White, 1 pt stroke in the off-track stroke color, shadow `#5A3C28` 20%, y 1, radius 1.5 |
+
+| Color | Light | Dark | Night |
+|---|---|---|---|
+| On track | `logButtonGlyph` `#8E5212` | `chipGlyph` `#F2B565` | `textPrimary` `#E8A15E` |
+| On knob | `#FFFFFF` (`stopLabel`) | `stopLabel` `#2A1A06` | `background` `#000000` |
+| Off track fill | `surfaceRecessed` `#EEDFC6` | `surfaceRecessed` `#120E09` | `background` `#000000` |
+| Off track stroke | `dayLineEstimate` `#887358` | `dayLineEstimate` `#897860` | `controlOutline` `#7F5227` |
+| Off knob | `#FFFFFF` | `textSecondary` `#C2B29C` | `controlOutline` `#7F5227` |
+
+- **Motion:** knob slides with `.spring(response: 0.3, dampingFraction: 0.85)`. Night or Reduce Motion: no animation.
+- **Haptic:** `.sensoryFeedback(.selection, trigger: isOn)` in light and dark. None at night (§13).
+- **Increase Contrast:** off stroke 2 pt.
+
+### Two-option toggle
+
+The `unitToggle` geometry from the pump addendum §9: recessed capsule, visual height 36, padding 3, min option width 54, each option `.frame(minHeight: 44)` with `.contentShape(Rectangle())`.
+
+- **Selected option:** the amount-chip selected style: fill `chipFill`, label `chipGlyph`, 1.5 pt `chipGlyph` stroke. A raised thumb alone is about 1.2:1 against the track, so the stroke carries the state.
+- **Unselected option:** `pillLabel`, `textSecondary`, no fill.
+- **Labels:** "mL" / "fl oz"; "kg, cm" / "lb, in".
+- The bottle sheet's AMOUNT toggle uses a raised thumb today. Aligning it is out of scope here.
+
+### Pill menu (Time shortcuts)
+
+The same capsule as the "ago" pills from the Radial quick log round: raised, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pillLabel` in `textPrimary`, then `chevron.up.chevron.down` 13 in `textSecondary`, gap 6. If that round changes pill tokens, this pill follows.
+
+## 6. Rows
+
+| Row | ID | Trailing | Subtitle or value | Behavior |
+|---|---|---|---|---|
+| Account | `settingsAccount` | Disclosure | Account status text | Unchanged |
+| Caregivers | `settingsCaregivers` | Disclosure | Sync off: "Only you" (was "Only you, on this iPhone"). Sync on: "Shared with Partner (practice)" | Unchanged page |
+| Sync with caregivers | `syncEnabled` (new) | Switch | Off: "This iPhone only". On: the §16 sync word: "Synced", "Waiting to sync", "Couldn't sync" | See below |
+| Show next feed estimate | `estimateEnabled` | Switch | none | Today's "Turn it on in Settings" still scrolls to `settingsEstimate` and focuses this switch |
+| Feed interval | `feedInterval` | Value menu | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h | Default Automatic (#453). Shown only while the estimate is on. Footnote only while Automatic |
+| Log buttons | `settingsLogButtons` (new) | Disclosure | Shown buttons in order: "Bottle, Diaper, Nursing, Pump" | Section 7 |
+| Time shortcuts | `settingsTimeShortcuts` (new) | Disclosure | "5, 15, 30 min ago. Ring on." / "Ring off." | Section 8 |
+| Night palette | `nightPalette` | Value menu | Off, On, Automatic. Subtitle "10 PM to 6 AM" only while Automatic | Unchanged key |
+| Bottle volume | `bottleVolumeUnit` | Two-option toggle | mL, fl oz | Unchanged key |
+| Growth units | `growthUnits` | Two-option toggle | kg, cm; lb, in | Unchanged key |
+| Export backup | `settingsExport` | Disclosure | none | Unchanged |
+| Restore backup | `settingsRestore` | Disclosure | none | Only while sync is off |
+| Import from Huckleberry | `huckleberryImport` | Disclosure | none | Only while sync is off. Opens Files |
+| Erase this iPhone | `erase-phone` | None, destructive | none | Moves from Account and sharing to Data. Same dialog, busy line and result (`erase-phone-result`), shown as the Data footnote |
+| Version | `versionFooter` | Info value | "1.0 (1423)" | Was a plain text line |
+| Account | `diagnosticsAccount` | Info value | Account status text | Label "Account", value status (QA check unchanged) |
+| Sync | `diagnosticsSync` (new) | Info value | "Off", or the sync word | Always shown now; "Off" while the switch is off |
+| Last backup | `lastBackupShared` (new) | Info value | "16 Dec, 9:12 PM" | Only when `lastBackupSharedAt` exists |
+| Copy diagnostics | `copyDiagnostics` | None | After copy: trailing "Copied" in `textSecondary` | Disabled until the account service loads. Report fields unchanged; add nothing |
+
+### Sync with caregivers
+
+- **Off** (default, [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md)): entries stay on this iPhone. No account needed.
+- **On:** entries sync through Supabase. If not signed in, push the Account page instead of turning on. The switch turns on only after sign-in and sync setup succeed.
+- **Off while sharing** (owner choice A): works like Leave. Show a confirmation first. After it, both phones keep everything logged so far, and nothing new syncs. Reuse the Leave flow from #408. #408 defines Leave for a non-owner; give the log's owner the same outcome.
+- **Store:** `store.syncEnabled` is derived today. A user switch needs a stored preference; the implementation PR picks the key. Check ADR 0002 before adding it.
+
+### Feed interval storage
+
+Follow the "Preferences and migration" criteria in [#453](https://github.com/changelog-app/changelog/issues/453):
+- Store the mode (automatic or fixed) apart from the positive fixed interval. Don't reuse `0` or any sentinel that old callers read as Off.
+- `nextFeedIntervalMinutes` absent: on, Automatic, fallback 3 h.
+- A stored positive value: fixed, unchanged. A stored `0`: Off, unchanged.
+- Switching modes keeps the last positive fixed interval.
+- Turning the switch on from Off selects Automatic. This replaces the §10 rule "Turning it on from Off writes `180`".
+
+The automatic calculation is specified in #453, not here.
+
+## 7. Log buttons page
+
+Pushed from Customize. Inline title "Log buttons", system back button. Mockups: `mockups/settings/log-buttons-light.png`, `-night`, `-ax5`.
+
+1. **PREVIEW:** a recessed tray (radius 26, padding 14) with Today's buttons in miniature: capsules 44 tall, glyph 20, `pillLabel`, 10 gap, two columns. An odd last button spans both columns. Decorative: hidden from VoiceOver.
+2. **SHOWN ON TODAY:** one tray, one row per button in the user's order: Bottle, Diaper, Nursing, Pump by default. Each row: glyph chip, title, switch, reorder handle. A hidden row shows subtitle "Hidden" and its chip at 45% opacity; the title keeps full contrast.
+3. **Footnote:** "Hidden buttons also leave the Quick log widget. Timeline and Siri can still log them."
+
+Rules:
+- At least one button stays shown. Disable the last shown button's switch.
+- A running session always shows its Stop in its slot, even if its button is hidden (pump addendum §2).
+- Reorder: drag the handle. Implementer's call between `List` with `.onMove` and a custom drag; keep the Pebble rows.
+- Today's grid fills two columns in the user's order. An odd last button spans both columns.
+- **Amends pump addendum §2** ("each slot belongs to its session; nothing moves between slots"): slots follow the user's order. A Stop still replaces its own session's button in place, and nothing moves while a session runs.
+
+## 8. Time shortcuts page
+
+Pushed from Customize. Inline title "Time shortcuts", system back button. Mockups: `mockups/settings/time-shortcuts-light.png`, `-night`.
+
+1. **SHORTCUTS:** one tray, three rows. Chip shows the number (1, 2, 3) in `chipGlyph`, 17 Bold. Title "Shortcut 1" to "Shortcut 3". Trailing pill menu: "5 min ago", "15 min ago", "30 min ago".
+2. **Footnote:** "Shown when you log. Sorted shortest first."
+3. **LONG-PRESS:** one row: chip `circle.dashed` (final glyph follows the Radial quick log round), title "Time ring", subtitle "Hold a log button to pick a time", switch (`timeRingEnabled`), default on.
+
+Menu values: 1, 2, 5, 10, 15, 20, 30, 45 min, 1 h, 1 h 30 min, 2 h. No duplicates: a value already used by another shortcut is disabled in the menu. After a change, re-sort shortest first.
+
+## 9. Accessibility
+
+### Contrast (WCAG 2.x)
+
+| Pair | Target | Light | Dark | Night |
+|---|---|---|---|---|
+| Row title (`textPrimary`) on row | 4.5:1 | 14.4 | 13.5 | 9.7 |
+| Subtitle, value, footnote (`textSecondary`) on row | 4.5:1 | 7.2 | 7.8 | 5.9 |
+| Section header, footnote (`textSecondary`) on sheet | 4.5:1 | 6.4 | 8.2 | 5.9 |
+| Chevron, up-down chevron (`textSecondary`) on row | 3:1 | 7.2 | 7.8 | 5.9 |
+| Chip glyph on chip | 3:1 | 6.6 | 7.5 | 8.3 |
+| Erase row (`destructiveText`) on row | 4.5:1 | 5.8 | 8.9 | 10.8 |
+| Switch on: track on row | 3:1 | 5.9 | 8.9 | 9.7 |
+| Switch on: knob on track | 3:1 | 6.2 | 9.3 | 9.7 |
+| Switch off: track stroke on row | 3:1 | 4.3 | 3.8 | 3.1 |
+| Switch off: knob edge on track | 3:1 | 3.4 | 9.3 | 3.1 |
+| Segment selected: label on `chipFill` | 4.5:1 | 6.6 | 7.5 | 8.3 |
+| Segment selected: stroke on track (`surfaceRecessed`) | 3:1 | 6.8 | 10.6 | 8.9 |
+| Segment unselected: label on track | 4.5:1 | 5.8 | 9.3 | 5.4 |
+| Pill label on pill (`surfaceRaised`) | 4.5:1 | 14.4 | 13.5 | 9.7 |
+| Night tray outline (`controlOutline`) on black | 3:1 | n/a | n/a | 3.1 |
+
+- Row is `surfaceRaised`; sheet is `sheetBackground`.
+- Separators and the light-mode tray shadow are decorative. Tray membership also shows through headers and spacing.
+- The pill's edge in light and dark is decorative; its label and chevron identify it.
+
+### Targets
+
+- Rows are 64 tall and full width.
+- Two-option toggle options, pills, reorder handles, Done and back are at least 44 × 44.
+
+### Dynamic Type (accessibility sizes)
+
+Frames: `mockups/settings/settings-ax5.png`, `settings-ax5-estimate.png`, `settings-ax5-units.png`, `log-buttons-ax5.png`.
+
+| Element | Change |
+|---|---|
+| Row | Chip above the title. Title and subtitle wrap; never truncate |
+| Disclosure, switch | Stay trailing, vertically centered |
+| Value menu, info value, pill | Move under the title, leading-aligned |
+| Two-option toggle | Full width under the title; options share the width and wrap their labels if needed |
+| Switch + handle | Switch above the handle, trailing |
+| Header, footnote | Wrap |
+
+Test at AX5 on the smallest supported iPhone.
+
+### VoiceOver
+
+| Element | Label | Value | Traits, hint |
+|---|---|---|---|
+| Section header | Header text | | `.isHeader` |
+| Disclosure row | Title | Subtitle | Button. Account keeps hint "Opens account settings" |
+| Sync | "Sync with caregivers" | System on/off | Hint while off: "This iPhone only" |
+| Show next feed estimate | Title | System on/off | |
+| Feed interval | "Feed interval" | "Automatic. Estimates the next feed from the last 48 hours of feed logs." or "3 hours" | Hide the footnote element so it isn't read twice |
+| Night palette | "Night palette" | "Automatic, 10 PM to 6 AM", "On" or "Off" | |
+| Two-option toggle | Row title | | Container; each option is a button with `.isSelected` when selected. Values read "Milliliters", "Fluid ounces", "Kilograms and centimeters", "Pounds and inches" |
+| Info row | Title | Value | One element (`.combine`). Last backup label: "Last backup shared" |
+| Erase this iPhone | Title | | Button, hint "Asks before erasing" |
+| Copy diagnostics | Title | | Button. Announce "Diagnostics copied." (unchanged) |
+| Log button row | Button name | System on/off | Actions "Move up", "Move down". Hidden rows read "off" |
+| Shortcut row | "Shortcut 1" | "5 minutes ago" | Pop-up button |
+| Time ring | "Time ring" | System on/off | Hint "Hold a log button to pick a time" |
+
+### Identifiers
+
+| ID | Element | Status |
+|---|---|---|
+| `settingsDone`, `settingsScroll` | Done, the sheet's scroll view | Unchanged |
+| `settingsAccount`, `settingsCaregivers` | Account and Caregivers rows | Unchanged |
+| `settingsEstimate` | Next feed estimate section (scroll target) | Unchanged |
+| `estimateEnabled`, `feedInterval` | Estimate switch, interval menu | Unchanged. `feedInterval` gains Automatic |
+| `nightPalette`, `bottleVolumeUnit`, `growthUnits` | Display and Units controls | Unchanged IDs. Units move from menus to two-option toggles; the ID sits on the toggle container |
+| `settingsExport`, `settingsRestore`, `huckleberryImport` | Data rows | Unchanged |
+| `erase-phone`, `erase-phone-result` | Erase row and its result | Unchanged IDs; moved to Data |
+| `versionFooter`, `diagnosticsAccount`, `copyDiagnostics` | About rows | Unchanged IDs; version is now a row |
+| `syncEnabled`, `diagnosticsSync`, `lastBackupShared` | Sync switch, About sync and backup rows | New |
+| `settingsLogButtons`, `settingsTimeShortcuts` | Customize rows | New |
+| `logButtonBottle`, `logButtonDiaper`, `logButtonNursing`, `logButtonPump` | Log buttons page rows | New |
+| `timeShortcut1`, `timeShortcut2`, `timeShortcut3`, `timeRingEnabled` | Time shortcuts page | New |
+
+### Other settings
+
+- **Increase Contrast:** night `controlOutline` 2 pt on trays and switches; light recessed tracks get a 1 pt `separator` stroke (§15).
+- **Reduce Motion, night:** no switch or reorder animation.
+
+## 10. Tokens (add to `pebble-tokens.json`)
+
+No new colors. The switch reuses existing tokens (section 5). The implementation PR adds these sizes to `pebble-tokens.json` and Swift together.
+
+```json
+{
+  "size": {
+    "settingsGroup": { "radius": 26, "rowMinHeight": 64, "rowPadding": [8, 14, 8, 12], "chip": 34, "gap": 12,
+                       "separatorInset": 58, "headerLeading": 12, "headerGap": 8, "footnoteGap": 8, "sectionGap": 28 },
+    "pebbleSwitch": { "width": 63, "height": 28, "knobWidth": 37, "knobHeight": 24, "inset": 2,
+                      "offStroke": 1.5, "offStrokeIncreaseContrast": 2, "offKnobStroke": 1 },
+    "unitToggle": { "selectedStroke": 1.5 },
+    "logButtonPreview": { "radius": 26, "padding": 14, "buttonHeight": 44, "gap": 10, "glyph": 20 }
+  }
+}
+```
+
+`settingsGroup` replaces `settingsRow` in Settings.
+
+## 11. Copy
+
+| Where | String |
+|---|---|
+| Headers | "Account and sharing", "Next feed estimate", "Customize", "Display", "Units", "Data", "About" (rendered uppercase) |
+| Sync | "Sync with caregivers"; "This iPhone only" |
+| Caregivers, sync off | "Only you" |
+| Estimate | "Show next feed estimate", "Feed interval", "Automatic", "Estimates the next feed from the last 48 hours of feed logs." |
+| Customize | "Log buttons", "Time shortcuts", "5, 15, 30 min ago. Ring on." |
+| Log buttons page | "Preview", "Shown on Today", "Hidden", "Hidden buttons also leave the Quick log widget. Timeline and Siri can still log them." |
+| Time shortcuts page | "Shortcuts", "Shortcut 1", "5 min ago", "Shown when you log. Sorted shortest first.", "Long-press", "Time ring", "Hold a log button to pick a time" |
+| About | "Version", "Account", "Sync", "Off", "Last backup", "Copy diagnostics", "Copied" |
+
+The Sync off-while-sharing confirmation reuses the #408 Leave copy.
+
+## 12. Tests and QA tour
+
+- **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, night, ax5). The erase steps keep `erase-phone`, now in Data.
+- **New steps:** `light:settings-log-buttons`, `night:settings-log-buttons`, `ax5:settings-log-buttons`, `light:settings-time-shortcuts`, `night:settings-time-shortcuts`, `light:settings-sync-off`.
+- **`QATour/SettingsTour.swift`:** `feedInterval` and `nightPalette` stay menu buttons; add Automatic to the interval walk.
+- **UI tests:** `settingsExport` and `settingsRestore` keep their IDs (`QuickLogUITests/BackupScreens.swift`).
+- **Unit tests:** estimate preference migration per #453 (absent, positive, `0`, mode switch keeps the fixed value); log button order and visibility (at least one shown); shortcut sort and no duplicates.
+
+## 13. Frames
+
+| File | Shows |
+|---|---|
+| `mockups/settings/settings-light.png`, `settings-night.png`, `settings-dark.png` | Whole page |
+| `mockups/settings/settings-light-screen.png`, `settings-night-screen.png`, `settings-dark-screen.png` | First screen |
+| `mockups/settings/settings-night-screen-estimate.png` | Night, scrolled to Next feed estimate |
+| `mockups/settings/settings-ax5.png`, `settings-ax5-estimate.png`, `settings-ax5-units.png` | AX5 |
+| `mockups/settings/log-buttons-light.png`, `log-buttons-night.png`, `log-buttons-ax5.png` | Log buttons page, Pump hidden |
+| `mockups/settings/time-shortcuts-light.png`, `time-shortcuts-night.png` | Time shortcuts page, defaults |
+| `mockups/settings/settings-compare.png` | Shipped screen and variants A, B, C side by side |
