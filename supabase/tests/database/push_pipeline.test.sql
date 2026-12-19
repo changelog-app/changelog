@@ -69,6 +69,8 @@ select push_lease(:'next')->>'lease' as next_lease \gset
 select push_plan(:'next',:'next_lease',false,true);
 select is_empty(format('select from push_deliveries where event_id=%L',:'next'), 'neighboring job cannot reserve either slot twice');
 select ok((select bg_dirty from devices where id = :'phone'), 'suppressed background work becomes dirty');
+select ok((select widget_dirty from devices where id = :'phone'), 'suppressed widget work becomes dirty');
+select ok(not exists(select from devices where user_id=:'owner' and widget_dirty), 'author gets no dirty wake');
 select is_empty('select * from push_dirty()', 'dirty sweep observes same throttle');
 
 select push_claim(:'job',:'lease')->>'id' as bg \gset
@@ -116,6 +118,50 @@ select is((select state from push_jobs where event_id=:'forced'),'dropped','expi
 select ok(not exists(select from push_deliveries where event_id=:'forced' and state<>'unknown'),
           'in-flight work stays unknown at expiry');
 
+-- A remote insert can wake WidgetKit before the app publishes its projection.
+select ok((select widget_dirty from devices where id=:'phone'), 'immediate wake before projection retains catch-up');
+update devices set last_widget_push_at=now()-interval '20 minutes' where id=:'phone';
+select is_empty('select from push_dirty()', 'no dirty wake while projection is missing');
+insert into summary(log_id,last_feed_at_ms,hlc_w,hlc_c,updated_at)
+  values (:'log',1,1,0,now()-interval '1 minute');
+select is_empty('select from push_dirty()', 'stale projection cannot consume dirty wake');
+update summary set updated_at=now() where log_id=:'log';
+
+-- net requests stay uncommitted in this test: nothing reaches the network.
+select vault.create_secret('https://aaaaaaaaaaaaaaaaaaaa.supabase.co','project_url');
+select vault.create_secret('synthetic-hook','push_hook_secret');
+select push_private.sweep();
+select ok(exists(select from net.http_request_queue where convert_from(body,'UTF8')::jsonb='{"sweep":"dirty"}'
+    and headers->>'x-hook-secret' = push_private.signature('synthetic-hook',
+    (headers->>'x-hook-expiry')::bigint,'sweep:dirty')), 'widget alone schedules signed dirty sweep');
+select push_dirty() as widget_job \gset
+select is_empty('select from push_dirty()', 'widget-only catch-up consumes one slot');
+select push_lease(:'widget_job')->>'lease' as widget_lease \gset
+select push_claim(:'widget_job',:'widget_lease')->>'id' as widget_id \gset
+select is((select kind from push_deliveries where id=:'widget_id'), 'widget', 'catch-up needs no background delivery');
+update devices set widget_token='c1' where id=:'phone';
+select is(push_validate(:'widget_id',:'widget_lease'),null,'rotation invalidates queued widget recipient before send');
+
+select gen_random_uuid() as pump \gset
+insert into events(log_id,line) values (:'log',(:'line'::jsonb || jsonb_build_object('id',:'pump','type','pumpStop'))::text);
+select push_lease(:'pump')->>'lease' as pump_lease \gset
+select push_plan(:'pump',:'pump_lease',true,false);
+select ok(not (select widget_dirty from devices where id=:'phone')
+  and not exists(select from push_deliveries where event_id=:'pump' and kind='widget'),
+  'pump boundary grants no widget slot or dirty catch-up');
+
+select gen_random_uuid() as boundary \gset
+insert into events(log_id,line) values (:'log',(:'line'::jsonb || jsonb_build_object('id',:'boundary','type','nursingStop'))::text);
+select push_lease(:'boundary')->>'lease' as boundary_lease \gset
+select push_plan(:'boundary',:'boundary_lease',true,true);
+select push_claim(:'boundary',:'boundary_lease');
+select push_claim(:'boundary',:'boundary_lease')->>'id' as rejected \gset
+select is(push_validate(:'rejected',:'boundary_lease'),'c1','nursing boundary bypasses widget wait');
+update devices set widget_dirty=true where id=:'phone';
+select push_finish(:'rejected',:'boundary_lease',400,'BadDeviceToken');
+select ok((select widget_token is null and not widget_dirty and apns_token='a3' from devices where id=:'phone'),
+          'definitive widget rejection clears only widget token and queued catch-up');
+
 select gen_random_uuid() as note \gset
 insert into events(log_id,line) values (:'log',(:'line'::jsonb || jsonb_build_object('id',:'note','type','note'))::text);
 insert into events(log_id,line) values (:'log',(:'line'::jsonb || jsonb_build_object('id',gen_random_uuid(),
@@ -125,9 +171,6 @@ insert into events(log_id,line) values (:'log',(:'line'::jsonb || jsonb_build_ob
 select ok(push_had_widget_edit(:'log',:'note'),'removed note-to-bottle revision still affects widget');
 select ok(not push_had_widget_edit(:'other',:'note'),'correction in another log cannot affect widget');
 
--- net requests stay uncommitted in this test: nothing reaches the network.
-select vault.create_secret('https://aaaaaaaaaaaaaaaaaaaa.supabase.co','project_url');
-select vault.create_secret('synthetic-hook','push_hook_secret');
 select push_private.wake('{"sweep":"pending"}');
 select ok(exists(select from net.http_request_queue where
     headers->>'x-hook-secret' = push_private.signature('synthetic-hook',
