@@ -138,10 +138,10 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(line.label.hasPrefix("Day line,"), "Capture must show the full-day axis")
     if ax5 { XCTAssertGreaterThan(line.frame.height, 78) }
     let scroll = app.scrollViews.firstMatch
-    var layout = try TodayLayout(snapshot: app.snapshot())
+    var layout = try TodayLayout.settled(in: app)
     for _ in 0..<8 where !layout.viewport.contains(line.frame) {
       drag(scroll, from: 0.65, to: 0.48)
-      layout = try TodayLayout(snapshot: app.snapshot())
+      layout = try TodayLayout.settled(in: app)
     }
     XCTAssertTrue(layout.viewport.contains(line.frame), "Day line must be fully visible")
     let mode = ax5 ? "ax" : palette.rawValue
