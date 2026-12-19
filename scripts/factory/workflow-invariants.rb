@@ -35,6 +35,10 @@ module FactoryWorkflowInvariants
     "supabase-deploy.yml" => { "deploy" => %w[supabase SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD] },
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "agent-qa.yml" => { "qa" => %w[factory COPILOT_GITHUB_TOKEN] },
+    # Owner 2026-12-17: always latest. Copilot token lists and probes models; the App opens the bump PR.
+    "factory-models.yml" => {
+      "resolve" => %w[factory COPILOT_GITHUB_TOKEN], "propose" => %w[factory-write FACTORY_APP_PRIVATE_KEY]
+    },
     "factory-controller.yml" => {
       "assign" => %w[factory-assign GH_AW_AGENT_TOKEN], "repair" => %w[factory-assign GH_AW_AGENT_TOKEN],
       "enable" => %w[factory-write FACTORY_APP_PRIVATE_KEY], "autonomy" => %w[factory-write FACTORY_APP_PRIVATE_KEY],

@@ -2,6 +2,51 @@ import XCTest
 
 extension ShippedFlowsTests {
   @MainActor
+  func widgetLatestFeed(_ tour: QATour) {
+    tour.launch("light", extra: ["-qaWidget", "YES", "-bottleVolumeUnit", "milliliters"])
+    tour.step("widget-latest-feed") {
+      let app = tour.app
+      let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+      try tour.require(app.buttons["logBottle"])
+      XCUIDevice.shared.press(.home)
+      try addHomeWidget(.small, on: springboard)
+      let empty = section("No entries yet.", on: springboard)
+      try tour.check(empty.waitForExistence(timeout: 30), "Installed widget did not start empty")
+
+      app.activate()
+      try tour.press(app.buttons["logBottle"])
+      try tour.press(app.buttons["amountChip120"])
+      let savedAfter = Date()
+      try tour.press(app.buttons["saveBottle"])
+      try tour.require(tour.banner("Bottle saved on this iPhone"))
+      let todayFeed = tour.element("lastFeed")
+      try tour.require(todayFeed)
+      try tour.check(todayFeed.label.contains("120"), "Today did not show the saved bottle")
+
+      let note = "Sample widget note"
+      try tour.press(app.buttons["addNote"])
+      let field = tour.element("noteText")
+      try tour.press(field)
+      field.typeText(note)
+      try tour.press(app.buttons["entrySave"])
+      try tour.require(tour.banner("Note saved on this iPhone"))
+
+      XCUIDevice.shared.press(.home)
+      let feed = section("Last feed", on: springboard)
+      try tour.check(feed.waitForExistence(timeout: 60), "Installed widget did not show the feed")
+      try tour.check(!empty.exists, "Widget still shows an empty journal")
+      let age = feed.label.firstMatch(of: /\b(just now|(\d+) min ago)\b/)
+      let minutes = age.flatMap { Int($0.2 ?? "0") }
+      let elapsed = Int(Date().timeIntervalSince(savedAfter) / 60)
+      try tour.check(
+        minutes.map { $0 <= elapsed } == true, "Expected recent feed time: \(feed.label)")
+      let privateDetails = springboard.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS %@ OR label MATCHES %@", note, #".*\d\s*(mL|oz)\b.*"#))
+      try tour.check(!privateDetails.firstMatch.exists, "Widget exposed a bottle amount or note")
+    }
+  }
+
+  @MainActor
   func widgetLinks(_ tour: QATour) throws {
     let app = tour.app
     try tour.check(tour.tab("Timeline").isSelected, "Expected Timeline before widget URL")

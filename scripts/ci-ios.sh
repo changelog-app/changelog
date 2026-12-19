@@ -5,6 +5,8 @@
 #   ci-ios.sh extract test|screens    copy each shard's validated screenshots to $RUNNER_TEMP/quick-log-shots
 #   ci-ios.sh failures test|screens   export XCTest failure attachments to $RUNNER_TEMP/ci-ios-failure
 set -euo pipefail
+# shellcheck source=scripts/app-group.sh
+source "$(dirname "${BASH_SOURCE[0]}")/app-group.sh"
 
 suite=QuickLogUITests/QuickLogScreenshotTests
 night_ax_test=$suite/testSyntheticQuickLogNightAX
@@ -18,31 +20,6 @@ bundles() {
     screens) echo QuickLogNightAX QuickLogDark QuickLogContrast Widget ;;
     *) exit 2 ;;
   esac
-}
-
-# Widgets read the journal through the App Group: Xcode links simulator entitlements into the executable
-# only when it signs (#313), so check both bundles before any capture.
-check_app_group() {
-  local app="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" arch
-  arch="$(uname -m)"
-  for bundle in "$app" "$app/PlugIns/ChangelogWidgets.appex"; do
-    codesign --verify "$bundle"
-    executable="${bundle##*/}"
-    if ! xcrun llvm-objdump --macho --arch="$arch" --no-leading-headers \
-      --section=__TEXT,__entitlements "$bundle/${executable%.*}" | python3 -I -c '
-import plistlib, sys
-# Mach-O dumps print arm64 data as little-endian words, with any tail as bytes.
-data = b"".join(
-    bytes.fromhex(word)[::(-1 if len(word) == 8 else 1)]
-    for line in sys.stdin for word in line.split()[1:]
-)
-groups = plistlib.loads(data).get("com.apple.security.application-groups", []) if data else []
-sys.exit("group.com.kivarsha.changelog" not in groups)
-'; then
-      echo "::error::$executable lacks the widget App Group in its simulator entitlements."
-      exit 1
-    fi
-  done
 }
 
 pick_simulator() {
@@ -83,7 +60,7 @@ run_shard() {
               -destination "platform=iOS Simulator,id=$sim_udid")
   if [[ "$shard" == screens ]]; then
     build_args+=(-derivedDataPath "$RUNNER_TEMP/derived"
-                 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)
+                 "${simulator_signing_args[@]}")
   else
     build_args+=(CODE_SIGNING_ALLOWED=NO)
   fi
@@ -101,7 +78,7 @@ run_shard() {
   # UI test still waits ~7-11 min for migration per runner, runs 49780087643, 49794305943).
   xcodebuild "${build_args[@]}" build-for-testing
   if [[ "$shard" == screens ]]; then
-    check_app_group
+    check_app_group "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app"
     echo "signed_build_ready=true" >> "${GITHUB_OUTPUT:-/dev/null}"
   fi
   xcrun simctl boot "$sim_udid"

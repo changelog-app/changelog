@@ -25,14 +25,15 @@ TRIGGERS = (
     "App/", "Packages/", "Controls/", "Shared/", "Widgets/", "QATour/", "AppTests/", "QuickLogUITests/",
     "ControlIntentTests/", "Config/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
     "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
-    "scripts/screenshot-sets/", "scripts/capture-feed-timer.sh",
+    "scripts/app-group.sh", "scripts/screenshot-sets/", "scripts/capture-feed-timer.sh",
 )
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths that render (dark, night-AX, contrast, widget captures). Data 2026-12-18: 26 of the last 30 idea PRs touched
 # one. App/Controls/Shared Swift counts when it declares something that draws; tests/test_ci_paths.py pins this.
 SCREENS = ("QuickLogUITests/", "Widgets/", "App/Pebble/", "Config/", "project.yml", "Package.resolved",
            ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
-           "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/screenshot-sets/")
+           "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/app-group.sh",
+           "scripts/screenshot-sets/")
 TIMER = ("App/FeedTimers.swift", "App/FeedTimerPlan.swift", "Shared/FeedTimerAttributes.swift",
          "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh")
 DRAWS = re.compile(r":\s*(?:[\w.]+,\s*)*(?:View|ViewModifier|ButtonStyle|PrimitiveButtonStyle|LabelStyle|ToggleStyle|Shape"

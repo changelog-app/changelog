@@ -109,8 +109,9 @@ jobs:
             .github/workflows/*.lock.yml
           zizmor --offline .github/workflows
       - name: Verify the gh-aw locks
+        # All four: model bump PRs from the factory App auto-merge on this proof (owner 2026-12-17).
         run: |
-          for workflow in factory-planner factory-review; do
+          for workflow in factory-planner factory-review factory-diagnose factory-qa-judge; do
             gh-aw compile "$workflow" \
               --action-tag 8320375318b28229673a6b518c5208d774f7f30c \
               --no-check-update --no-logo --actionlint=false --zizmor=false

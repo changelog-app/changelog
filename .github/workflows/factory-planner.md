@@ -46,7 +46,7 @@ tools:
   cli-proxy: false
 safe-outputs:
   threat-detection:
-    model: gpt-6.2-astra
+    model: gpt-6.3-astra
   report-failed-jobs: false
   report-failure-as-issue: false
   create-issue: false
@@ -291,7 +291,7 @@ Assign no one. Take no other actions.
 
 ## agent: `plan-critic`
 ---
-model: gpt-6.2-astra
+model: gpt-6.3-astra
 description: Attacks a draft factory plan before it is published
 # No tools: custom tools cannot cross from the Chat Completions parent to a /responses model.
 tools: []

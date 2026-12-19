@@ -3,6 +3,8 @@
 # Writes PNGs + manifest.json to QA_TOUR_DIR. Step failures are evidence, not job failures;
 # only a broken harness (build, crash, no manifest) fails.
 set -euo pipefail
+# shellcheck source=scripts/app-group.sh
+source "$(dirname "${BASH_SOURCE[0]}")/app-group.sh"
 out="${QA_TOUR_DIR:?}"
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 mkdir -p "$out"
@@ -99,8 +101,9 @@ xcrun simctl spawn "$udid" defaults write com.apple.assistant.support "Assistant
 echo "QA tour on $sim_name, iOS $sim_os ($udid)"
 
 args=(-project Changelog.xcodeproj -scheme Changelog -destination "platform=iOS Simulator,id=$udid"
-      -onlyUsePackageVersionsFromResolvedFile -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO)
+      -onlyUsePackageVersionsFromResolvedFile -derivedDataPath "$RUNNER_TEMP/qa-derived" "${simulator_signing_args[@]}")
 xcodebuild "${args[@]}" -quiet build-for-testing
+check_app_group "$RUNNER_TEMP/qa-derived/Build/Products/Debug-iphonesimulator/Changelog.app"
 export TEST_RUNNER_QA_TOUR_COMMIT="${GITHUB_SHA:-local}"
 export TEST_RUNNER_QA_TOUR_DEVICE="$sim_name, iOS $sim_os"
 xcrun simctl ui "$udid" appearance light

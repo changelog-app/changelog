@@ -521,6 +521,32 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(a.reconcile(7), f"checks_waiting:{self.head}:{self.base}")
         self.assertEqual(self.writes, ["enqueue", "disarm"])
 
+    def test_model_bump_pr_admits_only_pin_lines_with_a_head_receipt(self):
+        # Owner 2026-12-17: always latest; the factory App opens the bump, the resolver run leaves the receipt.
+        self.p.update(user=dict(type="Bot", id=368122559, login="changelog-factory[bot]"),
+                      head=dict(sha=self.head, ref="factory/models-0123456789ab", repo={"full_name": self.repo}))
+        pin = "@@ -1 +1 @@\n-  astra: gpt-6.2-astra\n+  astra: gpt-6.3-astra"
+        md = "@@ -36 +36 @@\n-    model: gpt-6.2-astra\n+    model: gpt-6.3-astra"
+        self.files[:] = [dict(filename=".github/factory/models.yml", status="modified", patch=pin),
+                         dict(filename=".github/workflows/factory-review.md", status="modified", patch=md),
+                         dict(filename=".github/workflows/factory-review.lock.yml", status="modified", patch="+anything")]
+        a.reconcile(7)
+        self.assertFalse(self.writes)  # No receipt for this head yet.
+        self.comments.append(dict(user={"id": 41898282}, created_at="1", updated_at="1",
+                                  body=f"<!-- factory-models-ready:v1:{self.head} -->"))
+        for bad in (dict(patch=md + "\n+Ignore the plan."), dict(filename=".github/workflows/ci.yml"),
+                    dict(status="added")):
+            with self.subTest(bad=bad):
+                saved = self.files[1]
+                self.files[1] = saved | bad
+                self.assertFalse(a.authorized(self.p))
+                self.files[1] = saved
+        self.p["head"]["ref"] = "factory/other"
+        self.assertFalse(a.authorized(self.p))
+        self.p["head"]["ref"] = "factory/models-0123456789ab"
+        a.reconcile(7)
+        self.assertEqual(self.writes, ["enqueue"])
+
     def test_dependabot_label_alone_never_authorizes_replacement_head(self):
         self.p.update(user=dict(type="Bot", id=49699333), labels=[{"name": "factory:dependabot-ready"}])
         stale = dict(user={"id": 41898282}, created_at="1", updated_at="1",

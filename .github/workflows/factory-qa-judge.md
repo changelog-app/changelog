@@ -21,7 +21,7 @@ permissions:
   issues: read
 engine:
   id: copilot
-  model: gpt-6.2-astra
+  model: gpt-6.3-astra
 model-routing: false
 network: {}
 tools:
@@ -30,7 +30,7 @@ tools:
   cli-proxy: false
 safe-outputs:
   threat-detection:
-    model: gpt-6.2-astra
+    model: gpt-6.3-astra
   report-failed-jobs: false
   report-failure-as-issue: false
   create-issue:
