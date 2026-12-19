@@ -61,8 +61,9 @@ final class ShippedFlowsTests: XCTestCase {
     shortcuts(tour)
     privacy(tour)
     huckleberry(tour)
-    // Restore changes the shared display units; the pump tour sets its own baseline.
+    // Restore changes the shared display units; both later tours set their own baseline.
     backup(tour)
+    widgetLatestFeed(tour)
     pumpStopOunces(tour)
     try tour.finish()
   }

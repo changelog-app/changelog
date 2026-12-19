@@ -125,6 +125,32 @@ class JudgeIdeaTests(unittest.TestCase):
 
 
 class JudgeSupportTests(unittest.TestCase):
+    def test_prepare_signs_and_rejects_missing_app_group_before_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, body in {
+                "xcodegen": "exit 0",
+                "xcodebuild": 'printf "%s\\n" "$@" > "$RUNNER_TEMP/build-args"',
+                "codesign": 'printf "%s\\n" "${2##*/}" >> "$RUNNER_TEMP/verified"',
+                "xcrun": '[ "$1" = llvm-objdump ] || touch "$RUNNER_TEMP/simctl-called"',
+            }.items():
+                stub = root / name
+                stub.write_text(f"#!/bin/sh\n{body}\n")
+                stub.chmod(0o755)
+            result = subprocess.run(
+                ["bash", str(ROOT / "scripts/agent-qa.sh"), "prepare"], cwd=ROOT,
+                env=os.environ | {"RUNNER_TEMP": tmp, "PATH": f"{tmp}:{os.environ['PATH']}"},
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Changelog.app lacks the widget App Group", result.stdout)
+            self.assertEqual((root / "verified").read_text().splitlines(), ["Changelog.app"])
+            self.assertFalse((root / "simctl-called").exists())
+            self.assertLessEqual(
+                {"CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-", "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM="},
+                set((root / "build-args").read_text().splitlines()),
+            )
+
     def test_collect_reads_the_qa_artifact_and_open_titles(self):
         report = {"version": 1, "flows": [{"flow": "Bottle", "persona": "parent", "verdict": "broken", "steps": []}]}
         archive = io.BytesIO()

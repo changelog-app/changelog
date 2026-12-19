@@ -1,18 +1,6 @@
 import XCTest
 
 final class WidgetScreenshotTests: XCTestCase {
-  private enum HomeSize: String, CaseIterable {
-    case small, medium, large
-
-    var galleryPage: Int {
-      switch self {
-      case .small: 0
-      case .medium: 1
-      case .large: 2
-      }
-    }
-  }
-
   @MainActor
   func testSyntheticWidgets() throws {
     let app = try launchOnFreshSimulator(
@@ -139,44 +127,11 @@ final class WidgetScreenshotTests: XCTestCase {
     }
   }
 
-  /// Let SpringBoard finish redrawing after an editor, appearance, or screen change.
-  @MainActor
-  private func settle() {
-    _ = XCTWaiter.wait(for: [XCTestExpectation(description: "redraw")], timeout: 2)
-  }
-
   @MainActor
   private func assertNoWidget(on springboard: XCUIApplication) {
     XCTAssertFalse(label("Care times", on: springboard).exists, "Care times already placed")
     XCTAssertFalse(section("Diaper", on: springboard).exists, "Care times already shows data")
     XCTAssertFalse(emptyWidget(on: springboard).exists, "Care times already placed without data")
-  }
-
-  @MainActor
-  private func addHomeWidget(_ size: HomeSize, on springboard: XCUIApplication) throws {
-    springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
-      .press(forDuration: 1.5)
-    let done = label("Done", on: springboard)
-    _ = done.wait(for: \.isHittable, toEqual: true, timeout: 10)
-    try requireVisible(done, "Done", on: springboard, family: "home", wait: false)
-    let addWidget = label("Add Widget", on: springboard)
-    try openMenu("Edit", revealing: addWidget, step: "Add Widget", on: springboard, family: "home")
-    addWidget.tap()
-    let search = springboard.searchFields.firstMatch
-    try requireVisible(search, "widget gallery search", on: springboard, family: "home")
-    search.tap()
-    search.typeText("Changelog")
-    try tapGalleryResult(on: springboard, family: "home")
-    let add = label("Add Widget", on: springboard)
-    try requireVisible(add, "widget size chooser", on: springboard, family: size.rawValue)
-    let right = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
-    let left = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-    for _ in 0..<size.galleryPage {
-      right.press(forDuration: 0.05, thenDragTo: left)
-      settle()
-    }
-    try tap("Add Widget", on: springboard, family: "home")
-    try tap("Done", on: springboard, family: "home")
   }
 
   @MainActor
@@ -231,77 +186,10 @@ final class WidgetScreenshotTests: XCTestCase {
     }
   }
 
-}
-
-extension WidgetScreenshotTests {
-  @MainActor
-  private func section(_ title: String, on springboard: XCUIApplication) -> XCUIElement {
-    springboard.descendants(matching: .any)
-      .matching(NSPredicate(format: "label CONTAINS[c] %@", title)).firstMatch
-  }
-
   @MainActor
   private func emptyWidget(on springboard: XCUIApplication) -> XCUIElement {
     let predicate = NSPredicate(
       format: "label CONTAINS %@ OR label CONTAINS %@", "No entries yet.", "Unavailable")
     return springboard.descendants(matching: .any).matching(predicate).firstMatch
-  }
-
-  @MainActor
-  private func label(_ name: String, on springboard: XCUIApplication) -> XCUIElement {
-    let pattern = "\\s*\(NSRegularExpression.escapedPattern(for: name))\\s*"
-    return springboard.descendants(matching: .any)
-      .matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch
-  }
-
-  @MainActor
-  private func tapGalleryResult(on springboard: XCUIApplication, family: String) throws {
-    let result = springboard.descendants(matching: .any).matching(
-      NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "Changelog", "Care times")
-    )
-    _ = result.firstMatch.waitForExistence(timeout: 10)
-    let visible = result.allElementsBoundByIndex.first(where: \.isHittable) ?? result.firstMatch
-    try requireVisible(
-      visible, "Changelog / Care times gallery result", on: springboard, family: family, wait: false
-    )
-    visible.tap()
-  }
-
-  @MainActor
-  private func openMenu(
-    _ name: String, revealing destination: XCUIElement, step: String,
-    on springboard: XCUIApplication, family: String
-  ) throws {
-    let trigger = label(name, on: springboard)
-    _ = trigger.wait(for: \.isHittable, toEqual: true, timeout: 10)
-    try requireVisible(trigger, name, on: springboard, family: family, wait: false)
-    settle()
-    for _ in 0..<3 {
-      if destination.exists { break }
-      guard trigger.exists, trigger.isHittable else { break }
-      trigger.tap()
-      if destination.waitForExistence(timeout: 5) { break }
-    }
-    try requireVisible(destination, step, on: springboard, family: family, wait: false)
-  }
-
-  @MainActor
-  private func tap(_ name: String, on springboard: XCUIApplication, family: String) throws {
-    let element = label(name, on: springboard)
-    try requireVisible(element, name, on: springboard, family: family)
-    element.tap()
-  }
-
-  @MainActor
-  private func requireVisible(
-    _ element: XCUIElement, _ step: String, on springboard: XCUIApplication, family: String,
-    wait: Bool = true
-  ) throws {
-    let exists = wait ? element.waitForExistence(timeout: 10) : element.exists
-    guard exists, element.isHittable else {
-      let message = "Could not place \(family): \(step)\n\(springboard.debugDescription)"
-      XCTFail(message)
-      throw CocoaError(.featureUnsupported)
-    }
   }
 }

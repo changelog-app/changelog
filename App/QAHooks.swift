@@ -12,7 +12,6 @@
     private static let journal = directory.map {
       Journal(url: $0.appending(path: "CareJournal/events.jsonl"))
     }
-    private static let publisher = SnapshotPublisher.disabled
     private static let fixedDate: Date? = {
       guard journal != nil, let text = defaults.string(forKey: "qaNow") else { return nil }
       let formatter = DateFormatter()
@@ -53,7 +52,8 @@
     static func makeStore() -> QuickLogStore {
       guard let journal, let directory else { return QuickLogStore(journal: CareJournal.shared) }
       let store = QuickLogStore(
-        source: .local(journal), widgetPublisher: publisher,
+        source: .local(journal),
+        widgetPublisher: defaults.bool(forKey: "qaWidget") ? .live : .disabled,
         accountFiles: AccountJournalFiles(directory: directory))
       store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
       return store
@@ -64,7 +64,7 @@
     static func shortcutReply() async -> String? {
       guard let journal, let shortcut = defaults.string(forKey: "qaShortcut") else { return nil }
       let environment = ShortcutEnvironment(
-        journal: journal, defaults: defaults, publisher: publisher)
+        journal: journal, defaults: defaults, publisher: .disabled)
       switch shortcut {
       case "bottle":
         var intent = LogBottleIntent()

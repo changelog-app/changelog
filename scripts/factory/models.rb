@@ -1,11 +1,19 @@
 # frozen_string_literal: true
 
+require "json"
 require "yaml"
 
-# One pinned model per factory role; workflows must match the policy file.
+# Roles pin a model family; `families` holds each family's pinned version (owner 2026-12-17: always latest; the
+# daily resolver bumps it). Workflows must match the resolved models.
 module FactoryModels
   ROLES = %w[planner plan_critic threat_detection implementer implementer_sensitive build_critic dependabot qa_agent qa_judge].freeze
-  MODEL = /\A[a-z0-9][a-z0-9.-]{0,63}(?:\?effort=(?:low|medium|high))?\z/
+  # Cross-family pairs: Opus plans, Astra attacks the plan; GPT builds, Sonnet critiques the build. No cheap tiers.
+  FAMILIES = {
+    "opus" => /\Aclaude-opus-\d+(?:\.\d+)*\z/, "sonnet" => /\Aclaude-sonnet-\d+(?:\.\d+)*\z/,
+    "astra" => /\Agpt-\d+(?:\.\d+)*-astra\z/, "sol" => /\Agpt-\d+(?:\.\d+)*-sol\z/
+  }.freeze
+  ROLE = /\A(#{FAMILIES.keys.join("|")})(\?effort=(?:low|medium|high))?\z/
+  PIN = /^(\s*model: )(\S+)$/
   # Workflow file => role => where the model is pinned.
   PINS = {
     "factory-planner.md" => { "planner" => "engine", "threat_detection" => "detector", "plan_critic" => "plan-critic" },
@@ -15,12 +23,51 @@ module FactoryModels
     "factory-qa-judge.md" => { "qa_judge" => "engine", "threat_detection" => "detector" }
   }.freeze
 
-  def self.load(path)
+  def self.config(path)
     config = YAML.safe_load_file(path, aliases: false)
-    roles = config.is_a?(Hash) && config.keys == ["roles"] ? config["roles"] : nil
-    raise ArgumentError, "invalid model configuration" unless roles.is_a?(Hash) && roles.keys.sort == ROLES.sort &&
-      roles.values.all? { |model| model.is_a?(String) && MODEL.match?(model) }
-    roles
+    families, roles = config.values_at("families", "roles") if config.is_a?(Hash) && config.keys == %w[families roles]
+    raise ArgumentError, "invalid model configuration" unless families.is_a?(Hash) &&
+      families.keys.sort == FAMILIES.keys.sort && families.all? { |f, m| m.is_a?(String) && FAMILIES[f].match?(m) } &&
+      roles.is_a?(Hash) && roles.keys.sort == ROLES.sort && roles.values.all? { |r| r.is_a?(String) && ROLE.match?(r) }
+    [families, roles]
+  end
+
+  def self.load(path)
+    families, roles = config(path)
+    roles.transform_values { |r| ROLE.match(r).then { |m| families.fetch(m[1]) + m[2].to_s } }
+  end
+
+  def self.family(model)
+    FAMILIES.find { |_, pattern| pattern.match?(model.sub(/\?.*\z/, "")) }&.first
+  end
+
+  # Rewrites the families block in place; text edit keeps the comments.
+  def self.set(path, changes)
+    families, = config(path)
+    raise ArgumentError, "invalid family change" unless changes.is_a?(Hash) &&
+      changes.all? { |f, m| families.key?(f) && m.is_a?(String) && FAMILIES[f].match?(m) }
+    text = changes.reduce(File.read(path)) do |out, (f, m)|
+      out.sub(/^  #{f}: #{Regexp.escape(families[f])}$/) { "  #{f}: #{m}" }
+    end
+    File.write(path, text)
+    raise ArgumentError, "family change did not apply" unless config(path).first == families.merge(changes)
+  end
+
+  # Regenerates every workflow model line from the families.
+  def self.write(path, root)
+    families, = config(path)
+    PINS.each_key do |file|
+      target = File.join(root, ".github/workflows", file)
+      text = File.read(target).gsub(PIN) do
+        prefix, model = Regexp.last_match(1), Regexp.last_match(2)
+        name = family(model)
+        raise ArgumentError, "#{file}: model outside every family" unless name
+        prefix + families.fetch(name) + model[/\?.*\z/].to_s
+      end
+      File.write(target, text)
+    end
+    errors = check(load(path), root)
+    raise ArgumentError, errors.join("\n") unless errors.empty?
   end
 
   def self.pinned(text)
@@ -45,15 +92,19 @@ end
 
 if $PROGRAM_NAME == __FILE__
   begin
-    roles = FactoryModels.load(ARGV.fetch(0))
-    if ARGV[1] == "--check"
-      errors = FactoryModels.check(roles, ARGV.fetch(2, "."))
+    path = ARGV.fetch(0)
+    case ARGV[1]
+    when "--check"
+      errors = FactoryModels.check(FactoryModels.load(path), ARGV.fetch(2, "."))
       warn(errors.join("\n")) unless errors.empty?
       exit(errors.empty? ? 0 : 1)
+    when "--families" then puts JSON.generate(FactoryModels.config(path).first)
+    when "--set" then FactoryModels.set(path, JSON.parse(ARGV.fetch(2)))
+    when "--write" then FactoryModels.write(path, ARGV.fetch(2, "."))
+    else puts FactoryModels.load(path).fetch(ARGV.fetch(1))
     end
-    puts roles.fetch(ARGV.fetch(1))
-  rescue ArgumentError, KeyError, Psych::Exception, Errno::ENOENT
-    warn "Invalid factory model policy."
+  rescue ArgumentError, KeyError, JSON::ParserError, Psych::Exception, Errno::ENOENT => e
+    warn(e.is_a?(ArgumentError) && e.message.start_with?("factory-") ? e.message : "Invalid factory model policy.")
     exit 1
   end
 end

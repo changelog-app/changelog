@@ -56,6 +56,8 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   workflow, not polling; controller no-self-dispatch (ADR 0010, 0013) holds.
 
 ## Consequences
+- Agent QA and the QA tour sign simulator builds ad hoc and verify both App
+  Group entitlements. Unsigned builds cannot publish or read widget snapshots.
 - A dedicated, non-required CI job publishes deterministic `qa-tour`
   evidence nightly on main tip (owner 2026-12-18 Mac budget) or on dispatch.
   Flow failures stay in the manifest; missing evidence fails validation.
