@@ -20,13 +20,15 @@ proof of enforcement.
   reject the whole file if a row is malformed. Show counts and dates before
   confirmation. Never log file names, row contents or notes. Use only synthetic
   exports for tests and screenshots.
-- Anyone viewing a medium or large Home Screen widget can see feed details.
-  The large widget also reveals today's totals and up to five recent entry kinds and times.
+- Home Screen widgets reveal up to 48 feed and diaper marks from the last 12 hours.
+  VoiceOver can read the last bottle amount, nursing side and diaper kind on all sizes.
+  The large widget also reveals today's totals.
   Lock Screen and StandBy expose feed and diaper times only. Mark all care values
   `privacySensitive` for system redaction. Gallery previews use synthetic data.
   The extension cannot read the private journal. Its local App Group file holds only
   the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
-  pumps, growth, names and milk type. The file stays unreadable until first unlock
+  growth, names, milk type and all pump data except the running pump start.
+  Care times never displays pumps. The file stays unreadable until first unlock
   after restart and is excluded from backups. The remote widget summary still returns times only.
 - On internal TestFlight builds, a locked Control Center can reveal whether nursing is running.
   If locked logging works after first unlock, anyone holding the phone can log care through a configured control.

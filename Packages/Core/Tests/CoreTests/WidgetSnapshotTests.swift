@@ -94,6 +94,26 @@ struct WidgetSnapshotTests {
     #expect(try JSONDecoder().decode(WidgetSnapshot.self, from: data) == snapshot)
   }
 
+  @Test func practiceNeverPublishesMarksOrPumpDetails() throws {
+    let summary = Summary(events: [
+      CareEvent(date: midnight, kind: .diaper(.mixed)),
+      CareEvent(date: midnight, kind: .pumpStart),
+      CareEvent(date: midnight, kind: .nursingStart(side: .left)),
+    ])
+    let practice = WidgetSnapshot(practiceSummary: summary, generatedAt: midnight)
+    #expect(practice.marks == nil && practice.lastDiaperKind == nil)
+    #expect(practice.runningPumpStart == nil && practice.visibleMarks(now: midnight).isEmpty)
+    #expect(WidgetSnapshot(summary: summary, generatedAt: midnight, practice: true) == practice)
+    let old = Data(
+      """
+      {"generatedAt":0,"practice":true,"lastDiaperKind":"mixed","runningPumpStart":0,
+       "recent":[{"date":0,"kind":"diaper"}],"marks":[{"date":0,"kind":"diaper"}]}
+      """.utf8)
+    let decoded = try JSONDecoder().decode(WidgetSnapshot.self, from: old)
+    #expect(decoded.visibleMarks(now: decoded.generatedAt).isEmpty)
+    #expect(decoded.runningPumpStart == nil && decoded.lastDiaperKind == nil)
+  }
+
   @Test(arguments: [false, true])
   func stoppedFeedUsesLatestStartNotStop(bottleIsLater: Bool) {
     let nursing = CareEvent(date: midnight, kind: .nursingStart(side: .left))
@@ -127,10 +147,10 @@ struct WidgetSnapshotTests {
     )
     let pump = CareEvent(
       date: generatedAt, kind: .pump(amount: .init(value: 75, unit: .milliliters), duration: 60))
-    let summary = Summary(events: [nursing, bottle, diaper, pump, note, growth, edit])
+    let pumping = CareEvent(date: generatedAt, kind: .pumpStart)
+    let summary = Summary(events: [nursing, bottle, diaper, pump, pumping, note, growth, edit])
     let snapshot = WidgetSnapshot(
-      summary: summary, generatedAt: generatedAt, intervalMinutes: 90, volumeUnit: .fluidOunces,
-      practice: true)
+      summary: summary, generatedAt: generatedAt, intervalMinutes: 90, volumeUnit: .fluidOunces)
     let data = try JSONEncoder().encode(snapshot)
     let decoder = JSONDecoder()
     let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -138,6 +158,7 @@ struct WidgetSnapshotTests {
       Set(fields.keys) == [
         "runningFeedStart", "lastFeedStart", "lastDiaper", "generatedAt", "runningFeedSide",
         "lastFeed", "today", "recent", "volumeUnit", "practice",
+        "marks", "runningPumpStart", "lastDiaperKind",
       ])
     let lastFeed = try #require(fields["lastFeed"] as? [String: Any])
     #expect(Set(lastFeed.keys) == ["date", "kind", "amount"])
@@ -145,12 +166,17 @@ struct WidgetSnapshotTests {
     #expect(Set(today.keys) == ["day", "feeds", "bottleTotal", "wet", "dirty"])
     let recent = try #require(fields["recent"] as? [[String: Any]])
     #expect(recent.allSatisfy { Set($0.keys) == ["date", "kind"] })
+    let marks = try #require(fields["marks"] as? [[String: Any]])
+    #expect(marks.allSatisfy { Set($0.keys) == ["date", "kind"] })
+    #expect(snapshot.marks?.map(\.kind) == [.bottle, .diaper])
+    #expect(snapshot.runningPumpStart == pumping.date)
+    #expect(snapshot.lastDiaperKind == .wet)
     #expect(snapshot.recent?.map(\.kind) == [.diaper, .bottle, .nursing])
     #expect(snapshot.runningFeedSide == .right)
     #expect(snapshot.lastFeed?.amount == 20)
     #expect(snapshot.nextFeedAround == nil)
     #expect(snapshot.volumeUnit == .fluidOunces)
-    #expect(snapshot.practice == true)
+    #expect(snapshot.practice == false)
     #expect(try decoder.decode(WidgetSnapshot.self, from: data) == snapshot)
   }
 
@@ -166,6 +192,60 @@ struct WidgetSnapshotTests {
     #expect(snapshot.lastFeed == nil && snapshot.recent == nil)
     #expect(snapshot.today(on: snapshot.generatedAt) == nil)
     #expect(snapshot.volumeUnit == nil && snapshot.practice == nil)
+    #expect(snapshot.marks == nil && snapshot.lastDiaperKind == nil)
+    #expect(snapshot.runningPumpStart == nil)
+  }
+}
+
+extension WidgetSnapshotTests {
+  @Test func marksUseClosedStartWindowAndAgeOffWithoutSaving() throws {
+    let start = midnight - 43_200
+    let nursing = CareEvent(date: start, kind: .nursingStart(side: .left))
+    let summary = Summary(events: [
+      CareEvent(date: start - 1, kind: .diaper(.dirty)),
+      nursing, CareEvent(date: start + 60, kind: .nursingStop(startID: nursing.id)),
+      CareEvent(date: midnight, kind: .diaper(.mixed)),
+      CareEvent(date: midnight + 1, kind: .bottle(amount: nil)),
+    ])
+    let snapshot = WidgetSnapshot(summary: summary, generatedAt: midnight)
+    #expect(snapshot.marks?.map(\.date) == [start, midnight])
+    #expect(snapshot.marks?.first?.side == .left)
+    #expect(snapshot.lastDiaperKind == .mixed)
+    #expect(snapshot.visibleMarks(now: midnight + 60).map(\.date) == [midnight])
+    let data = try JSONEncoder().encode(snapshot)
+    let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let marks = try #require(fields["marks"] as? [[String: Any]])
+    #expect(Set(marks[0].keys) == ["date", "kind", "side"])
+  }
+
+  @Test func onlyNewest48MarksSurviveCreationAndDecoding() throws {
+    let events = (1...50).map {
+      CareEvent(date: Date(timeIntervalSinceReferenceDate: Double($0)), kind: .diaper(.wet))
+    }
+    let now = try #require(events.last?.date)
+    let full = WidgetSnapshot(summary: Summary(events: events), generatedAt: now)
+    #expect(full.marks?.map(\.date) == events.suffix(48).map(\.date))
+    let rows = (1...50).map { #"{"date":\#($0),"kind":"diaper"}"# }.joined(separator: ",")
+    let data = Data(#"{"generatedAt":50,"marks":[\#(rows)]}"#.utf8)
+    #expect(try JSONDecoder().decode(WidgetSnapshot.self, from: data).marks == full.marks)
+  }
+
+  @Test func fallbackFiltersRecentAndNeverReplacesEmptyMarks() throws {
+    func decode(_ extra: String) throws -> WidgetSnapshot {
+      let data = Data(
+        """
+        {"generatedAt":0,"runningFeedStart":-30,\(extra)"recent":[
+          {"date":1,"kind":"bottle"},{"date":-30,"kind":"nursing"},
+          {"date":-60,"kind":"diaper"},{"date":-120,"kind":"nursing"},
+          {"date":-43201,"kind":"diaper"}]}
+        """.utf8)
+      return try JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    }
+    let now = Date(timeIntervalSinceReferenceDate: 0)
+    let marks = try decode("").visibleMarks(now: now)
+    #expect(marks.map(\.kind) == [.nursing, .diaper])
+    #expect(marks.first?.side == nil)
+    #expect(try decode(#""marks":[],"#).visibleMarks(now: now).isEmpty)
   }
 
   @Test func latestFiveAndLocalDayTotalsUseVisibleEntries() throws {

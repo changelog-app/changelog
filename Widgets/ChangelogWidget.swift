@@ -10,7 +10,7 @@ struct ChangelogWidget: Widget {
     }
     .pushHandler(CarePushHandler.self)
     .configurationDisplayName("Care times")
-    .description("See when the last feed started and when the last diaper was changed.")
+    .description("See the last 12 hours of feeds and diapers.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
   }
 }
@@ -25,31 +25,49 @@ private struct CarePushHandler: WidgetPushHandler {
 private struct CareWidgetView: View {
   @Environment(\.widgetFamily) private var family
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.showsWidgetContainerBackground) private var showsBackground
   let entry: CareWidgetEntry
 
   private var palette: PebblePalette { colorScheme == .dark ? .dark : .light }
 
   var body: some View {
-    content
-      .privacySensitive()
-      .widgetURL(CareWidgetFile.todayURL)
-      .containerBackground(
-        family == .accessoryRectangular ? Color.clear : palette.surfaceRaised, for: .widget)
-  }
-
-  @ViewBuilder private var content: some View {
-    switch entry.content {
-    case .ready(let snapshot):
-      CareWidgetFace(snapshot: snapshot, now: entry.date, family: family, palette: palette)
-    case .empty, .emptyDemo, .unavailable, .practiceUnavailable:
-      VStack(alignment: .leading) {
-        CareWidgetHeader(content: entry.content, family: family, palette: palette)
-        switch entry.content {
-        case .empty, .emptyDemo: Text("No entries yet.")
-        default: Text("Unavailable")
-        }
-      }
-      .accessibilityElement(children: .combine)
-    }
+    CareWidgetFace(
+      content: entry.content, now: entry.date, family: family, palette: palette,
+      standby: !showsBackground
+    )
+    .widgetURL(CareWidgetFile.todayURL)
+    .containerBackground(
+      family == .accessoryRectangular ? Color.clear : palette.surfaceRaised, for: .widget)
   }
 }
+
+#if DEBUG
+  private func previewEntry(_ state: SyntheticWidget) -> CareWidgetEntry {
+    let now = Calendar.current.date(bySettingHour: 14, minute: 41, second: 0, of: .now) ?? .now
+    return CareWidgetEntry(date: now, content: .ready(state.snapshot(now: now)))
+  }
+
+  #Preview(as: .systemSmall) {
+    ChangelogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    previewEntry(.dense)
+  }
+
+  #Preview(as: .systemMedium) {
+    ChangelogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    previewEntry(.dense)
+  }
+
+  #Preview(as: .systemLarge) {
+    ChangelogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    previewEntry(.dense)
+  }
+#endif

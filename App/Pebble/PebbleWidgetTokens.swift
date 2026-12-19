@@ -1,0 +1,74 @@
+import SwiftUI
+
+extension Pebble {
+  struct WidgetDayLine {
+    let width, height: CGFloat
+    let feedChip, diaperChip: CGFloat
+    let lift, labelHeight: CGFloat
+
+    var silhouette: Bool { feedChip < 15 }
+
+    static let small = WidgetDayLine(
+      width: 132, height: 40, feedChip: 14, diaperChip: 13, lift: 3, labelHeight: 0)
+    static let medium = WidgetDayLine(
+      width: 318, height: 54, feedChip: 18, diaperChip: 16, lift: 4, labelHeight: 13)
+    static let large = WidgetDayLine(
+      width: 294, height: 104, feedChip: 22, diaperChip: 20, lift: 6, labelHeight: 13)
+
+    static let nightBandFrom = 20, nightBandTo = 6
+    static let nightBandRadius: CGFloat = 5
+    static let nightBandOpacityLight = 0.55, nightBandOpacityDark = 0.7
+    static let pastWidth: CGFloat = 2, futureWidth: CGFloat = 1.2
+    static let futureDash: [CGFloat] = [2, 3]
+    static let futureOpacity = 0.8
+    static let tickHeight: CGFloat = 5, tickWidth: CGFloat = 1.1
+    static let tickOpacityPast = 0.4, tickOpacityFuture = 0.2
+    static let stemWidth: CGFloat = 1.4
+    static let chipRing: CGFloat = 1.5
+    static let chipGlyphRatio: CGFloat = 0.62
+    static let clusterCountRatio: CGFloat = 0.56
+    static let runBarRatio: CGFloat = 0.3, runBarMin: CGFloat = 4
+    static let nowDotRatio: CGFloat = 0.18, nowDotMin: CGFloat = 3
+    static let estimateMarkerInset: CGFloat = 1.5
+    static let estimateDash: [CGFloat] = [2.6, 2]
+    static let labelEveryHours = 3
+    static let labelNowClearance: TimeInterval = 50 * 60
+  }
+
+  struct HeadChip {
+    let small: CGFloat = 28
+    let medium: CGFloat = 32
+    let large: CGFloat = 40
+  }
+
+  struct Hero {
+    let small: CGFloat = 28
+    let medium: CGFloat = 24
+    let large: CGFloat = 26
+    let unitScale: CGFloat = 0.5
+    let unitSpaceEm: CGFloat = 0.5
+  }
+
+  struct Counter {
+    let chip: CGFloat = 26
+    let gap: CGFloat = 7
+    let columnGap: CGFloat = 4
+    let number: CGFloat = 19
+  }
+
+  enum Widget {
+    static let tight: CGFloat = 3
+    static let chipGap: CGFloat = 10
+    static let flexMinSmallMedium: CGFloat = 8, flexMinLarge: CGFloat = 12
+    static let groupGap: CGFloat = 16
+    static let trayGap: CGFloat = 8
+    static let buttonGap: CGFloat = 8
+    static let headChip = HeadChip()
+    static let hero = Hero()
+    static let largeTray: (radius: CGFloat, padding: EdgeInsets) = (
+      20, EdgeInsets(top: 11, leading: 12, bottom: 10, trailing: 12)
+    )
+    static let counter = Counter()
+    static let dynamicTypeCap: DynamicTypeSize = .xxLarge
+  }
+}
