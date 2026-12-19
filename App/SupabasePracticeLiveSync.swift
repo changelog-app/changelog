@@ -1,19 +1,28 @@
 import Core
+import WidgetKit
 
 extension SupabaseSyncTransport: PracticeListeningTransport {}
 
 extension PracticeLiveSync {
   convenience init() {
-    self.init { scope, caregiverID in
-      #if DEBUG && targetEnvironment(simulator)
-        guard !QAHooks.enabled else { return nil }
-      #endif
-      guard let client = SyncClient.shared else { return nil }
-      return SupabaseSyncTransport(client: client, scope: scope, caregiverID: caregiverID)
-    }
+    self.init(
+      publish: { events in
+        let changed = try CareWidgetFile.writePractice(events)
+        let selected = try CareWidgetFile.selectForPublication(.membershipPractice)
+        guard changed || selected else { return false }
+        WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+        return true
+      },
+      makeTransport: { scope, caregiverID in
+        #if DEBUG && targetEnvironment(simulator)
+          guard !QAHooks.enabled else { return nil }
+        #endif
+        guard let client = SyncClient.shared else { return nil }
+        return SupabaseSyncTransport(client: client, scope: scope, caregiverID: caregiverID)
+      })
   }
 
-  func observeAccounts(flow: CaregiverFlow) async {
+  func observeAccounts(flow: CaregiverFlow, onChange: () async -> Void) async {
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.enabled { return }
     #endif
@@ -24,6 +33,7 @@ extension PracticeLiveSync {
       if previous != flow.currentUser {
         previous = flow.currentUser
         await stop()
+        await onChange()
         await flow.refresh()
       }
     }

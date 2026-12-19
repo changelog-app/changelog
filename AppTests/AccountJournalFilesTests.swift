@@ -8,6 +8,9 @@ struct AccountJournalFilesTests {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let folder = directory.appending(path: "CareJournal")
+    let push = directory.appending(path: "PushDevice")
+    try FileManager.default.createDirectory(at: push, withIntermediateDirectories: true)
+    try Data("synthetic".utf8).write(to: push.appending(path: "test.json"))
     let url = folder.appending(path: "events.jsonl")
     let widget = directory.appending(path: "group")
     let files = AccountJournalFiles(directory: directory) { try CareWidgetFile.erase(in: widget) }
@@ -22,6 +25,8 @@ struct AccountJournalFilesTests {
     #expect(await original.save(.diaper(.wet)))
     await publisher.finishPublication()
     #expect(try CareWidgetFile.read(in: widget) != nil)
+    let practiceEvents = [CareEvent(kind: .diaper(.wet))]
+    #expect(try CareWidgetFile.writePractice(practiceEvents, in: widget, now: .now))
     let offline = UnconfiguredAccountService {
       try await original.cleanUpAccount(eraseThisIPhone: true)
     }
@@ -31,9 +36,10 @@ struct AccountJournalFilesTests {
     await reopened.refresh()
     #expect(reopened.entries.isEmpty)
     #expect(reopened.phase == .ready)
-    try LocalErase.verifyAbsent([folder])
+    try LocalErase.verifyAbsent([folder, push])
     await publisher.finishPublication()
     #expect(try CareWidgetFile.read(in: widget) == nil)
+    #expect(try CareWidgetFile.read(in: widget, practice: true) == nil)
     #expect(await reopened.save(.diaper(.dirty)))
     #expect(reopened.entries.count == 1)
     await publisher.finishPublication()

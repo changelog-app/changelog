@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct ChangelogApp: App {
+  @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
   var body: some Scene {
     WindowGroup {
       #if DEBUG
@@ -19,21 +20,14 @@ struct ChangelogApp: App {
 }
 
 private struct LocalJournalRoot: View {
-  @State private var store: QuickLogStore = {
-    #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.enabled { return QAHooks.makeStore() }
-      if let scenario = SyntheticSaveScenario.current {
-        return QuickLogStore(
-          journal: scenario.journal,
-          publisher: .disabled)
-      }
-    #endif
-    return QuickLogStore(journal: CareJournal.shared)
-  }()
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
-    PebbleRoot(store: store)
-      .task { try? await CareWidgetFile.select(.real, reload: SnapshotPublisher.reloadNow) }
+    PebbleRoot(runtime: .shared)
+      .task(id: scenePhase) {
+        guard scenePhase == .active else { return }
+        PracticePushRuntime.shared.selectForegroundWidget()
+      }
   }
 }
 
@@ -45,22 +39,24 @@ struct PebbleRoot: View {
     let volumeUnit: VolumeUnit
   }
 
-  let store: QuickLogStore
+  @State private var runtime: PracticePushRuntime
+  private var store: QuickLogStore { runtime.store }
+  private var caregiverFlow: CaregiverFlow? { runtime.flow }
+  private var live: PracticeLiveSync { runtime.live }
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   private var preferences = SettingsPreferences()
   @State private var page: Page = .today
   @State private var account = AccountHolder()
-  @State private var live = PracticeLiveSync()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
   #endif
 
-  init(store: QuickLogStore) {
-    self.store = store
+  init(runtime: PracticePushRuntime) {
+    _runtime = State(initialValue: runtime)
   }
 
   var body: some View {
@@ -124,23 +120,38 @@ struct PebbleRoot: View {
     .environment(live)
     .task {
       if account.service == nil {
-        account.load(store: store, live: live)
-        if account.caregiverFlow?.currentUser == nil { await account.caregiverFlow?.refresh() }
+        account.load(runtime: runtime)
+        if caregiverFlow?.currentUser == nil { await caregiverFlow?.refresh() }
       }
-      if let flow = account.caregiverFlow { await live.observeAccounts(flow: flow) }
+      if let caregiverFlow {
+        await live.observeAccounts(flow: caregiverFlow) {
+          runtime.accountChanged()
+          await runtime.reconcile(requestToken: false)
+        }
+      }
     }
-    .task(id: scenePhase == .active ? account.caregiverFlow?.liveMembership : nil) {
-      guard scenePhase == .active, let flow = account.caregiverFlow,
-        let member = flow.liveMembership
-      else {
+    .task(id: scenePhase == .active ? runtime.member : nil) {
+      guard let caregiverFlow, let member = runtime.member else {
         await live.stop()
         return
       }
-      await live.start(flow: flow, member: member)
+      guard scenePhase == .active else {
+        live.suspend()
+        return
+      }
+      await live.start(flow: caregiverFlow, member: member)
     }
-    .task(id: scenePhase == .active ? account.caregiverFlow?.currentUser : nil) {
-      guard scenePhase == .active, let caregiverFlow = account.caregiverFlow else { return }
+    .onChange(of: caregiverFlow?.liveMembership) { old, new in
+      if old != nil || new != nil {
+        Task { await runtime.membershipChanged(previous: old) }
+      }
+    }
+    .task(id: scenePhase == .active ? caregiverFlow?.currentUser : nil) {
+      guard scenePhase == .active, let caregiverFlow else { return }
+      runtime.accountChanged()
       await caregiverFlow.refresh()
+      guard !Task.isCancelled else { return }
+      await runtime.reconcile(requestToken: true)
       guard caregiverFlow.currentUser != nil else { return }
       while !Task.isCancelled {
         do { try await Task.sleep(for: membershipInterval) } catch { return }
@@ -196,7 +207,9 @@ struct PebbleRoot: View {
       lastFailureAnnouncement = failureAnnouncement
     }
   }
+}
 
+extension PebbleRoot {
   private var membershipInterval: Duration {
     #if DEBUG && targetEnvironment(simulator)
       if CaregiverQA.pollForRemoval { return .seconds(1) }

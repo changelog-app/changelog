@@ -56,6 +56,30 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     practice = try fields.decodeIfPresent(Bool.self, forKey: .practice)
   }
 
+  /// Membership practice publishes times only, including when reading older unlabeled files.
+  public init(practiceSummary: Summary, generatedAt: Date) {
+    self.init(
+      practiceRunningFeedStart: practiceSummary.openNursing?.date,
+      lastFeedStart: practiceSummary.lastFeedStart, lastDiaper: practiceSummary.lastDiaper?.date,
+      generatedAt: generatedAt)
+  }
+
+  public init(
+    practiceRunningFeedStart: Date?, lastFeedStart: Date?, lastDiaper: Date?, generatedAt: Date
+  ) {
+    self.runningFeedStart = practiceRunningFeedStart
+    self.lastFeedStart = lastFeedStart
+    self.lastDiaper = lastDiaper
+    self.generatedAt = generatedAt
+    practice = true
+    runningFeedSide = nil
+    lastFeed = nil
+    nextFeedAround = nil
+    today = nil
+    recent = nil
+    volumeUnit = nil
+  }
+
   public init(
     summary: Summary, generatedAt: Date, intervalMinutes: Int = 0,
     volumeUnit: VolumeUnit = .milliliters, practice: Bool = false

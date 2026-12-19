@@ -1,0 +1,16 @@
+[
+  "dark:backup-export-sheet",
+  "dark:backup-restore-sheet",
+  "light:backup-export",
+  "light:backup-export-sheet",
+  "light:backup-import-again",
+  "light:backup-persisted",
+  "light:backup-preview",
+  "light:backup-restore-sheet",
+  "light:backup-share",
+  "light:backup-share-cancelled",
+  "light:backup-share-failed",
+  "light:backup-shared",
+  "night:backup-export-sheet",
+  "night:backup-restore-sheet"
+]

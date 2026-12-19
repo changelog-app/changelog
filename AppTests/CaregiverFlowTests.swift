@@ -74,13 +74,7 @@ import Testing
       let user = UUID()
       var stops = 0
       func launch(_ id: UUID) -> CaregiverFlow {
-        let account = SessionAccountService(
-          state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
-        let root = directory.appending(path: id.uuidString)
-        return CaregiverFlow(
-          account: account, client: hub.endpoint(userID: id), directory: root, project: "test",
-          realJournal: Journal(url: root.appending(path: "private/events.jsonl")),
-          recoveryKey: { marker, _, _ in marker }, stopSync: { stops += 1 })
+        exitFlow(id, directory: directory, hub: hub) { stops += 1 }
       }
       let owner = launch(UUID())
       let guest = launch(user)
@@ -107,8 +101,7 @@ import Testing
       await owner.checkMembership()
       #expect(owner.members.isEmpty && owner.sharingEnded == (path == .delete))
       let relaunched = launch(user)
-      await relaunched.refresh()
-      #expect(relaunched.sharingEnded && relaunched.liveMembership == nil)
+      try await expectEndedAfterRelaunch(relaunched)
       relaunched.startCreate()
       await relaunched.submit(name: "Guest")
       #expect(try #require(relaunched.liveMembership).log != binding.log)
@@ -116,6 +109,30 @@ import Testing
     }
 
     enum ExitPath { case leave, remove, delete }
+
+    private func exitFlow(
+      _ id: UUID, directory: URL, hub: InMemoryMembershipHub, onStop: @escaping () -> Void
+    ) -> CaregiverFlow {
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+      let root = directory.appending(path: id.uuidString)
+      let file = CaregiverMembershipFile(directory: root, project: "test", userID: id)
+      return CaregiverFlow(
+        account: account, client: hub.endpoint(userID: id), directory: root, project: "test",
+        realJournal: Journal(url: root.appending(path: "private/events.jsonl")),
+        recoveryKey: { marker, _, _ in marker },
+        stopSync: {
+          #expect((try? file.hasEnded()) == true)
+          onStop()
+        })
+    }
+
+    private func expectEndedAfterRelaunch(_ flow: CaregiverFlow) async throws {
+      try await flow.restoreForPush()
+      #expect(flow.liveMembership == nil)
+      await flow.refresh()
+      #expect(flow.sharingEnded && flow.liveMembership == nil)
+    }
 
     @Test func staleApprovalDoesNotApproveReplacementRequest() async throws {
       let directory = try FileManager.default.url(

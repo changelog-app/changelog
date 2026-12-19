@@ -1,0 +1,20 @@
+[
+  "ax5:settings",
+  "ax5:settings-about",
+  "dark:settings",
+  "dark:settings-about",
+  "dark:settings-erase-dialog",
+  "dark:settings-erase-result",
+  "light:settings",
+  "light:settings-about",
+  "light:settings-erase-dialog",
+  "light:settings-erase-result",
+  "light:settings-estimate-on",
+  "light:settings-gear",
+  "light:settings-open",
+  "night:settings",
+  "night:settings-about",
+  "night:settings-erase-dialog",
+  "night:settings-erase-result",
+  "night:settings-night-on"
+]

@@ -8,6 +8,11 @@ extension CaregiverFlow {
     let file: CaregiverMembershipFile
   }
 
+  func signIn() async {
+    await run("Couldn’t sign in. Try again.") { try await self.account.signIn() }
+    if currentUser != nil { await refresh() }
+  }
+
   func makeInvite() async {
     await run("Couldn’t create an invite. Try again.") {
       let scope = try self.scope()
@@ -80,11 +85,14 @@ extension CaregiverFlow {
   }
 
   func endSharing(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
+    endedMembership = binding(scope, old)
     eligibleMembership = nil
+    // A cold push must not restore this enrollment while teardown is suspended.
+    let marked = Result { try scope.file.markEnded() }
     await stopSync()
     try check(scope)
     page = .opening
-    try scope.file.markEnded()
+    try marked.get()
     try await selectedJournal().clearSyncState(SyncScope(accountID: scope.user, logID: old.logID))
     try check(scope)
     if try scope.file.read() != nil { try scope.file.clear() }

@@ -6,25 +6,26 @@ final class QuickLogScreenshotTests: XCTestCase {
   func testSyntheticQuickLog() throws {
     let app = try launchWithSyntheticJournal(.light)
     let feed = element("runningFeed", in: app)
-    let standardFeedHeight = feed.frame.height
-    let standardButtonWidth = app.buttons["logBottle"].frame.width
+    let standard = try baselineMeasurements(app)
     let light = try captureJournal(app, named: "quick-log-light", palette: .light)
     exerciseCorrections(app)
     let entriesLight = try captureEntries(app, mode: "light", palette: .light)
 
     relaunchAtAX5(app)
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
-    XCTAssertGreaterThan(feed.frame.height, standardFeedHeight)
+    XCTAssertGreaterThan(feed.frame.height, standard.feedHeight)
     let stop = app.buttons["stopNursing"]
     assertPinned(app, "stopNursing", "switchSide")
     let axNursing = try capture(
       app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light,
       pinnedTray: true)
-    XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standardButtonWidth)
+    XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standard.buttonWidth)
     let accessibility = try captureJournal(
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
     let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
     logMixedDiaper(app)
+    // At AX5 the save banner occupies a row above Pump. Its dismissal moves the tap target.
+    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 10))
     startAXPump(app)
     try assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
     let axBoth = try capture(
@@ -53,6 +54,16 @@ final class QuickLogScreenshotTests: XCTestCase {
     shots += try captureAccount(.light, accessibility: true)
     // Failed attempts must not leave named screenshots that collide with the retry.
     shots.forEach(add)
+  }
+
+  @MainActor
+  private func baselineMeasurements(_ app: XCUIApplication) throws -> (
+    feedHeight: CGFloat, buttonWidth: CGFloat
+  ) {
+    let snapshot = try app.snapshot()
+    let feed = try XCTUnwrap(snapshotNode(snapshot) { $0.identifier == "runningFeed" })
+    let bottle = try XCTUnwrap(snapshotNode(snapshot) { $0.identifier == "logBottle" })
+    return (feed.frame.height, bottle.frame.width)
   }
 
   @MainActor

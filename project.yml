@@ -36,6 +36,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog
         CODE_SIGN_ENTITLEMENTS: App/Changelog.entitlements
+        # UIBackgroundModes: remote-notification. Keep the array in the app's source plist.
         INFOPLIST_FILE: App/Info.plist
         PRODUCT_NAME: Changelog
         # ADR 0001: iPhone only. App Store upload needs an icon and a launch screen.
@@ -145,6 +146,7 @@ targets:
       - App/CaregiverFlow.swift
       - App/CaregiverFlow+Membership.swift
       - App/CaregiverFlow+Live.swift
+      - App/CaregiverFlow+Push.swift
       - App/CaregiverIdentity.swift
       - App/CaregiverMembershipRecord.swift
       - App/CareControlIntents.swift
@@ -161,6 +163,7 @@ targets:
       - App/InMemoryMembershipHub.swift
       - App/LiveMembershipClient.swift
       - App/PracticeLiveSync.swift
+      - App/PushDevices.swift
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift

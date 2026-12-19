@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import re
@@ -157,7 +158,49 @@ class DebounceTests(unittest.TestCase):
         self.assertEqual(step["run"], "python3 -I scripts/ci_paths.py debounce")
         self.assertEqual(step["if"], "github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'")
         self.assertEqual(step["id"], "debounce")
-        self.assertGreater(job["timeout-minutes"] * 60, ci_paths.QUIET + ci_paths.SESSION_CAP + ci_paths.CORE_CAP + 60)
+        self.assertGreater(job["timeout-minutes"] * 60,
+                           ci_paths.QUIET + ci_paths.SESSION_CAP + ci_paths.CORE_CAP + ci_paths.HOLD_CAP + 60)
+
+    def test_must_fix_head_holds_the_shards_for_its_fix_push(self):
+        # Owner 2026-12-18: on most PRs the critic's must-fix push cost a full Mac round; now it is the first one.
+        head = "a" * 40
+        bot = {"user": {"id": 41898282}}
+        asked = bot | {"body": f"<!-- factory-review-requested:v1:{head} -->"}
+        verdict = lambda v, sha=head: bot | {"body": f"Factory review (v1) {sha}\n\nVerdict: {v}\n"}  # noqa: E731
+        failed = bot | {"body": f"No usable verdict.\n\n<!-- factory-review-failed:v1:{head} -->"}
+        def run(states, timeline=()):
+            clock, sleeps, pages = [0.0], [], iter(states)
+            def gh(path):
+                if path == "issues/7/timeline?per_page=100":
+                    return [list(timeline)]
+                self.assertEqual(path, "issues/7/comments?per_page=100")
+                state = next(pages)
+                if isinstance(state, Exception):
+                    raise state
+                return [state]
+            def sleep(seconds):
+                sleeps.append(seconds)
+                clock[0] += seconds
+            with patch.object(ci_paths, "gh", gh), patch("builtins.print"):
+                ci_paths.hold("7", head, sleep, lambda: clock[0])
+            return len(sleeps)
+        polls = lambda seconds: seconds // ci_paths.POLL  # noqa: E731
+        self.assertEqual(run([[]]), 0)  # Never asked (later heads, human PRs): no wait.
+        self.assertEqual(run([[asked], [asked], [asked, verdict("clean")]]), 2)
+        self.assertEqual(run([[asked], [asked, failed]]), 1)  # Critic failed: start ci-ios now.
+        self.assertEqual(run([[asked]] * 300), polls(ci_paths.CRITIC_CAP))
+        self.assertEqual(run([[asked, verdict("must-fix")]] * 300), polls(ci_paths.HOLD_CAP))  # The fix push cancels it.
+        self.assertEqual(run([[asked, verdict("must-fix", "b" * 40)]] + [[asked]] * 300), polls(ci_paths.CRITIC_CAP))
+        self.assertEqual(run([[verdict("must-fix") | {"user": {"id": 5}}]]), 0)  # Only the bot's verdict counts.
+        self.assertEqual(run([ValueError("api")]), 0)
+        # Option A: request not posted yet; Copilot's session ended 2 min ago (#409's request came 17.5 min late).
+        ago = (datetime.now(timezone.utc) - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        end = {"event": "copilot_work_finished_failure", "created_at": ago, "performed_via_github_app": {"id": 1143301}}
+        self.assertEqual(run([[], [], [asked], [asked, verdict("clean")]], [end]), 3)
+        self.assertEqual(run([[]] * 300, [end]), polls(ci_paths.GRACE - 120))  # Never asked: start ci-ios at GRACE.
+        self.assertEqual(run([[]], [end | {"performed_via_github_app": {"id": 1}}]), 0)  # Not Copilot's session.
+        step = next(s for s in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]["steps"] if s.get("id") == "debounce")
+        self.assertEqual(step["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}")
 
     def test_red_ci_core_keeps_the_shards_off_a_mac(self):
         # Owner 2026-12-18 Mac budget: 12 of 191 PR runs took a Mac with ci-core already red (171 Mac-min/day).

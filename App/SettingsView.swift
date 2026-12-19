@@ -7,18 +7,10 @@ final class AccountHolder {
   private(set) var service: (any AccountService)?
   private(set) var caregiverFlow: CaregiverFlow?
 
-  func load(store: QuickLogStore, live: PracticeLiveSync) {
+  func load(runtime: PracticePushRuntime) {
     guard service == nil else { return }
-    let account = AccountServices.make(
-      storeURLs: store.accountFiles?.storeURLs ?? [],
-      stopSync: { await live.stop() },
-      drainWrites: { [weak self] in await self?.caregiverFlow?.drainForErase() },
-      cleanup: { try await store.cleanUpAccount(eraseThisIPhone: $0) })
-    service = account
-    if let directory = store.accountFiles?.directory {
-      caregiverFlow = CaregiversScreen.makeFlow(
-        store: store, account: account, directory: directory, stopSync: { await live.stop() })
-    }
+    service = runtime.account
+    caregiverFlow = runtime.flow
   }
 }
 

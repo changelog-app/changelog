@@ -129,6 +129,18 @@ extract() {
       "$manifest" > "$manifest.last"
     mv "$manifest.last" "$manifest"
   done
+  # Named sets, one file each in scripts/screenshot-sets/ (mode → exact PNG names from that mode's test). Owner
+  # 2026-12-18: merge-main conflicts hit this file and tests/test_ci_ios.py; a PR adding a set adds one file only.
+  local sets
+  if ! sets="$(jq -es '
+      def ok: type == "object" and (keys - ["light", "dark", "night", "ax", "night-ax", "contrast-light", "contrast-dark", "contrast-night"] | length == 0)
+        and all(.[]; type == "array" and all(.[]; type == "string" and test("^[a-z0-9]+(-[a-z0-9]+)*$")));
+      select(all(.[]; ok) and ([.[][][]] | length) == ([.[][][]] | unique | length))
+      | reduce .[] as $set ({}; reduce ($set | to_entries[]) as $e (.; .[$e.key] += $e.value))
+    ' "${BASH_SOURCE[0]%/*}/screenshot-sets/"*.json)"; then
+    echo "::error::scripts/screenshot-sets: unknown mode, bad name, or a name in two sets."
+    exit 1
+  fi
   if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-dark contrast-night"; fi
   for mode in $modes; do
     source="$attachments-QuickLog"
@@ -145,7 +157,8 @@ extract() {
       source="$attachments-QuickLogContrast"
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast()"
     fi
-    pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" '
+    pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" --argjson sets "$sets" '
+      def named($mode): $sets[$mode] // [];
       [.[] | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore|Huckleberry)(?<mode>Light|Dark|Night)\\(\\)$")) as $test
        | select(($test.mode | ascii_downcase) == $mode)
        | ("backup-" + $mode + "-" + ($test.screen | ascii_downcase)) as $name
@@ -154,12 +167,9 @@ extract() {
       | select(($backup | map(.name) | sort) == (if $mode == "light" or $mode == "dark" or $mode == "night" then
             ["backup-\($mode)-export", "backup-\($mode)-huckleberry", "backup-\($mode)-restore"] else [] end))
       | [.[] | select(.testIdentifier | endswith($test_id)) | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>account-" + $mode + "-(?:tabs|settings|signin|signed-in|delete|delete-erase))(?:_[^/]+\\.png|\\.png)?$")) as $shot
-       | $shot + {file: .exportedFileName}] as $account
-      | select(($account | map(.name) | sort) == (
-          (if $mode | IN("light", "dark", "night") then ["delete", "delete-erase", "settings", "signed-in", "signin", "tabs"]
-           elif $mode == "ax" then ["delete", "signin"]
-           elif $mode | startswith("contrast-") then ["delete"] else [] end) | map("account-\($mode)-\(.)")))
+       | (.suggestedHumanReadableName | capture("^(?<name>[a-z0-9-]+)(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | select($shot.name | IN(named($mode)[])) | $shot + {file: .exportedFileName}] as $named
+      | select(($named | map(.name) | sort) == (named($mode) | sort))
       | [.[] | select(.testIdentifier | endswith($test_id))
        | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle(?:-bottom)?|nursing|pumping(?:-bottom)?|both(?:-bottom)?|bottle-sheet|pump-sheet|pump-after-stop|save-failed|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot
@@ -185,7 +195,7 @@ extract() {
           elif $mode == "night-ax" then ["both-bottom", "idle-bottom"]
           else [] end))
       | map(select(.screen == "quick-log" or .page == "practice" or (.page | test("^[1-8]$"))))
-      | (. + $backup + $account)[] | [.name, .file] | @tsv
+      | (. + $backup + $named)[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"
     copy "$source" "$pages"
   done

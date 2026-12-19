@@ -26,6 +26,20 @@ struct WidgetSnapshotTests {
     #expect(snapshot.lastDiaper == diaper.date)
   }
 
+  @Test func membershipPracticeEncodesOnlyTimesAndPracticeLabel() throws {
+    let snapshot = WidgetSnapshot(
+      practiceRunningFeedStart: midnight, lastFeedStart: midnight, lastDiaper: midnight,
+      generatedAt: midnight)
+    let data = try JSONEncoder().encode(snapshot)
+    let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(
+      Set(fields.keys) == [
+        "runningFeedStart", "lastFeedStart", "lastDiaper", "generatedAt", "practice",
+      ])
+    #expect(fields["practice"] as? Bool == true)
+    #expect(try JSONDecoder().decode(WidgetSnapshot.self, from: data) == snapshot)
+  }
+
   @Test(arguments: [false, true])
   func stoppedFeedUsesLatestStartNotStop(bottleIsLater: Bool) {
     let nursing = CareEvent(date: midnight, kind: .nursingStart(side: .left))
