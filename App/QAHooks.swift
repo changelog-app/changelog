@@ -67,6 +67,18 @@
       let folder = directory.appending(path: "CareJournal")
       let url = folder.appending(path: "events.jsonl")
       guard !FileManager.default.fileExists(atPath: url.path) else { return }
+      let encoder = JSONEncoder()
+      var data = Data()
+      for event in dayLineEvents(now: now) {
+        data.append(try encoder.encode(event))
+        data.append(0x0A)
+      }
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try data.write(
+        to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    private static func dayLineEvents(now: Date) -> [CareEvent] {
       let calendar = Calendar.current
       let today = calendar.startOfDay(for: now)
       var events: [CareEvent] = []
@@ -84,9 +96,8 @@
         .bottle(amount: Volume(value: amount, unit: .milliliters), milk: .formula)
       }
 
-      if calendar.component(.hour, from: now) < 6,
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
-      {
+      let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
+      if calendar.component(.hour, from: now) < 6, let yesterday {
         nurse(yesterday, 20, 40, .left, duration: 14)
         log(yesterday, 21, 5, .diaper(.wet))
         nurse(yesterday, 22, 30, .right, duration: 12)
@@ -111,15 +122,7 @@
         log(today, 13, 56, .diaper(.wet))
         log(today, 14, 29, .nursingStart(side: .left))
       }
-      let encoder = JSONEncoder()
-      var data = Data()
-      for event in events {
-        data.append(try encoder.encode(event))
-        data.append(0x0A)
-      }
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      try data.write(
-        to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      return events
     }
 
     static func date(_ live: Date) -> Date { fixedDate ?? live }

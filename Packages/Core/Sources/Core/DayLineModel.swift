@@ -7,7 +7,7 @@ public struct DayLineModel: Sendable {
     public let entry: TimelineEntry
     public let lane: Lane
     public let isRunning: Bool
-    public let x: Double
+    public let position: Double
     public let count: Int
     public var id: UUID { entry.id }
   }
@@ -57,27 +57,27 @@ public struct DayLineModel: Sendable {
       var result: [Mark] = []
       var priorX: Double?
       for entry in sorted where Self.lane(for: entry.value) == lane {
-        let x = fraction(at: entry.value.date) * width
+        let position = fraction(at: entry.value.date) * width
         let running = runningIDs.contains(entry.id)
-        if let previous = result.last, let priorX, !running, !previous.isRunning,
-          x - priorX < threshold
-        {
+        let isNear = priorX.map { position - $0 < threshold } ?? false
+        if let previous = result.last, !running, !previous.isRunning, isNear {
           let count = previous.count + 1
-          let mean = previous.x + (x - previous.x) / Double(count)
+          let mean = previous.position + (position - previous.position) / Double(count)
           result[result.count - 1] = Mark(
-            entry: entry, lane: lane, isRunning: false, x: mean, count: count)
+            entry: entry, lane: lane, isRunning: false, position: mean, count: count)
         } else {
-          result.append(Mark(entry: entry, lane: lane, isRunning: running, x: x, count: 1))
+          result.append(
+            Mark(entry: entry, lane: lane, isRunning: running, position: position, count: 1))
         }
-        priorX = x
+        priorX = position
       }
       return result
     }
   }
 
-  public static func hit(_ marks: [Mark], x: Double, lane: Lane, slop: Double) -> Mark? {
-    marks.filter { $0.lane == lane && abs($0.x - x) <= slop }
-      .min { abs($0.x - x) < abs($1.x - x) }
+  public static func hit(_ marks: [Mark], x position: Double, lane: Lane, slop: Double) -> Mark? {
+    marks.filter { $0.lane == lane && abs($0.position - position) <= slop }
+      .min { abs($0.position - position) < abs($1.position - position) }
   }
 
   private static func lane(for entry: Entry) -> Lane? {

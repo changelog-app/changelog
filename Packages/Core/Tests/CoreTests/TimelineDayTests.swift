@@ -88,7 +88,7 @@ struct TimelineDayTests {
     let marks = model.marks(width: 240, feedChip: 20, diaperChip: 18)
     let cluster = try #require(marks.first(where: { $0.count == 3 }))
     #expect(cluster.id == newest.id)
-    #expect(cluster.x == 35)
+    #expect(cluster.position == 35)
     #expect(marks.count == 3)
     #expect(model.lastFeed == newest.value.date)
     #expect(DayLineModel.hit(marks, x: 35, lane: .feed, slop: 22)?.id == newest.id)

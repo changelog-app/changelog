@@ -80,9 +80,10 @@ extension QATourTests {
   }
 
   @MainActor
-  private func tapDayLine(_ line: XCUIElement, atMinute minute: CGFloat, y: CGFloat) {
-    let x = 12 + (line.frame.width - 24) * minute / (24 * 60)
-    line.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
+  private func tapDayLine(_ line: XCUIElement, atMinute minute: CGFloat, y vertical: CGFloat) {
+    let horizontal = 12 + (line.frame.width - 24) * minute / (24 * 60)
+    line.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: horizontal, dy: vertical)).tap()
   }
 
   @MainActor

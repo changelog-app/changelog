@@ -23,10 +23,9 @@ struct DayLine: View {
       day.isTonight
       ? calendar.startOfDay(for: day.window.upperBound)
       : calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day.window.lowerBound)
+    let canFold = split.map { $0 > day.window.lowerBound && $0 < day.window.upperBound } ?? false
     Group {
-      if typeSize.isAccessibilitySize, let split, split > day.window.lowerBound,
-        split < day.window.upperBound
-      {
+      if typeSize.isAccessibilitySize, canFold, let split {
         VStack(spacing: 0) {
           plot(
             day.window.lowerBound..<split, label: day.isTonight ? "PM" : "AM",
@@ -118,7 +117,7 @@ private struct DayLinePlot: View {
         }
         ForEach(marks) { mark in
           chip(mark)
-            .position(x: inset + mark.x, y: chipY(mark.lane))
+            .position(x: inset + mark.position, y: chipY(mark.lane))
             .zIndex(mark.isRunning || mark.id == selectedID ? 1 : 0)
         }
         ForEach(hours.filter(showsLabel), id: \.self) { hour in
@@ -134,9 +133,9 @@ private struct DayLinePlot: View {
       .gesture(
         SpatialTapGesture().onEnded { tap in
           let lane: DayLineModel.Lane = tap.location.y < axis ? .feed : .diaper
-          if let mark = DayLineModel.hit(
+          let mark = DayLineModel.hit(
             marks, x: tap.location.x - inset, lane: lane, slop: Pebble.DayLine.hitSlop)
-          {
+          if let mark {
             onMark(mark)
           }
         })
@@ -150,14 +149,16 @@ private struct DayLinePlot: View {
     return labeled && now.map { abs(date.timeIntervalSince($0)) > 50 * 60 } != false
   }
 
-  private func caption(_ text: Text, x: CGFloat, width: CGFloat, isNow: Bool = false) -> some View {
+  private func caption(
+    _ text: Text, x position: CGFloat, width: CGFloat, isNow: Bool = false
+  ) -> some View {
     let fontSize = min(folded ? captionSize : caption2Size, Pebble.DayLine.labelMax)
     return
       text
       .font(.system(size: fontSize, weight: isNow ? .bold : .regular))
       .foregroundStyle(isNow ? palette.textPrimary : palette.textSecondary)
       .fixedSize()
-      .position(x: min(max(x, fontSize * 1.5), width - fontSize * 1.5), y: folded ? 82 : 72)
+      .position(x: min(max(position, fontSize * 1.5), width - fontSize * 1.5), y: folded ? 82 : 72)
   }
 
   private func x(_ date: Date, width: CGFloat) -> CGFloat {
@@ -203,32 +204,23 @@ private struct DayLinePlot: View {
     }
   }
 
-  private func draw(
-    in context: GraphicsContext, width: CGFloat, marks: [DayLineModel.Mark], hours: [Date]
+  private func stroke(
+    _ start: CGPoint, _ end: CGPoint, _ color: Color, _ weight: CGFloat,
+    in context: GraphicsContext, dash: [CGFloat] = []
   ) {
-    func stroke(
-      _ a: CGPoint, _ b: CGPoint, _ color: Color, _ weight: CGFloat, dash: [CGFloat] = []
-    ) {
-      var path = Path()
-      path.move(to: a)
-      path.addLine(to: b)
-      context.stroke(
-        path, with: .color(color),
-        style: StrokeStyle(lineWidth: weight, lineCap: .round, dash: dash))
-    }
-    func point(_ date: Date, y: CGFloat) -> CGPoint { CGPoint(x: x(date, width: width), y: y) }
-    func circle(_ center: CGPoint, radius: CGFloat) -> Path {
-      Path(
-        ellipseIn: CGRect(
-          x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
-    }
+    var path = Path()
+    path.move(to: start)
+    path.addLine(to: end)
+    context.stroke(
+      path, with: .color(color),
+      style: StrokeStyle(lineWidth: weight, lineCap: .round, dash: dash))
+  }
 
-    let start = model.window.lowerBound
-    let end = model.window.upperBound
-    let present = now ?? end
+  private func drawNightBands(in context: GraphicsContext, width: CGFloat, hours: [Date]) {
     let bandEdges =
-      [start] + hours.filter { [6, 20].contains(calendar.component(.hour, from: $0)) }
-      + [end]
+      [model.window.lowerBound]
+      + hours.filter { [6, 20].contains(calendar.component(.hour, from: $0)) }
+      + [model.window.upperBound]
     for (left, right) in zip(bandEdges, bandEdges.dropFirst()) {
       let hour = calendar.component(.hour, from: left)
       guard hour < 6 || hour >= 20 else { continue }
@@ -239,44 +231,69 @@ private struct DayLinePlot: View {
         Path(roundedRect: rect, cornerRadius: 5),
         with: .color(palette.separator.opacity(mode == .light ? 0.55 : 0.7)))
     }
+  }
+
+  private func draw(
+    in context: GraphicsContext, width: CGFloat, marks: [DayLineModel.Mark], hours: [Date]
+  ) {
+    func point(_ date: Date, y vertical: CGFloat) -> CGPoint {
+      CGPoint(x: x(date, width: width), y: vertical)
+    }
+    let start = model.window.lowerBound
+    let end = model.window.upperBound
+    let present = now ?? end
+    drawNightBands(in: context, width: width, hours: hours)
     let axisColor = contrast == .increased ? palette.textSecondary.opacity(0.6) : palette.separator
     if present > start {
-      stroke(point(start, y: axis), point(present, y: axis), axisColor, 2)
+      stroke(point(start, y: axis), point(present, y: axis), axisColor, 2, in: context)
     }
     if present < end {
       stroke(
         point(present, y: axis), point(end, y: axis),
-        palette.estimateOutline(for: contrast).opacity(0.8), 1.2, dash: [2, 3])
+        palette.estimateOutline(for: contrast).opacity(0.8), 1.2, in: context, dash: [2, 3])
     }
     for hour in hours {
       stroke(
         point(hour, y: axis - 2.5), point(hour, y: axis + 2.5),
-        palette.textSecondary.opacity(hour > present ? 0.2 : 0.4), 1.1)
+        palette.textSecondary.opacity(hour > present ? 0.2 : 0.4), 1.1, in: context)
     }
     for mark in marks {
-      let location = inset + mark.x
+      let location = inset + mark.position
       let color: Color
       if mark.isRunning, case .nursing = mark.entry.value {
         color = runColor
       } else {
         color = palette.separator
       }
-      stroke(CGPoint(x: location, y: axis), CGPoint(x: location, y: chipY(mark.lane)), color, 1.4)
+      stroke(
+        CGPoint(x: location, y: axis), CGPoint(x: location, y: chipY(mark.lane)), color, 1.4,
+        in: context)
     }
     if let runningStart, let now, runningStart <= now, runningStart < end, now >= start {
-      stroke(point(runningStart, y: axis), point(now, y: axis), runColor, max(4, feedChip * 0.3))
+      stroke(
+        point(runningStart, y: axis), point(now, y: axis), runColor, max(4, feedChip * 0.3),
+        in: context)
+    }
+    drawTimeMarkers(in: context, width: width)
+  }
+
+  private func drawTimeMarkers(in context: GraphicsContext, width: CGFloat) {
+    func circle(_ center: CGPoint, radius: CGFloat) -> Path {
+      Path(
+        ellipseIn: CGRect(
+          x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
     }
     if let estimate, model.window.contains(estimate) {
-      let center = point(estimate, y: chipY(.feed))
+      let center = CGPoint(x: x(estimate, width: width), y: chipY(.feed))
       let color = contrast == .increased ? palette.textSecondary : palette.dayLineEstimate
       let dash: [CGFloat] = [2.6, 2]
-      stroke(point(estimate, y: axis), center, color, 1.4, dash: dash)
+      stroke(CGPoint(x: center.x, y: axis), center, color, 1.4, in: context, dash: dash)
       let marker = circle(center, radius: (feedChip - 1.5) / 2)
       context.fill(marker, with: .color(palette.surfaceRecessed))
       context.stroke(marker, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: dash))
     }
     if let now, model.window.contains(now) {
-      let center = point(now, y: axis)
+      let center = CGPoint(x: x(now, width: width), y: axis)
       let radius = max(3, feedChip * 0.18)
       context.fill(
         circle(center, radius: radius + Pebble.DayLine.ring),
@@ -286,5 +303,4 @@ private struct DayLinePlot: View {
         with: .color(runningStart == nil ? palette.textPrimary : runColor))
     }
   }
-
 }
