@@ -248,6 +248,32 @@ class FirstAttemptTests(unittest.TestCase):
             " ×1, 3 min.\n\n<!-- factory-flakes:v1:2026-12-19 -->"))
 
 
+class QaAgeTests(unittest.TestCase):
+    def test_one_daily_line_with_last_passing_tour_and_oldest_areas(self):
+        now = datetime(2026, 12, 19, 1, tzinfo=timezone.utc)
+        runs = [{"id": 2, "run_attempt": 1, "updated_at": "2026-12-19T00:40:00Z"},
+                {"id": 1, "run_attempt": 1, "updated_at": "2026-12-18T00:50:00Z"}]
+        jobs = {2: [{"name": "qa-tour", "conclusion": "cancelled"}], 1: [{"name": "qa-tour", "conclusion": "success"}]}
+        posts, comments = [], []
+        def api(path, **_):
+            if "/workflows/ci.yml/runs?" in path:
+                return {"workflow_runs": runs}
+            return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
+        seen = {"Growth": ("2026-12-17", 7), "Notes": ("2026-12-18", 8)}
+        with patch.object(a, "api", api), patch.object(a, "bot_comments", lambda *_: comments), \
+                patch.object(a, "post", lambda repo, n, text: posts.append((n, text))):
+            self.assertEqual(a.qa_age(REPO, now, lambda *_: seen), "posted")
+            comments.append({"body": posts[0][1]})
+            self.assertEqual(a.qa_age(REPO, now, lambda *_: seen), "ok")  # Once a UTC day.
+        [(n, text)] = posts
+        listed = len(json.loads(Path(".github/agent-qa/areas.json").read_text())["areas"])
+        self.assertEqual(n, 147)
+        self.assertTrue(text.startswith(f"QA evidence: last passing QA tour 2026-12-18T00:50Z (run 1). Agent QA covered 2 of "
+                                        f"{listed} areas in 14 days; oldest: "), text)
+        self.assertNotIn("Growth (2026-12-17), ", text.split("oldest: ")[1][:20])  # Never covered come first.
+        self.assertTrue(text.endswith("<!-- factory-qa-age:v1:2026-12-19 -->"))
+
+
 class DrillTests(unittest.TestCase):
     def setUp(self):
         self.comments = []

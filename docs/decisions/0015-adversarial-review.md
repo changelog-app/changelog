@@ -36,7 +36,10 @@ request marker and dispatches `factory-review` (+1 workflow, no new secrets).
 Coordinator decision 2026-12-17 (efficiency retro, owner asked 08:34Z): the
 critic runs beside CI, not after green (requested on the wake after the session ends; a verified Copilot
 reply waits ≤5 min for that end, coordinator 2026-12-18: marker delay median 3.9 min, p75 8.2); a must-fix waits ≤45 min for this
-head's CI, and one round carries the must-fix plus any red CI. A red-CI nudge
+head's CI, and one round carries the must-fix plus any red CI. Owner 2026-12-18 (Mac contention): PR iOS shards wait
+for this head's pending verdict (no request yet: up to 10 min after Copilot's session ends, coordinator 2026-12-18)
+and hold on must-fix until the fix push cancels them; the must-fix round waits for
+ci-core only, so the fix push is the first Mac round. Fail open on critic failure or timeout. A red-CI nudge
 waits ≤30 min for a pending verdict. Admission still needs green + verdict. Critic gets plan, PR description, changed-file list, screenshot
 artifact presence (one look at collect, no wait: factory review 2026-12-18) and up to 150 KB of whole-file diffs (app code first;
 generated/binary listed only; two env-sized chunks). Files left out →

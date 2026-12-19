@@ -328,7 +328,8 @@ jobs:
     # cancels the run before it takes a Mac.
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # ≤ quiet 4 + session 60 + ci-core 20 + critic/fix hold 75 min (scripts/ci_paths.py), then fail open.
+    timeout-minutes: 170
     permissions:
       contents: read
       pull-requests: read
@@ -358,6 +359,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 -I scripts/ci_paths.py debounce
 
   release-gate:
@@ -563,9 +565,11 @@ jobs:
         shell: bash
         run: |
           out="$RUNNER_TEMP/qa-tour"
-          screenshots="$(jq -er --slurpfile expected QATour/qa-tour-steps.json '
+          # Expected steps: QATour/steps/<first word of the step id>.json (owner 2026-12-18: one central list kept
+          # conflicting on merge-main).
+          screenshots="$(jq -er --slurpfile expected <(cat QATour/steps/*.json) '
             select(.version == 1 and .caregiver == "Partner")
-            | select(([.steps[] | "\(.mode):\(.id)"] | sort) == ($expected[0] | flatten | sort))
+            | select(([.steps[] | "\(.mode):\(.id)"] | sort) == ($expected | flatten | sort))
             | select(all(.steps[];
                 (.status | IN("passed", "failed", "notShipped", "notCovered"))
                 and (if .status == "passed" then .reason == null else (.reason | length > 0) end)

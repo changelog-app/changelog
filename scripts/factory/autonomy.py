@@ -179,6 +179,26 @@ def nightly(repo, now, sweep):
     return "dispatched" if dispatched else "ok"
 
 
+def qa_age(repo, now, covered=qa_judge.covered):
+    """Factory review 2026-12-18: green nightly runs overstated QA coverage (Agent QA reached 2 of 14 areas). One #147
+    line per UTC day: the last passing QA tour and Agent QA coverage age, oldest areas first."""
+    marker = f"<!-- factory-qa-age:v1:{now.date().isoformat()} -->"
+    if any(marker in c["body"] for c in bot_comments(repo, STATUS)):
+        return "ok"
+    root, tour = f"repos/{repo}", "none in the last 10 nightly runs"
+    for done in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=10")["workflow_runs"]:
+        jobs = api(f"{root}/actions/runs/{done['id']}/attempts/{done['run_attempt']}/jobs?per_page=100")["jobs"]
+        if any(job["name"] == "qa-tour" and job["conclusion"] == "success" for job in jobs):
+            tour = f"{done['updated_at'][:16]}Z (run {done['id']})"
+            break
+    listed = qa_judge.areas()
+    seen = covered(repo, {a["area"] for a in listed})
+    oldest = [f"{a['area']} ({seen.get(a['area'], ('never',))[0]})" for a in qa_judge.order(listed, seen)[:3]]
+    post(repo, STATUS, f"QA evidence: last passing QA tour {tour}. Agent QA covered {len(seen)} of {len(listed)} "
+                       f"areas in {qa_judge.KEEP} days; oldest: {', '.join(oldest)}.\n\n{marker}")
+    return "posted"
+
+
 def drill_log(repo):
     log = {}
     for c in bot_comments(repo, STATUS):
@@ -374,6 +394,11 @@ def main(argv):
         print(f"Nightly build and QA tour: {nightly(repo, now, os.environ.get('SWEEP') == 'true')}")
     except ERRORS:
         print("::warning::Nightly dispatch or check skipped.")
+    try:
+        if os.environ.get("SWEEP") == "true":
+            print(f"QA evidence age: {qa_age(repo, now)}")
+    except ERRORS:
+        print("::warning::QA evidence age skipped.")
     marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
     if os.environ.get("SWEEP") == "true" or not any(
             marker in c["body"] for c in bot_comments(repo, STATUS)):
