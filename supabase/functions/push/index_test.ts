@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { createHandler } from "./index.ts";
 import { payload } from "./payloads.ts";
-import { plan, targetID } from "./plan.ts";
+import { activityRoot, plan, targetID } from "./plan.ts";
 
 function assert(ok: unknown, message = "unexpected push behavior"): asserts ok {
   if (!ok) throw new Error(message);
@@ -66,6 +66,18 @@ Deno.test("event policy wakes widgets only for feed, diaper or nursing changes",
   assert(!plan({ type: "stopUndone" }).force);
   assert(targetID({ type: "stopUndone", stop: job }) === job);
   assert(
+    activityRoot({ type: "stopUndone" }, {
+      type: "nursingStop",
+      start: job,
+    }) === job,
+  );
+  assert(
+    activityRoot({ type: "stopUndone" }, { type: "pumpStop", start: job }) ===
+      undefined,
+  );
+  assert(activityRoot({ type: "nursingSwitch", start: job }) === undefined);
+  assert(activityRoot({ type: "pumpStart", id: job }) === undefined);
+  assert(
     targetID({ type: "correction", entry: "untrusted.reference" }) ===
       undefined,
   );
@@ -128,7 +140,9 @@ Deno.test("hook fails closed before touching service credentials or storage", as
   ) {
     assert((await handler(invoke(body))).status === 400);
   }
-  assert((await handler(invoke({ sweep: "channels" }))).status === 204);
+  const worker = await fixture();
+  assert((await worker.handler(invoke({ sweep: "channels" }))).status === 204);
+  assert(worker.calls.includes("push_channels"));
 });
 
 const keypair = crypto.subtle.generateKey(
@@ -137,7 +151,8 @@ const keypair = crypto.subtle.generateKey(
   ["sign", "verify"],
 );
 async function fixture(options: {
-  upstream?: () => Response;
+  upstream?: (request: Request) => Response | Promise<Response>;
+  live?: { kind: string; direct?: boolean };
   validate?: () => string | null;
   failFinish?: boolean;
   leaseUnavailable?: boolean;
@@ -159,7 +174,11 @@ async function fixture(options: {
     APNS_PRIVATE_KEY: btoa(String.fromCharCode(...new Uint8Array(der))),
   };
   const calls: string[] = [];
-  const results: { p_status: number | null; p_reason: string | null }[] = [];
+  const results: {
+    p_status: number | null;
+    p_reason: string | null;
+    p_channel?: string | null;
+  }[] = [];
   let state: "pending" | "sending" | "done" = "pending";
   let leased = false;
   let planned = false;
@@ -168,14 +187,21 @@ async function fixture(options: {
     const request = new Request(input, init);
     const url = new URL(request.url);
     assert(!request.headers.has("x-hook-secret") && init?.redirect === "error");
-    if (url.hostname === "api.push.apple.com") {
+    if (
+      url.hostname === "api.push.apple.com" ||
+      url.hostname === "api-manage-broadcast.push.apple.com"
+    ) {
       calls.push("send");
       assert(
         !request.headers.has("apikey") && request.headers.has("authorization"),
       );
-      assert(state === "sending" && calls.at(-2) === "push_validate");
-      assert(url.pathname === `/3/device/${token}`);
-      return options.upstream?.() ?? new Response();
+      assert(
+        state === "sending" &&
+          calls.at(-2) ===
+            (options.live ? "push_activity_validate" : "push_validate"),
+      );
+      if (!options.live) assert(url.pathname === `/3/device/${token}`);
+      return await (options.upstream?.(request) ?? new Response());
     }
     assert(
       url.hostname === "example.invalid" &&
@@ -219,6 +245,21 @@ async function fixture(options: {
       case "push_pending":
       case "push_dirty":
         return Response.json([job]);
+      case "push_channels":
+        return Response.json([]);
+      case "push_activity_history":
+        return Response.json(
+          options.live
+            ? [
+              JSON.stringify({
+                type: "nursingStart",
+                id: job,
+                at: 1000,
+                by: log,
+              }),
+            ]
+            : [],
+        );
       case "push_lease":
         assert(args.p_job === job);
         if (leased || options.leaseUnavailable || state !== "pending") {
@@ -236,11 +277,14 @@ async function fixture(options: {
             replacement: null,
           }),
         });
-      case "push_plan":
+      case "push_activity_plan":
         assert(
           args.p_job === job && args.p_lease === log &&
             args.p_widget === (options.editedTarget?.hadWidgetEdit ?? true) &&
-            !args.p_force,
+            !args.p_force && args.p_root === job &&
+            args.p_count === (options.live ? 1 : 0) &&
+            args.p_start === (options.live ? 1000 : null) &&
+            args.p_end === null,
         );
         planned = true;
         break;
@@ -252,7 +296,21 @@ async function fixture(options: {
         }
         attempted = true;
         state = "sending";
-        return Response.json({ id: 123, kind: "background" });
+        return Response.json({
+          id: 123,
+          kind: options.live?.kind ?? "background",
+        });
+      case "push_activity_validate":
+        assert(options.live && args.p_id === 123 && args.p_lease === log);
+        return Response.json({
+          session: job,
+          by: log,
+          start: 1000,
+          end: 2000,
+          deleted: false,
+          channel: "synthetic-channel",
+          token: options.live.direct ? token : null,
+        });
       case "push_validate": {
         assert(
           args.p_id === 123 && args.p_lease === log && state === "sending",
@@ -262,6 +320,7 @@ async function fixture(options: {
         return Response.json(valid);
       }
       case "push_finish":
+      case "push_activity_finish":
         assert(
           args.p_id === 123 && args.p_lease === log && state === "sending",
         );
@@ -272,11 +331,61 @@ async function fixture(options: {
       default:
         throw new Error("unexpected endpoint");
     }
+
     return new Response(null, { status: 204 });
   }, options.now);
   return { handler, calls, results };
 }
 
+Deno.test("worker sends each Live Activity claim to its route and records Apple's channel ID", async () => {
+  for (
+    const [kind, direct, status] of [
+      ["channel_create", false, 201],
+      ["la_start", true, 200],
+      ["la_update", false, 200],
+      ["la_update", true, 200],
+      ["la_end", false, 200],
+      ["la_end", true, 200],
+      ["channel_delete", false, 204],
+    ] as const
+  ) {
+    const { handler, results } = await fixture({
+      live: { kind, direct },
+      upstream: async (request) => {
+        const path = new URL(request.url).pathname;
+        if (kind.startsWith("channel_")) {
+          assert(
+            path.endsWith("/channels") &&
+              request.method ===
+                (kind === "channel_create" ? "POST" : "DELETE"),
+          );
+        } else {
+          assert(
+            direct
+              ? path.startsWith("/3/device/")
+              : path.startsWith("/4/broadcasts/apps/"),
+          );
+          const { aps } = await request.json();
+          assert(
+            aps.event === kind.slice(3) &&
+              aps["content-state"].startedAtMs === 1000,
+          );
+        }
+        return new Response(null, {
+          status,
+          headers: { "apns-channel-id": "created-channel" },
+        });
+      },
+    });
+    assert((await handler(invoke({ job }))).status === 204);
+    assert(
+      results.length === 1 && results[0].p_status === status &&
+        results[0].p_channel ===
+          (kind === "channel_create" ? "created-channel" : null),
+      kind,
+    );
+  }
+});
 Deno.test("deleting an entry previously reclassified as a feed wakes widgets, pure pump history does not", async () => {
   for (
     const editedTarget of [
@@ -287,7 +396,8 @@ Deno.test("deleting an entry previously reclassified as a feed wakes widgets, pu
     const { handler, calls } = await fixture({ editedTarget });
     assert((await handler(invoke({ job }))).status === 204);
     assert(
-      calls.includes("push_had_widget_edit") && calls.includes("push_plan"),
+      calls.includes("push_had_widget_edit") &&
+        calls.includes("push_activity_plan"),
     );
   }
 });
@@ -337,7 +447,7 @@ Deno.test("concurrent job hooks and later replay do not duplicate sends", async 
   assert((await handler(invoke({ sweep: "dirty" }))).status === 204);
   assert(
     calls.filter((s) => s === "send").length === 1 &&
-      calls.filter((s) => s === "push_plan").length === 1,
+      calls.filter((s) => s === "push_activity_plan").length === 1,
   );
 });
 
@@ -379,7 +489,7 @@ Deno.test("only explicit transient statuses permit another sweep attempt", async
     if (retried) {
       assert(
         results[1].p_status === 200 &&
-          calls.filter((s) => s === "push_plan").length === 1,
+          calls.filter((s) => s === "push_activity_plan").length === 1,
       );
     }
   }
