@@ -27,7 +27,8 @@ extension ShippedFlowsTests {
         for _ in 0..<4 where !blurb.isHittable || !scroll.frame.contains(blurb.frame) {
           let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
           let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-          start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+          start.press(
+            forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         try tour.check(picker.isHittable && blurb.isHittable, "Automatic explanation not visible")
       }

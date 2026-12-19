@@ -293,7 +293,8 @@ The content scrolls under the log buttons. There are no other bottom controls on
   - Dashed `estimateOutline`, 1.5 pt, dash [5, 4], radius 22, no fill.
   - Leading `clock` icon. Padding: 12 pt vertical, 16 pt horizontal. Icon gap: 12 pt.
   - "Next feed estimate: around **5:15 PM**".
-  - "Every 2 h 30 min, from your setting" (`estimateFootnote`).
+  - `estimateFootnote`: show the fallback while learning, then the recent-feed
+    copy. Fixed intervals show "Every 2 h 30 min, from your setting".
 
 ### Timeline, with a feed running
 
@@ -360,10 +361,12 @@ Sections, in order:
 
 1. **Account and sharing.** Account (`settingsAccount`) shows its status.
    Caregivers (`settingsCaregivers`) opens the sharing page.
-2. **Next feed estimate** (`settingsEstimate`). Defaults to Off (`0` in
-   `nextFeedIntervalMinutes`). Turning it on from Off writes `180` (3 h).
-   Enabling an already-on estimate keeps its interval. Show the picker only
-   while on: 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h.
+2. **Next feed estimate** (`settingsEstimate`). Default on, Automatic.
+   Keep existing Off (`0` in `nextFeedIntervalMinutes`) and fixed choices.
+   Turning it back on selects Automatic. Keep the last fixed interval for
+   learning (default 3 h). Show the picker only while on: Automatic, 2 h,
+   2 h 30 min, 3 h, 3 h 30 min, 4 h. Under Automatic show
+   "Estimates the next feed from the last 48 hours of feed logs."
 3. **Display.** Night palette: Off, On or Automatic. Keep `nightPalette`.
 4. **Units.** Bottle: mL or fl oz (`bottleVolumeUnit`). Growth: kg and cm
    or lb and in (`growthUnits`). Backup includes both preferences.
@@ -536,6 +539,8 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Estimate**
 - "Next feed estimate: around 5:15 PM"
+- "Using 3 h until there are enough feeds." (use the actual fallback)
+- "Based on recent feeds."
 - "Every 2 h 30 min, from your setting"
 - "Next feed estimate is off"
 - "Turn it on in Settings."
@@ -637,7 +642,14 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
   - "Couldn't sync. Tap to retry."
   - Never say the partner has seen something.
 - **One running feed at a time.** If the partner stops it on their phone, this phone's card changes to the idle Last feed card on the next sync.
-- **Estimate:** add the caregiver's interval to the last bottle or nursing start, whichever is later. Keep "around" even after the time passes. No countdown or notifications.
+- **Estimate:** hide during nursing. Fixed adds the chosen interval to the latest feed start.
+  Automatic groups starts less than 30 minutes from each group's first start.
+  Use gaps within 48 hours of the newest group start. Below five gaps, add
+  the fallback to the latest ungrouped start. Otherwise add the median gap
+  to the newest group start. With three or more gaps starting in the anchor's
+  local band, weight that band's median twice and the overall median once.
+  Bands start at 06:00, 17:00 and 21:00. Keep "around" even after the time
+  passes. No countdown or notifications.
 - **Night palette:** see section 2. It changes colors, depth and press motion, never journal data.
 
 ## 17. Mockups
