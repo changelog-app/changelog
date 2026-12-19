@@ -564,8 +564,9 @@ canary, drill and verdict (evidence on #147, verdict changes on #84, FAIL →
 (heartbeat comment on #147 excluded), human dispatches; read gap → unknown. Controller writes with the owner token
 are excluded only with proof (retro 2026-12-19): GitHub names an App, an unedited comment is exactly a controller
 template (nudge, conflict, review fix, diagnosis fix, batch; retry = earlier owner ask + marker), or Copilot's agent
-assigned its own PR within 60 s of creation and its app logged the session within 10 min. #84 row shows the excluded
-count. Controller issue assignments leave no receipt, so they still count.
+assigned its own PR within 60 s of creation and its app logged the session within 10 min, or a successful controller
+`assign` job running at that second logged `Assigned #N` (receipt: log line only, coordinator 2026-12-19). #84 row
+shows the excluded count.
 
 [Owner's decision](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651784643)
 preauthorizes only a trusted controller `factory:canary` idea with canary

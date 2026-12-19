@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.factory import autonomy as a, canary as c, flakes
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 NOW = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
 DAY = "2026-12-16"
@@ -429,7 +430,8 @@ class InterventionTests(unittest.TestCase):
             return [{"number": 5}, {"number": 79}, {"number": 147}] if "/issues?" in path else [{"user": owner, "created_at": recent}]
 
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"), patch.object(a, "api", api), \
-                patch.object(a, "recent_human_dispatches", return_value=1):
+                patch.object(a, "recent_human_dispatches", return_value=1), \
+                patch.object(a, "controller_assigned", return_value=False):
             self.assertEqual(a.interventions(REPO, NOW), (5, 0))
             with patch.object(a, "recent_human_dispatches", return_value=None):
                 self.assertIsNone(a.interventions(REPO, NOW))
@@ -474,6 +476,36 @@ class AutomatedWriteTests(unittest.TestCase):
             self.assertEqual(a.interventions(REPO, NOW), (4, 6))
         _, rows_out, _ = a.verdict(NOW, {}, {}, 4, excluded=6)
         self.assertEqual(rows_out[-1], ("Owner interventions (72 h)", "4", "6 controller writes excluded (proven)"))
+
+
+class ControllerAssignedTests(unittest.TestCase):
+    def test_issue_assignment_counts_as_controller_only_with_its_logged_receipt(self):
+        # Coordinator 2026-12-19: the assign job prints `Assigned #N`; no write, no new scope.
+        step = next(st for st in load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"]
+                    if st.get("name") == "Assign one issue or request one major review")
+        self.assertIn('raise ValueError("assignment not confirmed")\nif resource == "assignees":\n    # Receipt for the '
+                      '#84 counter (coordinator 2026-12-19): log only, no write, no new scope.\n    print(f"Assigned #{n}")',
+                      step["run"])
+        when = datetime(2026, 12, 19, 9, 51, 52, tzinfo=timezone.utc)
+        run = {"id": 9, "run_attempt": 1, "path": a.CONTROLLER, "head_branch": "main"}
+        job = {"id": 3, "name": "assign", "conclusion": "success", "started_at": "2026-12-19T09:51:40Z",
+               "completed_at": "2026-12-19T09:52:00Z"}
+        log = "2026-12-19T09:51:52.2010000Z Assigned #441\n"
+        def check(n=441, jobs=(job,), runs=(run,), text=log):
+            def api(path, **_):
+                if "/workflows/factory-controller.yml/runs?created=" in path:
+                    self.assertIn("2026-12-19T09%3A31%3A52Z..2026-12-19T09%3A51%3A52Z", path)
+                    return {"workflow_runs": list(runs)}
+                return {"jobs": list(jobs)}
+            with patch.object(a, "api", api), patch.object(a, "read", lambda *_: text):
+                return a.controller_assigned(REPO, n, when, {})
+        self.assertTrue(check())
+        self.assertFalse(check(n=44))
+        self.assertFalse(check(text="2026-12-19T09:51:52.2Z Assigned #4410\n"))
+        self.assertFalse(check(jobs=[job | {"conclusion": "failure"}]))
+        self.assertFalse(check(jobs=[job | {"completed_at": "2026-12-19T09:51:50Z"}]))
+        self.assertFalse(check(runs=[run | {"head_branch": "infra/x"}]))
+        self.assertFalse(check(jobs=[job | {"name": "repair"}]))
 
 
 class DailyTests(unittest.TestCase):

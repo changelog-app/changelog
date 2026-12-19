@@ -15,7 +15,7 @@ from .health_cards import card
 from . import qa_judge
 from .metrics import recent_human_dispatches
 from .owner_identity import is_owner
-from .watchdog import BOT_ID, api, run, timestamp, write_json
+from .watchdog import BOT_ID, api, read, run, timestamp, write_json
 
 STATUS, GATE, INBOX = 147, 84, 79
 LEAD, RECOVERY, WINDOW = timedelta(hours=2), timedelta(hours=25), timedelta(hours=72)
@@ -269,9 +269,27 @@ TEMPLATES = [re.compile(p) for p in (
     r"Batched into #[1-9]\d*'s Copilot task \(factory\)\.\n\n<!-- factory-batch:v1:[1-9]\d* -->")]
 RETRY = re.compile(rf"(?s)(@copilot .*)\n\n<!-- factory-copilot-retry:v1:{SHA} -->")
 COPILOT_APP = 1143301
+CONTROLLER = ".github/workflows/factory-controller.yml"
 
 
-def automated(issue, row, rows):
+def controller_assigned(repo, n, when, logs):
+    """A successful controller `assign` job, running at `when`, logged `Assigned #n` (receipt, coordinator 2026-12-19)."""
+    root, window = f"repos/{repo}", f"{stamp(when - timedelta(minutes=20))}..{stamp(when)}"
+    for done in api(f"{root}/actions/workflows/factory-controller.yml/runs?created={quote(window)}&per_page=100")["workflow_runs"]:
+        if (done["path"], done["head_branch"]) != (CONTROLLER, "main"):
+            continue
+        for job in api(f"{root}/actions/runs/{done['id']}/attempts/{done['run_attempt']}/jobs?per_page=100")["jobs"]:
+            if (job["name"] != "assign" or job["conclusion"] != "success"
+                    or not timestamp(job["started_at"]) <= when <= timestamp(job["completed_at"])):
+                continue
+            if job["id"] not in logs:
+                logs[job["id"]] = read("--allow-escape-sequences", f"{root}/actions/jobs/{int(job['id'])}/logs")
+            if re.search(rf"Z Assigned #{int(n)}$", logs[job["id"]], re.M):
+                return True
+    return False
+
+
+def automated(issue, row, rows, controller=lambda n, when: False):
     if row.get("performed_via_github_app"):
         return True
     when = timestamp(row["created_at"])
@@ -283,8 +301,10 @@ def automated(issue, row, rows):
         return any(p.fullmatch(body) for p in TEMPLATES) or bool(retry) and any(
             r.get("event") == "commented" and r.get("body") == retry[1] and timestamp(r["created_at"]) < when
             and is_owner(r.get("actor") or r.get("user") or {}) for r in rows)
-    if row["event"] != "assigned" or "pull_request" not in issue:
+    if row["event"] != "assigned":
         return False
+    if "pull_request" not in issue:
+        return controller(issue["number"], when)
     made = timestamp(issue["created_at"])
     return abs((when - made).total_seconds()) <= 60 and any(
         r.get("event") == "copilot_work_started" and (r.get("performed_via_github_app") or {}).get("id") == COPILOT_APP
@@ -299,7 +319,11 @@ def interventions(repo, now):
         count = recent_human_dispatches(repo, now)
         if count is None:
             return None
-        root, excluded = f"repos/{repo}", 0
+        root, excluded, logs, proven = f"repos/{repo}", 0, {}, {}
+        def controller(n, when):
+            if (n, when) not in proven:
+                proven[(n, when)] = controller_assigned(repo, n, when, logs)
+            return proven[(n, when)]
         for issue in api(f"{root}/issues?state=all&since={stamp(since)}&per_page=100", paginate=True):
             rows = api(f"{root}/issues/{issue['number']}/timeline?per_page=100", paginate=True)
             for row in rows:
@@ -309,7 +333,7 @@ def interventions(repo, now):
                 # Decisions answers and the heartbeat are intended owner input, not interventions.
                 if row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX and not (
                         issue["number"] == STATUS and (row.get("body") or "").startswith(HEARTBEAT))):
-                    if automated(issue, row, rows):
+                    if automated(issue, row, rows, controller):
                         excluded += 1
                     else:
                         count += 1
