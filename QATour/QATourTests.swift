@@ -20,6 +20,7 @@ final class QATourTests: TourCase {
       growthAndNotes()
       caregivers(at: mode)
       captureSettings(mode)
+      timelineDayLine(at: mode)
       return finishTour()
     }
     home()
@@ -46,6 +47,7 @@ final class QATourTests: TourCase {
     }
     caregivers(at: mode)
     captureSettings(mode)
+    timelineDayLine(at: mode)
     finishTour()
   }
 
