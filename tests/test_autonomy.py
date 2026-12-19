@@ -268,8 +268,10 @@ class QaAgeTests(unittest.TestCase):
         [(n, text)] = posts
         listed = len(json.loads(Path(".github/agent-qa/areas.json").read_text())["areas"])
         self.assertEqual(n, 147)
-        self.assertTrue(text.startswith(f"QA evidence: last passing QA tour 2026-12-18T00:50Z (run 1). Agent QA covered 2 of "
-                                        f"{listed} areas in 14 days; oldest: "), text)
+        paused = json.loads(Path(".github/factory/qa-tour.json").read_text())["paused"]
+        self.assertTrue(text.startswith(
+            f"QA evidence: last passing QA tour 2026-12-18T00:50Z (run 1). Tour modes {'/'.join(paused['modes'])} paused: "
+            f"{paused['why']} (#{paused['until']}). Agent QA covered 2 of {listed} areas in 14 days; oldest: "), text)
         self.assertNotIn("Growth (2026-12-17), ", text.split("oldest: ")[1][:20])  # Never covered come first.
         self.assertTrue(text.endswith("<!-- factory-qa-age:v1:2026-12-19 -->"))
 

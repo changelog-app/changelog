@@ -458,9 +458,13 @@ class QATourManifestTests(unittest.TestCase):
         for shard in ("test", "screens"):
             build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
             self.assertNotIn("CAPTURE_QA_TOUR", build["env"])
-        for part in ("shipped", "modes"):
-            run = next(step for step in jobs[f"qa-tour-{part}"]["steps"] if step.get("run") == "bash scripts/qa-tour.sh")
-            self.assertEqual(run["env"]["QA_TOUR_PART"], part)
+        config = json.loads((WORKFLOWS.parent / "factory/qa-tour.json").read_text())
+        self.assertEqual(config["modes"], ["light", "ax5"])  # Coordinator 2026-12-19; dark and night paused.
+        for job, part, modes in (("shipped", "shipped", None), ("light", "modes", "light"), ("ax5", "modes", "ax5")):
+            run = next(step for step in jobs[f"qa-tour-{job}"]["steps"] if step.get("run") == "bash scripts/qa-tour.sh")
+            self.assertEqual((run["env"]["QA_TOUR_PART"], run["env"].get("QA_TOUR_MODES")), (part, modes))
+        self.assertNotIn("qa-tour-dark", jobs)
+        self.assertNotIn("qa-tour-night", jobs)
 
     def test_tour_status_bar_override_uses_values_simctl_accepts(self):
         # Main run 49973716778: `--batteryState unplugged` → "Invalid batteryState", exit 117 after a green tour.
@@ -499,14 +503,17 @@ class QATourManifestTests(unittest.TestCase):
             change(rows, out)
             env, script = {}, validate["run"]
             if split:
-                modes = Path(directory) / "artifacts/qa-tour-modes"
-                modes.mkdir()
-                half = len(rows) // 2
-                for row in rows[half:]:
-                    if row.get("screenshot"):
-                        (out / row["screenshot"]).rename(modes / row["screenshot"])
-                (modes / "modes.json").write_text(json.dumps({"steps": rows[half:]}))
-                rows = rows[:half]
+                # One artifact per enabled mode (light, ax5); paused dark and night never ran.
+                for mode in ("light", "ax5"):
+                    part = Path(directory) / f"artifacts/qa-tour-{mode}"
+                    part.mkdir()
+                    mine = [row for row in rows if row["mode"] == mode][::2]
+                    for row in mine:
+                        if row.get("screenshot"):
+                            (out / row["screenshot"]).rename(part / row["screenshot"])
+                    (part / "modes.json").write_text(json.dumps({"steps": mine}))
+                    rows = [row for row in rows if row not in mine]
+                rows = [row for row in rows if row["mode"] not in ("dark", "night")]
                 (Path(directory) / "bin").mkdir()
                 gh = Path(directory) / "bin/gh"  # gh run download <run> -n <name> -D <dir>
                 gh.write_text('#!/bin/sh\nmkdir -p "$7" && cp -R "$ARTIFACTS/$5/." "$7"\n')
@@ -528,7 +535,9 @@ class QATourManifestTests(unittest.TestCase):
         result, summary = self.validate(split=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("- passed:", summary)
-        result, _ = self.validate(lambda steps, _: steps.pop(), split=True)  # A modes step went missing.
+        result, _ = self.validate(lambda steps, _: steps.remove(next(s for s in steps if s["mode"] == "light")), split=True)
+        self.assertNotEqual(result.returncode, 0)  # An enabled mode's step went missing.
+        result, _ = self.validate(lambda steps, _: steps.remove(next(s for s in steps if s["mode"] == "ax5")), split=True)
         self.assertNotEqual(result.returncode, 0)
 
     def test_accepts_failed_selector_with_screenshot_and_documented_privacy_gap(self):
