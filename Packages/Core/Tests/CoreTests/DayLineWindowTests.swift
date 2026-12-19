@@ -14,6 +14,33 @@ struct DayLineWindowTests {
     #expect(window.fraction(for: now - 86_400) == 0)
   }
 
+  @Test(arguments: [(5, 50), (6, 0), (6, 10), (11, 55), (12, 5), (10, 10)])
+  func nearbyHoursYieldToNow(hour: Int, minute: Int) {
+    let current = now + Double((hour * 60 + minute) * 60)
+    let window = DayLineWindow(now: current)
+    let plot = 270.0
+    let center = plot * window.fraction(for: current)
+    let nearest = now + Double((hour + 1) / 3 * 3 * 3600)
+    for width in [30.0, 44.0] {
+      let left = DayLineWindow.hourLabelLeft(
+        center: plot * window.fraction(for: nearest), width: width, plotWidth: plot,
+        nowFrame: (center - 12)...(center + 12), previousEdge: -.infinity)
+      #expect(left == nil)
+    }
+  }
+
+  @Test func hourLabelsKeepFourPointsOfClearance() {
+    func left(_ center: Double) -> Double? {
+      DayLineWindow.hourLabelLeft(
+        center: center, width: 30, plotWidth: 270, nowFrame: 218...242, previousEdge: 50)
+    }
+    #expect(left(68) == nil)
+    #expect(left(69) == 54)
+    #expect(left(199) == 184)
+    #expect(left(200) == nil)
+    #expect(left(260) == nil)
+  }
+
   @Test func clusterChainsAdjacentMarksButSplitsAtExactThreshold() throws {
     let window = DayLineWindow(now: now)
     let marks = [0, 8, 16, 25].map {

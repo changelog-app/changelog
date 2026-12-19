@@ -81,9 +81,12 @@ final class WidgetScreenshotTests: XCTestCase {
           if size != .small {
             XCTAssertTrue(labels.contains(running ? "2:29 PM" : "around 3:36 PM"), labels)
           }
+          let summaries = face.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Last 12 hours"))
+          XCTAssertEqual(summaries.count, 1)
+          let line = summaries.firstMatch
+          XCTAssertEqual(line.identifier, "widgetDayLine")
           if state == "dense" {
-            let line = face.descendants(matching: .any)
-              .matching(NSPredicate(format: "label == %@", "Last 12 hours")).firstMatch
             XCTAssertTrue((line.value as? String)?.contains("8 feeds and 6 diapers") == true)
           }
           let attachment = XCTAttachment(screenshot: face.screenshot())
@@ -197,8 +200,12 @@ final class WidgetScreenshotTests: XCTestCase {
     _ = feed.waitForExistence(timeout: 60)
     try requireVisible(feed, "current feed", on: springboard, family: size.rawValue, wait: false)
     try requireVisible(diaper, "current diaper", on: springboard, family: size.rawValue)
-    try requireVisible(
-      section("Last 12 hours", on: springboard), "day line", on: springboard, family: size.rawValue)
+    let widgets = springboard.icons.matching(
+      NSPredicate(format: "identifier == %@ AND value == %@", "Changelog", "Widget"))
+    let widget = try XCTUnwrap(
+      widgets.allElementsBoundByIndex.first(where: \.isHittable), "No visible Changelog widget")
+    let line = widget.descendants(matching: .any)["widgetDayLine"]
+    try requireVisible(line, "day line", on: springboard, family: size.rawValue)
     XCTAssertEqual(
       section("by bottle", on: springboard).exists, size == .large, "Wrong widget gallery page")
     let estimate = section("Next feed estimate", on: springboard)

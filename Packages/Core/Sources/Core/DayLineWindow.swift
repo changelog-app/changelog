@@ -13,6 +13,19 @@ public struct DayLineWindow: Sendable {
     min(1, max(0, date.timeIntervalSince(start) / end.timeIntervalSince(start)))
   }
 
+  /// Reserve the full “now” label first. Place hours from left to right without scaling them.
+  public static func hourLabelLeft(
+    center: Double, width: Double, plotWidth: Double, nowFrame: ClosedRange<Double>,
+    previousEdge: Double
+  ) -> Double? {
+    let gap = 4.0
+    let left = min(max(0, center - width / 2), plotWidth - width)
+    guard width <= plotWidth, left >= previousEdge + gap,
+      left + width + gap <= nowFrame.lowerBound || left >= nowFrame.upperBound + gap
+    else { return nil }
+    return left
+  }
+
   public struct Cluster: Equatable, Sendable {
     public let mark: WidgetSnapshot.Mark
     public let count: Int

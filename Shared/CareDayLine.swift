@@ -92,7 +92,7 @@ struct CareDayLine: View {
       let current = width * window.fraction(for: now)
       ZStack(alignment: .topLeading) {
         axis(current: current)
-        if line.labelHeight > 0 { labels(width: width, current: current) }
+        if line.labelHeight > 0 { labels }
         if !hidden {
           Group {
             lane(above: true, width: width)
@@ -117,6 +117,7 @@ struct CareDayLine: View {
     .padding(.horizontal, feed / 2 + 1)
     .frame(height: line.height)
     .accessibilityElement(children: .ignore)
+    .accessibilityIdentifier("widgetDayLine")
     .accessibilityLabel("Last 12 hours")
     .accessibilityValue(hidden ? "" : summary)
     .accessibilityHidden(hidden || timesOnly)
@@ -174,25 +175,36 @@ struct CareDayLine: View {
     }.frame(height: lanes)
   }
 
-  @ViewBuilder private func labels(width: CGFloat, current: CGFloat) -> some View {
-    let ticks = hours.filter {
-      calendar.component(.hour, from: $0).isMultiple(of: LineStyle.labelEveryHours)
-        && abs($0.timeIntervalSince(now)) >= LineStyle.labelNowClearance
-    }
-    let baseline = lanes + line.labelHeight / 2
-    ForEach(ticks, id: \.self) { date in
-      let pos = width * window.fraction(for: date)
-      let space = min(width / 5, 2 * abs(current - pos) - 30)
-      if space > 12 {
-        Text(date, format: .dateTime.hour())
-          .font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
-          .lineLimit(1).minimumScaleFactor(0.65)
-          .frame(width: space, height: line.labelHeight)
-          .position(x: pos, y: baseline)
+  private var labels: some View {
+    Canvas { context, size in
+      let baseline = lanes + line.labelHeight / 2
+      let limit = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
+      var current = context.resolve(Text("now").font(.caption2.bold()))
+      current.shading = .color(palette.textPrimary)
+      let center = size.width * window.fraction(for: now)
+      context.draw(current, at: CGPoint(x: center, y: baseline))
+      let halfWidth = current.measure(in: limit).width / 2
+      let nowFrame = Double(center - halfWidth)...Double(center + halfWidth)
+      var previousEdge: CGFloat = -.infinity
+      for date in hours {
+        guard calendar.component(.hour, from: date).isMultiple(of: LineStyle.labelEveryHours),
+          abs(date.timeIntervalSince(now)) >= LineStyle.labelNowClearance
+        else { continue }
+        var hour = context.resolve(
+          Text(date, format: .dateTime.hour()).font(.caption2.weight(.medium)))
+        hour.shading = .color(palette.textSecondary)
+        let width = hour.measure(in: limit).width
+        let position = size.width * window.fraction(for: date)
+        guard
+          let left = DayLineWindow.hourLabelLeft(
+            center: position, width: width, plotWidth: size.width, nowFrame: nowFrame,
+            previousEdge: previousEdge)
+        else { continue }
+        context.draw(hour, at: CGPoint(x: left + width / 2, y: baseline))
+        previousEdge = left + width
       }
     }
-    Text("now").font(.caption2.bold()).foregroundStyle(palette.textPrimary)
-      .position(x: current, y: baseline)
+    .frame(height: line.height)
   }
 
   private var ring: some View {
