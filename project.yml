@@ -22,6 +22,7 @@ targets:
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
       - Widgets/CareDetailsView.swift
+      - Widgets/QuickLogFace.swift
       - Widgets/CareWidgetLockScreen.swift
       - Shared/CareDayLine.swift
       - Shared/NursingRunningFlag.swift

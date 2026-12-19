@@ -52,6 +52,30 @@ final class WidgetScreenshotTests: XCTestCase {
     }
     try assertPracticeWidget(in: app, on: springboard)
     captureFixedFaces(in: app)
+    captureQuickLogFaces(in: app)
+  }
+
+  @MainActor
+  private func captureQuickLogFaces(in app: XCUIApplication) {
+    for fixture in QuickLogFixture.allCases {
+      for mode in ["light", "dark"] {
+        app.terminate()
+        app.launchArguments =
+          ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+          + quickLogFaceArguments(fixture, mode: mode)
+        app.launch()
+        for size in [HomeSize.small, .medium] {
+          let face = element("widget-\(size.rawValue)", in: app)
+          XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
+          XCTAssertEqual(
+            face.buttons.allElementsBoundByIndex.map(\.label).sorted(), fixture.buttons(for: size))
+          let attachment = XCTAttachment(screenshot: face.screenshot())
+          attachment.name = "widget-quick-log-\(size.rawValue)-\(fixture.rawValue)-\(mode)"
+          attachment.lifetime = .keepAlways
+          add(attachment)
+        }
+      }
+    }
   }
 
   @MainActor

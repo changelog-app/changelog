@@ -36,6 +36,7 @@ final class ShippedFlowsTests: XCTestCase {
     }
     practiceWidgetFaces(tour)
     widgetDayLine(tour)
+    quickLogWidget(tour)
     settings(tour)
     account(tour)
     practiceSync(tour)

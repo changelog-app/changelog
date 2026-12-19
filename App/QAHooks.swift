@@ -14,6 +14,7 @@
   struct QAWidgetFaces: View {
     let appearance: String
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
+    private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
 
     var body: some View {
       let updated = QAHooks.date(.now)
@@ -22,7 +23,7 @@
           VStack(spacing: 8) {
             face(snapshot, updated, .systemSmall, "small")
             face(snapshot, updated, .systemMedium, "medium")
-            face(snapshot, updated, .systemLarge, "large")
+            if !quickLog { face(snapshot, updated, .systemLarge, "large") }
           }
         } else {
           practice(updated)
@@ -34,14 +35,20 @@
     private func face(
       _ snapshot: WidgetSnapshot, _ now: Date, _ family: WidgetFamily, _ size: String
     ) -> some View {
-      CareWidgetFace(content: .ready(snapshot), now: now, family: family, palette: palette)
-        .padding(16)
-        .frame(
-          width: family == .systemSmall ? 164 : 350, height: family == .systemLarge ? 364 : 164
-        )
-        .background(palette.surfaceRaised)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("widget-\(size)")
+      Group {
+        if quickLog {
+          QuickLogFace(content: .ready(snapshot), now: now, family: family, palette: palette)
+        } else {
+          CareWidgetFace(content: .ready(snapshot), now: now, family: family, palette: palette)
+        }
+      }
+      .padding(16)
+      .frame(
+        width: family == .systemSmall ? 164 : 350, height: family == .systemLarge ? 364 : 164
+      )
+      .background(quickLog ? palette.background : palette.surfaceRaised)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("widget-\(size)")
     }
 
     private func practice(_ updated: Date) -> some View {
