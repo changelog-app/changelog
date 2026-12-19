@@ -21,6 +21,7 @@ final class ShippedFlowsTests: XCTestCase {
   @MainActor
   func testShippedFlows() throws {
     let tour = try QATour()
+    feedTimerIsland(tour)
     tour.launch("light", interval: 150)
     tour.step("empty-today") {
       try tour.require(tour.app.staticTexts["Nothing here yet. Your first entry starts the day."])
