@@ -71,7 +71,7 @@ class CIConcurrencyTests(unittest.TestCase):
 
     def test_nightly_release_jobs_run_one_at_a_time_and_skip_what_already_passed(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
-        for name in ("build", "qa-tour"):
+        for name in ("build", "qa-tour-shipped", "qa-tour-modes"):
             job = jobs[name]
             self.assertEqual(job["needs"], "release-gate")
             self.assertTrue(job["if"].startswith("${{ !cancelled() && "), name)  # Skipped testflight never skips it.
@@ -91,10 +91,19 @@ class CIConcurrencyTests(unittest.TestCase):
                     "PATH": f"{root}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out), "PASSED": passed,
                     "ATTEMPT": str(attempt), "GH_REPO": "o/r", "RUN_ID": "1", "FAIL": fail})
                 return out.read_text()
-            self.assertEqual(gate_for(1, "build qa-tour"), "build=true\nqa_tour=true\n")
+            tour = lambda merged, shipped, modes: f"qa_tour={merged}\nqa_tour_shipped={shipped}\nqa_tour_modes={modes}\n"  # noqa: E731
+            self.assertEqual(gate_for(1, "build qa-tour"), "build=true\n" + tour("true", "true", "true"))
             # Re-run of a failed nightly: the passed build stays done; the tour that never passed runs.
-            self.assertEqual(gate_for(2, "release-gate build"), "build=false\nqa_tour=true\n")
-            self.assertEqual(gate_for(2, "build", fail="1"), "build=true\nqa_tour=true\n")  # API doubt: fail open.
+            self.assertEqual(gate_for(2, "release-gate build"), "build=false\n" + tour("true", "true", "true"))
+            # Option B: the part that passed stays done; the other part and the merge run again.
+            self.assertEqual(gate_for(2, "build qa-tour-shipped"), "build=false\n" + tour("true", "false", "true"))
+            self.assertEqual(gate_for(2, "build qa-tour"), "build=false\n" + tour("false", "false", "false"))
+            self.assertEqual(gate_for(2, "build", fail="1"), "build=true\n" + tour("true", "true", "true"))  # API doubt.
+        merged = jobs["qa-tour"]
+        self.assertEqual(merged["needs"], ["release-gate", "qa-tour-shipped", "qa-tour-modes"])
+        self.assertEqual(merged["runs-on"], "ubuntu-24.04")
+        for part in ("qa-tour-shipped", "qa-tour-modes"):
+            self.assertIn(f"contains(fromJSON('[\"success\",\"skipped\"]'), needs.{part}.result)", merged["if"])
 
     def test_queue_checks_use_event_checkout(self):
         workflow = load_workflow(WORKFLOWS / "ci.yml")

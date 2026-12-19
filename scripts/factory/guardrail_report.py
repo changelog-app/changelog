@@ -93,7 +93,7 @@ def starved(request, run):
 
 
 # Main-push-only macOS jobs: a starved one blocks TestFlight or the tour even when another job really failed.
-RELEASE = {"testflight", "qa-tour", "build"}
+RELEASE = {"testflight", "qa-tour", "qa-tour-shipped", "qa-tour-modes", "build"}
 
 
 def release_starved(request, run):
