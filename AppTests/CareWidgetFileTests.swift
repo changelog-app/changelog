@@ -43,6 +43,16 @@ final class SnapshotProbe: Sendable {
 }
 
 struct CareWidgetFileTests {
+  @Test func missingAppGroupIsUnavailable() {
+    let entry = CareWidgetProvider { try CareWidgetFile.selectedSnapshot(in: nil) }
+      .entry(isPreview: false)
+    guard case .unavailable = entry.content else {
+      Issue.record("Missing App Group must not look like an empty journal")
+      return
+    }
+    #expect(entry.retryDate != nil)
+  }
+
   @MainActor
   @Test func saveReturnsWhileWidgetWriterIsBlocked() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

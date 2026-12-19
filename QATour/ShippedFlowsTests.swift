@@ -63,6 +63,7 @@ final class ShippedFlowsTests: XCTestCase {
     huckleberry(tour)
     // Restore changes the shared display units; keep the milliliter scenarios ahead of it.
     backup(tour)
+    widgetLatestFeed(tour)
     try tour.finish()
   }
 }
