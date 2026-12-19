@@ -48,6 +48,9 @@ class TourCase: XCTestCase {
     guard let current else { return super.record(issue) }
     manifest.steps[current].status = "fail"
     manifest.steps[current].failures.append(issue.compactDescription)
+    // An XCTest assertion can end the run mid-step (run 50453610407: light, dark and night stopped at the
+    // bottle step since at least 2026-12-16 and still "passed"); keep the failing step on disk.
+    save()
   }
 
   /// One run per mode (the script sets simulator appearance first); steps append to one manifest.
@@ -178,6 +181,8 @@ class TourCase: XCTestCase {
 
   @MainActor
   func drag(_ scroll: XCUIElement, from startY: CGFloat, to endY: CGFloat) {
+    // A drag on a missing element asserts in XCPointerEventPath and ends the whole tour.
+    guard scroll.exists else { return XCTFail("No \(scroll) to scroll") }
     let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
     let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
     start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
