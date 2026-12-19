@@ -2,9 +2,23 @@ import Core
 import Foundation
 import Synchronization
 import Testing
+import WidgetKit
 
 struct WidgetProviderTests {
   private let now = Date(timeIntervalSinceReferenceDate: 700_000_000)
+
+  @MainActor
+  @Test(arguments: [
+    (WidgetFamily.systemSmall, "Practice"), (.systemMedium, "Changelog · Practice"),
+    (.systemLarge, "Changelog · Practice"), (.accessoryRectangular, "Practice"),
+  ])
+  func practiceHeaderMatchesAcrossStates(family: WidgetFamily, expected: String) {
+    let snapshot = WidgetSnapshot(
+      practiceRunningFeedStart: nil, lastFeedStart: now, lastDiaper: nil, generatedAt: now)
+    for content: CareWidgetContent in [.emptyDemo, .practiceUnavailable, .ready(snapshot)] {
+      #expect(CareWidgetHeader(content: content, family: family, palette: .light).title == expected)
+    }
+  }
 
   @Test(arguments: [true, false])
   func requestRechecksEnrollmentAndPendingWritesAfterNetworkWait(switchLog: Bool) async throws {

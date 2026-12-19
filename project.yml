@@ -181,6 +181,7 @@ targets:
       - Shared/VolumeText.swift
       - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
+      - Widgets/CareDetailsView.swift
       - AppTests
     dependencies:
       - package: Core

@@ -43,10 +43,7 @@ private struct CareWidgetView: View {
       CareWidgetFace(snapshot: snapshot, now: entry.date, family: family, palette: palette)
     case .empty, .emptyDemo, .unavailable, .practiceUnavailable:
       VStack(alignment: .leading) {
-        switch entry.content {
-        case .practiceUnavailable, .emptyDemo: Text("Practice")
-        default: if family != .accessoryRectangular { Text("Changelog") }
-        }
+        CareWidgetHeader(content: entry.content, family: family, palette: palette)
         switch entry.content {
         case .empty, .emptyDemo: Text("No entries yet.")
         default: Text("Unavailable")

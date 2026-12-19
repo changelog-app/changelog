@@ -3,13 +3,8 @@ import Foundation
 import WidgetKit
 
 struct CareWidgetEntry: WidgetKit.TimelineEntry {
-  enum Content {
-    case empty, emptyDemo, unavailable, practiceUnavailable
-    case ready(WidgetSnapshot)
-  }
-
   let date: Date
-  let content: Content
+  let content: CareWidgetContent
 
   var isEmptyPractice: Bool {
     guard case .ready(let snapshot) = content, snapshot.practice == true else { return false }
