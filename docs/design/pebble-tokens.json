@@ -4,16 +4,30 @@
   "app": "Changelog",
   "notes": "Modes: light and dark follow the system color scheme. night is an app-owned third palette (setting: Off, On, Automatic 10 PM to 6 AM). Sizes are points. Fonts are SF Pro Rounded via .fontDesign(.rounded). See pebble-spec.md for usage.",
   "dayLine": {
-    "window": { "timeline": "calendarDay", "timelineNight": ["20:00", "08:00"] },
+    "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120, "quickLogPastMinutes": 180, "quickLogFutureMinutes": 30,
+                "timeline": "calendarDay", "timelineNight": ["20:00", "08:00"] },
     "nightBand": { "from": "20:00", "to": "06:00", "radius": 5, "opacityLight": 0.55, "opacityDark": 0.7 },
     "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "futureOpacity": 0.8, "tickHeight": 5, "tickWidth": 1.1, "tickOpacityPast": 0.4, "tickOpacityFuture": 0.2 },
     "stemWidth": 1.4, "chipRing": 1.5, "chipGlyphRatio": 0.62, "clusterThresholdRatio": 0.9, "clusterCountRatio": 0.56,
     "runBarRatio": 0.3, "runBarMin": 4, "nowDotRatio": 0.18, "nowDotMin": 3,
-    "estimateMarkerInset": 1.5, "estimateDash": [2.6, 2], "labelEveryHours": { "timeline": 6 }, "labelNowClearance": 50,
+    "estimateMarkerInset": 1.5, "estimateDash": [2.6, 2], "labelEveryHours": { "widget": 3, "timeline": 6 }, "labelNowClearance": 50,
     "sizes": {
+      "small": { "width": 132, "height": 40, "feedChip": 14, "diaperChip": 13, "lift": 3, "marks": "silhouette" },
+      "medium": { "width": 318, "height": 54, "feedChip": 18, "diaperChip": 16, "lift": 4, "labelHeight": 13 },
+      "large": { "width": 294, "height": 104, "feedChip": 22, "diaperChip": 20, "lift": 6, "labelHeight": 13 },
+      "quickLog": { "width": 150, "height": 26, "feedChip": 11, "diaperChip": 10, "lift": 2, "marks": "silhouette" },
       "timeline": { "height": 78, "feedChip": 20, "diaperChip": 18, "lift": 6, "hitSlop": 22 },
       "timelineAX": { "rowHeight": 92, "feedChip": 28, "diaperChip": 26, "rowLabelWidth": 44, "labelMax": 20 }
     }
+  },
+  "widget": {
+    "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "groupGap": 16, "trayGap": 8, "buttonGap": 8 },
+    "headChip": { "small": 28, "medium": 32, "large": 40 },
+    "hero": { "small": 28, "medium": 24, "large": 26, "unitScale": 0.5, "unitSpaceEm": 0.5 },
+    "largeTray": { "radius": 20, "padding": [11, 12, 10, 12] },
+    "counter": { "chip": 26, "gap": 7, "columnGap": 4, "number": 19 },
+    "quickLog": { "smallTile": 62, "smallRadius": 18, "smallGlyph": 24, "mediumHeight": 40, "mediumRadius": 20, "mediumGlyph": 20, "statusHeight": 26 },
+    "dynamicTypeCap": "xxLarge"
   },
   "timelineDayHeader": { "padding": [14, 16, 10, 16], "titleToSummary": 2, "summaryToLine": 10, "selectedRing": 2, "highlightSeconds": 1.5 },
   "color": {

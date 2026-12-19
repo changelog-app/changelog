@@ -174,14 +174,19 @@ Check both times without reopening Changelog. Elapsed times advance in whole min
 even past 24 hours. The timeline supplies 180 minute-aligned entries and requests
 refresh after 60 minutes. At local midnight, yesterday's totals become zero.
 
+Each entry projects the newest 48 feed and diaper marks onto a rolling 12-hour
+line. Marks age off without a save. Older files use up to five recent entries.
+Check the bottle and nursing glyphs, dense clusters and the running bar.
 Check medium and large with the estimate on, off and during nursing. Only the idle,
-enabled state with a feed shows an estimated clock time. Check bottle units and recent
-entry kinds on large. Tap each size to open Today. Verify VoiceOver reads each section once.
+enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
+the estimate stays in the footer without a marker. Check bottle units and today's
+totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
 The Lock Screen starts without a Changelog widget. Add **Care times** below the clock;
 check that it and StandBy expose only times and redact them when locked data is hidden.
 
 On two enrolled phones, log a synthetic bottle on one. Without opening the app on
-the other, check its “Practice” label, feed time and “Updated” time. Disconnect
+the other, check its “Practice” label and feed time. Only the Lock Screen shows
+“Updated”. Practice snapshots carry times only, never day line marks. Disconnect
 the recipient and reload: only its practice snapshot may appear. A pump must
 not trigger a widget push or appear as a feed.
 
@@ -189,10 +194,13 @@ PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
 once and without retry, after night-AX (whose retry absorbs the #214 first
 launch timeout). Widgets are never placed before it. The shard signs
 the app and widget ad hoc and checks both App Group entitlements before any
-test. Before closing #359, capture all three Home sizes through SpringBoard with
+test. Capture all three Home sizes through SpringBoard with
 fresh synthetic data, idle and nursing, in system light and dark. The
 `quick-log-screenshots-screens` artifact must contain all 12
 `widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
+The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
+light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
+Check Tinted and Clear on device: the simulator test switches light and dark only.
 Leave Changelog on Timeline, go Home, then tap the installed widget.
 Verify the warm app opens Today. See
 `ci-ios-screens-failure` and the job log if placement fails. Preview renders do
@@ -655,7 +663,8 @@ as a required check. Coordinator 2026-12-18 (option B; run 50419238343 stopped a
 run 60 min each (`QA_TOUR_PART`); ubuntu `qa-tour` merges both artifacts and validates, so its success means both
 passed. Fold back into one job only if the fixed tour fits 60 min with margin. `scripts/qa-tour.sh` runs target `QATour` on a fresh
 simulator with synthetic entries. `ci-ios` builds the target without running it.
-The tour uses the same signing and entitlement check. Widget step installs the
+The tour uses the same signing and entitlement check. It checks the day line
+and bottle, left and right glyphs in synthetic faces, then installs the
 small Care times widget before saving a synthetic bottle.
 Open `manifest.json` beside its PNGs in artifact `qa-tour` (14 days).
 `failed` includes missing selectors; `notShipped` means a planned feature;

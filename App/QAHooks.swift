@@ -3,31 +3,67 @@
   import SwiftUI
   import WidgetKit
 
-  /// Unsigned simulators cannot install App Group widgets. Render their actual faces at widget sizes.
+  extension SyntheticSaveScenario {
+    func widgetSnapshot(now: Date) -> WidgetSnapshot? {
+      UserDefaults.standard.string(forKey: "syntheticWidget")
+        .flatMap(SyntheticWidget.init(rawValue:))?.snapshot(now: now)
+    }
+  }
+
+  /// Freeze the clock for face comparisons. The installed widget tests use the live timeline.
   struct QAWidgetFaces: View {
     let appearance: String
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
 
     var body: some View {
       let updated = QAHooks.date(.now)
+      Group {
+        if let snapshot = SyntheticSaveScenario.current?.widgetSnapshot(now: updated) {
+          VStack(spacing: 8) {
+            face(snapshot, updated, .systemSmall, "small")
+            face(snapshot, updated, .systemMedium, "medium")
+            face(snapshot, updated, .systemLarge, "large")
+          }
+        } else {
+          practice(updated)
+        }
+      }
+      .preferredColorScheme(appearance == "light" ? .light : .dark)
+    }
+
+    private func face(
+      _ snapshot: WidgetSnapshot, _ now: Date, _ family: WidgetFamily, _ size: String
+    ) -> some View {
+      CareWidgetFace(content: .ready(snapshot), now: now, family: family, palette: palette)
+        .padding(16)
+        .frame(
+          width: family == .systemSmall ? 164 : 350, height: family == .systemLarge ? 364 : 164
+        )
+        .background(palette.surfaceRaised)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("widget-\(size)")
+    }
+
+    private func practice(_ updated: Date) -> some View {
       let snapshot = WidgetSnapshot(
         practiceRunningFeedStart: nil, lastFeedStart: updated - 240, lastDiaper: updated - 900,
         generatedAt: updated)
-      VStack(spacing: 24) {
+      return VStack(spacing: 24) {
         CareWidgetFace(
-          snapshot: snapshot, now: updated + 60, family: .systemSmall, palette: palette
+          content: .ready(snapshot), now: updated + 60, family: .systemSmall, palette: palette
         )
         .padding(12)
         .frame(width: 158, height: 158)
         .background(palette.surfaceRaised)
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("smallWidgetFace")
         CareWidgetFace(
-          snapshot: snapshot, now: updated + 60, family: .accessoryRectangular, palette: palette
+          content: .ready(snapshot), now: updated + 60, family: .accessoryRectangular,
+          palette: palette
         )
         .frame(width: 160, height: 68)
         .accessibilityIdentifier("lockWidgetFace")
       }
-      .preferredColorScheme(appearance == "light" ? .light : .dark)
     }
   }
 

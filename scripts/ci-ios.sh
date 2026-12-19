@@ -204,19 +204,21 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testSyntheticWidgets()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-home-(small|medium|large)-(idle|running)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-(home|face)-(small|medium|large)-(idle|running|dense)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
       | select(map(.name) == ([
-          ("small", "medium", "large") as $size | ("idle", "running") as $state
-          | ("light", "dark") | "widget-home-\($size)-\($state)-\(.)"
-        ] | sort))
+          ("home", "face") as $source | ("small", "medium", "large") as $size
+          | ("idle", "running") as $state | ("light", "dark")
+          | "widget-\($source)-\($size)-\($state)-\(.)"
+        ] + ["widget-face-medium-dense-light", "widget-face-large-dense-dark"] | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 12 Home Screen PNGs (size × feed state × appearance)."
+      echo "::error::Widget evidence blocked: need 12 Home Screen, 12 fixed-clock and 2 dense PNGs."
       exit 1
     fi
     copy "$source" "$shots"
+    echo "::notice::Device QA (Q9): check Tinted and Clear Home Screens. Simulator appearance controls cover light and dark only."
   fi
 }
 

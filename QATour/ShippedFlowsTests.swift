@@ -35,6 +35,7 @@ final class ShippedFlowsTests: XCTestCase {
       try widgetLinks(tour)
     }
     practiceWidgetFaces(tour)
+    widgetDayLine(tour)
     settings(tour)
     account(tour)
     practiceSync(tour)

@@ -6,6 +6,13 @@ private struct HomeWidgetFailure: Error, CustomStringConvertible {
 
 @MainActor
 extension XCTestCase {
+  func widgetFaceArguments(_ state: String, mode: String) -> [String] {
+    [
+      "-syntheticJournal", "-syntheticWidget", state,
+      "-qaWidgetAppearance", mode, "-qaNow", "2026-01-05T14:41",
+    ]
+  }
+
   enum HomeSize: String, CaseIterable {
     case small, medium, large
 

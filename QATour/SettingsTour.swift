@@ -14,16 +14,19 @@ extension ShippedFlowsTests {
         for id in ["smallWidgetFace", "lockWidgetFace"] {
           let widget = tour.element(id)
           try tour.require(widget)
-          for field in [
-            "Practice", "Updated", "3:05", "Last feed", "5 min ago", "Diaper", "16 min ago",
-          ] {
+          let fields =
+            id == "smallWidgetFace"
+            ? ["Practice", "Last feed", "5 minutes ago", "Last diaper", "16 minutes ago"]
+            : ["Practice", "Updated", "3:05", "Last feed", "5 min ago", "Diaper", "16 min ago"]
+          for field in fields {
             try tour.check(widget.label.contains(field), "\(id) lacks \(field)")
           }
-          try tour.check(
-            !widget.label.localizedCaseInsensitiveContains("pump"), "Widget included a pump")
+          for field in ["pump", "bottle", "wet", "Last 12 hours"] {
+            try tour.check(!widget.label.localizedCaseInsensitiveContains(field), "\(id): \(field)")
+          }
         }
         tour.note =
-          "Synthetic widget faces. On device, confirm one VoiceOver stop reads Practice, Updated and both care times."
+          "Check Practice and both care times with VoiceOver. Only Lock Screen reads Updated."
       }
     }
   }
@@ -42,6 +45,9 @@ extension ShippedFlowsTests {
 
       app.activate()
       try tour.press(app.buttons["logBottle"])
+      let formula = app.buttons["Formula"]
+      try tour.require(formula)
+      if !formula.isSelected { try tour.press(formula) }
       try tour.press(app.buttons["amountChip120"])
       let savedAfter = Date()
       try tour.press(app.buttons["saveBottle"])
@@ -59,17 +65,17 @@ extension ShippedFlowsTests {
       try tour.require(tour.banner("Note saved on this iPhone"))
 
       XCUIDevice.shared.press(.home)
-      let feed = section("Last feed", on: springboard)
+      let feed = section("Last feed, bottle, 120 milliliters", on: springboard)
       try tour.check(feed.waitForExistence(timeout: 60), "Installed widget did not show the feed")
       try tour.check(!empty.exists, "Widget still shows an empty journal")
-      let age = feed.label.firstMatch(of: /\b(just now|(\d+) min ago)\b/)
+      let age = feed.label.firstMatch(of: /\b(just now|(\d+) minutes? ago)\b/)
       let minutes = age.flatMap { Int($0.2 ?? "0") }
       let elapsed = Int(Date().timeIntervalSince(savedAfter) / 60)
       try tour.check(
         minutes.map { $0 <= elapsed } == true, "Expected recent feed time: \(feed.label)")
       let privateDetails = springboard.descendants(matching: .any).matching(
-        NSPredicate(format: "label CONTAINS %@ OR label MATCHES %@", note, #".*\d\s*(mL|oz)\b.*"#))
-      try tour.check(!privateDetails.firstMatch.exists, "Widget exposed a bottle amount or note")
+        NSPredicate(format: "label CONTAINS %@ OR label CONTAINS[c] %@", note, "formula"))
+      try tour.check(!privateDetails.firstMatch.exists, "Widget exposed a milk type or note")
     }
   }
 

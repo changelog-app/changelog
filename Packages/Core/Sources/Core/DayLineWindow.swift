@@ -1,0 +1,64 @@
+import Foundation
+
+public struct DayLineWindow: Sendable {
+  public let start: Date
+  public let end: Date
+
+  public init(now: Date) {
+    start = now - 12 * 3600
+    end = now + 2 * 3600
+  }
+
+  public func fraction(for date: Date) -> Double {
+    min(1, max(0, date.timeIntervalSince(start) / end.timeIntervalSince(start)))
+  }
+
+  /// Reserve the full “now” label first. Place hours from left to right without scaling them.
+  public static func hourLabelLeft(
+    center: Double, width: Double, plotWidth: Double, nowFrame: ClosedRange<Double>,
+    previousEdge: Double
+  ) -> Double? {
+    let gap = 4.0
+    let left = min(max(0, center - width / 2), plotWidth - width)
+    guard width <= plotWidth, left >= previousEdge + gap,
+      left + width + gap <= nowFrame.lowerBound || left >= nowFrame.upperBound + gap
+    else { return nil }
+    return left
+  }
+
+  public struct Cluster: Equatable, Sendable {
+    public let mark: WidgetSnapshot.Mark
+    public let count: Int
+    public let fraction: Double
+  }
+
+  /// Group adjacent marks in one lane. The newest mark represents each cluster.
+  public func clusters(_ marks: [WidgetSnapshot.Mark], width: Double, chip: Double) -> [Cluster] {
+    let lane = marks.sorted { $0.date < $1.date }
+    let duration = end.timeIntervalSince(start)
+    var result: [Cluster] = []
+    var index = 0
+    while index < lane.count {
+      let first = index
+      var sum = fraction(for: lane[index].date)
+      index += 1
+      while index < lane.count {
+        let gap = lane[index].date.timeIntervalSince(lane[index - 1].date)
+        guard gap * width < 0.9 * chip * duration else { break }
+        sum += fraction(for: lane[index].date)
+        index += 1
+      }
+      let count = index - first
+      result.append(Cluster(mark: lane[index - 1], count: count, fraction: sum / Double(count)))
+    }
+    return result
+  }
+
+  public static func hero(since date: Date, now: Date, running: Bool) -> String {
+    let minutes = Int(max(0, now.timeIntervalSince(date)) / 60)
+    if minutes == 0 && !running { return "just now" }
+    if minutes < 60 { return "\(minutes)m" }
+    let remainder = minutes % 60
+    return "\(minutes / 60)h \(remainder < 10 ? "0" : "")\(remainder)m"
+  }
+}
