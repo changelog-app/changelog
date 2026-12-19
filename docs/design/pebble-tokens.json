@@ -3,6 +3,19 @@
   "version": "1.0",
   "app": "Changelog",
   "notes": "Modes: light and dark follow the system color scheme. night is an app-owned third palette (setting: Off, On, Automatic 10 PM to 6 AM). Sizes are points. Fonts are SF Pro Rounded via .fontDesign(.rounded). See pebble-spec.md for usage.",
+  "dayLine": {
+    "window": { "timeline": "calendarDay", "timelineNight": ["20:00", "08:00"] },
+    "nightBand": { "from": "20:00", "to": "06:00", "radius": 5, "opacityLight": 0.55, "opacityDark": 0.7 },
+    "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "futureOpacity": 0.8, "tickHeight": 5, "tickWidth": 1.1, "tickOpacityPast": 0.4, "tickOpacityFuture": 0.2 },
+    "stemWidth": 1.4, "chipRing": 1.5, "chipGlyphRatio": 0.62, "clusterThresholdRatio": 0.9, "clusterCountRatio": 0.56,
+    "runBarRatio": 0.3, "runBarMin": 4, "nowDotRatio": 0.18, "nowDotMin": 3,
+    "estimateMarkerInset": 1.5, "estimateDash": [2.6, 2], "labelEveryHours": { "timeline": 6 }, "labelNowClearance": 50,
+    "sizes": {
+      "timeline": { "height": 78, "feedChip": 20, "diaperChip": 18, "lift": 6, "hitSlop": 22 },
+      "timelineAX": { "rowHeight": 92, "feedChip": 28, "diaperChip": 26, "rowLabelWidth": 44, "labelMax": 20 }
+    }
+  },
+  "timelineDayHeader": { "padding": [14, 16, 10, 16], "titleToSummary": 2, "summaryToLine": 10, "selectedRing": 2, "highlightSeconds": 1.5 },
   "color": {
     "light": {
       "background": "#F6EBD9",
@@ -15,6 +28,8 @@
       "textSecondary": "#62513C",
       "separator": "#E0CEAF",
       "timer": "#643B0D",
+      "runBar": "#9A4C1C",
+      "dayLineEstimate": "#887358",
       "chipFill": "#F2DAB0",
       "chipGlyph": "#6B3F0E",
       "logButtonFill": "#FFF8EC",
@@ -47,6 +62,8 @@
       "textSecondary": "#C2B29C",
       "separator": "#362D22",
       "timer": "#F2B565",
+      "runBar": "#F2B565",
+      "dayLineEstimate": "#897860",
       "chipFill": "#3A2C18",
       "chipGlyph": "#F2B565",
       "logButtonFill": "#272018",
@@ -79,6 +96,8 @@
       "textSecondary": "#B47C45",
       "separator": "#26190C",
       "timer": "#F0AC68",
+      "runBar": "#F0AC68",
+      "dayLineEstimate": "#8A6A48",
       "chipFill": "#1F1409",
       "chipGlyph": "#E8A15E",
       "logButtonFill": "#000000",

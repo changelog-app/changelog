@@ -1,0 +1,290 @@
+import Core
+import SwiftUI
+
+struct DayLine: View {
+  let day: TimelineDay
+  let now: Date
+  let runningIDs: Set<UUID>
+  let runningStart: Date?
+  let estimate: NextFeedEstimate
+  let selectedID: UUID?
+  let title: String
+  let summary: String
+  let onMark: (DayLineModel.Mark) -> Void
+
+  @Environment(\.calendar) private var calendar
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    let model = DayLineModel(window: day.window, entries: day.marks, runningIDs: runningIDs)
+    let estimateDate = model.estimate(estimate, isCurrent: day.isCurrent)
+    let split =
+      day.isTonight
+      ? calendar.startOfDay(for: day.window.upperBound)
+      : calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day.window.lowerBound)
+    Group {
+      if typeSize.isAccessibilitySize, let split, split > day.window.lowerBound,
+        split < day.window.upperBound
+      {
+        VStack(spacing: 0) {
+          plot(
+            day.window.lowerBound..<split, label: day.isTonight ? "PM" : "AM",
+            estimateDate: estimateDate)
+          plot(
+            split..<day.window.upperBound, label: day.isTonight ? "AM" : "PM",
+            estimateDate: estimateDate)
+        }
+      } else {
+        plot(day.window, estimateDate: estimateDate)
+      }
+    }
+    .privacySensitive()
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(day.isTonight ? Text("Tonight") : Text("Day line, \(title)"))
+    .accessibilityValue(spokenSummary(lastFeed: model.lastFeed, estimate: estimateDate))
+    .accessibilityIdentifier("timelineDayLine")
+  }
+
+  private func plot(
+    _ window: Range<Date>, label: LocalizedStringKey? = nil, estimateDate: Date?
+  ) -> some View {
+    let model = DayLineModel(window: window, entries: day.marks, runningIDs: runningIDs)
+    return HStack(spacing: 6) {
+      if let label {
+        Text(label)
+          .font(.caption.bold())
+          .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+          .foregroundStyle(palette.textSecondary)
+          .frame(width: Pebble.DayLine.rowLabelWidth, alignment: .leading)
+      }
+      DayLinePlot(
+        model: model, now: day.isCurrent ? now : nil, estimate: estimateDate,
+        runningStart: day.isCurrent ? runningStart : nil, selectedID: selectedID,
+        folded: label != nil, onMark: onMark)
+    }
+  }
+
+  private func spokenSummary(lastFeed: Date?, estimate: Date?) -> String {
+    var value = summary
+    if let lastFeed {
+      value += " " + String(localized: "Last feed \(time(lastFeed)).")
+    }
+    if let estimate {
+      value += " " + String(localized: "Next feed estimate: around \(time(estimate)).")
+    }
+    return value
+  }
+
+  private func time(_ date: Date) -> String {
+    date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: calendar.timeZone))
+  }
+}
+
+private struct DayLinePlot: View {
+  let model: DayLineModel
+  let now: Date?
+  let estimate: Date?
+  let runningStart: Date?
+  let selectedID: UUID?
+  let folded: Bool
+  let onMark: (DayLineModel.Mark) -> Void
+
+  @Environment(\.calendar) private var calendar
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.pebbleMode) private var mode
+  @Environment(\.colorSchemeContrast) private var contrast
+  @ScaledMetric(relativeTo: .caption) private var captionSize = 12
+  @ScaledMetric(relativeTo: .caption2) private var caption2Size = 11
+
+  private var feedChip: CGFloat {
+    folded ? Pebble.DayLine.accessibilityFeedChip : Pebble.DayLine.feedChip
+  }
+  private var diaperChip: CGFloat {
+    folded ? Pebble.DayLine.accessibilityDiaperChip : Pebble.DayLine.diaperChip
+  }
+  private var axis: CGFloat { folded ? 34 : 32 }
+  private var inset: CGFloat { feedChip / 2 + 2 }
+  private var runColor: Color { mode == .night ? palette.timer : palette.runBar }
+
+  var body: some View {
+    GeometryReader { geometry in
+      let width = max(0, geometry.size.width - 2 * inset)
+      let marks = model.marks(width: width, feedChip: feedChip, diaperChip: diaperChip)
+      let hours = model.clockHours(calendar: calendar)
+      ZStack(alignment: .topLeading) {
+        Canvas { context, _ in
+          draw(in: context, width: width, marks: marks, hours: hours)
+        }
+        ForEach(marks) { mark in
+          chip(mark)
+            .position(x: inset + mark.x, y: chipY(mark.lane))
+            .zIndex(mark.isRunning || mark.id == selectedID ? 1 : 0)
+        }
+        ForEach(hours.filter(showsLabel), id: \.self) { hour in
+          caption(
+            Text(hour.formatted(Date.FormatStyle(timeZone: calendar.timeZone).hour())),
+            x: x(hour, width: width), width: geometry.size.width)
+        }
+        if let now, model.window.contains(now) {
+          caption(Text("now"), x: x(now, width: width), width: geometry.size.width, isNow: true)
+        }
+      }
+      .contentShape(Rectangle())
+      .gesture(
+        SpatialTapGesture().onEnded { tap in
+          let lane: DayLineModel.Lane = tap.location.y < axis ? .feed : .diaper
+          if let mark = DayLineModel.hit(
+            marks, x: tap.location.x - inset, lane: lane, slop: Pebble.DayLine.hitSlop)
+          {
+            onMark(mark)
+          }
+        })
+    }
+    .frame(height: folded ? Pebble.DayLine.accessibilityHeight : Pebble.DayLine.height)
+  }
+
+  private func showsLabel(_ date: Date) -> Bool {
+    let hour = calendar.component(.hour, from: date)
+    let labeled = folded ? (hour == 6 || hour == 18) : hour.isMultiple(of: 6)
+    return labeled && now.map { abs(date.timeIntervalSince($0)) > 50 * 60 } != false
+  }
+
+  private func caption(_ text: Text, x: CGFloat, width: CGFloat, isNow: Bool = false) -> some View {
+    let fontSize = min(folded ? captionSize : caption2Size, Pebble.DayLine.labelMax)
+    return
+      text
+      .font(.system(size: fontSize, weight: isNow ? .bold : .regular))
+      .foregroundStyle(isNow ? palette.textPrimary : palette.textSecondary)
+      .fixedSize()
+      .position(x: min(max(x, fontSize * 1.5), width - fontSize * 1.5), y: folded ? 82 : 72)
+  }
+
+  private func x(_ date: Date, width: CGFloat) -> CGFloat {
+    inset + min(1, max(0, model.fraction(at: date))) * width
+  }
+
+  private func chipY(_ lane: DayLineModel.Lane) -> CGFloat {
+    let offset = (lane == .feed ? feedChip : diaperChip) / 2 + Pebble.DayLine.lift
+    return axis + (lane == .feed ? -offset : offset)
+  }
+
+  private func chip(_ mark: DayLineModel.Mark) -> some View {
+    let diameter = mark.lane == .feed ? feedChip : diaperChip
+    let fill = mark.isRunning ? palette.stopFill : palette.chipFill
+    let glyph = mark.isRunning ? palette.stopLabel : palette.chipGlyph
+    return ZStack {
+      if mark.count > 1 {
+        Circle().fill(fill).offset(x: diameter * 0.18)
+      }
+      Circle().fill(fill)
+      if mark.count > 1 {
+        Text(mark.count.formatted())
+          .font(.system(size: diameter * 0.56, weight: .heavy))
+      } else {
+        mark.entry.value.timelineGlyph.resizable().scaledToFit()
+          .frame(width: diameter * 0.62, height: diameter * 0.62)
+      }
+    }
+    .foregroundStyle(glyph)
+    .frame(width: diameter, height: diameter)
+    .overlay {
+      Circle().strokeBorder(
+        mark.id == selectedID
+          ? palette.textPrimary
+          : mark.isRunning && mode == .night
+            ? palette.stopLabel
+            : contrast == .increased
+              ? palette.estimateOutline(for: contrast)
+              : palette.surfaceRecessed,
+        lineWidth: mark.id == selectedID
+          ? Pebble.TimelineDayHeader.selectedRing
+          : contrast == .increased && !(mark.isRunning && mode == .night) ? 1 : Pebble.DayLine.ring)
+    }
+  }
+
+  private func draw(
+    in context: GraphicsContext, width: CGFloat, marks: [DayLineModel.Mark], hours: [Date]
+  ) {
+    func stroke(
+      _ a: CGPoint, _ b: CGPoint, _ color: Color, _ weight: CGFloat, dash: [CGFloat] = []
+    ) {
+      var path = Path()
+      path.move(to: a)
+      path.addLine(to: b)
+      context.stroke(
+        path, with: .color(color),
+        style: StrokeStyle(lineWidth: weight, lineCap: .round, dash: dash))
+    }
+    func point(_ date: Date, y: CGFloat) -> CGPoint { CGPoint(x: x(date, width: width), y: y) }
+    func circle(_ center: CGPoint, radius: CGFloat) -> Path {
+      Path(
+        ellipseIn: CGRect(
+          x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
+    }
+
+    let start = model.window.lowerBound
+    let end = model.window.upperBound
+    let present = now ?? end
+    let bandEdges =
+      [start] + hours.filter { [6, 20].contains(calendar.component(.hour, from: $0)) }
+      + [end]
+    for (left, right) in zip(bandEdges, bandEdges.dropFirst()) {
+      let hour = calendar.component(.hour, from: left)
+      guard hour < 6 || hour >= 20 else { continue }
+      let rect = CGRect(
+        x: x(left, width: width), y: 0, width: x(right, width: width) - x(left, width: width),
+        height: 2 * axis)
+      context.fill(
+        Path(roundedRect: rect, cornerRadius: 5),
+        with: .color(palette.separator.opacity(mode == .light ? 0.55 : 0.7)))
+    }
+    let axisColor = contrast == .increased ? palette.textSecondary.opacity(0.6) : palette.separator
+    if present > start {
+      stroke(point(start, y: axis), point(present, y: axis), axisColor, 2)
+    }
+    if present < end {
+      stroke(
+        point(present, y: axis), point(end, y: axis),
+        palette.estimateOutline(for: contrast).opacity(0.8), 1.2, dash: [2, 3])
+    }
+    for hour in hours {
+      stroke(
+        point(hour, y: axis - 2.5), point(hour, y: axis + 2.5),
+        palette.textSecondary.opacity(hour > present ? 0.2 : 0.4), 1.1)
+    }
+    for mark in marks {
+      let location = inset + mark.x
+      let color: Color
+      if mark.isRunning, case .nursing = mark.entry.value {
+        color = runColor
+      } else {
+        color = palette.separator
+      }
+      stroke(CGPoint(x: location, y: axis), CGPoint(x: location, y: chipY(mark.lane)), color, 1.4)
+    }
+    if let runningStart, let now, runningStart <= now, runningStart < end, now >= start {
+      stroke(point(runningStart, y: axis), point(now, y: axis), runColor, max(4, feedChip * 0.3))
+    }
+    if let estimate, model.window.contains(estimate) {
+      let center = point(estimate, y: chipY(.feed))
+      let color = contrast == .increased ? palette.textSecondary : palette.dayLineEstimate
+      let dash: [CGFloat] = [2.6, 2]
+      stroke(point(estimate, y: axis), center, color, 1.4, dash: dash)
+      let marker = circle(center, radius: (feedChip - 1.5) / 2)
+      context.fill(marker, with: .color(palette.surfaceRecessed))
+      context.stroke(marker, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: dash))
+    }
+    if let now, model.window.contains(now) {
+      let center = point(now, y: axis)
+      let radius = max(3, feedChip * 0.18)
+      context.fill(
+        circle(center, radius: radius + Pebble.DayLine.ring),
+        with: .color(palette.surfaceRecessed))
+      context.fill(
+        circle(center, radius: radius),
+        with: .color(runningStart == nil ? palette.textPrimary : runColor))
+    }
+  }
+
+}

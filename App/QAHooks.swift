@@ -22,6 +22,7 @@
     }()
 
     static var enabled: Bool { journal != nil }
+    static var dayLineFixture: Bool { enabled && defaults.bool(forKey: "qaDayLineFixture") }
     static var failShare: Bool { enabled && defaults.bool(forKey: "qaFailShare") }
 
     static var importFixture: Data? {
@@ -51,12 +52,74 @@
 
     static func makeStore() -> QuickLogStore {
       guard let journal, let directory else { return QuickLogStore(journal: CareJournal.shared) }
+      if dayLineFixture, let fixedDate {
+        try? seedDayLineFixture(in: directory, now: fixedDate)
+      }
       let store = QuickLogStore(
         source: .local(journal),
         widgetPublisher: defaults.bool(forKey: "qaWidget") ? .live : .disabled,
         accountFiles: AccountJournalFiles(directory: directory))
       store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
       return store
+    }
+
+    private static func seedDayLineFixture(in directory: URL, now: Date) throws {
+      let folder = directory.appending(path: "CareJournal")
+      let url = folder.appending(path: "events.jsonl")
+      guard !FileManager.default.fileExists(atPath: url.path) else { return }
+      let calendar = Calendar.current
+      let today = calendar.startOfDay(for: now)
+      var events: [CareEvent] = []
+
+      func log(_ day: Date, _ hour: Int, _ minute: Int, _ kind: CareEvent.Kind) {
+        let date = day.addingTimeInterval(TimeInterval((hour * 60 + minute) * 60))
+        events.append(CareEvent(date: date, kind: kind))
+      }
+      func nurse(_ day: Date, _ hour: Int, _ minute: Int, _ side: Side, duration: Int) {
+        log(day, hour, minute, .nursingStart(side: side))
+        guard let start = events.last else { return }
+        log(day, hour, minute + duration, .nursingStop(startID: start.id))
+      }
+      func bottle(_ amount: Double) -> CareEvent.Kind {
+        .bottle(amount: Volume(value: amount, unit: .milliliters), milk: .formula)
+      }
+
+      if calendar.component(.hour, from: now) < 6,
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
+      {
+        nurse(yesterday, 20, 40, .left, duration: 14)
+        log(yesterday, 21, 5, .diaper(.wet))
+        nurse(yesterday, 22, 30, .right, duration: 12)
+        log(yesterday, 22, 50, .diaper(.dirty))
+        log(today, 0, 32, .bottle(amount: Volume(value: 90, unit: .milliliters)))
+        log(today, 3, 4, .diaper(.wet))
+        log(today, 3, 6, .nursingStart(side: .right))
+      } else {
+        nurse(today, 0, 50, .right, duration: 12)
+        log(today, 1, 8, .diaper(.wet))
+        nurse(today, 3, 40, .left, duration: 10)
+        log(today, 4, 0, .diaper(.wet))
+        nurse(today, 6, 50, .left, duration: 18)
+        log(today, 7, 10, .diaper(.wet))
+        log(today, 7, 20, bottle(75))
+        log(today, 7, 42, .pump(amount: nil, duration: 600))
+        log(today, 9, 20, .diaper(.dirty))
+        nurse(today, 10, 5, .right, duration: 14)
+        log(today, 11, 5, .pump(amount: nil, duration: 720))
+        log(today, 11, 48, .diaper(.mixed))
+        log(today, 12, 36, bottle(120))
+        log(today, 13, 56, .diaper(.wet))
+        log(today, 14, 29, .nursingStart(side: .left))
+      }
+      let encoder = JSONEncoder()
+      var data = Data()
+      for event in events {
+        data.append(try encoder.encode(event))
+        data.append(0x0A)
+      }
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try data.write(
+        to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     static func date(_ live: Date) -> Date { fixedDate ?? live }

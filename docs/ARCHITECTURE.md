@@ -73,6 +73,10 @@ Timeline folds the event set in any arrival order: sessions by start ID,
 earliest stop, held follow-ups, causal corrections
 ([§3.3](sync-design.md#33-projection)). `append` checks sessions by ID; a stop
 on a closed session writes nothing and returns `alreadyStopped`.
+Timeline groups projected rows into day trays. Each header plots entry times
+from the same projection. From 8 PM to 6 AM the top tray is
+Tonight; its line spans 8 PM to 8 AM. Marks link to existing entry IDs. The line
+stores nothing and does not read the widget snapshot.
 Summary reads that projection for last-logged times and `openSessions`; newest
 open per kind fills Today. Only bottles and nursing affect the next-feed estimate.
 Growth filters the projection for measurements. New readings use grams and centimeters;

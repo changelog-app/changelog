@@ -7,6 +7,13 @@ struct TimelineScreen: View {
   @Environment(\.calendar) private var calendar
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
+  @Environment(\.pebbleMode) private var mode
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorSchemeContrast) private var contrast
+  private var preferences = SettingsPreferences()
+  @AccessibilityFocusState private var focusedEntry: UUID?
+  @State private var focusRequest: UUID?
+  @State private var highlight: (entryID: UUID, stamp: UUID)?
   @State private var selection: TimelineEntry?
   @State private var creation: EntryEditor.Creation?
 
@@ -44,82 +51,60 @@ struct TimelineScreen: View {
   }
 
   private var journalContent: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
-        if store.syncEnabled, store.summary != nil {
-          VStack(alignment: .leading, spacing: 2) {
-            daySummaryText
+    ScrollViewReader { scroll in
+      ScrollView {
+        VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
+          if store.syncEnabled, store.summary != nil {
             SyncSummaryLine(store: store, timeline: true)
           }
-        }
-        let openIDs = [store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap {
-          $0
-        }
-        ForEach(store.entries.filter { openIDs.contains($0.id) }) { entry in
-          VStack(alignment: .leading, spacing: 0) {
-            entryButton(entry, running: true)
-            if entry.id == store.summary?.openNursing?.id {
-              switchButton(id: entry.id, current: store.summary?.openSide)
+          let openIDs = Set(
+            [store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap {
+              $0
+            })
+          ForEach(store.entries.filter { openIDs.contains($0.id) }) { entry in
+            VStack(alignment: .leading, spacing: 0) {
+              entryButton(entry, running: true).id(entry.id)
+              if entry.id == store.summary?.openNursing?.id {
+                switchButton(id: entry.id, current: store.summary?.openSide)
+              }
             }
+            .pebbleRecessed(radius: Pebble.Radius.runningRowTimeline)
           }
-          .pebbleRecessed(radius: Pebble.Radius.runningRowTimeline)
-        }
-        FailedEntryBanners(store: store)
-        if store.summary != nil {
-          if store.entries.isEmpty {
-            Text("No entries yet.").font(Pebble.TypeStyle.meta)
-          } else {
-            if !store.syncEnabled { daySummaryText }
-            let finished = store.entries.filter { !openIDs.contains($0.id) }
-            if !finished.isEmpty {
-              tray(finished)
+          FailedEntryBanners(store: store)
+          if let summary = store.summary {
+            if store.entries.isEmpty {
+              Text("No entries yet.").font(Pebble.TypeStyle.meta)
+            } else {
+              let estimate = summary.nextFeedEstimate(intervalMinutes: preferences.intervalMinutes)
+              ForEach(TimelineDays.group(store.entries, now: now, calendar: calendar)) { day in
+                tray(day, runningIDs: openIDs, estimate: estimate, scroll: scroll)
+              }
             }
+          } else if store.phase != .unavailable {
+            ProgressView("Opening journal")
           }
-        } else if store.phase != .unavailable {
-          ProgressView("Opening journal")
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Pebble.Spacing.screenMargin)
+        .padding(.vertical, Pebble.Spacing.sectionGapTimeline)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, Pebble.Spacing.screenMargin)
-      .padding(.vertical, Pebble.Spacing.sectionGapTimeline)
     }
     .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
     .foregroundStyle(palette.textPrimary)
-  }
-
-  private var daySummary: String {
-    let midnight = calendar.startOfDay(for: now)
-    let hour = calendar.component(.hour, from: now)
-    var since = midnight
-    var prefix = now.formatted(.dateTime.weekday(.wide).day().month(.wide)) + "."
-    let evening = calendar.nextDate(
-      after: now.addingTimeInterval(1), matching: DateComponents(hour: 20, minute: 0, second: 0),
-      matchingPolicy: .nextTime, direction: .backward)
-    if hour >= 20 || hour < 6, let evening {
-      since = evening
-      prefix = "Since \(evening.formatted(date: .omitted, time: .shortened)):"
-    }
-
-    var feeds = 0
-    var pumps = 0
-    var diapers = 0
-    for entry in store.entries where entry.value.date >= since {
-      switch entry.value {
-      case .bottle, .nursing: feeds += 1
-      case .pump, .pumping: pumps += 1
-      case .diaper: diapers += 1
-      case .growth, .note: break
+    .task(id: highlight?.stamp) {
+      guard let stamp = highlight?.stamp else { return }
+      do {
+        try await Task.sleep(for: Pebble.TimelineDayHeader.highlightDuration)
+      } catch {
+        return
       }
+      guard highlight?.stamp == stamp else { return }
+      withAnimation(isStill ? nil : .easeOut(duration: 0.2)) { highlight = nil }
     }
-    let count = [store.summary?.openNursing, store.summary?.openPump].compactMap { $0 }.count
-    let progress = count == 0 ? "" : ", \(count) in progress"
-    let pumpCount = pumps == 0 ? "" : "\(pumps) \(pumps == 1 ? "pump" : "pumps"), "
-    return "\(prefix) \(feeds) \(feeds == 1 ? "feed" : "feeds"), "
-      + pumpCount + "\(diapers) \(diapers == 1 ? "diaper" : "diapers")\(progress)."
   }
 
-  private var daySummaryText: some View {
-    Text(daySummary).font(Pebble.TypeStyle.meta).foregroundStyle(palette.textSecondary)
+  private var isStill: Bool {
+    mode.isStill(reduceMotion: reduceMotion)
   }
 
   private func switchButton(id: UUID, current: Side?) -> some View {
@@ -132,8 +117,14 @@ struct TimelineScreen: View {
     .disabled(store.phase != .ready)
   }
 
-  private func tray(_ entries: [TimelineEntry]) -> some View {
+  private func tray(
+    _ day: TimelineDay, runningIDs: Set<UUID>, estimate: NextFeedEstimate, scroll: ScrollViewProxy
+  ) -> some View {
+    let entries = day.rows.filter { !runningIDs.contains($0.id) }
     LazyVStack(alignment: .leading, spacing: 0) {
+      dayHeader(day, runningIDs: runningIDs, estimate: estimate, scroll: scroll)
+      Rectangle().fill(palette.separator).frame(height: Pebble.Size.separator)
+        .accessibilityHidden(true)
       ForEach(TimelineSections.group(entries, now: now, calendar: calendar)) { section in
         Text(section.title)
           .textCase(.uppercase)
@@ -145,29 +136,105 @@ struct TimelineScreen: View {
           .padding(.bottom, Pebble.Spacing.sectionHeaderBottom)
           .accessibilityAddTraits(.isHeader)
         ForEach(section.entries) { entry in
-          if entry.id != section.entries.first?.id {
-            Rectangle().fill(palette.separator).frame(height: Pebble.Size.separator)
-              .padding(.leading, Pebble.Spacing.separatorLeadingInset)
-              .accessibilityHidden(true)
+          VStack(spacing: 0) {
+            if entry.id != section.entries.first?.id {
+              Rectangle().fill(palette.separator).frame(height: Pebble.Size.separator)
+                .padding(.leading, Pebble.Spacing.separatorLeadingInset)
+                .accessibilityHidden(true)
+            }
+            entryButton(entry, running: false)
           }
-          entryButton(entry, running: false)
+          .id(entry.id)
         }
       }
     }
-    .padding(.vertical, Pebble.Spacing.trayPaddingVertical)
+    .padding(.bottom, Pebble.Spacing.trayPaddingVertical)
     .pebbleRecessed(radius: Pebble.Radius.tray)
+    .overlay {
+      if contrast == .increased, mode != .light {
+        RoundedRectangle(cornerRadius: Pebble.Radius.tray, style: .continuous)
+          .strokeBorder(palette.separator, lineWidth: Pebble.Size.separator)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+      }
+    }
+  }
+
+  private func dayHeader(
+    _ day: TimelineDay, runningIDs: Set<UUID>, estimate: NextFeedEstimate, scroll: ScrollViewProxy
+  ) -> some View {
+    let start = day.window.lowerBound
+    let title = start.formatted(
+      Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone)
+        .weekday(.wide).day().month(.wide))
+    let counts = day.summary(runningIDs: runningIDs)
+    let since = start.formatted(
+      Date.FormatStyle(time: .shortened, timeZone: calendar.timeZone))
+    let summary = day.isTonight ? String(localized: "Since \(since): \(counts)") : counts
+    return VStack(alignment: .leading, spacing: Pebble.TimelineDayHeader.titleToSummary) {
+      (day.isTonight ? Text("Tonight") : Text(title))
+        .font(Pebble.TypeStyle.cardTitle)
+        .accessibilityAddTraits(.isHeader)
+      Text(summary)
+        .font(Pebble.TypeStyle.meta)
+        .foregroundStyle(palette.textSecondary)
+        .accessibilityHidden(true)
+      DayLine(
+        day: day, now: now, runningIDs: runningIDs, runningStart: store.summary?.openNursing?.date,
+        estimate: estimate, selectedID: highlight?.entryID, title: title, summary: summary
+      ) { mark in
+        if mark.isRunning {
+          if store.phase == .ready { selection = mark.entry }
+        } else {
+          jump(to: mark.id, scroll: scroll, focus: false)
+        }
+      }
+      .padding(
+        .top, Pebble.TimelineDayHeader.summaryToLine - Pebble.TimelineDayHeader.titleToSummary
+      )
+      .accessibilityActions {
+        if let newest = day.rows.max(by: { $0.value.date < $1.value.date }) {
+          Button("Go to latest entry") { jump(to: newest.id, scroll: scroll, focus: true) }
+        }
+      }
+    }
+    .padding(.top, Pebble.TimelineDayHeader.top)
+    .padding(.horizontal, Pebble.TimelineDayHeader.sides)
+    .padding(.bottom, Pebble.TimelineDayHeader.bottom)
+    .privacySensitive()
+  }
+
+  private func jump(to id: UUID, scroll: ScrollViewProxy, focus: Bool) {
+    highlight = (id, UUID())
+    withAnimation(isStill || focus ? nil : .easeInOut(duration: 0.3)) {
+      scroll.scrollTo(id, anchor: .center)
+    }
+    if focus { focusRequest = id }
   }
 
   private func entryButton(_ entry: TimelineEntry, running: Bool) -> some View {
-    Button {
+    let highlighted = highlight?.entryID == entry.id
+    let requestsFocus = focusRequest == entry.id
+    return Button {
       selection = entry
     } label: {
       TimelineRow(
-        entry: entry.value, running: running, sync: RowSync(entry.id, in: store))
+        entry: entry.value, running: running, sync: RowSync(entry.id, in: store)
+      )
+      .background(highlighted ? palette.chipFill : Color.clear)
     }
     .buttonStyle(.plain)
     .accessibilityHint("Opens the entry")
     .accessibilityIdentifier("timelineRow")
+    .accessibilityAddTraits(highlighted ? .isSelected : [])
+    .accessibilityFocused($focusedEntry, equals: entry.id)
+    .task(id: requestsFocus) {
+      guard requestsFocus else { return }
+      await Task.yield()
+      guard !Task.isCancelled, focusRequest == entry.id else { return }
+      focusedEntry = entry.id
+      focusRequest = nil
+    }
     .disabled(store.phase != .ready)
   }
 }
@@ -234,7 +301,12 @@ struct TimelineRow: View {
       let started = sync?.subtitle(after: "Started \(time)") ?? "Started \(time)"
       let spokenStart = sync == nil ? "\(started)." : started
       TimelineView(.periodic(from: entry.date, by: 1)) { context in
-        let seconds = max(0, Int(context.date.timeIntervalSince(entry.date)))
+        #if DEBUG && targetEnvironment(simulator)
+          let clock = QAHooks.dayLineFixture ? QAHooks.date(context.date) : context.date
+        #else
+          let clock = context.date
+        #endif
+        let seconds = max(0, Int(clock.timeIntervalSince(entry.date)))
         let still = mode.isStill(reduceMotion: reduceMotion)
         HStack(spacing: Pebble.Spacing.rowChipToText) {
           chip
@@ -300,24 +372,28 @@ struct TimelineRow: View {
   }
 
   private var chip: some View {
-    let image: Image =
-      switch entry {
-      case .bottle: Image("glyph-bottle")
-      case .diaper: Image("glyph-diaper")
-      case .note: Image(systemName: "note.text")
-      case .growth: Image(systemName: "ruler")
-      case .pump, .pumping: Image("glyph-pump")
-      case .nursing(_, _, .right): Image("glyph-nurseR")
-      case .nursing(_, _, .left): Image("glyph-nurse")
-      case .nursing(_, _, .both): Image(systemName: "circle.fill")
-      case .nursing(_, _, nil): Image(systemName: "circle")
-      }
-    return image.resizable().scaledToFit()
+    entry.timelineGlyph.resizable().scaledToFit()
       .frame(width: Pebble.Size.chipGlyphTimeline, height: Pebble.Size.chipGlyphTimeline)
       .foregroundStyle(palette.chipGlyph)
       .frame(width: Pebble.Size.chipTimeline, height: Pebble.Size.chipTimeline)
       .background(palette.chipFill, in: Circle())
       .accessibilityHidden(true)
+  }
+}
+
+extension Entry {
+  var timelineGlyph: Image {
+    switch self {
+    case .bottle: Image("glyph-bottle")
+    case .diaper: Image("glyph-diaper")
+    case .note: Image(systemName: "note.text")
+    case .growth: Image(systemName: "ruler")
+    case .pump, .pumping: Image("glyph-pump")
+    case .nursing(_, _, .right): Image("glyph-nurseR")
+    case .nursing(_, _, .left): Image("glyph-nurse")
+    case .nursing(_, _, .both): Image(systemName: "circle.fill")
+    case .nursing(_, _, nil): Image(systemName: "circle")
+    }
   }
 }
 
