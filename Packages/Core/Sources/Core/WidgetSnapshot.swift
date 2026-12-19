@@ -113,6 +113,16 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     summary: Summary, generatedAt: Date, intervalMinutes: Int = 0,
     volumeUnit: VolumeUnit = .milliliters, practice: Bool = false
   ) {
+    self.init(
+      summary: summary, generatedAt: generatedAt,
+      preference: intervalMinutes > 0 ? .fixed(intervalMinutes) : .off, calendar: .current,
+      volumeUnit: volumeUnit, practice: practice)
+  }
+
+  public init(
+    summary: Summary, generatedAt: Date, preference: EstimatePreference, calendar: Calendar,
+    volumeUnit: VolumeUnit = .milliliters, practice: Bool = false
+  ) {
     if practice {
       self = Self(practiceSummary: summary, generatedAt: generatedAt)
       return
@@ -130,13 +140,15 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     self.generatedAt = generatedAt
     self.volumeUnit = volumeUnit
     self.practice = practice
-    if case .around(let date) = summary.nextFeedEstimate(intervalMinutes: intervalMinutes) {
+    let result = summary.nextFeedEstimate(
+      preference: preference, now: generatedAt, calendar: calendar)
+    if case .around(let date) = result.estimate {
       nextFeedAround = date
     } else {
       nextFeedAround = nil
     }
 
-    let details = Self.details(summary: summary, date: generatedAt)
+    let details = Self.details(summary: summary, date: generatedAt, calendar: calendar)
     today = details.today
     recent = details.recent
     marks = details.marks
@@ -150,8 +162,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     let lastFeed: LastFeed?
   }
 
-  private static func details(summary: Summary, date: Date) -> Details {
-    let calendar = Calendar.current
+  private static func details(summary: Summary, date: Date, calendar: Calendar) -> Details {
     let day = calendar.dateInterval(of: .day, for: date)
     var totals = Today(day: calendar.startOfDay(for: date))
     var rows: [Recent] = []
