@@ -176,10 +176,10 @@ def qa_age(repo, now, covered=qa_judge.covered):
     if any(marker in c["body"] for c in bot_comments(repo, STATUS)):
         return "ok"
     root, tour = f"repos/{repo}", "none in the last 10 nightly runs"
-    for run in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=10")["workflow_runs"]:
-        jobs = api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
+    for done in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=10")["workflow_runs"]:
+        jobs = api(f"{root}/actions/runs/{done['id']}/attempts/{done['run_attempt']}/jobs?per_page=100")["jobs"]
         if any(job["name"] == "qa-tour" and job["conclusion"] == "success" for job in jobs):
-            tour = f"{run['updated_at'][:16]}Z (run {run['id']})"
+            tour = f"{done['updated_at'][:16]}Z (run {done['id']})"
             break
     listed = qa_judge.areas()
     seen = covered(repo, {a["area"] for a in listed})
