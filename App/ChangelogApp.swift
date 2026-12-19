@@ -6,6 +6,16 @@ import SwiftUI
 final class BottleSheetRequest {
   static let shared = BottleSheetRequest()
   var pending = false
+
+  func canOpen(_ store: QuickLogStore, _ account: AccountHolder, _ sheet: QuickLogSheet?) -> Bool {
+    guard pending, store.phase == .ready, account.service?.isErasing != true,
+      !store.timelinePastPumpPresented, store.confirmedPumpStop == nil
+    else { return false }
+    switch sheet {
+    case nil, .bottle: return true
+    default: return false
+    }
+  }
 }
 
 extension OpenBottleSheetIntent {

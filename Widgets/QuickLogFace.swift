@@ -4,7 +4,7 @@ import SwiftUI
 import WidgetKit
 
 struct QuickLogFace: View {
-  private typealias Style = Pebble.Widget.QuickLog
+  private typealias Style = Pebble.QuickLogWidget
   private let gap = Pebble.Widget.buttonGap
   let content: CareWidgetContent
   let now: Date
@@ -169,7 +169,7 @@ struct QuickLogFace: View {
         }
       #else
         // Synthetic screenshot faces must never run an intent.
-        Button(action: {}) { label }
+        Button(action: {}, label: { label })
       #endif
     }
     .accessibilityLabel(name)

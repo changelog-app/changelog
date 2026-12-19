@@ -54,7 +54,9 @@ final class WidgetScreenshotTests: XCTestCase {
     captureFixedFaces(in: app)
     captureQuickLogFaces(in: app)
   }
+}
 
+extension WidgetScreenshotTests {
   @MainActor
   private func captureQuickLogFaces(in app: XCUIApplication) {
     for fixture in QuickLogFixture.allCases {

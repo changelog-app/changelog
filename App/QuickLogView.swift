@@ -33,7 +33,10 @@ struct QuickLogView: View {
       if case .settings = sheet { return }
       sheet = nil
     }
-    .onChange(of: canOpenBottle, initial: true) { _, ready in
+    .onChange(
+      of: scenePhase == .active && BottleSheetRequest.shared.canOpen(store, account, sheet),
+      initial: true
+    ) { _, ready in
       guard ready else { return }
       BottleSheetRequest.shared.pending = false
       sheet = .bottle
@@ -60,17 +63,6 @@ struct QuickLogView: View {
         PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
       case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
       }
-    }
-  }
-
-  private var canOpenBottle: Bool {
-    guard BottleSheetRequest.shared.pending, scenePhase == .active, store.phase == .ready,
-      account.service?.isErasing != true, !store.timelinePastPumpPresented,
-      store.confirmedPumpStop == nil
-    else { return false }
-    switch sheet {
-    case nil, .bottle: return true
-    default: return false
     }
   }
 

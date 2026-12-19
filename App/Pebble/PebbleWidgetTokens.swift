@@ -58,13 +58,13 @@ extension Pebble {
     let number: CGFloat = 19
   }
 
-  enum Widget {
-    enum QuickLog {
-      static let smallTile: CGFloat = 62, smallRadius: CGFloat = 18, smallGlyph: CGFloat = 24
-      static let mediumHeight: CGFloat = 40, mediumRadius: CGFloat = 20, mediumGlyph: CGFloat = 20
-      static let statusHeight = WidgetDayLine.quickLog.height
-    }
+  enum QuickLogWidget {
+    static let smallTile: CGFloat = 62, smallRadius: CGFloat = 18, smallGlyph: CGFloat = 24
+    static let mediumHeight: CGFloat = 40, mediumRadius: CGFloat = 20, mediumGlyph: CGFloat = 20
+    static let statusHeight = WidgetDayLine.quickLog.height
+  }
 
+  enum Widget {
     static let tight: CGFloat = 3
     static let chipGap: CGFloat = 10
     static let flexMinSmallMedium: CGFloat = 8, flexMinLarge: CGFloat = 12
