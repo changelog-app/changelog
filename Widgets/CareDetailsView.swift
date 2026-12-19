@@ -222,7 +222,7 @@ private struct CareHomeFace: View {
 
   @ViewBuilder private var chart: some View {
     let marks = snapshot?.visibleMarks(now: now) ?? []
-    let line = DayLine(
+    let line = CareDayLine(
       now: now, family: family, palette: palette, marks: marks, running: start,
       side: timesOnly ? nil : snapshot?.runningFeedSide,
       estimate: timesOnly ? nil : snapshot?.visibleEstimate(now: now),
@@ -256,7 +256,7 @@ private struct CareHomeFace: View {
       } else if let estimate {
         Circle().strokeBorder(
           palette.dayLineEstimate,
-          style: StrokeStyle(lineWidth: 1.5, dash: Pebble.DayLine.estimateDash)
+          style: StrokeStyle(lineWidth: 1.5, dash: Pebble.WidgetDayLine.estimateDash)
         ).frame(width: 14, height: 14)
         let time = Text("around \(estimate, format: .dateTime.hour().minute())")
           .fontWeight(.semibold).foregroundStyle(palette.textPrimary)

@@ -23,7 +23,7 @@ targets:
       - Shared/WidgetCredentials.swift
       - Widgets/CareDetailsView.swift
       - Widgets/CareWidgetLockScreen.swift
-      - Shared/DayLine.swift
+      - Shared/CareDayLine.swift
       - Shared/NursingRunningFlag.swift
     dependencies:
       - package: Core
@@ -66,8 +66,9 @@ targets:
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
       - App/Pebble/PebbleTokens.swift
+      - App/Pebble/PebbleWidgetTokens.swift
       - App/SyntheticWidget.swift
-      - Shared/DayLine.swift
+      - Shared/CareDayLine.swift
       - App/Assets.xcassets
     dependencies:
       - package: Core
@@ -187,7 +188,7 @@ targets:
       - Widgets/CareWidgetProvider.swift
       - Widgets/CareDetailsView.swift
       - Widgets/CareWidgetLockScreen.swift
-      - Shared/DayLine.swift
+      - Shared/CareDayLine.swift
       - AppTests
     dependencies:
       - package: Core

@@ -2,7 +2,7 @@ import Core
 import SwiftUI
 import WidgetKit
 
-private typealias LineStyle = Pebble.DayLine
+private typealias LineStyle = Pebble.WidgetDayLine
 
 struct CareGlyph: View {
   let name: String
@@ -61,7 +61,7 @@ struct CareChip: View {
   }
 }
 
-struct DayLine: View {
+struct CareDayLine: View {
   let now: Date
   let family: WidgetFamily
   let palette: PebblePalette

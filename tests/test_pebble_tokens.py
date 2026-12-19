@@ -58,6 +58,8 @@ class PebbleTokenTests(unittest.TestCase):
             ("textSecondary", "surfaceRecessed", 4.5),
             ("timer", "surfaceRecessed", 7),
             ("chipGlyph", "chipFill", 3),
+            ("runBar", "surfaceRecessed", 3),
+            ("dayLineEstimate", "surfaceRecessed", 3),
             ("logButtonLabel", "logButtonFill", 4.5),
             ("logButtonGlyph", "logButtonFill", 3),
             ("stopLabel", "stopFill", 4.5),
