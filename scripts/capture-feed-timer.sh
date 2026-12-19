@@ -68,10 +68,21 @@ for mode in light dark; do
   previous=""
   for _ in {1..20}; do
     sleep 1
-    reading="$(idb ui describe-all --udid "$udid" --json | jq -ers '
+    tree="$(idb ui describe-all --udid "$udid" --json)" || continue
+    # First activity on this phone: iOS asks on the Lock Screen, "Allow Live Activities from Changelog?"
+    # (run 50544978071, job 155970954916). Tap Allow; the card then shows the timer.
+    allow="$(jq -r '[.. | objects | select(.AXLabel == "Allow" and .AXUniqueId == "swipe-action-button-identifier")
+      | .frame // (.AXFrame | [scan("[0-9.]+") | tonumber] | {x: .[0], y: .[1], width: .[2], height: .[3]})
+      | "\(.x + .width / 2 | floor) \(.y + .height / 2 | floor)"] | first // empty' <<< "$tree")"
+    if [[ -n "$allow" ]]; then
+      read -r x y <<< "$allow"
+      idb ui tap --udid "$udid" "$x" "$y"
+      continue
+    fi
+    reading="$(jq -ers '
       [.. | objects | select(.AXUniqueId == "feedTimerLockScreen")
        | [.AXLabel, .AXValue] | map(strings) | join(" ")
-       | select(contains("Feeding") and test("[0-9]"))] | unique | select(length == 1) | first')" || continue
+       | select(contains("Feeding") and test("[0-9]"))] | unique | select(length == 1) | first' <<< "$tree")" || continue
     if [[ -n "$previous" && "$reading" != "$previous" ]]; then
       xcrun simctl io "$udid" screenshot "$out/$mode-live-lock-screen.png"
       break
