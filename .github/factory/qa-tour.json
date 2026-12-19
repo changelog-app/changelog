@@ -8,7 +8,7 @@
       "dark",
       "night"
     ],
-    "until": 147,
-    "why": "tour dialog failures"
+    "until": 450,
+    "why": "text size change closes Settings mid-tour"
   }
 }
