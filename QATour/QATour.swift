@@ -66,7 +66,10 @@ final class QATour {
     if !useStoredNight {
       app.launchArguments += ["-nightPalette", night ?? (mode == "night" ? "on" : "off")]
     }
-    if let interval { app.launchArguments += ["-nextFeedIntervalMinutes", String(interval)] }
+    if let interval {
+      app.launchArguments += ["-nextFeedIntervalMinutes", String(interval)]
+      if interval > 0 { app.launchArguments += ["-nextFeedEstimateMode", "fixed"] }
+    }
     if let hour { app.launchArguments += ["-qaNow", "2026-12-15T\(hour):00"] }
     if mode == "ax5" {
       app.launchArguments += [

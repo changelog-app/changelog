@@ -21,7 +21,7 @@ final class ShippedFlowsTests: XCTestCase {
   @MainActor
   func testShippedFlows() throws {
     let tour = try QATour()
-    tour.launch("light", interval: 150)
+    tour.launch("light", interval: nil, extra: automaticEstimateArguments)
     tour.step("empty-today") {
       try tour.require(tour.app.staticTexts["Nothing here yet. Your first entry starts the day."])
     }
@@ -37,6 +37,7 @@ final class ShippedFlowsTests: XCTestCase {
     practiceWidgetFaces(tour)
     widgetDayLine(tour)
     settings(tour)
+    automaticEstimate(tour)
     account(tour)
     practiceSync(tour)
     practiceStaleStop(tour)

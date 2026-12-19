@@ -33,13 +33,16 @@ extension ShippedFlowsTests {
 
   @MainActor
   func widgetLatestFeed(_ tour: QATour) {
-    tour.launch("light", extra: ["-qaWidget", "YES", "-bottleVolumeUnit", "milliliters"])
+    tour.launch(
+      "light", interval: nil,
+      extra: automaticEstimateArguments + ["-qaWidget", "YES", "-bottleVolumeUnit", "milliliters"])
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    var around = ""
     tour.step("widget-latest-feed") {
       let app = tour.app
-      let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
       try tour.require(app.buttons["logBottle"])
       XCUIDevice.shared.press(.home)
-      try addHomeWidget(.small, on: springboard)
+      try addHomeWidget(.medium, on: springboard)
       let empty = section("No entries yet.", on: springboard)
       try tour.check(empty.waitForExistence(timeout: 30), "Installed widget did not start empty")
 
@@ -55,6 +58,12 @@ extension ShippedFlowsTests {
       let todayFeed = tour.element("lastFeed")
       try tour.require(todayFeed)
       try tour.check(todayFeed.label.contains("120"), "Today did not show the saved bottle")
+      let estimate = tour.element("nextFeedEstimate")
+      try tour.require(estimate)
+      let spoken = estimate.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      try tour.check(spoken.contains("Using 3 h until there are enough feeds."), spoken)
+      let time = try XCTUnwrap(spoken.firstMatch(of: /around \d{1,2}:\d{2} [AP]M/))
+      around = String(time.output)
 
       let note = "Sample widget note"
       try tour.press(app.buttons["addNote"])
@@ -76,6 +85,12 @@ extension ShippedFlowsTests {
       let privateDetails = springboard.descendants(matching: .any).matching(
         NSPredicate(format: "label CONTAINS %@ OR label CONTAINS[c] %@", note, "formula"))
       try tour.check(!privateDetails.firstMatch.exists, "Widget exposed a milk type or note")
+    }
+    tour.step("widget-estimate-learning") {
+      let estimate = section("Next feed estimate", on: springboard)
+      try tour.check(estimate.waitForExistence(timeout: 60), "No automatic estimate on widget")
+      let spoken = estimate.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      try tour.check(!around.isEmpty && spoken.contains(around), "\(spoken) expected \(around)")
     }
   }
 
@@ -135,8 +150,11 @@ extension ShippedFlowsTests {
     tour.step("settings-estimate-on") {
       try tour.check(!interval.exists, "Interval is visible before enabling the estimate")
       try tour.pressSettingsAction("estimateEnabled")
+      let blurb = app.staticTexts["Estimates the next feed from the last 48 hours of feed logs."]
+      try tour.require(blurb)
       try tour.pressSettingsAction("feedInterval")
       try tour.press(app.buttons["2 h 30 min"])
+      try tour.check(!blurb.exists, "Automatic explanation still visible after fixed override")
       try tour.press(done)
       try tour.require(tour.labeled("Next feed estimate: after the first feed"))
       try tour.press(app.buttons["logBottle"])
@@ -149,7 +167,9 @@ extension ShippedFlowsTests {
       try tour.require(around)
       try tour.reveal([around])
       try tour.check(around.label.hasPrefix("Next feed estimate: around "), "Estimate is not on")
-      try tour.check(around.label.contains("Every 2 h 30 min"), "Feed interval did not persist")
+      try tour.check(
+        around.label.contains("Every 2 h 30 min, from your setting"),
+        "Feed interval did not persist")
     }
     tour.launch("ax5", hour: "12")
     estimateOffTap(tour)
@@ -205,7 +225,7 @@ extension ShippedFlowsTests {
 extension QATourTests {
   @MainActor
   func captureSettings(_ mode: Mode) {
-    launch(mode, arguments: ["-nextFeedIntervalMinutes", "150"])
+    launch(mode, arguments: ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "150"])
     step("settings", flow: "settings") {
       press(app.buttons["settings"])
       XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
