@@ -121,7 +121,7 @@ struct TimelineScreen: View {
     _ day: TimelineDay, runningIDs: Set<UUID>, estimate: NextFeedEstimate, scroll: ScrollViewProxy
   ) -> some View {
     let entries = day.rows.filter { !runningIDs.contains($0.id) }
-    LazyVStack(alignment: .leading, spacing: 0) {
+    return LazyVStack(alignment: .leading, spacing: 0) {
       dayHeader(day, runningIDs: runningIDs, estimate: estimate, scroll: scroll)
       Rectangle().fill(palette.separator).frame(height: Pebble.Size.separator)
         .accessibilityHidden(true)
