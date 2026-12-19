@@ -122,35 +122,49 @@ final class PushDevices {
       guard let member, revision == generation, eligible() == member else { return }
       let connection = try await connect(member.user)
       guard revision == generation, eligible() == member else { return }
-      var active = binding ?? Binding(device: UUID(), member: member)
+      let active = binding ?? Binding(device: UUID(), member: member)
       previous = (member.user, connection)
       if binding == nil { try save(active) }
       switch kind {
-      case .pushToStart, .activity:
-        guard let token, !token.isEmpty else { return }
-        let session: UUID?
-        if case .activity(let id) = kind { session = id } else { session = nil }
-        try await connection.registerTimer(active, Self.hex(token), session)
-        return
-      case .notifications: break
+      case .pushToStart:
+        try await registerTimer(active, token: token, session: nil, connection: connection)
+      case .activity(let session):
+        try await registerTimer(active, token: token, session: session, connection: connection)
+      case .notifications:
+        try await registerNotifications(active, token: token, connection: connection) {
+          revision == self.generation && eligible() == member
+        }
       }
-      // WidgetKit and UIApplication deliver independent tokens. A nil app token
-      // enrolls the practice device without changing its existing APNs token.
-      try await connection.register(active, token.flatMap { $0.isEmpty ? nil : Self.hex($0) })
-      guard revision == generation, eligible() == member else { return }
-      try await connection.registerWidgetKey(active)
-      guard revision == generation, eligible() == member,
-        let staged = try stagedToken(), staged.revision != active.widgetTokenRevision
-      else { return }
-      try await connection.uploadWidgetToken(active, staged.token.map(Self.hex))
-      // A newer WidgetKit callback may already have replaced this revision.
-      // Acknowledge the uploaded revision, never delete the installation's latest token.
-      active.widgetTokenRevision = staged.revision
-      try save(active)
     }
     tail = task
     defer { if nextUpdate == updateID { tail = nil } }
     try await task.value
+  }
+
+  private func registerTimer(
+    _ binding: Binding, token: Data?, session: UUID?, connection: Connection
+  ) async throws {
+    guard let token, !token.isEmpty else { return }
+    try await connection.registerTimer(binding, Self.hex(token), session)
+  }
+
+  private func registerNotifications(
+    _ binding: Binding, token: Data?, connection: Connection, isCurrent: () -> Bool
+  ) async throws {
+    // WidgetKit and UIApplication deliver independent tokens. A nil app token
+    // enrolls the practice device without changing its existing APNs token.
+    try await connection.register(binding, token.flatMap { $0.isEmpty ? nil : Self.hex($0) })
+    guard isCurrent() else { return }
+    try await connection.registerWidgetKey(binding)
+    guard isCurrent(), let staged = try stagedToken(),
+      staged.revision != binding.widgetTokenRevision
+    else { return }
+    try await connection.uploadWidgetToken(binding, staged.token.map(Self.hex))
+    // A newer WidgetKit callback may already have replaced this revision.
+    // Acknowledge the uploaded revision, never delete the installation's latest token.
+    var active = binding
+    active.widgetTokenRevision = staged.revision
+    try save(active)
   }
 
   private func finishQuarantine(
