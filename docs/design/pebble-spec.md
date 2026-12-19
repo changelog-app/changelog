@@ -500,6 +500,13 @@ for an empty journal and "Unavailable" when the snapshot cannot be read.
 - Mark the values `.privacySensitive()`, so they redact when the user has turned on hiding data on the locked screen.
 - Keep feed details, estimates, totals and recent entries off the Lock Screen.
 
+### Timer Live Activity
+- Lock Screen and Dynamic Island: show elapsed time, including seconds. Stop counting
+  at the final end time. Use the system timer text so the app need not wake to tick.
+- Show nursing or pumping only when the local session cache confirms the kind.
+  A push can beat the journal merge. Show elapsed time without a kind in that case.
+- Mark care values `.privacySensitive()`. Never show the caregiver, side, amount or notes.
+
 ## 12. Motion
 
 | What | How |

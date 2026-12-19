@@ -22,7 +22,7 @@ proof of enforcement.
   exports for tests and screenshots.
 - Anyone viewing a medium or large Home Screen widget can see feed details.
   The large widget also reveals today's totals and up to five recent entry kinds and times.
-  Lock Screen and StandBy expose feed and diaper times only. Mark all care values
+  Lock Screen and StandBy widgets expose feed and diaper times only. Mark all care values
   `privacySensitive` for system redaction. Gallery previews use synthetic data.
   The extension cannot read the private journal. Its local App Group file holds only
   the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
@@ -151,6 +151,11 @@ proof of enforcement.
   replace.
 - Background and widget push bodies contain only an APS refresh flag. Apple
   sees the destination token and timing, not journal entries or caregiver IDs.
+- For a nursing Live Activity, Apple sees opaque device, session, caregiver and
+  channel identifiers and timer times. The start alert says “Timer started.”
+  No sound, side, name, amount, kind or note travels in the payload. Someone
+  looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
+  from the local timer cache. Only enrolled practice sessions upload activity tokens.
 - Invites: the camera reads a code in person. The QR contains no link, journal
   data or account identifier. Keep the code in memory and out of diagnostics.
   Redemption checks the practice flag and consumes the code once within ten

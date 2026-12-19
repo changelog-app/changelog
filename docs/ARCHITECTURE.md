@@ -40,6 +40,9 @@ flowchart LR
     PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. silent push .-> APNs[APNs]
     APNs -. best-effort wake .-> Other[Other phone: practice catch-up and widget snapshot]
+    Save -->|Verified timer start| LocalTimer[Local Live Activity]
+    Cloud -. nursing push-to-start and channel updates .-> APNs
+    APNs -. timers .-> OtherTimer[Partner Lock Screen and Dynamic Island]
 ```
 
 | App view | Responsibility |
@@ -99,7 +102,11 @@ writing a separate, times-only practice snapshot in the App Group and reloading 
 Care times labels these times “Practice.” Ending sharing clears that snapshot and
 reveals the untouched local snapshot. A push cannot switch the widget out of demo mode.
 Foreground catch-up covers missed wakes.
-Live Activity updates and real-journal sync remain rollout steps.
+The timer uses ActivityKit. Nursing and pumping start locally after a verified write.
+Only practice nursing starts a timer on the other phone. APNs starts it by device
+token and updates it by channel; a local starter receives updates by activity token.
+The extension reads kind from a separate session cache. It never needs a caregiver
+name or the journal. Real-journal sync remains off until the two-phone trial passes.
 The server checks each insert against the member’s assigned caregiver ID.
 Practice samples from before enrollment stay local unless the server already
 has the matching line. A phone never uploads a line on another member’s behalf.
@@ -185,6 +192,33 @@ Verify the warm app opens Today. See
 not count. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
 posterboard editor failed at a different SpringBoard step in each of 3 CI runs;
 the Lock Screen widget stays a manual check until then.
+
+### Capture the feed timer
+
+Use a fresh iOS 27 iPhone simulator with a Dynamic Island. Use synthetic entries only.
+Keep the simulator signed out. Enable Live Activities for Changelog if prompted.
+These captures test local presentation, not APNs delivery to another phone.
+
+**Dynamic Island:** Run `bash scripts/qa-tour.sh` with `QA_TOUR_DIR` and `RUNNER_TEMP` set to empty output directories.
+The `qa-tour` CI job supplies both. The tour starts nursing in the installed app, goes Home,
+expands the Island, and captures SpringBoard. Check `light:live-island` in `manifest.json`.
+Use `light-live-island.png` only when the step passes and the image shows the expanded timer.
+A failed step's PNG is diagnostic evidence, not a timer capture.
+Without the fresh-simulator flag, local runs mark only `live-island` as `notCovered` and take no screenshot for it.
+
+**Lock Screen:** The tour deletes its simulator on exit. Install the same build on a fresh simulator.
+Start nursing on Today. Choose **No side** and wait for the stop button.
+Lock the simulator with **Device → Lock**. Wake it without swiping up. Wait for the Lock Screen
+to show the Live Activity and its advancing elapsed time. With the verified simulator UDID, run:
+
+```sh
+xcrun simctl io "$UDID" screenshot live-lock-screen.png
+```
+
+Inspect the PNG before sharing. Reject a black screen, Notification Center, a preview, or
+a timer redacted in the capture. Check that neither surface shows caregiver names, notes,
+amounts, or nursing side. Unlock and stop the feed. Keep the two PNGs with the commit,
+simulator model, and runtime. If either surface cannot be captured, report it as missing.
 
 ### Locked-device check for controls
 

@@ -24,6 +24,8 @@ Owner decisions, 2026-12-15 (Project chat):
 - Accept the free plan's pause after a quiet week; no keep-awake job.
 - A partner's nursing session starts a Live Activity on the other phone
   automatically (push-to-start, per-session broadcast channel).
+  [Recorded choice B on #288](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)
+  limits the timer label to kind from the local cache. No side or caregiver name.
 - Server deploys run automatically after merge to `main`, with no reviewer gate.
   The post-merge privacy scan stays.
 - After approval, show the joining partner the count and date range of entries
