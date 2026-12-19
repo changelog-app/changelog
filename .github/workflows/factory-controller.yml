@@ -856,7 +856,8 @@ jobs:
               return f"{asks[-1]['body']}\n\n{marker}"
 
 
-          def repair(pr, repo, allowed, owner, token):
+          def repair(pr, repo, allowed, owner, token, held=None):
+              """held: `stop` classed this head's red CI as infra or a known flake (re-run, never Copilot's)."""
               if not eligible(pr, repo, allowed):
                   return
               n, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]
@@ -880,7 +881,7 @@ jobs:
                   state = ci_state(repo, head, ("ci-core",))
                   if state == "running" and verdict and datetime.now(timezone.utc) - verdict < HOLD:
                       return
-                  if state == "red":
+                  if state == "red" and not held:
                       ask = review_fix(comments, repo, n, head, owner,
                                        " Also fix the failed required checks on this head." + detail(repo, head, None))
               ask = ask or diagnosis_fix(comments, repo, n, head, owner)
@@ -905,7 +906,7 @@ jobs:
               reason = evidence()
               if not reason or (reason != CONFLICT and sent is None):
                   return
-              if reason == CHECKS and (critic_pending(comments, head, datetime.now(timezone.utc)) or any(
+              if reason == CHECKS and (held or critic_pending(comments, head, datetime.now(timezone.utc)) or any(
                       c["user"]["id"] == owner and f"<!-- factory-review-fix:v1:{head} -->" in c["body"]
                       and "Also fix the failed required checks" in c["body"] for c in comments)):
                   return  # The critic's round carries this head's red CI.
@@ -960,12 +961,14 @@ jobs:
               principal = credential("user", token)
               if not is_owner(principal) or principal["type"] != "User" or principal["id"] != owner:
                   raise ValueError("Invalid factory owner credential")
-              for number, head in json.loads(os.environ["CHECKED"]):
+              for number, head, *held in json.loads(os.environ["CHECKED"]):
                   n = positive(number)
                   try:
+                      if held not in ([], ["infra"], ["flake"]):
+                          raise ValueError("Invalid hold")
                       pr = api(f"repos/{repo}/pulls/{n}")
                       if pr["number"] == n and pr["head"]["sha"] == head:
-                          repair(pr, repo, allowed, owner, token)
+                          repair(pr, repo, allowed, owner, token, *held)
                   except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
                       print(f"::warning::Repair skipped on #{n}.")
 

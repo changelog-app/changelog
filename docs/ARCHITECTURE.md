@@ -440,6 +440,11 @@ QA judge outputs (`tests/handoff/`) and each prompt's output template through ev
 included (#384 titled plan, #378/#389 judge grant, decision receipts); a model or prompt change that drifts a
 format fails ci-core.
 
+Held red (coordinator retro 2026-12-19): failed shards stopped outside their tests (setup or upload step, lost
+runner, simulator host annotation) = infra; failed only in iOS tests at #414's costliest sites = flake. Held →
+`stop` re-runs failed jobs once per head, repair skips `@copilot`, not a red round. Infra still red → open or append
+the `factory:ci-infra` issue + one #147 line; flake still red → normal round.
+
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 once per PR (build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,

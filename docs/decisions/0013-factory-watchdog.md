@@ -76,7 +76,14 @@ posts one notice on the PR and #147 (Actions token; coordinator 2026-12-16: was
 3×, 30 min apart, but "not acquired" costs no runner minutes, and a spent cap
 left #341 silent). Same for the newest `main` push CI run
 and starved merge groups (re-queue); never a stall (coordinator relay
-2026-12-15, #249, #253). Second red round → one `factory-diagnose` run
+2026-12-15, #249, #253). Held red (coordinator retro 2026-12-19; #428 spent 3
+Copilot rounds on CI plumbing): every failed shard stopped in a setup or
+upload step, or its failure annotations name a lost runner or simulator host
+(infra); or every failed shard failed only in iOS tests at sites the #414
+#147 line named costliest in 3 days (flake). Held → no `@copilot` round, not a
+red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
+red → one line per head on the open `factory:ci-infra` issue (opened once) and
+#147. Flake still red → normal red round. Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
 repair links its verified diagnosis in one owner `@copilot` round. Third
 red round on a later head, failed diagnosis or none within 30 min →
@@ -102,7 +109,8 @@ serializes runs. Verified plan, incomplete publish → controller finishes it
 (input marker, decision label, `plan:posted`).
 
 Recovery limits, not a promise a retry runs. Controller automates only
-missing-plan retries and 6 h of runner-starved CI re-runs; other reruns,
+missing-plan retries, 6 h of runner-starved CI re-runs and one held
+(infra or flake) re-run per head; other reruns,
 stuck-session restarts and date-based
 unparking are manual. Stuck Copilot assignment: check session timeline,
 linked PRs and pushes. Allow one reassignment after 30 minutes without
