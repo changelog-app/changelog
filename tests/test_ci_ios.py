@@ -13,6 +13,7 @@ from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 IOS = "com.apple.CoreSimulator.SimRuntime.iOS-"
 SCRIPT = WORKFLOWS.parent.parent / "scripts" / "ci-ios.sh"
+TOUR_SCRIPT = SCRIPT.with_name("qa-tour.sh")
 GROUP = ["group.com.kivarsha.changelog"]
 
 
@@ -38,8 +39,11 @@ def phone(name, number, available=True):
 class CIIOSSimulatorTests(unittest.TestCase):
     def run_build(self, *inventories, capture=False, boot_fails=False, shard="test", groups=(GROUP, GROUP)):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
-        build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
-        self.assertEqual(build["run"], f"bash scripts/ci-ios.sh {shard}")
+        tour = shard == "tour"
+        if not tour:
+            build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"]
+                         if step.get("name") == "Build and test simulator")
+            self.assertEqual(build["run"], f"bash scripts/ci-ios.sh {shard}")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for command, script in {
@@ -67,6 +71,10 @@ elif sys.argv[1:3] == ["simctl", "boot"]:
     with open("build-args", "a") as log:
         print("boot", file=log)
     sys.exit(1 if os.environ.get("BOOT_FAILS") else 0)
+elif os.environ.get("QA_TOUR_DIR") and sys.argv[1] == "simctl" and sys.argv[2] in (
+        "create", "bootstatus", "spawn", "delete"):
+    if sys.argv[2] == "create":
+        print("00000000-0000-0000-0000-000000000001")
 elif sys.argv[1:3] == ["llvm-objdump", "--macho"] and sys.argv[4:6] == [
         "--no-leading-headers", "--section=__TEXT,__entitlements"]:
     name = sys.argv[6].rsplit("/", 1)[1]
@@ -77,6 +85,7 @@ else:
     sys.exit("Unexpected xcrun arguments")
 """,
                 "sleep": '#!/bin/sh\nprintf "%s\\n" "$@" >> delays\n',
+                "xcodegen": '#!/bin/sh\n[ "$1" = generate ]\n',
                 "xcodebuild": """#!/bin/sh
 if [ "$TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST" = 1 ]; then
     echo "capture increased contrast" >> build-args
@@ -94,13 +103,15 @@ printf '%s\\n' "$@" >> build-args
             for bundle, entitlements in zip(("app", "widget"), groups):
                 (root / f"{bundle}.hex").write_text(entitlement_dump(entitlements))
             result = subprocess.run(
-                ["bash", str(SCRIPT), shard],
+                ["bash", str(TOUR_SCRIPT)] if tour else ["bash", str(SCRIPT), shard],
                 cwd=root, text=True, capture_output=True,
                 env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "INVENTORIES": json.dumps(inventories),
                     "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": directory,
                     "GITHUB_OUTPUT": str(root / "output"),
+                    "QA_TOUR_DIR": str(root / "tour") if tour else "",
+                    "QA_TOUR_TAB_TITLES_ONLY": "0",
                     **({"BOOT_FAILS": "1"} if boot_fails else {}),
                 },
             )
@@ -188,6 +199,31 @@ printf '%s\\n' "$@" >> build-args
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"{bundle} lacks the widget App Group in its simulator entitlements", result.stdout)
                 self.assertNotIn("test-without-building", args)
+
+    def test_screens_use_shared_app_group_helper(self):
+        # The screen-shard tests above exercise the check; pin its shared source too.
+        self.assertIn('source "$(dirname "${BASH_SOURCE[0]}")/app-group.sh"', SCRIPT.read_text())
+
+    def test_tour_signs_and_rejects_missing_app_group_before_any_test(self):
+        image = phone("iPhone 17", 1) | {"deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17"}
+        inventory = {"devices": {IOS + "27-10": [image]}}
+        checks = ["verify Changelog.app", "entitlements Changelog",
+                  "verify ChangelogWidgets.appex", "entitlements ChangelogWidgets"]
+        for groups, bundle, expected_checks in (
+            (([], GROUP), "Changelog.app", checks[:2]),
+            ((GROUP, []), "ChangelogWidgets.appex", checks),
+        ):
+            with self.subTest(bundle=bundle):
+                result, _, _, args = self.run_build(inventory, shard="tour", groups=groups)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{bundle} lacks the widget App Group in its simulator entitlements", result.stdout)
+                self.assertEqual(args, [
+                    "-project", "Changelog.xcodeproj", "-scheme", "Changelog",
+                    "-destination", f"platform=iOS Simulator,id={image['udid']}",
+                    "-onlyUsePackageVersionsFromResolvedFile", "-derivedDataPath", "/runner-temp/qa-derived",
+                    "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-", "CODE_SIGN_STYLE=Manual",
+                    "DEVELOPMENT_TEAM=", "-quiet", "build-for-testing", *expected_checks,
+                ])
 
     def test_screens_shard_never_runs_without_capture(self):
         result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, shard="screens")
