@@ -399,6 +399,11 @@ after, PR sat 4 h, went DIRTY) → re-enqueue once per head (PR marker + one #14
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
+Handoff contracts (factory review 2026-12-18): `tests/test_handoff_contracts.py` replays real planner, review,
+QA judge outputs (`tests/handoff/`) and each prompt's output template through every verifier, controller code
+included (#384 titled plan, #378/#389 judge grant, decision receipts); a model or prompt change that drifts a
+format fails ci-core.
+
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 once per PR (build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,
