@@ -8,7 +8,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 **Status: confirmed by the owner 2026-12-19.**
 - **Widgets:** Day line, variant B2 "Last 12 hours".
 - **App:** the day line sits at the top of each Timeline day. Timeline only; Today is unchanged.
-- **Data decisions** are in section 13. Some widget-file fields wait on an ADR 0002 amendment (section 13).
+- **Data decisions** are in section 13. ADR 0002 allows the new widget-file fields (owner choice on #432).
 
 **Mockups:** in `mockups/widgets/`.
 - **Widgets:** 402 pt Home Screen crops at 3x, with the widget at its real iPhone 17 Pro frame.
@@ -154,6 +154,10 @@ Three blocks with two equal flexible gaps:
    - Running: "12m" (`timer`) + "nursing".
 3. **Day line,** small size (section 4). No labels; now is implied by the right end of the solid axis.
 
+**StandBy** (`showsWidgetContainerBackground` is false): times only (ADR 0002).
+- The feed chip is always `glyph-nurse`; running is "12m" + "feed".
+- Day line marks are plain dots, feeds above and diapers below. No kind silhouettes.
+
 ### Medium (`systemMedium`)
 
 <img src="mockups/widgets/widgets-B2-medium-idle-light.png" width="260"> <img src="mockups/widgets/widgets-B2-medium-dense-light.png" width="260">
@@ -161,7 +165,7 @@ Three blocks with two equal flexible gaps:
 1. **Head row:**
    - **Feed group** (leading): chip 32, 10 gap, then:
      - the hero "2h 05m" (`widgetHero` 24) + "ago";
-     - 3 below, the detail "Bottle, 120 mL" (`widgetDetail`, `textSecondary`); with a milk type, "Bottle, 120 mL formula" (Q4).
+     - 3 below, the detail "Bottle, 120 mL" (`widgetDetail`, `textSecondary`). No milk type (Q4).
    - **Running:** "12m" (`timer`) + "nursing", detail "Left side".
    - **Diaper group** (trailing-aligned): the same structure, "45m" + "ago", detail "Wet" (Q1; without `lastDiaperKind`, no detail line).
 2. **Day line,** medium size.
@@ -273,6 +277,7 @@ Three blocks with two equal flexible gaps:
 | Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it replaces the diaper time | §10 practice rules |
 | Over 12 h since the last feed | The feed mark is off the line; the hero still says "14h 20m" | n/a |
 | Redacted (privacy) | `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays | n/a |
+| StandBy | Times only: fixed feed glyph, plain-dot marks (section 5) | n/a |
 
 ## 9. Glyphs
 
@@ -385,7 +390,7 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
   - Marks are hidden: the rows below are the accessible list, so VoiceOver users don't get 15 extra stops.
   - Add `.accessibilityAction(named: "Go to latest entry")`, which scrolls to and focuses the newest row.
 - **Care times sections**, in order:
-  - Feed: "Last feed, bottle, 120 milliliters, 2 hours 5 minutes ago." or "Nursing, left side, 12 minutes elapsed, started 2:29 PM." With a milk type (Q4): "Last feed, bottle, 120 milliliters, formula, 2 hours 5 minutes ago."
+  - Feed: "Last feed, bottle, 120 milliliters, 2 hours 5 minutes ago." or "Nursing, left side, 12 minutes elapsed, started 2:29 PM."
   - Diaper: "Last diaper, wet, 45 minutes ago." (kind from `lastDiaperKind`, Q1)
   - Estimate: "Next feed estimate: around 3:36 PM."
   - Large: "Today: 6 feeds, 300 milliliters by bottle, 5 wet, 3 dirty."
@@ -472,10 +477,9 @@ public let marks: [Mark]?
 - **Running nursing** is not a mark. It's drawn from `runningFeedStart`.
 - **Compatibility:** decode with `decodeIfPresent`. When `marks` is nil (a snapshot written by an older app), draw the marks `recent` covers. `recent` can later be derived from `marks`.
 
-**Other additions,** all optional and decoded with `decodeIfPresent`:
+**Other additions,** both optional and decoded with `decodeIfPresent`:
 - `lastDiaperKind` (Q1): wet, dirty or mixed.
-- `runningPumpStart` (Q2): the running pump's start, for Quick log's Stop pumping and its minutes.
-- `lastFeed.milk` (Q4): the bottle's milk type, when set.
+- `runningPumpStart` (Q2): the running pump's start time only, for Quick log's Stop pumping and its minutes. No amounts.
 
 ### Decisions (owner, 2026-12-19)
 
@@ -484,7 +488,7 @@ public let marks: [Mark]?
 | Q1 | Add `lastDiaperKind`? | Yes. "Wet" under the diaper hero; VoiceOver reads it |
 | Q2 | Add `runningPumpStart`? | Yes. Quick log shows Stop pumping and its minutes |
 | Q3 | Add open session IDs? | Implementer's call. The intent may resolve the open session itself |
-| Q4 | Add `lastFeed.milk`? | Yes. "Bottle, 120 mL formula" |
+| Q4 | Add the bottle's milk type? | No. Milk type stays out of the widget file; the detail stays "Bottle, 120 mL" |
 | Q5 | Measure the last feed from its start or its end? | Start, as the existing estimate rule (§16) |
 | Q7 | Show pumps on Care times? | No. Pumps stay off Care times (pump addendum §1) |
 | Q9 | Does iOS 27's Clear Home Screen render widgets as `.accented`? | Verify tinted and clear rendering in the CI widget capture where possible; otherwise note it for device QA |
@@ -494,14 +498,7 @@ public let marks: [Mark]?
 
 Q6 and Q8 applied only to the rejected dial and are retired.
 
-**ADR 0002 gate.** Q1, Q2, Q4 and Q10 add fields to the widget file. [ADR 0002 "Widget snapshot"](../decisions/0002-storage.md#widget-snapshot) allows only its listed fields, at most five recent entries, and no pump entries or milk type. Ship each field only in a PR that amends ADR 0002 with the owner's recorded choice. Until then, use the fallback:
-
-| # | Fallback |
-|---|---|
-| Q1 | No diaper detail line |
-| Q2 | Pump stays a Start; the intent refuses while pumping runs ("Pumping is already running.") |
-| Q4 | "Bottle, 120 mL" |
-| Q10 | The line shows only the 5 `recent` entries |
+**ADR 0002.** The [owner's choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168) amends [ADR 0002 "Widget snapshot"](../decisions/0002-storage.md#widget-snapshot) to allow `marks` (12 h; date, kind, nursing side; at most 48), `runningPumpStart` (start time only) and `lastDiaperKind`. Milk type, notes, growth, names and pump amounts stay out. Lock Screen, StandBy and the remote `widget-summary` stay times-only.
 
 ### Timeline
 
@@ -557,7 +554,7 @@ struct DayLine: View {
 - **Previews:** every family in light, dark and accented, at the default size and at xxLarge. Include the dense-day data.
 - **CI capture (Q9):** capture the widgets in tinted and clear where the simulator renders them. List any mode CI can't capture for device QA.
 - **Device check:**
-  - Home Screen light, dark, tinted and clear (whatever CI didn't capture); StandBy.
+  - Home Screen light, dark, tinted and clear (whatever CI didn't capture); StandBy shows times only.
   - Redaction on the locked phone.
   - Quick log with nursing and pumping together; check both widgets update within seconds.
   - Cross midnight: today's counters reset, and the 12-hour line doesn't.
