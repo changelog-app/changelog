@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -194,7 +195,10 @@ def qa_age(repo, now, covered=qa_judge.covered):
     listed = qa_judge.areas()
     seen = covered(repo, {a["area"] for a in listed})
     oldest = [f"{a['area']} ({seen.get(a['area'], ('never',))[0]})" for a in qa_judge.order(listed, seen)[:3]]
-    post(repo, STATUS, f"QA evidence: last passing QA tour {tour}. Agent QA covered {len(seen)} of {len(listed)} "
+    paused = json.loads(Path(".github/factory/qa-tour.json").read_text())["paused"]
+    # Coordinator 2026-12-19: nightly tour runs light and AX5 only; keep the gap visible daily.
+    gap = (f" Tour modes {'/'.join(paused['modes'])} paused: {paused['why']} (#{paused['until']})." if paused["modes"] else "")
+    post(repo, STATUS, f"QA evidence: last passing QA tour {tour}.{gap} Agent QA covered {len(seen)} of {len(listed)} "
                        f"areas in {qa_judge.KEEP} days; oldest: {', '.join(oldest)}.\n\n{marker}")
     return "posted"
 

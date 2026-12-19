@@ -1,0 +1,14 @@
+{
+  "modes": [
+    "light",
+    "ax5"
+  ],
+  "paused": {
+    "modes": [
+      "dark",
+      "night"
+    ],
+    "until": 147,
+    "why": "tour dialog failures"
+  }
+}
