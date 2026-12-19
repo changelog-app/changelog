@@ -75,9 +75,11 @@ struct TimelineScreen: View {
             if store.entries.isEmpty {
               Text("No entries yet.").font(Pebble.TypeStyle.meta)
             } else {
-              let estimate = summary.nextFeedEstimate(intervalMinutes: preferences.intervalMinutes)
+              let prediction = summary.nextFeedEstimate(
+                preference: preferences.estimatePreference, now: store.estimateNow,
+                calendar: calendar)
               ForEach(TimelineDays.group(store.entries, now: now, calendar: calendar)) { day in
-                tray(day, runningIDs: openIDs, estimate: estimate, scroll: scroll)
+                tray(day, runningIDs: openIDs, estimate: prediction.estimate, scroll: scroll)
               }
             }
           } else if store.phase != .unavailable {

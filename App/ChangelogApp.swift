@@ -48,7 +48,7 @@ struct PebbleRoot: View {
   private enum Page { case today, timeline, growth }
   private struct RefreshTrigger: Equatable {
     let phase: ScenePhase
-    let intervalMinutes: Int
+    let estimate: EstimatePreference
     let volumeUnit: VolumeUnit
   }
 
@@ -74,6 +74,8 @@ struct PebbleRoot: View {
 
   var body: some View {
     @Bindable var store = store
+    let clockChange = NotificationCenter.default.publisher(
+      for: UIApplication.significantTimeChangeNotification)
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
@@ -120,13 +122,27 @@ struct PebbleRoot: View {
     #endif
     .task(
       id: RefreshTrigger(
-        phase: scenePhase, intervalMinutes: preferences.intervalMinutes,
+        phase: scenePhase, estimate: preferences.estimatePreference,
         volumeUnit: preferences.volumeUnit)
     ) {
       guard scenePhase == .active else { return }
       #if DEBUG && targetEnvironment(simulator)
         if qaReply == nil { qaReply = await QAHooks.shortcutReply() }
       #endif
+      await store.refresh()
+    }
+    .onReceive(clockChange) { _ in
+      Task { await store.refresh() }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+      Task { await store.refresh() }
+    }
+    .task(id: scenePhase == .active ? store.estimateNow : nil) {
+      guard scenePhase == .active,
+        let start = store.summary?.nextFeedStart(after: store.estimateNow)
+      else { return }
+      try? await Task.sleep(for: .seconds(max(0, start.timeIntervalSinceNow)))
+      guard !Task.isCancelled else { return }
       await store.refresh()
     }
     .task { await BackupFiles.shared.cleanStaleExports() }

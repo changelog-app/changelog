@@ -4,11 +4,36 @@ import Testing
 
 @MainActor
 struct SettingsTests {
-  @Test func estimateToggleUsesDefaultOnlyWhenOff() {
-    #expect(SettingsPreferences.estimateInterval(enabled: true, current: 0) == 180)
-    #expect(SettingsPreferences.estimateInterval(enabled: true, current: 150) == 150)
-    #expect(SettingsPreferences.estimateInterval(enabled: false, current: 180) == 0)
-    #expect(SettingsPreferences.estimateInterval(enabled: false, current: 0) == 0)
+  @Test func automaticStartsWithoutWritingAndKeepsFixedChoice() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let preferences = SettingsPreferences(defaults: defaults)
+    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 180))
+    #expect(defaults.object(forKey: "nextFeedIntervalMinutes") == nil)
+    preferences.estimateEnabled = false
+    preferences.estimateEnabled = true
+    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 180)
+    preferences.fixedInterval = 210
+    #expect(preferences.estimatePreference == .fixed(210))
+    #expect(defaults.integer(forKey: "nextFeedLastFixedMinutes") == 210)
+    preferences.fixedInterval = nil
+    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 210))
+    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 210)
+  }
+
+  @Test func legacyFixedIntervalSurvivesOffAndRelaunch() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(150, forKey: "nextFeedIntervalMinutes")
+    let preferences = SettingsPreferences(defaults: defaults)
+    preferences.estimateEnabled = false
+    let relaunched = SettingsPreferences(defaults: defaults)
+    #expect(relaunched.estimatePreference == .off)
+    relaunched.estimateEnabled = true
+    #expect(relaunched.estimatePreference == .automatic(fallbackMinutes: 150))
+    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 150)
   }
 
   @Test func settingsReadAndKeepExistingStoredKeys() async throws {
@@ -25,14 +50,14 @@ struct SettingsTests {
     defaults.set("imperial", forKey: "growthUnits")
     let original = try #require(defaults.persistentDomain(forName: suite))
     let preferences = SettingsPreferences(defaults: defaults)
-    #expect(preferences.intervalMinutes == 150)
+    #expect(preferences.estimatePreference == .fixed(150))
     #expect(preferences.nightSetting == .on)
     #expect(preferences.volumeUnit == .fluidOunces)
     #expect(preferences.growthUnits == .imperial)
     let afterRead = try #require(defaults.persistentDomain(forName: suite))
     #expect(NSDictionary(dictionary: afterRead) == NSDictionary(dictionary: original))
 
-    preferences.intervalMinutes = 240
+    preferences.fixedInterval = 240
     preferences.nightSetting = .off
     preferences.volumeUnit = .milliliters
     preferences.growthUnits = .metric
@@ -77,22 +102,34 @@ struct SettingsTests {
       try? FileManager.default.removeItem(at: folder)
     }
     let journal = Journal(url: folder.appending(path: "events.jsonl"))
-    let bottle = CareEvent(kind: .bottle(amount: Volume(value: 2, unit: .fluidOunces)))
+    let bottle = CareEvent(
+      date: Date(timeIntervalSince1970: 1_700_000_000),
+      kind: .bottle(amount: Volume(value: 2, unit: .fluidOunces)))
     try await journal.append(bottle)
     let probe = SnapshotProbe()
     let store = QuickLogStore(journal: journal, publisher: probe.publisher(suite: suite))
     await store.refresh()
     let original = try #require(probe.snapshot)
-    #expect(original.nextFeedAround == nil)
+    #expect(original.nextFeedAround == bottle.date.addingTimeInterval(180 * 60))
     #expect(original.volumeUnit == .milliliters)
 
+    for offset in 1...5 {
+      let earlier = bottle.date.addingTimeInterval(-Double(offset) * 120 * 60)
+      try await journal.append(CareEvent(date: earlier, kind: bottle.kind))
+    }
+    let events = try await journal.load()
     defaults.set(150, forKey: "nextFeedIntervalMinutes")
     defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
     await store.refresh()
     let updated = try #require(probe.snapshot)
     #expect(updated.nextFeedAround == bottle.date.addingTimeInterval(150 * 60))
     #expect(updated.volumeUnit == .fluidOunces)
-    #expect(try await journal.load() == [bottle])
+
+    defaults.set("automatic", forKey: "nextFeedEstimateMode")
+    await store.refresh()
+    let automatic = try #require(probe.snapshot)
+    #expect(automatic.nextFeedAround == bottle.date.addingTimeInterval(120 * 60))
+    #expect(try await journal.load() == events)
   }
 
   @Test func diagnosticsContainOnlyAllowedFieldsAndAccountWord() {

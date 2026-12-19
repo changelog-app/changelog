@@ -2,15 +2,15 @@ import Core
 import SwiftUI
 
 struct EstimateBox: View {
-  let estimate: NextFeedEstimate
-  let intervalMinutes: Int
+  let estimate: FeedEstimate
+  let preference: EstimatePreference
   let openSettings: () -> Void
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
-    switch estimate {
+    switch estimate.estimate {
     case .off:
       Button(action: openSettings) {
         card(
@@ -35,12 +35,25 @@ struct EstimateBox: View {
     }
   }
 
-  private var intervalFootnote: Text {
+  private var intervalFootnote: Text? {
+    switch (estimate.basis, preference) {
+    case (.learned, _):
+      Text("Based on recent feeds.")
+    case (.learning, .automatic(let minutes)):
+      Text("Using \(interval(minutes)) until there are enough feeds.")
+    case (.fixed, .fixed(let minutes)):
+      Text("Every \(interval(minutes)), from your setting")
+    default:
+      nil
+    }
+  }
+
+  private func interval(_ intervalMinutes: Int) -> Text {
     let hours = intervalMinutes / 60
     let minutes = intervalMinutes % 60
-    if hours == 0 { return Text("Every \(minutes) min, from your setting") }
-    if minutes == 0 { return Text("Every \(hours) h, from your setting") }
-    return Text("Every \(hours) h \(minutes) min, from your setting")
+    if hours == 0 { return Text("\(minutes) min") }
+    if minutes == 0 { return Text("\(hours) h") }
+    return Text("\(hours) h \(minutes) min")
   }
 
   private func card(_ title: Text, detail: Text? = nil) -> some View {

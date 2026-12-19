@@ -34,7 +34,16 @@ final class QuickLogStore {
   }
   var entries: [TimelineEntry] { timeline.entries }
   private(set) var phase: Phase = .unloaded
-  private(set) var summary: Summary?
+  private(set) var estimateNow = Date.now
+  private(set) var summary: Summary? {
+    didSet {
+      #if DEBUG && targetEnvironment(simulator)
+        estimateNow = QAHooks.date(.now)
+      #else
+        estimateNow = .now
+      #endif
+    }
+  }
   private(set) var banner: Banner?
   private(set) var resultID: UUID?
   private(set) var failures: [CareEvent] = []

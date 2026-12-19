@@ -10,7 +10,8 @@ struct QuickLogView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @AppStorage("nextFeedIntervalMinutes") private var intervalMinutes = 0
+  @Environment(\.calendar) private var calendar
+  private var preferences = SettingsPreferences()
   @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
   @State private var sheet: QuickLogSheet?
 
@@ -107,9 +108,11 @@ struct QuickLogView: View {
             }
           }
           .disabled(store.phase != .ready)
+          let preference = preferences.estimatePreference
           EstimateBox(
-            estimate: summary.nextFeedEstimate(intervalMinutes: intervalMinutes),
-            intervalMinutes: intervalMinutes
+            estimate: summary.nextFeedEstimate(
+              preference: preference, now: store.estimateNow, calendar: calendar),
+            preference: preference
           ) {
             sheet = .settings(focusEstimate: true)
           }

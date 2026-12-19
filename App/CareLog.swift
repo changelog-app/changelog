@@ -82,17 +82,21 @@ struct SnapshotPublisher: Sendable {
   let write: @Sendable (WidgetSnapshot) throws -> Void
   var reload: @Sendable () -> Void
   var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
-  var preferences: @Sendable () -> (intervalMinutes: Int, volumeUnit: VolumeUnit) = {
+  var preferences: @Sendable () -> (estimate: EstimatePreference, volumeUnit: VolumeUnit) = {
     Self.preferences(in: .standard)
   }
   private(set) var enabled = true
   var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
 
   static func preferences(in defaults: UserDefaults) -> (
-    intervalMinutes: Int, volumeUnit: VolumeUnit
+    estimate: EstimatePreference, volumeUnit: VolumeUnit
   ) {
     let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
-    return (defaults.integer(forKey: "nextFeedIntervalMinutes"), unit ?? .milliliters)
+    let estimate = EstimatePreference.decode(
+      interval: defaults.object(forKey: "nextFeedIntervalMinutes") as? Int,
+      mode: defaults.string(forKey: "nextFeedEstimateMode"),
+      lastFixed: defaults.object(forKey: "nextFeedLastFixedMinutes") as? Int)
+    return (estimate, unit ?? .milliliters)
   }
 
   static let live = Self(
@@ -150,7 +154,7 @@ struct SnapshotPublisher: Sendable {
     publishNursingRunning(summary.openNursing != nil)
     let settings = preferences()
     let snapshot = WidgetSnapshot(
-      summary: summary, generatedAt: .now, intervalMinutes: settings.intervalMinutes,
+      summary: summary, generatedAt: .now, preference: settings.estimate, calendar: .current,
       volumeUnit: settings.volumeUnit)
     do {
       try write(snapshot)
