@@ -37,6 +37,7 @@ class CiPathsTests(unittest.TestCase):
         for paths, hit in ((["docs/PRODUCT.md", "scripts/factory/admission.py", ".github/workflows/factory-controller.yml"], False),
                            (["App/QuickLogView.swift"], True), (["Packages/Core/Package.resolved"], True),
                            (["Widgets/ChangelogWidget.swift"], True), (["scripts/install-xcodegen.sh"], True),
+                           (["scripts/app-group.sh"], True),
                            (["AppX/readme.md"], False), ([], False)):
             with self.subTest(paths=paths):
                 self.assertIs(ci_paths.touches(paths), hit)
@@ -82,7 +83,8 @@ class CiPathsTests(unittest.TestCase):
                             ("App/Gone.swift", True), ("Widgets/Anything.swift", True), ("QuickLogUITests/X.swift", True),
                             ("AppTests/SettingsTests.swift", False), ("Packages/Core/Sources/Core/Feed.swift", False),
                             ("QATour/QATour.swift", False), ("supabase/functions/x.ts", False), ("project.yml", True),
-                            (".github/workflows/ci.yml", True), ("scripts/ci-ios.sh", True), ("docs/PRODUCT.md", False)):
+                            (".github/workflows/ci.yml", True), ("scripts/ci-ios.sh", True),
+                            ("scripts/app-group.sh", True), ("docs/PRODUCT.md", False)):
             with self.subTest(path=path):
                 self.assertIs(ci_paths.screen(path, read), draws)
         self.assertTrue(ci_paths.screens(None))

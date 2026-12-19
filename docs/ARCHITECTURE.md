@@ -621,7 +621,8 @@ CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `xcode-27` + Xcode 27.2, env `factory`, read-only) runs one Copilot CLI session
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
-partner, areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
+partner. Sign the simulator build ad hoc. Verify App Group entitlements in
+the app and widget before install. Areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
 item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
 days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
 `agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
@@ -637,6 +638,8 @@ QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs th
 `ci-ios-screens`), never
 as a required check. `scripts/qa-tour.sh` runs target `QATour` on a fresh
 simulator with synthetic entries. `ci-ios` builds the target without running it.
+The tour uses the same signing and entitlement check. Widget step installs the
+small Care times widget before saving a synthetic bottle.
 Open `manifest.json` beside its PNGs in artifact `qa-tour` (14 days).
 `failed` includes missing selectors; `notShipped` means a planned feature;
 `notCovered` explains a capture limit. CI checks the step list and evidence.
