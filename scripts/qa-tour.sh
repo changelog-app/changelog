@@ -99,13 +99,12 @@ xcrun simctl spawn "$udid" defaults write com.apple.assistant.support "Assistant
 echo "QA tour on $sim_name, iOS $sim_os ($udid)"
 
 args=(-project Changelog.xcodeproj -scheme Changelog -destination "platform=iOS Simulator,id=$udid"
-      -onlyUsePackageVersionsFromResolvedFile -derivedDataPath "$RUNNER_TEMP/qa-derived"
-      CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)
+      -onlyUsePackageVersionsFromResolvedFile -derivedDataPath "$RUNNER_TEMP/qa-derived" CODE_SIGNING_ALLOWED=NO)
 xcodebuild "${args[@]}" -quiet build-for-testing
 export TEST_RUNNER_QA_TOUR_COMMIT="${GITHUB_SHA:-local}"
 export TEST_RUNNER_QA_TOUR_DEVICE="$sim_name, iOS $sim_os"
 xcrun simctl ui "$udid" appearance light
-TEST_RUNNER_QA_TOUR_DIR="$out" TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 xcodebuild "${args[@]}" -parallel-testing-enabled NO \
+TEST_RUNNER_QA_TOUR_DIR="$out" xcodebuild "${args[@]}" -parallel-testing-enabled NO \
   -only-testing:QATour/ShippedFlowsTests \
   -resultBundlePath "$RUNNER_TEMP/QATour-shipped.xcresult" test-without-building
 

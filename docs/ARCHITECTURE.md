@@ -195,30 +195,26 @@ the Lock Screen widget stays a manual check until then.
 
 ### Capture the feed timer
 
-Use a fresh iOS 27 iPhone simulator with a Dynamic Island. Use synthetic entries only.
-Keep the simulator signed out. Enable Live Activities for Changelog if prompted.
-These captures test local presentation, not APNs delivery to another phone.
+Nightly `qa-tour` stays unsigned. Its nursing steps cover start, relaunch with elapsed time,
+and stop after a verified save. The caregiver steps cover practice start, stop and undo.
+Neither test proves SpringBoard presentation or delivery to another phone.
 
-**Dynamic Island:** Run `bash scripts/qa-tour.sh` with `QA_TOUR_DIR` and `RUNNER_TEMP` set to empty output directories.
-The `qa-tour` CI job supplies both. The tour starts nursing in the installed app, goes Home,
-expands the Island, and captures SpringBoard. Check `light:live-island` in `manifest.json`.
-Use `light-live-island.png` only when the step passes and the image shows the expanded timer.
-A failed step's PNG is diagnostic evidence, not a timer capture.
-Without the fresh-simulator flag, local runs mark only `live-island` as `notCovered` and take no screenshot for it.
+On timer PRs, `ci-ios-screens` runs `bash scripts/capture-feed-timer.sh` after the other
+screenshots. It reuses the shard’s ad-hoc-signed build and verified App Group entitlements.
+The script creates a separate, signed-out iPhone 17 simulator and deletes it on exit.
+`FeedTimerTour` starts synthetic nursing with **No side**, goes Home and expands the Island.
+The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
+Each capture requires the surface’s own identifier, “Feeding” and an advancing elapsed time.
 
-**Lock Screen:** The tour deletes its simulator on exit. Install the same build on a fresh simulator.
-Start nursing on Today. Choose **No side** and wait for the stop button.
-Lock the simulator with **Device → Lock**. Wake it without swiping up. Wait for the Lock Screen
-to show the Live Activity and its advancing elapsed time. With the verified simulator UDID, run:
-
-```sh
-xcrun simctl io "$UDID" screenshot live-lock-screen.png
-```
-
-Inspect the PNG before sharing. Reject a black screen, Notification Center, a preview, or
-a timer redacted in the capture. Check that neither surface shows caregiver names, notes,
-amounts, or nursing side. Unlock and stop the feed. Keep the two PNGs with the commit,
-simulator model, and runtime. If either surface cannot be captured, report it as missing.
+Before closing [#288](https://github.com/changelog-app/changelog/issues/288), inspect all four
+PNGs in the `feed-timer-surfaces` artifact for the reviewed build:
+`{light,dark}-live-island.png` and `{light,dark}-live-lock-screen.png`.
+Verify the expanded Island and the lit Lock Screen show the timer, without caregiver names,
+notes, amounts or nursing side. Reject previews, Notification Center, blank or redacted images.
+Keep the run link, commit, simulator model and runtime. Missing images stay pending on #288;
+partial artifacts and passing in-app tests do not meet the screenshot requirement.
+PR #428’s [reviewed run](https://github.com/changelog-app/changelog/actions/runs/50434718066)
+produced no screenshots. Verification of all four surfaces remains pending on #288.
 
 ### Locked-device check for controls
 

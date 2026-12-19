@@ -100,7 +100,10 @@ run_shard() {
   # Build first, then boot; tests start while data migration finishes (build 1.5 min uncontended; first
   # UI test still waits ~7-11 min for migration per runner, runs 49780087643, 49794305943).
   xcodebuild "${build_args[@]}" build-for-testing
-  if [[ "$shard" == screens ]]; then check_app_group; fi
+  if [[ "$shard" == screens ]]; then
+    check_app_group
+    echo "signed_build_ready=true" >> "${GITHUB_OUTPUT:-/dev/null}"
+  fi
   xcrun simctl boot "$sim_udid"
   xcrun simctl ui "$sim_udid" appearance light
   # Night runs here: with both night tests in screens, #333 run 49835436960 took test 15.5 min, screens 27.9;

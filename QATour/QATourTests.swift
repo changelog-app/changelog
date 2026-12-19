@@ -41,9 +41,6 @@ final class QATourTests: TourCase {
         let check = "docs/ARCHITECTURE.md#locked-device-check-for-controls"
         throw Skip(reason: "Locked iPhone required. See \(check).")
       }
-      step("live-lock-screen", flow: "live-activity", audit: false) {
-        throw Skip(reason: "Lock and wake a synthetic simulator. See docs/ARCHITECTURE.md#capture-the-feed-timer.")
-      }
       siri()
       nursingLastFeedOrder()
     }

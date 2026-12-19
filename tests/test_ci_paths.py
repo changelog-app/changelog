@@ -70,7 +70,7 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
         self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "screens=true"])  # API error → run all.
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "screens=true", "timer=true"])  # API error → run all.
 
     def test_screens_run_only_for_paths_that_draw(self):
         # Owner 2026-12-18 Mac budget. Data: #271, #308, #351, #394 of the last 30 idea PRs touched no screen path.
@@ -90,9 +90,11 @@ class CiPathsTests(unittest.TestCase):
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
         with patch.object(ci_paths, "read_file", read):
             self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/SyncClient.swift"}]]}, **pr),
-                             ["skip=false", "screens=false"])
+                             ["skip=false", "screens=false", "timer=false"])
             self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/QuickLogView.swift"}]]}, **pr),
-                             ["skip=false", "screens=true"])
+                             ["skip=false", "screens=true", "timer=false"])
+            self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "QATour/FeedTimerTour.swift"}]]}, **pr),
+                             ["skip=false", "screens=true", "timer=true"])
 
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
         sha, tested = "c" * 40, "a" * 40
