@@ -59,13 +59,13 @@ enum FeedTimerKindCache {
     let files: [URL]
     do {
       files = try FileManager.default.contentsOfDirectory(
-        at: directory, includingPropertiesForKeys: [.fileResourceTypeKey])
+        at: directory, includingPropertiesForKeys: [.isRegularFileKey])
     } catch CocoaError.fileReadNoSuchFile {
       return
     }
     for file in files {
       guard let id = UUID(uuidString: file.lastPathComponent), ids.contains(id),
-        try file.resourceValues(forKeys: [.fileResourceTypeKey]).fileResourceType == .regular
+        try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
       else { continue }
       try LocalErase.remove(file)
     }
