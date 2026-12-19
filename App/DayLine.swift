@@ -145,9 +145,9 @@ private struct DayLinePlot: View {
       return label
     }
     func candidate(_ date: Date, text: GraphicsContext.ResolvedText) -> DayLineModel.AxisCandidate {
-      DayLineModel.AxisCandidate(
-        date: date, centerX: x(date, width: width),
-        width: text.measure(in: CGSize(width: .infinity, height: .infinity)).width)
+      let size = text.measure(in: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
+      return DayLineModel.AxisCandidate(
+        date: date, centerX: Double(x(date, width: width)), width: Double(size.width))
     }
     let nowText = resolve(Text("now"), isNow: true)
     let nowCandidate = now.map { candidate($0, text: nowText) }
@@ -157,9 +157,9 @@ private struct DayLinePlot: View {
       uniqueKeysWithValues: hours.map { ($0, resolve(Text($0.formatted(format)))) })
     let labels = model.axisLabels(
       candidates: hourText.map { candidate($0.key, text: $0.value) },
-      now: nowCandidate, width: plotWidth, gap: 4)
+      now: nowCandidate, width: Double(plotWidth), gap: 4)
     for label in labels {
-      let point = CGPoint(x: label.centerX, y: folded ? 82 : 72)
+      let point = CGPoint(x: CGFloat(label.centerX), y: folded ? 82 : 72)
       switch label.kind {
       case .now: context.draw(nowText, at: point)
       case .hour(let date):
