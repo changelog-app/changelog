@@ -12,7 +12,10 @@ const env = (name: string) =>
       default: "sb_secret_" + "synthetic",
     }),
   })[name];
-const keyA = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+const keyA = Uint8Array.from({ length: 32 }, (_, i) => i).toBase64({
+  alphabet: "base64url",
+  omitPadding: true,
+});
 const keyB = "_".repeat(42) + "8";
 const hashA =
   "\\x630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd";

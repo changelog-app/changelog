@@ -628,6 +628,8 @@ secret key before any side effect ([owner choice A](https://github.com/changelog
 `push` uses `verify_jwt = false` and verifies the signed job or sweep.
 `delete-account` uses `verify_jwt = true`. `widget-summary` uses
 `verify_jwt = false` and authenticates the widget key instead of a user JWT.
+It returns an empty `401` for missing, invalid or revoked keys, `405` for
+methods other than GET, and `502` for failed or malformed upstream responses.
 
 ## 14. CI and deploy
 
