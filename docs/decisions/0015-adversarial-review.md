@@ -26,7 +26,7 @@ Coordinator decision 2026-12-17 (efficiency retro, owner asked 08:34Z): the
 critic runs beside CI, not after green; a must-fix waits ≤45 min for this
 head's CI, and one round carries the must-fix plus any red CI. A red-CI nudge
 waits ≤30 min for a pending verdict. Admission still needs green + verdict. Critic gets plan, PR description, changed-file list, screenshot
-artifact presence and up to 150 KB of whole-file diffs (app code first;
+artifact presence (one look at collect, no wait: factory review 2026-12-18) and up to 150 KB of whole-file diffs (app code first;
 generated/binary listed only; two env-sized chunks). Files left out →
 `factory:critic-partial` + #147 row, never a must-fix (#223). Checks each
 acceptance criterion and evidence requirement (tests, screenshots); missing
