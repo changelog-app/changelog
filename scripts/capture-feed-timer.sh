@@ -4,6 +4,12 @@ set -euo pipefail
 out="${RUNNER_TEMP:?}/feed-timer-shots"
 mkdir "$out"
 command -v idb >/dev/null
+# --version reports build time, not the release. Check the linked Homebrew executable.
+companion="$(brew --cellar facebook/fb/idb-companion)/1.7.8/bin/idb_companion"
+if [[ ! "$(command -v idb_companion)" -ef "$companion" ]]; then
+  echo "::error::Feed timer capture requires idb-companion 1.7.8 on PATH."
+  exit 1
+fi
 runtime="$(xcrun simctl list runtimes -j | jq -er '
   [.runtimes[] | select(.isAvailable and (.identifier | contains(".iOS-")))
    | {identifier, v: (.version | split(".") | map(tonumber))} | select(.v[0] >= 27)]
@@ -20,7 +26,15 @@ TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
     -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building
 
 # XCUIDevice exposes Home but not Lock. Use Agent QA's idb hardware input to lock, then wake.
-xcrun simctl launch "$udid" com.kivarsha.changelog
+xcrun simctl terminate "$udid" com.kivarsha.changelog || true
+for attempt in 1 2 3; do
+  if xcrun simctl launch "$udid" com.kivarsha.changelog; then break; fi
+  if [[ "$attempt" == 3 ]]; then
+    echo "::error::Could not launch com.kivarsha.changelog on $udid after 3 attempts."
+    exit 1
+  fi
+  sleep 2
+done
 idb ui button LOCK --udid "$udid"
 sleep 2
 idb ui button LOCK --udid "$udid"
