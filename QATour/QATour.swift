@@ -174,7 +174,9 @@ final class QATour {
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     try encoder.encode(manifest).write(to: directory.appending(path: "manifest.json"))
   }
+}
 
+extension QATour {
   func tab(_ title: String) -> XCUIElement { app.tabBars.buttons[title] }
 
   func element(_ id: String) -> XCUIElement {
