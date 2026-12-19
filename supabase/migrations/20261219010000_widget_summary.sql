@@ -14,3 +14,27 @@ $$;
 
 revoke all on function public.read_widget_summary(bytea) from public, anon, authenticated;
 grant execute on function public.read_widget_summary(bytea) to service_role;
+
+-- WidgetKit may enroll before UIApplication receives its background push token.
+create or replace function public.register_push_device(p_device uuid, p_log uuid, p_token text, p_caregiver uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if p_token is not null and (length(p_token) not between 2 and 512
+      or length(p_token) % 2 <> 0 or p_token !~ '^[0-9a-f]+$') then
+    raise exception 'Invalid device token' using errcode = '22023';
+  end if;
+  perform 1 from public.members m join public.logs l on l.id = m.log_id
+    where m.log_id = p_log and l.practice and m.user_id = auth.uid()
+      and m.caregiver_id = p_caregiver and m.status = 'active' for share of m, l;
+  if not found then
+    raise exception 'Active practice membership required' using errcode = '42501';
+  end if;
+  insert into public.devices as d (id, log_id, user_id, apns_token)
+    values (p_device, p_log, auth.uid(), p_token)
+    on conflict (id) do update set apns_token = coalesce(excluded.apns_token, d.apns_token)
+      where d.user_id = excluded.user_id and d.log_id = excluded.log_id;
+  if not found then
+    raise exception 'Own device required' using errcode = '42501';
+  end if;
+end;
+$$;
