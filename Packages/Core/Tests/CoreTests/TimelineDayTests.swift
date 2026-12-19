@@ -76,6 +76,46 @@ struct TimelineDayTests {
     #expect(hours.allSatisfy { lordHowe.component(.minute, from: $0) == 0 })
   }
 
+  @Test(arguments: [5 * 60, 5 * 60 + 50, 6 * 60, 6 * 60 + 10, 11 * 60 + 55, 12 * 60 + 5])
+  func axisLabelFramesKeepNowClear(minute: Int) throws {
+    let now = date(14, minute / 60, minute % 60)
+    let noon = date(14, 12)
+    let midnight = date(14, 0)
+    let end = date(15, 0)
+    let folded = now < noon ? midnight..<noon : noon..<end
+    let widget = now.addingTimeInterval(-12 * 3600)..<now.addingTimeInterval(2 * 3600)
+    let layouts: [(Range<Date>, Double, Double, Int, Double, Double)] = [
+      (midnight..<end, 320, 12, 6, 24, 34),
+      (folded, 270, 16, 6, 42, 60),
+      (widget, 130, 10, 3, 20, 30),
+    ]
+    for (window, width, inset, cadence, nowWidth, hourWidth) in layouts {
+      let model = DayLineModel(window: window, entries: [], runningIDs: [])
+      let hours = model.clockHours(calendar: calendar).filter {
+        calendar.component(.hour, from: $0).isMultiple(of: cadence)
+      }
+      func x(_ date: Date) -> Double {
+        inset + model.fraction(at: date) * (width - 2 * inset)
+      }
+      let frames = DayLineModel.axisLabelFrames(
+        [(x(now), nowWidth)] + hours.map { (x($0), hourWidth) }, width: width)
+      let present = try #require(frames[0])
+      #expect(abs(present.upperBound - present.lowerBound - nowWidth) < 0.001)
+      if window == midnight..<end {
+        let nearby = try #require(hours.firstIndex(of: minute < 11 * 60 ? date(14, 6) : noon))
+        #expect(frames[nearby + 1] == nil)
+        #expect(frames[hours.count] != nil)
+      }
+      let visible = frames.compactMap { $0 }.sorted { $0.lowerBound < $1.lowerBound }
+      for frame in visible {
+        #expect(frame.lowerBound >= 0 && frame.upperBound <= width)
+      }
+      for (left, right) in zip(visible, visible.dropFirst()) {
+        #expect(right.lowerBound - left.upperBound >= 4)
+      }
+    }
+  }
+
   @Test func clustersUsePreviousPositionAndNewestIDWithinEachLane() throws {
     let start = date(14, 0)
     let first = bottle(date(14, 2))

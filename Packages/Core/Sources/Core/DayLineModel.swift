@@ -50,6 +50,28 @@ public struct DayLineModel: Sendable {
     return Array(sequence(first: first, next: next).prefix(while: { $0 < window.upperBound }))
   }
 
+  /// Place measured labels in priority order, with "now" first when present.
+  /// Each result is a horizontal frame, or nil if the label would crowd an earlier one.
+  public static func axisLabelFrames(
+    _ labels: [(x: Double, width: Double)], width: Double
+  ) -> [Range<Double>?] {
+    var placed: [Range<Double>] = []
+    return labels.map { label in
+      let left =
+        label.width > width
+        ? (width - label.width) / 2
+        : min(max(0, label.x - label.width / 2), width - label.width)
+      let frame = left..<(left + label.width)
+      guard
+        placed.allSatisfy({
+          frame.lowerBound >= $0.upperBound + 4 || $0.lowerBound >= frame.upperBound + 4
+        })
+      else { return nil }
+      placed.append(frame)
+      return frame
+    }
+  }
+
   public func marks(width: Double, feedChip: Double, diaperChip: Double) -> [Mark] {
     let sorted = entries.sorted { $0.value.date < $1.value.date }
     return [.feed, .diaper].flatMap { (lane: Lane) -> [Mark] in

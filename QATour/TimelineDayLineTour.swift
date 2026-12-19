@@ -18,12 +18,12 @@ extension QATourTests {
       let value = line.value as? String ?? ""
       if mode == .night { XCTAssertEqual(line.label, "Tonight") }
       XCTAssertTrue(value.contains("1 in progress."), value)
-      XCTAssertTrue(value.contains(mode == .night ? "Last feed 12:32" : "Last feed 12:36"), value)
+      XCTAssertTrue(value.contains("Last feed 12:32"), value)
     }
     if mode == .light {
       step("timeline-dayline-tapped", flow: "timeline") {
-        let line = element("timelineDayLine")
-        _ = try XCTUnwrap(line.exists ? line : nil, "Timeline day line missing")
+        launchDayLine(.light, forTap: true)
+        let line = try openTimelineDayLine()
         let diaper = dayLineRow(label: "Diaper, wet", time: "1:08")
         XCTAssertFalse(
           diaper.exists && dayLineViewport.intersects(diaper.frame),
@@ -31,7 +31,7 @@ extension QATourTests {
         tapDayLine(line, atMinute: 68, y: 47)
         assertDayLineSelection(diaper)
 
-        launchDayLine(.light)
+        launchDayLine(.light, forTap: true)
         let bottleLine = try openTimelineDayLine()
         let bottle = dayLineRow(label: "Bottle, 120 ", time: "12:36")
         tapDayLine(bottleLine, atMinute: 756, y: 16)
@@ -43,12 +43,13 @@ extension QATourTests {
   }
 
   @MainActor
-  private func launchDayLine(_ mode: Mode) {
+  private func launchDayLine(_ mode: Mode, forTap: Bool = false) {
+    let now = forTap ? "2025-12-14T14:41" : mode == .night ? "2025-12-15T05:50" : "2025-12-15T06:10"
     launch(
       mode,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaDayLineFixture", "YES",
-        "-qaNow", mode == .night ? "2025-12-15T03:12" : "2025-12-14T14:41",
+        "-qaNow", now,
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         "-nextFeedIntervalMinutes", "180", "-bottleVolumeUnit", "milliliters",
       ])

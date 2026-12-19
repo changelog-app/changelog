@@ -102,8 +102,8 @@ The 2 h after now holds the next-feed estimate.
    - Drawn only when now is inside the window.
 9. **Labels** under the lanes:
    - Clock hours divisible by 3 (Care times, large Timeline) or 6 (Timeline at default size). Use `Date.FormatStyle` hour only, e.g. "3 AM".
-   - Drop a label within 50 min of now.
-   - "now" in Bold `textPrimary`, centred on now.
+   - "now" in Bold `textPrimary`, centred on now where it fits.
+   - Fit measured labels inside the row. Give "now" priority. Drop any hour label that leaves less than 4 pt between labels. Keep its tick.
 
 ### Clusters (dense days)
 

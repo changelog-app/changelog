@@ -114,19 +114,12 @@ private struct DayLinePlot: View {
       ZStack(alignment: .topLeading) {
         Canvas { context, _ in
           draw(in: context, width: width, marks: marks, hours: hours)
+          drawLabels(in: context, width: width, plotWidth: geometry.size.width, hours: hours)
         }
         ForEach(marks) { mark in
           chip(mark)
             .position(x: inset + mark.position, y: chipY(mark.lane))
             .zIndex(mark.isRunning || mark.id == selectedID ? 1 : 0)
-        }
-        ForEach(hours.filter(showsLabel), id: \.self) { hour in
-          caption(
-            Text(hour.formatted(Date.FormatStyle(timeZone: calendar.timeZone).hour())),
-            x: x(hour, width: width), width: geometry.size.width)
-        }
-        if let now, model.window.contains(now) {
-          caption(Text("now"), x: x(now, width: width), width: geometry.size.width, isNow: true)
         }
       }
       .contentShape(Rectangle())
@@ -145,20 +138,39 @@ private struct DayLinePlot: View {
 
   private func showsLabel(_ date: Date) -> Bool {
     let hour = calendar.component(.hour, from: date)
-    let labeled = folded ? (hour == 6 || hour == 18) : hour.isMultiple(of: 6)
-    return labeled && now.map { abs(date.timeIntervalSince($0)) > 50 * 60 } != false
+    return folded ? (hour == 6 || hour == 18) : hour.isMultiple(of: 6)
   }
 
-  private func caption(
-    _ text: Text, x position: CGFloat, width: CGFloat, isNow: Bool = false
-  ) -> some View {
+  private func drawLabels(
+    in context: GraphicsContext, width: CGFloat, plotWidth: CGFloat, hours: [Date]
+  ) {
     let fontSize = min(folded ? captionSize : caption2Size, Pebble.DayLine.labelMax)
-    return
-      text
-      .font(.system(size: fontSize, weight: isNow ? .bold : .regular))
-      .foregroundStyle(isNow ? palette.textPrimary : palette.textSecondary)
-      .fixedSize()
-      .position(x: min(max(position, fontSize * 1.5), width - fontSize * 1.5), y: folded ? 82 : 72)
+    func resolve(_ text: Text, isNow: Bool = false) -> GraphicsContext.ResolvedText {
+      var label = context.resolve(
+        text.font(.system(size: fontSize, weight: isNow ? .bold : .regular)))
+      label.shading = .color(isNow ? palette.textPrimary : palette.textSecondary)
+      return label
+    }
+    var labels: [(date: Date, text: GraphicsContext.ResolvedText)] = []
+    if let now, model.window.contains(now) {
+      labels.append((now, resolve(Text("now"), isNow: true)))
+    }
+    for hour in hours where showsLabel(hour) {
+      let text = Text(hour.formatted(Date.FormatStyle(timeZone: calendar.timeZone).hour()))
+      labels.append((hour, resolve(text)))
+    }
+    let frames = DayLineModel.axisLabelFrames(
+      labels.map {
+        (
+          x: x($0.date, width: width),
+          width: $0.text.measure(in: CGSize(width: .infinity, height: .infinity)).width
+        )
+      }, width: plotWidth)
+    for (label, frame) in zip(labels, frames) {
+      guard let frame else { continue }
+      let center = (frame.lowerBound + frame.upperBound) / 2
+      context.draw(label.text, at: CGPoint(x: center, y: folded ? 82 : 72))
+    }
   }
 
   private func x(_ date: Date, width: CGFloat) -> CGFloat {
