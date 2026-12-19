@@ -250,7 +250,8 @@ struct AmountControl: View {
       }
       ForEach(presets, id: \.self) { value in
         let text = number(Double(value))
-        chip(text: text, title: text, label: spoken(Double(value)), id: "amountChip\(value)")
+        let title = kind == .pump ? "\(text) \(unit.displayName)" : text
+        chip(text: text, title: title, label: spoken(Double(value)), id: "amountChip\(value)")
       }
     }
   }
