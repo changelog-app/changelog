@@ -1047,3 +1047,22 @@ jobs:
           SWEEP: ${{ needs.wake.outputs.sweep }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: python3 -m scripts.factory.autonomy daily
+
+  flakes:
+    # Factory review 2026-12-18: first-attempt XCTest failures, retried or not; one #147 line per UTC day.
+    # Own job: reading ~120 shard logs takes minutes, beyond autonomy's 10.
+    needs: wake
+    if: >-
+      needs.wake.outputs.sweep == 'true' && github.ref == 'refs/heads/main' &&
+      vars.FACTORY_PLANNER_ENABLED == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency: {group: factory-flakes, cancel-in-progress: false}
+    permissions: {actions: read, contents: read, issues: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -m scripts.factory.flakes
