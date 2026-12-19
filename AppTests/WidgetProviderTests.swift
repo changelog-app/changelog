@@ -8,16 +8,14 @@ struct WidgetProviderTests {
   private let now = Date(timeIntervalSinceReferenceDate: 700_000_000)
 
   @MainActor
-  @Test(arguments: [
-    (WidgetFamily.systemSmall, "Practice"), (.systemMedium, "Changelog · Practice"),
-    (.systemLarge, "Changelog · Practice"), (.accessoryRectangular, "Practice"),
-  ])
-  func practiceHeaderMatchesAcrossStates(family: WidgetFamily, expected: String) {
+  @Test func practiceMarkerMatchesAcrossStates() {
     let snapshot = WidgetSnapshot(
       practiceRunningFeedStart: nil, lastFeedStart: now, lastDiaper: nil, generatedAt: now)
     for content: CareWidgetContent in [.emptyDemo, .practiceUnavailable, .ready(snapshot)] {
-      #expect(CareWidgetHeader(content: content, family: family, palette: .light).title == expected)
+      #expect(content.practice)
     }
+    #expect(!CareWidgetContent.empty.practice)
+    #expect(!CareWidgetContent.unavailable.practice)
   }
 
   @Test(arguments: [true, false])
