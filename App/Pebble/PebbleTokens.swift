@@ -39,6 +39,8 @@ struct PebblePalette {
   let textSecondary: Color
   let separator: Color
   let timer: Color
+  let runBar: Color
+  let dayLineEstimate: Color
   let chipFill: Color
   let chipGlyph: Color
   let logButtonFill: Color
@@ -71,6 +73,8 @@ struct PebblePalette {
     textSecondary: Color(rgb: 0x62513C),
     separator: Color(rgb: 0xE0CEAF),
     timer: Color(rgb: 0x643B0D),
+    runBar: Color(rgb: 0x9A4C1C),
+    dayLineEstimate: Color(rgb: 0x887358),
     chipFill: Color(rgb: 0xF2DAB0),
     chipGlyph: Color(rgb: 0x6B3F0E),
     logButtonFill: Color(rgb: 0xFFF8EC),
@@ -97,6 +101,8 @@ struct PebblePalette {
     textSecondary: Color(rgb: 0xC2B29C),
     separator: Color(rgb: 0x362D22),
     timer: Color(rgb: 0xF2B565),
+    runBar: Color(rgb: 0xF2B565),
+    dayLineEstimate: Color(rgb: 0x897860),
     chipFill: Color(rgb: 0x3A2C18),
     chipGlyph: Color(rgb: 0xF2B565),
     logButtonFill: Color(rgb: 0x272018),
@@ -123,6 +129,8 @@ struct PebblePalette {
     textSecondary: Color(rgb: 0xB47C45),
     separator: Color(rgb: 0x26190C),
     timer: Color(rgb: 0xF0AC68),
+    runBar: Color(rgb: 0xF0AC68),
+    dayLineEstimate: Color(rgb: 0x8A6A48),
     chipFill: Color(rgb: 0x1F1409),
     chipGlyph: Color(rgb: 0xE8A15E),
     logButtonFill: Color(rgb: 0x000000),
@@ -282,6 +290,30 @@ extension Pebble.Size {
 }
 
 extension Pebble {
+  enum DayLine {
+    static let height: CGFloat = 78
+    static let accessibilityHeight: CGFloat = 92
+    static let feedChip: CGFloat = 20
+    static let diaperChip: CGFloat = 18
+    static let accessibilityFeedChip: CGFloat = 28
+    static let accessibilityDiaperChip: CGFloat = 26
+    static let rowLabelWidth: CGFloat = 44
+    static let labelMax: CGFloat = 20
+    static let lift: CGFloat = 6
+    static let hitSlop: CGFloat = 22
+    static let ring: CGFloat = 1.5
+  }
+
+  enum TimelineDayHeader {
+    static let top: CGFloat = 14
+    static let sides: CGFloat = 16
+    static let bottom: CGFloat = 10
+    static let titleToSummary: CGFloat = 2
+    static let summaryToLine: CGFloat = 10
+    static let selectedRing: CGFloat = 2
+    static let highlightDuration: Duration = .milliseconds(1500)
+  }
+
   enum TypeStyle {
     static let screenTitle = Font.largeTitle.bold()
     static let timerBaseSize: CGFloat = 54
