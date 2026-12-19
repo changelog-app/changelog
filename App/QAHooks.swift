@@ -117,8 +117,16 @@
 
     static func makeStore() -> QuickLogStore {
       guard let journal, let directory else { return QuickLogStore(journal: CareJournal.shared) }
-      if dayLineFixture, let fixedDate {
-        try? seedDayLineFixture(in: directory, now: fixedDate)
+      if let fixedDate {
+        if let state = defaults.string(forKey: "qaEstimateFixture") {
+          let starts = state == "learned" ? [750, 600, 450, 300, 150, 0] : [0]
+          let events = starts.map {
+            CareEvent(date: fixedDate - Double($0 * 60), kind: .bottle(amount: nil))
+          }
+          try? seedFixture(in: directory, events: events)
+        } else if dayLineFixture {
+          try? seedFixture(in: directory, events: dayLineEvents(now: fixedDate))
+        }
       }
       let store = QuickLogStore(
         source: .local(journal),
@@ -128,13 +136,13 @@
       return store
     }
 
-    private static func seedDayLineFixture(in directory: URL, now: Date) throws {
+    private static func seedFixture(in directory: URL, events: [CareEvent]) throws {
       let folder = directory.appending(path: "CareJournal")
       let url = folder.appending(path: "events.jsonl")
       guard !FileManager.default.fileExists(atPath: url.path) else { return }
       let encoder = JSONEncoder()
       var data = Data()
-      for event in dayLineEvents(now: now) {
+      for event in events {
         data.append(try encoder.encode(event))
         data.append(0x0A)
       }

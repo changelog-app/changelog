@@ -32,6 +32,45 @@ extension QuickLogScreenshotTests {
       try captureEstimateSettings(in: app, named: "settings-estimate-off-tap-ax5")
     }
     app.terminate()
+    if palette != .dark {
+      try captureAutomatic(palette, state: "learning", time: "5:41 PM")
+      try captureAutomatic(palette, state: "learned", time: "5:11 PM")
+    }
+  }
+
+  @MainActor
+  private func captureAutomatic(_ palette: Palette, state: String, time: String) throws {
+    let app = try launchOnFreshSimulator(
+      palette,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T14:41",
+        "-qaEstimateFixture", state, "-AppleLocale", "en_US",
+        "-nextFeedEstimateMode", "automatic", "-nextFeedIntervalMinutes", "180",
+        "-nextFeedLastFixedMinutes", "180",
+      ])
+    defer { app.terminate() }
+    let card = element("nextFeedEstimate", in: app)
+    XCTAssertTrue(card.waitForExistence(timeout: Self.busyTimeout))
+    let spoken = card.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    XCTAssertTrue(spoken.contains("around \(time)"), spoken)
+    let note =
+      state == "learned" ? "Based on recent feeds." : "Using 3 h until there are enough feeds."
+    XCTAssertTrue(spoken.contains(note), spoken)
+    let today = app.scrollViews.firstMatch
+    for _ in 0..<4 where card.frame.maxY > dockTop(app) || !card.isHittable {
+      drag(today, from: 0.5, to: 0.25)
+    }
+    XCTAssertTrue(card.isHittable && card.frame.maxY <= dockTop(app))
+    let name = "estimate-\(palette.rawValue)"
+    add(try capture(app, scroll: today, named: "\(name)-\(state)", palette: palette))
+    guard state == "learning" else { return }
+    tapWhenEnabled(app.buttons["settings"])
+    let settings = app.scrollViews["settingsScroll"]
+    let blurb = app.staticTexts["Estimates the next feed from the last 48 hours of feed logs."]
+    XCTAssertTrue(blurb.waitForExistence(timeout: Self.busyTimeout))
+    for _ in 0..<4 where !blurb.isHittable { drag(settings, from: 0.6, to: 0.45) }
+    XCTAssertTrue(blurb.isHittable && app.buttons["feedInterval"].isHittable)
+    add(try capture(app, scroll: settings, named: "\(name)-settings", palette: palette))
   }
 
   @MainActor
