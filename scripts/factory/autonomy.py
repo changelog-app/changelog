@@ -252,25 +252,70 @@ def wake(repo, event, run_id, now, payload=None):
     return True
 
 
+# Retro 2026-12-19: the controller writes with the owner token, so its nudges looked like interventions (393 in
+# 72 h). Excluded only with proof: GitHub names an App, an unedited comment is exactly a controller template, or
+# Copilot's agent assigned its own PR at creation (its app logged the session right after).
+SHA = r"[a-f0-9]{40}"
+LINK = r"https://github\.com/[\w.-]+/[\w.-]+/pull/[1-9]\d*#issuecomment-[1-9]\d*"
+DETAIL = r"(?:\n\n[^<@`]*)?"
+TEMPLATES = [re.compile(p) for p in (
+    rf"@copilot Repair the (?:merge conflict or failed required checks|failed required checks|failed merge-group checks"
+    rf"(?: \((?:ci-core|ci-ios|ci-core, ci-ios)\))?) on PR #[1-9]\d* at {SHA}\.{DETAIL}\n\n<!-- factory-watchdog:nudge:v1:{SHA} -->",
+    rf"@copilot `main` moved to {SHA} and PR #[1-9]\d* now conflicts at {SHA}\. Merge `main` into this branch, resolve "
+    rf"the conflicts keeping both sides' behavior, and push\.\n\n<!-- factory-watchdog:conflict:v1:{SHA}:{SHA} -->",
+    rf"@copilot Fix the must-fix items in the factory review: {LINK}(?: Also fix the failed required checks on this "
+    rf"head\.{DETAIL})?\n\n<!-- factory-review-fix:v1:{SHA} -->",
+    rf"@copilot Apply the root cause and fix in the factory diagnosis: {LINK}\n\n<!-- factory-diagnose-fix:v1:{SHA} -->",
+    r"Batched into #[1-9]\d*'s Copilot task \(factory\)\.\n\n<!-- factory-batch:v1:[1-9]\d* -->")]
+RETRY = re.compile(rf"(?s)(@copilot .*)\n\n<!-- factory-copilot-retry:v1:{SHA} -->")
+COPILOT_APP = 1143301
+
+
+def automated(issue, row, rows):
+    if row.get("performed_via_github_app"):
+        return True
+    when = timestamp(row["created_at"])
+    if row["event"] == "commented":
+        body = row.get("body") or ""
+        if row.get("updated_at") != row["created_at"]:
+            return False
+        retry = RETRY.fullmatch(body)
+        return any(p.fullmatch(body) for p in TEMPLATES) or bool(retry) and any(
+            r.get("event") == "commented" and r.get("body") == retry[1] and timestamp(r["created_at"]) < when
+            and is_owner(r.get("actor") or r.get("user") or {}) for r in rows)
+    if row["event"] != "assigned" or "pull_request" not in issue:
+        return False
+    made = timestamp(issue["created_at"])
+    return abs((when - made).total_seconds()) <= 60 and any(
+        r.get("event") == "copilot_work_started" and (r.get("performed_via_github_app") or {}).get("id") == COPILOT_APP
+        and 0 <= (timestamp(r["created_at"]) - made).total_seconds() <= 600 for r in rows)
+
+
 def interventions(repo, now):
-    """Owner labels, assignments, comments and human dispatches in 72h. None when history is incomplete."""
+    """(owner labels, assignments, comments and human dispatches in 72h, proven controller writes excluded from them).
+    None when history is incomplete."""
     since = now - WINDOW
     try:
         count = recent_human_dispatches(repo, now)
         if count is None:
             return None
-        root = f"repos/{repo}"
+        root, excluded = f"repos/{repo}", 0
         for issue in api(f"{root}/issues?state=all&since={stamp(since)}&per_page=100", paginate=True):
-            for row in api(f"{root}/issues/{issue['number']}/timeline?per_page=100", paginate=True):
+            rows = api(f"{root}/issues/{issue['number']}/timeline?per_page=100", paginate=True)
+            for row in rows:
                 actor = row.get("actor") or row.get("user") or {}
                 if not row.get("created_at") or timestamp(row["created_at"]) < since or not is_owner(actor):
                     continue
                 # Decisions answers and the heartbeat are intended owner input, not interventions.
-                count += row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX and not (
-                    issue["number"] == STATUS and (row.get("body") or "").startswith(HEARTBEAT)))
+                if row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX and not (
+                        issue["number"] == STATUS and (row.get("body") or "").startswith(HEARTBEAT))):
+                    if automated(issue, row, rows):
+                        excluded += 1
+                    else:
+                        count += 1
         count += sum(is_owner(c["user"]) and timestamp(c["created_at"]) >= since
                      for c in api(f"{root}/pulls/comments?since={stamp(since)}&per_page=100", paginate=True))
-        return count
+        return count, excluded
     except ERRORS:
         return None
 
@@ -297,7 +342,7 @@ def canaries(repo, now, weekly=False):
     return out
 
 
-def verdict(now, runs, log, count, weekly=False):
+def verdict(now, runs, log, count, weekly=False, excluded=None):
     """Return (PASS|FAIL|PENDING, rows, failure key). Incomplete evidence never passes.
     Weekly mode: canaries up to 7 days apart still count as consecutive; a skipped day never fails."""
     def lead(day):
@@ -336,14 +381,15 @@ def verdict(now, runs, log, count, weekly=False):
         ok &= bool(passed)
         if passed is False:
             failure = failure or f"drill:{weeks[0]}"
-    rows.append(("Owner interventions (72 h)", "unknown" if count is None else str(count), "—"))
+    rows.append(("Owner interventions (72 h)", "unknown" if count is None else str(count),
+                 "—" if excluded is None else f"{excluded} controller writes excluded (proven)"))
     ok &= count == 0
     return ("FAIL" if failure else "PASS" if ok else "PENDING"), rows, failure
 
 
-def report(repo, now, count=None, weekly=False):
+def report(repo, now, count=None, weekly=False, excluded=None):
     day = now.date().isoformat()
-    result, rows, failure = verdict(now, canaries(repo, now, weekly), drill_log(repo), count, weekly)
+    result, rows, failure = verdict(now, canaries(repo, now, weekly), drill_log(repo), count, weekly, excluded)
     lines = [f"Autonomy gate {day}: **{result}**", "", "| Check | Result | Evidence |", "| --- | --- | --- |",
              *(f"| {a} | {b} | {c} |" for a, b, c in rows)]
     text = "\n".join(lines)
@@ -406,7 +452,8 @@ def main(argv):
     marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
     if os.environ.get("SWEEP") == "true" or not any(
             marker in c["body"] for c in bot_comments(repo, STATUS)):
-        print(f"Autonomy gate: {report(repo, now, interventions(repo, now), cadence)}")
+        count, excluded = interventions(repo, now) or (None, None)
+        print(f"Autonomy gate: {report(repo, now, count, cadence, excluded)}")
 
 
 if __name__ == "__main__":

@@ -430,11 +430,50 @@ class InterventionTests(unittest.TestCase):
 
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"), patch.object(a, "api", api), \
                 patch.object(a, "recent_human_dispatches", return_value=1):
-            self.assertEqual(a.interventions(REPO, NOW), 5)
+            self.assertEqual(a.interventions(REPO, NOW), (5, 0))
             with patch.object(a, "recent_human_dispatches", return_value=None):
                 self.assertIsNone(a.interventions(REPO, NOW))
             with patch.object(a, "api", side_effect=RuntimeError):
                 self.assertIsNone(a.interventions(REPO, NOW))
+
+
+class AutomatedWriteTests(unittest.TestCase):
+    def test_excludes_only_proven_controller_writes(self):
+        # Retro 2026-12-19: 72 h before had 393 owner events; controller nudges and Copilot's own PR assignments
+        # among them. #442: PR 09:51:51Z, assigned Copilot + owner 09:51:52Z, copilot_work_started (app) 09:52:27Z.
+        sha, url = "a" * 40, f"https://github.com/{REPO}/pull/7#issuecomment-55"
+        owner = {"login": "Lead"}
+        def note(body, at="2026-12-16T09:00:00Z", edited=None):
+            return {"event": "commented", "actor": owner, "user": owner, "body": body, "created_at": at,
+                    "updated_at": edited or at}
+        nudge = (f"@copilot Repair the failed required checks on PR #7 at {sha}.\n\nFailed: ci-ios-test.\n"
+                 f"- ci-ios-test QuickLogUITests/X.swift:3: XCTAssertTrue failed\n\n<!-- factory-watchdog:nudge:v1:{sha} -->")
+        conflict = (f"@copilot `main` moved to {sha} and PR #7 now conflicts at {sha}. Merge `main` into this branch, "
+                    f"resolve the conflicts keeping both sides' behavior, and push.\n\n<!-- factory-watchdog:conflict:v1:{sha}:{sha} -->")
+        fix = f"@copilot Fix the must-fix items in the factory review: {url}\n\n<!-- factory-review-fix:v1:{sha} -->"
+        ask = note("@copilot Fix ci-core.", "2026-12-16T08:00:00Z")
+        retry = note(f"@copilot Fix ci-core.\n\n<!-- factory-copilot-retry:v1:{sha} -->")
+        pr = {"number": 7, "pull_request": {}, "created_at": "2026-12-16T09:51:51Z"}
+        rows = [note(nudge), note(conflict), note(fix), ask, retry,
+                note(nudge, edited="2026-12-16T09:05:00Z"),  # Edited: no longer the controller's text.
+                note(nudge.replace("@copilot Repair", "@copilot Please repair")),
+                {"event": "assigned", "actor": owner, "created_at": "2026-12-16T09:51:52Z"},
+                {"event": "assigned", "actor": owner, "created_at": "2026-12-16T10:30:00Z"},  # Later: manual.
+                {"event": "copilot_work_started", "actor": owner, "created_at": "2026-12-16T09:52:27Z",
+                 "performed_via_github_app": {"id": a.COPILOT_APP}},
+                {"event": "labeled", "actor": owner, "created_at": "2026-12-16T09:00:00Z",
+                 "performed_via_github_app": {"id": 99}}]
+        def api(path, **_):
+            return rows if "/timeline" in path else [pr] if "/issues?" in path else []
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"), patch.object(a, "api", api), \
+                patch.object(a, "recent_human_dispatches", return_value=0):
+            self.assertEqual([a.automated(pr, r, rows) for r in rows if r["event"] != "copilot_work_started"],
+                             [True, True, True, False, True, False, False, True, False, True])
+            # Same assignment on an issue (controller assign job leaves no receipt): counted.
+            self.assertFalse(a.automated({"number": 8, "created_at": pr["created_at"]}, rows[7], rows))
+            self.assertEqual(a.interventions(REPO, NOW), (4, 6))
+        _, rows_out, _ = a.verdict(NOW, {}, {}, 4, excluded=6)
+        self.assertEqual(rows_out[-1], ("Owner interventions (72 h)", "4", "6 controller writes excluded (proven)"))
 
 
 class DailyTests(unittest.TestCase):
