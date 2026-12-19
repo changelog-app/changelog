@@ -11,6 +11,12 @@ extension QuickLogScreenshotTests {
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-bottleVolumeUnit", "milliliters",
       ])
     XCTAssertTrue(sizeProbe("large", in: app).waitForExistence(timeout: 10))
+    try checkTodaySheetsAcrossDynamicType(in: app)
+    try checkJournalSheetsAcrossDynamicType(in: app)
+  }
+
+  @MainActor
+  private func checkTodaySheetsAcrossDynamicType(in app: XCUIApplication) throws {
     tapWhenEnabled(app.buttons["settings"])
     let settings = app.navigationBars["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 10))
@@ -37,7 +43,10 @@ extension QuickLogScreenshotTests {
       XCTAssertEqual(amount.value as? String, "75 milliliters")
     }
     tapWhenEnabled(app.buttons["Cancel"])
+  }
 
+  @MainActor
+  private func checkJournalSheetsAcrossDynamicType(in app: XCUIApplication) throws {
     tapWhenEnabled(app.buttons["logDiaper"])
     tapWhenEnabled(app.buttons["Wet"])
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
