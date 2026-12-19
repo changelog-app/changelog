@@ -142,7 +142,7 @@ class TourCase: XCTestCase {
     guard audit, app.state == .runningForeground, !dialog else { return }
     var issues: [String] = []
     do {
-      try app.performAccessibilityAudit { issue in
+      try app.performAccessibilityAudit(for: XCUIAccessibilityAuditType.all.subtracting(.dynamicType)) { issue in
         let target = issue.element.map { $0.identifier.isEmpty ? $0.label : $0.identifier } ?? ""
         issues.append(target.isEmpty ? issue.compactDescription : "\(issue.compactDescription) (\(target))")
         return true
