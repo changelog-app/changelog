@@ -129,7 +129,17 @@ struct AmountControl: View {
           .font(Pebble.TypeStyle.rowSubtitle)
           .fixedSize(horizontal: false, vertical: true)
       }
-      chips
+      if kind == .pump {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(unit.displayName)
+            .font(Pebble.TypeStyle.pillLabel)
+            .foregroundStyle(palette.textSecondary)
+            .accessibilityIdentifier("pumpPresetUnit")
+          chips
+        }
+      } else {
+        chips
+      }
       if !amount.isEmpty {
         Button {
           amount = ""

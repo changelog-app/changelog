@@ -1,3 +1,5 @@
 [
-  "light:pump-stop-amount"
+  "light:pump-stop-amount",
+  "light:pump-stop-ounces",
+  "night:pump-stop-ounces"
 ]
