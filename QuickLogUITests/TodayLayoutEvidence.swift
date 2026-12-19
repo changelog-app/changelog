@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 
 @MainActor
-private struct TodayLayout {
+struct TodayLayout {
   let frames: [String: CGRect]
   let tray: CGRect?
   let viewport: CGRect

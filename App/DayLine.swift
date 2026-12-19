@@ -114,7 +114,7 @@ private struct DayLinePlot: View {
       ZStack(alignment: .topLeading) {
         Canvas { context, _ in
           draw(in: context, width: width, marks: marks, hours: hours)
-          drawLabels(in: context, width: width, plotWidth: geometry.size.width, hours: hours)
+          drawLabels(in: context, width: width, plotWidth: geometry.size.width)
         }
         ForEach(marks) { mark in
           chip(mark)
@@ -136,14 +136,7 @@ private struct DayLinePlot: View {
     .frame(height: folded ? Pebble.DayLine.accessibilityHeight : Pebble.DayLine.height)
   }
 
-  private func showsLabel(_ date: Date) -> Bool {
-    let hour = calendar.component(.hour, from: date)
-    return folded ? (hour == 6 || hour == 18) : hour.isMultiple(of: 6)
-  }
-
-  private func drawLabels(
-    in context: GraphicsContext, width: CGFloat, plotWidth: CGFloat, hours: [Date]
-  ) {
+  private func drawLabels(in context: GraphicsContext, width: CGFloat, plotWidth: CGFloat) {
     let fontSize = min(folded ? captionSize : caption2Size, Pebble.DayLine.labelMax)
     func resolve(_ text: Text, isNow: Bool = false) -> GraphicsContext.ResolvedText {
       var label = context.resolve(
@@ -151,25 +144,27 @@ private struct DayLinePlot: View {
       label.shading = .color(isNow ? palette.textPrimary : palette.textSecondary)
       return label
     }
-    var labels: [(date: Date, text: GraphicsContext.ResolvedText)] = []
-    if let now, model.window.contains(now) {
-      labels.append((now, resolve(Text("now"), isNow: true)))
+    func candidate(_ date: Date, text: GraphicsContext.ResolvedText) -> DayLineModel.AxisCandidate {
+      DayLineModel.AxisCandidate(
+        date: date, centerX: x(date, width: width),
+        width: text.measure(in: CGSize(width: .infinity, height: .infinity)).width)
     }
-    for hour in hours where showsLabel(hour) {
-      let text = Text(hour.formatted(Date.FormatStyle(timeZone: calendar.timeZone).hour()))
-      labels.append((hour, resolve(text)))
-    }
-    let frames = DayLineModel.axisLabelFrames(
-      labels.map {
-        (
-          x: x($0.date, width: width),
-          width: $0.text.measure(in: CGSize(width: .infinity, height: .infinity)).width
-        )
-      }, width: plotWidth)
-    for (label, frame) in zip(labels, frames) {
-      guard let frame else { continue }
-      let center = (frame.lowerBound + frame.upperBound) / 2
-      context.draw(label.text, at: CGPoint(x: center, y: folded ? 82 : 72))
+    let nowText = resolve(Text("now"), isNow: true)
+    let nowCandidate = now.map { candidate($0, text: nowText) }
+    let format = Date.FormatStyle(timeZone: calendar.timeZone).hour()
+    let hours = model.axisLabelHours(calendar: calendar, folded: folded)
+    let hourText = Dictionary(
+      uniqueKeysWithValues: hours.map { ($0, resolve(Text($0.formatted(format)))) })
+    let labels = model.axisLabels(
+      candidates: hourText.map { candidate($0.key, text: $0.value) },
+      now: nowCandidate, width: plotWidth, gap: 4)
+    for label in labels {
+      let point = CGPoint(x: label.centerX, y: folded ? 82 : 72)
+      switch label.kind {
+      case .now: context.draw(nowText, at: point)
+      case .hour(let date):
+        if let text = hourText[date] { context.draw(text, at: point) }
+      }
     }
   }
 

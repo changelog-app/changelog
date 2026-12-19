@@ -76,44 +76,64 @@ struct TimelineDayTests {
     #expect(hours.allSatisfy { lordHowe.component(.minute, from: $0) == 0 })
   }
 
-  @Test(arguments: [5 * 60, 5 * 60 + 50, 6 * 60, 6 * 60 + 10, 11 * 60 + 55, 12 * 60 + 5])
-  func axisLabelFramesKeepNowClear(minute: Int) throws {
+  @Test(arguments: [300, 350, 360, 370, 420, 715, 725])
+  func axisLabelsKeepNowClear(minute: Int) throws {
     let now = date(14, minute / 60, minute % 60)
     let noon = date(14, 12)
-    let midnight = date(14, 0)
-    let end = date(15, 0)
-    let folded = now < noon ? midnight..<noon : noon..<end
-    let widget = now.addingTimeInterval(-12 * 3600)..<now.addingTimeInterval(2 * 3600)
-    let layouts: [(Range<Date>, Double, Double, Int, Double, Double)] = [
-      (midnight..<end, 320, 12, 6, 24, 34),
-      (folded, 270, 16, 6, 42, 60),
-      (widget, 130, 10, 3, 20, 30),
-    ]
-    for (window, width, inset, cadence, nowWidth, hourWidth) in layouts {
-      let model = DayLineModel(window: window, entries: [], runningIDs: [])
-      let hours = model.clockHours(calendar: calendar).filter {
-        calendar.component(.hour, from: $0).isMultiple(of: cadence)
-      }
-      func x(_ date: Date) -> Double {
-        inset + model.fraction(at: date) * (width - 2 * inset)
-      }
-      let frames = DayLineModel.axisLabelFrames(
-        [(x(now), nowWidth)] + hours.map { (x($0), hourWidth) }, width: width)
-      let present = try #require(frames[0])
-      #expect(abs(present.upperBound - present.lowerBound - nowWidth) < 0.001)
-      if window == midnight..<end {
-        let nearby = try #require(hours.firstIndex(of: minute < 11 * 60 ? date(14, 6) : noon))
-        #expect(frames[nearby + 1] == nil)
-        #expect(frames[hours.count] != nil)
-      }
-      let visible = frames.compactMap { $0 }.sorted { $0.lowerBound < $1.lowerBound }
-      for frame in visible {
-        #expect(frame.lowerBound >= 0 && frame.upperBound <= width)
-      }
-      for (left, right) in zip(visible, visible.dropFirst()) {
-        #expect(right.lowerBound - left.upperBound >= 4)
-      }
+    let window = date(14, 0)..<date(15, 0)
+    let labels = timelineLabels(in: window, now: now, folded: false)
+    let present = try #require(labels.first)
+    #expect(present.kind == .now)
+    #expect(abs(present.maxX - present.minX - 24) < 0.001)
+    let nearby = minute < 660 ? date(14, 6) : noon
+    #expect(!labels.map(\.kind).contains(.hour(nearby)))
+    #expect(labels.map(\.kind).contains(.hour(minute < 660 ? noon : date(14, 18))))
+  }
+
+  @Test(arguments: [350, 360, 370, 715, 720, 725])
+  func foldedAxisLabelsShowNowInOnlyOneRow(minute: Int) {
+    let now = date(14, minute / 60, minute % 60)
+    let noon = date(14, 12)
+    let morning = timelineLabels(in: date(14, 0)..<noon, now: now, folded: true)
+    let afternoon = timelineLabels(in: noon..<date(15, 0), now: now, folded: true)
+    #expect(morning.count(where: { $0.kind == .now }) == (now < noon ? 1 : 0))
+    #expect(afternoon.count(where: { $0.kind == .now }) == (now < noon ? 0 : 1))
+    #expect(afternoon.map(\.kind).contains(.hour(date(14, 18))))
+    if minute >= 715 { #expect(morning.map(\.kind).contains(.hour(date(14, 6)))) }
+  }
+
+  @Test func axisLabelsClampEdgesAndPreferEarlierHours() {
+    let model = DayLineModel(window: date(14, 0)..<date(15, 0), entries: [], runningIDs: [])
+    let early = DayLineModel.AxisCandidate(date: date(14, 6), centerX: 0, width: 30)
+    let later = DayLineModel.AxisCandidate(date: date(14, 9), centerX: 32, width: 30)
+    let now = DayLineModel.AxisCandidate(date: date(14, 15), centerX: 100, width: 20)
+    let labels = model.axisLabels(candidates: [later, early], now: now, width: 100, gap: 4)
+    #expect(labels.map(\.kind) == [.now, .hour(early.date)])
+    #expect(labels.map(\.centerX) == [90, 15])
+  }
+
+  private func timelineLabels(
+    in window: Range<Date>, now: Date, folded: Bool
+  ) -> [DayLineModel.AxisLabel] {
+    let model = DayLineModel(window: window, entries: [], runningIDs: [])
+    let inset: Double = folded ? 16 : 12
+    let width: Double = 300
+    func candidate(_ date: Date, width labelWidth: Double) -> DayLineModel.AxisCandidate {
+      let center = inset + model.fraction(at: date) * (width - 2 * inset)
+      return DayLineModel.AxisCandidate(date: date, centerX: center, width: labelWidth)
     }
+    let hours = model.axisLabelHours(calendar: calendar, folded: folded)
+    let labels = model.axisLabels(
+      candidates: hours.map { candidate($0, width: folded ? 60 : 34) },
+      now: candidate(now, width: folded ? 42 : 24), width: width, gap: 4)
+    let visible = labels.sorted { $0.minX < $1.minX }
+    for label in visible {
+      #expect(label.minX >= 0 && label.maxX <= width)
+    }
+    for (left, right) in zip(visible, visible.dropFirst()) {
+      #expect(right.minX - left.maxX >= 4)
+    }
+    return labels
   }
 
   @Test func clustersUsePreviousPositionAndNewestIDWithinEachLane() throws {
