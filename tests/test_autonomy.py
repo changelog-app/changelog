@@ -254,24 +254,46 @@ class QaAgeTests(unittest.TestCase):
         runs = [{"id": 2, "run_attempt": 1, "updated_at": "2026-12-19T00:40:00Z"},
                 {"id": 1, "run_attempt": 1, "updated_at": "2026-12-18T00:50:00Z"}]
         jobs = {2: [{"name": "qa-tour", "conclusion": "cancelled"}], 1: [{"name": "qa-tour", "conclusion": "success"}]}
+        # Coordinator 2026-12-19: app-switcher privacy counts only when both light privacy steps passed.
+        def step(id, status="passed", mode="light"):
+            return {"id": id, "mode": mode, "status": status}
+        manifests = {2: [step("privacy-today"), step("privacy-bottle", "notCovered")],
+                     1: [step("privacy-today"), step("privacy-bottle")]}
         posts, comments = [], []
         def api(path, **_):
             if "/workflows/ci.yml/runs?" in path:
                 return {"workflow_runs": runs}
-            return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
+            run = int(path.split("/runs/")[1].split("/")[0])
+            if path.endswith("/artifacts?per_page=100"):
+                return {"artifacts": [{"name": "qa-tour-shipped", "expired": False, "run": run},
+                                      {"name": "qa-tour-shipped-manifest", "expired": False, "run": run}]}
+            return {"jobs": jobs[run]}
+        class Bundle:
+            def __init__(self, artifact):
+                self.steps = manifests[artifact["run"]]
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                return False
+            def read(self, name):
+                return json.dumps({"steps": self.steps})
         seen = {"Growth": ("2026-12-17", 7), "Notes": ("2026-12-18", 8)}
         with patch.object(a, "api", api), patch.object(a, "bot_comments", lambda *_: comments), \
                 patch.object(a, "post", lambda repo, n, text: posts.append((n, text))):
-            self.assertEqual(a.qa_age(REPO, now, lambda *_: seen), "posted")
+            self.assertEqual(a.qa_age(REPO, now, lambda *_: seen, Bundle), "posted")
             comments.append({"body": posts[0][1]})
-            self.assertEqual(a.qa_age(REPO, now, lambda *_: seen), "ok")  # Once a UTC day.
+            self.assertEqual(a.qa_age(REPO, now, lambda *_: seen, Bundle), "ok")  # Once a UTC day.
         [(n, text)] = posts
         listed = len(json.loads(Path(".github/agent-qa/areas.json").read_text())["areas"])
         self.assertEqual(n, 147)
         paused = json.loads(Path(".github/factory/qa-tour.json").read_text())["paused"]
         self.assertTrue(text.startswith(
             f"QA evidence: last passing QA tour 2026-12-18T00:50Z (run 1). Tour modes {'/'.join(paused['modes'])} paused: "
-            f"{paused['why']} (#{paused['until']}). Agent QA covered 2 of {listed} areas in 14 days; oldest: "), text)
+            f"{paused['why']} (#{paused['until']}). App switcher privacy (tour steps) last passed 2026-12-18T00:50Z (run 1)."
+            f" Agent QA covered 2 of {listed} areas in 14 days; oldest: "), text)
+        manifests[1] = [step("privacy-today"), step("privacy-bottle", mode="dark")]
+        with patch.object(a, "api", api):
+            self.assertEqual(a.switcher("r", runs, Bundle), "not in the last 2 nightly runs")
         self.assertNotIn("Growth (2026-12-17), ", text.split("oldest: ")[1][:20])  # Never covered come first.
         self.assertTrue(text.endswith("<!-- factory-qa-age:v1:2026-12-19 -->"))
 

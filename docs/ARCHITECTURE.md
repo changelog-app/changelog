@@ -623,7 +623,7 @@ merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
 per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); a sweep wake also posts
-one #147 line a day: last passing QA tour and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one #147 line per day of first-attempt
+one #147 line a day: last passing QA tour, last run where shipped-tour steps `light:privacy-today` and `light:privacy-bottle` both passed (app-switcher privacy, artifact `qa-tour-shipped-manifest`; coordinator 2026-12-19), and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one #147 line per day of first-attempt
 XCTest failures in ci-ios shards, retried or not, costliest sites first (factory review 2026-12-18); ubuntu `release-gate` skips one that already passed on a re-run.
 They were 881 + 542 Mac-min/day per push. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
@@ -650,7 +650,7 @@ Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
 partner. Sign the simulator build ad hoc. Verify App Group entitlements in
 the app and widget before install. Areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
-item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
+item, test-pinned) least recently covered first. App switcher privacy is tour-only: ios-simulator tools cannot open the switcher (coordinator 2026-12-19). Artifacts `agent-qa` (14
 days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
 `agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
