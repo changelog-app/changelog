@@ -29,9 +29,9 @@ public struct DayLineWindow: Sendable {
       let first = index
       var sum = fraction(for: lane[index].date)
       index += 1
-      while index < lane.count,
-        lane[index].date.timeIntervalSince(lane[index - 1].date) * width < 0.9 * chip * duration
-      {
+      while index < lane.count {
+        let gap = lane[index].date.timeIntervalSince(lane[index - 1].date)
+        guard gap * width < 0.9 * chip * duration else { break }
         sum += fraction(for: lane[index].date)
         index += 1
       }

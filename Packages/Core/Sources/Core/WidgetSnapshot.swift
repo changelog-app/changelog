@@ -18,7 +18,6 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   }
 
   public struct Mark: Codable, Equatable, Sendable {
-    public typealias Kind = RecentKind
     public let date: Date
     public let kind: Kind
     public let side: Side?
@@ -229,4 +228,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     let day = calendar.startOfDay(for: date)
     return today.day == day ? today : Today(day: day)
   }
+}
+
+extension WidgetSnapshot.Mark {
+  public typealias Kind = WidgetSnapshot.RecentKind
 }

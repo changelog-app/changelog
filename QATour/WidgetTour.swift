@@ -41,8 +41,9 @@ extension ShippedFlowsTests {
     context.draw(glyph, in: CGRect(x: 0, y: 0, width: 16, height: 16))
     let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
     func ink(_ columns: Range<Int>) -> Int {
-      (0..<256).count { i in
-        columns.contains(i % 16) && (kind == "bottle" ? pixels[i] < 140 : pixels[i] > 180)
+      (0..<256).count { index in
+        columns.contains(index % 16)
+          && (kind == "bottle" ? pixels[index] < 140 : pixels[index] > 180)
       }
     }
     let left = ink(0..<8)

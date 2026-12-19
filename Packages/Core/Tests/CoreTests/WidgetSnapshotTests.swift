@@ -195,7 +195,9 @@ struct WidgetSnapshotTests {
     #expect(snapshot.marks == nil && snapshot.lastDiaperKind == nil)
     #expect(snapshot.runningPumpStart == nil)
   }
+}
 
+extension WidgetSnapshotTests {
   @Test func marksUseClosedStartWindowAndAgeOffWithoutSaving() throws {
     let start = midnight - 43_200
     let nursing = CareEvent(date: start, kind: .nursingStart(side: .left))
