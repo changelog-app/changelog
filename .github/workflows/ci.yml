@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     outputs:
-      qa_tour_shipped: "true"
+      qa_tour_shipped: "false"
       qa_tour_modes: "true"
     steps:
       - run: echo measure
