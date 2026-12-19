@@ -9,6 +9,7 @@
     static func add(_ line: String) { shared.lines.append(line) }
   }
 
+  @MainActor
   enum QAHooks {
     private static let defaults = UserDefaults.standard
     private static let directory = defaults.string(forKey: "qaJournal").flatMap { name -> URL? in
