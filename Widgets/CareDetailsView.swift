@@ -232,7 +232,9 @@ private struct CareHomeFace: View {
       let shape = RoundedRectangle(cornerRadius: Grid.largeTray.radius)
       VStack(alignment: .leading, spacing: Grid.trayGap) {
         Text("Last 12 hours").font(.caption.weight(.semibold))
-          .foregroundStyle(palette.textSecondary).accessibilityHidden(true)
+          .foregroundStyle(palette.textSecondary)
+          .accessibilityRepresentation { EmptyView() }
+          .accessibilityHidden(true)
         line
       }
       .padding(Grid.largeTray.padding)

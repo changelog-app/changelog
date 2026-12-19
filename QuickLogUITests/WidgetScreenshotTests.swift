@@ -83,7 +83,9 @@ final class WidgetScreenshotTests: XCTestCase {
           }
           let summaries = face.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", "Last 12 hours"))
-          XCTAssertEqual(summaries.count, 1)
+          XCTAssertEqual(
+            summaries.count, 1,
+            summaries.allElementsBoundByIndex.map(\.debugDescription).joined(separator: "\n"))
           let line = summaries.firstMatch
           XCTAssertEqual(line.identifier, "widgetDayLine")
           if state == "dense" {
