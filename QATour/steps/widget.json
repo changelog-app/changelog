@@ -1,4 +1,8 @@
 [
   "light:widget-latest-feed",
-  "light:widget-opens-today"
+  "light:widget-opens-today",
+  "light:widget-practice-times",
+  "dark:widget-practice-times",
+  "night:widget-practice-times",
+  "ax5:widget-practice-times"
 ]

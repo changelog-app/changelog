@@ -2,6 +2,33 @@ import XCTest
 
 extension ShippedFlowsTests {
   @MainActor
+  func practiceWidgetFaces(_ tour: QATour) {
+    for mode in ["light", "dark", "night", "ax5"] {
+      tour.launch(
+        mode,
+        extra: [
+          "-qaWidgetAppearance", mode == "ax5" ? "light" : mode,
+          "-qaNow", "2026-01-05T03:05",
+        ])
+      tour.step("widget-practice-times", audit: true, flow: "widget") {
+        for id in ["smallWidgetFace", "lockWidgetFace"] {
+          let widget = tour.element(id)
+          try tour.require(widget)
+          for field in [
+            "Practice", "Updated", "3:05", "Last feed", "5 min ago", "Diaper", "16 min ago",
+          ] {
+            try tour.check(widget.label.contains(field), "\(id) lacks \(field)")
+          }
+          try tour.check(
+            !widget.label.localizedCaseInsensitiveContains("pump"), "Widget included a pump")
+        }
+        tour.note =
+          "Synthetic widget faces. On device, confirm one VoiceOver stop reads Practice, Updated and both care times."
+      }
+    }
+  }
+
+  @MainActor
   func widgetLatestFeed(_ tour: QATour) {
     tour.launch("light", extra: ["-qaWidget", "YES", "-bottleVolumeUnit", "milliliters"])
     tour.step("widget-latest-feed") {

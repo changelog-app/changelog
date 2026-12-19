@@ -3,6 +3,20 @@ import Foundation
 
 enum CareWidgetFile {
   enum Mode: String, Codable { case real, practice, membershipPractice }
+  struct Member: Codable, Equatable, Sendable {
+    let user: UUID
+    let log: UUID
+    let join: UUID
+  }
+  struct Selection: Codable, Equatable {
+    let mode: Mode
+    var member: Member?
+  }
+  struct Fallback: Codable, Equatable {
+    let member: Member
+    let snapshot: WidgetSnapshot
+    let hasPendingUploads: Bool
+  }
 
   private static let selectionLock = NSLock()
   static let kind = "ChangelogCareTimes"
@@ -23,16 +37,14 @@ enum CareWidgetFile {
     in container: URL?, readReal: (URL?) throws -> WidgetSnapshot? = read(in:)
   ) throws -> WidgetSnapshot? {
     guard let container else { throw CocoaError(.fileReadNoPermission) }
-    guard let mode = try readMode(in: container) else { return nil }
-    switch mode {
+    guard let selection = try selection(in: container) else { return nil }
+    switch selection.mode {
     case .real: return try readReal(container)
     case .practice:
       return WidgetSnapshot(summary: Summary(events: []), generatedAt: .now, practice: true)
     case .membershipPractice:
-      let saved = try read(in: container, practice: true)
-      return WidgetSnapshot(
-        practiceRunningFeedStart: saved?.runningFeedStart, lastFeedStart: saved?.lastFeedStart,
-        lastDiaper: saved?.lastDiaper, generatedAt: saved?.generatedAt ?? .now)
+      guard let member = selection.member else { return nil }
+      return try fallback(for: member, in: container)?.snapshot
     }
   }
 
@@ -41,9 +53,15 @@ enum CareWidgetFile {
     container.appending(path: "Library/Application Support/WidgetMode/mode.json")
   }
 
-  private static func readMode(in container: URL) throws -> Mode? {
+  static func selection(in container: URL? = container) throws -> Selection? {
+    guard let container else { return nil }
     do {
-      return try JSONDecoder().decode(Mode.self, from: Data(contentsOf: modeURL(in: container)))
+      let data = try Data(contentsOf: modeURL(in: container))
+      // Old membership selections have no account/log binding. Ignore their snapshots.
+      if let mode = try? JSONDecoder().decode(Mode.self, from: data) {
+        return Selection(mode: mode)
+      }
+      return try JSONDecoder().decode(Selection.self, from: data)
     } catch CocoaError.fileReadNoSuchFile {
       return nil
     }
@@ -64,22 +82,35 @@ enum CareWidgetFile {
   static func selectForPublication(
     _ mode: Mode, in container: URL?, normalLaunch: Bool = false
   ) throws -> Bool {
+    try select(Selection(mode: mode), in: container, normalLaunch: normalLaunch)
+  }
+
+  static func selectMember(
+    _ member: Member, in container: URL? = container, normalLaunch: Bool = false
+  ) throws -> Bool {
+    try select(
+      Selection(mode: .membershipPractice, member: member), in: container,
+      normalLaunch: normalLaunch)
+  }
+
+  private static func select(
+    _ selection: Selection, in container: URL?, normalLaunch: Bool
+  ) throws -> Bool {
     guard let container else { throw CocoaError(.fileWriteNoPermission) }
     // A cold wake cannot undo a concurrent explicit demo selection.
     return try selectionLock.withLock {
-      let previous: Mode?
+      let previous: Selection?
       do {
-        previous = try readMode(in: container)
+        previous = try Self.selection(in: container)
       } catch is DecodingError where normalLaunch {
         previous = nil
       }
-      if !normalLaunch && (previous == nil || previous == .practice || mode == .practice) {
-        return false
-      }
-      guard mode != previous else { return false }
+      let demo = previous?.mode == .practice || selection.mode == .practice
+      if !normalLaunch && (previous == nil || demo) { return false }
+      guard selection != previous else { return false }
       let url = modeURL(in: container)
       try prepareDirectory(url.deletingLastPathComponent())
-      try JSONEncoder().encode(mode).write(
+      try JSONEncoder().encode(selection).write(
         to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
       return true
     }
@@ -107,25 +138,35 @@ enum CareWidgetFile {
     } catch CocoaError.fileNoSuchFile { return false }
   }
 
-  static func writePractice(_ events: [CareEvent]) throws -> Bool {
-    try writePractice(events, in: container, now: .now)
-  }
-
-  static func writePractice(_ events: [CareEvent], in container: URL?, now: Date) throws -> Bool {
-    let previous = try? read(in: container, practice: true)
+  static func writePractice(
+    _ events: [CareEvent], for member: Member, hasPendingUploads: Bool,
+    in container: URL? = container, now: Date = .now
+  ) throws -> Bool {
+    let previous = try? fallback(for: member, in: container)
     let summary = Summary(timeline: Timeline(events: events, now: now))
-    if let previous {
-      let candidate = WidgetSnapshot(practiceSummary: summary, generatedAt: previous.generatedAt)
-      if candidate == previous { return false }
+    if let previous, previous.hasPendingUploads == hasPendingUploads {
+      let candidate = WidgetSnapshot(
+        practiceSummary: summary, generatedAt: previous.snapshot.generatedAt)
+      if candidate == previous.snapshot { return false }
     }
     try write(
-      WidgetSnapshot(practiceSummary: summary, generatedAt: now), in: container,
+      Fallback(
+        member: member, snapshot: WidgetSnapshot(practiceSummary: summary, generatedAt: now),
+        hasPendingUploads: hasPendingUploads), in: container,
       filename: "practice.json")
     return true
   }
 
   static func erase(in container: URL?) throws {
     guard let container else { throw CocoaError(.fileWriteNoPermission) }
+    try selectionLock.withLock {
+      do {
+        guard try selection(in: container)?.member != nil else { return }
+      } catch is DecodingError {
+        // An unreadable selection may still contain enrollment identifiers.
+      }
+      try LocalErase.remove(modeURL(in: container).deletingLastPathComponent())
+    }
     try LocalErase.remove(directory(in: container))
   }
 
@@ -135,14 +176,19 @@ enum CareWidgetFile {
   }
 
   static func read(in container: URL?) throws -> WidgetSnapshot? {
-    try read(in: container, practice: false)
+    try read(in: container, filename: "snapshot.json")
   }
 
-  static func read(in container: URL?, practice: Bool) throws -> WidgetSnapshot? {
+  static func fallback(for member: Member, in container: URL? = container) throws -> Fallback? {
+    let saved: Fallback? = try read(in: container, filename: "practice.json")
+    return saved?.member == member ? saved : nil
+  }
+
+  private static func read<T: Decodable>(in container: URL?, filename: String) throws -> T? {
     guard let container else { return nil }
-    let url = directory(in: container).appending(path: practice ? "practice.json" : "snapshot.json")
+    let url = directory(in: container).appending(path: filename)
     do {
-      return try JSONDecoder().decode(WidgetSnapshot.self, from: Data(contentsOf: url))
+      return try JSONDecoder().decode(T.self, from: Data(contentsOf: url))
     } catch CocoaError.fileReadNoSuchFile {
       return nil
     }
@@ -152,8 +198,8 @@ enum CareWidgetFile {
     try write(snapshot, in: container, filename: "snapshot.json")
   }
 
-  private static func write(
-    _ snapshot: WidgetSnapshot, in container: URL?, filename: String
+  private static func write<T: Encodable>(
+    _ snapshot: T, in container: URL?, filename: String
   ) throws {
     guard let container else { throw CocoaError(.fileWriteNoPermission) }
     let directory = directory(in: container)

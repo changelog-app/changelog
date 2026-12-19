@@ -23,10 +23,23 @@ private struct LocalJournalRoot: View {
   @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
+    #if DEBUG && targetEnvironment(simulator)
+      let requested = UserDefaults.standard.string(forKey: "qaWidgetAppearance")
+      if QAHooks.enabled, let appearance = requested {
+        QAWidgetFaces(appearance: appearance)
+      } else {
+        journal
+      }
+    #else
+      journal
+    #endif
+  }
+
+  private var journal: some View {
     PebbleRoot(runtime: .shared)
       .task(id: scenePhase) {
         guard scenePhase == .active else { return }
-        PracticePushRuntime.shared.selectForegroundWidget()
+        await PracticePushRuntime.shared.selectForegroundWidget()
       }
   }
 }

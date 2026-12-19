@@ -1,11 +1,8 @@
 import Foundation
 import Security
-import Supabase
 
 enum PhoneCredentials {
-  // Push registration can provision these later. Never synthesize an ID during erase.
   static let deviceService = "com.kivarsha.changelog.device"
-  static let widgetService = "com.kivarsha.changelog.widget"
   static let authService = "supabase.gotrue.swift"
 
   private static func privateGroup() throws -> String {
@@ -15,15 +12,10 @@ enum PhoneCredentials {
     return group
   }
 
-  static func registeredDevice() throws -> UUID? {
-    let device = try KeychainLocalStorage(service: deviceService, accessGroup: privateGroup())
-    guard let bytes = try device.retrieve(key: "deviceID"),
-      let text = String(data: bytes, encoding: .utf8)
-    else { return nil }
-    return UUID(uuidString: text)
-  }
-
   static func erase() throws {
+    // Only device revocation may remove a widget credential. An unconfigured build
+    // must not erase the retry state for a still-registered key.
+    guard try WidgetCredentials.read() == nil else { throw AccountRequestError.unavailable }
     for query in try queries() {
       let status = SecItemDelete(query)
       guard status == errSecSuccess || status == errSecItemNotFound else {
@@ -45,7 +37,8 @@ enum PhoneCredentials {
   private static func queries() throws -> [CFDictionary] {
     let group = try privateGroup()
     return [
-      (authService, group), (deviceService, group), (widgetService, "group.com.kivarsha.changelog"),
+      (authService, group), (deviceService, group),
+      (WidgetCredentials.service, WidgetCredentials.group),
     ].map { service, accessGroup in
       [
         kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,

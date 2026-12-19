@@ -20,6 +20,8 @@ targets:
       - Shared/CareWidgetFile.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
+      - Shared/WidgetCredentials.swift
+      - Widgets/CareDetailsView.swift
       - Shared/NursingRunningFlag.swift
     dependencies:
       - package: Core
@@ -60,6 +62,7 @@ targets:
       - Shared/CareWidgetFile.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
+      - Shared/WidgetCredentials.swift
       - App/Pebble/PebbleTokens.swift
       - App/Assets.xcassets
     dependencies:
@@ -173,10 +176,12 @@ targets:
       - App/SyncClient.swift
       - App/Sync
       - Shared/CareWidgetFile.swift
+      - Shared/WidgetCredentials.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
+      - Widgets/CareDetailsView.swift
       - AppTests
     dependencies:
       - package: Core

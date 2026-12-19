@@ -60,9 +60,10 @@ latest feed start, latest diaper and snapshot generation time. Allow these optio
 - Next-feed estimate as a date, only when the interval yields an estimate.
 - Local day, feed count, bottle volume total, wet count and dirty count; preferred volume unit.
 - Up to five recent nursing, bottle or diaper entries, each with kind and date only.
-- A Boolean identifying synthetic practice data. Practice saves and partner merges do not
-  publish snapshots. In practice, show “Practice” without care data until a practice-only
-  source exists. Never fall back to the real snapshot
+- A Boolean identifying synthetic practice data. The in-memory demo shows “Practice”
+  without care data. Enrolled phones show “Practice” with times from their shared
+  practice log or a separate practice snapshot. Pending local uploads take precedence.
+  Never fall back to the real snapshot
   ([#289 choice A](https://github.com/changelog-app/changelog/issues/289#issuecomment-7751059348)).
 
 [Owner choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168)

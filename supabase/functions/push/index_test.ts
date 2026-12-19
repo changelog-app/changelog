@@ -137,6 +137,7 @@ const keypair = crypto.subtle.generateKey(
   ["sign", "verify"],
 );
 async function fixture(options: {
+  kind?: "background" | "widget";
   upstream?: () => Response;
   validate?: () => string | null;
   failFinish?: boolean;
@@ -175,6 +176,18 @@ async function fixture(options: {
       );
       assert(state === "sending" && calls.at(-2) === "push_validate");
       assert(url.pathname === `/3/device/${token}`);
+      if (options.kind === "widget") {
+        assert(request.headers.get("apns-push-type") === "widgets");
+        assert(
+          request.headers.get("apns-topic") ===
+            "com.kivarsha.changelog.push-type.widgets",
+        );
+        assert(
+          await request.text() === JSON.stringify({
+            aps: { "content-changed": true },
+          }),
+        );
+      }
       return options.upstream?.() ?? new Response();
     }
     assert(
@@ -252,7 +265,7 @@ async function fixture(options: {
         }
         attempted = true;
         state = "sending";
-        return Response.json({ id: 123, kind: "background" });
+        return Response.json({ id: 123, kind: options.kind ?? "background" });
       case "push_validate": {
         assert(
           args.p_id === 123 && args.p_lease === log && state === "sending",
@@ -276,6 +289,16 @@ async function fixture(options: {
   }, options.now);
   return { handler, calls, results };
 }
+
+Deno.test("signed dirty sweep sends only widget reload flag and records permanent rejection", async () => {
+  const { handler, calls, results } = await fixture({
+    kind: "widget",
+    upstream: () => Response.json({ reason: "Unregistered" }, { status: 410 }),
+  });
+  assert((await handler(invoke({ sweep: "dirty" }))).status === 204);
+  assert(calls.includes("push_dirty") && calls.includes("send"));
+  assert(results[0].p_status === 410 && results[0].p_reason === "Unregistered");
+});
 
 Deno.test("deleting an entry previously reclassified as a feed wakes widgets, pure pump history does not", async () => {
   for (
