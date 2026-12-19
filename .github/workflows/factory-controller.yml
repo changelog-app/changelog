@@ -369,6 +369,9 @@ jobs:
               f"repos/{repo}/issues/{n}/{resource}", "--input", "-"], input=json.dumps(body).encode()))
           if resource == "assignees" and not any(a["id"] == 198982749 for a in response["assignees"]):
               raise ValueError("assignment not confirmed")
+          if resource == "assignees":
+              # Receipt for the #84 counter (coordinator 2026-12-19): log only, no write, no new scope.
+              print(f"Assigned #{n}")
   enable:
     needs: wake
     if: >-
