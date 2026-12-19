@@ -12,6 +12,7 @@ screens: pull_request → `screens=false` only when no changed path renders a sc
 Never exits non-zero: a failed job would count as a red CI round.
 """
 
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -99,6 +100,9 @@ QUIET, SESSION_CAP, POLL, CORE_CAP = 240, 3600, 30, 1200
 # Owner 2026-12-18 (Mac contention: a must-fix push cost a full Mac round on most PRs): wait for this head's pending
 # build critic (review.WAIT), then hold a must-fix head for its fix push, which cancels this run before any Mac.
 CRITIC_CAP, HOLD_CAP = 1800, 4500
+# Coordinator 2026-12-18 (option A): the review request trails Copilot's session end (median 3.9 min, p75 8.2, max 17.5
+# over 19); with no request yet, wait up to GRACE after that end for one. Fallback to admission.settle (#419).
+GRACE = 600
 COPILOT_APP, BOT = 1143301, 41898282
 RED = ("failure", "timed_out")
 SESSION_ENDS = ("copilot_work_finished", "copilot_work_finished_failure")
@@ -152,10 +156,24 @@ def critic(number, head):
     return "pending" if any(c["body"] == f"<!-- factory-review-requested:v1:{head} -->" for c in ours) else None
 
 
+def ended(number):
+    """Seconds since this PR's last Copilot session ended (its own app's events), else None."""
+    ends = [e["created_at"] for page in gh(f"issues/{number}/timeline?per_page=100") for e in page
+            if (e.get("performed_via_github_app") or {}).get("id") == COPILOT_APP and e.get("event") in SESSION_ENDS]
+    if not ends:
+        return None
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(max(ends).replace("Z", "+00:00"))).total_seconds()
+
+
 def hold(number, head, sleep=time.sleep, clock=time.monotonic):
-    """Wait up to CRITIC_CAP for a pending verdict, up to HOLD_CAP on must-fix; any doubt starts ci-ios."""
+    """Wait up to GRACE after the session for a request, CRITIC_CAP for a pending verdict, HOLD_CAP on must-fix;
+    any doubt starts ci-ios."""
     if not (number.isdigit() and int(number) > 0 and re.fullmatch("[a-f0-9]{40}", head)):
         return
+    try:
+        since = ended(int(number))
+    except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
+        since = None
     start = clock()
     while clock() - start < HOLD_CAP:
         try:
@@ -163,7 +181,9 @@ def hold(number, head, sleep=time.sleep, clock=time.monotonic):
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
             print("::warning::Build critic check failed; starting ci-ios.", file=sys.stderr)
             return
-        if state == "pending" and clock() - start < CRITIC_CAP:
+        if state is None and since is not None and since + clock() - start < GRACE:
+            print("No build critic request for this head yet; ci-ios waits up to 10 min after Copilot's session.")
+        elif state == "pending" and clock() - start < CRITIC_CAP:
             print("The build critic is reviewing this head; ci-ios waits for its verdict.")
         elif state == "must-fix":
             print("The build critic asked for fixes on this head; ci-ios waits for the fix push, which cancels this run.")

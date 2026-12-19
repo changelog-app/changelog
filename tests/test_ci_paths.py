@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import re
@@ -165,9 +166,11 @@ class DebounceTests(unittest.TestCase):
         asked = bot | {"body": f"<!-- factory-review-requested:v1:{head} -->"}
         verdict = lambda v, sha=head: bot | {"body": f"Factory review (v1) {sha}\n\nVerdict: {v}\n"}  # noqa: E731
         failed = bot | {"body": f"No usable verdict.\n\n<!-- factory-review-failed:v1:{head} -->"}
-        def run(states):
+        def run(states, timeline=()):
             clock, sleeps, pages = [0.0], [], iter(states)
             def gh(path):
+                if path == "issues/7/timeline?per_page=100":
+                    return [list(timeline)]
                 self.assertEqual(path, "issues/7/comments?per_page=100")
                 state = next(pages)
                 if isinstance(state, Exception):
@@ -188,6 +191,12 @@ class DebounceTests(unittest.TestCase):
         self.assertEqual(run([[asked, verdict("must-fix", "b" * 40)]] + [[asked]] * 300), polls(ci_paths.CRITIC_CAP))
         self.assertEqual(run([[verdict("must-fix") | {"user": {"id": 5}}]]), 0)  # Only the bot's verdict counts.
         self.assertEqual(run([ValueError("api")]), 0)
+        # Option A: request not posted yet; Copilot's session ended 2 min ago (#409's request came 17.5 min late).
+        ago = (datetime.now(timezone.utc) - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        end = {"event": "copilot_work_finished_failure", "created_at": ago, "performed_via_github_app": {"id": 1143301}}
+        self.assertEqual(run([[], [], [asked], [asked, verdict("clean")]], [end]), 3)
+        self.assertEqual(run([[]] * 300, [end]), polls(ci_paths.GRACE - 120))  # Never asked: start ci-ios at GRACE.
+        self.assertEqual(run([[]], [end | {"performed_via_github_app": {"id": 1}}]), 0)  # Not Copilot's session.
         step = next(s for s in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]["steps"] if s.get("id") == "debounce")
         self.assertEqual(step["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}")
 
