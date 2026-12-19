@@ -7,6 +7,7 @@ The tokens in `pebble-tokens.json` are the source of truth for values; this file
 Pumping, concurrent nursing and pumping timers, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
 Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, Timeline only.
+Settings layout, rows and controls, the Sync with caregivers switch and the Customize pages are in [`settings-addendum.md`](settings-addendum.md), which overrides §10 "Settings" where they differ. Owner decision 2026-12-19: variant B "Grouped trays".
 
 Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All sizes are in points.
 
@@ -346,6 +347,8 @@ it at larger text sizes. Notes allow up to 500 characters. Never repeat
 the text in a banner, save announcement or Lock Screen surface.
 
 ### Settings
+
+Layout, rows, controls and the Customize pages: see [`settings-addendum.md`](settings-addendum.md), which overrides this section where they differ.
 
 The top-left gear opens a Pebble sheet, not a tab. Label it "Settings"
 (`settings`). Done (`settingsDone`) closes it. Cover the sheet when inactive.
