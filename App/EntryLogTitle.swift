@@ -16,6 +16,15 @@ extension CareEvent {
     case .correction: "Changes saved"
     }
   }
+
+  func saveAnnouncement(summary: Summary?, resumedNursing: Bool) -> String {
+    switch kind {
+    case .pumpStop where summary?.openNursing != nil: "Pumping stopped. Nursing continues."
+    case .nursingStop where summary?.openPump != nil: "Nursing stopped. Pumping continues."
+    case .stopUndone: resumedNursing ? "Nursing resumed" : "Pumping resumed"
+    default: savedTitle
+    }
+  }
 }
 
 extension MilkType {

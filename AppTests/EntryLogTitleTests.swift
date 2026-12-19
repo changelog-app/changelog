@@ -25,8 +25,28 @@ struct EntryLogTitleTests {
       (.correction(entryID: id, replacement: .diaper(date: .now, kind: .wet)), "Changes saved"),
     ]
     for (kind, title) in examples {
-      #expect(CareEvent(kind: kind).savedTitle == title)
+      let event = CareEvent(kind: kind)
+      #expect(event.savedTitle == title)
+      if case .stopUndone = kind { continue }
+      #expect(event.saveAnnouncement(summary: nil, resumedNursing: false) == event.savedTitle)
     }
+  }
+
+  @Test func saveAnnouncementsDescribeContinuingAndResumedTimers() {
+    let nursing = CareEvent(kind: .nursingStart(side: .left))
+    let pump = CareEvent(kind: .pumpStart)
+    let stopNursing = CareEvent(kind: .nursingStop(startID: nursing.id))
+    let stopPump = CareEvent(kind: .pumpStop(startID: pump.id))
+    let undo = CareEvent(kind: .stopUndone(stopID: stopNursing.id))
+
+    #expect(
+      stopPump.saveAnnouncement(summary: Summary(events: [nursing]), resumedNursing: false)
+        == "Pumping stopped. Nursing continues.")
+    #expect(
+      stopNursing.saveAnnouncement(summary: Summary(events: [pump]), resumedNursing: false)
+        == "Nursing stopped. Pumping continues.")
+    #expect(undo.saveAnnouncement(summary: nil, resumedNursing: true) == "Nursing resumed")
+    #expect(undo.saveAnnouncement(summary: nil, resumedNursing: false) == "Pumping resumed")
   }
 
   @Test func shortNursingEntryUsesSubMinuteDuration() {
