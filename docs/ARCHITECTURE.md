@@ -636,7 +636,10 @@ when `App/` or `Packages/` changed since the last run.
 
 QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs that skip
 `ci-ios-screens`), never
-as a required check. `scripts/qa-tour.sh` runs target `QATour` on a fresh
+as a required check. Coordinator 2026-12-18 (option B; run 50419238343 stopped at 60 min before the modes): Mac jobs
+`qa-tour-shipped` (shipped flows + tab titles + Release hook check) and `qa-tour-modes` (light, dark, night, AX5)
+run 60 min each (`QA_TOUR_PART`); ubuntu `qa-tour` merges both artifacts and validates, so its success means both
+passed. Fold back into one job only if the fixed tour fits 60 min with margin. `scripts/qa-tour.sh` runs target `QATour` on a fresh
 simulator with synthetic entries. `ci-ios` builds the target without running it.
 The tour uses the same signing and entitlement check. Widget step installs the
 small Care times widget before saving a synthetic bottle.
