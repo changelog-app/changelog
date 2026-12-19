@@ -481,7 +481,9 @@ events.created_by`).
 Provider token: ES256 JWT, header `{alg: ES256, kid: APNS_KEY_ID}`, claims
 `{iss: APPLE_TEAM_ID, iat}`. Reuse up to 50 minutes and refresh no more often
 than every 20 minutes; share across isolates through `apns_token_cache` (doc).
-Production hosts only (TestFlight uses production).
+The deployed worker and self-test use production APNs (including TestFlight).
+Channel management uses port 2196 in production; sandbox tests use
+`api-manage-broadcast.sandbox.push.apple.com:2195`.
 
 | Kind | Request | Headers | Payload |
 |---|---|---|---|
@@ -518,14 +520,16 @@ Live Activity payloads (`timestamp` = server now, seconds):
 
 - `FeedTimerAttributes: ActivityAttributes { sessionID: String; byID: String }`,
   `ContentState { startedAtMs: Int; endedAtMs: Int? }`. Lives in the widget
-  extension from #230. UI: "Feeding" or "Pumping" plus `Text(timerInterval:)`;
-  kind, side and name come from the App Group session cache written by the app
-  after each merge; if missing, label "Feeding" and "by Partner" (remote starts
-  are nursing only).
+  extension from #230 and the app. Show elapsed time. The app may cache only
+  the kind against the session ID and show that kind on the Lock Screen or
+  Dynamic Island. If the cache is missing, show elapsed time without guessing
+  the kind or caregiver ([recorded choice B](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)).
 - Info.plist: `NSSupportsLiveActivities = YES`.
 - Local start (this phone taps Start, nursing or pumping): app starts the
   activity in the foreground with `pushType: .token`; uploads the activity token
-  to `activity_tokens` when it arrives (doc: token updates get background time).
+  to `activity_tokens` only for an eligible practice nursing session. Pumping
+  uses a local timer and never uploads its activity token. A verified local
+  undo that reopens the session starts a new activity on the undoing phone.
   Relevance: nursing 100, pumping 50.
 - Remote start: upload `pushToStartTokenUpdates` to `devices.pts_token`. The app
   never starts activities for remote sessions itself.
@@ -689,6 +693,14 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   stop on either phone; both stop offline; start nursing and pumping together;
   undo stop; delete and undo; leave; remove; delete shared log; delete account.
   Record lag (median, slowest) and misses for Lock Screen, app and widgets.
+- To test the timer, open **Caregivers > Sync status** on both enrolled phones.
+  Tap **Start practice feed** on one and lock both. Check that each phone shows
+  one advancing timer. Stop on the other phone, then tap **Undo practice feed stop**.
+  Both phones should show one timer counting from the original start. A feed started
+  from Today uses the private journal and cannot test remote delivery.
+  Keep [#288](https://github.com/changelog-app/changelog/issues/288) open until
+  the owner records the TestFlight build and results from both phones, with
+  synthetic light and dark screenshots of the Lock Screen and Dynamic Island.
 - To check background catch-up, lock the recipient's phone, record a synthetic
   feed on the other phone and inspect the recipient's widget before opening
   the app. Silent pushes are best-effort. Low Power Mode can throttle them;
@@ -715,6 +727,10 @@ Seven lines: `device-background`, `device-widgets`, `device-liveactivity`,
 Each reports name, status, reason and milliseconds. No tokens, keys or IDs.
 Only a deploy run with all seven passing proves the spike. A missing-secret
 notice is not proof. A failed check blocks ideas 7–14 pending an owner decision.
+The [production deploy on December 19](https://github.com/changelog-app/changelog/actions/runs/50433299020/job/155611794213)
+passed all seven probes for `com.kivarsha.changelog`, including channel create
+(201), broadcast (200) and delete (204). No device subscribes to the probe
+channel; the two-phone trial in §15 tests delivery.
 
 ## 17. Threat model deltas
 

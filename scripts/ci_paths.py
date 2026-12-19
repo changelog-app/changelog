@@ -25,7 +25,7 @@ TRIGGERS = (
     "App/", "Packages/", "Controls/", "Shared/", "Widgets/", "QATour/", "AppTests/", "QuickLogUITests/",
     "ControlIntentTests/", "Config/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
     "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
-    "scripts/app-group.sh", "scripts/screenshot-sets/",
+    "scripts/app-group.sh", "scripts/screenshot-sets/", "scripts/capture-feed-timer.sh",
 )
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths that render (dark, night-AX, contrast, widget captures). Data 2026-12-18: 26 of the last 30 idea PRs touched
@@ -34,6 +34,8 @@ SCREENS = ("QuickLogUITests/", "Widgets/", "App/Pebble/", "Config/", "project.ym
            ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
            "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/app-group.sh",
            "scripts/screenshot-sets/")
+TIMER = ("App/FeedTimers.swift", "App/FeedTimerPlan.swift", "Shared/FeedTimerAttributes.swift",
+         "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh")
 DRAWS = re.compile(r":\s*(?:[\w.]+,\s*)*(?:View|ViewModifier|ButtonStyle|PrimitiveButtonStyle|LabelStyle|ToggleStyle|Shape"
                    r"|Widget|WidgetBundle|ControlWidget|App)\b|\bsome (?:View|Widget|Scene)\b")
 
@@ -64,7 +66,7 @@ def changed(base, head):
 
 def screen(path, read):
     """Changing `path` can change a capture. Unreadable (deleted, renamed) Swift counts."""
-    if any(path.startswith(s) if s.endswith("/") else path == s or path.endswith("/" + s) for s in SCREENS):
+    if path in TIMER or any(path.startswith(s) if s.endswith("/") else path == s or path.endswith("/" + s) for s in SCREENS):
         return True
     if not path.startswith(("App/", "Controls/", "Shared/")):
         return False
@@ -252,10 +254,11 @@ def main(mode):
             values = {"tested": proof()}
         else:
             paths = changed_paths()
-            values = {"skip": skip(paths), "screens": screens(paths)}
+            values = {"skip": skip(paths), "screens": screens(paths),
+                      "timer": paths is None or any(p in TIMER for p in paths)}
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(f"::warning::ci-ios path check failed ({type(error).__name__}); running ci-ios.", file=sys.stderr)
-        values = {"tested": False} if mode == "proof" else {"skip": False, "screens": True}
+        values = {"tested": False} if mode == "proof" else {"skip": False, "screens": True, "timer": True}
     for key, value in values.items():
         print(f"{key}={'true' if value else 'false'}")
 

@@ -3,6 +3,13 @@ import SwiftUI
 import WidgetKit
 
 @main
+struct ChangelogWidgetBundle: WidgetBundle {
+  var body: some Widget {
+    ChangelogWidget()
+    FeedTimerLiveActivity()
+  }
+}
+
 struct ChangelogWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: CareWidgetFile.kind, provider: CareWidgetProvider()) { entry in

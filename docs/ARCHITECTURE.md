@@ -40,6 +40,9 @@ flowchart LR
     PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. silent push .-> APNs[APNs]
     APNs -. best-effort wake .-> Other[Other phone: practice catch-up and widget snapshot]
+    Save -->|Verified timer start| LocalTimer[Local Live Activity]
+    Cloud -. nursing push-to-start and channel updates .-> APNs
+    APNs -. timers .-> OtherTimer[Partner Lock Screen and Dynamic Island]
     APNs -. widget reload .-> Widget
     Widget <-->|Widget key; practice times only| Cloud
 ```
@@ -108,7 +111,11 @@ A failed fetch or pending local uploads select the practice snapshot. Care times
 these times “Practice” and shows when the chosen source was updated. Ending sharing clears that snapshot and
 reveals the untouched local snapshot. A push cannot switch the widget out of demo mode.
 Foreground catch-up covers missed wakes.
-Live Activity updates and real-journal sync remain rollout steps.
+The timer uses ActivityKit. Nursing and pumping start locally after a verified write.
+Only practice nursing starts a timer on the other phone. APNs starts it by device
+token and updates it by channel; a local starter receives updates by activity token.
+The extension reads kind from a separate session cache. It never needs a caregiver
+name or the journal. Real-journal sync remains off until the two-phone trial passes.
 The server checks each insert against the member’s assigned caregiver ID.
 Practice samples from before enrollment stay local unless the server already
 has the matching line. A phone never uploads a line on another member’s behalf.
@@ -199,6 +206,32 @@ Verify the warm app opens Today. See
 not count. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
 posterboard editor failed at a different SpringBoard step in each of 3 CI runs;
 the Lock Screen widget stays a manual check until then.
+
+### Capture the feed timer
+
+Nightly `qa-tour` verifies the App Group for its Home Screen widget check.
+Its nursing steps cover start, relaunch with elapsed time,
+and stop after a verified save. The caregiver steps cover practice start, stop and undo.
+Neither test proves SpringBoard presentation or delivery to another phone.
+
+On timer PRs, `ci-ios-screens` runs `bash scripts/capture-feed-timer.sh` after the other
+screenshots. It reuses the shard’s ad-hoc-signed build and verified App Group entitlements.
+The script creates a separate, signed-out iPhone 17 simulator and deletes it on exit.
+`FeedTimerTour` starts synthetic nursing with **No side** and waits for ActivityKit to report
+the session active before going Home. It reads “Feeding” and the advancing elapsed time
+from the expanded Island’s pixels; SpringBoard need not expose the widget’s identifier.
+The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
+The Lock Screen check requires the card’s identifier, “Feeding” and an advancing elapsed time.
+
+Before closing [#288](https://github.com/changelog-app/changelog/issues/288), inspect all four
+PNGs in the `feed-timer-surfaces` artifact for the reviewed build:
+`{light,dark}-live-island.png` and `{light,dark}-live-lock-screen.png`.
+Verify the expanded Island and the lit Lock Screen show the timer, without caregiver names,
+notes, amounts or nursing side. Reject previews, Notification Center, blank or redacted images.
+Keep the run link, commit, simulator model and runtime. Missing images stay pending on #288;
+partial artifacts and passing in-app tests do not meet the screenshot requirement.
+PR #428’s [reviewed run](https://github.com/changelog-app/changelog/actions/runs/50434718066)
+produced no screenshots. Verification of all four surfaces remains pending on #288.
 
 ### Locked-device check for controls
 

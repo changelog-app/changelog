@@ -37,6 +37,9 @@ struct AccountJournalFiles: Sendable {
     defer { if erase { widgetPublisher.resumePublication() } }
     if erase {
       await widgetPublisher.finishPublication()
+      if journal === CareJournal.shared {
+        await FeedTimers.clear(practice: false)
+      }
       try await exports?.eraseExports()
     }
     let sharing = try SharingJournal.select(directory: directory, realJournal: journal)

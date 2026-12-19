@@ -1,6 +1,14 @@
-import { createProviderTokenCache, sendAPNs } from "../_shared/apns.ts";
+import {
+  activityToken,
+  broadcast,
+  channelCreate,
+  channelDelete,
+  createProviderTokenCache,
+  sendAPNs,
+} from "../_shared/apns.ts";
 import { type Kind, payload } from "./payloads.ts";
-import { plan, type PushEvent, targetID, uuid } from "./plan.ts";
+import { activityRoot, plan, type PushEvent, targetID, uuid } from "./plan.ts";
+import { projectSessions, type SessionEvent } from "./session.ts";
 
 type Env = (name: string) => string | undefined;
 type Lease = {
@@ -9,9 +17,50 @@ type Lease = {
   log_id: string;
   line: string | null;
 };
-type Claim = { id: number; kind: Kind };
+type LiveKind =
+  | "channel_create"
+  | "channel_delete"
+  | "la_start"
+  | "la_update"
+  | "la_end";
+type Claim = { id: number; kind: Kind | LiveKind };
+interface LiveTarget {
+  token: string | null;
+  channel: string | null;
+  session: string;
+  by: string;
+  start: number;
+  end: number;
+  deleted: boolean;
+}
+
+function liveRequest(kind: LiveKind, dest: LiveTarget, now: number) {
+  if (kind === "channel_create") return channelCreate();
+  if (kind === "channel_delete") return channelDelete(dest.channel!);
+  if (kind === "la_start") {
+    return activityToken(dest.token!, {
+      kind: "start",
+      startedAtMs: dest.start,
+      sessionID: dest.session,
+      byID: dest.by,
+      channelId: dest.channel!,
+    }, now);
+  }
+  const event = kind === "la_end"
+    ? {
+      kind: "end" as const,
+      startedAtMs: dest.start,
+      endedAtMs: dest.end,
+      deleted: dest.deleted,
+    }
+    : { kind: "update" as const, startedAtMs: dest.start };
+  return dest.token
+    ? activityToken(dest.token, event, now)
+    : broadcast(dest.channel!, event, now);
+}
 const reasons = new Set([
   "BadDeviceToken",
+  "ChannelNotRegistered",
   "Unregistered",
   "DeviceTokenNotForTopic",
   "BadTopic",
@@ -153,18 +202,18 @@ function connect(env: Env, fetcher: typeof fetch) {
     if (!job.planned) {
       const event: PushEvent = JSON.parse(job.line!);
       const target = targetID(event);
-      let targetType: string | undefined;
+      let referenced: PushEvent | undefined;
       if (target) {
         const url = new URL("/rest/v1/events", base);
         url.search = new URLSearchParams({
-          select: "type",
+          select: event.type === "stopUndone" ? "type,line" : "type",
           log_id: `eq.${job.log_id}`,
           id: `eq.${target}`,
         }).toString();
-        const rows = await rest<{ type: string }[]>(url);
-        targetType = rows[0]?.type;
+        const rows = await rest<{ type: string; line?: string }[]>(url);
+        referenced = rows[0]?.line ? JSON.parse(rows[0].line) : rows[0];
       }
-      const { force, widget } = plan(event, targetType);
+      const { force, widget } = plan(event, referenced?.type);
       // A note reclassified as a feed still needs a widget wake when deleted.
       const wakeWidget = widget || (event.type === "correction" &&
         target !== undefined &&
@@ -172,11 +221,33 @@ function connect(env: Env, fetcher: typeof fetch) {
           p_log: job.log_id,
           p_target: target,
         }));
-      await rpc("push_plan", {
+      const args = {
         ...lease,
         p_force: force,
         p_widget: wakeWidget,
-      });
+      };
+      const root = activityRoot(event, referenced);
+      if (root) {
+        const history = await rpc<string[]>("push_activity_history", {
+          p_log: job.log_id,
+          p_root: root,
+        });
+        const session = projectSessions(
+          history.map((line): SessionEvent => JSON.parse(line)),
+          Date.now(),
+        ).find((s) => s.id === root && s.kind === "nursing");
+        await rpc("push_activity_plan", {
+          ...args,
+          p_root: root,
+          p_count: history.length,
+          p_start: session?.start ?? null,
+          p_end: session?.end ?? null,
+          p_reopen: session?.reopen?.id ?? null,
+          p_previous_end: session?.reopen?.previousEnd ?? null,
+        });
+      } else {
+        await rpc("push_plan", args);
+      }
     }
     // Load credentials before claiming. A cache outage cannot consume an attempt.
     const jwt = await provider();
@@ -184,19 +255,23 @@ function connect(env: Env, fetcher: typeof fetch) {
       const claim = await rpc<Claim | null>("push_claim", lease);
       if (!claim) return;
       const attempt = { p_id: claim.id, p_lease: job.lease };
-      const token = await rpc<string | null>("push_validate", attempt);
-      if (!token) continue;
+      const silent = claim.kind === "background" || claim.kind === "widget";
+      const dest = silent
+        ? await rpc<string | null>("push_validate", attempt)
+        : await rpc<LiveTarget | null>("push_activity_validate", attempt);
+      if (!dest) continue;
 
       let status: number | null = null;
       let reason: string | null = null;
+      let channel: string | null = null;
       try {
-        const request = payload(
-          claim.kind,
-          token,
-          Math.floor(Date.now() / 1000),
-        );
+        const now = Math.floor(Date.now() / 1000);
+        const request = silent
+          ? payload(claim.kind as Kind, dest as string, now)
+          : liveRequest(claim.kind as LiveKind, dest as LiveTarget, now);
         const result = await sendAPNs(request, jwt, fetcher);
         status = result.status;
+        channel = result.channelId ?? null;
         if (result.reason) {
           reason = reasons.has(result.reason) ? result.reason : "Other";
         }
@@ -204,14 +279,15 @@ function connect(env: Env, fetcher: typeof fetch) {
         // APNs may have accepted the send before the connection failed.
       }
       // Do not catch a failed acknowledgement and attempt another send.
-      await rpc("push_finish", {
+      await rpc(silent ? "push_finish" : "push_activity_finish", {
         ...attempt,
         p_status: status,
         p_reason: reason,
+        ...(!silent && { p_channel: channel }),
       });
     }
   }
-  async function sweep(kind: "dirty" | "pending") {
+  async function sweep(kind: "dirty" | "pending" | "channels") {
     if (kind === "pending") {
       const url = new URL("/rest/v1/push_jobs", base);
       url.searchParams.set(
@@ -261,7 +337,7 @@ export function createHandler(
       if ("job" in body) {
         worker ??= connect(env, fetcher);
         await worker.run(body.job);
-      } else if (body.sweep !== "channels") {
+      } else {
         worker ??= connect(env, fetcher);
         for (const id of await worker.sweep(body.sweep)) await worker.run(id);
       }

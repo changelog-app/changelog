@@ -1,4 +1,5 @@
 #if DEBUG && targetEnvironment(simulator)
+  import ActivityKit
   import Core
   import SwiftUI
   import WidgetKit
@@ -51,6 +52,7 @@
     }()
 
     static var enabled: Bool { journal != nil }
+    static let capturesTimer = ProcessInfo.processInfo.arguments.contains("-qaTimerCapture")
     static var dayLineFixture: Bool { enabled && defaults.bool(forKey: "qaDayLineFixture") }
     static var failShare: Bool { enabled && defaults.bool(forKey: "qaFailShare") }
 
@@ -185,6 +187,29 @@
       default:
         return nil
       }
+    }
+  }
+
+  struct QATimerProbe: View {
+    let session: UUID
+    @State private var active = false
+
+    var body: some View {
+      Text("Timer status")
+        .font(.system(size: 1))
+        .foregroundStyle(.clear)
+        .accessibilityIdentifier("qaTimerStatus")
+        .accessibilityValue(active ? "active" : "waiting")
+        .task(id: session) {
+          await FeedTimers.drain()
+          while !Task.isCancelled {
+            active = Activity<FeedTimerAttributes>.activities.contains {
+              UUID(uuidString: $0.attributes.sessionID) == session && $0.activityState == .active
+            }
+            if active { return }
+            try? await Task.sleep(for: .milliseconds(250))
+          }
+        }
     }
   }
 

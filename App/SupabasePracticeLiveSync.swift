@@ -4,7 +4,9 @@ import WidgetKit
 extension SupabaseSyncTransport: PracticeListeningTransport {}
 
 extension PracticeLiveSync {
-  convenience init() {
+  convenience init(
+    timers: @escaping ([CareEvent], CaregiverFlow.LiveMembership, UUID?) -> Void
+  ) {
     self.init(
       publish: { events, member, pending in
         let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
@@ -15,6 +17,7 @@ extension PracticeLiveSync {
         WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
         return true
       },
+      reconcileTimers: timers,
       makeTransport: { scope, caregiverID in
         #if DEBUG && targetEnvironment(simulator)
           guard !QAHooks.enabled else { return nil }
