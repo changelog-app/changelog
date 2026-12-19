@@ -36,6 +36,39 @@ struct SettingsTests {
     #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 150)
   }
 
+  @Test func automaticRetainsLegacyIntervalForDowngrade() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(150, forKey: "nextFeedIntervalMinutes")
+    let preferences = SettingsPreferences(defaults: defaults)
+    preferences.fixedInterval = nil
+    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 150))
+    let legacyMinutes = defaults.integer(forKey: "nextFeedIntervalMinutes")
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    let summary = Summary(events: [CareEvent(date: start, kind: .bottle(amount: nil))])
+    #expect(summary.nextFeedEstimate(intervalMinutes: legacyMinutes) == .around(start + 9000))
+  }
+
+  @Test func clockRefreshAdmitsFutureFeedWithoutChangingJournal() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    try await journal.append(CareEvent(date: start, kind: .bottle(amount: nil)))
+    var now = start - 1
+    let store = QuickLogStore(
+      source: .local(journal), widgetPublisher: .disabled, clock: { now })
+    await store.refresh()
+    let summary = try #require(store.summary)
+    #expect(summary.nextFeedStart(after: store.estimateNow) == start)
+    now = start
+    await store.refreshEstimate()
+    #expect(store.summary == summary)
+    #expect(store.estimateNow == start)
+    #expect(summary.nextFeedStart(after: store.estimateNow) == nil)
+  }
+
   @Test func settingsReadAndKeepExistingStoredKeys() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -93,7 +126,7 @@ struct SettingsTests {
     #expect(defaults.object(forKey: "lastBackupSharedAt") as? Date == first)
   }
 
-  @Test func activeRefreshUsesCurrentWidgetPreferencesWithoutAnotherSave() async throws {
+  @Test func livePreferencesUpdateAllSurfacesWithoutAnotherSave() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     let folder = FileManager.default.temporaryDirectory.appending(path: suite)
@@ -120,16 +153,31 @@ struct SettingsTests {
     let events = try await journal.load()
     defaults.set(150, forKey: "nextFeedIntervalMinutes")
     defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
-    await store.refresh()
+    try await waitForEstimate(bottle.date + 150 * 60, probe: probe)
     let updated = try #require(probe.snapshot)
     #expect(updated.nextFeedAround == bottle.date.addingTimeInterval(150 * 60))
     #expect(updated.volumeUnit == .fluidOunces)
 
     defaults.set("automatic", forKey: "nextFeedEstimateMode")
-    await store.refresh()
+    try await waitForEstimate(bottle.date + 120 * 60, probe: probe)
     let automatic = try #require(probe.snapshot)
-    #expect(automatic.nextFeedAround == bottle.date.addingTimeInterval(120 * 60))
+    let summary = try #require(store.summary)
+    let today = summary.nextFeedEstimate(
+      preference: SettingsPreferences(defaults: defaults).estimatePreference,
+      now: store.estimateNow, calendar: .current)
+    #expect(today.basis == .learned)
+    let line = DayLineModel(
+      window: bottle.date..<(bottle.date + 86400), entries: store.entries, runningIDs: [])
+    #expect(line.estimate(today.estimate, isCurrent: true) == automatic.nextFeedAround)
     #expect(try await journal.load() == events)
+  }
+
+  private func waitForEstimate(_ expected: Date, probe: SnapshotProbe) async throws {
+    let deadline = ContinuousClock.now + .seconds(3)
+    while probe.snapshot?.nextFeedAround != expected && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(probe.snapshot?.nextFeedAround == expected)
   }
 
   @Test func diagnosticsContainOnlyAllowedFieldsAndAccountWord() {

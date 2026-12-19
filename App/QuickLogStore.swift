@@ -1,3 +1,4 @@
+import Combine
 import Core
 import Foundation
 import Observation
@@ -33,16 +34,20 @@ final class QuickLogStore {
     return removedEntry
   }
   var entries: [TimelineEntry] { timeline.entries }
-  private(set) var phase: Phase = .unloaded
-  private(set) var estimateNow = Date.now
-  private(set) var summary: Summary? {
+  @ObservationIgnored private var preferenceObserver: AnyCancellable?
+  @ObservationIgnored private var refreshPending = false
+  private(set) var phase: Phase = .unloaded {
     didSet {
-      #if DEBUG && targetEnvironment(simulator)
-        estimateNow = QAHooks.date(.now)
-      #else
-        estimateNow = .now
-      #endif
+      if phase == .ready && refreshPending {
+        refreshPending = false
+        Task { await refreshEstimate() }
+      }
     }
+  }
+  private let clock: () -> Date
+  private(set) var estimateNow: Date
+  private(set) var summary: Summary? {
+    didSet { estimateNow = clock() }
   }
   private(set) var banner: Banner?
   private(set) var resultID: UUID?
@@ -56,8 +61,11 @@ final class QuickLogStore {
   #endif
 
   init(
-    source: Source, widgetPublisher: SnapshotPublisher, accountFiles: AccountJournalFiles? = nil
+    source: Source, widgetPublisher: SnapshotPublisher, accountFiles: AccountJournalFiles? = nil,
+    clock: @escaping () -> Date = { .now }
   ) {
+    self.clock = clock
+    estimateNow = clock()
     switch source {
     case .local(let journal):
       self.journal = journal
@@ -70,6 +78,18 @@ final class QuickLogStore {
       self.session = session
       self.accountFiles = nil
     }
+    preferenceObserver = publisher.observePreferences { [weak self] in
+      Task { @MainActor in await self?.refreshEstimate() }
+    }
+  }
+
+  func refreshEstimate() async {
+    estimateNow = clock()
+    guard phase != .working else {
+      refreshPending = true
+      return
+    }
+    await refresh()
   }
 
   func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {

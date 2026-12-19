@@ -123,7 +123,7 @@
       let store = QuickLogStore(
         source: .local(journal),
         widgetPublisher: defaults.bool(forKey: "qaWidget") ? .live : .disabled,
-        accountFiles: AccountJournalFiles(directory: directory))
+        accountFiles: AccountJournalFiles(directory: directory), clock: { QAHooks.date(.now) })
       store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
       return store
     }

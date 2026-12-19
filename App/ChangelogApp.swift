@@ -46,11 +46,6 @@ private struct LocalJournalRoot: View {
 
 struct PebbleRoot: View {
   private enum Page { case today, timeline, growth }
-  private struct RefreshTrigger: Equatable {
-    let phase: ScenePhase
-    let estimate: EstimatePreference
-    let volumeUnit: VolumeUnit
-  }
 
   @State private var runtime: PracticePushRuntime
   private var store: QuickLogStore { runtime.store }
@@ -120,22 +115,18 @@ struct PebbleRoot: View {
         if QAHooks.enabled { QAProbe(reply: qaReply, announcement: lastFailureAnnouncement) }
       }
     #endif
-    .task(
-      id: RefreshTrigger(
-        phase: scenePhase, estimate: preferences.estimatePreference,
-        volumeUnit: preferences.volumeUnit)
-    ) {
+    .task(id: scenePhase) {
       guard scenePhase == .active else { return }
       #if DEBUG && targetEnvironment(simulator)
         if qaReply == nil { qaReply = await QAHooks.shortcutReply() }
       #endif
-      await store.refresh()
+      await store.refreshEstimate()
     }
     .onReceive(clockChange) { _ in
-      Task { await store.refresh() }
+      Task { await store.refreshEstimate() }
     }
     .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
-      Task { await store.refresh() }
+      Task { await store.refreshEstimate() }
     }
     .task(id: scenePhase == .active ? store.estimateNow : nil) {
       guard scenePhase == .active,
@@ -143,7 +134,7 @@ struct PebbleRoot: View {
       else { return }
       try? await Task.sleep(for: .seconds(max(0, start.timeIntervalSinceNow)))
       guard !Task.isCancelled else { return }
-      await store.refresh()
+      await store.refreshEstimate()
     }
     .task { await BackupFiles.shared.cleanStaleExports() }
     .environment(live)

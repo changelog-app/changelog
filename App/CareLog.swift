@@ -1,3 +1,4 @@
+import Combine
 import Core
 import Foundation
 import Synchronization
@@ -71,6 +72,17 @@ enum CommitResult: Equatable, Sendable {
 }
 
 struct SnapshotPublisher: Sendable {
+  struct Preferences: Equatable, Sendable {
+    let interval: Int?
+    let mode: String?
+    let lastFixed: Int?
+    let volumeUnit: VolumeUnit
+
+    var estimate: EstimatePreference {
+      .decode(interval: interval, mode: mode, lastFixed: lastFixed)
+    }
+  }
+
   private final class PublicationGate: Sendable {
     let activeErases = Mutex(0)
   }
@@ -82,21 +94,30 @@ struct SnapshotPublisher: Sendable {
   let write: @Sendable (WidgetSnapshot) throws -> Void
   var reload: @Sendable () -> Void
   var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
-  var preferences: @Sendable () -> (estimate: EstimatePreference, volumeUnit: VolumeUnit) = {
+  var preferences: @Sendable () -> Preferences = {
     Self.preferences(in: .standard)
   }
   private(set) var enabled = true
   var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
 
-  static func preferences(in defaults: UserDefaults) -> (
-    estimate: EstimatePreference, volumeUnit: VolumeUnit
-  ) {
+  static func preferences(in defaults: UserDefaults) -> Preferences {
     let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
-    let estimate = EstimatePreference.decode(
+    return Preferences(
       interval: defaults.object(forKey: "nextFeedIntervalMinutes") as? Int,
       mode: defaults.string(forKey: "nextFeedEstimateMode"),
-      lastFixed: defaults.object(forKey: "nextFeedLastFixedMinutes") as? Int)
-    return (estimate, unit ?? .milliliters)
+      lastFixed: defaults.object(forKey: "nextFeedLastFixedMinutes") as? Int,
+      volumeUnit: unit ?? .milliliters)
+  }
+
+  func observePreferences(_ refresh: @escaping @Sendable () -> Void) -> AnyCancellable? {
+    guard enabled else { return nil }
+    return NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+      .receive(on: DispatchQueue.main)
+      .map { _ in preferences() }
+      .prepend(preferences())
+      .removeDuplicates()
+      .dropFirst()
+      .sink { _ in refresh() }
   }
 
   static let live = Self(
