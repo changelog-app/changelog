@@ -14,7 +14,7 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 
 <img src="mockups/quick-log/radial-diaper-ring2-light.png" width="170"> <img src="mockups/quick-log/radial-bottle-ring2-night.png" width="170"> <img src="mockups/quick-log/sheet-diaper-light.png" width="170"> <img src="mockups/quick-log/plus-picker-night.png" width="170">
 
-## 1. Decisions (owner)
+## 1. Decisions
 
 | # | Decision | Source |
 |---|---|---|
@@ -31,10 +31,10 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 | D11 | Hiding a button hides it from Today's log buttons and the Quick log widget only. Today, Timeline, "+" and Siri log every kind | owner, chat 2026-12-19 |
 | D12 | Rings, not floating circles: a band with notches; ring 2 concentric outside ring 1 | owner, chat 2026-12-19 |
 | D13 | Log sheets sized to content; Log sits right under the content | owner, chat 2026-12-19 |
-| D14 | Settings › Time shortcuts feed the radial time ring only. The sheet stepper steps 5 min | owner, chat 2026-12-19 |
-| D15 | The widget reads hidden buttons from an App Group `UserDefaults` key, not `WidgetSnapshot` | owner, chat 2026-12-19 |
-| D16 | Long-press on a running Stop: the time ring only | owner, chat 2026-12-19 |
-| D17 | At least one log button stays shown (settings §7) | owner, chat 2026-12-19 |
+| D14 | Settings › Time shortcuts feed the radial time ring only. The sheet stepper steps 5 min | derived from owner's P3 pick, chat 2026-12-19 |
+| D15 | The widget reads hidden buttons from an App Group `UserDefaults` key, not `WidgetSnapshot` | coordinator call under owner delegation (#79, 2026-12-15) |
+| D16 | Long-press on a running Stop: the time ring only | coordinator call under owner delegation (#79, 2026-12-15) |
+| D17 | At least one log button stays shown (settings §7) | coordinator call under owner delegation (#79, 2026-12-15) |
 | D18 | Undo of an open start and the past-feed write are implementer checks (section 12, Q6 and Q7) | owner, chat 2026-12-19 |
 | D19 | Diaper and Nursing menus end with "Earlier…", which opens the sheet | owner, chat 2026-12-19 |
 | D20 | Ring style **T2 "Slim band"**: 10 pt notched band, text-only segments ("Wet", "120", "15m"), the choice filled, no circles. Not chosen: T1 hairline, T3 text on arc. Comparison: `mockups/quick-log/radial-compare.png` | owner, chat 2026-12-19 |
