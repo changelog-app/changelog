@@ -74,7 +74,7 @@ class FastFailTests(unittest.TestCase):
         script = (Path(__file__).resolve().parents[1] / "scripts/ci-ios.sh").read_text()
         runs = [line for line in script.splitlines()
                 if 'xcodebuild "${build_args[@]}"' in line and "build-for-testing" not in line]
-        self.assertEqual(len(runs), 6)  # Group/main suite; test shard; night-AX, dark, contrast, widgets.
+        self.assertEqual(len(runs), 5)  # Test shard; night-AX, dark, contrast, widgets. Merge groups only compile.
         for line in runs:
             self.assertIn('python3 -I "$xcfail" ', line)
-        self.assertEqual(sum('"$xcfail" 1 ' in line for line in runs), 2)  # Unretried: group/main suite, widgets.
+        self.assertEqual(sum('"$xcfail" 1 ' in line for line in runs), 1)  # Unretried: widgets.

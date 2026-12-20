@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # iOS CI shards (coordinator 2026-12-16: PR ci-ios wall time <= 30 min, full coverage; one job took 32-38 min).
-#   ci-ios.sh test      unit tests + light/AX/night capture of $AREAS (PR) or every area (main, FULL=true), or unit tests
-#                       + $AREAS tests without capture (merge group)
-#   ci-ios.sh screens   Home Screen widget capture (PR); main (FULL=true) runs night-AX, dark + Increase Contrast first
+#   ci-ios.sh test      unit tests + light/AX/night capture of $AREAS (PR) or every area (main full suite, FULL=true);
+#                       merge group: unsigned build-for-testing only, no simulator (owner 2026-12-20)
+#   ci-ios.sh screens   Home Screen widget capture (PR); main full suite (FULL=true) runs night-AX, dark + Increase
+#                       Contrast first
 # Owner test-time plan A (coordinator 2026-12-19): $AREAS = `all`, `none` or comma-separated areas from
 # scripts/ci_paths.py; unset → all. Areas, their tests and paths: scripts/screenshot-sets/*.json.
 #   ci-ios.sh extract test|screens    copy each shard's validated screenshots to $RUNNER_TEMP/quick-log-shots
@@ -69,6 +70,14 @@ xcfail="$(dirname "${BASH_SOURCE[0]}")/xcfail.py"
 run_shard() {
   local shard="$1"
   export SHARD="$shard"
+  if [[ "${CAPTURE_QUICK_LOG:-}" != true ]]; then
+    [[ "$shard" == test ]] || { echo "::error::ci-ios-screens captures on pull requests and main only." >&2; exit 1; }
+    # Merge group (owner 2026-12-20): compile app, widgets and every test target, unsigned; tests ran on the PR round
+    # and run again in the main full suite. 100 groups since 12-16: 2 real ci-ios-test failures, 0 in 48 h.
+    xcodebuild -project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile \
+      -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build-for-testing
+    return
+  fi
   pick_simulator
   IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
   echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
@@ -79,15 +88,6 @@ run_shard() {
                  "${simulator_signing_args[@]}")
   else
     build_args+=(CODE_SIGNING_ALLOWED=NO)
-  fi
-  if [[ "${CAPTURE_QUICK_LOG:-}" != true ]]; then
-    [[ "$shard" == test ]] || { echo "::error::ci-ios-screens captures on pull requests and main only." >&2; exit 1; }
-    # Merge group: the PR round's area selection (step 5); capture tests skip themselves here.
-    local skips=() name
-    while IFS= read -r name; do skips+=("QuickLogUITests/$name"); done < <(unselected_tests)
-    python3 -I "$xcfail" 1 xcodebuild "${build_args[@]}" -skip-testing:QATour \
-      ${skips[@]+"${skips[@]/#/-skip-testing:}"} build test
-    return
   fi
   # The image's phone has never run this app on an ephemeral runner: fresh for the journal.
   export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1

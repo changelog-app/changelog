@@ -13,6 +13,7 @@ from .canary import (APP_LOGIN, FILE, FINDING_LABEL, IOS_MARKER, JOBS, LABEL, MA
                      canary_day, finding, finding_body, finding_title, ios_body, ios_canary_day, ios_title, main_red,
                      red_body, red_title, title)
 from . import guardrail_report
+from .. import ci_paths
 from .health_cards import card
 from . import qa_judge
 from .metrics import recent_human_dispatches
@@ -185,23 +186,30 @@ def verdicts(root, run):
 
 
 def red_main(repo):
-    """(sha, run, red jobs) of the newest main push CI run with a red required job that no newer run passed, unless
-    those failures are CI infra (`guardrail_report.infra`; starved runs re-run in `rerun_main`). Else None."""
-    root, seen = f"repos/{repo}", set()
-    for done in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=10")[
-            "workflow_runs"]:
-        if ((done["path"], done["head_branch"], done["event"]) != (CI, "main", "push")
-                or not re.fullmatch(SHA, done["head_sha"])):
+    """(sha, run, red jobs, since) of the newest main CI run (push: ci-core; full-suite dispatch: the iOS shards) with
+    a red required job no newer run passed; since = the newest older run where those jobs passed, else None. Failures
+    that are CI infra (`guardrail_report.infra`; starved runs re-run in `rerun_main`) → None."""
+    root, seen, red = f"repos/{repo}", set(), None
+    for done in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=20")["workflow_runs"]:
+        if (done["path"], done["head_branch"]) != (CI, "main") or not re.fullmatch(SHA, done["head_sha"]):
             raise ValueError("Unexpected CI run")
+        if done["event"] not in ("push", "workflow_dispatch"):
+            continue
         found = verdicts(root, done)
-        red = sorted(job for job, bad in found.items() if bad and job not in seen)
         if red:
-            return None if guardrail_report.infra(lambda _, path: api(f"{root}/{path}"), done) else (
-                done["head_sha"], done["id"], red)
+            if all(found.get(job) is False for job in red[2]):
+                return (*red, done["head_sha"])
+            continue
+        bad = sorted(job for job, failed in found.items() if failed and job not in seen)
+        if bad:
+            if guardrail_report.infra(lambda _, path: api(f"{root}/{path}"), done):
+                return None
+            red = (done["head_sha"], done["id"], bad)
+            continue
         seen |= found.keys()
         if seen >= set(JOBS):
             return None
-    return None
+    return (*red, None) if red else None
 
 
 def open_red_main(repo):
@@ -210,26 +218,49 @@ def open_red_main(repo):
     root, red = f"repos/{repo}", red_main(repo)
     if not red or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
         return None
-    sha, run_id, jobs = red
+    sha, run_id, jobs, since = red
     rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&labels={quote(UNBLOCKER)}&state=all&per_page=100",
                paginate=True)
     known = [(row["state"], found) for row in rows if (found := main_red(row))]
     if any(state == "open" or found[0] == sha for state, found in known):
         return None
-    issue = app_write("POST", f"{root}/issues", {"title": red_title(sha), "body": red_body(sha, run_id, jobs),
+    issue = app_write("POST", f"{root}/issues", {"title": red_title(sha), "body": red_body(sha, run_id, jobs, since),
                                                  "labels": [UNBLOCKER]})
     if main_red(issue) != (sha, run_id):
         raise RuntimeError("Red main idea not verified")
-    post(repo, STATUS, f"`main` CI red at {sha[:7]} ({', '.join(jobs)}, run {run_id}): opened top-priority fix idea "
-                       f"#{issue['number']}.\n\n<!-- factory-main-red:v1:{sha} -->")
+    span = f"since {since[:7]}" if since else "no green run in the last 20"
+    post(repo, STATUS, f"`main` CI red at {sha[:7]} ({', '.join(jobs)}, run {run_id}; {span}): opened top-priority fix "
+                       f"idea #{issue['number']}.\n\n<!-- factory-main-red:v1:{sha} -->")
     return issue["number"]
 
 
 def main_ci(event, payload):
-    """This wake is a completed `main` push CI run."""
+    """This wake is a completed `main` CI run: a push or a dispatch (full suite, nightly)."""
     done = payload.get("workflow_run") or {}
-    return event == "workflow_run" and (done.get("path"), done.get("event"), done.get("head_branch")) == (
-        CI, "push", "main")
+    return (event == "workflow_run" and (done.get("path"), done.get("head_branch")) == (CI, "main")
+            and done.get("event") in ("push", "workflow_dispatch"))
+
+
+FULL_GAP, FULL_TITLE = timedelta(hours=2), "CI full suite"
+
+
+def dispatch_full(repo, now):
+    """Owner 2026-12-20: the full iOS suite (every area and mode, widgets) runs on main tip every 2 h, not per merge
+    (merge groups compile only), and only when a TRIGGERS path changed since the last full run. Doubt → dispatch."""
+    root = f"repos/{repo}"
+    runs = [run for run in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=30")[
+        "workflow_runs"] if run.get("display_title") == FULL_TITLE]
+    head = api(f"{root}/commits/main")["sha"]
+    if runs:
+        last = runs[0]
+        if last["status"] != "completed" or now - timestamp(last["created_at"]) < FULL_GAP or last["head_sha"] == head:
+            return None
+        diff = api(f"{root}/compare/{last['head_sha']}...{head}")
+        if diff.get("status") == "ahead" and len(diff["files"]) < ci_paths.COMPARE_CAP and not ci_paths.touches(
+                ci_paths.names(diff["files"])):
+            return None
+    write_json(f"{root}/actions/workflows/ci.yml/dispatches", "POST", {"ref": "main", "inputs": {"suite": "full"}})
+    return head
 
 
 def dispatch_agent_qa(repo, now):
@@ -584,10 +615,17 @@ def main(argv):
     try:
         with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
             payload = json.load(source)
-        if os.environ.get("SWEEP") == "true" or main_ci(os.environ.get("EVENT"), payload):
+        woke = os.environ.get("SWEEP") == "true" or main_ci(os.environ.get("EVENT"), payload)
+        if woke:
             print(f"Red main fix idea: {open_red_main(repo)}")
     except ERRORS:
+        woke = False
         print("::warning::Red main check skipped.")
+    try:
+        if woke:
+            print(f"Full suite dispatched at: {dispatch_full(repo, now)}")
+    except ERRORS:
+        print("::warning::Full suite dispatch skipped.")
     try:
         if os.environ.get("SWEEP") == "true":
             print(f"Agent QA dispatched at: {dispatch_agent_qa(repo, now)}")

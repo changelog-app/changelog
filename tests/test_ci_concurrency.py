@@ -24,14 +24,16 @@ class CIConcurrencyTests(unittest.TestCase):
         ci = workflow["jobs"]
         self.assertEqual(ci["ci-core"]["if"], "${{ !cancelled() && (github.ref != 'refs/heads/main' || "
                          "(github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}")
-        # Gate on PRs and merge groups only; owner 2026-12-15: no TRIGGERS path → skip. Main push shards run the full
-        # suite once per tree change, one run at a time (owner test-time plan A, coordinator 2026-12-19).
+        # Gate on PRs and merge groups only; owner 2026-12-15: no TRIGGERS path → skip. Owner 2026-12-20: main shards run
+        # only in the 2-hourly full-suite dispatch, one run at a time; main pushes keep ci-core and testflight.
         self.assertEqual(ci["ci-ios"]["if"], "${{ !cancelled() && needs.paths.outputs.skip != 'true' && "
                          "github.ref != 'refs/heads/main' }}")
         for shard in ("ci-ios-test", "ci-ios-screens"):
-            self.assertIn("needs.proof.outputs.full != 'false'", ci[shard]["if"])
+            self.assertIn("github.event_name == 'workflow_dispatch'", ci[shard]["if"])
+            self.assertIn("inputs.suite == 'full'", ci[shard]["if"])
+            self.assertNotIn("'push'", ci[shard]["if"])
             self.assertEqual(ci[shard]["concurrency"], {
-                "group": f"${{{{ github.event_name == 'push' && 'main-{shard}' || format('{shard}-{{0}}', github.run_id) }}}}",
+                "group": f"${{{{ github.event_name == 'workflow_dispatch' && 'main-{shard}' || format('{shard}-{{0}}', github.run_id) }}}}",
                 "cancel-in-progress": False})
         self.assertNotIn("ci-preflight", ci)
         names = [step.get("name") for step in ci["ci-core"]["steps"]]
@@ -64,7 +66,8 @@ class CIConcurrencyTests(unittest.TestCase):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         self.assertNotIn("resolve", jobs)
         self.assertEqual(jobs["release-gate"]["if"],
-                         "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}")
+                         "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' "
+                         "&& inputs.suite != 'full' }}")  # Owner 2026-12-20: the 2-hourly full suite is its own dispatch.
         self.assertIn("github.event_name == 'push'", jobs["testflight"]["if"])  # TestFlight stays per merge.
 
     def test_only_pr_runs_cancel_and_other_runs_have_unique_groups(self):

@@ -221,14 +221,15 @@ class CodeQLFindingTests(unittest.TestCase):
 SHA_A, SHA_B, SHA_C = "a" * 40, "b" * 40, "c" * 40
 
 
-def red_idea(sha=SHA_B, run=2, jobs=("ci-ios-test",), **change):
+def red_idea(sha=SHA_B, run=2, jobs=("ci-ios-test",), since=SHA_A, **change):
     return {"number": 30, "state": "open", "user": APP, "labels": [{"name": c.UNBLOCKER}], "title": c.red_title(sha),
-            "body": c.red_body(sha, run, list(jobs))} | change
+            "body": c.red_body(sha, run, list(jobs), since)} | change
 
 
-def ci_run(n, sha, attempt=1):
-    return {"id": n, "run_attempt": attempt, "head_sha": sha, "path": ".github/workflows/ci.yml",
-            "head_branch": "main", "event": "push", "created_at": "2026-12-16T11:00:00Z"}
+def ci_run(n, sha, event="workflow_dispatch", **change):
+    return {"id": n, "run_attempt": 1, "head_sha": sha, "path": ".github/workflows/ci.yml", "head_branch": "main",
+            "event": event, "created_at": "2026-12-16T11:00:00Z", "status": "completed",
+            "display_title": "CI full suite"} | change
 
 
 def job(name, conclusion, n=1, step="Build and test simulator"):
@@ -237,17 +238,20 @@ def job(name, conclusion, n=1, step="Build and test simulator"):
 
 
 class RedMainTests(unittest.TestCase):
-    """Owner test-time plan A (coordinator 2026-12-19): red `main` CI opens one top-priority fix idea."""
+    """Owner test-time plan A (coordinator 2026-12-19): red `main` CI opens one top-priority fix idea; owner 2026-12-20:
+    the full suite runs every 2 h and the idea names the commits since the last green run."""
 
     def test_only_exact_app_red_main_idea_qualifies_and_reaches_planner(self):
         from scripts.factory.planner import admitted_issue
 
         self.assertEqual(c.main_red(red_idea()), (SHA_B, 2))
+        self.assertEqual(c.main_red(red_idea(since=None)), (SHA_B, 2))
+        self.assertIn(f"Commits since the last green run: `{SHA_A}...{SHA_B}`.", red_idea()["body"])
         self.assertTrue(admitted_issue(c.APP_LOGIN, red_idea(), frozenset({"owner"})))
         body = red_idea()["body"]
         for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": [{"name": c.LABEL}]},
                       {"title": "Fix red main CI"}, {"body": body + "\nextra"}, {"pull_request": {}},
-                      {"body": body.replace("run 2.", "run 3.")},
+                      {"body": body.replace("run 2.", "run 3.")}, {"body": body.replace(f"`{SHA_A}...", f"`{SHA_C}...")},
                       {"body": c.red_body(SHA_B, 2, ["ci-ios-test", "ci-core"])},
                       {"body": c.red_body(SHA_B, 2, ["deploy"])}):
             with self.subTest(spoof=spoof):
@@ -257,7 +261,7 @@ class RedMainTests(unittest.TestCase):
     def check(self, runs, jobs, notes=(), issues=(), halt=False):
         def api(path, **_):
             if "/workflows/ci.yml/runs?" in path:
-                self.assertIn("branch=main&event=push&status=completed", path)
+                self.assertIn("branch=main&status=completed", path)
                 return {"workflow_runs": list(runs)}
             if "/attempts/" in path:
                 return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
@@ -280,18 +284,21 @@ class RedMainTests(unittest.TestCase):
                 patch.dict(os.environ, CANARY_TOKEN="synthetic"):
             return a.open_red_main(REPO), posted
 
-    def test_newest_verdict_per_job_decides_and_superseded_jobs_never_count(self):
-        runs = [ci_run(3, SHA_C), ci_run(2, SHA_B), ci_run(1, SHA_A)]
-        superseded = [job("ci-core", "success"), job("ci-ios-test", "cancelled", step=None),
-                      job("ci-ios-screens", "cancelled", step=None)]
-        jobs = {3: superseded, 2: [job("ci-core", "success"), job("ci-ios-test", "failure", 7),
-                                   job("ci-ios-screens", "success")], 1: [job("ci-ios-test", "success")]}
+    def test_newest_verdict_per_job_decides_and_names_the_commits_since_green(self):
+        runs = [ci_run(5, SHA_C, "push"), ci_run(4, SHA_C, "pull_request"), ci_run(3, SHA_C), ci_run(2, SHA_B),
+                ci_run(1, SHA_A)]
+        superseded = [job("ci-ios-test", "cancelled", step=None), job("ci-ios-screens", "cancelled", step=None)]
+        jobs = {5: [job("ci-core", "success"), job("ci-ios-test", "skipped")], 3: superseded,
+                2: [job("ci-ios-test", "failure", 7), job("ci-ios-screens", "success")],
+                1: [job("ci-ios-test", "success"), job("ci-ios-screens", "success")]}
         opened, posted = self.check(runs, jobs)
         self.assertEqual(opened, 31)
-        self.assertEqual(c.main_red(posted[0] | {"user": APP, "labels": [{"name": c.UNBLOCKER}]}), (SHA_B, 2))
-        self.assertEqual(posted[1], (147, f"`main` CI red at bbbbbbb (ci-ios-test, run 2): opened top-priority fix "
-                                          f"idea #31.\n\n<!-- factory-main-red:v1:{SHA_B} -->"))
-        jobs[3] = [job("ci-core", "success"), job("ci-ios-test", "success"), job("ci-ios-screens", "cancelled", step=None)]
+        issue = posted[0] | {"user": APP, "labels": [{"name": c.UNBLOCKER}]}
+        self.assertEqual((c.main_red(issue), issue["body"]), ((SHA_B, 2), c.red_body(SHA_B, 2, ["ci-ios-test"], SHA_A)))
+        self.assertEqual(posted[1], (147, f"`main` CI red at bbbbbbb (ci-ios-test, run 2; since aaaaaaa): opened "
+                                          f"top-priority fix idea #31.\n\n<!-- factory-main-red:v1:{SHA_B} -->"))
+        self.assertIn("No green run in the last 20.", self.check(runs[:4], jobs)[1][0]["body"])
+        jobs[3] = [job("ci-ios-test", "success"), job("ci-ios-screens", "success")]
         self.assertEqual(self.check(runs, jobs), (None, []))
 
     def test_timeout_counts_and_infra_or_known_idea_or_halt_opens_nothing(self):
@@ -304,15 +311,48 @@ class RedMainTests(unittest.TestCase):
         self.assertEqual(self.check(runs, setup)[0], None)
         red = {3: [job("ci-ios-test", "failure", 7)]}
         self.assertEqual(self.check(runs, red, issues=[red_idea()])[0], None)  # One open at a time.
-        self.assertEqual(self.check(runs, red, issues=[red_idea(SHA_C, 3, state="closed")])[0], None)
+        self.assertEqual(self.check(runs, red, issues=[red_idea(SHA_C, 3, state="closed", since=None)])[0], None)
         self.assertEqual(self.check(runs, red, issues=[red_idea(state="closed")])[0], 31)
         self.assertEqual(self.check(runs, red, halt=True)[0], None)
 
-    def test_runs_on_main_push_ci_wakes_only(self):
+    def test_wakes_on_main_ci_runs_only(self):
         done = {"path": ".github/workflows/ci.yml", "event": "push", "head_branch": "main"}
         self.assertTrue(a.main_ci("workflow_run", {"workflow_run": done}))
+        self.assertTrue(a.main_ci("workflow_run", {"workflow_run": done | {"event": "workflow_dispatch"}}))
         self.assertFalse(a.main_ci("workflow_run", {"workflow_run": done | {"event": "pull_request"}}))
         self.assertFalse(a.main_ci("issues", {"workflow_run": done}))
+
+    def dispatch(self, runs, files=(), status="ahead"):
+        sent = []
+        def api(path, **_):
+            if "/workflows/ci.yml/runs?" in path:
+                self.assertIn("branch=main&event=workflow_dispatch", path)
+                return {"workflow_runs": list(runs)}
+            if path.endswith("/commits/main"):
+                return {"sha": SHA_C}
+            if "/compare/" in path:
+                self.assertTrue(path.endswith(f"/compare/{SHA_A}...{SHA_C}"), path)
+                return {"status": status, "files": [{"filename": f} for f in files]}
+            raise AssertionError(path)
+        with patch.object(a, "api", api), patch.object(a, "write_json", lambda p, m, b: sent.append((p, b))):
+            return a.dispatch_full(REPO, NOW), sent
+
+    def test_full_suite_every_2_h_only_when_main_changed_since_the_last_full_run(self):
+        old = "2026-12-16T09:30:00Z"  # 2.5 h before NOW.
+        dispatched = (SHA_C, [(f"repos/{REPO}/actions/workflows/ci.yml/dispatches",
+                               {"ref": "main", "inputs": {"suite": "full"}})])
+        self.assertEqual(self.dispatch([]), dispatched)  # Never ran.
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], ["App/QuickLogView.swift"]), dispatched)
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], ["docs/PRODUCT.md"]), (None, []))
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], ["docs/a.md"], "diverged"), dispatched)
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A)], ["App/QuickLogView.swift"]), (None, []))  # 1 h ago.
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old, status="in_progress")]), (None, []))
+        self.assertEqual(self.dispatch([ci_run(1, SHA_C, created_at=old, conclusion="failure")]), (None, []))
+        nightly = ci_run(2, SHA_C, display_title="CI")
+        self.assertEqual(self.dispatch([nightly, ci_run(1, SHA_A, created_at=old)], ["App/A.swift"]), dispatched)
+        workflow = load_workflow(WORKFLOWS / "ci.yml")
+        self.assertEqual(workflow["true"]["workflow_dispatch"]["inputs"]["suite"]["options"], ["nightly", "full"])
+        self.assertEqual(workflow["run-name"], f"${{{{ inputs.suite == 'full' && '{a.FULL_TITLE}' || '' }}}}")
 
 
 class NightlyTests(unittest.TestCase):

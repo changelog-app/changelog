@@ -1,12 +1,20 @@
 name: CI
+# The 2-hourly main full suite (owner 2026-12-20) is findable by title: scripts/factory/autonomy.py dispatch_full.
+run-name: ${{ inputs.suite == 'full' && 'CI full suite' || '' }}
 on:
   push:
     branches: [main]
   pull_request:
   merge_group:
     types: [checks_requested]
-  # Nightly main dispatch (autonomy wake, owner 2026-12-18 Mac budget) runs `build` + `qa-tour`.
+  # Main dispatches from the autonomy wake: nightly `build` + `qa-tour` (owner 2026-12-18 Mac budget), or the full iOS
+  # suite every 2 h when main changed since the last full run (owner 2026-12-20).
   workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [nightly, full]
+        default: nightly
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
@@ -167,13 +175,13 @@ jobs:
   # Two macOS shards run in parallel; required `ci-ios` passes only when both did (ruleset unchanged).
   ci-ios-test:
     name: ci-ios-test
-    # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture light + night of the areas their paths touch;
-    # main push captures every area (`proof` full: TRIGGERS changed since the last main full pass). One main run at a
-    # time; a newer main push replaces the pending one. Owner 2026-12-15: no TRIGGERS path → skip (PR, merge group).
-    needs: [proof, paths]
-    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.full != 'false')) }}
+    # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture light + night of the areas their paths touch.
+    # Owner 2026-12-20: merge groups compile only; every area and mode runs in the 2-hourly main full suite (dispatch
+    # `suite: full`), never per merge. Owner 2026-12-15: no TRIGGERS path → skip (PR, merge group).
+    needs: [paths]
+    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'full')) }}
     concurrency:
-      group: ${{ github.event_name == 'push' && 'main-ci-ios-test' || format('ci-ios-test-{0}', github.run_id) }}
+      group: ${{ github.event_name == 'workflow_dispatch' && 'main-ci-ios-test' || format('ci-ios-test-{0}', github.run_id) }}
       cancel-in-progress: false
     runs-on: xcode-27
     env:
@@ -204,13 +212,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CAPTURE_QUICK_LOG: ${{ github.event_name != 'merge_group' }}
           AREAS: ${{ needs.paths.outputs.areas }}
-          FULL: ${{ github.event_name == 'push' }}
+          FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
         if: github.event_name != 'merge_group' && needs.paths.outputs.areas != 'none'
         env:
           AREAS: ${{ needs.paths.outputs.areas }}
-          FULL: ${{ github.event_name == 'push' }}
+          FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh extract test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'merge_group' && needs.paths.outputs.areas != 'none'
@@ -236,11 +244,11 @@ jobs:
   ci-ios-screens:
     name: ci-ios-screens
     # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture widgets only, when a WIDGETS path changed
-    # (scripts/ci_paths.py); main push adds night-AX, dark and Increase Contrast. Never on merge groups.
-    needs: [proof, paths]
-    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.widgets != 'false') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.full != 'false')) }}
+    # (scripts/ci_paths.py); the main full suite adds night-AX, dark and Increase Contrast. Never on merge groups.
+    needs: [paths]
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.widgets != 'false') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite == 'full')) }}
     concurrency:
-      group: ${{ github.event_name == 'push' && 'main-ci-ios-screens' || format('ci-ios-screens-{0}', github.run_id) }}
+      group: ${{ github.event_name == 'workflow_dispatch' && 'main-ci-ios-screens' || format('ci-ios-screens-{0}', github.run_id) }}
       cancel-in-progress: false
     runs-on: xcode-27
     env:
@@ -265,11 +273,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CAPTURE_QUICK_LOG: "true"
-          FULL: ${{ github.event_name == 'push' }}
+          FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh screens
       - name: Extract synthetic screenshots
         env:
-          FULL: ${{ github.event_name == 'push' }}
+          FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh extract screens
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -281,7 +289,7 @@ jobs:
       - name: Export failure screenshots
         if: failure()
         env:
-          FULL: ${{ github.event_name == 'push' }}
+          FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh failures screens
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -295,7 +303,7 @@ jobs:
 
   ci-ios:
     name: ci-ios
-    # Required on PRs and merge groups. Main push: red shards open a fix idea (scripts/factory/autonomy.py).
+    # Required on PRs and merge groups. Main full suite: red shards open a fix idea (scripts/factory/autonomy.py).
     needs: [paths, ci-ios-test, ci-ios-screens]
     if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && github.ref != 'refs/heads/main' }}
     runs-on: ubuntu-24.04
@@ -331,12 +339,11 @@ jobs:
       contents: read
     outputs:
       tested: ${{ steps.proof.outputs.tested }}
-      full: ${{ steps.proof.outputs.full }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Find a merge-group ci-ios pass for this SHA and the last main full pass
+      - name: Find a merge-group ci-ios pass for this SHA
         id: proof
         env:
           GH_TOKEN: ${{ github.token }}
@@ -393,7 +400,7 @@ jobs:
     # day by the controller's autonomy wake (Actions cron is unreliable); #147 line if none ran in 26 h. Main pushes
     # keep testflight per merge. Was 881 + 542 Mac-min/day per push.
     needs: [testflight]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite != 'full' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -785,8 +792,8 @@ jobs:
 
   testflight:
     # Owner decision 2026-12-14: TestFlight install path. Missing settings fail the job; never a silent skip (#338 outage).
-    # Upload only a tested tree: merge-group ci-ios passed on this SHA. Coordinator 2026-12-19: never waits for the main
-    # full suite (a dark or AX5 glitch may reach one build; a red main opens a fix idea). No proof → no upload (1 of 60).
+    # Upload only a tested tree: merge-group ci-ios (compile) passed on this SHA. Owner 2026-12-19/20: never waits for
+    # the main full suite (a glitch may reach a build; a red full run opens a fix idea). No proof → no upload (1 of 60).
     needs: [proof]
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() &&

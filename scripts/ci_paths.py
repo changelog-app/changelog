@@ -2,8 +2,7 @@
 
 skip:  pull_request / merge_group → `skip=true` only when no changed path is in TRIGGERS.
 proof: main push → `tested=true` (TestFlight may upload) when the merge group for this SHA passed ci-ios, or skipped it
-       and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed. `full=false` only when a
-       main ancestor's full suite passed (both shards) and nothing in TRIGGERS changed since.
+       and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed.
 debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-12-17: 878 Mac-min in 2 days went
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
@@ -11,7 +10,7 @@ debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-1
 areas, widgets: owner test-time plan A (coordinator 2026-12-19). PR rounds capture light + night only for UI areas
        whose paths changed (scripts/screenshot-sets/*.json `area` + `paths`); a changed path no area claims → `all`;
        NO_AREA paths select none. ci-ios-screens captures widgets only for WIDGETS paths. Dark, Increase Contrast,
-       night AX5 and untouched areas run on the main push (`full`).
+       night AX5 and untouched areas run in the 2-hourly main full suite (owner 2026-12-20).
 Never exits non-zero: a failed job would count as a red CI round.
 """
 
@@ -47,7 +46,6 @@ WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/Pebble/Pebbl
            "scripts/require-xcode.sh", "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh",
            "scripts/app-group.sh")
 SETS = Path(__file__).resolve().parent / "screenshot-sets"
-SHARDS = ("ci-ios-test", "ci-ios-screens")
 
 
 def hit(path, patterns):
@@ -58,12 +56,10 @@ def touches(paths):
     return any(hit(path, TRIGGERS) for path in paths)
 
 
-def gh(path, paginate=True):
-    """Response pages: every page, or the first only."""
-    flags = ["--paginate", "--slurp"] if paginate else []
-    out = subprocess.run(["gh", "api", *flags, f"repos/{os.environ['GH_REPO']}/{path}"],
+def gh(path):
+    out = subprocess.run(["gh", "api", "--paginate", "--slurp", f"repos/{os.environ['GH_REPO']}/{path}"],
                          check=True, capture_output=True, text=True, timeout=60).stdout
-    return json.loads(out) if paginate else [json.loads(out)]
+    return json.loads(out)
 
 
 def names(files):
@@ -245,21 +241,6 @@ def ios(run_id):
     return [j["conclusion"] for j in jobs if j["name"] == "ci-ios"]
 
 
-def full():
-    """Main push runs the full suite unless an ancestor's full suite passed and no TRIGGERS path changed since."""
-    sha = os.environ["HEAD_SHA"]
-    # Any status: a run's shards can pass while its testflight still uploads.
-    [page] = gh("actions/workflows/ci.yml/runs?event=push&branch=main&per_page=30", paginate=False)
-    for run in page["workflow_runs"]:
-        if run["head_sha"] == sha:
-            continue
-        jobs = [j for page in gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100") for j in page["jobs"]]
-        if sorted(j["conclusion"] for j in jobs if j["name"] in SHARDS) == ["success", "success"]:
-            paths = changed(run["head_sha"], sha)
-            return paths is None or touches(paths)
-    return True
-
-
 def proof():
     sha = os.environ["HEAD_SHA"]
     groups = [r for page in gh(f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}&per_page=20")
@@ -284,8 +265,8 @@ def main(mode):
     if mode == "debounce":
         debounce()
         return
-    checks = {"tested": proof, "full": full} if mode == "proof" else {"paths": changed_paths}
-    doubt = {"tested": False, "full": True, "paths": None}
+    checks = {"tested": proof} if mode == "proof" else {"paths": changed_paths}
+    doubt = {"tested": False, "paths": None}
     values = {}
     for key, check in checks.items():
         try:

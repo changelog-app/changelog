@@ -43,7 +43,7 @@ class CiPathsTests(unittest.TestCase):
                 self.assertIs(ci_paths.touches(paths), hit)
 
     def run_mode(self, mode, responses, **env):
-        def gh(path, paginate=True):
+        def gh(path):
             for prefix, value in responses.items():
                 if path.startswith(prefix):
                     return value(path) if callable(value) else value
@@ -102,21 +102,6 @@ class CiPathsTests(unittest.TestCase):
         with patch.object(ci_paths, "registry", side_effect=ValueError):
             self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "areas=all"])
 
-    def test_main_runs_the_full_suite_unless_a_full_pass_saw_this_tree(self):
-        sha, full, partial = "c" * 40, "a" * 40, "b" * 40
-        def jobs(test, screens):
-            return [{"jobs": [{"name": "ci-ios-test", "conclusion": test}, {"name": "ci-ios-screens", "conclusion": screens}]}]
-        def responses(files):
-            runs = [{"id": 4, "head_sha": sha}, {"id": 2, "head_sha": partial}, {"id": 3, "head_sha": full}]
-            return {"actions/workflows/ci.yml/runs?event=push": [{"workflow_runs": runs}],
-                    "actions/workflows/ci.yml/runs?event=merge_group": [{"workflow_runs": []}],
-                    "actions/runs/4/": jobs("success", "success"), "actions/runs/2/": jobs("success", "cancelled"),
-                    "actions/runs/3/": jobs("success", "success"), f"compare/{full}...{sha}": [{"status": "ahead", "files": files}]}
-        env = {"HEAD_SHA": sha}
-        self.assertEqual(self.run_mode("proof", responses([{"filename": "docs/a.md"}]), **env), ["tested=false", "full=false"])
-        self.assertEqual(self.run_mode("proof", responses([{"filename": "App/a.swift"}]), **env), ["tested=false", "full=true"])
-        self.assertEqual(self.run_mode("proof", {}, **env), ["tested=false", "full=true"])  # API doubt → full suite.
-
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
         sha, tested = "c" * 40, "a" * 40
         def jobs(conclusion):
@@ -129,7 +114,7 @@ class CiPathsTests(unittest.TestCase):
             return {"actions/workflows/ci.yml/runs": runs, "actions/runs/1/": jobs(group), "actions/runs/2/": jobs("failure"),
                     "actions/runs/3/": jobs("success"), f"compare/{tested}...{sha}": [{"status": "ahead", "files": files}]}
         env = {"HEAD_SHA": sha}
-        tested = lambda group, files: self.run_mode("proof", responses(group, files), **env)[0]  # noqa: E731
+        tested = lambda group, files: self.run_mode("proof", responses(group, files), **env)  # noqa: E731
         self.assertEqual(tested("success", []), "tested=true")
         self.assertEqual(tested("skipped", [{"filename": "docs/a.md"}]), "tested=true")
         self.assertEqual(tested("skipped", [{"filename": "App/a.swift"}]), "tested=false")

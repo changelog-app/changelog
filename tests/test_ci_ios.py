@@ -123,25 +123,22 @@ printf '%s\\n' "$@" >> build-args
             delays = (root / "delays").read_text().splitlines() if (root / "delays").exists() else []
             args = [a.replace(directory, "/runner-temp") for a in
                     ((root / "build-args").read_text().splitlines() if (root / "build-args").exists() else [])]
-            return result, int((root / "polls").read_text()), delays, args
+            polls = int((root / "polls").read_text()) if (root / "polls").exists() else 0
+            return result, polls, delays, args
 
     def assert_build(self, args, device):
-        self.assertEqual(args, [
+        self.assertEqual(args[:9], [
             "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
-            "-destination", f"platform=iOS Simulator,id={device['udid']}",
-            "CODE_SIGNING_ALLOWED=NO", "-skip-testing:QATour", "build", "test",
+            "-destination", f"platform=iOS Simulator,id={device['udid']}", "CODE_SIGNING_ALLOWED=NO", "build-for-testing",
         ])
 
-    def test_merge_group_runs_the_pr_round_area_selection(self):
-        # Coordinator 2026-12-19, step 5: same selection as the PR head, never the full suite.
-        image = phone("iPhone 17", 1)
-        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [image]}}, AREAS="Backup,Settings")
+    def test_merge_group_compiles_only(self):
+        # Owner 2026-12-20: unsigned build of app, widgets and every test target; no simulator, no tests.
+        result, polls, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, AREAS="Settings")
         self.assertEqual(result.returncode, 0, result.stderr)
-        skips = [a for a in args if a.startswith("-skip-testing:")]
-        self.assertEqual(skips[0], "-skip-testing:QATour")
-        self.assertIn("-skip-testing:QuickLogUITests/QuickLogScreenshotTests/testTodayLight", skips)
-        self.assertNotIn("-skip-testing:QuickLogUITests/QuickLogScreenshotTests/testSettingsLight", skips)
-        self.assertEqual(args[-2:], ["build", "test"])
+        self.assertEqual((polls, args), (0, [
+            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
+            "-destination", "generic/platform=iOS Simulator", "CODE_SIGNING_ALLOWED=NO", "build-for-testing"]))
 
     def test_prefers_iphone_17_on_newest_matching_ios_runtime(self):
         preferred = phone("iPhone 17", 1)
@@ -149,7 +146,7 @@ printf '%s\\n' "$@" >> build-args
             IOS + "27-9": [phone("iPhone 17", 2)],
             IOS + "27-10": [phone("iPad Pro", 3), preferred],
             IOS + "28-0": [phone("iPhone 17", 4, available=False), phone("iPhone 18", 5)],
-        }})
+        }}, capture=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((polls, delays), (1, []))
         self.assert_build(args, preferred)
@@ -311,7 +308,7 @@ printf '%s\\n' "$@" >> build-args
         result, polls, delays, args = self.run_build(None, {"devices": {}}, {"devices": {
             "com.apple.CoreSimulator.SimRuntime.tvOS-27-0": [phone("iPhone 17", 2)],
             IOS + "27-5": [phone("iPad Pro", 3), fallback, phone("iPhone 17 Pro", 4)],
-        }})
+        }}, capture=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((polls, delays), (3, ["5", "10"]))
         self.assert_build(args, fallback)
@@ -319,13 +316,13 @@ printf '%s\\n' "$@" >> build-args
     def test_fails_with_runtime_inventory_without_starting_build(self):
         result, polls, delays, args = self.run_build({}, {"devices": {}}, {
             "devices": {IOS + "27-10": [phone("iPad Pro", 1)]},
-        })
+        }, capture=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((polls, delays, args), (3, ["5", "10"], []))
         self.assertIn("No available iOS 27 iPhone simulator found after 3 attempts", result.stderr)
         self.assertIn("iOS 27.10 (fixture runtime)", result.stderr)
         # Owner decision 2026-12-17: iOS 27 only; an iOS 26 iPhone never stands in.
-        result, polls, _, args = self.run_build(*[{"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}] * 3)
+        result, polls, _, args = self.run_build(*[{"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}] * 3, capture=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((polls, args), (3, []))
 
@@ -541,7 +538,7 @@ esac
 class QATourManifestTests(unittest.TestCase):
     def test_required_ios_leaves_tour_to_dedicated_job(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
-        self.assertEqual(SCRIPT.read_text().count("-skip-testing:QATour"), 2)
+        self.assertEqual(SCRIPT.read_text().count("-skip-testing:QATour"), 1)  # Merge groups compile only.
         for shard in ("test", "screens"):
             build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
             self.assertNotIn("CAPTURE_QA_TOUR", build["env"])

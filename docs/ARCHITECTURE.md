@@ -598,7 +598,7 @@ Owner ideas still use gh-aw sanitized text.
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
-capture: PR rounds touched areas only, `main` every area; merge groups run the PR round's areas, capture skipped) and
+capture: PR rounds touched areas only, the main full suite every area; merge groups compile only) and
 `ci-ios-screens` (PR: Home Screen widget capture, widget paths only; `main`: night-AX, dark, Increase Contrast, then
 widgets last, since its appearance switch left later launches light; never merge groups). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
@@ -635,9 +635,14 @@ night capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.j
 area; `NO_AREA` (unit and Core tests, Controls, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
 capture plumbing). Dark, Increase Contrast, night
-AX5 and untouched areas: `main` push only. `proof` `full=false` only when a main ancestor's shards both passed and no
-TRIGGERS path changed since; per-shard concurrency keeps one main run and the newest pending one (an older pending
-never starts). Red main shard → fix idea; `testflight` never waits for it.
+AX5 and untouched areas: main full suite only. Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
+2 real `ci-ios-test` failures, 0 in 48 h): merge groups compile only (`ci-ios-test` = unsigned `build-for-testing` of
+app, widgets and every test target for a generic simulator, no boot, no tests; #470's tested-head skip skips it too).
+Main pushes run `ci-core` + `testflight` only. Full suite (every area and mode, widgets) = ci.yml dispatch
+`suite: full` (title "CI full suite") from the controller's autonomy wake (`autonomy.dispatch_full`, sweep or main CI
+wake; Actions cron is unreliable): ≥2 h after the last full run, only when main changed TRIGGERS since it, never while
+one runs; per-shard concurrency keeps one. Red full run → fix idea naming the commits since the last green run;
+`testflight` never waits for it.
 Light and night captures run one test per area (coordinator 2026-12-19, step 3; `AreaScreenshotTests.swift`):
 Today (with its AX5 pass), Timeline (corrections, entries, AX entries), Timers, Practice, FailedSave, Settings
 (with Account), DayLine. Seeded areas start from the shared synthetic journal. `ci-ios.sh extract` gathers each
@@ -655,7 +660,12 @@ TestFlight proof
 (coordinator 2026-12-15): job `proof` finds a merge-group CI run on the same SHA whose `ci-ios` passed (or skipped,
 with no `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed). `testflight` uploads only with it (one
 at a time, newest pending wins), beside the main full suite (coordinator 2026-12-19: a dark or AX5 glitch may reach
-one build). No proof (1 of 60 main pushes) → no upload; next proven push uploads. Gate `ci-ios` skips main. Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core`/`ci-ios-test`/`ci-ios-screens`; superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main push CI wake or sweep) opens one App `factory:unblocker` fix idea (exact shape verified like the canary; one open at a time, never twice per SHA) + one #147 line; assignment takes it first.
+one build). No proof (1 of 60 main pushes) → no upload; next proven push uploads. Gate `ci-ios` skips main.
+Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core` (push) and
+`ci-ios-test`/`ci-ios-screens` (full-suite dispatch); superseded never-started jobs and CI infra (`guardrail_report.infra`)
+don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
+since the newest run where those jobs passed (owner 2026-12-20; exact shape verified like the canary; one open at a
+time, never twice per SHA) + one #147 line; assignment takes it first.
 Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
