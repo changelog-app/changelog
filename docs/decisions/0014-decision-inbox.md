@@ -19,7 +19,7 @@ source-issue commands, inbox link in digest.
 ## Consequences
 Each answer stays bound to its source issue and is revalidated before
 assignment. Batching must not bypass a required decision.
-[#51](https://github.com/kivarsha/changelog/pull/51) merged inbox, reaction
+[#51](https://github.com/changelog-app/changelog/pull/51) merged inbox, reaction
 polling and source commands. [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753)
 moved polling and `/decide` handling into the controller, recording choices
 on the source issue without a separate assignment workflow. Phone push
