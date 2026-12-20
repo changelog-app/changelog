@@ -657,9 +657,9 @@ job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture: PR rounds their share of touched areas, the main full suite every area; merge groups compile only) and
 `ci-ios-screens` (PR: its share of touched areas, then widgets for widget paths; `main` full suite: night-AX, dark,
 Increase Contrast, then widgets last, since its appearance switch left later launches light; never merge groups).
-PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, LogSheets, DayLine, Practice, Backup on screens
-(~25 min), the rest on test (~24 min with unlisted tests); one shard held all of them in 54 min (#491 run
-50627281217), and 19 of the last 21 iOS PRs touched every area. Balance: with both night tests in
+PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, DayLine, Practice, Backup on screens (~28 min),
+the rest on test with unlisted tests (~37 min); one shard held all of them in 54 min (#491 run 50627281217), and 19
+of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
 (`ci-ios-test` 90 min, `ci-ios-screens` 85: #398 test hit 60:00 and #397 screens 50:03, each in a passing retry;
