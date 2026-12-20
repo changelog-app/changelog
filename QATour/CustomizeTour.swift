@@ -35,6 +35,7 @@ extension ShippedFlowsTests {
       tour.step("widget-quick-log-pump-hidden", audit: true, flow: "widget") {
         try checkWidgetPumpHidden(in: tour, mode: mode, suite: suite)
       }
+      if mode == "light" { hiddenPumpRemainsLoggable(tour, suite: suite) }
       tour.step("today-bottle-hidden-nursing") {
         tour.launch(mode, hour: "12", extra: suite)
         try tour.press(app.buttons["settings"])
@@ -50,6 +51,21 @@ extension ShippedFlowsTests {
         try tour.check(!app.buttons["logBottle"].exists, "Bottle still shows")
         try tour.check(app.buttons["logPump"].exists, "Pump did not return")
       }
+    }
+  }
+
+  @MainActor
+  private func hiddenPumpRemainsLoggable(_ tour: QATour, suite: [String]) {
+    let app = tour.app
+    tour.step("today-hidden-pump-logging") {
+      tour.launch("light", hour: "12", extra: suite)
+      try tour.require(app.buttons["logBottle"])
+      try tour.check(!app.buttons["logPump"].exists, "Pump was not hidden")
+      try tour.press(app.buttons["logAnything"])
+      try tour.require(app.buttons["logPicker.pump"])
+      tour.launch("light", extra: suite + ["-qaShortcut", "pump"])
+      try tour.requireProbe("reply=Pump saved.")
+      try tour.require(app.buttons["stopPumping"])
     }
   }
 

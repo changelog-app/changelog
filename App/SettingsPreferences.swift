@@ -66,8 +66,9 @@ struct SettingsPreferences: DynamicProperty {
 
 @MainActor
 struct ShortcutSettings: DynamicProperty {
-  @AppStorage("quickLogShortcutMinutes", store: LogButtonDefaults.qaSuite) private var stored = ""
-  @AppStorage("timeRingEnabled", store: LogButtonDefaults.qaSuite) var ringEnabled = true
+  @AppStorage(LogButtonDefaults.shortcutKey, store: LogButtonDefaults.qaSuite)
+  private var stored = ""
+  @AppStorage(LogButtonDefaults.ringKey, store: LogButtonDefaults.qaSuite) var ringEnabled = true
 
   var value: TimeShortcutPreferences {
     TimeShortcutPreferences(stored: stored, ringEnabled: ringEnabled)
@@ -82,13 +83,13 @@ struct ShortcutSettings: DynamicProperty {
 
 @MainActor
 struct LogDrawerSettings: DynamicProperty {
-  @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = ""
-  @State private var locked: LogButtonPreferences?
+  @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = Data()
+  @State private var lock = LogDrawerPreferenceLock()
 
-  var value: LogButtonPreferences { locked ?? LogButtonPreferences(stored: stored) }
+  var value: LogButtonPreferences { lock.resolve(LogButtonPreferences(stored: stored)) }
 
   func track(_ running: Set<LogButtonKind>) {
-    locked = running.isEmpty ? nil : value
+    lock.track(running, stored: LogButtonPreferences(stored: stored))
   }
 
   static func running(in summary: Summary?) -> Set<LogButtonKind> {

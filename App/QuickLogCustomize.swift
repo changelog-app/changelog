@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 struct QuickLogCustomize: View {
-  @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = ""
+  @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = Data()
   private var shortcuts = ShortcutSettings()
 
   var body: some View {
@@ -33,7 +33,7 @@ struct QuickLogCustomize: View {
 }
 
 private struct LogButtonsSettings: View {
-  @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = ""
+  @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = Data()
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -63,32 +63,34 @@ private struct LogButtonsSettings: View {
   }
 
   private var preview: some View {
-    VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.headerGap) {
+    typealias Preview = Pebble.Size.LogButtonPreview
+    return VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.headerGap) {
       Text("PREVIEW")
         .font(Pebble.TypeStyle.sectionHeader)
         .tracking(Pebble.TypeStyle.sectionHeaderTracking)
         .foregroundStyle(palette.textSecondary)
         .padding(.leading, Pebble.Size.SettingsGroup.headerLeading)
-      VStack(spacing: 10) {
+      VStack(spacing: Preview.gap) {
         let rows = typeSize.isAccessibilitySize ? preference.shown.map { [$0] } : preference.rows()
         ForEach(rows, id: \.self) { row in
-          HStack(spacing: 10) {
+          HStack(spacing: Preview.gap) {
             ForEach(row, id: \.self) { kind in
               HStack(spacing: 6) {
-                Image(kind.glyph).resizable().scaledToFit().frame(width: 20, height: 20)
+                Image(kind.glyph).resizable().scaledToFit()
+                  .frame(width: Preview.glyph, height: Preview.glyph)
                   .foregroundStyle(palette.logButtonGlyph)
                 Text(kind.title).font(Pebble.TypeStyle.pillLabel)
                   .foregroundStyle(palette.logButtonLabel)
               }
               .padding(.horizontal, 6)
-              .frame(maxWidth: .infinity, minHeight: 44)
-              .pebbleRaised(radius: 22, fill: palette.logButtonFill)
+              .frame(maxWidth: .infinity, minHeight: Preview.buttonHeight)
+              .pebbleRaised(radius: Preview.buttonHeight / 2, fill: palette.logButtonFill)
             }
           }
         }
       }
-      .padding(14)
-      .pebbleRecessed(radius: 26)
+      .padding(Preview.padding)
+      .pebbleRecessed(radius: Preview.radius)
     }
   }
 
@@ -138,8 +140,8 @@ private struct LogButtonsSettings: View {
   private func change(_ edit: (inout LogButtonPreferences) -> Void) {
     var next = preference
     edit(&next)
-    guard next != preference else { return }
-    stored = next.stored
+    guard next != preference, let encoded = try? next.encoded() else { return }
+    stored = encoded
     WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.quickLogKind)
   }
 }

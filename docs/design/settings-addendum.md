@@ -180,6 +180,7 @@ Pushed from Customize. Inline title "Log buttons", system back button. Mockups: 
 
 Rules:
 - At least one button stays shown. Disable the last shown button's switch.
+- Erase this iPhone resets Log buttons and Time shortcuts to defaults.
 - A running session always shows its Stop in its slot, even if its button is hidden (pump addendum §2).
 - Reorder: drag the handle. Implementer's call between `List` with `.onMove` and a custom drag; keep the Pebble rows.
 - Today's grid: slots are pairs in the user's order. A hidden button's row partner spans its row; two or fewer shown sit in one row ([quick-log addendum](quick-log-addendum.md) §5.1, owner D9).

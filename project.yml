@@ -205,6 +205,7 @@ targets:
       - Shared/VolumeText.swift
       - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
+      - Shared/LogButtonDefaults.swift
       - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareDetailsView.swift
       - Widgets/CareWidgetLockScreen.swift

@@ -280,7 +280,7 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
 ### 5.4 Quick log widget (widgets addendum §6)
 
 - **Medium:** instant row Bottle, Wet, Dirty; session row Nursing, Pump; hidden kinds drop out; each row splits evenly. Diaper hidden removes Wet and Dirty. The widget keeps these rows; within a row it follows the user's order.
-- **Small:** up to four tiles. Default order: Nursing, Bottle, Wet, Dirty, Pump. Keep running Stops before filling the remaining tiles.
+- **Small:** keep running Stops, then fill up to four tiles from visible Nursing, Bottle, Wet, Dirty, Pump in that priority. Display selected tiles in the user's order; the default display uses the same priority.
 - A running hidden session still shows Stop.
 - Source: an App Group `UserDefaults` key written by Settings (D15). Not in `WidgetSnapshot`, so [ADR 0002](../decisions/0002-storage.md) is unchanged. Reload widget timelines on change.
 

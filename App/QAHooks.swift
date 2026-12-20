@@ -259,6 +259,8 @@
         return await intent.reply(env: environment)
       case "stop":
         return await StopNursingIntent().reply(env: environment)
+      case "pump":
+        return await StartPumpingIntent().reply(env: environment)
       case "diaper":
         var intent = LogDiaperIntent()
         intent.kind = .wet

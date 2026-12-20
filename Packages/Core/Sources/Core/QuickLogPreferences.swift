@@ -1,4 +1,6 @@
-public enum LogButtonKind: String, CaseIterable, Sendable {
+import Foundation
+
+public enum LogButtonKind: String, CaseIterable, Codable, Sendable {
   case bottle, diaper, nursing, pump
 }
 
@@ -12,17 +14,18 @@ public struct LogButtonPreferences: Equatable, Sendable {
     self.hidden = hidden.count == LogButtonKind.allCases.count ? [] : hidden
   }
 
-  public init(stored: String) {
-    let entries = stored.split(separator: ",").compactMap { entry -> (LogButtonKind, Bool)? in
-      let hidden = entry.hasPrefix("-")
-      let name = hidden ? entry.dropFirst() : entry
-      return LogButtonKind(rawValue: String(name)).map { ($0, hidden) }
-    }
-    self.init(order: entries.map(\.0), hidden: Set(entries.filter(\.1).map(\.0)))
+  private struct Record: Codable {
+    let order: [LogButtonKind]
+    let hidden: [LogButtonKind]
   }
 
-  public var stored: String {
-    order.map { (hidden.contains($0) ? "-" : "") + $0.rawValue }.joined(separator: ",")
+  public init(stored: Data) {
+    let record = try? JSONDecoder().decode(Record.self, from: stored)
+    self.init(order: record?.order ?? LogButtonKind.allCases, hidden: Set(record?.hidden ?? []))
+  }
+
+  public func encoded() throws -> Data {
+    try JSONEncoder().encode(Record(order: order, hidden: order.filter { hidden.contains($0) }))
   }
 
   public var shown: [LogButtonKind] { order.filter { !hidden.contains($0) } }
@@ -59,9 +62,10 @@ public struct TimeShortcutPreferences: Equatable, Sendable {
   public var ringEnabled: Bool
 
   public init(stored: String = "", ringEnabled: Bool = true) {
-    let values = Set(stored.split(separator: ",").compactMap { Int($0) })
+    let fields = stored.split(separator: ",", omittingEmptySubsequences: false)
+    let values = Set(fields.compactMap { Int($0) })
     minutes =
-      values.count == 3 && values.isSubset(of: Self.options)
+      fields.count == 3 && values.count == 3 && values.isSubset(of: Self.options)
       ? values.sorted() : Self.defaults
     self.ringEnabled = ringEnabled
   }
@@ -77,5 +81,19 @@ public struct TimeShortcutPreferences: Equatable, Sendable {
     else { return }
     minutes[index] = value
     minutes.sort()
+  }
+}
+
+public struct LogDrawerPreferenceLock: Sendable {
+  private var locked: LogButtonPreferences?
+
+  public init() {}
+
+  public func resolve(_ stored: LogButtonPreferences) -> LogButtonPreferences {
+    locked ?? stored
+  }
+
+  public mutating func track(_ running: Set<LogButtonKind>, stored: LogButtonPreferences) {
+    locked = running.isEmpty ? nil : resolve(stored)
   }
 }
