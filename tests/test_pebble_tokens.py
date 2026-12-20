@@ -51,7 +51,8 @@ class PebbleTokenTests(unittest.TestCase):
         self.assertEqual(swift_palettes(), TOKENS["color"])
 
     def test_swift_settings_sizes_match_design_tokens(self):
-        source = (ROOT / "App/Pebble/PebbleTokens.swift").read_text()
+        source = "\n".join((ROOT / "App/Pebble" / path).read_text()
+                           for path in ("PebbleTokens.swift", "PebbleSettingsTokens.swift"))
         for name in ("settingsGroup", "pebbleSwitch", "unitToggle"):
             with self.subTest(token=name):
                 enum = name[0].upper() + name[1:]

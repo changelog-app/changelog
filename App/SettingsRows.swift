@@ -1,5 +1,29 @@
 import SwiftUI
 
+struct SettingsAction: View {
+  let title: LocalizedStringKey
+  let symbol: String
+  let action: () -> Void
+
+  init(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) {
+    self.title = title
+    self.symbol = symbol
+    self.action = action
+  }
+
+  var body: some View {
+    Button(action: action) {
+      Label(title, systemImage: symbol)
+        .font(.headline)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget, alignment: .leading)
+        .padding(.horizontal)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(PebbleButtonStyle(radius: Pebble.Radius.estimateBox))
+  }
+}
+
 struct SettingsTray<Rows: View>: View {
   let title: LocalizedStringKey
   @ViewBuilder let rows: () -> Rows
@@ -73,6 +97,34 @@ struct SettingsRow<Trailing: View>: View {
     .padding(Size.rowPadding)
     .frame(maxWidth: .infinity, minHeight: Size.rowMinHeight, alignment: .leading)
     .contentShape(Rectangle())
+  }
+}
+
+struct SettingsValueMenu<Value: Hashable, Content: View>: View {
+  let title: LocalizedStringKey
+  let symbol: String
+  var subtitle: String?
+  let value: (text: Text, spoken: String)
+  let selection: Binding<Value>
+  @ViewBuilder let content: () -> Content
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    Menu {
+      Picker(title, selection: selection, content: content)
+        .pickerStyle(.inline)
+    } label: {
+      SettingsRow(title: title, symbol: symbol, subtitle: subtitle, stackTrailing: true) {
+        HStack(spacing: 5) {
+          value.text.font(.body).foregroundStyle(palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+          SettingsChevron(menu: true)
+        }
+      }
+    }
+    .buttonStyle(PebbleButtonStyle(drawsSurface: false))
+    .accessibilityLabel(Text(title))
+    .accessibilityValue(value.spoken)
   }
 }
 

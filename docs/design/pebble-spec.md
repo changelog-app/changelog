@@ -350,7 +350,7 @@ the text in a banner, save announcement or Lock Screen surface.
 
 ### Settings
 
-Layout, rows, controls and the Customize pages: see [`settings-addendum.md`](settings-addendum.md), which overrides this section where they differ.
+See the [Settings addendum](settings-addendum.md) for tray order, rows, controls and staged features.
 
 The top-left gear opens a Pebble sheet, not a tab. Label it "Settings"
 (`settings`). Done (`settingsDone`) closes it. Cover the sheet when inactive.
@@ -358,28 +358,8 @@ Use the active palette and stack controls at accessibility sizes through AX5.
 Changelog preferences live here; iOS Settings keeps permissions such as
 notifications and Siri.
 
-Sections, in order:
-
-1. **Account and sharing.** Account (`settingsAccount`) shows its status.
-   Caregivers (`settingsCaregivers`) opens the sharing page.
-2. **Next feed estimate** (`settingsEstimate`). Default on, Automatic.
-   Keep existing Off (`0` in `nextFeedIntervalMinutes`) and fixed choices.
-   Turning it back on selects Automatic. Keep the last fixed interval for
-   learning (default 3 h). Show the picker only while on: Automatic, 2 h,
-   2 h 30 min, 3 h, 3 h 30 min, 4 h. Under Automatic show
-   "Estimates the next feed from the last 48 hours of feed logs."
-3. **Display.** Night palette: Off, On or Automatic. Keep `nightPalette`.
-4. **Units.** Bottle: mL or fl oz (`bottleVolumeUnit`). Growth: kg and cm
-   or lb and in (`growthUnits`). Backup includes both preferences.
-5. **Data.** Export backup (`settingsExport`) and Restore backup
-   (`settingsRestore`) push shared backup screens. Offer Import from
-   Huckleberry when available.
-6. **About.** Show "Version X (Y)" (`versionFooter`), then the account status
-   (`diagnosticsAccount`). Show sync status when sync exists.
-   Show "Last backup shared" with its time when known.
-
-Keep all existing preference keys and values. The only new key is
-`lastBackupSharedAt` (`Date`). Write it only when the share reports completion.
+Keep existing preference keys and values. Backup includes both unit preferences.
+Write `lastBackupSharedAt` (`Date`) only when the share reports completion.
 It stays on device, out of backups and sync. Sharing does not prove a file
 can be restored.
 

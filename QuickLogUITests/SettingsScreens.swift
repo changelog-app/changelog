@@ -21,7 +21,7 @@ extension QuickLogScreenshotTests {
 
     gear.tap()
     try captureSettingsSheet(in: app, named: "settings-\(palette.rawValue)", palette: palette)
-    try captureSettingsAbout(in: app, named: "settings-about-\(palette.rawValue)", palette: palette)
+    try captureAbout(in: app, named: "settings-about-\(palette.rawValue)", palette: palette)
     if palette == .light {
       app.buttons["settingsDone"].tap()
       try captureEstimateSettings(in: app, named: "settings-estimate-off-tap")
@@ -29,7 +29,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(gear.waitForExistence(timeout: 10))
       gear.tap()
       try captureSettingsSheet(in: app, named: "settings-ax5", palette: .light)
-      try captureSettingsAbout(in: app, named: "settings-about-ax5", palette: .light)
+      try captureAbout(in: app, named: "settings-about-ax5", palette: .light)
       app.buttons["settingsDone"].tap()
       try captureEstimateSettings(in: app, named: "settings-estimate-off-tap-ax5")
     }
@@ -109,9 +109,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureSettingsAbout(in app: XCUIApplication, named name: String, palette: Palette)
-    throws
-  {
+  private func captureAbout(in app: XCUIApplication, named name: String, palette: Palette) throws {
     let scroll = app.scrollViews["settingsScroll"]
     let copy = app.buttons["copyDiagnostics"]
     for _ in 0..<12 where !scroll.frame.contains(copy.frame) || !copy.isHittable {

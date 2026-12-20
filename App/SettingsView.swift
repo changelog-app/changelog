@@ -67,7 +67,7 @@ struct SettingsView: View {
             .accessibilityIdentifier("settingsDone")
         }
       }
-      .onAppear { lastBackupSharedAt = SettingsPreferences.lastBackupSharedAt() }
+      .onAppear { readLastBackup() }
     }
     .presentationBackground(palette.background)
     .onReceive(openToday) { _ in
@@ -79,6 +79,16 @@ struct SettingsView: View {
     .overlay {
       if scenePhase != .active { palette.background.ignoresSafeArea() }
     }
+  }
+
+  private func readLastBackup() {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.enabled, let fixture = UserDefaults.standard.string(forKey: "qaAboutBackup") {
+        lastBackupSharedAt = fixture == "present" ? QAHooks.date(.now) : nil
+        return
+      }
+    #endif
+    lastBackupSharedAt = SettingsPreferences.lastBackupSharedAt()
   }
 
   private var settingsScroll: some View {
@@ -120,17 +130,20 @@ struct SettingsView: View {
         .accessibilityFocused($estimateFocused)
         if preferences.estimateEnabled {
           let minutes = fixedInterval.wrappedValue
-          valueMenu(
-            "Feed interval", symbol: "timer", id: "feedInterval",
-            value: intervalText(minutes),
-            spoken: minutes.map(spokenInterval)
-              ?? "Automatic. \(Self.estimateExplanation)",
+          SettingsValueMenu(
+            title: "Feed interval", symbol: "timer",
+            value: (
+              intervalText(minutes),
+              minutes.map(spokenInterval)
+                ?? "Automatic. \(Self.estimateExplanation)"
+            ),
             selection: fixedInterval
           ) {
             Text("Automatic").tag(nil as Int?)
             ForEach(Self.intervals, id: \.self) { minutes in
               intervalText(minutes).tag(Optional(minutes))
             }
+            .accessibilityIdentifier("feedInterval")
           }
         }
       }
@@ -167,16 +180,16 @@ struct SettingsView: View {
       case .automatic: "Automatic"
       }
     return SettingsTray(title: "Display") {
-      valueMenu(
-        "Night palette", symbol: "moon", subtitle: automatic ? "10 PM to 6 AM" : nil,
-        id: "nightPalette", value: Text(value),
-        spoken: automatic ? "Automatic, 10 PM to 6 AM" : value,
+      SettingsValueMenu(
+        title: "Night palette", symbol: "moon", subtitle: automatic ? "10 PM to 6 AM" : nil,
+        value: (Text(value), automatic ? "Automatic, 10 PM to 6 AM" : value),
         selection: preferences.$nightSetting
       ) {
         Text("Off").tag(NightSetting.off)
         Text("On").tag(NightSetting.on)
         Text("Automatic").tag(NightSetting.automatic)
       }
+      .accessibilityIdentifier("nightPalette")
     }
   }
 
@@ -380,64 +393,4 @@ extension SettingsView {
     .accessibilityValue(value)
   }
 
-  private func valueMenu<Value: Hashable, Content: View>(
-    _ title: LocalizedStringKey, symbol: String, subtitle: String? = nil, id: String,
-    value: Text, spoken: String, selection: Binding<Value>,
-    @ViewBuilder content: @escaping () -> Content
-  ) -> some View {
-    Menu {
-      Picker(title, selection: selection, content: content)
-        .pickerStyle(.inline)
-    } label: {
-      SettingsRow(title: title, symbol: symbol, subtitle: subtitle, stackTrailing: true) {
-        HStack(spacing: 5) {
-          value.font(.body).foregroundStyle(palette.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-          SettingsChevron(menu: true)
-        }
-      }
-    }
-    .buttonStyle(PebbleButtonStyle(drawsSurface: false))
-    .accessibilityLabel(Text(title))
-    .accessibilityValue(spoken)
-    .accessibilityIdentifier(id)
-  }
-}
-
-struct SettingsAction: View {
-  let title: LocalizedStringKey
-  let symbol: String
-  let action: () -> Void
-
-  init(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) {
-    self.title = title
-    self.symbol = symbol
-    self.action = action
-  }
-
-  var body: some View {
-    Button(action: action) {
-      SettingsActionLabel(title, symbol: symbol)
-    }
-    .buttonStyle(PebbleButtonStyle(radius: Pebble.Radius.estimateBox))
-  }
-}
-
-private struct SettingsActionLabel: View {
-  let title: LocalizedStringKey
-  let symbol: String
-
-  init(_ title: LocalizedStringKey, symbol: String) {
-    self.title = title
-    self.symbol = symbol
-  }
-
-  var body: some View {
-    Label(title, systemImage: symbol)
-      .font(.headline)
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget, alignment: .leading)
-      .padding(.horizontal)
-      .contentShape(Rectangle())
-  }
 }

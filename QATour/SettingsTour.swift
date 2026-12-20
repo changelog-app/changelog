@@ -121,7 +121,6 @@ extension ShippedFlowsTests {
     try tour.require(app.buttons["logBottle"])
     try tour.check(tour.tab("Today").isSelected, "Widget URL did not select Today")
     try tour.press(app.buttons["settings"])
-    let done = app.buttons["settingsDone"]
     try tour.require(done)
     XCUIDevice.shared.press(.home)
     app.open(url)
@@ -160,6 +159,16 @@ extension ShippedFlowsTests {
       if interval.exists { try tour.pressSettingsAction("estimateEnabled") }
     }
     estimateOffTap(tour, fromSettings: true)
+    enableEstimate(tour)
+    tour.launch("ax5", hour: "12")
+    estimateOffTap(tour)
+    nightOn(tour)
+  }
+
+  @MainActor
+  private func enableEstimate(_ tour: QATour) {
+    let app = tour.app
+    let interval = app.buttons["feedInterval"]
     tour.step("settings-estimate-on") {
       try tour.check(!interval.exists, "Interval is visible before enabling the estimate")
       try tour.pressSettingsAction("estimateEnabled")
@@ -173,7 +182,7 @@ extension ShippedFlowsTests {
       try tour.check(
         (interval.value as? String)?.contains("Estimates the next feed") == false,
         "Automatic explanation still spoken after fixed override")
-      try tour.press(done)
+      try tour.press(app.buttons["settingsDone"])
       try tour.require(tour.labeled("Next feed estimate: after the first feed"))
       try tour.press(app.buttons["logBottle"])
       try tour.press(app.buttons["Formula"])
@@ -189,9 +198,6 @@ extension ShippedFlowsTests {
         around.label.contains("Every 2 h 30 min, from your setting"),
         "Feed interval did not persist")
     }
-    tour.launch("ax5", hour: "12")
-    estimateOffTap(tour)
-    nightOn(tour)
   }
 
   @MainActor
@@ -246,7 +252,11 @@ extension QATourTests {
   @MainActor
   func captureSettings(_ mode: Mode) {
     launch(
-      mode, arguments: ["-nextFeedEstimateMode", "automatic", "-nextFeedIntervalMinutes", "180"])
+      mode,
+      arguments: [
+        "-nextFeedEstimateMode", "automatic", "-nextFeedIntervalMinutes", "180",
+        "-qaJournal", UUID().uuidString, "-qaAboutBackup", "absent",
+      ])
     step("settings", flow: "settings") {
       press(app.buttons["settings"])
       XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
@@ -265,7 +275,32 @@ extension QATourTests {
       press(copy)
       XCTAssertTrue(element("versionFooter").exists)
       XCTAssertEqual(element("diagnosticsSync").value as? String, "Off")
+      XCTAssertFalse(element("lastBackupShared").exists)
       XCTAssertTrue(app.staticTexts["Diagnostics copied."].exists)
+    }
+    if mode == .light { captureSharedAbout() }
+  }
+
+  @MainActor
+  private func captureSharedAbout() {
+    launch(
+      .light,
+      arguments: [
+        "-syncPractice", "fake", "-qaJournal", UUID().uuidString, "-qaAboutBackup", "present",
+        "-qaNow", "2026-12-16T21:12",
+      ])
+    step("settings-about-shared", flow: "settings") {
+      press(app.buttons["settings"])
+      let scroll = app.scrollViews["settingsScroll"]
+      let backup = element("lastBackupShared")
+      XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+      for _ in 0..<12 where !backup.isHittable { scroll.swipeUp() }
+      XCTAssertTrue(backup.isHittable)
+      XCTAssertEqual(backup.label, "Last backup shared")
+      XCTAssertFalse((backup.value as? String ?? "").isEmpty)
+      let synced = app.descendants(matching: .any).matching(identifier: "diagnosticsSync")
+        .matching(NSPredicate(format: "value == %@", "Synced")).firstMatch
+      XCTAssertTrue(synced.waitForExistence(timeout: 10))
     }
   }
 }
