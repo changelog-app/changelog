@@ -612,8 +612,8 @@ starvation, re-queue) reads the shards; the gate only mirrors them.
 Invariant: a shard the gate needs has no `continue-on-error` or `strategy`.
 Red PR shard uploads XCTest failure screenshots as `ci-ios-failure` /
 `ci-ios-screens-failure` (7 days). PR capture uses the image phone (never ran
-this app), builds, then boots and tests while migration finishes; waiting on
-`bootstatus` beside the build slowed it 1.2 → 5.9 min (run 49777291030). Owner 2026-12-15:
+this app), boots it while building (step 2 below), then tests while migration finishes; no `bootstatus` wait
+(waiting on it beside the build slowed the build 1.2 → 5.9 min, run 49777291030). Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
