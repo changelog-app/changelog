@@ -4,7 +4,8 @@ import XCTest
 final class QuickLogScreenshotTests: XCTestCase {
   @MainActor
   func testSyntheticQuickLog() throws {
-    let app = try launchWithSyntheticJournal(.light)
+    var confirmations: [XCTAttachment] = []
+    let app = try launchWithSyntheticJournal(.light) { confirmations.append($0) }
     let feed = element("runningFeed", in: app)
     let standard = try baselineMeasurements(app)
     let light = try captureJournal(app, named: "quick-log-light", palette: .light)
@@ -44,7 +45,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launchArguments.removeLast(2)
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
-    var shots = light + [lightEstimate] + entriesLight
+    var shots = confirmations + light + [lightEstimate] + entriesLight
     shots += accessibility + [axEstimate, axNursing, axBoth] + entriesAX + timers
     shots += try capturePractice(app, mode: "light", palette: .light)
     shots += try capturePractice(app, mode: "ax", palette: .light)
@@ -87,7 +88,8 @@ final class QuickLogScreenshotTests: XCTestCase {
 
   @MainActor
   func testSyntheticQuickLogNight() throws {
-    let app = try launchWithSyntheticJournal(.night)
+    var confirmations: [XCTAttachment] = []
+    let app = try launchWithSyntheticJournal(.night) { confirmations.append($0) }
     let pages = try captureJournal(app, named: "quick-log-night", palette: .night)
     try assertNightTab("Timeline", in: app)
     app.tabBars.buttons["Timeline"].tap()
@@ -104,8 +106,8 @@ final class QuickLogScreenshotTests: XCTestCase {
     try captureSettings(.night)
     let account = try captureAccount(.night)
     let dayLine = try captureDayLineNearHour(.night)
-    (pages + [estimate] + entries + timers + practice + [failedSave, dayLine] + account).forEach(
-      add)
+    let shots = confirmations + pages + [estimate] + entries + timers + practice
+    (shots + [failedSave, dayLine] + account).forEach(add)
   }
 
   @MainActor
@@ -147,7 +149,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     XCTAssertTrue(warning.waitForNonExistence(timeout: 5))
     save.tap()
-    assertSaved("Measurement saved on this iPhone", in: app)
+    assertSaved("Measurement saved", in: app)
   }
 
   @MainActor
@@ -211,7 +213,9 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  func launchWithSyntheticJournal(_ palette: Palette) throws -> XCUIApplication {
+  func launchWithSyntheticJournal(
+    _ palette: Palette, onConfirmation: ((XCTAttachment) -> Void)? = nil
+  ) throws -> XCUIApplication {
     let app = try launchOnFreshSimulator(palette, estimateEnabled: true)
     // Appearance runs and retries can reuse the journal; only a fresh journal has no feeds.
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
@@ -219,7 +223,14 @@ final class QuickLogScreenshotTests: XCTestCase {
       XCTAssertEqual(
         element("nextFeedEstimate", in: app).label, "Next feed estimate: after the first feed")
     }
-    seedJournal(app)
+    seedJournal(app) { name, title in
+      guard let onConfirmation else { return }
+      self.assertSaved(title, in: app)
+      let shot = XCTAttachment(screenshot: app.screenshot())
+      shot.name = "quick-log-\(palette.rawValue)-\(name)-saved"
+      shot.lifetime = .keepAlways
+      onConfirmation(shot)
+    }
     seedEntries(app)
     // Relaunch before capturing: the running session, switched side and records must survive.
     app.terminate()

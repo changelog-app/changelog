@@ -1,6 +1,9 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a separate
 [local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
+Quick log sends explicit starts, stops and diapers to the app process. The app checks
+real mode, resolves open sessions by kind and uses the same verified commit as Siri.
+Publication reloads both widgets and the nursing control. Bottle requests the Today sheet.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
@@ -200,6 +203,12 @@ fresh synthetic data, idle and nursing, in system light and dark. The
 `widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
 The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
+Quick log adds 12 fixed-clock captures:
+`widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
+On device, start both timers. Stop each separately. Check both widgets refresh.
+Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
+Verify locked StandBy logging after first unlock and redaction of elapsed time.
+In practice, verify buttons open Changelog without adding real entries.
 Check Tinted and Clear on device: the simulator test switches light and dark only.
 Leave Changelog on Timeline, go Home, then tap the installed widget.
 Verify the warm app opens Today. See
@@ -564,13 +573,19 @@ canary, drill and verdict (evidence on #147, verdict changes on #84, FAIL →
 (heartbeat comment on #147 excluded), human dispatches; read gap → unknown. Controller writes with the owner token
 are excluded only with proof (retro 2026-12-19): GitHub names an App, an unedited comment is exactly a controller
 template (nudge, conflict, review fix, diagnosis fix, batch; retry = earlier owner ask + marker), or Copilot's agent
-assigned its own PR within 60 s of creation and its app logged the session within 10 min. #84 row shows the excluded
-count. Controller issue assignments leave no receipt, so they still count.
+assigned its own PR within 60 s of creation and its app logged the session within 10 min, or a successful controller
+`assign` job running at that second logged `Assigned #N` (receipt: log line only, coordinator 2026-12-19). #84 row
+shows the excluded count.
 
 [Owner's decision](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651784643)
 preauthorizes only a trusted controller `factory:canary` idea with canary
 marker and exact plan replacing one synthetic line in
 `docs/factory-canary.md`. Any deviation takes normal planning and approval.
+[Coordinator receipt](https://github.com/changelog-app/changelog/issues/84#issuecomment-7876112900) (owner's
+2026-12-15 delegation) adds a weekly iOS canary: Wednesdays (UTC), App-authored `factory:canary` idea with marker
+`factory-canary-ios:v1`, exact plan replacing the one synthetic date in `AppTests/FactoryCanaryTests.swift`, so
+`ci-ios-test` runs (~60 Mac-min/week). Outside the #84 streak and gate (`canary_day` counts docs canaries only); one
+#147 row per iOS canary once merged or 6 h old (`ios_canary_day` verifies the shape).
 Label or copied marker alone grants nothing. Planner and assignment admit
 it only if `canary.canary_day()` verifies App author, label, exact
 title/body and marker day. gh-aw drops App-authored issue text (bot role

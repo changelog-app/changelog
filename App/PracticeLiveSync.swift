@@ -11,6 +11,8 @@ protocol PracticeListeningTransport: LiveSyncTransport {
 
 @MainActor @Observable
 final class PracticeLiveSync {
+  static let practiceSaveConfirmation = "Wet diaper saved on this iPhone."
+
   private(set) var diagnostics: SyncDiagnostics?
   private(set) var entries: [CareEvent] = []
   private(set) var saveMessage: String?
@@ -136,7 +138,7 @@ final class PracticeLiveSync {
     let event = CareEvent(kind: .diaper(.wet), by: session.caregiverID)
     do {
       guard case .saved = try await session.appendPractice(event), current(session) else { return }
-      saveMessage = "Wet diaper saved on this iPhone."
+      saveMessage = Self.practiceSaveConfirmation
       _ = try? await publishWidget(session)
       await reload(session)
       if current(session) { wake?.yield(()) }

@@ -1,6 +1,31 @@
 import Core
 import SwiftUI
 
+@MainActor
+@Observable
+final class BottleSheetRequest {
+  static let shared = BottleSheetRequest()
+  var pending = false
+
+  func canOpen(_ store: QuickLogStore, _ account: AccountHolder, _ sheet: QuickLogSheet?) -> Bool {
+    guard pending, store.phase == .ready, account.service?.isErasing != true,
+      !store.timelinePastPumpPresented, store.confirmedPumpStop == nil
+    else { return false }
+    switch sheet {
+    case nil, .bottle: return true
+    default: return false
+    }
+  }
+}
+
+extension OpenBottleSheetIntent {
+  @MainActor static func openBottle() {
+    // Cold launch can precede the Today tab's notification subscription.
+    BottleSheetRequest.shared.pending = true
+    NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
+  }
+}
+
 @main
 struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
@@ -233,7 +258,9 @@ struct PebbleRoot: View {
     .task(id: store.savedCount) {
       guard case .saved(let event) = store.banner else { return }
       if scenePhase == .active {
-        AccessibilityNotification.Announcement(announcement(for: event)).post()
+        AccessibilityNotification.Announcement(
+          event.saveAnnouncement(summary: store.summary, resumedNursing: store.resumedNursing)
+        ).post()
       }
       #if DEBUG && targetEnvironment(simulator)
         if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
@@ -284,15 +311,6 @@ extension PebbleRoot {
           RunningFeedAccessory(store: store).pinnedFeedTray()
         }
       }
-    }
-  }
-
-  private func announcement(for event: CareEvent) -> String {
-    switch event.kind {
-    case .pumpStop where store.summary?.openNursing != nil: "Pumping stopped. Nursing continues."
-    case .nursingStop where store.summary?.openPump != nil: "Nursing stopped. Pumping continues."
-    case .stopUndone: store.resumedNursing ? "Nursing resumed" : "Pumping resumed"
-    default: event.savedTitle
     }
   }
 

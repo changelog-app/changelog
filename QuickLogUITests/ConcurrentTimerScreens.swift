@@ -125,7 +125,7 @@ extension QuickLogScreenshotTests {
     app.buttons["amountChip90"].tap()
     try capture("pump-sheet")
     app.buttons["savePump"].tap()
-    assertSaved("Pump saved on this iPhone", in: app)
+    assertSaved("Pump saved", in: app)
   }
 
   @MainActor
@@ -185,7 +185,7 @@ extension QuickLogScreenshotTests {
     row.tap()
     app.buttons["amountChip60"].tap()
     app.buttons["addPumpAmount"].tap()
-    assertSaved("Pump amount saved on this iPhone", in: app)
+    assertSaved("Pump amount saved", in: app)
     XCTAssertTrue(element("lastPump", in: app).label.contains("60 milliliters"))
   }
 }

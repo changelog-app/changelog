@@ -34,7 +34,7 @@ extension QATourTests {
     step("nursing-stop", flow: "nursing") {
       assertPinned("stopNursing")
       app.buttons["stopNursing"].tap()
-      assertSaved("Feed saved on this iPhone")
+      assertSaved("Feed saved")
     }
   }
 
