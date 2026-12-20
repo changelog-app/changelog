@@ -630,6 +630,11 @@ trails the end, median 3.9 min, p75 8.2); critic failed, timed out or never aske
 when a changed path draws (`ci_paths.SCREENS`, or App/Controls/Shared Swift declaring a View, Shape,
 style, Widget or App; deleted Swift counts): 4 of the last 30 idea PRs skip it. Merge group and nightly
 qa-tour are the backstop. `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
+Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed both PR
+shards and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`; test + screens
+= the group's suite). Main-push `proof` accepts the same, so the Mac run does not move to main. Screens skipped on
+the PR, a red shard or app changes since → the group runs (backstop). 12-18/19: ~12 Mac-min per group, about half
+qualified.
 Owner 2026-12-18 (10 of 14 merge-main conflict
 pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
 file `scripts/screenshot-sets/<set>.json` (mode → exact names; extract merges, rejects unknown modes, bad names and
