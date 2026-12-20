@@ -60,6 +60,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
       save.tap()
       XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+      waitForBannerToClear(app)
       tapWhenEnabled(tabs["Timeline"])
       XCTAssertTrue(findRow(note, in: app))
     }
