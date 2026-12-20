@@ -1,0 +1,18 @@
+{
+  "area": "Backup",
+  "tests": [
+    "QuickLogScreenshotTests/testBackupExportLight",
+    "QuickLogScreenshotTests/testBackupExportNight",
+    "QuickLogScreenshotTests/testBackupRestoreLight",
+    "QuickLogScreenshotTests/testBackupRestoreNight",
+    "QuickLogScreenshotTests/testBackupHuckleberryLight",
+    "QuickLogScreenshotTests/testBackupHuckleberryNight"
+  ],
+  "paths": [
+    "App/BackupView.swift",
+    "App/HuckleberryImportButton.swift",
+    "App/HuckleberryImportSheet.swift",
+    "App/SettingsView.swift",
+    "QuickLogUITests/BackupScreens.swift"
+  ]
+}

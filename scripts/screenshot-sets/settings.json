@@ -1,7 +1,38 @@
 {
+  "area": "Settings",
+  "tests": [
+    "QuickLogScreenshotTests/testSettingsLight",
+    "QuickLogScreenshotTests/testSettingsNight",
+    "QuickLogScreenshotTests/testSettingsStaysOpenDuringDynamicTypeAudit",
+    "QuickLogScreenshotTests/testSheetsStayOpenAcrossDynamicTypeBoundary"
+  ],
+  "paths": [
+    "App/AccountConfirmationSheet.swift",
+    "App/AccountFeedback.swift",
+    "App/AccountScreen.swift",
+    "App/BackupView.swift",
+    "App/CaregiverInviteCode.swift",
+    "App/CaregiverScanner.swift",
+    "App/CaregiverSyncStatus.swift",
+    "App/CaregiversScreen.swift",
+    "App/DiagnosticsReport.swift",
+    "App/ErasePhoneButton.swift",
+    "App/HuckleberryImportButton.swift",
+    "App/Pebble/PebbleAccountComponents.swift",
+    "App/Pebble/PebbleAccountTokens.swift",
+    "App/PracticeLiveSync.swift",
+    "App/PracticePushRuntime.swift",
+    "App/QuickLogCustomize.swift",
+    "App/SupabasePracticeLiveSync.swift",
+    "App/SettingsView.swift",
+    "QuickLogUITests/AccountScreens.swift",
+    "QuickLogUITests/SettingsScreens.swift"
+  ],
   "light": [
     "settings-gear",
     "settings-light",
+    "settings-customize-light",
+    "settings-time-shortcuts-light",
     "settings-about-light",
     "settings-estimate-off-tap",
     "settings-ax5",
@@ -14,6 +45,8 @@
   ],
   "night": [
     "settings-night",
+    "settings-customize-night",
+    "settings-time-shortcuts-night",
     "settings-about-night"
   ]
 }

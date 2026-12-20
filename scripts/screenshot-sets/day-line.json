@@ -1,0 +1,21 @@
+{
+  "area": "DayLine",
+  "tests": [
+    "QuickLogScreenshotTests/testDayLineLight",
+    "QuickLogScreenshotTests/testDayLineNight"
+  ],
+  "paths": [
+    "App/DayLine.swift",
+    "App/TimelineScreen.swift",
+    "Shared/CareDayLine.swift"
+  ],
+  "light": [
+    "timeline-light-near-hour"
+  ],
+  "night": [
+    "timeline-night-near-hour"
+  ],
+  "ax": [
+    "timeline-ax-near-hour"
+  ]
+}

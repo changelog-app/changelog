@@ -71,32 +71,48 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
         self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "screens=true", "timer=true"])  # API error → run all.
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "test_areas=FailedSave,Timers,Today", "screens_areas=Backup,DayLine,LogSheets,Practice,Settings,Timeline",
+                                                          "screens=true", "timer=true"])  # API error.
 
-    def test_screens_run_only_for_paths_that_draw(self):
-        # Owner 2026-12-18 Mac budget. Data: #271, #308, #351, #394 of the last 30 idea PRs touched no screen path.
-        root = Path(__file__).resolve().parents[1]
-        read = lambda path: (root / path).read_text() if (root / path).exists() else None  # noqa: E731
-        for path, draws in (("App/QuickLogView.swift", True), ("App/QuickLogStore.swift", False),
-                            ("App/SyncClient.swift", False), ("App/Pebble/PebbleTokens.swift", True),
-                            ("App/Assets.xcassets/AccentColor.colorset/Contents.json", True),
-                            ("App/Gone.swift", True), ("Widgets/Anything.swift", True), ("QuickLogUITests/X.swift", True),
-                            ("AppTests/SettingsTests.swift", False), ("Packages/Core/Sources/Core/Feed.swift", False),
-                            ("QATour/QATour.swift", False), ("supabase/functions/x.ts", False), ("project.yml", True),
-                            (".github/workflows/ci.yml", True), ("scripts/ci-ios.sh", True),
-                            ("scripts/app-group.sh", True), ("docs/PRODUCT.md", False)):
-            with self.subTest(path=path):
-                self.assertIs(ci_paths.screen(path, read), draws)
-        self.assertTrue(ci_paths.screens(None))
-        self.assertFalse(ci_paths.screens(["App/QuickLogStore.swift", "AppTests/A.swift", "docs/a.md"], read))
+    def test_pr_rounds_capture_changed_areas_and_widgets_only_for_widget_paths(self):
+        # Owner test-time plan A (coordinator 2026-12-19): unclaimed app paths capture every area.
+        for paths, areas, widgets in (
+                (["App/SettingsView.swift"], "Backup,Settings", False),
+                (["App/QuickLogStore.swift"], "all", False), (["App/Gone.swift", "App/SettingsView.swift"], "all", False),
+                (["AppTests/SettingsTests.swift", "Packages/Core/Tests/CoreTests/A.swift", "docs/a.md"], "none", False),
+                (["Widgets/ChangelogWidget.swift"], "none", True), (["Shared/MinuteText.swift"], "all", True),
+                (["Shared/CareDayLine.swift"], "DayLine,Practice,Timeline", True), (["scripts/ci-ios.sh"], "all", True),
+                (["Packages/Core/Sources/Core/WidgetSnapshot.swift"], "all", True),
+                (["Packages/Core/Sources/Core/Journal.swift"], "all", False),
+                (["scripts/screenshot-sets/today.json"], "all", False),
+                (["QuickLogUITests/BackupScreens.swift", "App/EstimateBox.swift"], "Backup,FailedSave,Practice,Timers,Today",
+                 False), (None, "all", True)):
+            with self.subTest(paths=paths):
+                self.assertEqual(ci_paths.areas(paths), areas)
+                self.assertIs(ci_paths.widgets(paths), widgets)
+        widget = load_workflow(ROOT / "project.yml")["targets"]["ChangelogWidgets"]["sources"]
+        for source in widget:
+            path = source["path"] if isinstance(source, dict) else source
+            self.assertTrue(ci_paths.widgets([path.rstrip("/") + "/x"]) or ci_paths.widgets([path]), path)
+        for area, claimed in ci_paths.registry().items():
+            for path in claimed:
+                self.assertTrue((ROOT / path).exists(), (area, path))
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
-        with patch.object(ci_paths, "read_file", read):
-            self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/SyncClient.swift"}]]}, **pr),
-                             ["skip=false", "screens=false", "timer=false"])
-            self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/QuickLogView.swift"}]]}, **pr),
-                             ["skip=false", "screens=true", "timer=false"])
-            self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "QATour/FeedTimerTour.swift"}]]}, **pr),
-                             ["skip=false", "screens=true", "timer=true"])
+        files = {"pulls/7/files": [[{"filename": "App/SettingsView.swift"}]]}
+        # Balance (#491 round 4: 54 min of UI tests on ci-ios-test): SCREENS_AREAS run on ci-ios-screens.
+        self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=none",
+                                                             "screens_areas=Backup,Settings", "screens=true", "timer=false"])
+        self.assertEqual(ci_paths.shares("all"), ("FailedSave,Timers,Today",
+                                                  "Backup,DayLine,LogSheets,Practice,Settings,Timeline"))
+        self.assertEqual(ci_paths.shares("Today,Zoo,Timeline", {}), ("Today,Zoo", "Timeline"))
+        self.assertEqual(ci_paths.shares("none"), ("none", "none"))
+        with patch.object(ci_paths, "registry", side_effect=ValueError):
+            self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=all",
+                                                                 "screens_areas=all", "screens=true", "timer=false"])
+        # #288 feed-timer evidence: its own path-gated job.
+        self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "QATour/FeedTimerTour.swift"}]]}, **pr),
+                         ["skip=false", "widgets=false", "test_areas=none", "screens_areas=none", "screens=false",
+                          "timer=true"])
 
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
         sha, tested = "c" * 40, "a" * 40
@@ -110,10 +126,11 @@ class CiPathsTests(unittest.TestCase):
             return {"actions/workflows/ci.yml/runs": runs, "actions/runs/1/": jobs(group), "actions/runs/2/": jobs("failure"),
                     "actions/runs/3/": jobs("success"), f"compare/{tested}...{sha}": [{"status": "ahead", "files": files}]}
         env = {"HEAD_SHA": sha}
-        self.assertEqual(self.run_mode("proof", responses("success", []), **env), "tested=true")
-        self.assertEqual(self.run_mode("proof", responses("skipped", [{"filename": "docs/a.md"}]), **env), "tested=true")
-        self.assertEqual(self.run_mode("proof", responses("skipped", [{"filename": "App/a.swift"}]), **env), "tested=false")
-        self.assertEqual(self.run_mode("proof", responses("failure", []), **env), "tested=false")
+        tested = lambda group, files: self.run_mode("proof", responses(group, files), **env)  # noqa: E731
+        self.assertEqual(tested("success", []), "tested=true")
+        self.assertEqual(tested("skipped", [{"filename": "docs/a.md"}]), "tested=true")
+        self.assertEqual(tested("skipped", [{"filename": "App/a.swift"}]), "tested=false")
+        self.assertEqual(tested("failure", []), "tested=false")
 
     def test_merge_group_skips_mac_when_its_pr_head_passed_both_shards_and_no_trigger_changed_since(self):
         # Owner drain 2026-12-19: 19 groups 12-18/19 cost ~12 Mac-min each; about half only repeated a passed suite.
@@ -137,7 +154,9 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip(["docs/a.md", "scripts/factory/x.py"], green), "skip=true")
         self.assertEqual(skip([], green), "skip=true")  # Tree equals the tested head.
         self.assertEqual(skip(["App/b.swift"], green), "skip=false")  # main moved app code since.
-        self.assertEqual(skip([], green | {"ci-ios-screens": "skipped"}), "skip=false")  # Screens not run: backstop.
+        # Owner 2026-12-20: merge groups compile only; the head's test shard compiled the tree (screens skip by design).
+        self.assertEqual(skip([], green | {"ci-ios-screens": "skipped"}), "skip=true")
+        self.assertEqual(skip([], green | {"ci-ios": "failure"}), "skip=false")
         self.assertEqual(skip([], green | {"ci-ios-test": "failure"}), "skip=false")
         self.assertEqual(skip([], green, parents=(base,)), "skip=false")
         # Main push of that group: proof accepts it, so the skip does not move the Mac run to main.
