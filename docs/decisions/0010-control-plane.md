@@ -22,8 +22,8 @@ too; a skipped merge-group ci-ios counts for `testflight` only with no trigger
 change since the last tested main). Supersedes
 [#159 choice C](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
 [#161 choice A](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839),
-[#151](https://github.com/changelog-app/changelog/issues/151), [#89](https://github.com/kivarsha/changelog/issues/89#issuecomment-7659535044)
-and [#108](https://github.com/kivarsha/changelog/issues/108#issuecomment-7662003915).
+[#151](https://github.com/changelog-app/changelog/issues/151), [#89](https://github.com/changelog-app/changelog/issues/89#issuecomment-7659535044)
+and [#108](https://github.com/changelog-app/changelog/issues/108#issuecomment-7662003915).
 Admission = required `ci-core` + `ci-ios`, finished Copilot session, no
 hold. Owner heartbeat comment on #147 (owner decision 2026-12-13, option A)
 = wake only: sweep jobs recheck live state; grants no admission, assignment
@@ -53,8 +53,8 @@ Triggers and queue failures: [ADR 0013](0013-factory-watchdog.md).
 Merger `enable` job uses a short-lived `factory-write` installation token
 for readiness and native auto-merge. App has no bypass; its merges can
 trigger `push` workflows on `main`. Recheck each head before requesting
-admission. Under [#78](https://github.com/kivarsha/changelog/issues/78#issuecomment-7651446188)
-and its [decision receipt](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060),
+admission. Under [#78](https://github.com/changelog-app/changelog/issues/78#issuecomment-7651446188)
+and its [decision receipt](https://github.com/changelog-app/changelog/issues/79#issuecomment-7651355060),
 merger skips PR writes when minting fails: workflow-token fallback could
 arm a PR outside the App-controlled handoff.
 
@@ -69,10 +69,10 @@ PRs; no PR-time privacy or scope gate; private text public until revert
 merges. Iteration 1 relied on strict CI: accepted, time-boxed gap. Trigger
 migration avoids public-repository `pull_request_target` startup failure;
 artifact and API data stay untrusted; privileged jobs execute neither.
-[#47](https://github.com/kivarsha/changelog/pull/47) added trusted checks;
+[#47](https://github.com/changelog-app/changelog/pull/47) added trusted checks;
 owner decision 2026-12-13 removed them and retired env `factory-checks`
 and App `changelog-checks`.
-[#63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
+[#63](https://github.com/changelog-app/changelog/issues/63#issuecomment-7648078277)
 verified an App-armed merge triggers `push` workflows on `main`; owner set
 `FACTORY_APP_MERGE_VERIFIED=true` and legacy `github-actions[bot]` requests
 were migrated. Code no longer reads that variable.

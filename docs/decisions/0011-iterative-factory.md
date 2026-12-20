@@ -23,10 +23,10 @@ Signing and TestFlight follow public hardening; shared backend work follows
 that.
 
 ## Consequences
-[#55](https://github.com/kivarsha/changelog/issues/55) reached merged
-[#56](https://github.com/kivarsha/changelog/pull/56) through planning,
+[#55](https://github.com/changelog-app/changelog/issues/55) reached merged
+[#56](https://github.com/changelog-app/changelog/pull/56) through planning,
 assignment and auto-merge. First unsigned IPA
-[`push` run](https://github.com/kivarsha/changelog/actions/runs/48977482288)
+[`push` run](https://github.com/changelog-app/changelog/actions/runs/48977482288)
 failed; a [later `main` run](https://github.com/changelog-app/changelog/actions/runs/49103299526)
 published `Changelog-unsigned-device` and `Changelog-unsigned-simulator`.
 End-to-end red-CI repair unverified. Under the [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753),
