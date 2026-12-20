@@ -72,6 +72,7 @@ struct AmountControl: View {
   var caption: String?
   let fieldID: String
   var editing: Binding<Bool>?
+  var clearBottleDefaults: (() -> Void)?
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -126,7 +127,17 @@ struct AmountControl: View {
         stepper
       }
       if let caption {
-        Text(caption).font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
+        HStack {
+          Text(caption).font(Pebble.TypeStyle.rowSubtitle)
+            .foregroundStyle(palette.textSecondary)
+          if let clearBottleDefaults {
+            Spacer(minLength: 4)
+            clearButton("Clear") {
+              clearBottleDefaults()
+            }
+            .accessibilityLabel("Clear bottle defaults")
+          }
+        }
       }
       if let hint = validation.hint {
         Label(hint, systemImage: "exclamationmark.circle")
@@ -144,16 +155,20 @@ struct AmountControl: View {
       } else {
         chips
       }
-      if !amount.isEmpty {
-        Button {
-          amount = ""
-          finishEditing()
-        } label: {
-          Text("Clear amount").font(Pebble.TypeStyle.pillLabel)
-            .foregroundStyle(palette.textSecondary)
-            .frame(minHeight: 44).contentShape(Rectangle())
-        }
+      if !amount.isEmpty && (caption == nil || clearBottleDefaults == nil) {
+        clearButton("Clear amount") { amount = "" }
       }
+    }
+  }
+
+  private func clearButton(_ title: String, action: @escaping () -> Void) -> some View {
+    Button {
+      action()
+      finishEditing()
+    } label: {
+      Text(title).font(Pebble.TypeStyle.pillLabel)
+        .foregroundStyle(palette.textSecondary)
+        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
     }
   }
 

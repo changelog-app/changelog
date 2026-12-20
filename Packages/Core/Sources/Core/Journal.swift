@@ -126,60 +126,32 @@ public actor Journal {
     return .saved
   }
 
+  /// A past feed is two ordinary events, validated and committed as one write.
+  public func appendPastFeed(start: CareEvent, stop: CareEvent) throws {
+    guard case .nursingStart(let side) = start.kind,
+      case .nursingStop(let startID) = stop.kind, startID == start.id, start.by == stop.by
+    else { throw JournalError.invalidNursingTransition }
+    guard start.date < stop.date else { throw JournalError.invalidCorrection(.endBeforeStart) }
+    try prepareFile()
+    let bytes = try Data(contentsOf: url)
+    let history = try Self.replay(bytes)
+    guard start.id != stop.id,
+      !history.events.contains(where: { $0.id == start.id || $0.id == stop.id })
+    else { throw JournalError.duplicateEvent }
+    let currentTime = now()
+    let timeline = Timeline(events: history.events, now: currentTime)
+    let issue = CorrectionValidator.logSessionIssue(
+      .nursing(start: start.date, end: stop.date, side: side),
+      timeline: timeline, now: CareEvent.roundedDate(currentTime))
+    if let issue { throw JournalError.invalidCorrection(issue.error) }
+    let stamped = stamp([start, stop], history: history)
+    try write(stamped.events, after: bytes, at: history.offset)
+    checkpoint(stamped)
+  }
+
   public func skippedLineCount() throws -> Int {
     try prepareFile()
     return try Self.replay(Data(contentsOf: url)).skipped
-  }
-
-  /// Throws for invalid writes; returns an outcome when the write must not happen.
-  func validate(
-    _ event: CareEvent, expecting value: Entry?, events: [CareEvent], restoring: Bool = false
-  ) throws -> AppendOutcome? {
-    lazy var instant = now()
-    lazy var timeline = Timeline(events: events, now: instant)
-    lazy var currentTime = CareEvent.roundedDate(instant)
-    switch event.kind {
-    case .growth(let measurement):
-      guard restoring ? measurement.isValidForRestore : measurement.isValid else {
-        throw JournalError.invalidGrowth
-      }
-      guard event.date <= currentTime else { throw JournalError.invalidCorrection(.inFuture) }
-    case .note(let text):
-      guard NoteText.normalized(text) == text else { throw JournalError.invalidNote }
-      guard event.date <= currentTime else { throw JournalError.invalidCorrection(.inFuture) }
-    case .correction(let id, let replacement, _):
-      if let value, timeline.entries.first(where: { $0.id == id })?.value != value {
-        throw JournalError.invalidCorrection(.entryChanged)
-      }
-      let error = CorrectionValidator.validate(
-        entryID: id, replacement: replacement, timeline: timeline, now: currentTime,
-        restoring: restoring)
-      if let error { throw JournalError.invalidCorrection(error) }
-    case .nursingStart, .nursingStop, .pumpStart, .pumpStop:
-      if let outcome = try timeline.transition(event.kind) { return outcome }
-      if !restoring {
-        try Self.validateSessionTime(event, timeline: timeline, now: instant)
-      }
-    case .nursingSwitch:
-      return try timeline.transition(event.kind)
-    case .pumpAmount(let target, let amount):
-      guard timeline.acceptsPumpAmount(target: target), amount.value > 0 else {
-        throw JournalError.invalidPumpTransition
-      }
-    case .pump(let amount, let duration):
-      if let amount, amount.value <= 0 { throw JournalError.invalidPumpTransition }
-      let error = CorrectionValidator.validateTimes(
-        .pump(end: event.date, amount: amount, duration: duration),
-        excluding: event.id, timeline: timeline, now: currentTime)
-      if let error { throw JournalError.invalidCorrection(error) }
-    case .stopUndone(let id):
-      guard let open = timeline.undoReplacement(stopID: id),
-        CorrectionValidator.validate(
-          entryID: open.id, replacement: open.value, timeline: timeline, now: currentTime) == nil
-      else { throw JournalError.invalidStopUndo }
-    default: break
-    }
-    return nil
   }
 
   /// Stops only the sessions observed by the caller, committing a pair atomically.
@@ -224,7 +196,7 @@ public actor Journal {
     _ lines: Data, decodingTo events: [CareEvent], after bytes: Data, at offset: Int,
     atomically: Bool
   ) throws {
-    // Both stops need independent v2 lines, but a crash must not commit only one.
+    // A multi-event write must not leave only part of the batch on disk.
     if atomically {
       var options: Data.WritingOptions = .atomic
       #if os(iOS)

@@ -17,12 +17,18 @@ extension CareEvent {
     }
   }
 
-  func saveAnnouncement(summary: Summary?, resumedNursing: Bool) -> String {
+  func saveAnnouncement(
+    summary: Summary?, resumedNursing: Bool, endedAt: Date? = nil, now: Date = Date()
+  ) -> String {
     switch kind {
-    case .pumpStop where summary?.openNursing != nil: "Pumping stopped. Nursing continues."
-    case .nursingStop where summary?.openPump != nil: "Nursing stopped. Pumping continues."
-    case .stopUndone: resumedNursing ? "Nursing resumed" : "Pumping resumed"
-    default: savedTitle
+    case .pumpStop where summary?.openNursing != nil: return "Pumping stopped. Nursing continues."
+    case .nursingStop where summary?.openPump != nil: return "Nursing stopped. Pumping continues."
+    case .stopUndone: return resumedNursing ? "Nursing resumed" : "Pumping resumed"
+    case .bottle, .diaper, .nursingStart, .pumpStart, .pump:
+      let minutes = (now.timeIntervalSince(endedAt ?? date) / 60).rounded()
+      guard (1...Double(LogTimeOffset.maximumMinutes)).contains(minutes) else { return savedTitle }
+      return "\(savedTitle), \(LogTimeOffset(minutes: Int(minutes)).spokenLabel)"
+    default: return savedTitle
     }
   }
 }

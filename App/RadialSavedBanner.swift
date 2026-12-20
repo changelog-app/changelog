@@ -4,7 +4,8 @@ import SwiftUI
 extension QuickLogStore {
   func savedAnnouncement(for event: CareEvent, minutes: Int?) -> String {
     if let minutes { return RadialReceipt(event: event, minutes: minutes).announcement }
-    return event.saveAnnouncement(summary: summary, resumedNursing: resumedNursing)
+    return event.saveAnnouncement(
+      summary: summary, resumedNursing: resumedNursing, endedAt: timeline.session(event.id)?.end)
   }
 }
 

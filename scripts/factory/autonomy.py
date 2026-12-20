@@ -86,7 +86,7 @@ IOS_WEEKDAY, IOS_WAIT = 2, timedelta(hours=6)  # Wednesdays (UTC): never beside 
 def open_ios_canary(repo, now):
     """Weekly iOS canary (coordinator receipt #84 comment 7876112900): app path, outside the #84 streak."""
     day, root = now.date().isoformat(), f"repos/{repo}"
-    if now.weekday() != IOS_WEEKDAY or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+    if now.weekday() != IOS_WEEKDAY or drain() or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
         return None
     rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&state=all&since={day}T00:00:00Z&per_page=100",
                paginate=True)
@@ -168,6 +168,15 @@ def open_findings(repo, limit=5):
     return opened
 
 
+DRAIN = Path(".github/factory/drain.json")
+
+
+def drain():
+    """Owner drain 2026-12-19: QA tour, Agent QA and the iOS canary pause while `DRAIN` exists. Ends when no open
+    idea is left but parked ones, or the coordinator says so: delete the file."""
+    return json.loads(DRAIN.read_text()) if DRAIN.exists() else None
+
+
 def verdicts(root, run):
     """{job: red} for required jobs that finished in this attempt. Superseded (never started) jobs give none; a
     cancel with steps counts only on its timeout annotation."""
@@ -235,6 +244,8 @@ def main_ci(event, payload):
 def dispatch_agent_qa(repo, now):
     """Sweep wake, once per UTC day: run Agent QA when App/ or Packages/ changed on main since the last run.
     Event-driven one-shot (ADR 0018), not polling; its run dispatches the judge."""
+    if drain():
+        return "paused (owner drain)"
     root = f"repos/{repo}"
     runs = api(f"{root}/actions/workflows/agent-qa.yml/runs?branch=main&per_page=1")["workflow_runs"]
     last = runs[0] if runs else None
@@ -271,17 +282,20 @@ def nightly(repo, now, sweep):
     dispatched = sweep and not any(r["created_at"][:10] == now.date().isoformat() for r in runs)
     if dispatched:
         write_json(f"{root}/actions/workflows/ci.yml/dispatches", "POST", {"ref": "main"})
-    last = None
+    last, paused = None, drain()
+    need = {"build"} if paused else {"build", "qa-tour"}
     for done in (r for r in runs if r["status"] == "completed"):
         jobs = api(f"{root}/actions/runs/{done['id']}/attempts/{done['run_attempt']}/jobs?per_page=100")["jobs"]
-        if {"build", "qa-tour"} <= {job["name"] for job in jobs if job["conclusion"] == "success"}:
+        if need <= {job["name"] for job in jobs if job["conclusion"] == "success"}:
             last = timestamp(done["updated_at"])
             break
     marker = f"<!-- factory-nightly-missed:v1:{now.date().isoformat()} -->"
     if (now - max(last or NIGHTLY_SINCE, NIGHTLY_SINCE) > NIGHTLY_GAP
             and not any(marker in c["body"] for c in bot_comments(repo, STATUS))):
         since = last.strftime("%Y-%m-%dT%H:%MZ") if last else "the switch to nightly"
-        post(repo, STATUS, f"Nightly CodeQL build and qa-tour have not both passed since {since}.\n\n{marker}")
+        text = (f"Nightly CodeQL build has not passed since {since}. QA tour paused (owner drain)." if paused
+                else f"Nightly CodeQL build and qa-tour have not both passed since {since}.")
+        post(repo, STATUS, f"{text}\n\n{marker}")
         return "missed"
     return "dispatched" if dispatched else "ok"
 
@@ -322,8 +336,10 @@ def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
     paused = json.loads(Path(".github/factory/qa-tour.json").read_text())["paused"]
     # Coordinator 2026-12-19: nightly tour runs light and AX5 only; keep the gap visible daily.
     gap = (f" Tour modes {'/'.join(paused['modes'])} paused: {paused['why']} (#{paused['until']})." if paused["modes"] else "")
-    post(repo, STATUS, f"QA evidence: last passing QA tour {tour}.{gap} App switcher privacy (tour steps) last passed "
-                       f"{switcher(root, runs, fetch)}. Agent QA covered {len(seen)} of {len(listed)} "
+    held = drain()
+    pause = f"QA paused (owner drain since {held['since']}). " if held else ""
+    post(repo, STATUS, f"{pause}QA evidence: last passing QA tour {tour}.{gap} App switcher privacy (tour steps) last "
+                       f"passed {switcher(root, runs, fetch)}. Agent QA covered {len(seen)} of {len(listed)} "
                        f"areas in {qa_judge.KEEP} days; oldest: {', '.join(oldest)}.\n\n{marker}")
     return "posted"
 

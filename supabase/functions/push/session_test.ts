@@ -175,6 +175,50 @@ Deno.test("a deleted nursing session returns only through exact observed undo", 
   ) throw new Error("delete/undo mismatch");
 });
 
+Deno.test("batched stop and undo retain the actual reopen event across later edits", () => {
+  const [start] = switches.events;
+  const stop = {
+    type: "nursingStop",
+    id: "stop",
+    at: start.at + 1000,
+    start: start.id,
+  };
+  const value = {
+    kind: "nursing",
+    start: start.at,
+    end: null,
+    side: start.side,
+  };
+  for (
+    const undo of [
+      { type: "stopUndone", id: "undo", at: stop.at + 1000, stop: stop.id },
+      {
+        type: "correction",
+        id: "undo",
+        at: stop.at + 1000,
+        entry: start.id,
+        observed: [start.id, stop.id],
+        replacement: value,
+      },
+    ]
+  ) {
+    const later = {
+      type: "correction",
+      id: "later",
+      at: undo.at + 100,
+      entry: start.id,
+      observed: [start.id, stop.id, undo.id],
+      replacement: { ...value, start: start.at - 1 },
+    };
+    const session = projectSessions([later, undo, start, stop])[0];
+    if (
+      session.end !== null || session.start !== start.at - 1 ||
+      session.reopen?.id !== undo.id ||
+      session.reopen.previousEnd !== stop.at
+    ) throw new Error("reopen identity lost");
+  }
+});
+
 Deno.test("a quarantined correction cannot close a session yet", () => {
   const [start] = partner.events;
   const correction = {

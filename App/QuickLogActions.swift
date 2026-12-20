@@ -3,15 +3,18 @@ import SwiftUI
 import UIKit
 
 enum QuickLogSheet: Identifiable {
-  case bottle, pump
+  case picker, bottle, pastPump
+  case entry(LogPicker.Kind)
   case addAmount(UUID, TimelineEntry)
   case edit(TimelineEntry)
   case settings(focusEstimate: Bool)
 
   var id: String {
     switch self {
+    case .picker: "picker"
     case .bottle: "bottle"
-    case .pump: "pastPump"
+    case .pastPump: "pastPump"
+    case .entry(let kind): kind.rawValue
     case .addAmount(let target, _): target.uuidString
     case .edit(let entry): "edit-\(entry.id)"
     case .settings: "settings"
@@ -19,33 +22,9 @@ enum QuickLogSheet: Identifiable {
   }
 }
 
-struct AddNoteAction: ViewModifier {
-  let store: QuickLogStore
-  @State private var presented = false
-  @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.pebblePalette) private var palette
-
-  func body(content: Content) -> some View {
-    content
-      .toolbar {
-        if scenePhase == .active {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button("Add note", systemImage: "square.and.pencil") { presented = true }
-              .accessibilityIdentifier("addNote")
-              .disabled(store.phase != .ready)
-          }
-        }
-      }
-      .sheet(isPresented: $presented) {
-        EntryEditor(store: store, creating: .note)
-          .presentationBackground(palette.background)
-      }
-  }
-}
-
 struct QuickLogActions: View {
   let store: QuickLogStore
-  let showBottle: () -> Void
+  let showEntry: (LogPicker.Kind) -> Void
   let showPastPump: () -> Void
 
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -76,27 +55,33 @@ struct QuickLogActions: View {
 
   private var bottle: some View {
     let face = SlotFace(title: "Bottle", glyph: "glyph-bottle")
-    return Button(action: showBottle) { face }
-      .buttonStyle(PebbleButtonStyle())
-      .modifier(RadialTrigger(slot: .bottle, store: store, face: face))
-      .accessibilityLabel("Log bottle")
-      .accessibilityIdentifier("logBottle")
+    return Button {
+      showEntry(.bottle)
+    } label: {
+      face
+    }
+    .buttonStyle(PebbleButtonStyle())
+    .modifier(RadialTrigger(slot: .bottle, store: store, face: face))
+    .accessibilityLabel("Log bottle")
+    .accessibilityIdentifier("logBottle")
   }
 
   private var diaper: some View {
     let face = SlotFace(title: "Diaper", glyph: "glyph-diaper")
+    let actions: [UIMenuElement] = DiaperKind.allCases.map { kind in
+      UIAction(title: kind.rawValue.capitalized) { _ in
+        Task { _ = await store.save(.diaper(kind)) }
+      }
+    }
     return RadialMenuSlot(
       slot: .diaper, store: store, face: face, label: "Log diaper", id: "logDiaper",
-      menu: UIMenu(
-        children: DiaperKind.allCases.map { kind in
-          UIAction(title: kind.rawValue.capitalized) { _ in
-            Task { _ = await store.save(.diaper(kind)) }
-          }
-        }))
+      menu: UIMenu(children: actions + [earlierMenu { showEntry(.diaper) }]))
   }
 
   private var nursing: some View {
-    SessionSlot(kind: .nursing, store: store, showPastPump: showPastPump)
+    SessionSlot(
+      kind: .nursing, store: store, showEarlier: { showEntry(.nursing) }, showPastPump: showPastPump
+    )
   }
 
   private var pump: some View {
@@ -157,6 +142,7 @@ struct SessionSlot: View {
   let kind: Kind
   let store: QuickLogStore
   var accessory = false
+  var showEarlier: (() -> Void)?
   let showPastPump: () -> Void
 
   @Environment(\.pebbleMode) private var mode
@@ -214,10 +200,12 @@ struct SessionSlot: View {
 
   private var nativeMenu: UIMenu {
     if kind == .nursing {
-      return UIMenu(
-        children: Side.allCases.map { side in
-          UIAction(title: side.rawValue.capitalized) { _ in save(.nursingStart(side: side)) }
-        } + [UIAction(title: "No side") { _ in save(.nursingStart(side: nil)) }])
+      var actions: [UIMenuElement] = Side.allCases.map { side in
+        UIAction(title: side.rawValue.capitalized) { _ in save(.nursingStart(side: side)) }
+      }
+      actions.append(UIAction(title: "No side") { _ in save(.nursingStart(side: nil)) })
+      if let showEarlier { actions.append(earlierMenu(action: showEarlier)) }
+      return UIMenu(children: actions)
     }
     return UIMenu(children: [
       UIAction(title: "Start pumping", image: UIImage(systemName: "play.fill")) { _ in
@@ -238,6 +226,17 @@ struct SessionSlot: View {
     let tapTime = RadialSlot.now
     Task { _ = await store.save(kind, at: tapTime) }
   }
+}
+
+@MainActor private func earlierMenu(action: @escaping () -> Void) -> UIMenu {
+  UIMenu(
+    options: .displayInline,
+    children: [
+      UIAction(
+        title: "Earlier…", image: UIImage(systemName: "clock.arrow.circlepath"),
+        identifier: UIAction.Identifier(rawValue: "menuEarlier")
+      ) { _ in action() }
+    ])
 }
 
 struct SlotFace: View {

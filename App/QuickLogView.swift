@@ -27,7 +27,6 @@ struct QuickLogView: View {
         privacyCover.toolbar(.hidden, for: .navigationBar)
       }
     }
-    .modifier(AddNoteAction(store: store))
     .id(store.eraseGeneration)
     .onChange(of: store.eraseGeneration) {
       radial.cancel()
@@ -55,12 +54,28 @@ struct QuickLogView: View {
           .accessibilityIdentifier("settings")
           .accessibilityShowsLargeContentViewer { Label("Settings", systemImage: "gearshape") }
         }
+        ToolbarItem(placement: .topBarTrailing) {
+          Button {
+            sheet = .picker
+          } label: {
+            Label("Log", systemImage: "plus")
+              .labelStyle(.iconOnly)
+              .frame(width: Pebble.Size.navButton, height: Pebble.Size.navButton)
+          }
+          .accessibilityLabel("Log")
+          .accessibilityHint("Choose what to log")
+          .accessibilityIdentifier("logAnything")
+          .accessibilityShowsLargeContentViewer { Label("Log", systemImage: "plus") }
+          .disabled(store.phase != .ready)
+        }
       }
     }
-    .sheet(item: $sheet) { sheet in
+    .routedLogSheet(item: $sheet) { sheet in
       switch sheet {
+      case .picker: LogPicker(store: store, select: showEntry)
       case .bottle: BottleEntrySheet(store: store)
-      case .pump: PumpEntrySheet(mode: .past, store: store)
+      case .entry(let kind): LogDestination(store: store, kind: kind)
+      case .pastPump: PumpEntrySheet(mode: .past, store: store)
       case .addAmount(let target, let entry):
         PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
       case .edit(let entry): EntryEditor(store: store, entry: entry)
@@ -176,7 +191,7 @@ struct QuickLogView: View {
       }
       if store.summary != nil {
         QuickLogActions(
-          store: store, showBottle: { sheet = .bottle }, showPastPump: { sheet = .pump }
+          store: store, showEntry: showEntry, showPastPump: { sheet = .pastPump }
         )
         .disabled(store.phase != .ready)
       }
@@ -210,50 +225,12 @@ struct QuickLogView: View {
     return { save(.stopUndone(stopID: event.id)) }
   }
 
+  private func showEntry(_ kind: LogPicker.Kind) {
+    sheet = kind == .bottle ? .bottle : .entry(kind)
+  }
+
   private func save(_ kind: CareEvent.Kind) {
     Task { _ = await store.save(kind) }
-  }
-}
-
-extension CareEvent {
-  var failedTitle: String {
-    if case .stopUndone = kind { return "Couldn't resume the session" }
-    return "Couldn't save \(failureSubject)"
-  }
-
-  fileprivate var failureSubject: String {
-    switch kind {
-    case .bottle: "the bottle"
-    case .diaper: "the diaper"
-    case .growth: "the measurement"
-    case .note: "the note"
-    case .nursingStart, .nursingSwitch, .nursingStop: "the feed"
-    case .pumpStart, .pumpStop, .pumpAmount, .pump: "the pump"
-    case .stopUndone, .correction: "your change"
-    }
-  }
-
-  fileprivate func failureDetail(in unit: VolumeUnit) -> String {
-    let operation =
-      switch kind {
-      case .bottle(let amount, let milk):
-        Entry.bottle(date: date, amount: amount, milk: milk).logTitle(in: unit, spoken: true)
-      case .diaper(let kind): "\(kind.rawValue.capitalized) diaper"
-      case .growth: "Measurement"
-      case .note: "Note"
-      case .nursingStart(let side): side.map { "Start nursing, \($0.rawValue)" } ?? "Start nursing"
-      case .nursingSwitch(_, let side): "Switch to \(side.rawValue)"
-      case .nursingStop, .pumpStop: "Stop \(failureSubject)"
-      case .pumpStart: "Start pumping"
-      case .pumpAmount(_, let amount): "Add \(amount.formattedValue(in: unit)) \(unit.displayName)"
-      case .pump(let amount, let duration):
-        Entry.pump(end: date, amount: amount, duration: duration).logTitle(in: unit, spoken: true)
-      case .stopUndone: "Resume session"
-      case .correction(_, .note, _): "Edit note"
-      case .correction(_, let replacement, _):
-        replacement.map { "Edit: \($0.logTitle(in: unit, spoken: true))" } ?? "Remove entry"
-      }
-    return "\(operation), \(date.formatted(date: .abbreviated, time: .shortened))"
   }
 }
 

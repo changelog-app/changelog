@@ -145,6 +145,9 @@ struct PebbleRoot: View {
     #if DEBUG && targetEnvironment(simulator)
       .overlay(alignment: .topLeading) {
         if QAHooks.enabled { QAProbe(reply: qaReply, announcement: lastFailureAnnouncement) }
+        if QAHooks.capturesTimer, let session = store.summary?.openNursing?.id {
+          QATimerProbe(session: session)
+        }
       }
     #endif
     .task(
