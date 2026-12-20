@@ -1,3 +1,4 @@
+import Combine
 import Core
 import Foundation
 import Observation
@@ -36,8 +37,13 @@ final class QuickLogStore {
     return removedEntry
   }
   var entries: [TimelineEntry] { timeline.entries }
+  @ObservationIgnored private var preferenceObserver: AnyCancellable?
   var phase: Phase = .unloaded
-  private(set) var summary: Summary?
+  private let clock: () -> Date
+  private(set) var estimateNow: Date
+  private(set) var summary: Summary? {
+    didSet { updateEstimateClock() }
+  }
   private(set) var banner: Banner?
   private(set) var resultID: UUID?
   private(set) var failures: [CareEvent] = []
@@ -51,8 +57,11 @@ final class QuickLogStore {
   #endif
 
   init(
-    source: Source, widgetPublisher: SnapshotPublisher, accountFiles: AccountJournalFiles? = nil
+    source: Source, widgetPublisher: SnapshotPublisher, accountFiles: AccountJournalFiles? = nil,
+    clock: @escaping () -> Date = { .now }
   ) {
+    self.clock = clock
+    estimateNow = clock()
     switch source {
     case .local(let journal):
       self.journal = journal
@@ -65,7 +74,10 @@ final class QuickLogStore {
       self.session = session
       self.accountFiles = nil
     }
+    preferenceObserver = observeEstimatePreferences(on: publisher)
   }
+
+  func updateEstimateClock() { estimateNow = clock() }
 
   func updateJournal(_ write: JournalWrite) async throws -> Int {
     let canWrite = phase == .ready || phase == .unavailable

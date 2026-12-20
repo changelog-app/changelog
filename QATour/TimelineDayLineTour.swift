@@ -62,7 +62,8 @@ extension QATourTests {
         "-qaJournal", UUID().uuidString, "-qaDayLineFixture", "YES",
         "-qaNow", nearHour ? "2025-12-15T06:05" : original,
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-        "-nextFeedIntervalMinutes", "180", "-bottleVolumeUnit", "milliliters",
+        "-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "180",
+        "-bottleVolumeUnit", "milliliters",
       ] + (nearHour ? ["-qaDayLineNearHour", "YES"] : []))
   }
 

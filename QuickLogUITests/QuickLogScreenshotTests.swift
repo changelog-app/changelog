@@ -20,7 +20,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     let lightEstimate = try captureEstimate(
       app, named: "quick-log-light-\(light.count + 1)", palette: .light)
     app.terminate()
-    app.launchArguments.removeLast(2)
+    app.launchArguments.removeLast(4)
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
     var shots = confirmations + light + [lightEstimate] + entriesLight

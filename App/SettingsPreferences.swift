@@ -2,20 +2,54 @@ import Core
 import SwiftUI
 
 struct SettingsPreferences: DynamicProperty {
-  @AppStorage var intervalMinutes: Int
+  @AppStorage private var intervalMinutes: Int?
+  @AppStorage private var estimateMode: String?
+  @AppStorage private var lastFixedMinutes: Int?
   @AppStorage var nightSetting: NightSetting
   @AppStorage var volumeUnit: VolumeUnit
   @AppStorage var growthUnits: GrowthUnits
 
   init(defaults: UserDefaults? = nil) {
-    _intervalMinutes = AppStorage(wrappedValue: 0, "nextFeedIntervalMinutes", store: defaults)
+    _intervalMinutes = AppStorage("nextFeedIntervalMinutes", store: defaults)
+    _estimateMode = AppStorage("nextFeedEstimateMode", store: defaults)
+    _lastFixedMinutes = AppStorage("nextFeedLastFixedMinutes", store: defaults)
     _nightSetting = AppStorage(wrappedValue: .automatic, "nightPalette", store: defaults)
     _volumeUnit = AppStorage(wrappedValue: .milliliters, "bottleVolumeUnit", store: defaults)
     _growthUnits = AppStorage(wrappedValue: .metric, "growthUnits", store: defaults)
   }
 
-  static func estimateInterval(enabled: Bool, current: Int) -> Int {
-    enabled ? (current == 0 ? 180 : current) : 0
+  var estimatePreference: EstimatePreference {
+    .decode(interval: intervalMinutes, mode: estimateMode, lastFixed: lastFixedMinutes)
+  }
+
+  var estimateEnabled: Bool {
+    get { estimatePreference != .off }
+    nonmutating set {
+      guard newValue != estimateEnabled else { return }
+      if newValue {
+        estimateMode = "automatic"
+        intervalMinutes = lastFixedMinutes.flatMap { $0 > 0 ? $0 : nil } ?? 180
+      } else {
+        if let intervalMinutes, intervalMinutes > 0 { lastFixedMinutes = intervalMinutes }
+        intervalMinutes = 0
+      }
+    }
+  }
+
+  var fixedInterval: Int? {
+    get {
+      if case .fixed(let minutes) = estimatePreference { return minutes }
+      return nil
+    }
+    nonmutating set {
+      if let minutes = newValue {
+        intervalMinutes = minutes
+        lastFixedMinutes = minutes
+        estimateMode = "fixed"
+      } else {
+        estimateMode = "automatic"
+      }
+    }
   }
 
   static func lastBackupSharedAt(defaults: UserDefaults = .standard) -> Date? {

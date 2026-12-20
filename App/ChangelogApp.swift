@@ -71,11 +71,6 @@ private struct LocalJournalRoot: View {
 
 struct PebbleRoot: View {
   private enum Page { case today, timeline, growth }
-  private struct RefreshTrigger: Equatable {
-    let phase: ScenePhase
-    let intervalMinutes: Int
-    let volumeUnit: VolumeUnit
-  }
 
   @State private var runtime: PracticePushRuntime
   private var store: QuickLogStore { runtime.store }
@@ -150,17 +145,14 @@ struct PebbleRoot: View {
         }
       }
     #endif
-    .task(
-      id: RefreshTrigger(
-        phase: scenePhase, intervalMinutes: preferences.intervalMinutes,
-        volumeUnit: preferences.volumeUnit)
-    ) {
+    .task(id: scenePhase) {
       guard scenePhase == .active else { return }
       #if DEBUG && targetEnvironment(simulator)
         if qaReply == nil { qaReply = await QAHooks.shortcutReply() }
       #endif
-      await store.refresh()
+      await store.refreshEstimate()
     }
+    .modifier(EstimateRefresh(store: store))
     .task { await BackupFiles.shared.cleanStaleExports() }
     .environment(live)
     .task {

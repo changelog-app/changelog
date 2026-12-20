@@ -17,7 +17,9 @@ extension XCTestCase {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"] + arguments
-    if estimateEnabled { app.launchArguments += ["-nextFeedIntervalMinutes", "150"] }
+    if estimateEnabled {
+      app.launchArguments += ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "150"]
+    }
     XCUIDevice.shared.appearance = palette == .dark ? .dark : .light
     app.launch()
     return app

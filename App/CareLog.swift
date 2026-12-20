@@ -1,3 +1,4 @@
+import Combine
 import Core
 import Foundation
 import Synchronization
@@ -71,6 +72,23 @@ enum CommitResult: Equatable, Sendable {
 }
 
 struct SnapshotPublisher: Sendable {
+  struct Preferences: Equatable, Sendable {
+    let interval: Int?
+    let mode: String?
+    let lastFixed: Int?
+    let volumeUnit: VolumeUnit
+
+    var estimate: EstimatePreference {
+      .decode(interval: interval, mode: mode, lastFixed: lastFixed)
+    }
+  }
+
+  private struct EstimateKey: Equatable {
+    let interval: Int?
+    let mode: String?
+    let lastFixed: Int?
+  }
+
   private final class PublicationGate: Sendable {
     let activeErases = Mutex(0)
   }
@@ -82,17 +100,36 @@ struct SnapshotPublisher: Sendable {
   let write: @Sendable (WidgetSnapshot) throws -> Void
   var reload: @Sendable () -> Void
   var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
-  var preferences: @Sendable () -> (intervalMinutes: Int, volumeUnit: VolumeUnit) = {
+  var preferences: @Sendable () -> Preferences = {
     Self.preferences(in: .standard)
   }
   private(set) var enabled = true
   var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
 
-  static func preferences(in defaults: UserDefaults) -> (
-    intervalMinutes: Int, volumeUnit: VolumeUnit
-  ) {
+  static func preferences(in defaults: UserDefaults) -> Preferences {
     let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
-    return (defaults.integer(forKey: "nextFeedIntervalMinutes"), unit ?? .milliliters)
+    return Preferences(
+      interval: defaults.object(forKey: "nextFeedIntervalMinutes") as? Int,
+      mode: defaults.string(forKey: "nextFeedEstimateMode"),
+      lastFixed: defaults.object(forKey: "nextFeedLastFixedMinutes") as? Int,
+      volumeUnit: unit ?? .milliliters)
+  }
+
+  func observeEstimateChanges(
+    _ changed: @escaping @MainActor @Sendable () -> Void
+  ) -> AnyCancellable? {
+    guard enabled else { return nil }
+    let key: () -> EstimateKey = {
+      let values = preferences()
+      return EstimateKey(interval: values.interval, mode: values.mode, lastFixed: values.lastFixed)
+    }
+    let changes: AnyPublisher<EstimateKey, Never> = NotificationCenter.default
+      .publisher(for: UserDefaults.didChangeNotification)
+      .receive(on: DispatchQueue.main)
+      .map { (_: Notification) -> EstimateKey in key() }
+      .eraseToAnyPublisher()
+    return changes.prepend(key()).removeDuplicates().dropFirst()
+      .sink { (_: EstimateKey) in MainActor.assumeIsolated { changed() } }
   }
 
   static let live = Self(
@@ -144,6 +181,10 @@ struct SnapshotPublisher: Sendable {
     enqueue { writeSummary(summary) }
   }
 
+  func republishEstimate(_ summary: Core.Summary, generatedAt: Date) {
+    enqueue { writeSnapshot(summary, generatedAt: generatedAt) }
+  }
+
   func publishTimers(_ events: [CareEvent]) {
     guard enabled else { return }
     #if DEBUG && targetEnvironment(simulator)
@@ -165,9 +206,14 @@ struct SnapshotPublisher: Sendable {
   private func writeSummary(_ summary: Core.Summary) {
     guard gate.activeErases.withLock({ $0 == 0 }) else { return }
     publishNursingRunning(summary.openNursing != nil)
+    writeSnapshot(summary, generatedAt: .now)
+  }
+
+  private func writeSnapshot(_ summary: Core.Summary, generatedAt: Date) {
+    guard gate.activeErases.withLock({ $0 == 0 }) else { return }
     let settings = preferences()
     let snapshot = WidgetSnapshot(
-      summary: summary, generatedAt: .now, intervalMinutes: settings.intervalMinutes,
+      summary: summary, generatedAt: generatedAt, preference: settings.estimate, calendar: .current,
       volumeUnit: settings.volumeUnit)
     do {
       try write(snapshot)

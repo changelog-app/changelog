@@ -1,16 +1,42 @@
 import Core
 import SwiftUI
+import UIKit
+
+struct EstimateRefresh: ViewModifier {
+  let store: QuickLogStore
+  @Environment(\.scenePhase) private var scenePhase
+
+  func body(content: Content) -> some View {
+    let clockChange = NotificationCenter.default.publisher(
+      for: UIApplication.significantTimeChangeNotification)
+    content
+      .onReceive(clockChange) { _ in
+        Task { await store.refreshEstimate() }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+        Task { await store.refreshEstimate() }
+      }
+      .task(id: scenePhase == .active ? store.estimateNow : nil) {
+        guard scenePhase == .active else { return }
+        await store.refreshAtNextFeedStart()
+      }
+  }
+}
 
 struct EstimateBox: View {
-  let estimate: NextFeedEstimate
-  let intervalMinutes: Int
+  let summary: Summary
+  let now: Date
   let openSettings: () -> Void
 
+  @Environment(\.calendar) private var calendar
+  private var preferences = SettingsPreferences()
   @Environment(\.pebblePalette) private var palette
   @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
-    switch estimate {
+    let preference = preferences.estimatePreference
+    let estimate = summary.nextFeedEstimate(preference: preference, now: now, calendar: calendar)
+    switch estimate.estimate {
     case .off:
       Button(action: openSettings) {
         card(
@@ -30,17 +56,33 @@ struct EstimateBox: View {
       EmptyView()
     case .around(let date):
       let time = Text(date.formatted(date: .omitted, time: .shortened)).bold()
-      card(Text("Next feed estimate: around \(time)"), detail: intervalFootnote)
+      let detail = intervalFootnote(estimate.basis, preference)
+      card(Text("Next feed estimate: around \(time)"), detail: detail)
         .accessibilityIdentifier("nextFeedEstimate")
     }
   }
 
-  private var intervalFootnote: Text {
+  private func intervalFootnote(
+    _ basis: FeedEstimate.Basis?, _ preference: EstimatePreference
+  ) -> Text? {
+    switch (basis, preference) {
+    case (.learned, _):
+      Text("Based on recent feeds.")
+    case (.learning, .automatic(let minutes)):
+      Text("Using \(interval(minutes)) until there are enough feeds.")
+    case (.fixed, .fixed(let minutes)):
+      Text("Every \(interval(minutes)), from your setting")
+    default:
+      nil
+    }
+  }
+
+  private func interval(_ intervalMinutes: Int) -> Text {
     let hours = intervalMinutes / 60
     let minutes = intervalMinutes % 60
-    if hours == 0 { return Text("Every \(minutes) min, from your setting") }
-    if minutes == 0 { return Text("Every \(hours) h, from your setting") }
-    return Text("Every \(hours) h \(minutes) min, from your setting")
+    if hours == 0 { return Text("\(minutes) min") }
+    if minutes == 0 { return Text("\(hours) h") }
+    return Text("\(hours) h \(minutes) min")
   }
 
   private func card(_ title: Text, detail: Text? = nil) -> some View {

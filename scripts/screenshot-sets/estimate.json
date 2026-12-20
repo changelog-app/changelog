@@ -1,0 +1,4 @@
+{
+  "light": ["estimate-light-settings", "estimate-light-learning", "estimate-light-learned"],
+  "night": ["estimate-night-settings", "estimate-night-learning", "estimate-night-learned"]
+}
