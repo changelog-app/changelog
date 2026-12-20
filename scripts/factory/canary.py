@@ -6,6 +6,10 @@ APP_ID, APP_LOGIN = 368122559, "changelog-factory[bot]"
 LABEL, PATH = "factory:canary", "docs/factory-canary.md"
 SENSITIVE = ("Data or privacy", "Money or billing", "Authentication or authorization")
 MARKER = re.compile(r"<!-- factory-canary:v1:(\d{4}-\d\d-\d\d) -->\Z")
+# Weekly iOS canary (coordinator receipt #84 comment 7876112900): one synthetic constant on an app path, so
+# `ci-ios-test` runs. Outside the #84 streak; own weekly #147 row.
+IOS_PATH = "AppTests/FactoryCanaryTests.swift"
+IOS_MARKER = re.compile(r"<!-- factory-canary-ios:v1:(\d{4}-\d\d-\d\d) -->\Z")
 FINDING_LABEL = "factory:codeql"
 RULE, FILE = r"swift/[a-z0-9-]{1,60}", r"(?:App|Packages)/[A-Za-z0-9/_.-]{1,150}\.swift"
 NOTE = re.compile(r"[A-Za-z0-9 .,:;'()/_-]{1,200}")
@@ -47,17 +51,42 @@ def body(day):
     ])
 
 
-def canary_day(issue):
-    """Return the UTC day of a verified controller-opened canary idea, else None."""
-    match = MARKER.search(issue.get("body") or "") if isinstance(issue, dict) else None
+def ios_title(day):
+    return f"Factory iOS canary {day}"
+
+
+def ios_body(day):
+    return "\n\n".join([
+        "### Problem",
+        f"Weekly iOS canary for {day}. It proves an app-path idea reaches `main` through `ci-ios-test` with no human step.",
+        "### Desired outcome", f"`{IOS_PATH}` names the latest iOS canary day.",
+        "### Acceptance criteria",
+        f"- In `{IOS_PATH}`, replace the date in `static let day = \"…\"` with `{day}`.\n- Change no other file.",
+        "### Sensitive areas", "\n".join(f"- [ ] {area}" for area in SENSITIVE),
+        f"<!-- factory-canary-ios:v1:{day} -->",
+    ])
+
+
+def _day(issue, marker, make_title, make_body):
+    match = marker.search(issue.get("body") or "") if isinstance(issue, dict) else None
     user = issue.get("user") or {} if match else {}
     if (not match or "pull_request" in issue
             or (user.get("id"), user.get("login"), user.get("type")) != (APP_ID, APP_LOGIN, "Bot")
             or LABEL not in {label.get("name") for label in issue.get("labels") or []}
-            or (issue.get("title"), issue.get("body")) != (title(match[1]), body(match[1]))
+            or (issue.get("title"), issue.get("body")) != (make_title(match[1]), make_body(match[1]))
             or not str(issue.get("created_at") or "").startswith(match[1] + "T")):
         return None
     return match[1]
+
+
+def canary_day(issue):
+    """Return the UTC day of a verified controller-opened (docs) canary idea, else None. The #84 gate counts these."""
+    return _day(issue, MARKER, title, body)
+
+
+def ios_canary_day(issue):
+    """Return the UTC day of a verified controller-opened weekly iOS canary idea, else None."""
+    return _day(issue, IOS_MARKER, ios_title, ios_body)
 
 
 def finding_title(rule, path):
@@ -117,7 +146,7 @@ def qa_finding(issue, runs):
 
 
 def verified(issue, runs=None):
-    if canary_day(issue) is not None or finding(issue) is not None:
+    if canary_day(issue) is not None or ios_canary_day(issue) is not None or finding(issue) is not None:
         return True
     return runs is not None and qa_finding(issue, runs) is not None
 

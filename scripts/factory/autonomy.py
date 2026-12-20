@@ -9,8 +9,8 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-from .canary import (APP_LOGIN, FILE, FINDING_LABEL, LABEL, MARKER, NOTE, RULE, body, canary_day, finding,
-                     finding_body, finding_title, title)
+from .canary import (APP_LOGIN, FILE, FINDING_LABEL, IOS_MARKER, LABEL, MARKER, NOTE, RULE, body, canary_day, finding,
+                     finding_body, finding_title, ios_body, ios_canary_day, ios_title, title)
 from .health_cards import card
 from . import qa_judge
 from .metrics import recent_human_dispatches
@@ -76,6 +76,46 @@ def open_canary(repo, now, weekly=False):
     if canary_day(issue) != day:
         raise RuntimeError("Canary idea not verified")
     return issue["number"]
+
+
+IOS_WEEKDAY, IOS_WAIT = 2, timedelta(hours=6)  # Wednesdays (UTC): never beside the Monday docs canary.
+
+
+def open_ios_canary(repo, now):
+    """Weekly iOS canary (coordinator receipt #84 comment 7876112900): app path, outside the #84 streak."""
+    day, root = now.date().isoformat(), f"repos/{repo}"
+    if now.weekday() != IOS_WEEKDAY or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+        return None
+    rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&state=all&since={day}T00:00:00Z&per_page=100",
+               paginate=True)
+    if any((m := IOS_MARKER.search(i.get("body") or "")) and m[1] == day for i in rows):
+        return None
+    issue = app_write("POST", f"{root}/issues", {"title": ios_title(day), "body": ios_body(day), "labels": [LABEL]})
+    if ios_canary_day(issue) != day:
+        raise RuntimeError("iOS canary idea not verified")
+    return issue["number"]
+
+
+def ios_row(repo, now):
+    """One #147 line per iOS canary once merged or IOS_WAIT old: lead time, no gate effect."""
+    root = f"repos/{repo}"
+    rows = api(f"{root}/issues?labels=factory%3Acanary&state=all&since={stamp(now - timedelta(days=8))}&per_page=100",
+               paginate=True)
+    posted = "\n".join(c["body"] for c in bot_comments(repo, STATUS))
+    for issue in sorted(rows, key=lambda i: i["number"], reverse=True):
+        if not (day := ios_canary_day(issue)) or f"<!-- factory-ios-canary:v1:{day} -->" in posted:
+            continue
+        created = timestamp(issue["created_at"])
+        done, pr = merged(repo, issue["number"])
+        if done:
+            text = f"merged in {int((done - created).total_seconds()) // 60} min (#{issue['number']} → #{pr})"
+        elif now - created >= IOS_WAIT:
+            text = f"not merged in {IOS_WAIT.seconds // 3600} h (#{issue['number']})"
+        else:
+            return None
+        post(repo, STATUS, f"iOS canary {day}: {text}. Outside the #84 gate.\n\n<!-- factory-ios-canary:v1:{day} -->")
+        return day
+    return None
 
 
 def scan_findings(repo):
@@ -448,6 +488,10 @@ def main(argv):
     # Any wake opens today's canary; a dead cron must not silence the daily proof.
     cadence = weekly(repo)
     open_canary(repo, now, cadence)
+    try:
+        print(f"iOS canary: opened {open_ios_canary(repo, now)}, reported {ios_row(repo, now)}")
+    except ERRORS:
+        print("::warning::iOS canary skipped.")
     try:
         print(f"CodeQL ideas opened: {open_findings(repo)}")
     except ERRORS:

@@ -572,6 +572,11 @@ shows the excluded count.
 preauthorizes only a trusted controller `factory:canary` idea with canary
 marker and exact plan replacing one synthetic line in
 `docs/factory-canary.md`. Any deviation takes normal planning and approval.
+[Coordinator receipt](https://github.com/changelog-app/changelog/issues/84#issuecomment-7876112900) (owner's
+2026-12-15 delegation) adds a weekly iOS canary: Wednesdays (UTC), App-authored `factory:canary` idea with marker
+`factory-canary-ios:v1`, exact plan replacing the one synthetic date in `AppTests/FactoryCanaryTests.swift`, so
+`ci-ios-test` runs (~60 Mac-min/week). Outside the #84 streak and gate (`canary_day` counts docs canaries only); one
+#147 row per iOS canary once merged or 6 h old (`ios_canary_day` verifies the shape).
 Label or copied marker alone grants nothing. Planner and assignment admit
 it only if `canary.canary_day()` verifies App author, label, exact
 title/body and marker day. gh-aw drops App-authored issue text (bot role
