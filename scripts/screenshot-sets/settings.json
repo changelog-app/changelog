@@ -2,7 +2,9 @@
   "area": "Settings",
   "tests": [
     "QuickLogScreenshotTests/testSettingsLight",
-    "QuickLogScreenshotTests/testSettingsNight"
+    "QuickLogScreenshotTests/testSettingsNight",
+    "QuickLogScreenshotTests/testSettingsStaysOpenDuringDynamicTypeAudit",
+    "QuickLogScreenshotTests/testSheetsStayOpenAcrossDynamicTypeBoundary"
   ],
   "paths": [
     "App/AccountConfirmationSheet.swift",
