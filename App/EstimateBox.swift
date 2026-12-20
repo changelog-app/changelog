@@ -1,5 +1,27 @@
 import Core
 import SwiftUI
+import UIKit
+
+struct EstimateRefresh: ViewModifier {
+  let store: QuickLogStore
+  @Environment(\.scenePhase) private var scenePhase
+
+  func body(content: Content) -> some View {
+    let clockChange = NotificationCenter.default.publisher(
+      for: UIApplication.significantTimeChangeNotification)
+    content
+      .onReceive(clockChange) { _ in
+        Task { await store.refreshEstimate() }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+        Task { await store.refreshEstimate() }
+      }
+      .task(id: scenePhase == .active ? store.estimateNow : nil) {
+        guard scenePhase == .active else { return }
+        await store.refreshAtNextFeedStart()
+      }
+  }
+}
 
 struct EstimateBox: View {
   let summary: Summary

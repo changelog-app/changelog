@@ -57,7 +57,10 @@ flowchart LR
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
-It verifies both bytes and decoded events before confirming a save. Stopping both
+Today radial logs use `QuickLogStore.save` and the same verified commit as taps.
+Core computes ring geometry and checks timer start and stop times on the journal actor.
+Undo on an open radial start appends a removal correction.
+Core verifies both bytes and decoded events before confirming a save. Stopping both
 timers atomically replaces the file with its complete prefix and two v2 stop lines.
 Logging a past feed uses the same atomic write for its start and stop.
 Manual [backup and restore](backup-format.md) uses the same event codec. Core

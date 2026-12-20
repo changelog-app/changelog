@@ -67,10 +67,48 @@ extension QuickLogStore {
   typealias JournalWrite =
     @MainActor (Journal, SnapshotPublisher) async throws -> (Int, RestoredSnapshot?)
 
+  func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
+    @MainActor func write(
+      _ journal: Journal, _ publisher: SnapshotPublisher
+    ) async throws -> (Int, RestoredSnapshot?) {
+      let count = try await Self.restore(backup.events, journal: journal)
+      defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
+      defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
+      return await Self.snapshotAfterWrite(count, journal: journal, publisher: publisher)
+    }
+    return try await updateJournal(write)
+  }
+
+  func confirmImport(_ preview: HuckleberryPreview) async throws -> Int {
+    try await updateJournal { try await Self.confirmImport(preview, journal: $0, publisher: $1) }
+  }
+
   func validation(for id: UUID, replacement: Entry?) -> String? {
     CorrectionValidator.validate(
       entryID: id, replacement: replacement, events: events, now: Date()
     ).map(Self.message)
+  }
+
+  func radialRejection(for draft: CareEvent, now: Date) -> String? {
+    guard
+      let rejection = CorrectionValidator.shortcutError(for: draft, timeline: timeline, now: now)
+    else { return nil }
+    guard let boundary = rejection.boundary else { return Self.message(for: rejection.error) }
+    let time = boundary.formatted(date: .omitted, time: .shortened)
+    switch rejection.error {
+    case .overlapsNursing: return "Overlaps the \(time) feed"
+    case .overlapsPump: return "Overlaps the \(time) pump session"
+    case .endBeforeStart:
+      if case .nursingStop(let id) = draft.kind, lastSwitchDate(for: id) == boundary {
+        return "Choose a time after the \(time) side switch"
+      }
+      return "Choose a time after the \(time) start"
+    default: return Self.message(for: rejection.error)
+    }
+  }
+
+  private func lastSwitchDate(for id: UUID) -> Date? {
+    timeline.nursingSwitches(for: id).last?.date
   }
 
   func logSessionIssue(
@@ -98,19 +136,6 @@ extension QuickLogStore {
   ) throws -> Backup {
     try Backup(
       events: journal.eventsForBackup(), volumeUnit: volumeUnit, growthUnits: growthUnits)
-  }
-
-  func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
-    try await updateJournal { journal, publisher in
-      let count = try await Self.restore(backup.events, journal: journal)
-      defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
-      defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
-      return await Self.snapshotAfterWrite(count, journal: journal, publisher: publisher)
-    }
-  }
-
-  func confirmImport(_ preview: HuckleberryPreview) async throws -> Int {
-    try await updateJournal { try await Self.confirmImport(preview, journal: $0, publisher: $1) }
   }
 
   static func restore(
@@ -289,7 +314,8 @@ extension QuickLogStore {
   }
 
   func commit(
-    _ event: CareEvent, expecting entry: Entry?, journal: Journal, publisher: SnapshotPublisher
+    _ event: CareEvent, expecting entry: Entry?, journal: Journal,
+    publisher: SnapshotPublisher
   ) async -> CommitResult {
     #if DEBUG && targetEnvironment(simulator)
       if let qaBeforeNursingStop, case .nursingStop(let startID) = event.kind {
@@ -309,8 +335,8 @@ extension QuickLogStore {
   }
 
   static func recover(
-    _ event: CareEvent, after anchor: UUID?, expecting value: Entry?, journal: isolated Journal,
-    publisher: SnapshotPublisher
+    _ event: CareEvent, after anchor: UUID?, expecting value: Entry?,
+    journal: isolated Journal, publisher: SnapshotPublisher
   ) async throws -> ([CareEvent], CommitResult?) {
     let events = try CareLog.load(journal: journal, recovering: event, publisher: publisher)
     if events.contains(event) { return (events, nil) }
@@ -338,20 +364,10 @@ extension QuickLogStore {
       }
       return (events, .feedChanged)
     }
-    let start: Entry? =
-      switch event.kind {
-      case .nursingStart(let side): .nursing(start: event.date, end: nil, side: side)
-      case .pumpStart: .pumping(start: event.date)
-      default: nil
-      }
-    if let start {
-      let error = CorrectionValidator.validateTimes(
-        start, excluding: event.id, timeline: Timeline(events: events), now: .now)
-      if let error { return (events, .invalidEntry(error)) }
-    }
     // Keep stale checks and append on the journal actor, including Shortcut writes.
     return (
-      events, await CareLog.commit(event, expecting: value, journal: journal, publisher: publisher)
+      events,
+      await CareLog.commit(event, expecting: value, journal: journal, publisher: publisher)
     )
   }
 

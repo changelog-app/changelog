@@ -62,10 +62,9 @@ One motion: press a log button on Today, hold, drag onto a segment of ring 1, op
 | Commit | On release. The readout (section 3.7) says exactly what release does |
 | Off when | VoiceOver or Switch Control runs; the journal isn't `.ready`; the button is disabled |
 
-**Tap vs menu (Q9).** Diaper, Nursing and Pump use SwiftUI `Menu`, which owns its long-press. Implementer's call:
-- wrap the slot in a `UIButton` (`showsMenuAsPrimaryAction = true`) with a `UILongPressGestureRecognizer` the menu's interaction waits on; or
-- replace the `Menu` with a `Button` that shows the same items as a popover.
-Keep the menu items and identifiers (`logDiaper`, `logNursing`, `logPump`).
+**Tap vs menu (Q9).** Diaper, Nursing and Pump use `UIButton` with
+`showsMenuAsPrimaryAction`. The menu gesture waits for the radial hold to fail.
+Tap keeps the existing items and identifiers (`logDiaper`, `logNursing`, `logPump`).
 
 ### 3.2 Rings per kind
 
@@ -332,7 +331,8 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
     - Nursing: "Start left side", "Start right side", "Start both sides".
     - Pump: "Log pump, 90 milliliters" per preset.
     - Stop nursing / Stop pumping: "Stop, ended 5 minutes ago" per valid shortcut.
-  - Earlier times: menus' "Earlier…" (4.4) and the sheets' stepper.
+  - Radial phase: named actions include the same 5, 15 and 30 minute options.
+    The "Earlier…" menus and WHEN stepper belong to the sheets phase (§4).
 - **Voice Control:** names unchanged. "Long press Diaper" opens the ring but can't drag; "Show actions" lists the actions above.
 - **WHEN stepper:** one adjustable element. Label "When" ("Started", "Ended"), value "15 minutes ago, 2:26 PM". Swipe up = 5 min earlier. Double-tap opens the wheel. A limit is read as a hint: "Earlier overlaps the feed that ended 3:04 AM".
 - **Announcements** after commit: the banner text plus the time ("Wet diaper saved, 15 minutes ago").
@@ -428,7 +428,9 @@ Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15 min ago
 
 ## 12. Implementation notes
 
-- **QA tour:** add `QATour/steps/radial.json` and a sheets step for the flows here; replace the flow's probe. XCUITest drives the ring with `XCUICoordinate.press(forDuration: 0.5, thenDragTo:)`.
+- **QA tour:** `QATour/steps/radial.json` registers ring flows, hub cancel and Undo
+  for backdated entries and open starts. XCUITest drives the ring with
+  `XCUICoordinate.press(forDuration: 0.5, thenDragTo:)`. Sheets are a separate phase.
 - **Tests:** placement is pure geometry. Unit-test 3.3 with the four default origins, one full-width origin and an AX origin. Hit testing: hub, each zone, the 106/114 hysteresis, the end slop. Layout: 5.1 for every hidden set and a custom order.
 - **Identifiers:** `radialSegment.<kind>.<value>` (`radialSegment.diaper.wet`, `radialSegment.time.15`), `radialReadout`, `whenStepper`, `whenEarlier`, `whenLater`, `menuEarlier`, `logAnything`, `logPicker.<kind>`, `bannerUndo`, `bannerEdit`.
 - **ADR:** none for the UI. D15 keeps ADR 0002 unchanged.
@@ -437,9 +439,9 @@ Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15 min ago
 
 | # | Check | Default if unclear |
 |---|---|---|
-| Q6 | Undo of a ring-started nursing or pump session: `.correction(entryID:, replacement: nil)` on an open start, or a new undo kind. Check `CorrectionValidator` | Don't add a `CareEvent.Kind`; prove the correction path first |
+| Q6 | Undo an open radial start with `.correction(entryID:, replacement: nil)` | No new `CareEvent.Kind` |
 | Q7 | The past-feed sheet writes a start and a stop. Write both in one journal commit, so a failure never leaves an open feed | One commit |
-| Q9 | Long-press on `Menu`-based buttons: wrap in `UIButton` (`showsMenuAsPrimaryAction`) with a long-press recognizer the menu waits on, or a `Button` with a popover (3.1) | The `UIButton` wrap; keep identifiers |
+| Q9 | `UIButton` menu waits for the long-press recognizer (§3.1) | Keep tap items and identifiers |
 
 ## Files
 
