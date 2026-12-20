@@ -703,7 +703,8 @@ night-AX, dark and contrast when that share is empty. Owner 2026-12-20 (rigor ch
 app, widgets and every test target for a generic simulator, no boot, no tests; #470's tested-head skip skips it too).
 Main pushes run `ci-core` + `testflight` only. Full suite (every area and mode, widgets) = ci.yml dispatch
 `suite: full` (title "CI full suite") from the controller's autonomy wake (`autonomy.dispatch_full`, sweep or main CI
-wake; Actions cron is unreliable): ≥2 h after the last full run, only when main changed TRIGGERS since it, never while
+wake; Actions cron is unreliable): ≥2 h after the last full run (≥6 h while `.github/factory/drain.json` exists: owner
+B, [#79 comment 7894196291](https://github.com/changelog-app/changelog/issues/79#issuecomment-7894196291)), only when main changed TRIGGERS since it, never while
 one runs; per-shard concurrency keeps one. Red full run → fix idea naming the commits since the last green run;
 `testflight` never waits for it.
 Light and night captures run one test per area (coordinator 2026-12-19, step 3; `AreaScreenshotTests.swift`):
