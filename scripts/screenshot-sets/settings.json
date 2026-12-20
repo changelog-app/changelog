@@ -22,6 +22,7 @@
     "App/Pebble/PebbleAccountTokens.swift",
     "App/PracticeLiveSync.swift",
     "App/PracticePushRuntime.swift",
+    "App/QuickLogCustomize.swift",
     "App/SupabasePracticeLiveSync.swift",
     "App/SettingsView.swift",
     "QuickLogUITests/AccountScreens.swift",
@@ -30,6 +31,8 @@
   "light": [
     "settings-gear",
     "settings-light",
+    "settings-customize-light",
+    "settings-time-shortcuts-light",
     "settings-about-light",
     "settings-estimate-off-tap",
     "settings-ax5",
@@ -42,6 +45,8 @@
   ],
   "night": [
     "settings-night",
+    "settings-customize-night",
+    "settings-time-shortcuts-night",
     "settings-about-night"
   ]
 }

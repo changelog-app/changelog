@@ -9,8 +9,6 @@ enum RadialSlot {
   case stopNursing(UUID)
   case stopPump(UUID)
 
-  static let times = [5, 15, 30]
-
   @MainActor static var now: Date {
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.enabled && UserDefaults.standard.bool(forKey: "qaRadialClock") {
@@ -52,7 +50,7 @@ enum RadialSlot {
     }
   }
 
-  @MainActor func choices(store: QuickLogStore, unit: VolumeUnit) -> [Choice] {
+  @MainActor func choices(store: QuickLogStore, unit: VolumeUnit, times: [Int]) -> [Choice] {
     switch self {
     case .diaper:
       DiaperKind.allCases.map { (kind: DiaperKind) -> Choice in
@@ -75,9 +73,9 @@ enum RadialSlot {
     case .pump:
       amounts(unit, bottle: false, store: store)
     case .stopNursing(let id):
-      stops(.nursingStop(startID: id))
+      stops(.nursingStop(startID: id), times: times)
     case .stopPump(let id):
-      stops(.pumpStop(startID: id))
+      stops(.pumpStop(startID: id), times: times)
     }
   }
 
@@ -106,8 +104,8 @@ enum RadialSlot {
     }
   }
 
-  private func stops(_ kind: CareEvent.Kind) -> [Choice] {
-    Self.times.map { minutes in
+  private func stops(_ kind: CareEvent.Kind, times: [Int]) -> [Choice] {
+    times.map { minutes in
       Choice(
         id: "time.\(minutes)", label: "\(minutes)m", title: name,
         action: "Stop, ended \(minutes) minutes ago", kind: kind, minutes: minutes)
@@ -122,6 +120,7 @@ final class RadialInteraction {
     let face: SlotFace
     let frame: CGRect
     let accessibility: Bool
+    let times: [Int]
   }
 
   struct Presentation {
@@ -132,10 +131,11 @@ final class RadialInteraction {
     let faceFrame: CGRect
     let primaryRejections: [String?]
     let timeRejections: [[String?]]
+    let times: [Int]
     var hit = RadialLayout.Hit()
 
     var choice: RadialSlot.Choice? { hit.primary.map { choices[$0] } }
-    var minutes: Int { hit.secondary.map { RadialSlot.times[$0] } ?? choice?.minutes ?? 0 }
+    var minutes: Int { hit.secondary.map { times[$0] } ?? choice?.minutes ?? 0 }
     var rejection: String? {
       guard let primary = hit.primary else { return nil }
       if let reason = primaryRejections[primary] { return reason }
@@ -146,7 +146,7 @@ final class RadialInteraction {
     var selection: String? {
       if hit.hub { return "hub" }
       guard rejection == nil, let choice else { return nil }
-      return hit.secondary.map { "\(choice.id).\(RadialSlot.times[$0])" } ?? choice.id
+      return hit.secondary.map { "\(choice.id).\(times[$0])" } ?? choice.id
     }
 
     var timeText: String {
@@ -189,7 +189,8 @@ final class RadialInteraction {
     guard presentation == nil, store.phase == .ready,
       let layout = RadialLayout(
         origin: origin, safeFrame: frame.insetBy(dx: 8, dy: 0), count: choices.count,
-        accessibility: anchor.accessibility, stop: slot.isStop)
+        accessibility: anchor.accessibility, stop: slot.isStop,
+        timeRingEnabled: !anchor.times.isEmpty)
     else { return }
     let now = RadialSlot.now
     presentation = Presentation(
@@ -198,10 +199,11 @@ final class RadialInteraction {
       timeRejections: slot.isStop
         ? []
         : choices.map { choice in
-          RadialSlot.times.map { minutes in
+          anchor.times.map { minutes in
             store.radialRejection(for: choice.event(at: now, minutes: minutes), now: now)
           }
-        })
+        },
+      times: anchor.times)
     presentation?.hit = layout.hit(origin, previous: .init())
     openings += 1
   }
@@ -256,14 +258,17 @@ struct RadialTrigger: ViewModifier {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
+  private var shortcuts = ShortcutSettings()
   @State private var frame = CGRect.zero
 
   func body(content: Content) -> some View {
     if let interaction {
-      let choices = slot.choices(store: store, unit: unit)
+      let times = shortcuts.value.ringMinutes(stopping: slot.isStop)
+      let choices = slot.choices(store: store, unit: unit, times: times)
       let canHold = enabled && store.phase == .ready && !voiceOver && !switchControl
       let anchor = RadialInteraction.Anchor(
-        slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize)
+        slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize,
+        times: times)
       content
         .onGeometryChange(for: CGRect.self) {
           $0.frame(in: .global)
@@ -283,7 +288,8 @@ struct RadialTrigger: ViewModifier {
         }
         .accessibilityActions {
           if enabled && store.phase == .ready {
-            ForEach(slot.accessibleChoices(choices, store: store), id: \.title) { option in
+            let options = slot.accessibleChoices(choices, store: store, times: times)
+            ForEach(options, id: \.title) { option in
               Button(option.title) {
                 option.save(to: store)
               }
@@ -341,12 +347,12 @@ extension RadialSlot {
   }
 
   @MainActor func accessibleChoices(
-    _ choices: [Choice], store: QuickLogStore
+    _ choices: [Choice], store: QuickLogStore, times: [Int]
   ) -> [AccessibleChoice] {
     let now = Self.now
     return choices.flatMap { (choice: Choice) -> [AccessibleChoice] in
-      let times: [Int] = isStop ? [choice.minutes] : [0] + Self.times
-      return times.compactMap { (minutes: Int) -> AccessibleChoice? in
+      let offsets = isStop ? [choice.minutes] : [0] + times
+      return offsets.compactMap { (minutes: Int) -> AccessibleChoice? in
         guard store.radialRejection(for: choice.event(at: now, minutes: minutes), now: now) == nil
         else { return nil }
         let title =

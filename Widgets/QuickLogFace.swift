@@ -10,6 +10,7 @@ struct QuickLogFace: View {
   let now: Date
   let family: WidgetFamily
   let palette: PebblePalette
+  var preferences = LogButtonDefaults.current
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
@@ -27,6 +28,9 @@ struct QuickLogFace: View {
   private var hidden: Bool { redaction.contains(.privacy) }
 
   var body: some View {
+    let rows = QuickLogWidgetLayout(
+      preferences: preferences, small: small, nursing: nursing != nil, pumping: pumping != nil
+    ).rows
     VStack(alignment: .leading, spacing: 0) {
       if small {
         if opensApp {
@@ -36,30 +40,15 @@ struct QuickLogFace: View {
           }
           .padding(.bottom, Pebble.Widget.tight)
         }
-        HStack(spacing: gap) {
-          nursingButton
-          bottleButton
-        }
-        .padding(.bottom, gap)
-        HStack(spacing: gap) { diapers }
       } else {
         header.invalidatableContent()
-        Spacer(minLength: gap)
+      }
+      ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+        if !small { Spacer(minLength: gap) }
         HStack(spacing: gap) {
-          bottleButton
-          diapers
+          ForEach(row, id: \.self, content: tile)
         }
-        Spacer(minLength: gap)
-        HStack(spacing: gap) {
-          nursingButton
-          button(
-            pumping == nil ? "Pump" : "Stop pumping", glyph: "glyph-pump",
-            speech: pumping == nil ? "Start pumping" : "Stop pumping",
-            action: pumping == nil ? .startPumping : .stopPumping, start: pumping
-          )
-          .invalidatableContent()
-          .privacySensitive()
-        }
+        .padding(.top, small && index > 0 ? gap : 0)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -144,13 +133,21 @@ struct QuickLogFace: View {
     .privacySensitive()
   }
 
-  private var bottleButton: some View {
-    button("Bottle", glyph: "glyph-bottle", speech: "Log bottle", action: nil)
-  }
-
-  @ViewBuilder private var diapers: some View {
-    button("Wet", glyph: "glyph-wet", speech: "Log wet diaper", action: .wet)
-    button("Dirty", glyph: "glyph-dirty", speech: "Log dirty diaper", action: .dirty)
+  @ViewBuilder private func tile(_ tile: QuickLogWidgetLayout.Tile) -> some View {
+    switch tile {
+    case .bottle: button("Bottle", glyph: "glyph-bottle", speech: "Log bottle", action: nil)
+    case .wet: button("Wet", glyph: "glyph-wet", speech: "Log wet diaper", action: .wet)
+    case .dirty: button("Dirty", glyph: "glyph-dirty", speech: "Log dirty diaper", action: .dirty)
+    case .nursing: nursingButton
+    case .pump:
+      button(
+        pumping == nil ? "Pump" : "Stop pumping", glyph: "glyph-pump",
+        speech: pumping == nil ? "Start pumping" : "Stop pumping",
+        action: pumping == nil ? .startPumping : .stopPumping, start: pumping
+      )
+      .invalidatableContent()
+      .privacySensitive()
+    }
   }
 
   @ViewBuilder private func button(

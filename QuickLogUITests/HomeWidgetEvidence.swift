@@ -28,6 +28,9 @@ extension XCTestCase {
       ]
       if size == .medium {
         labels.append(self == .both ? "Stop pumping, 6 minutes" : "Start pumping")
+      } else if self == .both {
+        labels.removeAll { $0 == "Log dirty diaper" }
+        labels.append("Stop pumping, 6 minutes")
       }
       return labels.sorted()
     }

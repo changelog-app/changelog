@@ -145,6 +145,7 @@ extension QuickLogScreenshotTests {
       palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-nextFeedIntervalMinutes", "0", "-AppleLocale", "en_US",
+        "-qaCustomizeSuite", UUID().uuidString,
       ])
     let gear = app.buttons["settings"]
     XCTAssertTrue(gear.waitForExistence(timeout: 10))
@@ -159,6 +160,7 @@ extension QuickLogScreenshotTests {
 
     gear.tap()
     try captureSettingsSheet(in: app, named: "settings-\(palette.rawValue)", palette: palette)
+    if palette != .dark { try customize(app, palette).forEach(add) }
     try captureAbout(in: app, named: "settings-about-\(palette.rawValue)", palette: palette)
     if palette == .light {
       app.buttons["settingsDone"].tap()
@@ -176,6 +178,29 @@ extension QuickLogScreenshotTests {
       try captureAutomatic(palette, state: "learning", time: "5:41 PM")
       try captureAutomatic(palette, state: "learned", time: "5:11 PM")
     }
+  }
+
+  @MainActor
+  private func customize(_ app: XCUIApplication, _ palette: Palette) throws -> [XCTAttachment] {
+    let settings = app.scrollViews["settingsScroll"]
+    let shortcuts = app.buttons["settingsTimeShortcuts"]
+    for _ in 0..<5 where !settings.frame.contains(shortcuts.frame) || !shortcuts.isHittable {
+      drag(settings, from: 0.65, to: 0.45)
+    }
+    XCTAssertTrue(app.buttons["settingsLogButtons"].isHittable)
+    XCTAssertEqual(shortcuts.value as? String, "5, 15, 30 min ago. Ring on.")
+    let mode = palette.rawValue
+    let overview = try capture(
+      app, scroll: settings, named: "settings-customize-\(mode)", palette: palette)
+    tapWhenEnabled(shortcuts)
+    let page = app.navigationBars["Time shortcuts"]
+    XCTAssertTrue(page.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(app.switches["timeRingEnabled"].exists)
+    let detail = try capture(
+      app, scroll: app.scrollViews.firstMatch, named: "settings-time-shortcuts-\(mode)",
+      palette: palette)
+    tapWhenEnabled(page.buttons.firstMatch)
+    return [overview, detail]
   }
 
   @MainActor

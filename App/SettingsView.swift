@@ -96,6 +96,7 @@ struct SettingsView: View {
       VStack(alignment: .leading, spacing: Size.sectionGap) {
         accountAndSharing
         estimate
+        QuickLogCustomize()
         display
         units
         data
@@ -314,22 +315,6 @@ extension SettingsView {
     }
   }
 
-  private func settingsLink<Destination: View>(
-    _ title: LocalizedStringKey, subtitle: String? = nil, symbol: String,
-    @ViewBuilder destination: @escaping () -> Destination
-  ) -> some View {
-    NavigationLink {
-      destination()
-    } label: {
-      SettingsRow(title: title, symbol: symbol, subtitle: subtitle) {
-        SettingsChevron()
-      }
-    }
-    .buttonStyle(PebbleButtonStyle(drawsSurface: false))
-    .accessibilityLabel(Text(title))
-    .accessibilityValue(subtitle ?? "")
-  }
-
   private var version: String {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
   }
@@ -369,7 +354,6 @@ extension SettingsView {
     copied = true
     AccessibilityNotification.Announcement("Diagnostics copied.").post()
   }
-
 }
 
 extension SettingsView {

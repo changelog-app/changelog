@@ -25,7 +25,10 @@ public struct RadialLayout: Sendable {
   public let secondary: [[Segment]]
   public let opensDown: Bool
 
-  public init?(origin: CGPoint, safeFrame: CGRect, count: Int, accessibility: Bool, stop: Bool) {
+  public init?(
+    origin: CGPoint, safeFrame: CGRect, count: Int, accessibility: Bool, stop: Bool,
+    timeRingEnabled: Bool = true
+  ) {
     guard (2...4).contains(count), !safeFrame.isEmpty, !safeFrame.isInfinite,
       origin.x.isFinite, origin.y.isFinite
     else { return nil }
@@ -53,16 +56,17 @@ public struct RadialLayout: Sendable {
       (center, inner) = fit
     }
 
+    let hasSecondary = !stop && timeRingEnabled
     let outer: [[Segment]] =
-      stop
-      ? []
-      : inner.compactMap {
+      hasSecondary
+      ? inner.compactMap {
         if full {
           return placement.segments(count: 3, width: 360 / 3, center: $0.angle)
         }
         return placement.fit(count: 3, width: 24, preferred: $0.angle, band: .secondary)?.segments
       }
-    guard stop || outer.count == inner.count else { return nil }
+      : []
+    guard !hasSecondary || outer.count == inner.count else { return nil }
 
     self.origin = origin
     self.scale = scale
