@@ -23,8 +23,14 @@ proof of enforcement.
 - Home Screen widgets reveal up to 48 feed and diaper marks from the last 12 hours.
   VoiceOver can read the last bottle amount, nursing side and diaper kind on all sizes.
   The large widget also reveals today's totals.
-  Care times exposes only times on the Lock Screen and in StandBy. Mark all care values
-  `privacySensitive` for system redaction. Gallery previews use synthetic data.
+  Lock Screen widgets (Care times, Last feed, Last diaper, Next feed estimate) and StandBy
+  expose only times. Lock Screen times stay visible while the phone is locked, including
+  Always On ([owner choice L5 B on #79](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023)).
+  Anyone who sees the phone can read time since the last feed and diaper, the next feed
+  estimate and the last 12 hours as dots. Never kind, side, amount or names. The system's
+  Allow Access When Locked switch for Lock Screen widgets hides them until unlock.
+  Home Screen and StandBy mark all care values `privacySensitive` for system redaction.
+  Gallery previews use synthetic data.
   The extension cannot read the private journal. Its local App Group file holds only
   the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
   growth, names, milk type and all pump data except the running pump start.

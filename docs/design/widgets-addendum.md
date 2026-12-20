@@ -3,7 +3,8 @@
 Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that file.
 - **Replaces:** §11 "Home Screen widget".
 - **Adds:** the Quick log widget from #360, and a day line in each Timeline day.
-- **Unchanged:** §11 "Lock Screen widget", Today (owner rule: Today stays uncluttered), and every value not listed here.
+- **Unchanged:** Today (owner rule: Today stays uncluttered), and every value not listed here.
+- **Lock Screen widgets:** [`lock-screen-addendum.md`](lock-screen-addendum.md) (owner, 2026-12-20).
 
 **Status: confirmed by the owner 2026-12-19.**
 - **Widgets:** Day line, variant B2 "Last 12 hours".
@@ -19,7 +20,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 
 ## 1. Decisions (owner)
 
-- **Home Screen first.** The Lock Screen widget is unchanged.
+- **Home Screen first.** Lock Screen widgets followed in [`lock-screen-addendum.md`](lock-screen-addendum.md).
 - **Separate widgets.** "Care times" (read-only; small, medium, large) and "Quick log" (buttons; small, medium) are two widget kinds.
 - **Show, don't tell.** The day line and glyph chips lead. Text is the detail.
 - **Day line B2, "Last 12 hours".** A dial was tried first and took too much space. The owner asked for the timeline in the app as well.
@@ -33,7 +34,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 
 | Kind | Display name | Gallery description | Families | Tap |
 |---|---|---|---|---|
-| `CareWidgetFile.kind` (existing) | Care times | "See the last 12 hours of feeds and diapers." | `systemSmall`, `systemMedium`, `systemLarge`, `accessoryRectangular` | Anywhere opens Today (`widgetURL`) |
+| `CareWidgetFile.kind` (existing) | Care times | "See the last 12 hours of feeds and diapers." | `systemSmall`, `systemMedium`, `systemLarge`, `accessoryRectangular` ([Lock Screen addendum](lock-screen-addendum.md) §5) | Anywhere opens Today (`widgetURL`) |
 | `QuickLogWidget.kind` (new) | Quick log | "Log a diaper or start and stop timers." | `systemSmall`, `systemMedium` | Buttons run App Intents; Bottle opens the bottle sheet |
 
 - **Backgrounds:** Care times keeps `.containerBackground(palette.surfaceRaised, for: .widget)`. Quick log uses `palette.background`, so its raised buttons read as raised.
@@ -276,7 +277,7 @@ Three blocks with two equal flexible gaps:
 | Snapshot unreadable | "Unavailable", retry after 15 min (existing) | n/a |
 | Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it replaces the diaper time | §10 practice rules |
 | Over 12 h since the last feed | The feed mark is off the line; the hero still says "14h 20m" | n/a |
-| Redacted (privacy) | `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays | n/a |
+| Redacted (privacy) | Home Screen and StandBy: `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays. Lock Screen families show times while locked ([Lock Screen addendum](lock-screen-addendum.md) §8) | n/a |
 | StandBy | Times only: fixed feed glyph, plain-dot marks (section 5) | n/a |
 
 ## 9. Glyphs
@@ -399,7 +400,7 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
 
 ### Other
 
-- **Privacy:** `.privacySensitive()` on all care content, including the marks (their positions reveal times).
+- **Privacy:** `.privacySensitive()` on all care content, including the marks (their positions reveal times). Home Screen and StandBy only: Lock Screen families show times while locked ([owner L5 B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023), [Lock Screen addendum](lock-screen-addendum.md) §8).
 - **Colour never carries meaning alone.** Running is a bar plus "nursing"/"elapsed" text. Feed or diaper is the lane and the glyph. The estimate is dashed and labelled in text.
 
 ## 12. Tokens (add to `pebble-tokens.json`)
