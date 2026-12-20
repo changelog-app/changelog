@@ -634,6 +634,11 @@ Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail
 stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
 shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair. Shards boot
 the simulator while `build-for-testing` runs (step 2).
+Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed both PR
+shards and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`; test + screens
+= the group's suite). Main-push `proof` accepts the same, so the Mac run does not move to main. Screens skipped on
+the PR, a red shard or app changes since → the group runs (backstop). 12-18/19: ~12 Mac-min per group, about half
+qualified.
 Owner 2026-12-18 (10 of 14 merge-main conflict
 pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
 file `scripts/screenshot-sets/<set>.json` (mode → exact names; extract merges, rejects unknown modes, bad names and
