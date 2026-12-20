@@ -69,7 +69,7 @@ elif sys.argv[1:4] == ["simctl", "ui", "00000000-0000-0000-0000-000000000001"] a
     with open("build-args", "a") as log:
         print(f"{sys.argv[4]} {sys.argv[5]}", file=log)
 elif sys.argv[1:3] == ["simctl", "boot"]:
-    # Runs in the background beside the build: slow on purpose; tests must wait for it (ci-ios.sh `wait`).
+    # Slow on purpose: tests must start only after the boot returned.
     import time
     time.sleep(0.3)
     if os.environ.get("BOOT_FAILS"):
@@ -166,8 +166,8 @@ printf '%s\\n' "$@" >> build-args
         else:
             build, checks = build + ["CODE_SIGNING_ALLOWED=NO"], []
         common = [*build, "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2"]
-        # Boot while building (coordinator 2026-12-19: migration overlaps the build), no bootstatus wait; tests start
-        # only after the boot returned (the stub logs "tested before boot" otherwise).
+        # Build, then boot (booting during the build slowed it 2.6 → 11.6 min, run 50590962621), no bootstatus wait;
+        # tests start only after the boot returned (the stub logs "tested before boot" otherwise).
         head = [*build, "build-for-testing", *checks]
         self.assertEqual(args[:len(head)], head)
         return common, args[len(head):]
@@ -291,7 +291,7 @@ printf '%s\\n' "$@" >> build-args
                                         env=os.environ | {"EVENT": event, "TEST": test, "SCREENS": screens} | extra)
                 self.assertEqual(result.returncode == 0, ok, result.stdout)
 
-    def test_failed_background_boot_stops_before_any_test(self):
+    def test_failed_boot_stops_before_any_test(self):
         result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True)
         self.assertNotEqual(result.returncode, 0)

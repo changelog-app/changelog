@@ -94,15 +94,13 @@ run_shard() {
   # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
   # PR runs only; merge group and main push stay single-shot.
   result_args=(-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2)
-  # Boot while building (coordinator 2026-12-19, step 2): the first UI test waited ~6 min after a 3-min cached
-  # build for data migration (run 50553359416); booting first overlaps the two.
-  xcrun simctl boot "$sim_udid" &
-  booting=$!
+  # Build first, then boot; tests start while data migration finishes. Booting during the build (step 2) slowed it
+  # 2.6 → 11.6 min and the first test 9.3 → 16.7 min (runs 50553359416, 50590962621): reverted.
   xcodebuild "${build_args[@]}" build-for-testing
   if [[ "$shard" == screens ]]; then
     check_app_group "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app"
   fi
-  wait "$booting"
+  xcrun simctl boot "$sim_udid"
   xcrun simctl ui "$sim_udid" appearance light
   # Night runs here: with both night tests in screens, #333 run 49835436960 took test 15.5 min, screens 27.9;
   # widgets add ~1.5 min (#313 run 49762571216).

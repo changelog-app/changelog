@@ -613,8 +613,9 @@ starvation, re-queue) reads the shards; the gate only mirrors them.
 Invariant: a shard the gate needs has no `continue-on-error` or `strategy`.
 Red PR shard uploads XCTest failure screenshots as `ci-ios-failure` /
 `ci-ios-screens-failure` (7 days). PR capture uses the image phone (never ran
-this app), boots it while building (step 2 below), then tests while migration finishes; no `bootstatus` wait
-(waiting on it beside the build slowed the build 1.2 → 5.9 min, run 49777291030). Owner 2026-12-15:
+this app), builds, then boots and tests while migration finishes. Migration beside the build slows the build: a
+`bootstatus` wait took it 1.2 → 5.9 min (run 49777291030); booting during it (step 2) 2.6 → 11.6 min, first test
+9.3 → 16.7 min (run 50590962621), so step 2 was reverted. Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
@@ -650,8 +651,7 @@ Today (with its AX5 pass), Timeline (corrections, entries, AX entries), Timers, 
 mode's shots from all its area tests; dark, night-AX and contrast stay one test each.
 Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
 stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
-shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair. Shards boot
-the simulator while `build-for-testing` runs (step 2).
+shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair.
 Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed its iOS round
 (`ci-ios-test` + gate) and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`;
 that head's test shard compiled the same tree). Main-push `proof` accepts the same. 12-18/19: ~12 Mac-min per group,
