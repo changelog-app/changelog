@@ -2,14 +2,18 @@ import Core
 import SwiftUI
 
 struct EstimateBox: View {
-  let estimate: FeedEstimate
-  let preference: EstimatePreference
+  let summary: Summary
+  let now: Date
   let openSettings: () -> Void
 
+  @Environment(\.calendar) private var calendar
+  private var preferences = SettingsPreferences()
   @Environment(\.pebblePalette) private var palette
   @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
+    let preference = preferences.estimatePreference
+    let estimate = summary.nextFeedEstimate(preference: preference, now: now, calendar: calendar)
     switch estimate.estimate {
     case .off:
       Button(action: openSettings) {
@@ -30,13 +34,16 @@ struct EstimateBox: View {
       EmptyView()
     case .around(let date):
       let time = Text(date.formatted(date: .omitted, time: .shortened)).bold()
-      card(Text("Next feed estimate: around \(time)"), detail: intervalFootnote)
+      let detail = intervalFootnote(estimate.basis, preference)
+      card(Text("Next feed estimate: around \(time)"), detail: detail)
         .accessibilityIdentifier("nextFeedEstimate")
     }
   }
 
-  private var intervalFootnote: Text? {
-    switch (estimate.basis, preference) {
+  private func intervalFootnote(
+    _ basis: FeedEstimate.Basis?, _ preference: EstimatePreference
+  ) -> Text? {
+    switch (basis, preference) {
     case (.learned, _):
       Text("Based on recent feeds.")
     case (.learning, .automatic(let minutes)):
