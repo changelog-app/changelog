@@ -1,6 +1,8 @@
 import Core
 import SwiftUI
 import UIKit
+// swiftlint:disable:next duplicate_imports
+import UIKit.UIGestureRecognizerSubclass
 
 enum RadialSlot {
   case bottle, diaper, nursing, pump
@@ -219,7 +221,7 @@ extension EnvironmentValues {
 }
 
 extension View {
-  func radialHost(_ radial: RadialInteraction) -> some View {
+  @MainActor func radialHost(_ radial: RadialInteraction) -> some View {
     environment(\.radialInteraction, radial)
       .onGeometryChange(for: CGRect.self) {
         $0.frame(in: .global)
@@ -339,14 +341,7 @@ struct RadialEarlier: View {
         Picker(slot.name, selection: $index) {
           ForEach(choices.indices, id: \.self) { index in Text(choices[index].title).tag(index) }
         }
-        Stepper(value: $minutes, in: 0...1440, step: 5) {
-          VStack(alignment: .leading) {
-            Text("When")
-            Text(minutes == 0 ? "Now" : "\(minutes) min ago")
-              .foregroundStyle(.secondary)
-          }
-        }
-        .accessibilityIdentifier("whenStepper")
+        RadialTimeStepper(minutes: $minutes, now: now)
         if let reason { Text(reason) }
       }
       .navigationTitle("Earlier")
@@ -358,6 +353,27 @@ struct RadialEarlier: View {
             let event = choice.event(at: RadialSlot.now, minutes: minutes)
             Task {
               if await store.saveRadial(event, minutes: minutes) { dismiss() }
+            }
+          }
+
+          struct RadialTimeStepper: View {
+            @Binding var minutes: Int
+            let now: Date
+
+            var body: some View {
+              let time = now.addingTimeInterval(-60 * Double(minutes))
+                .formatted(date: .omitted, time: .shortened)
+              let spoken = minutes == 0 ? "Now" : "\(minutes) minutes ago"
+              Stepper(value: $minutes, in: 0...1440, step: 5) {
+                VStack(alignment: .leading) {
+                  Text("When")
+                  Text(minutes == 0 ? "Now, \(time)" : "\(minutes) min ago, \(time)")
+                    .foregroundStyle(.secondary)
+                }
+              }
+              .accessibilityLabel("When")
+              .accessibilityValue("\(spoken), \(time)")
+              .accessibilityIdentifier("whenStepper")
             }
           }
           .disabled(reason != nil || store.phase != .ready)

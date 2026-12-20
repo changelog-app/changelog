@@ -15,6 +15,13 @@ extension ShippedFlowsTests {
       try tour.press(tour.app.buttons["menuEarlier"])
       try tour.require(tour.app.navigationBars["Earlier"])
       try tour.require(tour.element("whenStepper"))
+      tour.preserveEvidence(audit: false)
+      try tour.press(tour.app.buttons["Cancel"])
+      try tour.press(tour.app.buttons["logBottle"])
+      let earlier = tour.app.buttons["menuEarlier"]
+      try tour.reveal([earlier])
+      try tour.press(earlier)
+      try tour.require(tour.element("whenStepper"))
     }
 
     tour.launch("ax5")
