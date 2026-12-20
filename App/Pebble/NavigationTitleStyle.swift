@@ -17,6 +17,7 @@ private struct PebbleInlineTitleColor: ViewModifier {
   }
 }
 
+/// Rounded large titles in the palette's text color on every Pebble navigation bar.
 struct NavigationTitleStyle: UIViewControllerRepresentable {
   let color: UIColor
 

@@ -3,6 +3,7 @@
   import Core
   import SwiftUI
   import WidgetKit
+  import notify
 
   extension SyntheticSaveScenario {
     func widgetContent(now: Date) -> CareWidgetContent? {
@@ -98,6 +99,30 @@
 
     static var enabled: Bool { journal != nil }
     static let capturesTimer = ProcessInfo.processInfo.arguments.contains("-qaTimerCapture")
+    static let testDynamicType = enabled && defaults.bool(forKey: "qaTestDynamicType")
+    static let typeSizeNotification = "com.kivarsha.changelog.qa-text-size"
+
+    /// Text sizes UI tests post as Darwin notifications (`<typeSizeNotification>.<size>`) to the running app.
+    /// `XCUIApplication.open(_:)` relaunched the app and closed every sheet (#455 run 50566378877).
+    static func typeSizeRequests() -> AsyncStream<DynamicTypeSize> {
+      AsyncStream { continuation in
+        var tokens: [Int32] = []
+        let sizes: [(String, DynamicTypeSize)] = [
+          ("large", .large), ("accessibility1", .accessibility1),
+        ]
+        for (name, size) in sizes {
+          var token: Int32 = 0
+          notify_register_dispatch("\(typeSizeNotification).\(name)", &token, .main) { _ in
+            continuation.yield(size)
+          }
+          tokens.append(token)
+        }
+        let registered = tokens
+        continuation.onTermination = { _ in
+          for token in registered { notify_cancel(token) }
+        }
+      }
+    }
     static var dayLineFixture: Bool { enabled && defaults.bool(forKey: "qaDayLineFixture") }
     static var failShare: Bool { enabled && defaults.bool(forKey: "qaFailShare") }
 
@@ -278,7 +303,7 @@
 
     var body: some View {
       let flags =
-        "contrast=\(contrast == .increased);motion=\(reduceMotion);ax5=\(typeSize == .accessibility5)"
+        "contrast=\(contrast == .increased);motion=\(reduceMotion);ax5=\(typeSize == .accessibility5);size=\(typeSize)"
       Text("QA probe")
         .font(.system(size: 1))
         .foregroundStyle(.clear)

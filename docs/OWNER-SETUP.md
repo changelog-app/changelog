@@ -172,7 +172,7 @@ asks for Contents, Pull requests and Issues write.
 
 Nothing uses the `factory-checks` environment, the `changelog-checks` App
 or the `FACTORY_APP_MERGE_VERIFIED` variable anymore, so you can delete
-them. [Issue #63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
+them. [Issue #63](https://github.com/changelog-app/changelog/issues/63#issuecomment-7648078277)
 records the verified App merge after which you set that variable to migrate
 old auto-merge requests. The planner still
 needs `COPILOT_GITHUB_TOKEN` in `factory`; delete any other copy.
