@@ -44,16 +44,22 @@ struct LongGapReplayTests {
     }
   }
 
-  // Freeze #478: same four days of truth across logging modes. Generate the
+  private struct Start {
+    let minute: Int
+    let gap: Int
+    let logged: Bool
+  }
+
+  // Freeze: a04ba70. Same four days of truth across logging modes. Generate the
   // omission masks even for complete logs so they never change the schedule.
   private func journal(
     _ age: Age, changing: Bool, logging: Logging, random: inout Generator
-  ) -> [(minute: Int, gap: Int, logged: Bool)] {
+  ) -> [Start] {
     let day = Int.random(in: age.daytime, using: &random)
     let night = Int.random(in: age.overnight, using: &random)
     let shift = Bool.random(using: &random) ? 30 : -30
     var minute = Int.random(in: 0..<day, using: &random)
-    var starts: [(Int, Int, Bool)] = []
+    var starts: [Start] = []
     while minute < 4 * 1440 {
       let hour = minute / 60 % 24
       let date = minute / 1440
@@ -69,14 +75,14 @@ struct LongGapReplayTests {
         case .missedNights: (6..<21).contains(hour) || date.isMultiple(of: 2)
         case .sparse: sparse
         }
-      starts.append((minute, gap, logged))
+      starts.append(Start(minute: minute, gap: gap, logged: logged))
       minute += gap
     }
     return starts
   }
 
   // #458 at c8045740. Replay starts are ordered, distinct and >= 30 min apart.
-  private static func previous(_ starts: [Int]) -> (minutes: Double, fallback: Bool) {
+  static func previous(_ starts: [Int]) -> (minutes: Double, fallback: Bool) {
     let anchor = starts.last!
     let window = starts.filter { anchor - $0 <= 2880 }
     guard window.count >= 6 else { return (180, true) }
@@ -117,9 +123,54 @@ struct LongGapReplayTests {
     }
   }
 
-  @Test func heldOutLongGaps() throws {
+  private struct Replay {
+    var truth: [Int] = []
+    var current = Score()
+    var old = Score()
+    var fitted = Score()
+  }
+
+  private func replay(_ age: Age, changing: Bool, logging: Logging) -> Replay {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = .gmt
+    var random = Generator(seed: 0x4780_1220 + age.rawValue * 2 + (changing ? 1 : 0))
+    var scores = Replay()
+    var feeds = 0
+    for _ in 0..<32 {
+      let starts = journal(age, changing: changing, logging: logging, random: &random)
+      feeds += starts.count
+      let logged = starts.filter(\.logged)
+      let training = logged.prefix { $0.minute < 2880 }.map(\.minute)
+      let gaps = zip(training, training.dropFirst()).map { $1 - $0 }
+      // Nearest whole-minute median minimizes absolute error on logged gaps.
+      let fit = gaps.isEmpty ? 180 : Self.median(gaps).rounded()
+      var events: [CareEvent] = []
+      var minutes: [Int] = []
+      for start in logged {
+        let now = Date(timeIntervalSinceReferenceDate: Double(start.minute * 60))
+        events.append(CareEvent(date: now, kind: .bottle(amount: nil)))
+        minutes.append(start.minute)
+        guard start.minute >= 2880 else { continue }
+        let result = Summary(events: events).nextFeedEstimate(
+          preference: .automatic(fallbackMinutes: 180), now: now, calendar: calendar)
+        guard case .around(let date) = result.estimate else {
+          Issue.record("Missing prediction")
+          continue
+        }
+        let prior = Self.previous(minutes)
+        scores.truth.append(start.gap)
+        scores.current.add(
+          date.timeIntervalSince(now) / 60, truth: start.gap,
+          fallback: result.basis == .learning)
+        scores.old.add(prior.minutes, truth: start.gap, fallback: prior.fallback)
+        scores.fitted.add(fit, truth: start.gap, fallback: gaps.isEmpty)
+      }
+    }
+    #expect(age.dailyFeeds.contains(Double(feeds) / (32 * 4)))
+    return scores
+  }
+
+  @Test func heldOutLongGaps() throws {
     let intervals = Array(120...240)
     var pooled = intervals.map { _ in 0.0 }
     var automatic = 0.0
@@ -129,43 +180,11 @@ struct LongGapReplayTests {
     for age in Age.allCases {
       for changing in [false, true] {
         for logging in Logging.allCases {
-          var random = Generator(seed: 0x4780_1220 + age.rawValue * 2 + (changing ? 1 : 0))
-          var truth: [Int] = []
-          var current = Score()
-          var old = Score()
-          var fitted = Score()
-          var feeds = 0
-          for _ in 0..<32 {
-            let starts = journal(age, changing: changing, logging: logging, random: &random)
-            feeds += starts.count
-            let logged = starts.filter(\.logged)
-            let training = logged.prefix { $0.minute < 2880 }.map(\.minute)
-            let gaps = zip(training, training.dropFirst()).map { $1 - $0 }
-            // Nearest whole-minute median minimizes absolute error on logged gaps.
-            let fit = gaps.isEmpty ? 180 : Self.median(gaps).rounded()
-            var events: [CareEvent] = []
-            var minutes: [Int] = []
-            for start in logged {
-              let now = Date(timeIntervalSinceReferenceDate: Double(start.minute * 60))
-              events.append(CareEvent(date: now, kind: .bottle(amount: nil)))
-              minutes.append(start.minute)
-              guard start.minute >= 2880 else { continue }
-              let result = Summary(events: events).nextFeedEstimate(
-                preference: .automatic(fallbackMinutes: 180), now: now, calendar: calendar)
-              guard case .around(let date) = result.estimate else {
-                Issue.record("Missing prediction")
-                continue
-              }
-              let prior = Self.previous(minutes)
-              truth.append(start.gap)
-              current.add(
-                date.timeIntervalSince(now) / 60, truth: start.gap,
-                fallback: result.basis == .learning)
-              old.add(prior.minutes, truth: start.gap, fallback: prior.fallback)
-              fitted.add(fit, truth: start.gap, fallback: gaps.isEmpty)
-            }
-          }
-          #expect(age.dailyFeeds.contains(Double(feeds) / (32 * 4)))
+          let scores = replay(age, changing: changing, logging: logging)
+          let truth = scores.truth
+          let current = scores.current
+          let old = scores.old
+          let fitted = scores.fitted
           try #require(!truth.isEmpty)
           let fixed = intervals.map { interval in
             Double(truth.reduce(0) { $0 + abs($1 - interval) }) / current.count
@@ -177,7 +196,7 @@ struct LongGapReplayTests {
               + "#458 \(old.metrics) fit \(fitted.metrics) "
               + String(format: "3h %.1f best %.1f", fixed[60], best))
           if logging != .complete { #expect(current.mae <= old.mae + 3, "\(name)") }
-          for i in intervals.indices { pooled[i] += fixed[i] }
+          for index in intervals.indices { pooled[index] += fixed[index] }
           automatic += current.mae
           oracle += best
           reference += fitted.mae
