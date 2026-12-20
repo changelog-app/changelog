@@ -63,6 +63,7 @@ struct HuckleberryImportSheet: View {
       .foregroundStyle(palette.textPrimary)
       .background { PebbleBackground() }
       .navigationTitle("Huckleberry import")
+      .pebbleInlineTitleColor()
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         if case .result = page {

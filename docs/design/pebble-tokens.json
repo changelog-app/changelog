@@ -328,7 +328,8 @@
     "sectionHeaderBottom": 2
   },
   "size": {
-    "settingsRow": { "minHeight": 64, "radius": 22, "chip": 34, "gap": 12, "paddingHorizontal": 12 },
+    "settingsGroup": { "radius": 26, "rowMinHeight": 64, "rowPadding": [8, 14, 8, 12], "chip": 34, "gap": 12, "separatorInset": 58, "headerLeading": 12, "headerGap": 8, "footnoteGap": 8, "sectionGap": 28 },
+    "pebbleSwitch": { "width": 63, "height": 28, "knobWidth": 37, "knobHeight": 24, "inset": 2, "offStroke": 1.5, "offStrokeIncreaseContrast": 2, "offKnobStroke": 1 },
     "accountActionRow": { "minHeight": 56, "radius": 22, "chip": 34, "paddingLeading": 12, "paddingTrailing": 14 },
     "infoTray": { "radius": 34, "rowMinHeight": 66, "rowPadding": [10, 16], "chip": 34, "separatorInset": 62 },
     "accountStatusCard": { "radius": 34, "padding": [16, 18, 18, 18], "chip": 40, "bodyTopGap": 10 },
@@ -349,7 +350,7 @@
     "amountStepper": { "height": 84, "radius": 34, "padding": 14, "stepButton": 56, "value": 44, "unit": 20, "empty": 26 },
     "amountChip": { "height": 44, "gap": 10, "suggestionWidthFactor": 1.8, "selectedStroke": 1.5 },
     "milkToggle": { "height": 56, "padding": 4, "gap": 4, "check": 18 },
-    "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54 },
+    "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54, "selectedStroke": 1.5 },
     "sheetRow": { "minHeight": 68, "radius": 30, "stepButton": 44 },
     "sheetPrimary": { "height": 60, "disabledOpacity": 0.42 },
     "sheetSecondary": { "height": 48 },

@@ -50,6 +50,22 @@ class PebbleTokenTests(unittest.TestCase):
     def test_swift_palettes_match_design_tokens(self):
         self.assertEqual(swift_palettes(), TOKENS["color"])
 
+    def test_swift_settings_sizes_match_design_tokens(self):
+        source = "\n".join((ROOT / "App/Pebble" / path).read_text()
+                           for path in ("PebbleTokens.swift", "PebbleSettingsTokens.swift"))
+        for name in ("settingsGroup", "pebbleSwitch", "unitToggle"):
+            with self.subTest(token=name):
+                enum = name[0].upper() + name[1:]
+                body = re.search(rf"enum {enum} \{{(.*?)\n  \}}", source, re.S)[1]
+                for key, value in TOKENS["size"][name].items():
+                    if key == "rowPadding":
+                        insets = dict(re.findall(r"(top|leading|bottom|trailing): (\d+)", body))
+                        self.assertEqual([int(insets[edge]) for edge in
+                                          ("top", "trailing", "bottom", "leading")], value)
+                    else:
+                        self.assertEqual(float(re.search(rf"\blet {key}: CGFloat = ([\d.]+)", body)[1]),
+                                         value)
+
     def test_radial_palette_matches_quick_log_addendum(self):
         expected = {
             "light": ("#F6EBD9", 230, "#8A7457"),
@@ -85,7 +101,20 @@ class PebbleTokenTests(unittest.TestCase):
                 ("controlOutline", "background", 3),
                 ("nightStopOutline", "background", 3),
             ) if mode == "night" else ()
-            for foreground, background, target in pairs + night_pair:
+            switch_track, switch_knob, off_stroke = {
+                "light": ("logButtonGlyph", "stopLabel", "dayLineEstimate"),
+                "dark": ("chipGlyph", "stopLabel", "dayLineEstimate"),
+                "night": ("textPrimary", "background", "controlOutline"),
+            }[mode]
+            settings_pairs = (
+                ("textPrimary", "surfaceRaised", 4.5),
+                ("textSecondary", "surfaceRaised", 4.5),
+                (switch_track, "surfaceRaised", 3),
+                (switch_knob, switch_track, 3),
+                (off_stroke, "surfaceRaised", 3),
+                ("chipGlyph", "surfaceRecessed", 3),
+            )
+            for foreground, background, target in pairs + night_pair + settings_pairs:
                 with self.subTest(mode=mode, foreground=foreground, background=background):
                     surface = colors[background]
                     rgb = over(surface, colors["background"]) if isinstance(surface, dict) else channels(surface)

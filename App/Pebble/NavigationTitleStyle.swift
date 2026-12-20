@@ -1,4 +1,21 @@
 import SwiftUI
+import UIKit
+
+extension View {
+  func pebbleInlineTitleColor() -> some View { modifier(PebbleInlineTitleColor()) }
+}
+
+private struct PebbleInlineTitleColor: ViewModifier {
+  @Environment(\.pebblePalette) private var palette
+
+  func body(content: Content) -> some View {
+    content.background {
+      NavigationTitleStyle(color: UIColor(palette.textPrimary))
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+  }
+}
 
 /// Rounded large titles in the palette's text color on every Pebble navigation bar.
 struct NavigationTitleStyle: UIViewControllerRepresentable {

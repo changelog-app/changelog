@@ -260,6 +260,7 @@ extension Pebble.Size {
   }
 
   enum UnitToggle {
+    static let selectedStroke: CGFloat = 1.5
     static let visualHeight: CGFloat = 36
     static let hitHeight: CGFloat = 44
     static let padding: CGFloat = 3
