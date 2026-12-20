@@ -9,7 +9,8 @@ struct CaregiverLiveStatus: View {
     CaregiverSyncStatus(
       diagnostics: live.diagnostics, sharingEnded: sharingEnded, ready: live.ready,
       entries: live.entries,
-      saveMessage: live.saveMessage, addEntry: live.addPracticeEntry, retry: live.retry)
+      saveMessage: live.saveMessage, addEntry: live.addPracticeEntry,
+      addTimer: live.addPracticeTimer, retry: live.retry)
   }
 }
 
@@ -20,6 +21,7 @@ private struct CaregiverSyncStatus: View {
   let entries: [CareEvent]
   let saveMessage: String?
   let addEntry: @MainActor () async -> Void
+  let addTimer: @MainActor (CareEvent.Kind) async -> Void
   let retry: @MainActor () async -> Void
   @State private var retrying = false
   @State private var adding = false
@@ -90,7 +92,8 @@ private struct CaregiverSyncStatus: View {
   }
 
   @ViewBuilder private var practiceJournal: some View {
-    let rows = Timeline(events: entries).entries
+    let timeline = Timeline(events: entries)
+    let rows = timeline.entries
     Text("Practice journal").font(.headline).accessibilityAddTraits(.isHeader)
     Text("New practice entries sync with your partner. Earlier samples stay on this iPhone.")
     Text(rows.count == 1 ? "1 practice entry" : "\(rows.count) practice entries")
@@ -120,7 +123,35 @@ private struct CaregiverSyncStatus: View {
     .controlSize(.large)
     .disabled(adding)
     .accessibilityIdentifier("practiceAddEntry")
+    if let open = timeline.openSessions.first(where: { $0.kind == .nursing }) {
+      timerButton("Stop practice feed", kind: .nursingStop(startID: open.id))
+    } else {
+      timerButton("Start practice feed", kind: .nursingStart(side: nil))
+      if let stop = latestFeedStop(in: timeline) {
+        timerButton("Undo practice feed stop", kind: .stopUndone(stopID: stop))
+      }
+    }
     if let saveMessage { Text(saveMessage) }
+  }
+
+  private func latestFeedStop(in timeline: Timeline) -> UUID? {
+    let sessions = timeline.entries.lazy.compactMap { timeline.session($0.id) }
+    guard let latest = sessions.first(where: { $0.kind == .nursing }) else { return nil }
+    return entries.first { timeline.undoReplacement(stopID: $0.id)?.id == latest.id }?.id
+  }
+
+  private func timerButton(_ title: LocalizedStringKey, kind: CareEvent.Kind) -> some View {
+    Button(title) {
+      guard !adding else { return }
+      adding = true
+      Task {
+        await addTimer(kind)
+        adding = false
+      }
+    }
+    .buttonStyle(.bordered)
+    .controlSize(.large)
+    .disabled(adding)
   }
 }
 
@@ -175,14 +206,14 @@ private struct SyncDiagnosticsPage: View {
         clockSkewWarning: !recovered, status: recovered ? .synced : .failed)
       CaregiverSyncStatus(
         diagnostics: sample, ready: true, entries: entries,
-        saveMessage: message, addEntry: addSample,
+        saveMessage: message, addEntry: { await addSample(.diaper(.wet)) }, addTimer: addSample,
         retry: { recovered = true }
       )
       .task { entries = (try? await journal.load()) ?? [] }
     }
 
-    private func addSample() async {
-      let sample = CareEvent(kind: .diaper(.wet), by: SyncSession.youID)
+    private func addSample(_ kind: CareEvent.Kind) async {
+      let sample = CareEvent(kind: kind, by: SyncSession.youID)
       do {
         guard case .saved = try await journal.append(sample) else { return }
         entries = try await journal.load()

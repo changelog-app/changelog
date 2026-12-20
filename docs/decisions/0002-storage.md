@@ -76,13 +76,19 @@ latest feed start, latest diaper and snapshot generation time. Allow these optio
   12 hours before generation, each with date, kind and nursing side only.
 
 Never include notes, growth entries, names, milk type, or pump data beyond the
-running pump start. Read older files
-without these optional fields. Lock Screen and StandBy show only times;
+running pump start. Read older files without these optional fields.
+Lock Screen and StandBy widgets show only times;
 the remote `widget-summary` stays times-only. After journal verification, atomically replace
 `Library/Application Support/WidgetSnapshot/snapshot.json` in the App Group
 and request a widget reload. Exclude the directory from backups. Protect the
 file with `completeUntilFirstUserAuthentication`. A snapshot failure does not
 undo a journal save. Widgets follow system appearance.
+
+The timer Live Activity uses a separate App Group cache. [Recorded choice B
+on #288](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)
+allows only the session ID and kind (nursing or pumping). The Lock Screen
+and Dynamic Island may show that kind with elapsed time. Never store side,
+name, amount or notes in the timer cache. Never infer kind from a cache miss.
 
 [Recorded choice A on #435](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)
 allows Quick log actions in locked StandBy after first unlock. Show elapsed time

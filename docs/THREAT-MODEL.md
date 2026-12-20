@@ -162,6 +162,12 @@ proof of enforcement.
   replace.
 - Background and widget push bodies contain only an APS refresh flag. Apple
   sees the destination token and timing, not journal entries or caregiver IDs.
+- For a nursing Live Activity, Apple sees opaque device, session, caregiver and
+  channel identifiers and timer times. The start alert says “Timer started.”
+  No sound, side, name, amount, kind or note travels in the payload. Someone
+  looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
+  from the local timer cache. Only enrolled practice nursing sessions upload
+  activity tokens. Pumping and private-journal timers keep their tokens on the phone.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and summary update
   times for one active practice membership. It cannot read entries or write.

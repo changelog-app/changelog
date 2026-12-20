@@ -70,6 +70,29 @@ extension QATourTests {
       XCTAssertEqual(synced.label, "Synced")
       XCTAssertFalse(element("practiceClockWarning").exists)
     }
+    if mode == .light { practiceFeedTimer() }
+  }
+
+  @MainActor
+  private func practiceFeedTimer() {
+    let start = app.buttons["Start practice feed"]
+    let stop = app.buttons["Stop practice feed"]
+    let undo = app.buttons["Undo practice feed stop"]
+    step("caregiver-practice-feed-start", flow: "caregivers") {
+      press(start)
+      XCTAssertTrue(stop.waitForExistence(timeout: 10))
+      XCTAssertFalse(start.exists)
+    }
+    step("caregiver-practice-feed-stop", flow: "caregivers") {
+      press(stop)
+      XCTAssertTrue(undo.waitForExistence(timeout: 10))
+      XCTAssertTrue(start.exists)
+    }
+    step("caregiver-practice-feed-undo", flow: "caregivers") {
+      press(undo)
+      XCTAssertTrue(stop.waitForExistence(timeout: 10))
+      XCTAssertFalse(undo.exists)
+    }
   }
 
   @MainActor

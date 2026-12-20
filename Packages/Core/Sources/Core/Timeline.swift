@@ -171,7 +171,7 @@ public struct Timeline: Sendable {
     pumpAmountTarget(for: stopOwners[target] ?? target) == target
   }
 
-  func undoReplacement(stopID: UUID) -> TimelineEntry? {
+  public func undoReplacement(stopID: UUID) -> TimelineEntry? {
     guard let id = stopOwners[stopID], let record = records[id], !record.hidden,
       record.stopID == stopID, let open = record.beforeStop
     else { return nil }
