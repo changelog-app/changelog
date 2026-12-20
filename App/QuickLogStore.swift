@@ -112,6 +112,7 @@ final class QuickLogStore {
     do {
       if let accountFiles, pending.isEmpty, try accountFiles.realJournalAbsent {
         // A foreground/relaunch after erase is not an edit. Leave the journal and widget absent.
+        if journal === CareJournal.shared { await FeedTimers.clear(practice: false) }
         project([])
         show(nil)
         phase = .ready

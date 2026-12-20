@@ -23,13 +23,17 @@ proof of enforcement.
 - Home Screen widgets reveal up to 48 feed and diaper marks from the last 12 hours.
   VoiceOver can read the last bottle amount, nursing side and diaper kind on all sizes.
   The large widget also reveals today's totals.
-  Lock Screen and StandBy expose feed and diaper times only. Mark all care values
+  Care times exposes only times on the Lock Screen and in StandBy. Mark all care values
   `privacySensitive` for system redaction. Gallery previews use synthetic data.
   The extension cannot read the private journal. Its local App Group file holds only
   the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
   growth, names, milk type and all pump data except the running pump start.
   Care times never displays pumps. The file stays unreadable until first unlock
   after restart and is excluded from backups. The remote widget summary still returns times only.
+- Quick log shows running timers and accepts taps in locked StandBy after first unlock
+  ([choice A](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)).
+  Anyone holding the phone can log diapers or change a visible timer.
+  Bottle requires app entry. The app rejects stale log actions outside real mode.
 - On internal TestFlight builds, a locked Control Center can reveal whether nursing is running.
   If locked logging works after first unlock, anyone holding the phone can log care through a configured control.
   The controls extension shares the widget App Group entitlement but reads only `nursingRunning`, never the widget snapshot.
@@ -158,6 +162,12 @@ proof of enforcement.
   replace.
 - Background and widget push bodies contain only an APS refresh flag. Apple
   sees the destination token and timing, not journal entries or caregiver IDs.
+- For a nursing Live Activity, Apple sees opaque device, session, caregiver and
+  channel identifiers and timer times. The start alert says “Timer started.”
+  No sound, side, name, amount, kind or note travels in the payload. Someone
+  looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
+  from the local timer cache. Only enrolled practice nursing sessions upload
+  activity tokens. Pumping and private-journal timers keep their tokens on the phone.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and summary update
   times for one active practice membership. It cannot read entries or write.

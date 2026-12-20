@@ -3,6 +3,14 @@ import SwiftUI
 import WidgetKit
 
 @main
+struct ChangelogWidgets: WidgetBundle {
+  var body: some Widget {
+    ChangelogWidget()
+    QuickLogWidget()
+    FeedTimerLiveActivity()
+  }
+}
+
 struct ChangelogWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: CareWidgetFile.kind, provider: CareWidgetProvider()) { entry in
@@ -68,6 +76,23 @@ private struct CareWidgetView: View {
   } timeline: {
     previewEntry(.idle)
     previewEntry(.running)
+    previewEntry(.dense)
+  }
+
+  #Preview("Quick log", as: .systemSmall) {
+    QuickLogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    previewEntry(.both)
+  }
+
+  #Preview("Quick log", as: .systemMedium) {
+    QuickLogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    previewEntry(.both)
     previewEntry(.dense)
   }
 #endif

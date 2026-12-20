@@ -1,6 +1,9 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a separate
 [local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
+Quick log sends explicit starts, stops and diapers to the app process. The app checks
+real mode, resolves open sessions by kind and uses the same verified commit as Siri.
+Publication reloads both widgets and the nursing control. Bottle requests the Today sheet.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
@@ -40,6 +43,9 @@ flowchart LR
     PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. silent push .-> APNs[APNs]
     APNs -. best-effort wake .-> Other[Other phone: practice catch-up and widget snapshot]
+    Save -->|Verified timer start| LocalTimer[Local Live Activity]
+    Cloud -. nursing push-to-start and channel updates .-> APNs
+    APNs -. timers .-> OtherTimer[Partner Lock Screen and Dynamic Island]
     APNs -. widget reload .-> Widget
     Widget <-->|Widget key; practice times only| Cloud
 ```
@@ -115,7 +121,11 @@ A failed fetch or pending local uploads select the practice snapshot. Care times
 these times “Practice” and shows when the chosen source was updated. Ending sharing clears that snapshot and
 reveals the untouched local snapshot. A push cannot switch the widget out of demo mode.
 Foreground catch-up covers missed wakes.
-Live Activity updates and real-journal sync remain rollout steps.
+The timer uses ActivityKit. Nursing and pumping start locally after a verified write.
+Only practice nursing starts a timer on the other phone. APNs starts it by device
+token and updates it by channel; a local starter receives updates by activity token.
+The extension reads kind from a separate session cache. It never needs a caregiver
+name or the journal. Real-journal sync remains off until the two-phone trial passes.
 The server checks each insert against the member’s assigned caregiver ID.
 Practice samples from before enrollment stay local unless the server already
 has the matching line. A phone never uploads a line on another member’s behalf.
@@ -207,6 +217,12 @@ fresh synthetic data, idle and nursing, in system light and dark. The
 `widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
 The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
+Quick log adds 12 fixed-clock captures:
+`widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
+On device, start both timers. Stop each separately. Check both widgets refresh.
+Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
+Verify locked StandBy logging after first unlock and redaction of elapsed time.
+In practice, verify buttons open Changelog without adding real entries.
 Check Tinted and Clear on device: the simulator test switches light and dark only.
 Leave Changelog on Timeline, go Home, then tap the installed widget.
 Verify the warm app opens Today. See
@@ -214,6 +230,36 @@ Verify the warm app opens Today. See
 not count. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
 posterboard editor failed at a different SpringBoard step in each of 3 CI runs;
 the Lock Screen widget stays a manual check until then.
+
+### Capture the feed timer
+
+Nightly `qa-tour` verifies the App Group for its Home Screen widget check.
+Its nursing steps cover start, relaunch with elapsed time,
+and stop after a verified save. The caregiver steps cover practice start, stop and undo.
+Neither test proves SpringBoard presentation or delivery to another phone.
+
+On timer PRs, the path-gated `ci-ios-timer` job runs `bash scripts/capture-feed-timer.sh`.
+It is not a required check. It builds its own ad-hoc-signed app and verifies the App Group
+entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 or newer) to skip
+a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
+`idb` installs in the background while the app builds.
+`FeedTimerTour` starts synthetic nursing with **No side** and waits for ActivityKit to report
+the session active before going Home. It reads “Feeding” and the advancing elapsed time
+from the expanded Island’s pixels; SpringBoard need not expose the widget’s identifier.
+The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
+SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
+Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI) must find “Feeding” and an elapsed time that advances between two
+screenshots. On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
+
+Before closing [#288](https://github.com/changelog-app/changelog/issues/288), inspect all four
+PNGs in the `feed-timer-surfaces` artifact for the reviewed build:
+`{light,dark}-live-island.png` and `{light,dark}-live-lock-screen.png`.
+Verify the expanded Island and the lit Lock Screen show the timer, without caregiver names,
+notes, amounts or nursing side. Reject previews, Notification Center, blank or redacted images.
+Keep the run link, commit, simulator model and runtime. Missing images stay pending on #288;
+partial artifacts and passing in-app tests do not meet the screenshot requirement.
+PR #428’s [reviewed run](https://github.com/changelog-app/changelog/actions/runs/50434718066)
+produced no screenshots. Verification of all four surfaces remains pending on #288.
 
 ### Locked-device check for controls
 
@@ -367,7 +413,7 @@ github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-co
 four locks. A closed bump PR is not reopened for the same change set.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
-as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL or
+as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL/red-main or
 Agent QA judge idea; 2026-12-17: #303 had none). Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
 ≤300 chars; `#<source> …` when several wait, one per line for several);
 reply wakes controller. Card
@@ -464,7 +510,8 @@ Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 once per PR (build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,
 deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
-Verified `Factory diagnosis (v1)` comment → repair links it in one owner
+Verified `Factory diagnosis (v1)` comment (sections take bullets with indented sub-bullets: #427's named fix sat in
+sub-bullets and was deleted; a top-level `- unknown` fix stays rejected, #455) → repair links it in one owner
 `@copilot` round; that head gets no generic nudge. Red round on a later
 head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + #147
 row, no @mention. Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
@@ -579,6 +626,11 @@ shows the excluded count.
 preauthorizes only a trusted controller `factory:canary` idea with canary
 marker and exact plan replacing one synthetic line in
 `docs/factory-canary.md`. Any deviation takes normal planning and approval.
+[Coordinator receipt](https://github.com/changelog-app/changelog/issues/84#issuecomment-7876112900) (owner's
+2026-12-15 delegation) adds a weekly iOS canary: Wednesdays (UTC), App-authored `factory:canary` idea with marker
+`factory-canary-ios:v1`, exact plan replacing the one synthetic date in `AppTests/FactoryCanaryTests.swift`, so
+`ci-ios-test` runs (~60 Mac-min/week). Outside the #84 streak and gate (`canary_day` counts docs canaries only); one
+#147 row per iOS canary once merged or 6 h old (`ios_canary_day` verifies the shape).
 Label or copied marker alone grants nothing. Planner and assignment admit
 it only if `canary.canary_day()` verifies App author, label, exact
 title/body and marker day. gh-aw drops App-authored issue text (bot role
@@ -605,8 +657,8 @@ starvation, re-queue) reads the shards; the gate only mirrors them.
 Invariant: a shard the gate needs has no `continue-on-error` or `strategy`.
 Red PR shard uploads XCTest failure screenshots as `ci-ios-failure` /
 `ci-ios-screens-failure` (7 days). PR capture uses the image phone (never ran
-this app), builds, then boots and tests while migration finishes; waiting on
-`bootstatus` beside the build slowed it 1.2 → 5.9 min (run 49777291030). Owner 2026-12-15:
+this app), boots it while building (step 2 below), then tests while migration finishes; no `bootstatus` wait
+(waiting on it beside the build slowed the build 1.2 → 5.9 min, run 49777291030). Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
@@ -623,6 +675,15 @@ trails the end, median 3.9 min, p75 8.2); critic failed, timed out or never aske
 when a changed path draws (`ci_paths.SCREENS`, or App/Controls/Shared Swift declaring a View, Shape,
 style, Widget or App; deleted Swift counts): 4 of the last 30 idea PRs skip it. Merge group and nightly
 qa-tour are the backstop. `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
+Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
+stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
+shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair. Shards boot
+the simulator while `build-for-testing` runs (step 2).
+Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed both PR
+shards and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`; test + screens
+= the group's suite). Main-push `proof` accepts the same, so the Mac run does not move to main. Screens skipped on
+the PR, a red shard or app changes since → the group runs (backstop). 12-18/19: ~12 Mac-min per group, about half
+qualified.
 Owner 2026-12-18 (10 of 14 merge-main conflict
 pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
 file `scripts/screenshot-sets/<set>.json` (mode → exact names; extract merges, rejects unknown modes, bad names and
@@ -633,11 +694,15 @@ merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Owner 2026-12-18 Mac budget:
+`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Red `main` CI (owner test-time plan A,
+coordinator 2026-12-19): newest verdict per `ci-core`/`ci-ios-test`/`ci-ios-screens`; superseded never-started jobs
+and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main push CI wake or sweep) opens one App
+`factory:unblocker` fix idea (exact shape verified like the canary; one open at a time, never twice per SHA) + one
+#147 line; assignment takes it first. Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
 per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); a sweep wake also posts
-one #147 line a day: last passing QA tour and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one #147 line per day of first-attempt
+one #147 line a day: last passing QA tour, last run where shipped-tour steps `light:privacy-today` and `light:privacy-bottle` both passed (app-switcher privacy, artifact `qa-tour-shipped-manifest`; coordinator 2026-12-19), and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one #147 line per day of first-attempt
 XCTest failures in ci-ios shards, retried or not, costliest sites first (factory review 2026-12-18); ubuntu `release-gate` skips one that already passed on a re-run.
 They were 881 + 542 Mac-min/day per push. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
@@ -664,7 +729,7 @@ Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
 partner. Sign the simulator build ad hoc. Verify App Group entitlements in
 the app and widget before install. Areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
-item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
+item, test-pinned) least recently covered first. App switcher privacy is tour-only: ios-simulator tools cannot open the switcher (coordinator 2026-12-19). Artifacts `agent-qa` (14
 days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
 `agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas

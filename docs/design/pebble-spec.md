@@ -8,6 +8,7 @@ Pumping, concurrent nursing and pumping timers, the bottle milk type and the two
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
 Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, Timeline only.
 Settings layout, rows and controls, the Sync with caregivers switch and the Customize pages are in [`settings-addendum.md`](settings-addendum.md), which overrides §10 "Settings" where they differ. Owner decision 2026-12-19: variant B "Grouped trays".
+Quick log shortcuts (the radial ring on Today's log buttons, the WHEN stepper in log sheets, hidden log buttons and the "+" picker) are in [`quick-log-addendum.md`](quick-log-addendum.md), which overrides this file and the pump addendum where they differ. Owner decision 2026-12-19: ring T2 "Slim band".
 
 Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All sizes are in points.
 
@@ -285,7 +286,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
   - Header: chip and "Last feed".
   - Time since the feed ended: "Ended 12 min ago".
   - Duration and side: "3 min, nursing, right side". For feeds shorter than a minute, use "under 1 min".
-  - Status line: "At 3:20 AM. Saved on this iPhone."
+  - Status line: "At 3:20 AM."
   - For a bottle, show "Logged 12 min ago" before the amount and bottle type.
   - VoiceOver reads the time ago before the duration or amount.
 - The **Nursing** button offers Left, Right, Both, and No side before starting the timer.
@@ -460,9 +461,9 @@ confirmation. Use the active Pebble palette throughout.
 - Outside accessibility sizes, reserve the banner height plus the 16 pt gap in Today’s bottom inset whenever the journal summary is loaded. The empty slot is clear and hidden from VoiceOver. At accessibility sizes, the banner stays in the scroll flow.
 - Leading icon `icloud.and.arrow.up` (waiting) or `checkmark.icloud` (synced).
 - With sync off, use `checkmark.circle` and omit the sync subtitle.
-- Title, for example "Feed saved on this iPhone" (`bannerTitle`); subtitle "Waiting to sync with Partner" (`bannerSubtitle`).
+- Title, for example "Feed saved" (`bannerTitle`); subtitle "Waiting to sync with Partner" (`bannerSubtitle`).
 - Shown only after the local write commits. It dismisses after 4 seconds.
-- Post `AccessibilityNotification.Announcement("Feed saved on this iPhone").post()`.
+- Announce the save title, for example "Feed saved".
 
 ### Failed banner
 - Same shape, with leading `exclamationmark.circle`.
@@ -486,6 +487,8 @@ confirmation. Use the active Pebble palette throughout.
 Care times uses the [12-hour day line](widgets-addendum.md#5-care-times-per-family)
 in all three sizes. Tap anywhere to open Today. StandBy shows times only.
 Use whole minutes, never seconds or an estimate countdown.
+Quick log has [small and medium layouts](widgets-addendum.md#6-quick-log-360).
+Bottle opens Today for amount entry. Other buttons log directly, including in locked StandBy.
 
 ### Lock Screen widget (accessoryRectangular)
 - Opt-in through the widget gallery. System rendered, no glyphs. Two rows:
@@ -493,6 +496,13 @@ Use whole minutes, never seconds or an estimate countdown.
   - "Last change" / "8 min ago".
 - Mark the values `.privacySensitive()`, so they redact when the user has turned on hiding data on the locked screen.
 - Keep feed details, estimates, totals and recent entries off the Lock Screen.
+
+### Timer Live Activity
+- Lock Screen and Dynamic Island: show elapsed time, including seconds. Stop counting
+  at the final end time. Use the system timer text so the app need not wake to tick.
+- Show nursing or pumping only when the local session cache confirms the kind.
+  A push can beat the journal merge. Show elapsed time without a kind in that case.
+- Mark care values `.privacySensitive()`. Never show the caregiver, side, amount or notes.
 
 ## 12. Motion
 
@@ -534,7 +544,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Side pill: "Set side" when no side is set; "Switch to right" / "Switch to left" otherwise.
 - Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
 - Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2 h 5 min ago, by Partner"; "45 min ago, by you".
-- Idle card: "Last feed"; "Ended 12 min ago"; "3 min, nursing, right side"; "At 3:20 AM. Saved on this iPhone." Use "under 1 min" for a duration below 60 seconds.
+- Idle card: "Last feed"; "Ended 12 min ago"; "3 min, nursing, right side"; "At 3:20 AM." Use "under 1 min" for a duration below 60 seconds.
 - Log buttons: "Bottle", "Nursing", "Diaper".
 
 **Estimate**
@@ -548,7 +558,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Timeline**
 - "Timeline"
-- Saved edit: "Changes saved on this iPhone". Saved deletion: "Entry removed from Timeline", with "Undo removal".
+- Saved edit: "Changes saved". Saved deletion: "Entry removed from Timeline", with "Undo removal".
 - Show the validation message beside the fields before saving: future time, end before start, or overlapping feeds.
 - "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
 - "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
@@ -558,7 +568,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Rows: "Diaper, wet" + "by Partner"; "Nursing, right, 14 min" + "by you"; "Bottle, 90 mL" + "by Partner".
 
 **Banners**
-- Saved: "Feed saved on this iPhone" / "Waiting to sync with Partner". For other entries: "Wet diaper saved on this iPhone", "Bottle saved on this iPhone". After sync confirms: "Synced with Partner".
+- Saved: "Feed saved" / "Waiting to sync with Partner". Other entries: "Wet diaper saved", "Bottle saved". After sync confirms: "Synced with Partner".
 - Failed: "Couldn't save the feed" / "Your entry is kept on this screen." / "Retry" / "Discard".
 
 **Empty states**
@@ -635,7 +645,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 
 ## 16. Behavior rules that affect the design
 
-- **Saving:** every logging entry point uses the same save function: the app, Siri, the Action button and Control Center. Widgets are read-only. The banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
+- **Saving:** the app, Siri, Action button, Control Center and Quick log widget use the same save function. Care times is read-only. Quick log refreshes after verification without a banner. In the app, the banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
 - **Sync states,** always in words:
   - "Synced" (or "All entries synced, 1 min ago").
   - "Waiting to sync".

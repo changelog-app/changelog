@@ -39,6 +39,7 @@ export interface ProjectedSession {
   by: string | null;
   endedBy: string | null;
   clamped: boolean;
+  reopen?: { id: string; previousEnd: number | null };
 }
 
 function clock(a: SessionEvent, b: SessionEvent): number {
@@ -88,6 +89,7 @@ interface Fold {
   stop?: SessionEvent;
   endedBy: string | null;
   clamped: boolean;
+  reopen?: { event: SessionEvent; previousEnd: number | null };
 }
 
 function raw(root: SessionEvent, base: Entry, events: SessionEvent[]): Fold {
@@ -115,6 +117,25 @@ function raw(root: SessionEvent, base: Entry, events: SessionEvent[]): Fold {
   result.endedBy = stop?.by ?? null;
   result.clamped = !!stop && stop.at < start;
   if (nursing) {
+    if (!stop && undone.size) {
+      // Replaying both stop and undo must still replace an already open channel.
+      // Duplicate undos of one stop do not create multiple generations.
+      const firstUndo = new Map<string, SessionEvent>();
+      for (
+        const e of events.filter((e) => e.type === "stopUndone").sort(clock)
+      ) {
+        if (e.stop && !firstUndo.has(e.stop)) firstUndo.set(e.stop, e);
+      }
+      for (const stopped of events.filter((e) => e.type === "nursingStop")) {
+        const undo = firstUndo.get(stopped.id);
+        if (undo && (!result.reopen || clock(result.reopen.event, undo) < 0)) {
+          result.reopen = {
+            event: undo,
+            previousEnd: Math.max(start, stopped.at),
+          };
+        }
+      }
+    }
     const side = events.filter((e) =>
       e.type === "nursingSwitch" && e.at >= start &&
       (end === null || e.at <= end)
@@ -192,6 +213,13 @@ function project(
       ? events.filter((e) => !sees(winner, e.id))
       : events;
     const result = raw(root, base, remaining);
+    if (winner?.replacement && base.kind === "nursing" && base.end == null) {
+      const prior = before(winner);
+      const inherited = prior.hidden || prior.value.end != null
+        ? { event: winner, previousEnd: prior.hidden ? null : prior.value.end! }
+        : prior.reopen;
+      if (!result.reopen) result.reopen = inherited;
+    }
     if (base.end != null && !result.endedBy) {
       result.endedBy = winner?.by ?? null;
     }
@@ -294,6 +322,13 @@ export function projectSessions(
       by: root.by ?? null,
       endedBy: row.endedBy,
       clamped: row.clamped,
+      ...(row.reopen &&
+        {
+          reopen: {
+            id: row.reopen.event.id,
+            previousEnd: row.reopen.previousEnd,
+          },
+        }),
     });
   }
   return sessions.sort((a, b) =>

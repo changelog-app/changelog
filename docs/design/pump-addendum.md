@@ -22,13 +22,13 @@ Replaces "Log buttons" in §10 and §11, and the "log buttons are not capsules" 
 |---|---|
 | Grid | 2 columns × 2 rows, column gap 12, row gap 12, 16 side margins. Column width = (screen − 32 − 12) / 2, which is 179 on a 402 pt screen |
 | Button | `Capsule()`, height 60, `.pebbleRaised` (§4). Leading glyph 26, gap 10, label `logButtonLabel` |
-| Row 1 | Bottle, Diaper. Always the same |
-| Row 2 (lowest) | Left slot is **Nursing**, right slot is **Pump**. Each slot belongs to its session; nothing moves between slots |
+| Row 1 | Bottle, Diaper by default. Order and visibility follow Settings › Log buttons ([settings addendum](settings-addendum.md) §2, §7); hidden buttons: [quick-log addendum](quick-log-addendum.md) §5.1 |
+| Row 2 (lowest) | **Nursing** left, **Pump** right by default. Slots follow the user's order (settings addendum §2, §7). A Stop replaces its own session's button in place; nothing moves while a session runs |
 | Stop | A running session's slot becomes its Stop: `stopFill`, then the **session glyph** (nursing or pump, 24, in `stopLabel`) and "Stop nursing" or "Stop pumping" (`logButtonLabel` size, `stopLabel` color). The glyph shows which timer; `stop.fill` is not used here, because two identical squares side by side don't say which is which. At night, a 2 pt `nightStopOutline` (section 11) |
 | Block height | 132 (was 106). Pinned 24 above the tab bar |
 | Pinning | Reserve the measured dock height plus `Pebble.Spacing.sectionGapToday`. Use `.safeAreaInset(edge: .bottom)` with `.scrollEdgeEffectStyle(.soft, for: .bottom)` (§10). At AX sizes, give the pinned timer controls their own space below the scroll view. Every row must scroll fully clear of the dock |
 
-Row 2 states:
+Row 2 states (default order):
 
 | Running | Left slot | Right slot |
 |---|---|---|
@@ -44,8 +44,8 @@ Behavior:
   - "Log a past pump" (`plus`): opens the Pump sheet in log mode (section 7).
 - **Each Stop** ends only its own session at the tap time (§16 rule, unchanged). There is no "stop both" button in the app.
 - **Slot swap:** in light and dark, `.animation(.spring(response: 0.35, dampingFraction: 0.9), value: runningSet)` with an opacity transition per slot. At night or with Reduce Motion, swap without animation.
-- **VoiceOver order:** Bottle, Diaper, then the left slot, then the right slot. After a start is saved, move focus to that session's Stop with `@AccessibilityFocusState`. The Stops are labelled "Stop nursing" and "Stop pumping", never just "Stop".
-- **AX sizes** (§15): pin running Stops in slot order and the nursing Switch above the tab bar. Stack them when they do not fit side by side. Bottle, Diaper and available starts stay in the scroll view.
+- **VoiceOver order:** slot order, row by row (Bottle, Diaper, then the left and right slots by default). After a start is saved, move focus to that session's Stop with `@AccessibilityFocusState`. The Stops are labelled "Stop nursing" and "Stop pumping", never just "Stop".
+- **AX sizes** (§15): pin running Stops in slot order and the nursing Switch above the tab bar. Stack them when they do not fit side by side. The other shown buttons and available starts stay in the scroll view, in slot order.
 - **Glyphs:** the table gives base sizes. Scale Today glyphs up to the caps in Pebble spec §8.
 - **Large non-AX sizes** (xLarge to xxxLarge): labels may wrap to 2 lines. The height grows from 60 to fit, and both slots in a row share the height.
 
@@ -111,9 +111,9 @@ Rule: **never stop a session by guessing.** Every reply comes after the save com
 | `StartPumpingIntent` "Start pumping" | Starts | Starts if pumping isn't running; nursing may keep running | "Pumping is already running." |
 
 - **Replies** (`IntentDialog`):
-  - "Nursing stopped. 14 min, saved on this iPhone."
-  - "Pumping stopped. 18 min, saved on this iPhone. Add the amount in Changelog."
-  - "Both stopped and saved on this iPhone."
+  - "Nursing stopped. 14 min."
+  - "Pumping stopped. 18 min. Add the amount in Changelog."
+  - "Both stopped and saved."
   - On failure: "Couldn't save. Open Changelog to try again."
 - **Action button:** the user assigns one intent in Settings. Recommend the named intents. If the generic intent runs where a choice can't be shown, open the app to Today (`OpensIntent`) and stop nothing. If the app can't come to the foreground either, stop nothing and reply "Open Changelog to choose which timer to stop."
 - **Control Center:** two controls, "Nursing" and "Pumping", each a `ControlWidgetToggle` whose on state means running. There is no generic Stop control.
@@ -140,7 +140,7 @@ Shared: `.presentationDetents([.large])`, `.presentationDragIndicator(.visible)`
     - Tapping opens `DatePicker(selection:in:displayedComponents: .hourAndMinute)` limited to the last 24 hours, not in the future.
     - The start time is the end time minus the duration.
 - **Primary:** "Log pump" (`stopFill` capsule, height 60, label `logButtonLabel` in `stopLabel`). It's enabled with or without an amount.
-- **On commit:** dismiss, show the saved banner "Pump saved on this iPhone", and fire `.success`.
+- **On commit:** dismiss, show "Pump saved", and fire `.success`.
 - Available while nursing runs.
 
 **After-Stop mode**, title "Pump":
@@ -149,7 +149,7 @@ Shared: `.presentationDetents([.large])`, `.presentationDragIndicator(.visible)`
 - **Amount control:** empty, with the suggestion chip "Last: 100".
 - **Primary:** "Add amount". It's disabled (opacity 0.42) until a value is set.
 - **Secondary:** a text button "Not now", 48 tall, `textSecondary`. It leaves the amount unknown (nil), never 0.
-- **"Add amount"** attaches the amount to the same pump by ID. After the commit: `.success` and the banner "Pump amount saved on this iPhone".
+- **"Add amount"** attaches the amount to the same pump by ID. After the commit: `.success` and "Pump amount saved".
 
 ## 8. Bottle sheet
 
@@ -165,7 +165,7 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
   - Caption "Same as the last bottle" when either value came from memory.
   - Chips 60, 90, 120, 150, with the matching chip selected.
 - Disable "Log bottle" for malformed, nonpositive or over-limit input. Show the matching inline hint from section 10. Blank is valid.
-- **Saved banner:** "Bottle saved on this iPhone", unchanged.
+- **Saved banner:** "Bottle saved".
 
 ## 9. Amount control (Bottle and Pump)
 
@@ -199,7 +199,7 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 | Over-limit amount, selected unit | "Enter up to 500 mL, or leave it blank." / "Enter up to 16 fl oz, or leave it blank." |
 | Pump sheet, log | "Log a past pump", "Total from both sides.", "Last: 110", "DURATION AND TIME", "Duration", "Not set", "Ended", "Now", "Log pump" |
 | Pump sheet, after Stop | "Pump", "Pump saved, 14 min", "2:58 to 3:12 AM. Add the amount now or later.", "Add amount", "Not now" |
-| Banners | "Pump saved on this iPhone", "Pump amount saved on this iPhone", "Already stopped by Partner at 3:10 AM", "Undo", "Couldn't save the pump" / "Your entry is kept on this screen." / "Retry" / "Discard" |
+| Banners | "Pump saved", "Pump amount saved", "Already stopped by Partner at 3:10 AM", "Undo", "Couldn't save the pump" / "Your entry is kept on this screen." / "Retry" / "Discard" |
 | Announcements | "Pumping stopped. Nursing continues." / "Nursing stopped. Pumping continues." / "Nursing resumed" / "Pumping resumed" |
 | Siri and Shortcuts | Section 6 |
 | VoiceOver | Pump button: label "Pump", hint "Start pumping or log a past pump". Stop pumping: hint "Ends and saves the pump. Nursing keeps running." while nursing runs, otherwise "Ends and saves the pump". Rows: "Bottle, 120 milliliters, formula"; "Pump, 110 milliliters, 15 minutes" |

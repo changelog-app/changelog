@@ -71,7 +71,7 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
         self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "screens=true"])  # API error → run all.
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "screens=true", "timer=true"])  # API error → run all.
 
     def test_screens_run_only_for_paths_that_draw(self):
         # Owner 2026-12-18 Mac budget. Data: #271, #308, #351, #394 of the last 30 idea PRs touched no screen path.
@@ -92,9 +92,11 @@ class CiPathsTests(unittest.TestCase):
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
         with patch.object(ci_paths, "read_file", read):
             self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/SyncClient.swift"}]]}, **pr),
-                             ["skip=false", "screens=false"])
+                             ["skip=false", "screens=false", "timer=false"])
             self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "App/QuickLogView.swift"}]]}, **pr),
-                             ["skip=false", "screens=true"])
+                             ["skip=false", "screens=true", "timer=false"])
+            self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "QATour/FeedTimerTour.swift"}]]}, **pr),
+                             ["skip=false", "screens=true", "timer=true"])
 
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
         sha, tested = "c" * 40, "a" * 40
@@ -112,6 +114,35 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(self.run_mode("proof", responses("skipped", [{"filename": "docs/a.md"}]), **env), "tested=true")
         self.assertEqual(self.run_mode("proof", responses("skipped", [{"filename": "App/a.swift"}]), **env), "tested=false")
         self.assertEqual(self.run_mode("proof", responses("failure", []), **env), "tested=false")
+
+    def test_merge_group_skips_mac_when_its_pr_head_passed_both_shards_and_no_trigger_changed_since(self):
+        # Owner drain 2026-12-19: 19 groups 12-18/19 cost ~12 Mac-min each; about half only repeated a passed suite.
+        base, head, group = "b" * 40, "a" * 40, "c" * 40
+        def responses(delta, shards, parents=(base, head)):
+            def runs(path):
+                if "event=pull_request&head_sha" in path:
+                    return [{"workflow_runs": [{"id": 4, "head_sha": head}]}]
+                if "event=merge_group&head_sha" in path:
+                    return [{"workflow_runs": [{"id": 1, "head_sha": group}]}]
+                return [{"workflow_runs": []}]
+            return {f"compare/{base}...{group}": [{"status": "ahead", "files": [{"filename": "App/a.swift"}]}],
+                    f"commits/{group}": [{"parents": [{"sha": p} for p in parents]}],
+                    f"compare/{head}...{group}": [{"status": "ahead", "files": [{"filename": f} for f in delta]}],
+                    "actions/workflows/ci.yml/runs": runs,
+                    "actions/runs/1/": [{"jobs": [{"name": "ci-ios", "conclusion": "skipped"}]}],
+                    "actions/runs/4/": [{"jobs": [{"name": n, "conclusion": c} for n, c in shards.items()]}]}
+        green = {"ci-ios-test": "success", "ci-ios-screens": "success", "ci-ios": "success"}
+        env = {"EVENT": "merge_group", "BASE_SHA": base, "HEAD_SHA": group}
+        skip = lambda *a, **k: self.run_mode("skip", responses(*a, **k), **env)[0]  # noqa: E731
+        self.assertEqual(skip(["docs/a.md", "scripts/factory/x.py"], green), "skip=true")
+        self.assertEqual(skip([], green), "skip=true")  # Tree equals the tested head.
+        self.assertEqual(skip(["App/b.swift"], green), "skip=false")  # main moved app code since.
+        self.assertEqual(skip([], green | {"ci-ios-screens": "skipped"}), "skip=false")  # Screens not run: backstop.
+        self.assertEqual(skip([], green | {"ci-ios-test": "failure"}), "skip=false")
+        self.assertEqual(skip([], green, parents=(base,)), "skip=false")
+        # Main push of that group: proof accepts it, so the skip does not move the Mac run to main.
+        self.assertEqual(self.run_mode("proof", responses([], green), HEAD_SHA=group), "tested=true")
+        self.assertEqual(self.run_mode("proof", responses(["App/b.swift"], green), HEAD_SHA=group), "tested=false")
 
 
 if __name__ == "__main__":

@@ -18,10 +18,13 @@ targets:
           - Info.plist
           - Changelog.entitlements
       - Shared/CareWidgetFile.swift
+      - Shared/FeedTimerAttributes.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
       - Widgets/CareDetailsView.swift
+      - Widgets/QuickLogFace.swift
+      - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareWidgetLockScreen.swift
       - Shared/CareDayLine.swift
       - Shared/NursingRunningFlag.swift
@@ -62,12 +65,15 @@ targets:
           - Info.plist
           - ChangelogWidgets.entitlements
       - Shared/CareWidgetFile.swift
+      - Shared/FeedTimerAttributes.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
       - App/Pebble/PebbleTokens.swift
       - App/Pebble/PebbleWidgetTokens.swift
       - App/SyntheticWidget.swift
+      - App/QuickLogIntent.swift
+      - App/OpenQuickLogIntents.swift
       - Shared/CareDayLine.swift
       - App/Assets.xcassets
     dependencies:
@@ -76,6 +82,7 @@ targets:
       base:
         INFOPLIST_FILE: Widgets/Info.plist
         CODE_SIGN_ENTITLEMENTS: Widgets/ChangelogWidgets.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_EXTENSION
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.widgets
         TARGETED_DEVICE_FAMILY: "1"
@@ -126,13 +133,17 @@ targets:
     platform: iOS
     sources:
       - ControlIntentTests/AppMode
+      - App/QuickLogIntent.swift
       - App/CareControlIntents.swift
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
       - App/FeedText.swift
+      - App/FeedTimerPlan.swift
+      - App/FeedTimers.swift
       - App/LogBottleIntent.swift
       - App/PumpShortcuts.swift
       - Shared/CareWidgetFile.swift
+      - Shared/FeedTimerAttributes.swift
       - Shared/MinuteText.swift
       - Shared/NursingRunningFlag.swift
     dependencies:
@@ -164,7 +175,10 @@ targets:
       - App/EntryDraft.swift
       - App/EntryLogTitle.swift
       - App/FeedText.swift
+      - App/FeedTimerPlan.swift
+      - App/FeedTimers.swift
       - App/GrowthEntryFields.swift
+      - App/JournalSyncFeedback.swift
       - App/LogBottleIntent.swift
       - App/Pebble
       - App/MembershipClient.swift
@@ -182,11 +196,13 @@ targets:
       - App/SyncClient.swift
       - App/Sync
       - Shared/CareWidgetFile.swift
+      - Shared/FeedTimerAttributes.swift
       - Shared/WidgetCredentials.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
+      - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareDetailsView.swift
       - Widgets/CareWidgetLockScreen.swift
       - Shared/CareDayLine.swift

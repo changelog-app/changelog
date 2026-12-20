@@ -20,6 +20,7 @@ enum CareWidgetFile {
 
   private static let selectionLock = NSLock()
   static let kind = "ChangelogCareTimes"
+  static let quickLogKind = "ChangelogQuickLog"
   static let todayURL = URL(string: "changelog://today")!
   private static var container: URL? {
     FileManager.default.containerURL(

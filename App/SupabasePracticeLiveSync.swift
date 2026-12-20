@@ -1,10 +1,12 @@
 import Core
-import WidgetKit
+import Foundation
 
 extension SupabaseSyncTransport: PracticeListeningTransport {}
 
 extension PracticeLiveSync {
-  convenience init() {
+  convenience init(
+    timers: @escaping ([CareEvent], CaregiverFlow.LiveMembership, UUID?) -> Void
+  ) {
     self.init(
       publish: { events, member, pending in
         let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
@@ -12,9 +14,10 @@ extension PracticeLiveSync {
           events, for: scope, hasPendingUploads: pending)
         let selected = try CareWidgetFile.selectMember(scope)
         guard changed || selected else { return false }
-        WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+        SnapshotPublisher.reloadNow()
         return true
       },
+      reconcileTimers: timers,
       makeTransport: { scope, caregiverID in
         #if DEBUG && targetEnvironment(simulator)
           guard !QAHooks.enabled else { return nil }

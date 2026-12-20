@@ -42,9 +42,26 @@ extension XCTestCase {
       control.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout),
       "\(control.identifier) stayed disabled", file: file, line: line)
     XCTAssertTrue(
+      settled(control), "\(control.identifier) never came to rest on screen", file: file, line: line)
+    XCTAssertTrue(
       control.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout),
       "\(control.identifier) not hittable", file: file, line: line)
     control.tap()
+  }
+
+  /// Menus morph in from their button. A hittability query mid-morph fails the test with "Activation point
+  /// invalid" ("Left" in the side menu: 3 first attempts in 24 h, #428 run 50480788287). Wait for a still frame.
+  @MainActor
+  func settled(_ control: XCUIElement) -> Bool {
+    var last = CGRect.null
+    let deadline = Date.now.addingTimeInterval(Self.busyTimeout)
+    while Date.now < deadline {
+      let frame = control.frame
+      if !frame.isEmpty, frame == last { return true }
+      last = frame
+      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "Frame settles")], timeout: 0.3)
+    }
+    return false
   }
 
   /// Fails with the label actually shown and a screenshot, so a missed tap stays visible.
@@ -86,7 +103,7 @@ extension XCTestCase {
   }
 
   @MainActor
-  func seedJournal(_ app: XCUIApplication) {
+  func seedJournal(_ app: XCUIApplication, onSave: ((String, String) -> Void)? = nil) {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
     // A previous capture attempt might have stopped inside the concurrent-timer test.
@@ -103,6 +120,7 @@ extension XCTestCase {
     let saveBottle = app.buttons["saveBottle"]
     XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     saveBottle.tap()
+    onSave?("bottle", "Bottle saved")
     XCTAssertTrue(saveBottle.waitForNonExistence(timeout: 10), "Bottle sheet did not dismiss")
 
     // Appearance runs and Xcode retries share the disposable synthetic journal.
@@ -123,6 +141,7 @@ extension XCTestCase {
     let wet = app.buttons["Wet"]
     XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: 10))
     wet.tap()
+    onSave?("wet-diaper", "Wet diaper saved")
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
 

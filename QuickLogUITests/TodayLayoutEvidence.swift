@@ -9,7 +9,17 @@ struct TodayLayout {
   let scroll: CGRect
   var clearanceTop: CGFloat { tray?.minY ?? viewport.maxY }
 
-  init(snapshot: any XCUIElementSnapshot) throws {
+  static func settled(in app: XCUIApplication) throws -> Self {
+    for _ in 0..<3 {
+      if let layout = Self(snapshot: try app.snapshot()) { return layout }
+      _ = XCTWaiter.wait(
+        for: [XCTestExpectation(description: "Today layout settles")], timeout: 0.5)
+    }
+    return try XCTUnwrap(
+      Self(snapshot: app.snapshot()), "Missing Today scroll, navigation bar or dock")
+  }
+
+  private init?(snapshot: any XCUIElementSnapshot) {
     var frames: [String: CGRect] = [:]
     var scrollFrame: CGRect?
     var navigationFrame: CGRect?
@@ -29,9 +39,9 @@ struct TodayLayout {
     visit(snapshot)
     self.frames = frames
     tray = frames["logTray"] ?? frames["pinnedTray"]
-    scroll = try XCTUnwrap(scrollFrame)
-    let top = max(scroll.minY, try XCTUnwrap(navigationFrame).maxY)
-    let dock = try XCTUnwrap(tray ?? tabFrame)
+    guard let scrollFrame, let navigationFrame, let dock = tray ?? tabFrame else { return nil }
+    scroll = scrollFrame
+    let top = max(scroll.minY, navigationFrame.maxY)
     viewport = CGRect(
       x: scroll.minX, y: top, width: scroll.width, height: min(scroll.maxY, dock.minY) - top)
   }
@@ -229,10 +239,10 @@ extension QuickLogScreenshotTests {
     let ids = rows + (showsEstimate ? ["nextFeedEstimate"] : [])
     guard let bottomID = ids.last else { return XCTFail("No bottom content to check") }
     // Measure one hierarchy per scroll position. Separate live frame queries timed out on a busy simulator.
-    var layout = try TodayLayout(snapshot: app.snapshot())
+    var layout = try TodayLayout.settled(in: app)
     func move(from start: CGFloat, to end: CGFloat) throws {
       drag(scroll, from: start, to: end)
-      layout = try TodayLayout(snapshot: app.snapshot())
+      layout = try TodayLayout.settled(in: app)
     }
     func scrollTowardBottom() throws {
       let bounds = layout.viewport

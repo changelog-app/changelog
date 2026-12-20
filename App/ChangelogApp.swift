@@ -1,6 +1,31 @@
 import Core
 import SwiftUI
 
+@MainActor
+@Observable
+final class BottleSheetRequest {
+  static let shared = BottleSheetRequest()
+  var pending = false
+
+  func canOpen(_ store: QuickLogStore, _ account: AccountHolder, _ sheet: QuickLogSheet?) -> Bool {
+    guard pending, store.phase == .ready, account.service?.isErasing != true,
+      !store.timelinePastPumpPresented, store.confirmedPumpStop == nil
+    else { return false }
+    switch sheet {
+    case nil, .bottle: return true
+    default: return false
+    }
+  }
+}
+
+extension OpenBottleSheetIntent {
+  @MainActor static func openBottle() {
+    // Cold launch can precede the Today tab's notification subscription.
+    BottleSheetRequest.shared.pending = true
+    NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
+  }
+}
+
 @main
 struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
@@ -113,6 +138,9 @@ struct PebbleRoot: View {
     #if DEBUG && targetEnvironment(simulator)
       .overlay(alignment: .topLeading) {
         if QAHooks.enabled { QAProbe(reply: qaReply, announcement: lastFailureAnnouncement) }
+        if QAHooks.capturesTimer, let session = store.summary?.openNursing?.id {
+          QATimerProbe(session: session)
+        }
       }
     #endif
     .task(id: scenePhase) {
@@ -129,12 +157,8 @@ struct PebbleRoot: View {
       Task { await store.refreshEstimate() }
     }
     .task(id: scenePhase == .active ? store.estimateNow : nil) {
-      guard scenePhase == .active,
-        let start = store.summary?.nextFeedStart(after: store.estimateNow)
-      else { return }
-      try? await Task.sleep(for: .seconds(max(0, start.timeIntervalSinceNow)))
-      guard !Task.isCancelled else { return }
-      await store.refreshEstimate()
+      guard scenePhase == .active else { return }
+      await store.refreshAtNextFeedStart()
     }
     .task { await BackupFiles.shared.cleanStaleExports() }
     .environment(live)
@@ -188,48 +212,62 @@ struct PebbleRoot: View {
     }
     .sensoryFeedback(.success, trigger: store.savedCount)
     .sensoryFeedback(.warning, trigger: store.failedCount)
+    // Bodies live in typed methods: inline, they made `body` one expression too slow to type-check under load
+    // (nightly run 50558931933: "unable to type-check this expression in reasonable time").
     .onChange(of: store.aggregateSyncStatus) { previous, status in
-      guard scenePhase == .active, let previous, let status else { return }
-      if status == .failed {
-        AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
-      } else if status == .synced, previous == .failed {
-        AccessibilityNotification.Announcement("All entries synced").post()
-      }
+      announceSync(from: previous, to: status)
     }
-    .onChange(of: store.failedCount) {
-      guard scenePhase == .active, store.phase == .ready, store.banner == nil,
-        let event = store.failures.last
-      else { return }
-      AccessibilityNotification.Announcement(
-        "\(event.failedTitle). Your entry is kept on this screen. Retry or discard."
-      ).post()
-    }
-    .task(id: store.savedCount) {
-      guard case .saved(let event) = store.banner else { return }
-      if scenePhase == .active {
-        AccessibilityNotification.Announcement(announcement(for: event)).post()
-      }
-      #if DEBUG && targetEnvironment(simulator)
-        if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
-      #endif
-      do {
-        let delay: Duration = if case .nursingStop = event.kind { .seconds(8) } else { .seconds(4) }
-        try await Task.sleep(for: delay)
-        store.dismissSaved(event.id)
-      } catch {}
-    }
-    .onChange(of: store.banner) {
-      if store.phase == .ready { lastFailureAnnouncement = nil }
-      guard scenePhase == .active, let failureAnnouncement,
-        lastFailureAnnouncement != failureAnnouncement
-      else { return }
-      AccessibilityNotification.Announcement(failureAnnouncement).post()
-      lastFailureAnnouncement = failureAnnouncement
-    }
+    .onChange(of: store.failedCount) { announceFailedSave() }
+    .task(id: store.savedCount) { await showSavedBanner() }
+    .onChange(of: store.banner) { announceBannerFailure() }
   }
 }
 
 extension PebbleRoot {
+  private func announceSync(from previous: SyncStatus?, to status: SyncStatus?) {
+    guard scenePhase == .active, let previous, let status else { return }
+    if status == .failed {
+      AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
+    } else if status == .synced, previous == .failed {
+      AccessibilityNotification.Announcement("All entries synced").post()
+    }
+  }
+
+  private func announceFailedSave() {
+    guard scenePhase == .active, store.phase == .ready, store.banner == nil,
+      let event = store.failures.last
+    else { return }
+    AccessibilityNotification.Announcement(
+      "\(event.failedTitle). Your entry is kept on this screen. Retry or discard."
+    ).post()
+  }
+
+  private func showSavedBanner() async {
+    guard case .saved(let event) = store.banner else { return }
+    if scenePhase == .active {
+      AccessibilityNotification.Announcement(
+        event.saveAnnouncement(summary: store.summary, resumedNursing: store.resumedNursing)
+      ).post()
+    }
+    #if DEBUG && targetEnvironment(simulator)
+      if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
+    #endif
+    do {
+      let delay: Duration = if case .nursingStop = event.kind { .seconds(8) } else { .seconds(4) }
+      try await Task.sleep(for: delay)
+      store.dismissSaved(event.id)
+    } catch {}
+  }
+
+  private func announceBannerFailure() {
+    if store.phase == .ready { lastFailureAnnouncement = nil }
+    guard scenePhase == .active, let failureAnnouncement,
+      lastFailureAnnouncement != failureAnnouncement
+    else { return }
+    AccessibilityNotification.Announcement(failureAnnouncement).post()
+    lastFailureAnnouncement = failureAnnouncement
+  }
+
   private var membershipInterval: Duration {
     #if DEBUG && targetEnvironment(simulator)
       if CaregiverQA.pollForRemoval { return .seconds(1) }
@@ -266,15 +304,6 @@ extension PebbleRoot {
             }
           }
       }
-    }
-  }
-
-  private func announcement(for event: CareEvent) -> String {
-    switch event.kind {
-    case .pumpStop where store.summary?.openNursing != nil: "Pumping stopped. Nursing continues."
-    case .nursingStop where store.summary?.openPump != nil: "Nursing stopped. Pumping continues."
-    case .stopUndone: store.resumedNursing ? "Nursing resumed" : "Pumping resumed"
-    default: event.savedTitle
     }
   }
 

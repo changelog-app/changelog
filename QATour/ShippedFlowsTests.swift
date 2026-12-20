@@ -36,6 +36,7 @@ final class ShippedFlowsTests: XCTestCase {
     }
     practiceWidgetFaces(tour)
     widgetDayLine(tour)
+    quickLogWidget(tour)
     settings(tour)
     automaticEstimate(tour)
     account(tour)
@@ -111,7 +112,7 @@ extension ShippedFlowsTests {
     tour.step("practice-save") {
       try tour.press(tour.app.buttons["logDiaper"])
       try tour.press(tour.app.buttons["Mixed"])
-      try tour.require(tour.banner("Mixed diaper saved on this iPhone"))
+      try tour.require(tour.banner("Mixed diaper saved"))
       try tour.require(rows.matching(NSPredicate(format: "label CONTAINS[c] %@", local)).firstMatch)
     }
     tour.step("practice-timeline") {
@@ -139,12 +140,12 @@ extension ShippedFlowsTests {
     }
     tour.step("bottle-saved") {
       try tour.press(app.buttons["saveBottle"])
-      try tour.require(tour.banner("Bottle saved on this iPhone"))
+      try tour.require(tour.banner("Bottle saved"))
     }
     tour.step("diaper-mixed-saved") {
       try tour.press(app.buttons["logDiaper"])
       try tour.press(app.buttons["Mixed"])
-      try tour.require(tour.banner("Mixed diaper saved on this iPhone"))
+      try tour.require(tour.banner("Mixed diaper saved"))
     }
     let feed = tour.element("runningFeed")
     tour.step("nursing-no-side") {
@@ -170,14 +171,14 @@ extension ShippedFlowsTests {
       try checkPumpPresets(tour, unit: "mL", spokenUnit: "milliliters", values: [60, 90, 120])
       try tour.press(app.buttons["amountChip60"])
       try tour.press(app.buttons["addPumpAmount"])
-      try tour.require(tour.banner("Pump amount saved on this iPhone"))
+      try tour.require(tour.banner("Pump amount saved"))
     }
     tour.step("past-pump") {
       try tour.press(app.buttons["logPump"])
       try tour.press(app.buttons["Log a past pump"])
       try tour.press(app.buttons["amountChip90"])
       try tour.press(app.buttons["savePump"])
-      try tour.require(tour.banner("Pump saved on this iPhone"))
+      try tour.require(tour.banner("Pump saved"))
     }
   }
 
@@ -198,7 +199,7 @@ extension ShippedFlowsTests {
         }
         if stop.exists {
           try tour.press(stop)
-          let saved = tour.banner("Feed saved on this iPhone")
+          let saved = tour.banner("Feed saved")
           try tour.require(saved)
           try tour.check(saved.waitForNonExistence(timeout: 12), "Feed banner still visible.")
         }
@@ -254,7 +255,7 @@ extension ShippedFlowsTests {
     tour.step("timeline-editor") {
       try tour.press(app.buttons["logDiaper"])
       try tour.press(app.buttons["Wet"])
-      try tour.require(tour.banner("Wet diaper saved on this iPhone"))
+      try tour.require(tour.banner("Wet diaper saved"))
       try tour.press(tour.tab("Timeline"))
       try tour.press(wet)
       try tour.require(save)
@@ -263,7 +264,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["entryDiaperKind"])
       try tour.press(app.buttons["Dirty"])
       try tour.press(save)
-      try tour.require(tour.banner("Changes saved on this iPhone"))
+      try tour.require(tour.banner("Changes saved"))
       try tour.require(dirty)
     }
     let remove = app.buttons["Remove from timeline"]
@@ -308,7 +309,7 @@ extension ShippedFlowsTests {
       try tour.press(retry)
       // The banner sits in a pinned slot outside the scroll view, like every other saved banner the tour
       // requires. Scrolling to "reveal" it never succeeded and outlived its 4-8 s life (main run 49810863355).
-      try tour.require(tour.banner("Feed saved on this iPhone"))
+      try tour.require(tour.banner("Feed saved"))
     }
     tour.step("feed-retry-persisted") {
       tour.relaunch()
@@ -358,10 +359,10 @@ extension ShippedFlowsTests {
   private func shortcuts(_ tour: QATour) {
     let journal = UUID()
     for (id, reply, evidence) in [
-      ("bottle", "Bottle saved on this iPhone.", "lastBottle"),
-      ("start", "Feed saved on this iPhone.", "runningFeed"),
+      ("bottle", "Bottle saved.", "lastBottle"),
+      ("start", "Feed saved.", "runningFeed"),
       ("stop", "Nursing stopped.", "lastNursing"),
-      ("diaper", "Wet diaper saved on this iPhone.", "lastDiaper"),
+      ("diaper", "Wet diaper saved.", "lastDiaper"),
       ("last-feed", "Nursing, left side, ended ", "lastNursing"),
     ] {
       tour.launch("light", journal: journal, extra: ["-qaShortcut", id])
@@ -386,7 +387,7 @@ extension ShippedFlowsTests {
           try tour.require(save)
         } else {
           try tour.press(save)
-          try tour.require(tour.banner("Bottle saved on this iPhone"))
+          try tour.require(tour.banner("Bottle saved"))
         }
         try tour.checkInactiveCover()
       }

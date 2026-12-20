@@ -1,12 +1,15 @@
 #if DEBUG && targetEnvironment(simulator)
+  import ActivityKit
   import Core
   import SwiftUI
   import WidgetKit
 
   extension SyntheticSaveScenario {
-    func widgetSnapshot(now: Date) -> WidgetSnapshot? {
-      UserDefaults.standard.string(forKey: "syntheticWidget")
-        .flatMap(SyntheticWidget.init(rawValue:))?.snapshot(now: now)
+    func widgetContent(now: Date) -> CareWidgetContent? {
+      guard let state = UserDefaults.standard.string(forKey: "syntheticWidget") else { return nil }
+      if state == "practice" { return .emptyDemo }
+      if state == "unavailable" { return .unavailable }
+      return SyntheticWidget(rawValue: state).map { .ready($0.snapshot(now: now)) }
     }
   }
 
@@ -14,15 +17,16 @@
   struct QAWidgetFaces: View {
     let appearance: String
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
+    private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
 
     var body: some View {
       let updated = QAHooks.date(.now)
       Group {
-        if let snapshot = SyntheticSaveScenario.current?.widgetSnapshot(now: updated) {
+        if let content = SyntheticSaveScenario.current?.widgetContent(now: updated) {
           VStack(spacing: 8) {
-            face(snapshot, updated, .systemSmall, "small")
-            face(snapshot, updated, .systemMedium, "medium")
-            face(snapshot, updated, .systemLarge, "large")
+            face(content, updated, .systemSmall, "small")
+            face(content, updated, .systemMedium, "medium")
+            if !quickLog { face(content, updated, .systemLarge, "large") }
           }
         } else {
           practice(updated)
@@ -32,16 +36,22 @@
     }
 
     private func face(
-      _ snapshot: WidgetSnapshot, _ now: Date, _ family: WidgetFamily, _ size: String
+      _ content: CareWidgetContent, _ now: Date, _ family: WidgetFamily, _ size: String
     ) -> some View {
-      CareWidgetFace(content: .ready(snapshot), now: now, family: family, palette: palette)
-        .padding(16)
-        .frame(
-          width: family == .systemSmall ? 164 : 350, height: family == .systemLarge ? 364 : 164
-        )
-        .background(palette.surfaceRaised)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("widget-\(size)")
+      Group {
+        if quickLog {
+          QuickLogFace(content: content, now: now, family: family, palette: palette)
+        } else {
+          CareWidgetFace(content: content, now: now, family: family, palette: palette)
+        }
+      }
+      .padding(16)
+      .frame(
+        width: family == .systemSmall ? 164 : 350, height: family == .systemLarge ? 364 : 164
+      )
+      .background(quickLog ? palette.background : palette.surfaceRaised)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("widget-\(size)")
     }
 
     private func practice(_ updated: Date) -> some View {
@@ -87,6 +97,7 @@
     }()
 
     static var enabled: Bool { journal != nil }
+    static let capturesTimer = ProcessInfo.processInfo.arguments.contains("-qaTimerCapture")
     static var dayLineFixture: Bool { enabled && defaults.bool(forKey: "qaDayLineFixture") }
     static var failShare: Bool { enabled && defaults.bool(forKey: "qaFailShare") }
 
@@ -232,6 +243,29 @@
       default:
         return nil
       }
+    }
+  }
+
+  struct QATimerProbe: View {
+    let session: UUID
+    @State private var active = false
+
+    var body: some View {
+      Text("Timer status")
+        .font(.system(size: 1))
+        .foregroundStyle(.clear)
+        .accessibilityIdentifier("qaTimerStatus")
+        .accessibilityValue(active ? "active" : "waiting")
+        .task(id: session) {
+          await FeedTimers.drain()
+          while !Task.isCancelled {
+            active = Activity<FeedTimerAttributes>.activities.contains {
+              UUID(uuidString: $0.attributes.sessionID) == session && $0.activityState == .active
+            }
+            if active { return }
+            try? await Task.sleep(for: .milliseconds(250))
+          }
+        }
     }
   }
 

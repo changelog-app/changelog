@@ -1,4 +1,6 @@
 import Combine
+import Core
+import Foundation
 
 extension QuickLogStore {
   func observeEstimatePreferences(on publisher: SnapshotPublisher) -> AnyCancellable? {
@@ -6,6 +8,13 @@ extension QuickLogStore {
       guard let self, phase == .ready, let summary, !events.isEmpty else { return }
       publisher.republishEstimate(summary, generatedAt: estimateNow)
     }
+  }
+
+  func refreshAtNextFeedStart() async {
+    guard let start = summary?.nextFeedStart(after: estimateNow) else { return }
+    try? await Task.sleep(for: .seconds(max(0, start.timeIntervalSinceNow)))
+    guard !Task.isCancelled else { return }
+    await refreshEstimate()
   }
 
   func refreshEstimate() async {

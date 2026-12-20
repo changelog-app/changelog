@@ -90,6 +90,59 @@ class CanaryTests(unittest.TestCase):
                 a.open_canary(REPO, NOW - timedelta(days=2), weekly=True)  # Monday
 
 
+class IosCanaryTests(unittest.TestCase):
+    """Coordinator receipt #84 comment 7876112900: weekly iOS canary on an app path, outside the #84 gate."""
+
+    def ios(self, day=DAY, **change):
+        return idea(day, title=c.ios_title(day), body=c.ios_body(day)) | change
+
+    def test_exact_ios_shape_is_admitted_but_never_a_gate_canary(self):
+        from scripts.factory import assignment
+        from scripts.factory.planner import admitted_issue, form_requires_decision
+
+        self.assertEqual(c.ios_canary_day(self.ios()), DAY)
+        self.assertIsNone(c.canary_day(self.ios()))  # The #84 streak counts docs canaries only.
+        self.assertIsNone(c.ios_canary_day(idea()))
+        for spoof in ({"labels": []}, {"body": c.ios_body(DAY).replace(c.IOS_PATH, "App/Main.swift")},
+                      {"title": c.title(DAY)}, {"created_at": "2026-12-15T23:59:00Z"}):
+            with self.subTest(spoof=spoof):
+                self.assertIsNone(c.ios_canary_day(self.ios(**spoof)))
+        self.assertIn(f"`{c.IOS_PATH}`", c.ios_body(DAY))
+        self.assertFalse(form_requires_decision(c.ios_body(DAY)))
+        self.assertTrue(admitted_issue(c.APP_LOGIN, self.ios(), frozenset({"owner"})))
+        self.assertEqual(assignment.canary_day(self.ios()), DAY)
+        self.assertIn('static let day = "', Path(c.IOS_PATH).read_text())
+
+    def test_opens_wednesdays_once_and_reports_one_row(self):
+        listed, posted = [], []
+        def api(path, **_):
+            return [] if "factory%3Ahalt" in path else listed
+        def create(args, **kw):
+            posted.append(json.loads(kw["input"]))
+            listed.append(self.ios())
+            return type("R", (), {"returncode": 0, "stdout": json.dumps(self.ios())})
+        with patch.object(a, "api", api), patch.object(a.subprocess, "run", create), \
+                patch.dict(os.environ, CANARY_TOKEN="synthetic"):
+            self.assertIsNone(a.open_ios_canary(REPO, NOW - timedelta(days=2)))  # Monday: docs only.
+            self.assertEqual(a.open_ios_canary(REPO, NOW), 9)  # 2026-12-16 is a Wednesday.
+            self.assertIsNone(a.open_ios_canary(REPO, NOW))
+        self.assertEqual(posted, [{"title": c.ios_title(DAY), "body": c.ios_body(DAY), "labels": [c.LABEL]}])
+        rows, merged = [], {}
+        with patch.object(a, "api", lambda *_, **__: [self.ios(), idea()]), \
+                patch.object(a, "bot_comments", lambda *_: rows), \
+                patch.object(a, "merged", lambda repo, n: merged.get(n, (None, None))), \
+                patch.object(a, "post", lambda repo, n, text: rows.append({"body": text})):
+            self.assertIsNone(a.ios_row(REPO, datetime(2026, 12, 16, 1, tzinfo=timezone.utc)))  # Open under 6 h: wait.
+            merged[9] = (datetime(2026, 12, 16, 2, 37, tzinfo=timezone.utc), 31)
+            self.assertEqual(a.ios_row(REPO, NOW), DAY)
+            self.assertIsNone(a.ios_row(REPO, NOW))  # Once per canary.
+            rows.clear()
+            merged.clear()
+            self.assertEqual(a.ios_row(REPO, NOW + timedelta(hours=6)), DAY)
+        self.assertEqual(rows[0]["body"], f"iOS canary {DAY}: not merged in 6 h (#9). Outside the #84 gate.\n\n"
+                                          f"<!-- factory-ios-canary:v1:{DAY} -->")
+
+
 RULE, FILE = "swift/path-injection", "App/QuickLogStore.swift"
 
 
@@ -163,6 +216,103 @@ class CodeQLFindingTests(unittest.TestCase):
         self.assertEqual(posted[0][0], "labels")
         self.assertEqual(self.scan(issues=[finding_idea()])[0], [22])
         self.assertEqual(self.scan(conclusion="success"), ([], []))
+
+
+SHA_A, SHA_B, SHA_C = "a" * 40, "b" * 40, "c" * 40
+
+
+def red_idea(sha=SHA_B, run=2, jobs=("ci-ios-test",), **change):
+    return {"number": 30, "state": "open", "user": APP, "labels": [{"name": c.UNBLOCKER}], "title": c.red_title(sha),
+            "body": c.red_body(sha, run, list(jobs))} | change
+
+
+def ci_run(n, sha, attempt=1):
+    return {"id": n, "run_attempt": attempt, "head_sha": sha, "path": ".github/workflows/ci.yml",
+            "head_branch": "main", "event": "push", "created_at": "2026-12-16T11:00:00Z"}
+
+
+def job(name, conclusion, n=1, step="Build and test simulator"):
+    steps = [] if conclusion == "cancelled" and not step else [{"name": step, "conclusion": conclusion}]
+    return {"name": name, "id": n, "conclusion": conclusion, "steps": steps}
+
+
+class RedMainTests(unittest.TestCase):
+    """Owner test-time plan A (coordinator 2026-12-19): red `main` CI opens one top-priority fix idea."""
+
+    def test_only_exact_app_red_main_idea_qualifies_and_reaches_planner(self):
+        from scripts.factory.planner import admitted_issue
+
+        self.assertEqual(c.main_red(red_idea()), (SHA_B, 2))
+        self.assertTrue(admitted_issue(c.APP_LOGIN, red_idea(), frozenset({"owner"})))
+        body = red_idea()["body"]
+        for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": [{"name": c.LABEL}]},
+                      {"title": "Fix red main CI"}, {"body": body + "\nextra"}, {"pull_request": {}},
+                      {"body": body.replace("run 2.", "run 3.")},
+                      {"body": c.red_body(SHA_B, 2, ["ci-ios-test", "ci-core"])},
+                      {"body": c.red_body(SHA_B, 2, ["deploy"])}):
+            with self.subTest(spoof=spoof):
+                self.assertIsNone(c.main_red(red_idea(**spoof)))
+                self.assertFalse(admitted_issue(c.APP_LOGIN, red_idea(**spoof), frozenset({"owner"})))
+
+    def check(self, runs, jobs, notes=(), issues=(), halt=False):
+        def api(path, **_):
+            if "/workflows/ci.yml/runs?" in path:
+                self.assertIn("branch=main&event=push&status=completed", path)
+                return {"workflow_runs": list(runs)}
+            if "/attempts/" in path:
+                return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
+            if "/annotations" in path:
+                return list(notes)
+            if "factory%3Ahalt" in path:
+                return [{"number": 1}] if halt else []
+            if "factory%3Aunblocker" in path:
+                self.assertIn("state=all", path)
+                return list(issues)
+            raise AssertionError(path)
+        posted = []
+        def create(args, **kw):
+            payload = json.loads(kw["input"])
+            posted.append(payload)
+            return type("R", (), {"returncode": 0, "stdout": json.dumps(payload | {
+                "number": 31, "user": APP, "labels": [{"name": n} for n in payload["labels"]]})})
+        with patch.object(a, "api", api), patch.object(a.subprocess, "run", create), \
+                patch.object(a, "post", lambda repo, n, text: posted.append((n, text))), \
+                patch.dict(os.environ, CANARY_TOKEN="synthetic"):
+            return a.open_red_main(REPO), posted
+
+    def test_newest_verdict_per_job_decides_and_superseded_jobs_never_count(self):
+        runs = [ci_run(3, SHA_C), ci_run(2, SHA_B), ci_run(1, SHA_A)]
+        superseded = [job("ci-core", "success"), job("ci-ios-test", "cancelled", step=None),
+                      job("ci-ios-screens", "cancelled", step=None)]
+        jobs = {3: superseded, 2: [job("ci-core", "success"), job("ci-ios-test", "failure", 7),
+                                   job("ci-ios-screens", "success")], 1: [job("ci-ios-test", "success")]}
+        opened, posted = self.check(runs, jobs)
+        self.assertEqual(opened, 31)
+        self.assertEqual(c.main_red(posted[0] | {"user": APP, "labels": [{"name": c.UNBLOCKER}]}), (SHA_B, 2))
+        self.assertEqual(posted[1], (147, f"`main` CI red at bbbbbbb (ci-ios-test, run 2): opened top-priority fix "
+                                          f"idea #31.\n\n<!-- factory-main-red:v1:{SHA_B} -->"))
+        jobs[3] = [job("ci-core", "success"), job("ci-ios-test", "success"), job("ci-ios-screens", "cancelled", step=None)]
+        self.assertEqual(self.check(runs, jobs), (None, []))
+
+    def test_timeout_counts_and_infra_or_known_idea_or_halt_opens_nothing(self):
+        runs = [ci_run(3, SHA_C)]
+        timeout = {"annotation_level": "failure", "message": "The job has exceeded the maximum execution time of 75m"}
+        jobs = {3: [job("ci-core", "success"), job("ci-ios-test", "cancelled", 7)]}
+        self.assertEqual(self.check(runs, jobs, [timeout])[0], 31)
+        self.assertEqual(self.check(runs, jobs, [])[0], None)  # Cancelled mid-run without a timeout: no verdict.
+        setup = {3: [job("ci-ios-test", "failure", 7, step="Require Xcode 27.2")]}
+        self.assertEqual(self.check(runs, setup)[0], None)
+        red = {3: [job("ci-ios-test", "failure", 7)]}
+        self.assertEqual(self.check(runs, red, issues=[red_idea()])[0], None)  # One open at a time.
+        self.assertEqual(self.check(runs, red, issues=[red_idea(SHA_C, 3, state="closed")])[0], None)
+        self.assertEqual(self.check(runs, red, issues=[red_idea(state="closed")])[0], 31)
+        self.assertEqual(self.check(runs, red, halt=True)[0], None)
+
+    def test_runs_on_main_push_ci_wakes_only(self):
+        done = {"path": ".github/workflows/ci.yml", "event": "push", "head_branch": "main"}
+        self.assertTrue(a.main_ci("workflow_run", {"workflow_run": done}))
+        self.assertFalse(a.main_ci("workflow_run", {"workflow_run": done | {"event": "pull_request"}}))
+        self.assertFalse(a.main_ci("issues", {"workflow_run": done}))
 
 
 class NightlyTests(unittest.TestCase):
@@ -255,24 +405,46 @@ class QaAgeTests(unittest.TestCase):
         runs = [{"id": 2, "run_attempt": 1, "updated_at": "2026-12-19T00:40:00Z"},
                 {"id": 1, "run_attempt": 1, "updated_at": "2026-12-18T00:50:00Z"}]
         jobs = {2: [{"name": "qa-tour", "conclusion": "cancelled"}], 1: [{"name": "qa-tour", "conclusion": "success"}]}
+        # Coordinator 2026-12-19: app-switcher privacy counts only when both light privacy steps passed.
+        def step(id, status="passed", mode="light"):
+            return {"id": id, "mode": mode, "status": status}
+        manifests = {2: [step("privacy-today"), step("privacy-bottle", "notCovered")],
+                     1: [step("privacy-today"), step("privacy-bottle")]}
         posts, comments = [], []
         def api(path, **_):
             if "/workflows/ci.yml/runs?" in path:
                 return {"workflow_runs": runs}
-            return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
+            run = int(path.split("/runs/")[1].split("/")[0])
+            if path.endswith("/artifacts?per_page=100"):
+                return {"artifacts": [{"name": "qa-tour-shipped", "expired": False, "run": run},
+                                      {"name": "qa-tour-shipped-manifest", "expired": False, "run": run}]}
+            return {"jobs": jobs[run]}
+        class Bundle:
+            def __init__(self, artifact):
+                self.steps = manifests[artifact["run"]]
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                return False
+            def read(self, name):
+                return json.dumps({"steps": self.steps})
         seen = {"Growth": ("2026-12-17", 7), "Notes": ("2026-12-18", 8)}
         with patch.object(a, "api", api), patch.object(a, "bot_comments", lambda *_: comments), \
                 patch.object(a, "post", lambda repo, n, text: posts.append((n, text))):
-            self.assertEqual(a.qa_age(REPO, now, lambda *_: seen), "posted")
+            self.assertEqual(a.qa_age(REPO, now, lambda *_: seen, Bundle), "posted")
             comments.append({"body": posts[0][1]})
-            self.assertEqual(a.qa_age(REPO, now, lambda *_: seen), "ok")  # Once a UTC day.
+            self.assertEqual(a.qa_age(REPO, now, lambda *_: seen, Bundle), "ok")  # Once a UTC day.
         [(n, text)] = posts
         listed = len(json.loads(Path(".github/agent-qa/areas.json").read_text())["areas"])
         self.assertEqual(n, 147)
         paused = json.loads(Path(".github/factory/qa-tour.json").read_text())["paused"]
         self.assertTrue(text.startswith(
             f"QA evidence: last passing QA tour 2026-12-18T00:50Z (run 1). Tour modes {'/'.join(paused['modes'])} paused: "
-            f"{paused['why']} (#{paused['until']}). Agent QA covered 2 of {listed} areas in 14 days; oldest: "), text)
+            f"{paused['why']} (#{paused['until']}). App switcher privacy (tour steps) last passed 2026-12-18T00:50Z (run 1)."
+            f" Agent QA covered 2 of {listed} areas in 14 days; oldest: "), text)
+        manifests[1] = [step("privacy-today"), step("privacy-bottle", mode="dark")]
+        with patch.object(a, "api", api):
+            self.assertEqual(a.switcher("r", runs, Bundle), "not in the last 2 nightly runs")
         self.assertNotIn("Growth (2026-12-17), ", text.split("oldest: ")[1][:20])  # Never covered come first.
         self.assertTrue(text.endswith("<!-- factory-qa-age:v1:2026-12-19 -->"))
 
@@ -516,6 +688,7 @@ class DailyTests(unittest.TestCase):
                     patch.dict(os.environ, GH_REPO=REPO, EVENT="issue_comment", SWEEP=sweep), \
                     patch.object(a, "datetime", wraps=a.datetime) as clock, \
                     patch.object(a, "open_canary") as opened, patch.object(a, "bot_comments", return_value=comments), \
+                    patch.object(a, "open_ios_canary"), patch.object(a, "ios_row"), \
                     patch.object(a, "interventions", return_value=0), patch.object(a, "report", return_value="PENDING") as report:
                 clock.now.return_value = NOW
                 a.main(["daily"])
