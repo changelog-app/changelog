@@ -95,7 +95,7 @@ struct PebbleRoot: View {
   private var journal: some View {
     @Bindable var store = store
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
-    TimelineView(.everyMinute) { context in
+    return TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
         let now = QAHooks.date(context.date)
       #else
