@@ -84,7 +84,7 @@ IOS_WEEKDAY, IOS_WAIT = 2, timedelta(hours=6)  # Wednesdays (UTC): never beside 
 def open_ios_canary(repo, now):
     """Weekly iOS canary (coordinator receipt #84 comment 7876112900): app path, outside the #84 streak."""
     day, root = now.date().isoformat(), f"repos/{repo}"
-    if now.weekday() != IOS_WEEKDAY or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+    if now.weekday() != IOS_WEEKDAY or drain() or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
         return None
     rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&state=all&since={day}T00:00:00Z&per_page=100",
                paginate=True)

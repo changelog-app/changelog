@@ -123,9 +123,12 @@ class IosCanaryTests(unittest.TestCase):
             return type("R", (), {"returncode": 0, "stdout": json.dumps(self.ios())})
         with patch.object(a, "api", api), patch.object(a.subprocess, "run", create), \
                 patch.dict(os.environ, CANARY_TOKEN="synthetic"):
-            self.assertIsNone(a.open_ios_canary(REPO, NOW - timedelta(days=2)))  # Monday: docs only.
-            self.assertEqual(a.open_ios_canary(REPO, NOW), 9)  # 2026-12-16 is a Wednesday.
-            self.assertIsNone(a.open_ios_canary(REPO, NOW))
+            with patch.object(a, "drain", lambda: {"since": "2026-12-20"}):
+                self.assertIsNone(a.open_ios_canary(REPO, NOW))  # Owner drain 2026-12-19: paused.
+            with patch.object(a, "drain", lambda: None):
+                self.assertIsNone(a.open_ios_canary(REPO, NOW - timedelta(days=2)))  # Monday: docs only.
+                self.assertEqual(a.open_ios_canary(REPO, NOW), 9)  # 2026-12-16 is a Wednesday.
+                self.assertIsNone(a.open_ios_canary(REPO, NOW))
         self.assertEqual(posted, [{"title": c.ios_title(DAY), "body": c.ios_body(DAY), "labels": [c.LABEL]}])
         rows, merged = [], {}
         with patch.object(a, "api", lambda *_, **__: [self.ios(), idea()]), \
