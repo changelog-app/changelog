@@ -48,7 +48,12 @@ extension QuickLogScreenshotTests {
     revealPracticeRow(timeline, in: app)
     let timelineShot = try capture(
       app, scroll: scroll, named: "timeline-\(mode)-practice", palette: palette)
-    return [todayShot, timelineShot]
+    var shots = [todayShot, timelineShot]
+    if mode == "light" || mode == "night" {
+      app.terminate()
+      shots += try captureCaregivers(palette)
+    }
+    return shots
   }
 
   @MainActor
