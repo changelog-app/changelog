@@ -53,6 +53,8 @@
       "stopLabel": "#FFFFFF",
       "destructiveText": "#9A4C1C",
       "estimateOutline": "#957F62",
+      "radialScrim": { "hex": "#F6EBD9", "opacity": 0.9019607843137255 },
+      "radialChipOutline": "#8A7457",
       "tabInactive": "#62513C",
       "tabSelected": "#2E2418",
       "tabSelectedFill": {
@@ -87,6 +89,8 @@
       "stopLabel": "#2A1A06",
       "destructiveText": "#F2B565",
       "estimateOutline": "#756650",
+      "radialScrim": { "hex": "#1A150F", "opacity": 0.9019607843137255 },
+      "radialChipOutline": "#857560",
       "tabInactive": "#C2B29C",
       "tabSelected": "#F5EADB",
       "tabSelectedFill": {
@@ -121,6 +125,8 @@
       "stopLabel": "#F0AC68",
       "destructiveText": "#F0AC68",
       "estimateOutline": "#7C5634",
+      "radialScrim": { "hex": "#000000", "opacity": 0.9411764705882353 },
+      "radialChipOutline": "#7F5227",
       "tabInactive": "#A87244",
       "tabSelected": "#E8A15E",
       "tabSelectedFill": {
@@ -528,6 +534,20 @@
       "insert": "opacity + move(edge: .top)",
       "duration": 0.25
     }
+  },
+  "radial": {
+    "variant": "slimBand",
+    "holdSeconds": 0.35, "holdSlop": 10, "hubRadius": 34, "hubRingRadius": 28,
+    "ring1": { "labelRadius": 66, "band": [88, 98], "segment": { "upTo3": 46, "four": 38 }, "segmentMin": 34, "label": 16 },
+    "ring2": { "labelRadius": 120, "band": [142, 152], "segment": 24, "lockRadius": 110, "lockHysteresis": 4, "label": 15 },
+    "axScale": 1.42, "axLabel": [23, 21],
+    "notch": 3.5, "segmentCorner": 3, "idleOpacity": 0.45, "lockedOutline": 1.8, "previewOutline": 1.4, "previewDash": [3, 3],
+    "activeLabelBoost": 2, "lastDot": 5, "hubDash": [3, 4],
+    "angularHysteresis": 4, "endSlopDegrees": 10, "safeInset": 8, "rotateStepDegrees": 0.5,
+    "readoutMinHeight": 44, "readoutGap": 14,
+    "motion": { "openFromRadiusScale": 0.6, "openResponse": 0.28, "openDamping": 0.82, "activeFade": 0.12,
+                "reduceMotionFade": 0.12, "closeFade": 0.18 },
+    "bannerSeconds": 8
   },
   "haptics": {
     "pressDay": ".sensoryFeedback(.impact(flexibility: .soft), trigger:) / UIImpactFeedbackGenerator(style: .soft)",

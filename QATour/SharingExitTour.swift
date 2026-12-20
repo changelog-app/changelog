@@ -44,7 +44,6 @@ extension QATourTests {
       self.openCaregivers()
       let actions = [
         "caregiverCreate", "caregiverSubmit", "caregiverInvite", "caregiverRefresh",
-        "caregiverApprove",
       ]
       for id in actions { self.press(self.app.buttons[id]) }
       XCTAssertFalse(self.app.buttons["caregiverLeave"].exists)
@@ -65,7 +64,7 @@ extension QATourTests {
 
   @MainActor
   private func joinPractice(at mode: Mode, extra: [String] = []) {
-    launchCaregivers(mode, role: "join", extra: ["-qaJoinApproved", "YES"] + extra)
+    launchCaregivers(mode, role: "join", extra: extra)
     openCaregivers()
     for id in ["caregiverJoin", "caregiverFakeScan", "caregiverSubmit", "caregiverAdd"] {
       press(app.buttons[id])

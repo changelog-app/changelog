@@ -41,12 +41,9 @@ import Testing
       let flow = launch()
       await flow.refresh()
       #expect(flow.liveMembership == nil)
-      expectLateScanPreservesRequest(flow, code: invite.code)
-      await flow.choose(.add)
-      #expect(try await journal.load() == original)
-
-      try await owner.approve(logID: logID, userID: userID)
-      await flow.refresh()
+      expectChoice(flow)
+      await flow.scan(invite.code)
+      #expect(flow.message == "This scan wasn’t used because your sharing status changed.")
       expectChoice(flow)
       #expect(try await journal.load() == original)
       await flow.choose(choice)
@@ -134,7 +131,7 @@ import Testing
       #expect(flow.sharingEnded && flow.liveMembership == nil)
     }
 
-    @Test func staleApprovalDoesNotApproveReplacementRequest() async throws {
+    @Test func staleRemoveDoesNotRemoveReplacementMembership() async throws {
       let directory = try FileManager.default.url(
         for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appending(path: UUID().uuidString)
@@ -159,11 +156,11 @@ import Testing
       }
       try await request()
       await flow.refresh()
-      let stale = try #require(flow.requests.first)
-      try await owner.decline(logID: log, userID: guestID, joinID: stale.joinID)
+      let stale = try #require(flow.members.first)
+      try await guest.leave(logID: log, joinID: stale.joinID)
       try await request()
-      await flow.decide(stale, approve: true)
-      let remaining = try await owner.pendingMembers(logID: log)
+      await flow.confirm(.remove(stale), enrollment: try #require(flow.enrollment))
+      let remaining = try await owner.activeMembers(logID: log)
       #expect(try #require(remaining.first).joinID != stale.joinID)
     }
 
@@ -172,11 +169,15 @@ import Testing
       await owner.submit(name: "Owner")
       await owner.makeInvite()
       await guest.refresh()
-      guest.scan(try #require(owner.invite).code)
+      await guest.scan(try #require(owner.invite).code)
+      guard case .join(nil) = guest.page else {
+        Issue.record("Expected a name prompt")
+        return
+      }
       await guest.submit(name: "Guest")
+      expectChoice(guest)
       await owner.refresh()
-      await owner.decide(try #require(owner.requests.first), approve: true)
-      await guest.refresh()
+      #expect(owner.members.map(\.displayName) == ["Guest"])
       await guest.choose(.add)
     }
 
@@ -200,19 +201,6 @@ import Testing
       #expect(throws: MembershipError.self) { try flow.practiceJournal(for: member) }
     }
 
-    private func expectLateScanPreservesRequest(_ flow: CaregiverFlow, code: String) {
-      guard case .waiting = flow.page else {
-        Issue.record("Did not recover pending request")
-        return
-      }
-      flow.scan(code)
-      guard case .waiting = flow.page else {
-        Issue.record("A late scan replaced the pending request")
-        return
-      }
-      #expect(flow.message == "This scan wasn’t used because your sharing status changed.")
-    }
-
     private func expectJoined(_ flow: CaregiverFlow, _ choice: JoinChoice) {
       guard case .joined(let count, let conflicts) = flow.page else {
         Issue.record("Expected joined log after \(choice)")
@@ -234,6 +222,64 @@ import Testing
           key != CaregiverIdentity.recoveryKey(marker: marker, user: UUID(), project: "first"))
         #expect(key != CaregiverIdentity.recoveryKey(marker: marker, user: user, project: "second"))
       }
+
     #endif
+  }
+
+  extension CaregiverFlowTests {
+    @Test(arguments: [true, false])
+    func secondDeviceNeedsItsOwnChoice(ownerDevice: Bool) async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let hub = InMemoryMembershipHub()
+      let ownerID = UUID()
+      let guestID = UUID()
+      let owner = exitFlow(ownerID, directory: directory, hub: hub) {}
+      let guest = exitFlow(guestID, directory: directory, hub: hub) {}
+      try await join(owner, guest)
+      let first = ownerDevice ? owner : guest
+      let binding = try #require(first.liveMembership)
+      func launch() -> CaregiverFlow {
+        exitFlow(binding.user, directory: directory.appending(path: "second"), hub: hub) {}
+      }
+      await owner.makeInvite()
+      let code = try #require(owner.invite).code
+      let second = launch()
+      await second.refresh()
+      await second.scan(code)
+      guard case .join(let name?) = second.page else {
+        Issue.record("Expected the existing name")
+        return
+      }
+      #expect(name == (ownerDevice ? "Owner" : "Guest"))
+      await second.submit(name: name)
+      expectChoice(second)
+      let resumed = launch()
+      try await resumed.restoreForPush()
+      #expect(resumed.liveMembership == nil)
+      await resumed.refresh()
+      expectChoice(resumed)
+      #expect(resumed.isOwner == ownerDevice)
+      await resumed.choose(.archive)
+      #expect(resumed.liveMembership == binding)
+      let completed = launch()
+      await completed.refresh()
+      #expect(completed.liveMembership == binding)
+      if ownerDevice {
+        guard case .owner = completed.page else {
+          Issue.record("Missing owner controls")
+          return
+        }
+      }
+      await owner.refresh()
+      #expect(owner.members.map(\.displayName) == ["Guest"])
+
+      let other = exitFlow(UUID(), directory: directory, hub: hub) {}
+      await other.refresh()
+      await other.scan(code)
+      await other.submit(name: "Other")
+      #expect(other.message == "This invite can’t be used. Ask your partner for a new code.")
+      #expect(other.liveMembership == nil && other.record == nil)
+    }
   }
 #endif

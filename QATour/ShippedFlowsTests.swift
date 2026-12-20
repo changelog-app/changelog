@@ -43,6 +43,7 @@ final class ShippedFlowsTests: XCTestCase {
     practiceSync(tour)
     practiceStaleStop(tour)
     quickLog(tour)
+    radialQuickLog(tour)
     todayEnd(tour)
     tour.assertQuickLogReachable("quick-log-reach")
 

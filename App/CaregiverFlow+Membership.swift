@@ -37,23 +37,51 @@ extension CaregiverFlow {
     }
   }
 
-  func decide(_ member: PendingCaregiver, approve: Bool) async {
-    await run("Couldn’t update the request. Refresh to check it.") {
+  func choose(_ choice: JoinChoice) async {
+    await run("Couldn’t finish joining. Your entries are safe on this iPhone.") {
       let scope = try self.scope()
-      guard case .owner = self.page, let record = self.record, self.requests.contains(member) else {
-        throw MembershipError.forbidden
-      }
-      if approve {
-        let current = try await scope.client.pendingMembers(logID: record.logID)
+      let journal = try self.selectedJournal()
+      switch self.page {
+      case .choice(let shown):
+        let latest = try await journal.joinSummary()
         try self.check(scope)
-        guard current.contains(member) else { throw MembershipError.forbidden }
-        try await scope.client.approve(logID: record.logID, userID: member.id)
-      } else {
-        try await scope.client.decline(
-          logID: record.logID, userID: member.id, joinID: member.joinID)
+        if latest != shown {
+          self.page = .choice(latest)
+          self.message = "Your entries have changed. Check the count before choosing."
+          return
+        }
+      case .resuming(let saved) where saved == choice: break
+      default: throw MembershipError.forbidden
       }
+      guard var record = try scope.file.read(), record.logID == self.record?.logID,
+        record.joinID == self.record?.joinID,
+        !record.completed, record.choice == nil || record.choice == choice
+      else { throw MembershipError.forbidden }
+      let status = try await scope.client.membership(logID: record.logID)
+      guard status == .active || status == .owner else { throw MembershipError.forbidden }
       try self.check(scope)
-      try await self.showStatus(scope, record)
+      record.choice = choice
+      try scope.file.write(record)
+      self.record = record
+      self.page = .resuming(choice)
+      let lines = try await self.joinLines(scope, record, journal)
+      let conflicts = try await journal.finishJoin(
+        logID: record.logID, joinID: record.joinID, choice: choice, lines: lines)
+      try self.check(scope)
+      record.completed = true
+      try scope.file.write(record)
+      self.record = record
+      self.enableSync(scope, record)
+      if SyncPolicy.realDataEnabled { await self.refreshJournal() }
+      try self.check(scope)
+      if status == .owner {
+        self.page = .owner
+        try await self.updateRoster(scope, record)
+      } else {
+        let summary = try await journal.joinSummary()
+        try self.check(scope)
+        self.page = .joined(count: summary.count, conflicts: conflicts)
+      }
     }
   }
 
@@ -65,6 +93,7 @@ extension CaregiverFlow {
       }
       switch (action, self.page) {
       case (.leave, .choice), (.leave, .resuming), (.leave, .joined):
+        guard !self.isOwner else { throw MembershipError.forbidden }
         try await scope.client.leave(logID: record.logID, joinID: enrollment)
       case (.delete, .owner):
         try await scope.client.deleteLog(logID: record.logID)
@@ -103,12 +132,14 @@ extension CaregiverFlow {
   }
 
   func updateRoster(_ scope: Scope, _ record: CaregiverMembershipRecord) async throws {
-    let pending = try await scope.client.pendingMembers(logID: record.logID)
     let active = try await scope.client.activeMembers(logID: record.logID)
     try check(scope)
-    requests = pending
+    showMembers(active)
+  }
+
+  private func showMembers(_ active: [PendingCaregiver]) {
+    if active.contains(where: { !members.contains($0) }) { invite = nil }
     members = active
-    if !pending.isEmpty { invite = nil }
   }
 
   func checkMembership() async {
@@ -133,10 +164,13 @@ extension CaregiverFlow {
         await run("Couldn’t finish ending sharing. Refresh to try again.") {
           try await self.endSharing(scope, old)
         }
+      } else if status == .pending {
+        eligibleMembership = nil
+        page = .opening
       } else if status == .owner {
         let active = try await scope.client.activeMembers(logID: old.logID)
         guard unchanged() else { return }
-        members = active
+        showMembers(active)
       }
       if unchanged(), message == failure { message = nil }
     } catch {

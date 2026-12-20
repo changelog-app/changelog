@@ -51,11 +51,9 @@ protocol MembershipClient: MembershipTransport {
   func recoverLog(caregiverID: UUID) async throws -> RecoveredMembership?
   func createLog(displayName: String, caregiverID: UUID) async throws -> UUID
   func createInvite(logID: UUID) async throws -> MembershipInvite
+  func inviteMemberName(code: String) async throws -> String?
   func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID
-  func pendingMembers(logID: UUID) async throws -> [PendingCaregiver]
   func activeMembers(logID: UUID) async throws -> [PendingCaregiver]
-  func approve(logID: UUID, userID: UUID) async throws
-  func decline(logID: UUID, userID: UUID, joinID: UUID) async throws
   func fetchLines(logID: UUID) async throws -> [String]
 }
 

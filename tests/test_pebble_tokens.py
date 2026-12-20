@@ -66,6 +66,18 @@ class PebbleTokenTests(unittest.TestCase):
                         self.assertEqual(float(re.search(rf"\blet {key}: CGFloat = ([\d.]+)", body)[1]),
                                          value)
 
+    def test_radial_palette_matches_quick_log_addendum(self):
+        expected = {
+            "light": ("#F6EBD9", 230, "#8A7457"),
+            "dark": ("#1A150F", 230, "#857560"),
+            "night": ("#000000", 240, "#7F5227"),
+        }
+        for mode, (scrim, alpha, outline) in expected.items():
+            with self.subTest(mode=mode):
+                colors = TOKENS["color"][mode]
+                self.assertEqual(colors["radialScrim"], {"hex": scrim, "opacity": alpha / 255})
+                self.assertEqual(colors["radialChipOutline"], outline)
+
     def test_wcag_pairs_from_section_15(self):
         pairs = (
             ("textPrimary", "background", 7),
