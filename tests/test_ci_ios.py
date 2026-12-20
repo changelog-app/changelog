@@ -75,9 +75,6 @@ elif sys.argv[1:3] == ["simctl", "boot"]:
     if os.environ.get("BOOT_FAILS"):
         sys.exit(1)
     open("booted", "w").close()
-elif sys.argv[1:3] == ["simctl", "bootstatus"] and not os.environ.get("QA_TOUR_DIR"):
-    with open("build-args", "a") as log:
-        print("wait boot", file=log)
 elif os.environ.get("QA_TOUR_DIR") and sys.argv[1] == "simctl" and sys.argv[2] in (
         "create", "bootstatus", "spawn", "delete"):
     if sys.argv[2] == "create":
@@ -202,16 +199,9 @@ printf '%s\\n' "$@" >> build-args
         self.assertEqual(self.capture_args("test", AREAS="all"), self.capture_args("test"))
         self.assertEqual(self.capture_args("test", AREAS="Settings", FULL="true"), self.capture_args("test"))
 
-    def test_pull_request_screens_shard_captures_widgets_only(self):
-        # Unretried widgets first on a fresh simulator wait for the boot to finish (#491 run 50612820157).
-        common, args = self.capture_args("screens")
-        self.assertEqual(args, [
-            "appearance light", "wait boot", "capture widgets", *common[:-3],
-            "-only-testing:QuickLogUITests/WidgetScreenshotTests",
-            "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
-        ])
-
-    def test_main_screens_shard_captures_night_ax_then_dark_then_increased_contrast_then_widgets(self):
+    def test_screens_shard_captures_night_ax_then_dark_then_increased_contrast_then_widgets(self):
+        # PR rounds too (widget paths only): widgets first on a fresh simulator went red 3/3 on #491.
+        self.assertEqual(self.capture_args("screens"), self.capture_args("screens", FULL="true"))
         common, args = self.capture_args("screens", FULL="true")
         night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
@@ -375,6 +365,21 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             return "Timeline"
         return "Today" if re.fullmatch(r"quick-log-(?:light|night|ax)-\d+|quick-log-ax-.+", name) else "Timers"
 
+    def bundle(self, name):
+        if name in self.registry:
+            mode = self.registry[name]
+            return {"dark": "-QuickLogDark", "night-ax": "-QuickLogNightAX"}.get(
+                mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
+        if name.startswith("widget-"):
+            return "-Widget"
+        if name.startswith(("quick-log-contrast-", "timeline-contrast-", "account-contrast-")):
+            return "-QuickLogContrast"
+        if "-night-ax-" in name:
+            return "-QuickLogNightAX"
+        if "-dark-" in name + "-":
+            return "-QuickLogDark"
+        return "-QuickLog"
+
     def export(self, names, script=SCRIPT, retry=False, **env):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("test", "screens"):
@@ -398,21 +403,7 @@ esac
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
                 "ScLbtAAAAABJRU5ErkJggg=="
             )
-            def bundle(name):
-                if name in self.registry:
-                    mode = self.registry[name]
-                    return {"dark": "-QuickLogDark", "night-ax": "-QuickLogNightAX"}.get(
-                        mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
-                if name.startswith("widget-"):
-                    return "-Widget"
-                if name.startswith(("quick-log-contrast-", "timeline-contrast-", "account-contrast-")):
-                    return "-QuickLogContrast"
-                if "-night-ax-" in name:
-                    return "-QuickLogNightAX"
-                if "-dark-" in name + "-":
-                    return "-QuickLogDark"
-                return "-QuickLog"
-
+            bundle = self.bundle
             for suffix in ("-QuickLog", "-QuickLogNightAX", "-QuickLogDark", "-QuickLogContrast", "-Widget"):
                 attachments = root / f"quick-log-attachments{suffix}"
                 attachments.mkdir()
@@ -515,26 +506,27 @@ esac
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
 
-    def test_pull_request_round_expects_only_its_areas_and_widgets(self):
-        # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture changed areas light + night; screens
-        # captures widgets only. Main (FULL) expects everything (tests above).
-        mine = [n for n in self.shots if not n.startswith("widget-") and (
+    def test_pull_request_round_expects_only_its_areas_and_widget_shard(self):
+        # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture changed areas light + night. Screens runs
+        # only for widget paths, night-AX, dark and contrast first (warm simulator), so it expects all of those.
+        mine = [n for n in self.shots if self.bundle(n) == "-QuickLog" and (
             self.registry.get(n) in ("light", "ax", "night") and self.areas[n] in ("Settings", "Backup")
             or n.startswith(("backup-light-", "backup-night-")))]
-        widgets = [n for n in self.shots if n.startswith("widget-")]
+        screens = [n for n in self.shots if self.bundle(n) != "-QuickLog"]
         self.assertTrue(any(n.startswith("account-ax-") for n in mine) and any("-night" in n for n in mine))
+        self.assertTrue(any(n.startswith("widget-") for n in screens) and any("-dark" in n for n in screens))
         pr = {"FULL": "", "AREAS": "Backup,Settings"}
-        result, exported = self.export([*mine, *widgets], **pr)
+        result, exported = self.export([*mine, *screens], **pr)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(exported, sorted(f"{name}.png" for name in mine + widgets))
+        self.assertEqual(exported, sorted(f"{name}.png" for name in mine + screens))
         result, exported = self.export([*self.shots], **pr)  # Unselected areas' captures are ignored.
-        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + widgets)))
-        for missing in ("settings-night", "account-ax-signin", "backup-light-restore"):
+        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + screens)))
+        for missing in ("settings-night", "account-ax-signin", "backup-light-restore", screens[0]):
             with self.subTest(missing=missing):
-                result, _ = self.export([n for n in mine + widgets if n != missing], **pr)
+                result, _ = self.export([n for n in mine + screens if n != missing], **pr)
                 self.assertNotEqual(result.returncode, 0)
-        result, exported = self.export(widgets, FULL="", AREAS="none")
-        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in widgets)))
+        result, exported = self.export(screens, FULL="", AREAS="none")
+        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in screens)))
 
     def test_rejects_duplicate_ax_both_running_screenshot(self):
         result, _ = self.export([*self.shots, "quick-log-ax-both-bottom"])

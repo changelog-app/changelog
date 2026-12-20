@@ -243,8 +243,8 @@ jobs:
 
   ci-ios-screens:
     name: ci-ios-screens
-    # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture widgets only, when a WIDGETS path changed
-    # (scripts/ci_paths.py); the main full suite adds night-AX, dark and Increase Contrast. Never on merge groups.
+    # Owner test-time plan A (coordinator 2026-12-19): PR rounds run this shard only when a WIDGETS path changed
+    # (scripts/ci_paths.py): night-AX, dark and Increase Contrast warm the simulator, then widgets. Never on merge groups.
     needs: [paths]
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.widgets != 'false') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite == 'full')) }}
     concurrency:

@@ -648,7 +648,7 @@ completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture: PR rounds touched areas only, the main full suite every area; merge groups compile only) and
-`ci-ios-screens` (PR: Home Screen widget capture, widget paths only; `main`: night-AX, dark, Increase Contrast, then
+`ci-ios-screens` (PR: widget paths only; PR and `main`: night-AX, dark, Increase Contrast, then
 widgets last, since its appearance switch left later launches light; never merge groups). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
@@ -663,8 +663,7 @@ Red PR shard uploads XCTest failure screenshots as `ci-ios-failure` /
 `ci-ios-screens-failure` (7 days). PR capture uses the image phone (never ran
 this app), builds, then boots and tests while migration finishes. Migration beside the build slows the build: a
 `bootstatus` wait took it 1.2 → 5.9 min (run 49777291030); booting during it (step 2) 2.6 → 11.6 min, first test
-9.3 → 16.7 min (run 50590962621), so step 2 was reverted. The PR widget pass runs first and unretried, so it waits
-for `bootstatus` after the build (#491 run 50612820157: started 3.5 min after boot, missed a banner). Owner 2026-12-15:
+9.3 → 16.7 min (run 50590962621), so step 2 was reverted. Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
@@ -686,7 +685,8 @@ night capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.j
 area; `NO_AREA` (unit and Core tests, Controls, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
 capture plumbing). Dark, Increase Contrast, night
-AX5 and untouched areas: main full suite only. Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
+AX5 and untouched areas: main full suite, plus dark, contrast and night-AX ahead of widgets on widget-path PRs
+(widgets first on a fresh simulator: 3/3 red on #491, stale medium timeline or missed banner; after them ~1/96). Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
 2 real `ci-ios-test` failures, 0 in 48 h): merge groups compile only (`ci-ios-test` = unsigned `build-for-testing` of
 app, widgets and every test target for a generic simulator, no boot, no tests; #470's tested-head skip skips it too).
 Main pushes run `ci-core` + `testflight` only. Full suite (every area and mode, widgets) = ci.yml dispatch

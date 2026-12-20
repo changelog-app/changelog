@@ -2,8 +2,8 @@
 # iOS CI shards (coordinator 2026-12-16: PR ci-ios wall time <= 30 min, full coverage; one job took 32-38 min).
 #   ci-ios.sh test      unit tests + light/AX/night capture of $AREAS (PR) or every area (main full suite, FULL=true);
 #                       merge group: unsigned build-for-testing only, no simulator (owner 2026-12-20)
-#   ci-ios.sh screens   Home Screen widget capture (PR); main full suite (FULL=true) runs night-AX, dark + Increase
-#                       Contrast first
+#   ci-ios.sh screens   night-AX, dark, Increase Contrast, then Home Screen widgets (widget-path PRs and main full
+#                       suite, FULL=true)
 # Owner test-time plan A (coordinator 2026-12-19): $AREAS = `all`, `none` or comma-separated areas from
 # scripts/ci_paths.py; unset → all. Areas, their tests and paths: scripts/screenshot-sets/*.json.
 #   ci-ios.sh extract test|screens    copy each shard's validated screenshots to $RUNNER_TEMP/quick-log-shots
@@ -22,7 +22,7 @@ sets_dir="${BASH_SOURCE[0]%/*}/screenshot-sets"
 bundles() {
   case "$1" in
     test) echo QuickLog ;;
-    screens) if [[ "${FULL:-}" == true ]]; then echo QuickLogNightAX QuickLogDark QuickLogContrast; fi; echo Widget ;;
+    screens) echo QuickLogNightAX QuickLogDark QuickLogContrast Widget ;;
     *) exit 2 ;;
   esac
 }
@@ -111,28 +111,24 @@ run_shard() {
       -skip-testing:QATour -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
     return
   fi
-  if [[ "${FULL:-}" == true ]]; then
-    # Night-AX first: its retry absorbs the fresh-simulator launch timeout (#214; #333 run 49835436960 failed the
-    # first launch at 74 s), which the unretried widget pass cannot.
-    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$night_ax_test" \
-      -resultBundlePath "$RUNNER_TEMP/QuickLogNightAX.xcresult" test-without-building
-    xcrun simctl ui "$sim_udid" appearance dark
-    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${dark_tests[@]/#/-only-testing:}" \
-      -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
-    xcrun simctl ui "$sim_udid" increase_contrast enabled
-    TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
-      python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
-        -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
-    xcrun simctl ui "$sim_udid" increase_contrast disabled
-    # Widgets last: after the widget test switched appearance on SpringBoard, every later app launch stayed light
-    # (dark background red 241-243; runs 49981680020, 49992068582). Once: each extra fresh simulator costs a
-    # 7-11 min migration. No retry: a second attempt finds them placed.
-    xcrun simctl ui "$sim_udid" appearance light
-  else
-    # Widgets first on PR rounds, unretried: wait out the data migration. #491 run 50612820157 started them 3.5 min
-    # after boot; 9 s snapshots missed the "Bottle saved" banner.
-    xcrun simctl bootstatus "$sim_udid" -b >/dev/null
-  fi
+  # PR rounds start this shard only for widget paths and keep this order: widgets first on a fresh simulator went red
+  # 3/3 (#491 runs 50612820157, 50615347890 x2: stale medium timeline, missed banner), after it ~1/96.
+  # Night-AX first: its retry absorbs the fresh-simulator launch timeout (#214; #333 run 49835436960 failed the
+  # first launch at 74 s), which the unretried widget pass cannot.
+  python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$night_ax_test" \
+    -resultBundlePath "$RUNNER_TEMP/QuickLogNightAX.xcresult" test-without-building
+  xcrun simctl ui "$sim_udid" appearance dark
+  python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${dark_tests[@]/#/-only-testing:}" \
+    -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
+  xcrun simctl ui "$sim_udid" increase_contrast enabled
+  TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
+      -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
+  xcrun simctl ui "$sim_udid" increase_contrast disabled
+  # Widgets last: after the widget test switched appearance on SpringBoard, every later app launch stayed light
+  # (dark background red 241-243; runs 49981680020, 49992068582). Once: each extra fresh simulator costs a
+  # 7-11 min migration. No retry: a second attempt finds them placed.
+  xcrun simctl ui "$sim_udid" appearance light
   TEST_RUNNER_FRESH_WIDGET_SIMULATOR=1 python3 -I "$xcfail" 1 xcodebuild "${build_args[@]}" -parallel-testing-enabled NO \
     -only-testing:QuickLogUITests/WidgetScreenshotTests \
     -resultBundlePath "$RUNNER_TEMP/Widget.xcresult" test-without-building
@@ -174,10 +170,9 @@ extract() {
     exit 1
   fi
   if [[ "$shard" == test ]]; then modes="light ax night"
-  elif [[ "${FULL:-}" == true ]]; then modes="night-ax dark contrast-light contrast-dark contrast-night"
-  else modes=""; fi
+  else modes="night-ax dark contrast-light contrast-dark contrast-night"; fi
   # Light (with its AX5 passes) and night come from one test per area (coordinator 2026-12-19, step 3); a PR round
-  # expects only its areas' captures (step 4). Dark, night-AX and contrast run every area, on main only.
+  # expects only its areas' captures (step 4). Dark, night-AX and contrast run every area, on main and widget PRs.
   local on="${AREAS:-all}"
   [[ "${FULL:-}" != true ]] || on=all
   for mode in $modes; do

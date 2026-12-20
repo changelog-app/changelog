@@ -9,8 +9,8 @@ debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-1
        `core=failed`, no Mac (owner 2026-12-18 Mac budget: 12 of 191 PR runs, 171 Mac-min/day). Doubt → proceed.
 areas, widgets: owner test-time plan A (coordinator 2026-12-19). PR rounds capture light + night only for UI areas
        whose paths changed (scripts/screenshot-sets/*.json `area` + `paths`); a changed path no area claims → `all`;
-       NO_AREA paths select none. ci-ios-screens captures widgets only for WIDGETS paths. Dark, Increase Contrast,
-       night AX5 and untouched areas run in the 2-hourly main full suite (owner 2026-12-20).
+       NO_AREA paths select none. ci-ios-screens runs only for WIDGETS paths (night-AX, dark, contrast warm the
+       simulator, then widgets). Untouched areas run in the 2-hourly main full suite (owner 2026-12-20).
 tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
        and nothing in TRIGGERS changed from that head to the group commit (owner drain 2026-12-19; owner 2026-12-20:
        merge groups compile only, and that head's test shard compiled the same tree). main push `proof` accepts it.
