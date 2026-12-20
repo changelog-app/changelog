@@ -154,6 +154,19 @@ class DiagnoseTests(unittest.TestCase):
         self.assertFalse(d.valid(body, HEAD))
         self.assertTrue(d.valid(body.replace("- unknown: the first", "- TodayLayoutEvidence.swift:187: wait for the"), HEAD))
 
+    def test_sub_bullets_parse_and_a_top_level_unknown_stays_rejected(self):
+        # #427 run 50449143754: a named fix in sub-bullets was deleted as malformed (the PR stalled).
+        named = (f"Factory diagnosis (v1) {HEAD}\n\nRoot cause:\n- `WidgetScreenshotTests.swift:114` cannot find the "
+                 "Practice header.\n\nFix:\n- `Widgets/ChangelogWidget.swift`, in the empty branch of `content`:\n"
+                 "  - For `.emptyDemo`, show `Text(\"Changelog · Practice\")`.\n  - Remove the combined element.\n"
+                 "- Or change `WidgetScreenshotTests.swift:114-121` to the combined label.\n\nCheck:\n- Rerun "
+                 "`testSyntheticWidgets`.\n  - Expect the Practice header.")
+        self.assertTrue(d.valid(named, HEAD))
+        # #455 run 50575400578: honest `unknown` with suggested steps stays rejected (no named fix to relay).
+        unknown = named.replace("- `Widgets/ChangelogWidget.swift`, in", "- unknown: no app log. Suggested: in")
+        self.assertFalse(d.valid(unknown, HEAD))
+        self.assertFalse(d.valid(named.replace("  - For", "      - For"), HEAD))  # Deeper nesting stays malformed.
+
     def test_verify_keeps_a_valid_diagnosis_and_deletes_a_malformed_one(self):
         calls = []
         def run(*args, **kwargs):
