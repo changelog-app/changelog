@@ -30,18 +30,13 @@ struct PostgrestMembership: MembershipTransport {
   }
 
   func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
-    try await removeMember(logID: logID, userID: userID, joinID: joinID, pendingOnly: false)
-  }
-
-  func removeMember(logID: UUID, userID: UUID, joinID: UUID, pendingOnly: Bool) async throws {
     guard caller != userID, try await membership(logID: logID) == .owner else {
       throw MembershipError.forbidden
     }
-    var query = database.from("members").delete().eq("log_id", value: logID)
+    let deleted: [PendingCaregiver] = try await database.from("members").delete()
+      .eq("log_id", value: logID).eq("status", value: "active")
       .eq("user_id", value: userID).eq("role", value: "member").eq("caregiver_id", value: joinID)
-    if pendingOnly { query = query.eq("status", value: "pending") }
-    let deleted: [PendingCaregiver] = try await query.select("user_id,display_name,caregiver_id")
-      .execute().value
+      .select("user_id,display_name,caregiver_id").execute().value
     guard deleted.count == 1 else { throw MembershipError.forbidden }
   }
 

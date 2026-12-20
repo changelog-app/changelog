@@ -91,6 +91,10 @@ struct AmountControl: View {
   private var maximum: Double { Double(SheetVolume.maximum(for: unit)) }
   private var step: Double { unit == .milliliters ? 10 : 0.5 }
   private var presets: [Int] {
+    Self.presets(in: unit, kind: kind)
+  }
+
+  static func presets(in unit: VolumeUnit, kind: Kind) -> [Int] {
     if unit == .milliliters { return kind == .bottle ? [60, 90, 120, 150] : [60, 90, 120] }
     return kind == .bottle ? [2, 3, 4, 5] : [2, 3, 4]
   }

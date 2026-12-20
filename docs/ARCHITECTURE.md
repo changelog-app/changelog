@@ -20,7 +20,7 @@ pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline L
 (`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
 (rule, file:line, short message; exact text verified like the canary) →
 planner → Copilot. Old Swift shadow never uploaded
-([#32](https://github.com/kivarsha/changelog/issues/32)).
+([#32](https://github.com/changelog-app/changelog/issues/32)).
 
 ## App containers
 
@@ -57,7 +57,10 @@ flowchart LR
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
-It verifies both bytes and decoded events before confirming a save. Stopping both
+Today radial logs use `QuickLogStore.save` and the same verified commit as taps.
+Core computes ring geometry and checks timer start and stop times on the journal actor.
+Undo on an open radial start appends a removal correction.
+Core verifies both bytes and decoded events before confirming a save. Stopping both
 timers atomically replaces the file with its complete prefix and two v2 stop lines.
 Logging a past feed uses the same atomic write for its start and stop.
 Manual [backup and restore](backup-format.md) uses the same event codec. Core
@@ -91,9 +94,11 @@ open per kind fills Today. Today, Timeline and the widget publisher call the
 same Core estimate with the resolved summary, local preference, clock and calendar.
 Automatic groups bottle and completed nursing starts before taking the last
 48 elapsed hours of gaps. With fewer than five gaps, add the fallback to the
-latest ungrouped start. **Known limit:** when the overall median gap exceeds
-1.5× the fallback, Automatic stays on the fallback and Today shows the
-learning footnote. Otherwise local time determines the band. No learned state
+latest ungrouped start. An overall median above 1.5× the fallback suggests
+missed logs. Keep learning from the gaps only if the window has at least ten
+groups and at least three gaps starting from 06:00 to before 21:00 local
+whose median stays at or below that cutoff. Overnight gaps still count
+toward the estimate. No learned state
 persists. The widget receives only `nextFeedAround`, computed at `generatedAt`.
 Growth filters the projection for measurements. New readings use grams and centimeters;
 Growth and Timeline share one display preference. The app runs the local
@@ -110,7 +115,7 @@ never authorizes a real snapshot read.
 After a verified save or foreground refresh, the store uploads unconfirmed
 lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
 show who logged each entry and whether its upload was confirmed.
-Each phone keeps its journal. In a configured build the owner or approved
+Each phone keeps its journal. In a configured build the owner or active
 caregiver who finishes joining can log a synthetic practice entry. Foreground
 sync subscribes to inserts, catches up missed pages and uploads pending lines.
 Caregivers shows sync status and diagnostics. Practice event inserts enqueue
@@ -155,12 +160,12 @@ a server account or membership. About shows account status. Copy diagnostics inc
 word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 Neither includes an email, Apple subject or account ID.
 
-Caregivers uses the signed-in account for log membership. An invite grants a
-pending membership; only the owner can approve it. Decline deletes the pending
-row under the existing `leave_or_remove` policy. Filtering by log, user and
-pending status protects a just-approved member without a `remove_member` RPC.
-Leaving or removing a member uses the same policy. Foreign keys remove the
-member's device registrations and activity tokens in that transaction.
+Caregivers uses the signed-in Apple account for log membership. Redeeming an
+invite grants immediate access. Each extra device needs a fresh invite and
+registers its own recovery nonce under the same membership. Even a second
+owner device must choose Add or Archive before upload. Leave and Remove use
+the `leave_or_remove` policy. Foreign keys delete all the member's recovery
+nonces, device registrations and activity tokens for that log in one transaction.
 With real-data sync off,
 the join flow uses a separate practice journal. Add merges shared lines by
 event ID. Archive keeps a local copy for export outside the active journal.
@@ -365,7 +370,7 @@ only the privacy scan. No self-dispatch. Actions-token runs emit no
 `workflow_run`, so Factory Review (every run) and planner retries end with
 one controller dispatch (#213 stall); autonomy logs it as `bot_dispatch`,
 never a human dispatch.
-[Owner chose GitHub-only recovery](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651497829):
+[Owner chose GitHub-only recovery](https://github.com/changelog-app/changelog/issues/84#issuecomment-7651497829):
 heartbeat is a GitHub-hosted Copilot Automation. If events, heartbeat and
 cron all stop, no in-repository job can detect the wedge or send a card.
 
@@ -475,7 +480,7 @@ re-entered FIFO).
 assignments; closed, parked, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
 Copilot assignment never reassigned; investigate stalls manually.
-Assignment live since [#29](https://github.com/kivarsha/changelog/pull/29).
+Assignment live since [#29](https://github.com/changelog-app/changelog/pull/29).
 
 `enable` admits a PR when required `ci-core` + `ci-ios` pass (`ci-ios`
 skipped counts), no Copilot session running or `@copilot` request pending
@@ -564,7 +569,8 @@ Dependabot commit, then labels from `main` (credential isolation forbids
 untrusted; old review cannot clear a newer head. Owner decision 2026-12-13:
 Firebase SDK major → one #79 card per head; 🚀 → Copilot review → ready; 🎉
 or no answer → stays `needs:decision`. Live assignment isolation coverage
-remains [open](https://github.com/kivarsha/changelog/issues/28).
+dropped with isolation canary ([#168](https://github.com/changelog-app/changelog/pull/168);
+[#28](https://github.com/changelog-app/changelog/issues/28) closed, not planned).
 
 ### Factory status
 
@@ -579,7 +585,7 @@ two red CI rounds, merged guardrail changes, token expiry; PR flow, retro
 Mac rounds, Mac-min, share on red rounds, median ready→merge, Copilot sessions). Retro files no
 proposals. Compare agent docs and README status with merged work; batch
 README updates in one PR with `humanizer`, manually: retro has no approved
-PR publishing credential. [Stall decision](https://github.com/kivarsha/changelog/issues/102):
+PR publishing credential. [Stall decision](https://github.com/changelog-app/changelog/issues/102):
 one #147 line (owner 2026-12-18; was a #79 card) for the oldest eligible item after four hours without
 progress; ideas with an open native `blocked_by` are skipped, planned ideas
 waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full, or a Copilot PR
@@ -626,7 +632,7 @@ assigned its own PR within 60 s of creation and its app logged the session withi
 `assign` job running at that second logged `Assigned #N` (receipt: log line only, coordinator 2026-12-19). #84 row
 shows the excluded count.
 
-[Owner's decision](https://github.com/kivarsha/changelog/issues/84#issuecomment-7651784643)
+[Owner's decision](https://github.com/changelog-app/changelog/issues/84#issuecomment-7651784643)
 preauthorizes only a trusted controller `factory:canary` idea with canary
 marker and exact plan replacing one synthetic line in
 `docs/factory-canary.md`. Any deviation takes normal planning and approval.

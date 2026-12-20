@@ -21,7 +21,7 @@ and digest behavior, see [Architecture](../ARCHITECTURE.md#how-the-factory-works
 - [ADR 0010](../decisions/0010-control-plane.md) tracks live merge evidence
   and unverified enforcement. [ADR 0011](../decisions/0011-iterative-factory.md)
   tracks the idea-to-merge loop.
-- [#36](https://github.com/kivarsha/changelog/issues/36) shipped a
+- [#36](https://github.com/changelog-app/changelog/issues/36) shipped a
   deterministic retro, not gh-aw. `.github/workflows/factory-retro.yml`
   collects the previous week's metrics when the digest is due. `scripts/factory/retro.py`
   proposes speed-only fixes with `factory:improve`, at most 3 in 7 days and
@@ -260,7 +260,7 @@ are `null`, never zero.
 | `rechecks_per_merge` | Mean extra attempts beyond the first run of each required CI workflow, across PR heads and reruns before merge. |
 | `green_to_merge_p95_min` | Nearest-rank p95 minutes from first simultaneous required-check success on the final PR head to merge. |
 
-For [retro #36](https://github.com/kivarsha/changelog/issues/36), call
+For [retro #36](https://github.com/changelog-app/changelog/issues/36), call
 `scripts.factory.queue_metrics.collect(repo, since, until)` for the whole
 UTC reporting window, or run `python3 -m scripts.factory.queue_metrics`
 with `GH_REPO` and a read-only GitHub token. The CLI defaults to the last

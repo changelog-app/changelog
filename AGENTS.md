@@ -18,6 +18,9 @@
 - `swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests`
 - `xcodegen generate`
 - `xcodebuild -project Changelog.xcodeproj -scheme Changelog -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build`
+- `swiftlint lint --strict` before every push. Keep each Swift file you touch
+  ≤380 lines and each type body ≤235: `--strict` fails at 400/250, and PRs
+  merging together add up (#472 left the queue at 403).
 
 iOS 27 only. Guard iOS 27-only APIs with `#if compiler(>=6.4)`: Swift CodeQL
 builds on Xcode 26.6 until CodeQL supports Swift 6.4.

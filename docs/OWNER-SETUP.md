@@ -172,7 +172,7 @@ asks for Contents, Pull requests and Issues write.
 
 Nothing uses the `factory-checks` environment, the `changelog-checks` App
 or the `FACTORY_APP_MERGE_VERIFIED` variable anymore, so you can delete
-them. [Issue #63](https://github.com/kivarsha/changelog/issues/63#issuecomment-7648078277)
+them. [Issue #63](https://github.com/changelog-app/changelog/issues/63#issuecomment-7648078277)
 records the verified App merge after which you set that variable to migrate
 old auto-merge requests. The planner still
 needs `COPILOT_GITHUB_TOKEN` in `factory`; delete any other copy.
@@ -406,7 +406,9 @@ Real entries stay on the phones until you finish this.
 
 1. Install the latest TestFlight build on both phones.
 2. On one phone tap the gear on Today, then Caregivers > Try sharing with practice entries,
-   then show the code. Scan it on the other phone and approve it.
+   then show the code only to your partner. Anyone who sees the code can
+   sign in with Apple and read the log. On the other phone, scan the code,
+   sign in, enter or confirm your name, then choose Add or Archive.
 3. Work through the checklist with practice entries only: start nursing while
    the other phone is open, locked, swiped closed, in Low Power Mode, in Sleep
    Focus and offline; switch sides; stop on either phone; stop on both while

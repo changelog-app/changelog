@@ -22,18 +22,38 @@ struct EstimateBacktestTests {
     let fallback: Bool
   }
 
+  private let calendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    return calendar
+  }()
+
+  private func checkPrevious(
+    _ starts: [Int], against point: Point, scenario: Scenario, index: Int
+  ) {
+    let prior = LongGapReplayTests.previous(starts)
+    // Verified all 3,999 anchors against a04ba70. Pin #458's output at the
+    // only three anchors where #478 changed production from fallback to learned.
+    if scenario == .rotatingOmissions && [676, 679, 681].contains(index) {
+      #expect(prior.fallback)
+      #expect(prior.minutes == 180)
+    } else {
+      #expect(prior.fallback == point.fallback)
+      #expect(abs(prior.minutes - point.prediction) < 0.001)
+    }
+  }
+
   // Freeze: a131d73. Score at logged group starts against the next true group,
   // including omitted groups. Never expose later starts to the estimator.
   private func replay(_ scenario: Scenario) -> [Point] {
     var random = Generator(seed: 0x4530_1219 + scenario.rawValue)
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = .gmt
     let epoch = Date(timeIntervalSince1970: 1_767_225_600)
     var points: [Point] = []
     for _ in 0..<16 {
       let pace = Int.random(in: 130...230, using: &random)
       var minute = Int.random(in: 0..<1440, using: &random)
       var journal: [CareEvent] = []
+      var loggedStarts: [Int] = []
       for index in 0..<64 {
         let day = minute / 1440
         let hour = minute / 60 % 24
@@ -63,10 +83,12 @@ struct EstimateBacktestTests {
           Issue.record("Missing prediction at group \(index)")
           continue
         }
-        points.append(
-          Point(
-            truth: Double(gap), prediction: date.timeIntervalSince(now) / 60,
-            fallback: result.basis == .learning))
+        loggedStarts.append(minute - gap)
+        let point = Point(
+          truth: Double(gap), prediction: date.timeIntervalSince(now) / 60,
+          fallback: result.basis == .learning)
+        checkPrevious(loggedStarts, against: point, scenario: scenario, index: points.count)
+        points.append(point)
         if scenario == .snacks && Bool.random(using: &random) {
           journal.append(CareEvent(date: now.addingTimeInterval(1200), kind: .bottle(amount: nil)))
         }

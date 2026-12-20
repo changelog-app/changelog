@@ -30,7 +30,6 @@
       if let scenario { return scenario }
       let fake = CaregiverScenario(
         directory: directory, logID: id, joining: role == "join",
-        approveGuest: defaults.bool(forKey: "qaJoinApproved"),
         quickExpiry: defaults.bool(forKey: "qaInviteExpires"))
       scenario = fake
       return fake
@@ -51,7 +50,6 @@
     private let hub: InMemoryMembershipHub
     private let localID = SyncSession.youID
     private let peerID = SyncSession.partnerID
-    private let approveGuest: Bool
     private var quickExpiry: Bool
     private var outstanding: MembershipInvite?
     private var guestLoaded = false
@@ -61,11 +59,10 @@
     private var peer: any MembershipClient { hub.endpoint(userID: peerID) }
     var userID: UUID? { localID }
 
-    init(directory: URL, logID: UUID, joining: Bool, approveGuest: Bool, quickExpiry: Bool) {
+    init(directory: URL, logID: UUID, joining: Bool, quickExpiry: Bool) {
       self.directory = directory
       self.logID = logID
       self.joining = joining
-      self.approveGuest = approveGuest
       self.quickExpiry = quickExpiry
       hub = InMemoryMembershipHub(makeJoinID: { joining ? logID : UUID() })
     }
@@ -78,6 +75,11 @@
     func scan() async throws -> String {
       guard joining, !SyncPolicy.realDataEnabled else { throw MembershipError.unavailable }
       try seedPartnerLog()
+      if UserDefaults.standard.bool(forKey: "qaSameAccount") {
+        let firstCode = try await peer.createInvite(logID: logID).code
+        _ = try await phone.acceptInvite(
+          code: firstCode, displayName: "Sample", caregiverID: UUID())
+      }
       let journal = try practiceJournal()
       let start = DateComponents(calendar: .current, year: 2026, month: 1, day: 3, hour: 12)
       guard let first = start.date else { throw MembershipError.unavailable }
@@ -138,7 +140,6 @@
         let code = try await peer.createInvite(logID: logID).code
         _ = try await phone.acceptInvite(
           code: code, displayName: "Partner", caregiverID: acceptedID)
-        try await approveGuestIfRequested(in: logID)
         guestLoaded = true
       }
       return try await phone.recoverLog(caregiverID: caregiverID)
@@ -152,38 +153,30 @@
         hub.seedInvite(code: invite.code, expiresAt: invite.expiresAt, logID: logID)
       }
       outstanding = invite
-      return invite
+      // Never render the hub's redeemable code. Only the scripted peer gets it.
+      return MembershipInvite(
+        code: String(repeating: "DEMO", count: 8), expiresAt: invite.expiresAt)
+    }
+
+    func inviteMemberName(code: String) async throws -> String? {
+      try await phone.inviteMemberName(code: code)
     }
 
     func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID {
       let accepted = try await phone.acceptInvite(
         code: code, displayName: displayName, caregiverID: caregiverID)
-      try await approveGuestIfRequested(in: accepted)
       try JSONEncoder().encode(caregiverID).write(to: guestFile, options: .atomic)
       guestLoaded = true
       return accepted
     }
 
-    func pendingMembers(logID: UUID) async throws -> [PendingCaregiver] {
+    func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
       if let invite = outstanding, invite.expiresAt > .now {
         _ = try await peer.acceptInvite(
           code: invite.code, displayName: "Partner", caregiverID: peerID)
         outstanding = nil
       }
-      return try await phone.pendingMembers(logID: logID)
-    }
-
-    private func approveGuestIfRequested(in logID: UUID) async throws {
-      guard approveGuest else { return }
-      try await peer.approve(logID: logID, userID: localID)
-    }
-
-    func approve(logID: UUID, userID: UUID) async throws {
-      try await phone.approve(logID: logID, userID: userID)
-    }
-
-    func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
-      try await phone.activeMembers(logID: logID)
+      return try await phone.activeMembers(logID: logID)
     }
 
     func leave(logID: UUID, joinID: UUID) async throws {
@@ -197,10 +190,6 @@
 
     func deleteLog(logID: UUID) async throws {
       try await phone.deleteLog(logID: logID)
-    }
-
-    func decline(logID: UUID, userID: UUID, joinID: UUID) async throws {
-      try await phone.decline(logID: logID, userID: userID, joinID: joinID)
     }
 
     func membership(logID: UUID) async throws -> MembershipStatus {
