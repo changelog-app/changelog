@@ -29,7 +29,6 @@ struct CareWidgetLockScreen: View {
     .font(.caption)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
-    .privacySensitive()
   }
 
   private func compactRow(_ label: LocalizedStringKey, date: Date?) -> some View {
