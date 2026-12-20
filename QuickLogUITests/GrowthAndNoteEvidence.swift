@@ -33,13 +33,9 @@ extension QuickLogScreenshotTests {
       XCTAssertFalse(save.isEnabled)
       let choice = app.segmentedControls["measurementUnits"].buttons[units]
       if !choice.isSelected { choice.tap() }
-      let weight = app.textFields["measurementWeight"]
-      weight.tap()
-      weight.typeText(weightValue)
+      typeFocused(weightValue, into: app.textFields["measurementWeight"])
       if let lengthValue {
-        let length = app.textFields["measurementLength"]
-        length.tap()
-        length.typeText(lengthValue)
+        typeFocused(lengthValue, into: app.textFields["measurementLength"])
       }
       save.tap()
       XCTAssertTrue(measurement.waitForExistence(timeout: 10))
@@ -50,18 +46,15 @@ extension QuickLogScreenshotTests {
     let note = row("timelineRow", labeled: "Note: \(Self.note)", in: app)
     // Appearance runs and retries share this simulator. Reuse an existing fixture, even offscreen.
     if !findRow(note, in: app) && !note.exists {
-      tabs["Today"].tap()
-      openNote(from: "logAnything", in: app)
+      openNote(from: "addEntry", in: app)
       let save = app.buttons["entrySave"]
       XCTAssertFalse(save.isEnabled)
       let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
-      text.tap()
-      text.typeText(Self.note)
+      typeFocused(Self.note, into: text)
       XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
       save.tap()
       XCTAssertTrue(save.waitForNonExistence(timeout: 10))
       waitForBannerToClear(app)
-      tapWhenEnabled(tabs["Timeline"])
       XCTAssertTrue(findRow(note, in: app))
     }
     tapWhenEnabled(tabs["Today"])
@@ -74,8 +67,7 @@ extension QuickLogScreenshotTests {
     app.tabBars.buttons["Timeline"].tap()
     openNote(from: "addEntry", in: app)
     let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
-    text.tap()
-    text.typeText(originalText)
+    typeFocused(originalText, into: text)
     let save = app.buttons["entrySave"]
     save.tap()
     assertSaved("Note saved", in: app)
@@ -100,7 +92,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func openNote(from identifier: String, in app: XCUIApplication) {
-    app.buttons[identifier].tap()
+    tapWhenEnabled(app.buttons[identifier])
     let note = app.buttons["logPicker.note"]
     XCTAssertTrue(note.wait(for: \.isHittable, toEqual: true, timeout: 10))
     note.tap()

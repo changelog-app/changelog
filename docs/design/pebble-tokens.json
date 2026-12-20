@@ -330,6 +330,7 @@
   "size": {
     "settingsGroup": { "radius": 26, "rowMinHeight": 64, "rowPadding": [8, 14, 8, 12], "chip": 34, "gap": 12, "separatorInset": 58, "headerLeading": 12, "headerGap": 8, "footnoteGap": 8, "sectionGap": 28 },
     "pebbleSwitch": { "width": 63, "height": 28, "knobWidth": 37, "knobHeight": 24, "inset": 2, "offStroke": 1.5, "offStrokeIncreaseContrast": 2, "offKnobStroke": 1 },
+    "logButtonPreview": { "radius": 26, "padding": 14, "buttonHeight": 44, "gap": 10, "glyph": 20 },
     "accountActionRow": { "minHeight": 56, "radius": 22, "chip": 34, "paddingLeading": 12, "paddingTrailing": 14 },
     "infoTray": { "radius": 34, "rowMinHeight": 66, "rowPadding": [10, 16], "chip": 34, "separatorInset": 62 },
     "accountStatusCard": { "radius": 34, "padding": [16, 18, 18, 18], "chip": 40, "bodyTopGap": 10 },

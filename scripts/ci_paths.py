@@ -11,7 +11,7 @@ areas, widgets: owner test-time plan A (coordinator 2026-12-19). PR rounds captu
        whose paths changed (scripts/screenshot-sets/*.json `area` + `paths`); a changed path no area claims → `all`;
        NO_AREA paths select none. `shares` splits them: SCREENS_AREAS on ci-ios-screens, the rest on ci-ios-test.
        ci-ios-screens runs for those areas or WIDGETS paths (widgets last; night-AX, dark, contrast warm the simulator
-       when no area ran). Untouched areas run in the 2-hourly main full suite (owner 2026-12-20).
+       when no area ran). Untouched areas run in the main full suite (owner 2026-12-20).
 tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
        and nothing in TRIGGERS changed from that head to the group commit (owner drain 2026-12-19; owner 2026-12-20:
        merge groups compile only, and that head's test shard compiled the same tree). main push `proof` accepts it.
@@ -113,9 +113,10 @@ def widgets(paths):
 
 
 # Balance (coordinator 2026-12-19 step 3; #491 round 4 put 54 min of UI tests on ci-ios-test): on PR rounds these
-# areas run on ci-ios-screens, ahead of widgets (~25 min, which warms its simulator); other areas, new ones too, on
-# ci-ios-test with Today, Timers and the unlisted tests (~24 min). 19 of the last 21 iOS PRs selected every area.
-SCREENS_AREAS = ("Backup", "DayLine", "LogSheets", "Practice", "Settings", "Timeline")
+# areas run on ci-ios-screens, ahead of widgets (~28 min, which warms its simulator); other areas, new ones too, on
+# ci-ios-test with the unlisted tests. 19 of the last 21 iOS PRs selected every area. LogSheets (7 min) moved to
+# test: run 50656588382 took test 48 min (43 without retries), screens 60.
+SCREENS_AREAS = ("Backup", "DayLine", "Practice", "Settings", "Timeline")
 
 
 def shares(selected, claims=None):

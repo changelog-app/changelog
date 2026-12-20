@@ -24,6 +24,7 @@ enum QuickLogSheet: Identifiable {
 
 struct QuickLogActions: View {
   let store: QuickLogStore
+  let preferences: LogButtonPreferences
   let showEntry: (LogPicker.Kind) -> Void
   let showPastPump: () -> Void
 
@@ -31,25 +32,32 @@ struct QuickLogActions: View {
   private typealias GridSize = Pebble.Size.LogButtonGrid
 
   var body: some View {
+    let running = LogDrawerSettings.running(in: store.summary)
+    let rows = preferences.rows(running: running)
     if typeSize.isAccessibilitySize {
       VStack(spacing: GridSize.rowGap) {
-        bottle
-        diaper
-        if store.summary?.openNursing == nil { nursing }
-        if store.summary?.openPump == nil { pump }
+        ForEach(preferences.shown.filter { !running.contains($0) }, id: \.self, content: button)
       }
     } else {
       Grid(horizontalSpacing: GridSize.columnGap, verticalSpacing: GridSize.rowGap) {
-        GridRow {
-          bottle
-          diaper
-        }
-        GridRow {
-          nursing
-          pump
+        ForEach(rows, id: \.self) { row in
+          GridRow {
+            ForEach(row, id: \.self) {
+              button($0).gridCellColumns(rows.count > 1 && row.count == 1 ? 2 : 1)
+            }
+          }
         }
       }
       .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  @ViewBuilder private func button(_ kind: LogButtonKind) -> some View {
+    switch kind {
+    case .bottle: bottle
+    case .diaper: diaper
+    case .nursing: nursing
+    case .pump: pump
     }
   }
 
@@ -239,46 +247,6 @@ struct SessionSlot: View {
     ])
 }
 
-struct SlotFace: View {
-  let title: String
-  let glyph: String
-  var stop = false
-  var accessory = false
-  @Environment(\.pebblePalette) private var palette
-  @Environment(\.dynamicTypeSize) private var typeSize
-  @ScaledMetric(relativeTo: .body) private var logGlyphSize = Pebble.Size.LogButtonGrid.glyph
-  @ScaledMetric(relativeTo: .body) private var stopGlyphSize = Pebble.Size.LogButtonGrid.stopGlyph
-  @ScaledMetric(relativeTo: .subheadline) private var accessoryGlyphSize = Pebble.Size.pillGlyph
-  private typealias GridSize = Pebble.Size.LogButtonGrid
-
-  var body: some View {
-    let logSize =
-      stop ? min(stopGlyphSize, GridSize.stopGlyphMax) : min(logGlyphSize, GridSize.glyphMax)
-    let size =
-      accessory ? min(accessoryGlyphSize, Pebble.Size.pillGlyphMax) : logSize
-    let vertical = !accessory && typeSize.isAccessibilitySize
-    HStack(spacing: accessory ? 7 : GridSize.glyphGap) {
-      Image(glyph).resizable().scaledToFit()
-        .frame(width: size, height: size)
-        .foregroundStyle(stop ? palette.stopLabel : palette.logButtonGlyph)
-        .accessibilityHidden(true)
-      Text(title).font(accessory ? Pebble.TypeStyle.pillLabel : Pebble.TypeStyle.logButtonLabel)
-        .foregroundStyle(stop ? palette.stopLabel : palette.logButtonLabel)
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-    .padding(.horizontal, 8)
-    .padding(.vertical, 4)
-    .frame(
-      maxWidth: .infinity,
-      minHeight: accessory ? Pebble.Size.accessoryButtonHeight : (vertical ? 64 : GridSize.height),
-      maxHeight: typeSize.isAccessibilitySize ? nil : .infinity,
-      alignment: vertical ? .leading : .center
-    )
-    .contentShape(Rectangle())
-  }
-}
-
 private struct RadialMenuSlot: View {
   let slot: RadialSlot
   let store: QuickLogStore
@@ -293,9 +261,11 @@ private struct RadialMenuSlot: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
+  private var shortcuts = ShortcutSettings()
 
   var body: some View {
-    let choices = slot.choices(store: store, unit: unit)
+    let times = shortcuts.value.ringMinutes(stopping: slot.isStop)
+    let choices = slot.choices(store: store, unit: unit, times: times)
     let canHold = enabled && store.phase == .ready && radial != nil && !voiceOver && !switchControl
     Group {
       if face.accessory {
@@ -309,10 +279,14 @@ private struct RadialMenuSlot: View {
       RadialMenuControl(
         menu: menu, label: label, id: id, enabled: enabled, canHold: canHold,
         actions: radial != nil && enabled && store.phase == .ready
-          ? slot.accessibleChoices(choices, store: store) : [],
+          ? slot.accessibleChoices(choices, store: store, times: times) : [],
         store: store
       ) { state, origin, point, frame in
-        updateRadial(state, origin: origin, point: point, frame: frame, choices: choices)
+        let anchor = RadialInteraction.Anchor(
+          slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize,
+          times: times)
+        radial?.update(
+          state, anchor: anchor, choices: choices, location: (origin, point), store: store)
       }
     }
     .onChange(of: canHold) { _, current in
@@ -320,14 +294,6 @@ private struct RadialMenuSlot: View {
     }
   }
 
-  private func updateRadial(
-    _ state: UIGestureRecognizer.State, origin: CGPoint, point: CGPoint, frame: CGRect,
-    choices: [RadialSlot.Choice]
-  ) {
-    let anchor = RadialInteraction.Anchor(
-      slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize)
-    radial?.update(state, anchor: anchor, choices: choices, location: (origin, point), store: store)
-  }
 }
 
 private struct RadialMenuControl: UIViewRepresentable {

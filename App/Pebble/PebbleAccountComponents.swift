@@ -5,11 +5,14 @@ struct PebbleAccountChip: View {
   var size = Pebble.Size.SettingsGroup.chip
   var destructive = false
   var image: Image?
+  var text: String?
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
     Group {
-      if let image {
+      if let text {
+        Text(text).font(.system(size: 17, weight: .bold))
+      } else if let image {
         image.resizable().scaledToFit().frame(width: size * 0.53, height: size * 0.53)
       } else {
         Image(systemName: symbol).font(.system(size: size * 0.53, weight: .semibold))
@@ -28,6 +31,8 @@ struct AccountChipLabel<Content: View>: View {
   var destructive = false
   var alignment: VerticalAlignment = .center
   var image: Image?
+  var chipOpacity = 1.0
+  var chipText: String?
   @ViewBuilder let content: () -> Content
   @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -37,7 +42,10 @@ struct AccountChipLabel<Content: View>: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: Pebble.Size.captionGap))
       : AnyLayout(HStackLayout(alignment: alignment, spacing: Pebble.Size.SettingsGroup.gap))
     layout {
-      PebbleAccountChip(symbol: symbol, size: size, destructive: destructive, image: image)
+      PebbleAccountChip(
+        symbol: symbol, size: size, destructive: destructive, image: image, text: chipText
+      )
+      .opacity(chipOpacity)
       content()
     }
     .frame(maxWidth: .infinity, alignment: .leading)

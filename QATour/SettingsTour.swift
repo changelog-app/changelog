@@ -152,6 +152,7 @@ extension ShippedFlowsTests {
     let interval = app.buttons["feedInterval"]
     let done = app.buttons["settingsDone"]
 
+    customize(tour)
     settingsAndBottleAtChangingTextSizes(tour)
     tour.launch("light", interval: nil, hour: "12")
     tour.step("settings-gear") {

@@ -250,19 +250,22 @@ def main_ci(event, payload):
             and done.get("event") in ("push", "workflow_dispatch"))
 
 
-FULL_GAP, FULL_TITLE = timedelta(hours=2), "CI full suite"
+# Owner B (#79 comment 7894196291): every 6 h during drain mode (~123 Mac-min a run held one of five runners all day).
+FULL_GAP, DRAIN_FULL_GAP, FULL_TITLE = timedelta(hours=2), timedelta(hours=6), "CI full suite"
 
 
 def dispatch_full(repo, now):
-    """Owner 2026-12-20: the full iOS suite (every area and mode, widgets) runs on main tip every 2 h, not per merge
-    (merge groups compile only), and only when a TRIGGERS path changed since the last full run. Doubt → dispatch."""
+    """Owner 2026-12-20: the full iOS suite (every area and mode, widgets) runs on main tip every 2 h (6 h while
+    `DRAIN` exists), not per merge (merge groups compile only), and only when a TRIGGERS path changed since the last
+    full run. Doubt → dispatch."""
+    gap = DRAIN_FULL_GAP if drain() else FULL_GAP
     root = f"repos/{repo}"
     runs = [run for run in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=30")[
         "workflow_runs"] if run.get("display_title") == FULL_TITLE]
     head = api(f"{root}/commits/main")["sha"]
     if runs:
         last = runs[0]
-        if last["status"] != "completed" or now - timestamp(last["created_at"]) < FULL_GAP or last["head_sha"] == head:
+        if last["status"] != "completed" or now - timestamp(last["created_at"]) < gap or last["head_sha"] == head:
             return None
         diff = api(f"{root}/compare/{last['head_sha']}...{head}")
         if diff.get("status") == "ahead" and len(diff["files"]) < ci_paths.COMPARE_CAP and not ci_paths.touches(

@@ -53,7 +53,7 @@ class PebbleTokenTests(unittest.TestCase):
     def test_swift_settings_sizes_match_design_tokens(self):
         source = "\n".join((ROOT / "App/Pebble" / path).read_text()
                            for path in ("PebbleTokens.swift", "PebbleSettingsTokens.swift"))
-        for name in ("settingsGroup", "pebbleSwitch", "unitToggle"):
+        for name in ("settingsGroup", "pebbleSwitch", "unitToggle", "logButtonPreview"):
             with self.subTest(token=name):
                 enum = name[0].upper() + name[1:]
                 body = re.search(rf"enum {enum} \{{(.*?)\n  \}}", source, re.S)[1]
