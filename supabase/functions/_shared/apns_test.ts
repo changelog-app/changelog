@@ -186,7 +186,7 @@ Deno.test("device builders select topics, expirations and privacy-safe activity 
   const token = "0".repeat(64), now = 1767583570;
   const bg = background(token, now);
   equal(bg, {
-    url: `https://api.push.apple.com/3/device/${token}`,
+    path: `3/device/${token}`,
     method: "POST",
     headers: {
       "apns-push-type": "background",
@@ -236,12 +236,8 @@ Deno.test("channel management, broadcast and starter updates share Live Activity
   const channelId = "synthetic-channel", token = "00", now = 1767583570;
   const create = channelCreate(), remove = channelDelete(channelId);
   assert(
-    create.url ===
-      `https://api-manage-broadcast.push.apple.com:2196/1/apps/${BUNDLE_ID}/channels`,
-  );
-  assert(
     create.method === "POST" && remove.method === "DELETE" &&
-      remove.url === create.url && !remove.payload,
+      !remove.payload,
   );
   equal(create.payload, {
     "message-storage-policy": 1,
@@ -255,10 +251,6 @@ Deno.test("channel management, broadcast and starter updates share Live Activity
       endedAtMs: now * 1000,
     };
     const update = broadcast(channelId, event, now);
-    assert(
-      update.url ===
-        `https://api.push.apple.com/4/broadcasts/apps/${BUNDLE_ID}`,
-    );
     equal(update.headers, {
       "apns-channel-id": channelId,
       "apns-push-type": "liveactivity",
@@ -283,6 +275,42 @@ Deno.test("channel management, broadcast and starter updates share Live Activity
           now,
       );
     } else assert(aps["stale-date"] === now - 20 + 10800);
+  }
+});
+
+Deno.test("transport routes channel management and delivery by environment; deployment defaults to production", async () => {
+  for (
+    const [environment, management, push] of [
+      [
+        undefined,
+        "api-manage-broadcast.push.apple.com:2196",
+        "api.push.apple.com",
+      ],
+      [
+        "sandbox",
+        "api-manage-broadcast.sandbox.push.apple.com:2195",
+        "api.sandbox.push.apple.com",
+      ],
+    ] as const
+  ) {
+    const channels = `https://${management}/1/apps/${BUNDLE_ID}/channels`;
+    const update = { kind: "update" as const, startedAtMs: 1000 };
+    for (
+      const [request, expected] of [
+        [channelCreate(), channels],
+        [channelDelete("synthetic"), channels],
+        [
+          broadcast("synthetic", update, 1),
+          `https://${push}/4/broadcasts/apps/${BUNDLE_ID}`,
+        ],
+        [activityToken("aa", update, 1), `https://${push}/3/device/aa`],
+      ] as const
+    ) {
+      await sendAPNs(request, "synthetic", (url) => {
+        equal(url, expected);
+        return Promise.resolve(new Response(null));
+      }, environment);
+    }
   }
 });
 

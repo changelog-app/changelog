@@ -113,6 +113,7 @@ struct SnapshotPublisher: Sendable {
     await withCheckedContinuation { continuation in
       queue.async { continuation.resume() }
     }
+    await FeedTimers.drain()
   }
 
   func pausePublication() {
@@ -141,6 +142,17 @@ struct SnapshotPublisher: Sendable {
 
   func publish(_ summary: Core.Summary) {
     enqueue { writeSummary(summary) }
+  }
+
+  func publishTimers(_ events: [CareEvent]) {
+    guard enabled else { return }
+    #if DEBUG && targetEnvironment(simulator)
+      // In-app screenshot tours exercise journal timers without SpringBoard consent UI.
+      if ProcessInfo.processInfo.arguments.contains("-qaInAppTimersOnly") { return }
+    #endif
+    gate.activeErases.withLock { count in
+      if count == 0 { FeedTimers.reconcile(events) }
+    }
   }
 
   private func enqueue(_ write: @escaping @Sendable () -> Void) {
@@ -209,7 +221,10 @@ enum CareLog {
     journal: isolated Journal, recovering event: CareEvent? = nil, publisher: SnapshotPublisher?
   ) throws -> [CareEvent] {
     let events = try journal.load(recovering: event)
-    if event.map(events.contains) ?? true { publisher?.publish(events) }
+    if event.map(events.contains) ?? true {
+      publisher?.publish(events)
+      if journal === CareJournal.shared { publisher?.publishTimers(events) }
+    }
     return events
   }
 

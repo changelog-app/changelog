@@ -7,6 +7,7 @@ struct ChangelogWidgets: WidgetBundle {
   var body: some Widget {
     ChangelogWidget()
     QuickLogWidget()
+    FeedTimerLiveActivity()
   }
 }
 
