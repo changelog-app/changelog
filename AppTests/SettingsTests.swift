@@ -196,8 +196,9 @@ struct SettingsTests {
     }
     let events = try await journal.load()
     await store.refresh()
-    defaults.set(150, forKey: "nextFeedIntervalMinutes")
+    // Set the unit before the estimate change that triggers widget publication.
     defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
+    defaults.set(150, forKey: "nextFeedIntervalMinutes")
     try await waitForEstimate(bottle.date + 150 * 60, probe: probe)
     let updated = try #require(probe.snapshot)
     #expect(updated.nextFeedAround == bottle.date.addingTimeInterval(150 * 60))
