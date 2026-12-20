@@ -630,6 +630,10 @@ trails the end, median 3.9 min, p75 8.2); critic failed, timed out or never aske
 when a changed path draws (`ci_paths.SCREENS`, or App/Controls/Shared Swift declaring a View, Shape,
 style, Widget or App; deleted Swift counts): 4 of the last 30 idea PRs skip it. Merge group and nightly
 qa-tour are the backstop. `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
+Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
+stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
+shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair. Shards boot
+the simulator while `build-for-testing` runs (step 2).
 Owner 2026-12-18 (10 of 14 merge-main conflict
 pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
 file `scripts/screenshot-sets/<set>.json` (mode → exact names; extract merges, rejects unknown modes, bad names and
