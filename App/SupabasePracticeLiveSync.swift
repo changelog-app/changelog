@@ -1,4 +1,5 @@
 import Core
+import Foundation
 
 extension SupabaseSyncTransport: PracticeListeningTransport {}
 
