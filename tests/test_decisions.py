@@ -220,6 +220,21 @@ class DecisionTests(unittest.TestCase):
                                               "> Use the bigger button\n\n<!-- factory-answer:v1:11:21:inbox:51:custom -->"))
         self.assertIn("`#9 A`", self.writes[0][2])
 
+    def test_prose_lines_beside_numbered_answers_are_ignored(self):
+        # #79 7884643717: "#478 A\n#483 A\n\n(coordinator note…)" was recorded as one written answer for #478.
+        third = {"number": 3, "user": OWNER, "labels": [{"name": "plan:posted"}, {"name": "needs:decision"}]}
+        self.extra[3] = (third, [comment(11, 1, PLAN, issue=3)])
+        self.card()
+        self.cards.append(comment(21, 2, next(b for m, p, b in self.writes if "/issues/3#" in b), issue=79))
+        self.reply(50, 3, "#2 A\n#3 b\n\n(coordinator note: owner picked these in the form)")
+        self.poll()
+        self.assertEqual([w[1:] for w in self.writes if w[0] == "POST"], [
+            ("issues/2/comments", RECEIPT.format("A", "2026-01-03T00:00:00Z", 50, "A").replace(":reaction:", ":inbox:")),
+            ("issues/3/comments", "Recorded your choice: B (2026-01-03T00:00:00Z).\n\n"
+                                  "<!-- factory-answer:v1:11:21:inbox:50:B -->")])
+        self.assertEqual(d.per_line("#2 a\nthanks"), ["#2 a"])
+        self.assertIsNone(d.per_line("#2 Use the bigger button\nand a label"))
+
     def test_plan_header_may_carry_a_title(self):
         # #284: "Factory plan (v1): QR invite, …" passed publishing but every decisions run skipped it (no card).
         self.source[0]["body"] = PLAN.replace("Factory plan (v1)\n", "Factory plan (v1): QR invite\n", 1)
