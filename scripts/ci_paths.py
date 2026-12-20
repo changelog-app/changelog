@@ -113,9 +113,10 @@ def widgets(paths):
 
 
 # Balance (coordinator 2026-12-19 step 3; #491 round 4 put 54 min of UI tests on ci-ios-test): on PR rounds these
-# areas run on ci-ios-screens, ahead of widgets (~25 min, which warms its simulator); other areas, new ones too, on
-# ci-ios-test with Today, Timers and the unlisted tests (~24 min). 19 of the last 21 iOS PRs selected every area.
-SCREENS_AREAS = ("Backup", "DayLine", "LogSheets", "Practice", "Settings", "Timeline")
+# areas run on ci-ios-screens, ahead of widgets (~28 min, which warms its simulator); other areas, new ones too, on
+# ci-ios-test with the unlisted tests. 19 of the last 21 iOS PRs selected every area. LogSheets (7 min) moved to
+# test: run 50656588382 took test 48 min (43 without retries), screens 60.
+SCREENS_AREAS = ("Backup", "DayLine", "Practice", "Settings", "Timeline")
 
 
 def shares(selected, claims=None):

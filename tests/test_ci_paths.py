@@ -71,7 +71,7 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
         self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "test_areas=FailedSave,Timers,Today", "screens_areas=Backup,DayLine,LogSheets,Practice,Settings,Timeline",
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "test_areas=FailedSave,LogSheets,Timers,Today", "screens_areas=Backup,DayLine,Practice,Settings,Timeline",
                                                           "screens=true", "timer=true"])  # API error.
 
     def test_pr_rounds_capture_changed_areas_and_widgets_only_for_widget_paths(self):
@@ -102,8 +102,8 @@ class CiPathsTests(unittest.TestCase):
         # Balance (#491 round 4: 54 min of UI tests on ci-ios-test): SCREENS_AREAS run on ci-ios-screens.
         self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=none",
                                                              "screens_areas=Backup,Settings", "screens=true", "timer=false"])
-        self.assertEqual(ci_paths.shares("all"), ("FailedSave,Timers,Today",
-                                                  "Backup,DayLine,LogSheets,Practice,Settings,Timeline"))
+        self.assertEqual(ci_paths.shares("all"), ("FailedSave,LogSheets,Timers,Today",
+                                                  "Backup,DayLine,Practice,Settings,Timeline"))
         self.assertEqual(ci_paths.shares("Today,Zoo,Timeline", {}), ("Today,Zoo", "Timeline"))
         self.assertEqual(ci_paths.shares("none"), ("none", "none"))
         with patch.object(ci_paths, "registry", side_effect=ValueError):
