@@ -33,6 +33,19 @@ extension XCTestCase {
   // Busy runners answered one UI query in 4–15 s (#409 run 50329175926), so 10 s waits polled once.
   static let busyTimeout: TimeInterval = 30
 
+  /// A tap can land before a sheet settles and the field never takes focus (#496 run 50653324884:
+  /// "Neither element nor any descendant has keyboard focus"). Tap until it has focus, then type.
+  @MainActor
+  func typeFocused(_ text: String, into field: XCUIElement) {
+    let focused = NSPredicate(format: "hasKeyboardFocus == true")
+    for _ in 0..<3 {
+      field.tap()
+      let wait = XCTNSPredicateExpectation(predicate: focused, object: field)
+      if XCTWaiter.wait(for: [wait], timeout: 5) == .completed { break }
+    }
+    field.typeText(text)
+  }
+
   /// Today disables its controls while a write or reload runs; a tap on a disabled control is dropped.
   @MainActor
   func tapWhenEnabled(

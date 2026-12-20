@@ -11,7 +11,7 @@ areas, widgets: owner test-time plan A (coordinator 2026-12-19). PR rounds captu
        whose paths changed (scripts/screenshot-sets/*.json `area` + `paths`); a changed path no area claims → `all`;
        NO_AREA paths select none. `shares` splits them: SCREENS_AREAS on ci-ios-screens, the rest on ci-ios-test.
        ci-ios-screens runs for those areas or WIDGETS paths (widgets last; night-AX, dark, contrast warm the simulator
-       when no area ran). Untouched areas run in the 2-hourly main full suite (owner 2026-12-20).
+       when no area ran). Untouched areas run in the main full suite (owner 2026-12-20).
 tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
        and nothing in TRIGGERS changed from that head to the group commit (owner drain 2026-12-19; owner 2026-12-20:
        merge groups compile only, and that head's test shard compiled the same tree). main push `proof` accepts it.

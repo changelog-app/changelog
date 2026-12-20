@@ -33,13 +33,9 @@ extension QuickLogScreenshotTests {
       XCTAssertFalse(save.isEnabled)
       let choice = app.segmentedControls["measurementUnits"].buttons[units]
       if !choice.isSelected { choice.tap() }
-      let weight = app.textFields["measurementWeight"]
-      weight.tap()
-      weight.typeText(weightValue)
+      typeFocused(weightValue, into: app.textFields["measurementWeight"])
       if let lengthValue {
-        let length = app.textFields["measurementLength"]
-        length.tap()
-        length.typeText(lengthValue)
+        typeFocused(lengthValue, into: app.textFields["measurementLength"])
       }
       save.tap()
       XCTAssertTrue(measurement.waitForExistence(timeout: 10))
@@ -54,8 +50,7 @@ extension QuickLogScreenshotTests {
       let save = app.buttons["entrySave"]
       XCTAssertFalse(save.isEnabled)
       let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
-      text.tap()
-      text.typeText(Self.note)
+      typeFocused(Self.note, into: text)
       XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
       save.tap()
       XCTAssertTrue(save.waitForNonExistence(timeout: 10))
@@ -72,8 +67,7 @@ extension QuickLogScreenshotTests {
     app.tabBars.buttons["Timeline"].tap()
     openNote(from: "addEntry", in: app)
     let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
-    text.tap()
-    text.typeText(originalText)
+    typeFocused(originalText, into: text)
     let save = app.buttons["entrySave"]
     save.tap()
     assertSaved("Note saved", in: app)

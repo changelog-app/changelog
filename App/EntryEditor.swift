@@ -42,7 +42,7 @@ struct EntryEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
               ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+                Button("Cancel") { close() }
                   .disabled(store.phase == .working)
               }
               ToolbarItem(placement: .confirmationAction) {
@@ -264,6 +264,7 @@ extension EntryEditor {
 
   private func submit(_ replacement: Entry?) {
     let eventID = UUID()
+    endEditing()
     Task {
       let saved: Bool
       if replacement != nil, let pumpAmountChange {
@@ -281,10 +282,22 @@ extension EntryEditor {
         }
       }
       if saved || store.failures.contains(where: { $0.id == eventID }) {
-        dismiss()
+        close()
       } else if case .rejected = store.banner, store.resultID == eventID {
-        dismiss()
+        close()
       }
     }
+  }
+
+  /// The keyboard goes before the sheet: the Timeline tab stayed unhittable after a note save closed
+  /// the sheet with the note field still editing (#496 run 50653324884, #499 run 50665782862).
+  private func close() {
+    endEditing()
+    dismiss()
+  }
+
+  private func endEditing() {
+    _ = UIApplication.shared.sendAction(
+      #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
   }
 }
