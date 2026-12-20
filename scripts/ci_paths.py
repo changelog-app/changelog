@@ -7,6 +7,9 @@ debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-1
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
        `core=failed`, no Mac (owner 2026-12-18 Mac budget: 12 of 191 PR runs, 171 Mac-min/day). Doubt → proceed.
+tested: merge_group → `skip=true` also when the group's PR head passed both iOS shards on its PR run and nothing in
+       TRIGGERS changed from that head to the group commit (owner drain 2026-12-19: test + screens shards = the
+       group's suite). main push `proof` accepts the same.
 screens: pull_request → `screens=false` only when no changed path renders a screen (owner 2026-12-18 Mac budget:
        PR ci-ios-screens runs for screen changes; merge group and nightly qa-tour are the backstop).
 Never exits non-zero: a failed job would count as a red CI round.
@@ -226,6 +229,28 @@ def ios(run_id):
     return [j["conclusion"] for j in jobs if j["name"] == "ci-ios"]
 
 
+def shards_passed(head):
+    """A pull_request CI run on `head` passed ci-ios-test, ci-ios-screens and the ci-ios gate (latest attempt)."""
+    for page in gh(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=20"):
+        for run in page["workflow_runs"]:
+            jobs = {j["name"]: j["conclusion"] for p in gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100")
+                    for j in p["jobs"]}
+            if run["head_sha"] == head and all(jobs.get(n) == "success" for n in ("ci-ios-test", "ci-ios-screens", "ci-ios")):
+                return True
+    return False
+
+
+def tested_head(sha):
+    """Merge group commit (parents: base, PR head) whose iOS inputs equal its PR head's, and that head passed both
+    shards: the Mac round would repeat a passed suite. Measured 12-18/19: ~12 Mac-min per group, about half qualify."""
+    [commit, *_] = gh(f"commits/{sha}")
+    parents = [p["sha"] for p in commit["parents"]]
+    if len(parents) != 2:
+        return False
+    paths = changed(parents[1], sha)
+    return paths is not None and not touches(paths) and shards_passed(parents[1])
+
+
 def proof():
     sha = os.environ["HEAD_SHA"]
     groups = [r for page in gh(f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}&per_page=20")
@@ -242,8 +267,8 @@ def proof():
                     continue
                 paths = changed(run["head_sha"], sha)
                 if paths is not None:
-                    return not touches(paths)
-    return False
+                    return not touches(paths) or tested_head(sha)
+    return tested_head(sha)
 
 
 def main(mode):
@@ -257,6 +282,9 @@ def main(mode):
             paths = changed_paths()
             values = {"skip": skip(paths), "screens": screens(paths),
                       "timer": paths is None or any(p in TIMER for p in paths)}
+            if os.environ["EVENT"] == "merge_group" and not values["skip"] and tested_head(os.environ["HEAD_SHA"]):
+                print("PR head passed both iOS shards; nothing in TRIGGERS changed since. ci-ios skips.", file=sys.stderr)
+                values["skip"] = True
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(f"::warning::ci-ios path check failed ({type(error).__name__}); running ci-ios.", file=sys.stderr)
         values = {"tested": False} if mode == "proof" else {"skip": False, "screens": True, "timer": True}
