@@ -112,6 +112,13 @@ run_shard() {
     check_app_group "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app"
   fi
   xcrun simctl boot "$sim_udid"
+  # Snapshot stalls: the app's accessibility server went silent ~2 min right after the restore and Huckleberry
+  # previews and a failed save (#502 run 50679164223, #491 run 50627281217); its log rides the failure artifact.
+  mkdir -p "$RUNNER_TEMP/ci-ios-failure/app-log"
+  xcrun simctl spawn "$sim_udid" log stream --style compact --predicate 'process == "Changelog"' \
+    > "$RUNNER_TEMP/ci-ios-failure/app-log/$shard.txt" 2>&1 &
+  app_log=$!
+  trap 'kill "$app_log" 2>/dev/null || true' EXIT
   xcrun simctl ui "$sim_udid" appearance light
   # Night runs here: with both night tests in screens, #333 run 49835436960 took test 15.5 min, screens 27.9;
   # widgets add ~1.5 min (#313 run 49762571216).

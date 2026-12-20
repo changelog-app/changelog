@@ -670,7 +670,7 @@ UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
 32 s of 492 s). Factory failure handling (nudges, diagnosis, timeouts,
 starvation, re-queue) reads the shards; the gate only mirrors them.
 Invariant: a shard the gate needs has no `continue-on-error` or `strategy`.
-Red PR shard uploads XCTest failure screenshots and UI hierarchy text as `ci-ios-failure` /
+Red PR shard uploads XCTest failure screenshots, UI hierarchy text and the app's log as `ci-ios-failure` /
 `ci-ios-screens-failure` (7 days). PR capture uses the image phone (never ran
 this app), builds, then boots and tests while migration finishes. Migration beside the build slows the build: a
 `bootstatus` wait took it 1.2 → 5.9 min (run 49777291030); booting during it (step 2) 2.6 → 11.6 min, first test

@@ -120,12 +120,14 @@ extension XCTestCase {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
     // A previous capture attempt might have stopped inside the concurrent-timer test.
+    // Each save shows its rows before it confirms; controls stay disabled until then
+    // (#499 run 50665782862: a plain logDiaper tap in that window was dropped, Wet never
+    // appeared). Every seed tap waits for enabled.
     if app.buttons["stopPumping"].exists {
-      app.buttons["stopPumping"].tap()
+      tapWhenEnabled(app.buttons["stopPumping"])
       app.buttons["skipPumpAmount"].tap()
     }
-    XCTAssertTrue(bottle.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    bottle.tap()
+    tapWhenEnabled(bottle)
     let formula = app.buttons["Formula"]
     XCTAssertTrue(formula.waitForExistence(timeout: 10), "Bottle sheet did not finish loading")
     if !formula.isSelected { formula.tap() }
@@ -138,7 +140,7 @@ extension XCTestCase {
 
     // Appearance runs and Xcode retries share the disposable synthetic journal.
     let stop = app.buttons["stopNursing"]
-    if stop.exists { stop.tap() }
+    if stop.exists { tapWhenEnabled(stop) }
     let start = app.buttons["logNursing"]
     XCTAssertTrue(start.waitForExistence(timeout: 10))
     tapWhenEnabled(start)

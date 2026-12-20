@@ -75,6 +75,8 @@ elif sys.argv[1:3] == ["simctl", "boot"]:
     if os.environ.get("BOOT_FAILS"):
         sys.exit(1)
     open("booted", "w").close()
+elif sys.argv[1:3] == ["simctl", "spawn"] and sys.argv[4:6] == ["log", "stream"]:
+    pass  # Background app log for the failure artifact.
 elif os.environ.get("QA_TOUR_DIR") and sys.argv[1] == "simctl" and sys.argv[2] in (
         "create", "bootstatus", "spawn", "delete"):
     if sys.argv[2] == "create":
