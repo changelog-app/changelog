@@ -78,16 +78,26 @@ struct LiveMembershipClient: MembershipClient {
     try await request { try await $0.rpc("create_invite", params: scope(logID)).execute().value }
   }
 
+  func inviteMemberName(code: String) async throws -> String? {
+    let params: [String: AnyJSON] = ["code": .string(code), "practice": .bool(practice)]
+    return try await request {
+      try await $0.rpc("invite_member_name", params: params).execute().value
+    }
+  }
+
   func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID {
     guard MembershipInvite.validCode(code) else { throw MembershipError.invalidInvite }
     let params: [String: AnyJSON] = [
-      "code": .string(code), "display_name": try .string(checkedName(displayName)),
+      "code": .string(code),
+      "display_name": .string(displayName.trimmingCharacters(in: .whitespacesAndNewlines)),
       "caregiver_id": .string(caregiverID.uuidString), "practice": .bool(practice),
     ]
     do {
       return try await request { try await $0.rpc("accept_invite", params: params).execute().value }
     } catch let error as PostgrestError where error.code == "22023" {
       throw MembershipError.invalidInvite
+    } catch let error as PostgrestError where error.code == "22004" {
+      throw MembershipError.invalidName
     }
   }
 
@@ -104,39 +114,12 @@ struct LiveMembershipClient: MembershipClient {
     try await request { try await status($0, logID) }
   }
 
-  private func requireOwner(_ database: PostgrestClient, _ logID: UUID) async throws {
-    guard try await status(database, logID) == .owner else { throw MembershipError.forbidden }
-  }
-
-  func pendingMembers(logID: UUID) async throws -> [PendingCaregiver] {
-    try await members(logID: logID, status: "pending")
-  }
-
   func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
-    try await members(logID: logID, status: "active")
-  }
-
-  private func members(logID: UUID, status: String) async throws -> [PendingCaregiver] {
     try await request { database in
-      try await requireOwner(database, logID)
+      guard try await status(database, logID) == .owner else { throw MembershipError.forbidden }
       return try await database.from("members").select("user_id,display_name,caregiver_id")
-        .eq("log_id", value: logID).eq("status", value: status).eq("role", value: "member")
+        .eq("log_id", value: logID).eq("status", value: "active").eq("role", value: "member")
         .order("user_id").execute().value
-    }
-  }
-
-  func approve(logID: UUID, userID: UUID) async throws {
-    try await request { database in
-      try await requireOwner(database, logID)
-      try await database.rpc("approve_member", params: ["log_id": logID, "user_id": userID])
-        .execute()
-    }
-  }
-
-  func decline(logID: UUID, userID: UUID, joinID: UUID) async throws {
-    try await request {
-      try await endpoint($0).removeMember(
-        logID: logID, userID: userID, joinID: joinID, pendingOnly: true)
     }
   }
 

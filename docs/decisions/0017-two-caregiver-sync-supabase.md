@@ -28,7 +28,7 @@ Owner decisions, 2026-12-15 (Project chat):
   limits the timer label to kind from the local cache. No side or caregiver name.
 - Server deploys run automatically after merge to `main`, with no reviewer gate.
   The post-merge privacy scan stays.
-- After approval, show the joining partner the count and date range of entries
+- At join, show the joining partner the count and date range of entries
   on this iPhone. Add merges by ID. Archive keeps the entries on this iPhone
   for export, outside the timeline and upload source
   ([owner choice B](https://github.com/changelog-app/changelog/issues/284#issuecomment-7754066128)).
@@ -40,6 +40,19 @@ Every phone keeps the full append-only journal; the server is a replica and
 relay. "Saved" still means saved on this iPhone. Sync is off by default, and real
 entries upload only after the owner reports the trial passed. Design:
 [`docs/sync-design.md`](../sync-design.md).
+
+## Amendment: instant join, 2026-12-20
+
+[#79 choice B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884318729):
+require Sign in with Apple. Redeeming a valid invite grants immediate access
+without owner approval. Activate existing pending memberships. Each extra
+device uses a fresh invite and keeps the account's caregiver identity and role.
+Each joining device chooses Add or Archive before upload.
+
+Anyone who sees a valid QR can join and read the log. Keep invites single-use
+with a ten-minute expiry
+([#483 recorded choice A](https://github.com/changelog-app/changelog/issues/483#issuecomment-7885128676)).
+Owner Remove revokes future access across the member's devices, not copies already read.
 
 ## Consequences
 - Supabase and its cloud host can read entries. A wrong access rule or a takeover

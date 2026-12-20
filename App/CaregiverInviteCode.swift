@@ -29,7 +29,8 @@ struct CaregiverInviteCode: View {
         Text(String(format: "Expires in %d:%02d", seconds / 60, seconds % 60))
           .monospacedDigit()
           .accessibilityHidden(true)
-        Text("Scan this code on your partner’s iPhone. It works once.")
+        Text("Anyone who scans this code and signs in with Apple can read the log. It works once.")
+        Button("New code", action: renew).accessibilityIdentifier("caregiverNewCode")
       } else {
         Text("Couldn’t show this code.")
         Button("New code", action: renew).accessibilityIdentifier("caregiverNewCode")

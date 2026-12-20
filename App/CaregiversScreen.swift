@@ -102,7 +102,7 @@ struct CaregiversScreen: View {
     .sheet(isPresented: $scanner) {
       CaregiverScanner { value in
         name = "Partner"
-        flow.scan(value)
+        Task { await flow.scan(value) }
       }
     }
   }
@@ -134,15 +134,9 @@ extension CaregiversScreen {
       Button("Join a partner’s log") { scanner = true }
         .accessibilityIdentifier("caregiverJoin")
     case .create: profile(joining: false)
-    case .join: profile(joining: true)
+    case .checkingInvite, .join: profile(joining: true)
     case .owner:
       owner
-    case .waiting:
-      heading("Waiting for approval", id: "caregiverWaiting")
-      Text(
-        "Ask your partner to open Caregivers and approve your request. Your entries haven’t been shared."
-      )
-      refreshButton
     case .choice(let summary):
       heading(Self.prompt(summary), id: "caregiverSummary")
       Text(
@@ -153,12 +147,12 @@ extension CaregiversScreen {
       )
       action("Add", id: "caregiverAdd") { await flow.choose(.add) }
       action("Archive", id: "caregiverArchive") { await flow.choose(.archive) }
-      exitButton(.leave)
+      if !flow.isOwner { exitButton(.leave) }
     case .resuming(let choice):
       Text(choice == .add ? "Finish adding your entries." : "Finish archiving your entries.")
         .accessibilityIdentifier("caregiverResumeChoice")
       action("Continue", id: "caregiverResume") { await flow.choose(choice) }
-      exitButton(.leave)
+      if !flow.isOwner { exitButton(.leave) }
     case .joined(let count, let conflicts):
       heading("You’ve joined the log.", id: "caregiverJoined")
       Text(
@@ -204,12 +198,18 @@ extension CaregiversScreen {
 
   @ViewBuilder private func profile(joining: Bool) -> some View {
     if flow.account.state != .signedIn {
-      Text(joining ? "Sign in to ask to join your partner’s log." : "Sign in to create your log.")
+      Text(joining ? "Sign in to join the shared log." : "Sign in to create your log.")
       AppleSignInControl(style: mode == .light ? .black : .white) {
         Task { await flow.signIn() }
       }
       .id(mode == .light)
       .frame(height: max(signInHeight, Pebble.Size.minTapTarget))
+    } else if case .checkingInvite = flow.page {
+      if !flow.busy { refreshButton }
+    } else if case .join(let existing?) = flow.page {
+      action("Join as \(existing)", id: "caregiverSubmit") {
+        await flow.submit(name: existing)
+      }
     } else {
       Text("What should your partner call you?")
         .font(.headline)
@@ -221,7 +221,7 @@ extension CaregiversScreen {
         .submitLabel(.done)
         .onSubmit { editingName = false }
       Text("Use 1 to 40 characters. A nickname is fine.")
-      action(joining ? "Ask to join" : "Create log", id: "caregiverSubmit") {
+      action(joining ? "Join log" : "Create log", id: "caregiverSubmit") {
         editingName = false
         await flow.submit(name: name)
       }
@@ -238,14 +238,6 @@ extension CaregiversScreen {
       CaregiverInviteCode(invite: invite) { Task { await flow.makeInvite() } }
     } else {
       action("Invite partner", id: "caregiverInvite") { await flow.makeInvite() }
-    }
-    ForEach(flow.requests) { member in
-      heading("\(member.displayName) wants to join", id: "caregiverRequest")
-      Text("Check that this is your partner before you approve.")
-      action("Approve", id: "caregiverApprove") { await flow.decide(member, approve: true) }
-        .accessibilityLabel("Approve \(member.displayName)")
-      action("Decline", id: "caregiverDecline") { await flow.decide(member, approve: false) }
-        .accessibilityLabel("Decline \(member.displayName)")
     }
     ForEach(flow.members) { member in
       exitButton(.remove(member))

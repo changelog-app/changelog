@@ -25,9 +25,7 @@ select throws_ok(:'add_phone', '42501', null, 'stranger cannot register device i
 select throws_ok(format('select accept_invite(%L, %L, gen_random_uuid(), true)', :'code', 'Guest'),
                  '22023', null, 'practice phone cannot consume real invitation');
 select accept_invite(:'code', 'Guest', gen_random_uuid(), false) as joined \gset
-select throws_ok(:'add_phone', '42501', null, 'pending member cannot register device');
 set local request.jwt.claims to :'owner_claims';
-select approve_member(:'log', :'guest');
 select throws_ok(:'add_phone', '42501', null, 'owner cannot register device for another member');
 set local request.jwt.claims to :'guest_claims';
 select lives_ok(:'add_phone', 'active member registers own device');

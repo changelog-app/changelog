@@ -244,10 +244,12 @@ With real-data sync off, label the journal “Practice journal” and keep Today
 on the local journal. Show the invite as a QR with a text countdown. VoiceOver
 reads the time remaining, never the code. After expiry, offer “New code”.
 
-Scanning asks the partner to sign in and choose a display name. Show “Waiting
-for approval” until the owner approves. Then show the count and date range
-of local entries before offering Add or Archive. Explain that archived entries
-stay off the shared timeline and can be exported from Settings > Export backup.
+After scanning, require Sign in with Apple. Ask new members for a display name.
+For an existing member or owner, show “Join as (name)” without a text field.
+On joining, show the local entry count and date range before offering Add or
+Archive. Explain that archived entries stay off the shared timeline and can
+be exported from Settings > Export backup. Refresh the owner's list to see
+new members and their Remove buttons.
 
 ### Today (Quick log), with a feed running
 

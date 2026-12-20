@@ -156,7 +156,8 @@ Owner setup: none. blocked_by: 5, 8.
 
 - Settings > Caregivers: create a log (practice while the flag is off), choose a
   display name, show a QR holding only the invite code (10 minutes, single use).
-- Partner scans, signs in, accepts; owner approves the pending member.
+- Scan, sign in with Apple, enter a name or confirm the existing name.
+  Join immediately. Each extra device needs a fresh invite and its own join choice.
 - Join prompt: "This iPhone has 132 entries from Jan 3 to Jan 5. Add them to the
   shared log?" Add merges by ID; Archive keeps them on that phone.
 - First opt-in runs the history upgrade (§2.1).

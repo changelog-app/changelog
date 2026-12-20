@@ -112,7 +112,7 @@ never authorizes a real snapshot read.
 After a verified save or foreground refresh, the store uploads unconfirmed
 lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
 show who logged each entry and whether its upload was confirmed.
-Each phone keeps its journal. In a configured build the owner or approved
+Each phone keeps its journal. In a configured build the owner or active
 caregiver who finishes joining can log a synthetic practice entry. Foreground
 sync subscribes to inserts, catches up missed pages and uploads pending lines.
 Caregivers shows sync status and diagnostics. Practice event inserts enqueue
@@ -157,12 +157,12 @@ a server account or membership. About shows account status. Copy diagnostics inc
 word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 Neither includes an email, Apple subject or account ID.
 
-Caregivers uses the signed-in account for log membership. An invite grants a
-pending membership; only the owner can approve it. Decline deletes the pending
-row under the existing `leave_or_remove` policy. Filtering by log, user and
-pending status protects a just-approved member without a `remove_member` RPC.
-Leaving or removing a member uses the same policy. Foreign keys remove the
-member's device registrations and activity tokens in that transaction.
+Caregivers uses the signed-in Apple account for log membership. Redeeming an
+invite grants immediate access. Each extra device needs a fresh invite and
+registers its own recovery nonce under the same membership. Even a second
+owner device must choose Add or Archive before upload. Leave and Remove use
+the `leave_or_remove` policy. Foreign keys delete all the member's recovery
+nonces, device registrations and activity tokens for that log in one transaction.
 With real-data sync off,
 the join flow uses a separate practice journal. Add merges shared lines by
 event ID. Archive keeps a local copy for export outside the active journal.

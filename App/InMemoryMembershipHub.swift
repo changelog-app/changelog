@@ -5,10 +5,10 @@
   @MainActor
   final class InMemoryMembershipHub {
     private struct Member {
-      let recoveryNonce: UUID
+      var recoveryNonces: Set<UUID>
       let joinID: UUID
       let displayName: String
-      var status: MembershipStatus
+      let status: MembershipStatus
     }
 
     private struct Log {
@@ -41,7 +41,8 @@
       ownerCaregiverID: UUID = UUID(), ownerJoinID: UUID = UUID()
     ) {
       let owner = Member(
-        recoveryNonce: ownerCaregiverID, joinID: ownerJoinID, displayName: "Owner", status: .owner)
+        recoveryNonces: [ownerCaregiverID], joinID: ownerJoinID, displayName: "Owner",
+        status: .owner)
       logs[logID] = Log(practice: practice, members: [ownerID: owner], lines: lines)
     }
 
@@ -72,7 +73,7 @@
         let id = try caller()
         let matches = hub.logs.compactMap { logID, log -> RecoveredMembership? in
           guard log.practice == practice, let member = log.members[id],
-            member.recoveryNonce == caregiverID
+            member.recoveryNonces.contains(caregiverID)
           else { return nil }
           return RecoveredMembership(logID: logID, joinID: member.joinID)
         }
@@ -85,7 +86,7 @@
           throw MembershipError.unavailable
         }
         let owner = try Member(
-          recoveryNonce: caregiverID, joinID: hub.makeJoinID(),
+          recoveryNonces: [caregiverID], joinID: hub.makeJoinID(),
           displayName: checkedName(displayName),
           status: .owner)
         let id = UUID()
@@ -101,55 +102,43 @@
         return MembershipInvite(code: code, expiresAt: expiry)
       }
 
-      func acceptInvite(code: String, displayName: String, caregiverID: UUID) throws -> UUID {
-        let id = try caller()
-        let name = try checkedName(displayName)
+      private func invitedLog(code: String) -> UUID? {
         guard MembershipInvite.validCode(code), let invite = hub.invites[code],
-          hub.now() < invite.expiresAt, let log = hub.logs[invite.logID], log.practice == practice,
-          log.members[id] == nil, try recoverLog(caregiverID: caregiverID) == nil
-        else { throw MembershipError.invalidInvite }
-        hub.logs[invite.logID]?.members[id] = Member(
-          recoveryNonce: caregiverID, joinID: hub.makeJoinID(), displayName: name, status: .pending)
-        hub.invites.removeValue(forKey: code)
+          hub.now() < invite.expiresAt, hub.logs[invite.logID]?.practice == practice
+        else { return nil }
         return invite.logID
       }
 
-      func pendingMembers(logID: UUID) throws -> [PendingCaregiver] {
-        try members(logID: logID, status: .pending)
+      func inviteMemberName(code: String) throws -> String? {
+        let id = try caller()
+        guard let logID = invitedLog(code: code) else { return nil }
+        return hub.logs[logID]?.members[id]?.displayName
+      }
+
+      func acceptInvite(code: String, displayName: String, caregiverID: UUID) throws -> UUID {
+        let id = try caller()
+        guard let logID = invitedLog(code: code) else { throw MembershipError.invalidInvite }
+        let existing = hub.logs[logID]?.members[id]
+        let name = try existing?.displayName ?? checkedName(displayName)
+        if let bound = try recoverLog(caregiverID: caregiverID), bound.logID != logID {
+          throw MembershipError.invalidInvite
+        }
+        var member =
+          existing
+          ?? Member(
+            recoveryNonces: [], joinID: hub.makeJoinID(), displayName: name, status: .active)
+        member.recoveryNonces.insert(caregiverID)
+        hub.logs[logID]?.members[id] = member
+        hub.invites.removeValue(forKey: code)
+        return logID
       }
 
       func activeMembers(logID: UUID) throws -> [PendingCaregiver] {
-        try members(logID: logID, status: .active)
-      }
-
-      private func members(logID: UUID, status: MembershipStatus) throws -> [PendingCaregiver] {
         try requireOwner(logID)
         return hub.logs[logID]!.members.compactMap { id, member in
-          guard member.status == status else { return nil }
+          guard member.status == .active else { return nil }
           return PendingCaregiver(id: id, displayName: member.displayName, joinID: member.joinID)
         }.sorted { $0.id.uuidString < $1.id.uuidString }
-      }
-
-      func approve(logID: UUID, userID: UUID) throws {
-        try requireOwner(logID)
-        guard hub.logs[logID]?.members[userID]?.status == .pending else {
-          throw MembershipError.forbidden
-        }
-        hub.logs[logID]?.members[userID]?.status = .active
-      }
-
-      func decline(logID: UUID, userID: UUID, joinID: UUID) throws {
-        try requirePending(logID, userID, joinID)
-        hub.logs[logID]?.members.removeValue(forKey: userID)
-      }
-
-      private func requirePending(_ logID: UUID, _ id: UUID, _ joinID: UUID) throws {
-        try requireOwner(logID)
-        guard let member = hub.logs[logID]?.members[id], member.status == .pending,
-          member.joinID == joinID
-        else {
-          throw MembershipError.forbidden
-        }
       }
 
       func leave(logID: UUID, joinID: UUID) throws {
@@ -164,7 +153,7 @@
       func removeMember(logID: UUID, userID: UUID, joinID: UUID) throws {
         try requireOwner(logID)
         guard let member = hub.logs[logID]?.members[userID], member.joinID == joinID,
-          member.status == .pending || member.status == .active
+          member.status == .active
         else { throw MembershipError.forbidden }
         hub.logs[logID]?.members.removeValue(forKey: userID)
       }
