@@ -463,7 +463,10 @@ esac
             self.assertNotEqual(result.returncode, 0)
             for bad in ({"area": "Settings", "sepia": ["caregiver-invite"]}, {"area": "Settings", "light": ["settings-gear"]},
                         {"area": "Settings", "light": ["Caregiver Invite"]}, {"light": ["caregiver-invite"]},
-                        {"area": "Settings", "paths": "App/"}):
+                        {"area": "Settings", "paths": "App/"},
+                        # A new area names its light and night captures, else a selected area could ship none.
+                        {"area": "Caregivers", "tests": ["QuickLogScreenshotTests/testCaregiversLight"]},
+                        {"area": "Caregivers", "light": ["caregiver-invite"]}):
                 with self.subTest(bad=bad):
                     new.write_text(json.dumps(bad))
                     result, _ = self.export(self.shots, script=root / "ci-ios.sh")

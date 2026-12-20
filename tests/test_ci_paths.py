@@ -81,12 +81,18 @@ class CiPathsTests(unittest.TestCase):
                 (["AppTests/SettingsTests.swift", "Packages/Core/Tests/CoreTests/A.swift", "docs/a.md"], "none", False),
                 (["Widgets/ChangelogWidget.swift"], "none", True), (["Shared/MinuteText.swift"], "all", True),
                 (["Shared/CareDayLine.swift"], "DayLine,Practice,Timeline", True), (["scripts/ci-ios.sh"], "all", True),
+                (["Packages/Core/Sources/Core/WidgetSnapshot.swift"], "all", True),
+                (["Packages/Core/Sources/Core/Journal.swift"], "all", False),
                 (["scripts/screenshot-sets/today.json"], "all", False),
                 (["QuickLogUITests/BackupScreens.swift", "App/EstimateBox.swift"], "Backup,FailedSave,Practice,Timers,Today",
                  False), (None, "all", True)):
             with self.subTest(paths=paths):
                 self.assertEqual(ci_paths.areas(paths), areas)
                 self.assertIs(ci_paths.widgets(paths), widgets)
+        widget = load_workflow(ROOT / "project.yml")["targets"]["ChangelogWidgets"]["sources"]
+        for source in widget:
+            path = source["path"] if isinstance(source, dict) else source
+            self.assertTrue(ci_paths.widgets([path.rstrip("/") + "/x"]) or ci_paths.widgets([path]), path)
         for area, claimed in ci_paths.registry().items():
             for path in claimed:
                 self.assertTrue((ROOT / path).exists(), (area, path))

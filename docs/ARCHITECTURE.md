@@ -633,7 +633,8 @@ run 50553359416; 24 h: PR screens 1,497 Mac-min, half not green): PR rounds alwa
 night capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.json` `area`, `paths`, `tests`;
 `ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
 area; `NO_AREA` (unit and Core tests, Controls, QATour, widget code) → none. Widget capture only for
-`ci_paths.WIDGETS` (Widgets/, Shared/, widget test code, build and capture plumbing). Dark, Increase Contrast, night
+`ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
+capture plumbing). Dark, Increase Contrast, night
 AX5 and untouched areas: `main` push only. `proof` `full=false` only when a main ancestor's shards both passed and no
 TRIGGERS path changed since; per-shard concurrency keeps one main run and the newest pending one (an older pending
 never starts). Red main shard → fix idea; `testflight` never waits for it.
@@ -643,8 +644,8 @@ Today (with its AX5 pass), Timeline (corrections, entries, AX entries), Timers, 
 mode's shots from all its area tests; dark, night-AX and contrast stay one test each.
 Owner 2026-12-18 (10 of 14 merge-main conflict
 pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
-file `scripts/screenshot-sets/<set>.json` (`area`, mode → exact names; extract merges, rejects unknown modes, bad names and
-names in two sets; fixtures read the same files); QA tour expected steps live in `QATour/steps/<first word of the
+file `scripts/screenshot-sets/<set>.json` (`area`, mode → exact names; extract merges, rejects unknown modes, bad names,
+names in two sets and a new area without light and night names; fixtures read the same files); QA tour expected steps live in `QATour/steps/<first word of the
 step id>.json`. Adding a set or steps edits no shared list.
 TestFlight proof
 (coordinator 2026-12-15): job `proof` finds a merge-group CI run on the same SHA whose `ci-ios` passed (or skipped,

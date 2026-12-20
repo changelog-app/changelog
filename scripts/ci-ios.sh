@@ -154,11 +154,15 @@ extract() {
       def ok: type == "object" and (.area | type == "string" and test("^[A-Z][A-Za-z]+$"))
         and (keys - modes - ["area", "paths", "tests"] | length == 0) and (.paths // [] | strings)
         and (.tests // [] | strings) and all(sets[].value; strings and all(.[]; test("^[a-z0-9]+(-[a-z0-9]+)*$")));
+      # Built-in areas have page and state rules below; any other area must name its light and night captures.
+      def named($area; $mode): any(.[] | select(.area == $area) | .[$mode] // [] | length > 0; .);
       select(all(.[]; ok) and ([.[] | sets[].value[]] | length) == ([.[] | sets[].value[]] | unique | length))
+      | select(. as $all | all([.[].area] | unique[] | select(IN("Today", "Timeline", "Timers", "Practice", "FailedSave",
+          "Backup") | not); . as $area | $all | named($area; "light") and named($area; "night")))
       | {areas: ([.[].area] | unique), tests: [.[] | .area as $area | .tests // [] | .[] | {$area, test: .}],
          sets: (reduce .[] as $set ({}; reduce ($set | sets[]) as $e (.; .[$e.key] += [$e.value[] | {area: $set.area, name: .}])))}
     ' "$sets_dir"/*.json)"; then
-    echo "::error::scripts/screenshot-sets: no area, unknown mode or key, bad name, or a name in two sets."
+    echo "::error::scripts/screenshot-sets: no area, unknown mode or key, bad name, a name in two sets, or a new area without light and night names."
     exit 1
   fi
   if [[ "$shard" == test ]]; then modes="light ax night"

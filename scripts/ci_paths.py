@@ -35,8 +35,13 @@ PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths no light/night screen area renders: unit tests run on every round; widget code has its own shard.
 NO_AREA = ("AppTests/", "ControlIntentTests/", "Packages/Core/Tests/", "Controls/", "QATour/", "Widgets/",
            "QuickLogUITests/WidgetScreenshotTests.swift", "QuickLogUITests/HomeWidgetEvidence.swift")
-# Widget capture inputs: widget and shared code, widget test code, and the build and capture plumbing.
-WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/Pebble/PebbleWidgetTokens.swift",
+# Widget capture inputs: every widget target source (tests/test_ci_paths.py pins project.yml), Core widget snapshot
+# and day-line models, widget test code, and the build and capture plumbing.
+WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/Pebble/PebbleTokens.swift",
+           "App/Pebble/PebbleWidgetTokens.swift", "App/QuickLogIntent.swift", "App/OpenQuickLogIntents.swift",
+           "App/Assets.xcassets/", "Packages/Core/Sources/Core/WidgetSnapshot.swift",
+           "Packages/Core/Sources/Core/PracticeWidgetTimes.swift", "Packages/Core/Sources/Core/DayLineModel.swift",
+           "Packages/Core/Sources/Core/DayLineWindow.swift",
            "QuickLogUITests/WidgetScreenshotTests.swift", "QuickLogUITests/HomeWidgetEvidence.swift", "Config/",
            "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh",
            "scripts/require-xcode.sh", "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh",
@@ -243,7 +248,8 @@ def ios(run_id):
 def full():
     """Main push runs the full suite unless an ancestor's full suite passed and no TRIGGERS path changed since."""
     sha = os.environ["HEAD_SHA"]
-    [page] = gh("actions/workflows/ci.yml/runs?event=push&branch=main&status=completed&per_page=30", paginate=False)
+    # Any status: a run's shards can pass while its testflight still uploads.
+    [page] = gh("actions/workflows/ci.yml/runs?event=push&branch=main&per_page=30", paginate=False)
     for run in page["workflow_runs"]:
         if run["head_sha"] == sha:
             continue
