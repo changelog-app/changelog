@@ -75,6 +75,9 @@ elif sys.argv[1:3] == ["simctl", "boot"]:
     if os.environ.get("BOOT_FAILS"):
         sys.exit(1)
     open("booted", "w").close()
+elif sys.argv[1:3] == ["simctl", "bootstatus"] and not os.environ.get("QA_TOUR_DIR"):
+    with open("build-args", "a") as log:
+        print("wait boot", file=log)
 elif os.environ.get("QA_TOUR_DIR") and sys.argv[1] == "simctl" and sys.argv[2] in (
         "create", "bootstatus", "spawn", "delete"):
     if sys.argv[2] == "create":
@@ -166,8 +169,8 @@ printf '%s\\n' "$@" >> build-args
         else:
             build, checks = build + ["CODE_SIGNING_ALLOWED=NO"], []
         common = [*build, "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2"]
-        # Build, then boot (booting during the build slowed it 2.6 → 11.6 min, run 50590962621), no bootstatus wait;
-        # tests start only after the boot returned (the stub logs "tested before boot" otherwise).
+        # Build, then boot (booting during the build slowed it 2.6 → 11.6 min, run 50590962621); retried tests start
+        # once the boot returned (the stub logs "tested before boot" otherwise), before the data migration ends.
         head = [*build, "build-for-testing", *checks]
         self.assertEqual(args[:len(head)], head)
         return common, args[len(head):]
@@ -200,9 +203,11 @@ printf '%s\\n' "$@" >> build-args
         self.assertEqual(self.capture_args("test", AREAS="Settings", FULL="true"), self.capture_args("test"))
 
     def test_pull_request_screens_shard_captures_widgets_only(self):
+        # Unretried widgets first on a fresh simulator wait for the boot to finish (#491 run 50612820157).
         common, args = self.capture_args("screens")
         self.assertEqual(args, [
-            "appearance light", "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests",
+            "appearance light", "wait boot", "capture widgets", *common[:-3],
+            "-only-testing:QuickLogUITests/WidgetScreenshotTests",
             "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
         ])
 

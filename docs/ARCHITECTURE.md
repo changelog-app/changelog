@@ -663,7 +663,8 @@ Red PR shard uploads XCTest failure screenshots as `ci-ios-failure` /
 `ci-ios-screens-failure` (7 days). PR capture uses the image phone (never ran
 this app), builds, then boots and tests while migration finishes. Migration beside the build slows the build: a
 `bootstatus` wait took it 1.2 → 5.9 min (run 49777291030); booting during it (step 2) 2.6 → 11.6 min, first test
-9.3 → 16.7 min (run 50590962621), so step 2 was reverted. Owner 2026-12-15:
+9.3 → 16.7 min (run 50590962621), so step 2 was reverted. The PR widget pass runs first and unretried, so it waits
+for `bootstatus` after the build (#491 run 50612820157: started 3.5 min after boot, missed a banner). Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,

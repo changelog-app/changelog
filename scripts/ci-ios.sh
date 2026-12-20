@@ -128,6 +128,10 @@ run_shard() {
     # (dark background red 241-243; runs 49981680020, 49992068582). Once: each extra fresh simulator costs a
     # 7-11 min migration. No retry: a second attempt finds them placed.
     xcrun simctl ui "$sim_udid" appearance light
+  else
+    # Widgets first on PR rounds, unretried: wait out the data migration. #491 run 50612820157 started them 3.5 min
+    # after boot; 9 s snapshots missed the "Bottle saved" banner.
+    xcrun simctl bootstatus "$sim_udid" -b >/dev/null
   fi
   TEST_RUNNER_FRESH_WIDGET_SIMULATOR=1 python3 -I "$xcfail" 1 xcodebuild "${build_args[@]}" -parallel-testing-enabled NO \
     -only-testing:QuickLogUITests/WidgetScreenshotTests \
