@@ -1,0 +1,109 @@
+import Core
+import Foundation
+import Testing
+
+struct FeedTimerPlanTests {
+  private let author = UUID()
+  private let other = UUID()
+  private let now = Date()
+
+  @Test func tokenUploadRequiresPracticeProjectionAndLocalStarter() {
+    let session = UUID()
+    func token(_ id: UUID, by starter: UUID) -> UUID? {
+      FeedTimerPlan.eligibleToken(
+        sessionID: id.uuidString, byID: starter.uuidString, practiceAuthor: author,
+        practiceSessions: [session])
+    }
+    #expect(token(session, by: author) == session)
+    #expect(token(session, by: other) == nil)
+    #expect(token(UUID(), by: author) == nil)
+    #expect(token(session, by: session) == nil)
+  }
+
+  @Test func localPumpStartsAtLowerRelevanceWithoutAnUploadableToken() throws {
+    let pump = CareEvent(kind: .pumpStart, by: author)
+    let nursing = CareEvent(kind: .nursingStart(side: nil), by: author)
+    let projection = FeedTimerPlan.Projection([pump, nursing])
+    let plan = FeedTimerPlan(
+      projection: projection, existing: [], practiceAuthor: nil, now: now)
+    let session = try #require(plan.start.first { $0.id == pump.id })
+    #if canImport(ActivityKit)
+      #expect(FeedTimers.content(for: session)?.relevanceScore == 50)
+    #endif
+
+    let remote = FeedTimerPlan(
+      projection: projection, existing: [], practiceAuthor: other, now: now)
+    #expect(remote.start.isEmpty)
+    let eligible = FeedTimerPlan.tokenSessions(projection.open)
+    func token(for id: UUID) -> UUID? {
+      FeedTimerPlan.eligibleToken(
+        sessionID: id.uuidString, byID: author.uuidString, practiceAuthor: author,
+        practiceSessions: eligible)
+    }
+    #expect(token(for: session.id) == nil)
+    #expect(token(for: nursing.id) == nursing.id)
+  }
+
+  @Test func pushBeforeMergeSurvivesButDuplicateAndExpiredUnknownEnd() {
+    let remote = UUID()
+    let timers = [
+      existing("first", session: remote, by: other),
+      existing("second", session: remote, by: other),
+      existing("stale", session: UUID(), by: other, stale: now),
+    ]
+    let result = FeedTimerPlan(
+      projection: .init([]), existing: timers, practiceAuthor: author, now: now)
+    #expect(result.end == ["second", "stale"])
+    #expect(result.start.isEmpty)
+  }
+
+  @Test func mergeEndsClosedAndDeletedButNeverStartsRemoteOrTouchesPrivateTimer() {
+    let root = CareEvent(kind: .nursingStart(side: nil), by: other)
+    let pump = CareEvent(kind: .pumpStart, by: author)
+    let stillOpen = CareEvent(kind: .nursingStart(side: nil), by: other)
+    let events = [
+      root, pump, stillOpen, CareEvent(kind: .nursingStop(startID: root.id), by: other),
+      CareEvent(
+        kind: .correction(entryID: pump.id, replacement: nil, observed: [pump.id]), by: author),
+    ]
+    let timers = [
+      existing("closed", session: root.id, by: other),
+      existing("deleted", session: pump.id, by: author),
+      existing("private", session: root.id, by: root.id),
+    ]
+    let result = FeedTimerPlan(
+      projection: .init(events), existing: timers, practiceAuthor: author, now: now)
+    #expect(result.end == ["closed", "deleted"])
+    #expect(result.start.isEmpty)
+  }
+
+  @Test func verifiedUndoOnOtherPhoneStartsOnlyOnAuthoringPhone() {
+    let start = CareEvent(kind: .nursingStart(side: nil), by: author)
+    let stop = CareEvent(kind: .nursingStop(startID: start.id), by: other)
+    let undo = CareEvent(kind: .stopUndone(stopID: stop.id), by: other)
+    let events = [start, stop, undo]
+    let id = FeedTimerPlan.Projection.localStart(after: undo, in: events)
+    let local = FeedTimerPlan(
+      projection: .init(events), existing: [], practiceAuthor: other,
+      localStarts: Set([id].compactMap { $0 }), now: now)
+    let merged = FeedTimerPlan(
+      projection: .init(events), existing: [], practiceAuthor: author, now: now)
+    #expect(local.start.map(\.id) == [start.id])
+    #expect(merged.start.isEmpty)
+    let replacement = FeedTimerPlan(
+      projection: .init(events),
+      existing: [
+        existing("original", session: start.id, by: author),
+        existing("newChannel", session: start.id, by: other),
+      ], practiceAuthor: author, now: now)
+    #expect(replacement.end == ["original"])
+  }
+
+  private func existing(
+    _ id: String, session: UUID, by author: UUID, stale: Date? = nil
+  ) -> FeedTimerPlan.Existing {
+    .init(
+      activityID: id, sessionID: session.uuidString, byID: author.uuidString,
+      staleDate: stale ?? now.addingTimeInterval(60))
+  }
+}

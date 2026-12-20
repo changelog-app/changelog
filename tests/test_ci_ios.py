@@ -69,9 +69,12 @@ elif sys.argv[1:4] == ["simctl", "ui", "00000000-0000-0000-0000-000000000001"] a
     with open("build-args", "a") as log:
         print(f"{sys.argv[4]} {sys.argv[5]}", file=log)
 elif sys.argv[1:3] == ["simctl", "boot"]:
-    with open("build-args", "a") as log:
-        print("boot", file=log)
-    sys.exit(1 if os.environ.get("BOOT_FAILS") else 0)
+    # Runs in the background beside the build: slow on purpose; tests must wait for it (ci-ios.sh `wait`).
+    import time
+    time.sleep(0.3)
+    if os.environ.get("BOOT_FAILS"):
+        sys.exit(1)
+    open("booted", "w").close()
 elif os.environ.get("QA_TOUR_DIR") and sys.argv[1] == "simctl" and sys.argv[2] in (
         "create", "bootstatus", "spawn", "delete"):
     if sys.argv[2] == "create":
@@ -94,6 +97,7 @@ fi
 if [ "$TEST_RUNNER_FRESH_WIDGET_SIMULATOR" = 1 ]; then
     echo "capture widgets" >> build-args
 fi
+case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
 """,
                 "codesign": '#!/bin/sh\n[ "$1" = --verify ] && printf "verify %s\\n" "${2##*/}" >> build-args\n',
@@ -154,8 +158,9 @@ printf '%s\\n' "$@" >> build-args
         else:
             build, checks = build + ["CODE_SIGNING_ALLOWED=NO"], []
         common = [*build, "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2"]
-        # Build, then boot without waiting on data migration (stub fails on bootstatus); then test.
-        head = [*build, "build-for-testing", *checks, "boot"]
+        # Boot while building (coordinator 2026-12-19: migration overlaps the build), no bootstatus wait; tests start
+        # only after the boot returned (the stub logs "tested before boot" otherwise).
+        head = [*build, "build-for-testing", *checks]
         self.assertEqual(args[:len(head)], head)
         return common, args[len(head):]
 
@@ -261,11 +266,13 @@ printf '%s\\n' "$@" >> build-args
         result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(args[-2:], ["build-for-testing", "boot"])
+        self.assertEqual(args[-1], "build-for-testing")
+        self.assertNotIn("test-without-building", args)
         result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True, shard="screens")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(args[-2:], ["entitlements ChangelogWidgets", "boot"])
+        self.assertEqual(args[-1], "entitlements ChangelogWidgets")
+        self.assertNotIn("test-without-building", args)
 
     def test_retries_then_uses_first_available_ios_iphone(self):
         fallback = phone("iPhone 16", 1)
@@ -455,6 +462,24 @@ esac
 
 
 class QATourManifestTests(unittest.TestCase):
+    def test_timer_capture_runs_in_own_path_gated_job(self):
+        # Run 50480788287: capture inside ci-ios-screens hit the 70-min timeout after the full screens pass.
+        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+        scripts = WORKFLOWS.parent.parent / "scripts"
+        tour = (scripts / "qa-tour.sh").read_text()
+        self.assertNotIn("capture-feed-timer.sh", tour)
+        self.assertNotIn("FRESH_TIMER_SIMULATOR", tour)
+        capture = [name for name, job in jobs.items() for step in job.get("steps", [])
+                   if "bash scripts/capture-feed-timer.sh" in step.get("run", "")]
+        self.assertEqual(capture, ["ci-ios-timer"])
+        job = jobs["ci-ios-timer"]
+        self.assertIn("needs.paths.outputs.timer == 'true'", job["if"])
+        self.assertIn("github.event_name == 'pull_request'", job["if"])
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        script = (scripts / "capture-feed-timer.sh").read_text()
+        self.assertIn('"${simulator_signing_args[@]}" build-for-testing', script)
+        self.assertIn("check_app_group", script)
+
     def test_required_ios_leaves_tour_to_dedicated_job(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         self.assertEqual(SCRIPT.read_text().count("-skip-testing:QATour"), 2)

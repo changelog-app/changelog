@@ -50,6 +50,13 @@ final class PushDevices {
     let remove: @MainActor (Revocation) async throws -> Void
     var registerWidgetKey: @MainActor (Binding) async throws -> Void = { _ in }
     var uploadWidgetToken: @MainActor (Binding, String?) async throws -> Void = { _, _ in }
+    var registerTimer: @MainActor (Binding, String, UUID?) async throws -> Void = { _, _, _ in
+      throw CocoaError(.featureUnsupported)
+    }
+  }
+  enum TokenKind: Hashable {
+    case notifications, pushToStart
+    case activity(UUID)
   }
   private let load: () throws -> Binding?
   private let save: (Binding?) throws -> Void
@@ -60,6 +67,8 @@ final class PushDevices {
   private var previous: (user: UUID, connection: Connection)?
   private var tail: Task<Void, Error>?
   private var generation = 0
+  private var desired: Member?
+  private var nextUpdate = 0
 
   init(
     load: @escaping () throws -> Binding?, save: @escaping (Binding?) throws -> Void,
@@ -79,9 +88,15 @@ final class PushDevices {
 
   func update(
     member: Member?, token: Data?, eligible: @escaping () -> Member?,
-    deletedUser: UUID? = nil, recoveringUser: UUID? = nil
+    deletedUser: UUID? = nil, recoveringUser: UUID? = nil, kind: TokenKind = .notifications
   ) async throws {
-    generation += 1
+    if let member, eligible() != member { return }
+    if desired != member {
+      desired = member
+      generation += 1
+    }
+    nextUpdate += 1
+    let updateID = nextUpdate
     let revision = generation
     let predecessor = tail
     let task = Task {
@@ -107,26 +122,49 @@ final class PushDevices {
       guard let member, revision == generation, eligible() == member else { return }
       let connection = try await connect(member.user)
       guard revision == generation, eligible() == member else { return }
-      var active = binding ?? Binding(device: UUID(), member: member)
+      let active = binding ?? Binding(device: UUID(), member: member)
       previous = (member.user, connection)
       if binding == nil { try save(active) }
-      // WidgetKit and UIApplication deliver independent tokens. A nil app token
-      // enrolls the practice device without changing its existing APNs token.
-      try await connection.register(active, token.flatMap { $0.isEmpty ? nil : Self.hex($0) })
-      guard revision == generation, eligible() == member else { return }
-      try await connection.registerWidgetKey(active)
-      guard revision == generation, eligible() == member,
-        let staged = try stagedToken(), staged.revision != active.widgetTokenRevision
-      else { return }
-      try await connection.uploadWidgetToken(active, staged.token.map(Self.hex))
-      // A newer WidgetKit callback may already have replaced this revision.
-      // Acknowledge the uploaded revision, never delete the installation's latest token.
-      active.widgetTokenRevision = staged.revision
-      try save(active)
+      switch kind {
+      case .pushToStart:
+        try await registerTimer(active, token: token, session: nil, connection: connection)
+      case .activity(let session):
+        try await registerTimer(active, token: token, session: session, connection: connection)
+      case .notifications:
+        try await registerNotifications(active, token: token, connection: connection) {
+          revision == self.generation && eligible() == member
+        }
+      }
     }
     tail = task
-    defer { if generation == revision { tail = nil } }
+    defer { if nextUpdate == updateID { tail = nil } }
     try await task.value
+  }
+
+  private func registerTimer(
+    _ binding: Binding, token: Data?, session: UUID?, connection: Connection
+  ) async throws {
+    guard let token, !token.isEmpty else { return }
+    try await connection.registerTimer(binding, Self.hex(token), session)
+  }
+
+  private func registerNotifications(
+    _ binding: Binding, token: Data?, connection: Connection, isCurrent: () -> Bool
+  ) async throws {
+    // WidgetKit and UIApplication deliver independent tokens. A nil app token
+    // enrolls the practice device without changing its existing APNs token.
+    try await connection.register(binding, token.flatMap { $0.isEmpty ? nil : Self.hex($0) })
+    guard isCurrent() else { return }
+    try await connection.registerWidgetKey(binding)
+    guard isCurrent(), let staged = try stagedToken(),
+      staged.revision != binding.widgetTokenRevision
+    else { return }
+    try await connection.uploadWidgetToken(binding, staged.token.map(Self.hex))
+    // A newer WidgetKit callback may already have replaced this revision.
+    // Acknowledge the uploaded revision, never delete the installation's latest token.
+    var active = binding
+    active.widgetTokenRevision = staged.revision
+    try save(active)
   }
 
   private func finishQuarantine(

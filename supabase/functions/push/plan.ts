@@ -2,9 +2,27 @@ export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export interface PushEvent {
   type: string;
+  id?: unknown;
+  start?: unknown;
   entry?: unknown;
   stop?: unknown;
   replacement?: { kind?: unknown } | null;
+}
+
+// Undo references the stop, not the session root.
+export function activityRoot(event: PushEvent, target?: PushEvent) {
+  const root = event.type === "nursingStart"
+    ? event.id
+    : event.type === "nursingStop"
+    ? event.start
+    : event.type === "correction"
+    ? event.entry
+    : event.type === "stopUndone" && target?.type === "nursingStop"
+    ? target.start
+    : undefined;
+  return typeof root === "string" && uuid.test(root)
+    ? root.toLowerCase()
+    : undefined;
 }
 
 export function targetID(event: PushEvent): string | undefined {
