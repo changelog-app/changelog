@@ -129,7 +129,10 @@ struct CareWidgetProvider: TimelineProvider {
 
     do {
       guard let snapshot = try read() else { return CareWidgetEntry(date: now, content: .empty) }
-      let dates = [snapshot.runningFeedStart, snapshot.lastFeedStart, snapshot.lastDiaper]
+      let dates = [
+        snapshot.runningFeedStart, snapshot.runningPumpStart, snapshot.lastFeedStart,
+        snapshot.lastDiaper,
+      ]
       if dates.allSatisfy({ $0 == nil }) && snapshot.practice != true {
         return CareWidgetEntry(date: now, content: .empty)
       }

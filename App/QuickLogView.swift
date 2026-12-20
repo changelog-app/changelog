@@ -29,8 +29,17 @@ struct QuickLogView: View {
     .modifier(AddNoteAction(store: store))
     .id(store.eraseGeneration)
     .onChange(of: store.eraseGeneration) {
+      BottleSheetRequest.shared.pending = false
       if case .settings = sheet { return }
       sheet = nil
+    }
+    .onChange(
+      of: scenePhase == .active && BottleSheetRequest.shared.canOpen(store, account, sheet),
+      initial: true
+    ) { _, ready in
+      guard ready else { return }
+      BottleSheetRequest.shared.pending = false
+      sheet = .bottle
     }
     .toolbar {
       if scenePhase == .active {

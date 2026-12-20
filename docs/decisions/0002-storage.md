@@ -84,6 +84,12 @@ and request a widget reload. Exclude the directory from backups. Protect the
 file with `completeUntilFirstUserAuthentication`. A snapshot failure does not
 undo a journal save. Widgets follow system appearance.
 
+[Recorded choice A on #435](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)
+allows Quick log actions in locked StandBy after first unlock. Show elapsed time
+only for a running session, never its side. The app resolves the current start
+ID and verifies each save. No journal access in the extension. Bottle opens the
+app for entry. Practice buttons open the app without writing the real journal.
+
 ## Timeline corrections
 Append corrections against the original entry ID (start ID for timed sessions).
 Edits carry a replacement. Delete hides the entry; Undo appends its prior

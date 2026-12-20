@@ -1,6 +1,5 @@
 import Core
 import Foundation
-import WidgetKit
 
 struct AccountJournalFiles: Sendable {
   let directory: URL
@@ -27,7 +26,7 @@ struct AccountJournalFiles: Sendable {
     try CareWidgetFile.erase()
     try WidgetCredentials.eraseStaged()
     try NursingRunningFlag.erase()
-    WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+    SnapshotPublisher.reloadNow()
   }
 
   func cleanUp(
