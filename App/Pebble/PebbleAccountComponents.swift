@@ -2,17 +2,23 @@ import SwiftUI
 
 struct PebbleAccountChip: View {
   let symbol: String
-  var size = Pebble.Size.SettingsRow.chip
+  var size = Pebble.Size.SettingsGroup.chip
   var destructive = false
+  var image: Image?
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
-    Image(systemName: symbol)
-      .font(.system(size: size * 0.53, weight: .semibold))
-      .foregroundStyle(destructive ? palette.destructiveText : palette.chipGlyph)
-      .frame(width: size, height: size)
-      .background(palette.chipFill, in: Circle())
-      .accessibilityHidden(true)
+    Group {
+      if let image {
+        image.resizable().scaledToFit().frame(width: size * 0.53, height: size * 0.53)
+      } else {
+        Image(systemName: symbol).font(.system(size: size * 0.53, weight: .semibold))
+      }
+    }
+    .foregroundStyle(destructive ? palette.destructiveText : palette.chipGlyph)
+    .frame(width: size, height: size)
+    .background(palette.chipFill, in: Circle())
+    .accessibilityHidden(true)
   }
 }
 
@@ -21,6 +27,7 @@ struct AccountChipLabel<Content: View>: View {
   var size = Pebble.Size.AccountActionRow.chip
   var destructive = false
   var alignment: VerticalAlignment = .center
+  var image: Image?
   @ViewBuilder let content: () -> Content
   @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -28,9 +35,9 @@ struct AccountChipLabel<Content: View>: View {
     let layout =
       typeSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: Pebble.Size.captionGap))
-      : AnyLayout(HStackLayout(alignment: alignment, spacing: Pebble.Size.SettingsRow.gap))
+      : AnyLayout(HStackLayout(alignment: alignment, spacing: Pebble.Size.SettingsGroup.gap))
     layout {
-      PebbleAccountChip(symbol: symbol, size: size, destructive: destructive)
+      PebbleAccountChip(symbol: symbol, size: size, destructive: destructive, image: image)
       content()
     }
     .frame(maxWidth: .infinity, alignment: .leading)

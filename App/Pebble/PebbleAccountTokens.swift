@@ -1,14 +1,6 @@
 import SwiftUI
 
 extension Pebble.Size {
-  enum SettingsRow {
-    static let minHeight: CGFloat = 64
-    static let radius: CGFloat = 22
-    static let chip: CGFloat = 34
-    static let gap: CGFloat = 12
-    static let paddingHorizontal: CGFloat = 12
-  }
-
   enum AccountActionRow {
     static let minHeight: CGFloat = 56
     static let radius: CGFloat = 22

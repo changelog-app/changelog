@@ -5,25 +5,44 @@ extension EnvironmentValues {
 }
 
 struct ErasePhoneButton: View {
+  var body: some View {
+    ErasePhoneControl { erase, busy, result in
+      if let erase {
+        Button("Erase this iPhone", role: .destructive, action: erase)
+          .buttonStyle(.bordered)
+          .controlSize(.large)
+          .disabled(busy)
+          .accessibilityIdentifier("erase-phone")
+        ErasePhoneStatus(busy: busy, result: result)
+      }
+    }
+  }
+}
+
+struct ErasePhoneStatus: View {
+  let busy: Bool
+  let result: String?
+
+  var body: some View {
+    if busy { ProgressView("Erasing this iPhone") }
+    if let result { Text(result).accessibilityIdentifier("erase-phone-result") }
+  }
+}
+
+struct ErasePhoneControl<Content: View>: View {
+  @ViewBuilder let content: ((() -> Void)?, Bool, String?) -> Content
   @Environment(\.erasePhone) private var erase
   @State private var confirming = false
   @State private var busy = false
   @State private var result: String?
 
   var body: some View {
-    if let erase {
-      Button("Erase this iPhone", role: .destructive) {
-        result = nil
-        confirming = true
-      }
-      .buttonStyle(.bordered)
-      .controlSize(.large)
-      .disabled(busy)
-      .accessibilityIdentifier("erase-phone")
+    content(erase == nil ? nil : requestConfirmation, busy, result)
       .confirmationDialog(
         "Erase this iPhone?", isPresented: $confirming, titleVisibility: .visible
       ) {
         Button("Erase this iPhone", role: .destructive) {
+          guard let erase else { return }
           busy = true
           Task {
             let message: String
@@ -51,8 +70,10 @@ struct ErasePhoneButton: View {
           """
         )
       }
-      if busy { ProgressView("Erasing this iPhone") }
-      if let result { Text(result).accessibilityIdentifier("erase-phone-result") }
-    }
+  }
+
+  private func requestConfirmation() {
+    result = nil
+    confirming = true
   }
 }

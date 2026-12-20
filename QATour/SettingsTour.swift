@@ -163,11 +163,16 @@ extension ShippedFlowsTests {
     tour.step("settings-estimate-on") {
       try tour.check(!interval.exists, "Interval is visible before enabling the estimate")
       try tour.pressSettingsAction("estimateEnabled")
-      let blurb = app.staticTexts["Estimates the next feed from the last 48 hours of feed logs."]
-      try tour.require(blurb)
+      try tour.require(interval)
+      try tour.check(
+        (interval.value as? String)?.hasPrefix("Automatic. Estimates the next feed") == true,
+        "Automatic explanation missing from the interval value")
       try tour.pressSettingsAction("feedInterval")
+      try tour.require(app.buttons["Automatic"])
       try tour.press(app.buttons["2 h 30 min"])
-      try tour.check(!blurb.exists, "Automatic explanation still visible after fixed override")
+      try tour.check(
+        (interval.value as? String)?.contains("Estimates the next feed") == false,
+        "Automatic explanation still spoken after fixed override")
       try tour.press(done)
       try tour.require(tour.labeled("Next feed estimate: after the first feed"))
       try tour.press(app.buttons["logBottle"])
@@ -204,7 +209,9 @@ extension ShippedFlowsTests {
         estimate.frame.height >= 44 && estimate.frame.width >= 44, "Tap target too small")
       try tour.press(estimate)
       try tour.require(app.navigationBars["Settings"])
-      try tour.require(app.staticTexts["Next feed estimate"])
+      try tour.require(
+        app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Next feed estimate"))
+          .firstMatch)
       let enabled = app.switches["estimateEnabled"]
       try tour.require(enabled)
       try tour.check(enabled.isHittable, "Estimate toggle is not visible on entry")
@@ -238,23 +245,26 @@ extension ShippedFlowsTests {
 extension QATourTests {
   @MainActor
   func captureSettings(_ mode: Mode) {
-    launch(mode, arguments: ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "150"])
+    launch(
+      mode, arguments: ["-nextFeedEstimateMode", "automatic", "-nextFeedIntervalMinutes", "180"])
     step("settings", flow: "settings") {
       press(app.buttons["settings"])
       XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
-      XCTAssertTrue(app.buttons["settingsCaregivers"].exists)
-      XCTAssertTrue(app.switches["estimateEnabled"].exists)
-      XCTAssertTrue(app.buttons["feedInterval"].exists)
+      XCTAssertEqual(app.buttons["settingsCaregivers"].value as? String, "Only you")
+      XCTAssertGreaterThanOrEqual(app.switches["estimateEnabled"].frame.height, 44)
+      XCTAssertEqual(app.buttons["feedInterval"].label, "Feed interval")
+      XCTAssertFalse(app.switches["syncEnabled"].exists)
       try assertPalette(mode)
     }
     step("settings-about", flow: "settings") {
       let copy = app.buttons["copyDiagnostics"]
       let scroll = app.scrollViews["settingsScroll"]
       XCTAssertTrue(scroll.waitForExistence(timeout: 10))
-      for _ in 0..<6 where !copy.isHittable { scroll.swipeUp() }
+      for _ in 0..<12 where !copy.isHittable { scroll.swipeUp() }
       press(copy)
       XCTAssertTrue(element("versionFooter").exists)
+      XCTAssertEqual(element("diagnosticsSync").value as? String, "Off")
       XCTAssertTrue(app.staticTexts["Diagnostics copied."].exists)
     }
   }

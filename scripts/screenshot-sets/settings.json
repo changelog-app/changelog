@@ -2,14 +2,18 @@
   "light": [
     "settings-gear",
     "settings-light",
+    "settings-about-light",
     "settings-estimate-off-tap",
     "settings-ax5",
+    "settings-about-ax5",
     "settings-estimate-off-tap-ax5"
   ],
   "dark": [
-    "settings-dark"
+    "settings-dark",
+    "settings-about-dark"
   ],
   "night": [
-    "settings-night"
+    "settings-night",
+    "settings-about-night"
   ]
 }

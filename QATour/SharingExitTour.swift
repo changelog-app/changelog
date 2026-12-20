@@ -104,21 +104,34 @@ extension QATourTests {
       self.assertSaved("Wet diaper saved")
       self.press(self.app.buttons["settings"])
       XCTAssertTrue(self.app.navigationBars["Settings"].waitForExistence(timeout: 5))
+      self.revealSettingsErase()
     } canceled: {
       self.press(self.app.buttons["settingsDone"])
       self.press(self.app.tabBars.buttons["Timeline"])
       XCTAssertTrue(self.element("timelineRow").waitForExistence(timeout: 5))
       self.press(self.app.tabBars.buttons["Today"])
       self.press(self.app.buttons["settings"])
+      self.revealSettingsErase()
     } result: {
       let success = self.element("erase-phone-result")
       XCTAssertTrue(success.waitForExistence(timeout: 10))
+      let scroll = self.app.scrollViews["settingsScroll"]
+      for _ in 0..<4 where !success.isHittable { scroll.swipeUp() }
       XCTAssertEqual(success.label, "Erased from this iPhone.")
+      XCTAssertTrue(success.isHittable)
       self.launchCaregivers(mode, role: "owner", journal: journal, signedOut: true)
       self.press(self.app.tabBars.buttons["Timeline"])
       XCTAssertTrue(self.app.staticTexts["No entries yet."].waitForExistence(timeout: 10))
       XCTAssertFalse(self.element("timelineRow").exists)
     }
+  }
+
+  @MainActor
+  private func revealSettingsErase() {
+    let erase = app.buttons["erase-phone"]
+    for _ in 0..<6 where !erase.isHittable { app.scrollViews["settingsScroll"].swipeUp() }
+    XCTAssertTrue(erase.isHittable)
+    XCTAssertGreaterThan(erase.frame.minY, app.buttons["settingsExport"].frame.minY)
   }
 
   @MainActor

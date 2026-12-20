@@ -20,17 +20,19 @@ extension ShippedFlowsTests {
       tour.step("settings-automatic", flow: "settings") {
         try tour.press(app.buttons["settings"])
         let picker = app.buttons["feedInterval"]
-        let blurb = app.staticTexts["Estimates the next feed from the last 48 hours of feed logs."]
-        try tour.require(blurb)
-        try tour.check(picker.value as? String == "Automatic", "Expected Automatic interval")
+        try tour.require(picker)
+        try tour.check(
+          picker.value as? String
+            == "Automatic. Estimates the next feed from the last 48 hours of feed logs.",
+          "Expected Automatic interval and its explanation")
         let scroll = app.scrollViews["settingsScroll"]
-        for _ in 0..<4 where !blurb.isHittable || !scroll.frame.contains(blurb.frame) {
+        for _ in 0..<4 where !picker.isHittable || !scroll.frame.contains(picker.frame) {
           let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
           let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
           start.press(
             forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         }
-        try tour.check(picker.isHittable && blurb.isHittable, "Automatic explanation not visible")
+        try tour.check(picker.isHittable, "Interval menu is not visible")
       }
       tour.step("timeline-estimate-learned", flow: "timeline") {
         try tour.press(app.buttons["settingsDone"])

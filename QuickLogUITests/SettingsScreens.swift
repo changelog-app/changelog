@@ -21,6 +21,7 @@ extension QuickLogScreenshotTests {
 
     gear.tap()
     try captureSettingsSheet(in: app, named: "settings-\(palette.rawValue)", palette: palette)
+    try captureSettingsAbout(in: app, named: "settings-about-\(palette.rawValue)", palette: palette)
     if palette == .light {
       app.buttons["settingsDone"].tap()
       try captureEstimateSettings(in: app, named: "settings-estimate-off-tap")
@@ -28,6 +29,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(gear.waitForExistence(timeout: 10))
       gear.tap()
       try captureSettingsSheet(in: app, named: "settings-ax5", palette: .light)
+      try captureSettingsAbout(in: app, named: "settings-about-ax5", palette: .light)
       app.buttons["settingsDone"].tap()
       try captureEstimateSettings(in: app, named: "settings-estimate-off-tap-ax5")
     }
@@ -66,10 +68,13 @@ extension QuickLogScreenshotTests {
     guard state == "learning" else { return }
     tapWhenEnabled(app.buttons["settings"])
     let settings = app.scrollViews["settingsScroll"]
-    let blurb = app.staticTexts["Estimates the next feed from the last 48 hours of feed logs."]
-    XCTAssertTrue(blurb.waitForExistence(timeout: Self.busyTimeout))
-    for _ in 0..<4 where !blurb.isHittable { drag(settings, from: 0.6, to: 0.45) }
-    XCTAssertTrue(blurb.isHittable && app.buttons["feedInterval"].isHittable)
+    let interval = app.buttons["feedInterval"]
+    XCTAssertTrue(interval.waitForExistence(timeout: Self.busyTimeout))
+    for _ in 0..<4 where !interval.isHittable { drag(settings, from: 0.6, to: 0.45) }
+    XCTAssertTrue(interval.isHittable)
+    XCTAssertEqual(
+      interval.value as? String,
+      "Automatic. Estimates the next feed from the last 48 hours of feed logs.")
     add(try capture(app, scroll: settings, named: "\(name)-settings", palette: palette))
   }
 
@@ -100,6 +105,21 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
       XCTAssertTrue(app.buttons["settingsCaregivers"].exists)
     }
+    add(try capture(app, scroll: scroll, named: name, palette: palette))
+  }
+
+  @MainActor
+  private func captureSettingsAbout(in app: XCUIApplication, named name: String, palette: Palette)
+    throws
+  {
+    let scroll = app.scrollViews["settingsScroll"]
+    let copy = app.buttons["copyDiagnostics"]
+    for _ in 0..<12 where !scroll.frame.contains(copy.frame) || !copy.isHittable {
+      scroll.swipeUp()
+    }
+    XCTAssertTrue(copy.isHittable)
+    XCTAssertEqual(element("diagnosticsAccount", in: app).label, "Account")
+    XCTAssertEqual(element("diagnosticsSync", in: app).value as? String, "Off")
     add(try capture(app, scroll: scroll, named: name, palette: palette))
   }
 }

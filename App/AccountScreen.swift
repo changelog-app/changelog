@@ -18,6 +18,7 @@ struct SettingsPage<Content: View>: View {
     .foregroundStyle(palette.textPrimary)
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
+    .pebbleInlineTitleColor()
     .accessibilityHidden(scenePhase != .active)
     .overlay {
       if scenePhase != .active { palette.background.ignoresSafeArea() }
