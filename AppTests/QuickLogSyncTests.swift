@@ -66,6 +66,7 @@ struct QuickLogSyncTests {
     await spy.observeNextUpload {
       #expect(store.banner == .saved(saved))
       #expect(store.syncStatus(for: saved.id) == .waiting)
+      #expect(RowSync(saved.id, in: store)?.subtitle(saved: true) == "by you. Waiting to sync.")
     }
     await hub.failNextUpload()
     #expect(await store.save(draft))
@@ -76,6 +77,10 @@ struct QuickLogSyncTests {
     #expect(store.attribution(for: partner) == "Partner")
     #expect(store.syncStatus(for: saved.id) == .failed)
     #expect(store.attribution(for: saved.id) == "you")
+    #expect(
+      RowSync(saved.id, in: store)?.subtitle(saved: true)
+        == "by you. Saved on this iPhone. Couldn't sync.")
+    #expect(RowSync(saved.id, in: store)?.subtitle() == "by you. Couldn't sync.")
     #expect(store.pendingSyncCount == 1)
     #expect(store.aggregateSyncStatus == .failed)
 
@@ -84,6 +89,7 @@ struct QuickLogSyncTests {
     #expect(store.catchUpFailed)
     #expect(store.aggregateSyncStatus == .synced)
     #expect(store.syncStatus(for: saved.id) == .synced)
+    #expect(RowSync(saved.id, in: store)?.subtitle(saved: true) == "by you. Synced.")
     #expect(store.pendingSyncCount == 0)
     #expect(store.savedCount == 1)
     #expect(store.failedCount == 0)

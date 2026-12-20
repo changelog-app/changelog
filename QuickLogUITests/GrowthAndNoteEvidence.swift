@@ -78,7 +78,7 @@ extension QuickLogScreenshotTests {
     text.typeText(originalText)
     let save = app.buttons["entrySave"]
     save.tap()
-    assertSaved("Note saved on this iPhone", in: app)
+    assertSaved("Note saved", in: app)
     let original = row("timelineRow", labeled: "Note: \(originalText)", in: app)
     XCTAssertTrue(original.waitForExistence(timeout: 10))
     original.tap()
@@ -88,7 +88,7 @@ extension QuickLogScreenshotTests {
     text.typeText(" outside")
     XCTAssertEqual(text.value as? String, updated)
     save.tap()
-    assertSaved("Changes saved on this iPhone", in: app)
+    assertSaved("Changes saved", in: app)
     let edited = row("timelineRow", labeled: "Note: \(updated)", in: app)
     XCTAssertTrue(edited.waitForExistence(timeout: 10))
     edited.tap()

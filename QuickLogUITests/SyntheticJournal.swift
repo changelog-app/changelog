@@ -101,7 +101,7 @@ extension XCTestCase {
   }
 
   @MainActor
-  func seedJournal(_ app: XCUIApplication) {
+  func seedJournal(_ app: XCUIApplication, onSave: ((String, String) -> Void)? = nil) {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
     // A previous capture attempt might have stopped inside the concurrent-timer test.
@@ -118,6 +118,7 @@ extension XCTestCase {
     let saveBottle = app.buttons["saveBottle"]
     XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     saveBottle.tap()
+    onSave?("bottle", "Bottle saved")
     XCTAssertTrue(saveBottle.waitForNonExistence(timeout: 10), "Bottle sheet did not dismiss")
 
     // Appearance runs and Xcode retries share the disposable synthetic journal.
@@ -138,6 +139,7 @@ extension XCTestCase {
     let wet = app.buttons["Wet"]
     XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: 10))
     wet.tap()
+    onSave?("wet-diaper", "Wet diaper saved")
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
 

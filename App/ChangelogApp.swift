@@ -228,7 +228,9 @@ struct PebbleRoot: View {
     .task(id: store.savedCount) {
       guard case .saved(let event) = store.banner else { return }
       if scenePhase == .active {
-        AccessibilityNotification.Announcement(announcement(for: event)).post()
+        AccessibilityNotification.Announcement(
+          event.saveAnnouncement(summary: store.summary, resumedNursing: store.resumedNursing)
+        ).post()
       }
       #if DEBUG && targetEnvironment(simulator)
         if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
@@ -287,15 +289,6 @@ extension PebbleRoot {
             }
           }
       }
-    }
-  }
-
-  private func announcement(for event: CareEvent) -> String {
-    switch event.kind {
-    case .pumpStop where store.summary?.openNursing != nil: "Pumping stopped. Nursing continues."
-    case .nursingStop where store.summary?.openPump != nil: "Nursing stopped. Pumping continues."
-    case .stopUndone: store.resumedNursing ? "Nursing resumed" : "Pumping resumed"
-    default: event.savedTitle
     }
   }
 

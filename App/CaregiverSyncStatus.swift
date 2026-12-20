@@ -217,7 +217,7 @@ private struct SyncDiagnosticsPage: View {
       do {
         guard case .saved = try await journal.append(sample) else { return }
         entries = try await journal.load()
-        message = sample.savedTitle + "."
+        message = PracticeLiveSync.practiceSaveConfirmation
       } catch {
         message = "Couldn’t verify the practice entry on this iPhone."
       }

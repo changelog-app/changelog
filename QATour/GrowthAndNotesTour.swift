@@ -42,7 +42,7 @@ extension QATourTests {
       "measurement-save", flow: "growth", restore: { self.closeEditor() },
       {
         try saveEditor("Add measurement")
-        assertSaved("Measurement saved on this iPhone")
+        assertSaved("Measurement saved")
         XCTAssertTrue(row("growthRow", labeled: "Weight 4.2 kg").waitForExistence(timeout: 10))
       })
   }
@@ -73,7 +73,7 @@ extension QATourTests {
       "measurement-imperial", flow: "growth", restore: { self.closeEditor() },
       {
         try saveEditor("Add measurement")
-        assertSaved("Measurement saved on this iPhone")
+        assertSaved("Measurement saved")
         try checkRows("timelineRow", metric: true)
       })
   }
@@ -146,7 +146,7 @@ extension QATourTests {
         // One equality wait, no label re-reads of the 4 s banner (flake sweep 2026-12-17). Equality also
         // proves the banner does not repeat the note text.
         let banner = app.staticTexts.matching(identifier: "savedBanner")
-          .matching(NSPredicate(format: "label == %@", "Note saved on this iPhone")).firstMatch
+          .matching(NSPredicate(format: "label == %@", "Note saved")).firstMatch
         try require(
           banner.waitForExistence(timeout: 10), "Note save banner missing or echoes the note")
       })

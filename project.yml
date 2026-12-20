@@ -178,6 +178,7 @@ targets:
       - App/FeedTimerPlan.swift
       - App/FeedTimers.swift
       - App/GrowthEntryFields.swift
+      - App/JournalSyncFeedback.swift
       - App/LogBottleIntent.swift
       - App/Pebble
       - App/MembershipClient.swift

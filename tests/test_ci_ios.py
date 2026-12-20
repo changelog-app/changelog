@@ -519,7 +519,7 @@ class QATourManifestTests(unittest.TestCase):
                     row["screenshot"] = f"{mode}-{name}.png"
                     (out / row["screenshot"]).write_bytes(png)
                 if name.startswith("shortcut-"):
-                    row["spokenReply"] = "Saved on this iPhone."
+                    row["spokenReply"] = "Bottle saved."
                 rows.append(row)
             change(rows, out)
             env, script = {}, validate["run"]

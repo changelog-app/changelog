@@ -286,7 +286,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
   - Header: chip and "Last feed".
   - Time since the feed ended: "Ended 12 min ago".
   - Duration and side: "3 min, nursing, right side". For feeds shorter than a minute, use "under 1 min".
-  - Status line: "At 3:20 AM. Saved on this iPhone."
+  - Status line: "At 3:20 AM."
   - For a bottle, show "Logged 12 min ago" before the amount and bottle type.
   - VoiceOver reads the time ago before the duration or amount.
 - The **Nursing** button offers Left, Right, Both, and No side before starting the timer.
@@ -458,9 +458,9 @@ confirmation. Use the active Pebble palette throughout.
 - Outside accessibility sizes, reserve the banner height plus the 16 pt gap in Today’s bottom inset whenever the journal summary is loaded. The empty slot is clear and hidden from VoiceOver. At accessibility sizes, the banner stays in the scroll flow.
 - Leading icon `icloud.and.arrow.up` (waiting) or `checkmark.icloud` (synced).
 - With sync off, use `checkmark.circle` and omit the sync subtitle.
-- Title, for example "Feed saved on this iPhone" (`bannerTitle`); subtitle "Waiting to sync with Partner" (`bannerSubtitle`).
+- Title, for example "Feed saved" (`bannerTitle`); subtitle "Waiting to sync with Partner" (`bannerSubtitle`).
 - Shown only after the local write commits. It dismisses after 4 seconds.
-- Post `AccessibilityNotification.Announcement("Feed saved on this iPhone").post()`.
+- Announce the save title, for example "Feed saved".
 
 ### Failed banner
 - Same shape, with leading `exclamationmark.circle`.
@@ -541,7 +541,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Side pill: "Set side" when no side is set; "Switch to right" / "Switch to left" otherwise.
 - Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
 - Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2 h 5 min ago, by Partner"; "45 min ago, by you".
-- Idle card: "Last feed"; "Ended 12 min ago"; "3 min, nursing, right side"; "At 3:20 AM. Saved on this iPhone." Use "under 1 min" for a duration below 60 seconds.
+- Idle card: "Last feed"; "Ended 12 min ago"; "3 min, nursing, right side"; "At 3:20 AM." Use "under 1 min" for a duration below 60 seconds.
 - Log buttons: "Bottle", "Nursing", "Diaper".
 
 **Estimate**
@@ -553,7 +553,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Timeline**
 - "Timeline"
-- Saved edit: "Changes saved on this iPhone". Saved deletion: "Entry removed from Timeline", with "Undo removal".
+- Saved edit: "Changes saved". Saved deletion: "Entry removed from Timeline", with "Undo removal".
 - Show the validation message beside the fields before saving: future time, end before start, or overlapping feeds.
 - "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
 - "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
@@ -563,7 +563,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Rows: "Diaper, wet" + "by Partner"; "Nursing, right, 14 min" + "by you"; "Bottle, 90 mL" + "by Partner".
 
 **Banners**
-- Saved: "Feed saved on this iPhone" / "Waiting to sync with Partner". For other entries: "Wet diaper saved on this iPhone", "Bottle saved on this iPhone". After sync confirms: "Synced with Partner".
+- Saved: "Feed saved" / "Waiting to sync with Partner". Other entries: "Wet diaper saved", "Bottle saved". After sync confirms: "Synced with Partner".
 - Failed: "Couldn't save the feed" / "Your entry is kept on this screen." / "Retry" / "Discard".
 
 **Empty states**

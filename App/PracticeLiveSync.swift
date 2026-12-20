@@ -11,6 +11,8 @@ protocol PracticeListeningTransport: LiveSyncTransport {
 
 @MainActor @Observable
 final class PracticeLiveSync {
+  static let practiceSaveConfirmation = "Wet diaper saved on this iPhone."
+
   private(set) var diagnostics: SyncDiagnostics?
   private(set) var entries: [CareEvent] = []
   private(set) var saveMessage: String?
@@ -139,7 +141,7 @@ final class PracticeLiveSync {
 
 extension PracticeLiveSync {
   func addPracticeEntry() async {
-    await appendPractice(.diaper(.wet), message: "Wet diaper saved on this iPhone.")
+    await appendPractice(.diaper(.wet), message: Self.practiceSaveConfirmation)
   }
 
   func addPracticeTimer(_ kind: CareEvent.Kind) async {
