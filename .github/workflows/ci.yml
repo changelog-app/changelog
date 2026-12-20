@@ -620,6 +620,14 @@ jobs:
           path: ${{ runner.temp }}/qa-tour
           if-no-files-found: warn
           retention-days: 14
+      # Coordinator 2026-12-19: #147 counts app-switcher privacy only from passed steps here (manifest only, KBs).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-tour-shipped-manifest
+          path: ${{ runner.temp }}/qa-tour/manifest.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Verify Release excludes QA hooks
         shell: bash
         run: |
