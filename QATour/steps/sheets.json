@@ -31,7 +31,9 @@
   "light:sheets-pump-save",
   "light:sheets-pump-start",
   "light:sheets-toolbar",
+  "light:sheets-when-15",
   "light:sheets-when-limit",
+  "light:sheets-when-now",
   "light:sheets-wheel-save",
   "night:sheets-bottle",
   "night:sheets-diaper",
@@ -42,5 +44,7 @@
   "night:sheets-picker",
   "night:sheets-pump-past",
   "night:sheets-pump-start",
-  "night:sheets-toolbar"
+  "night:sheets-toolbar",
+  "night:sheets-when-15",
+  "night:sheets-when-now"
 ]

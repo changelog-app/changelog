@@ -53,6 +53,7 @@ struct LogTimeStepper: View {
   @State private var wheelLimit: String?
   @Environment(\.calendar) private var calendar
   @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.pebblePalette) private var palette
   @ScaledMetric(relativeTo: .title) private var valueSize = Pebble.Size.LogTimeStepper.value
   private typealias Size = Pebble.Size.LogTimeStepper
@@ -160,6 +161,7 @@ struct LogTimeStepper: View {
     .opacity(disabled ? Size.disabledOpacity : 1)
     .accessibilityLabel(earlier ? "5 minutes earlier" : "5 minutes later")
     .accessibilityIdentifier(earlier ? "whenEarlier" : "whenLater")
+    .accessibilityHidden(voiceOver)
   }
 
   private func adjust(earlier: Bool) {

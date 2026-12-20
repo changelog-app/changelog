@@ -22,6 +22,7 @@ extension QATourTests {
     checkWhenSheet("nursing-past", kind: "nursing", section: "Ended", segment: "Past feed")
     checkWhenSheet("pump-start", kind: "pump", section: "Started")
     checkWhenSheet("pump-past", kind: "pump", section: "Ended", segment: "Past pump")
+    if mode == .light || mode == .night { captureWhenStates() }
     if mode == .ax5 { return }
     for kind in ["Diaper", "Nursing"] {
       step("sheets-earlier-\(kind.lowercased())", flow: "log-sheets", restore: cancelLogOverlay) {
@@ -171,6 +172,26 @@ extension QATourTests {
       let wheel = app.pickerWheels.firstMatch
       try expect(wheel.waitForExistence(timeout: 10), "Inline time wheel did not open")
       if mode == .ax5 { try revealLogControl(wheel) }
+    }
+  }
+
+  @MainActor
+  private func captureWhenStates() {
+    for (id, backdated) in [("sheets-when-now", false), ("sheets-when-15", true)] {
+      step(id, flow: "log-sheets", restore: cancelLogOverlay) {
+        try openLogPicker()
+        try tapLogControl(app.buttons["logPicker.bottle"])
+        let value = element("whenStepper")
+        try revealLogControl(value)
+        if backdated {
+          try chooseFifteenMinutesAgo()
+        } else {
+          try expectTime(value, startsWith: "Now")
+        }
+        let later = app.buttons["whenLater"]
+        try revealLogControl(later)
+        XCTAssertEqual(later.isEnabled, backdated)
+      }
     }
   }
 

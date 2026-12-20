@@ -335,13 +335,13 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
     - Stop nursing / Stop pumping: "Stop, ended 5 minutes ago" per valid shortcut.
   - Earlier times: menus' "Earlier…" (4.4) and the sheets' stepper.
 - **Voice Control:** names unchanged. "Long press Diaper" opens the ring but can't drag; "Show actions" lists the actions above.
-- **WHEN stepper:** buttons read "5 minutes earlier" and "5 minutes later". The adjustable value reads "When" ("Started", "Ended") and "15 minutes ago, 2:26 PM". Swipe up for 5 min later; swipe down for 5 min earlier. Double-tap the value to open the wheel. A limit is read as a hint: "Earlier overlaps the feed that ended 3:04 AM".
+- **WHEN stepper:** VoiceOver focuses one adjustable element. Label "When" ("Started", "Ended"), value "15 minutes ago, 2:26 PM". Swipe up for 5 min later; swipe down for 5 min earlier. Double-tap to open the wheel. A limit is read as a hint: "Earlier overlaps the feed that ended 3:04 AM". Outside VoiceOver, the buttons retain their directional labels: "5 minutes earlier" and "5 minutes later".
 - **Announcements** after commit: the banner text plus the time ("Wet diaper saved, 15 minutes ago").
 
 ### Dynamic Type
 
 - Ring at AX sizes: section 3.3 AX column (radii × 1.42, labels 23 / 21); the ring opens down from rows near the top.
-- Stepper at AX sizes: value and time on top (36 / 28), then "− 5" and "+ 5" as two full-width 64 pt capsules (`sheets-light.png` frame 7). The sheet goes to `.large`.
+- Stepper at AX sizes: value and time on top (36 / 28), then "− 5" (earlier) above "+ 5" (later). Both capsules are full-width and 64 pt tall. The sheet goes to `.large`.
 - Log buttons at AX sizes: 5.3.
 - Check AX5 on the smallest iPhone with both timers running.
 
