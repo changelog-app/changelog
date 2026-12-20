@@ -1,5 +1,5 @@
 name: CI
-# The 2-hourly main full suite (owner 2026-12-20) is findable by title: scripts/factory/autonomy.py dispatch_full.
+# The main full suite (owner 2026-12-20; every 2 h, 6 h in drain mode) is findable by title: scripts/factory/autonomy.py dispatch_full.
 run-name: ${{ inputs.suite == 'full' && 'CI full suite' || '' }}
 on:
   push:
@@ -8,7 +8,7 @@ on:
   merge_group:
     types: [checks_requested]
   # Main dispatches from the autonomy wake: nightly `build` + `qa-tour` (owner 2026-12-18 Mac budget), or the full iOS
-  # suite every 2 h when main changed since the last full run (owner 2026-12-20).
+  # suite every 2 h (6 h in drain mode, #79 comment 7894196291) when main changed since the last full run (owner 2026-12-20).
   workflow_dispatch:
     inputs:
       suite:
@@ -177,7 +177,7 @@ jobs:
   ci-ios-test:
     name: ci-ios-test
     # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture light + night of the areas their paths touch,
-    # this shard's share (scripts/ci_paths.py `shares`). Owner 2026-12-20: merge groups compile only; every area and mode runs in the 2-hourly main full suite (dispatch
+    # this shard's share (scripts/ci_paths.py `shares`). Owner 2026-12-20: merge groups compile only; every area and mode runs in the main full suite (dispatch
     # `suite: full`), never per merge. Owner 2026-12-15: no TRIGGERS path → skip (PR, merge group).
     needs: [paths]
     if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'full')) }}
@@ -229,7 +229,8 @@ jobs:
           path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
           retention-days: 7
-      # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
+      # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one) and UI
+      # hierarchy text (#496 run 50653324884: nothing showed what hid the tab bar).
       - name: Export failure screenshots
         if: failure() && github.event_name != 'merge_group'
         run: bash scripts/ci-ios.sh failures test
@@ -239,6 +240,7 @@ jobs:
           name: ci-ios-failure
           path: |
             ${{ runner.temp }}/ci-ios-failure/*/*.png
+            ${{ runner.temp }}/ci-ios-failure/*/*.txt
             ${{ runner.temp }}/ci-ios-failure/*/manifest.json
           if-no-files-found: ignore
           retention-days: 7
@@ -293,7 +295,8 @@ jobs:
           path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
           retention-days: 7
-      # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
+      # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one) and UI
+      # hierarchy text (#496 run 50653324884: nothing showed what hid the tab bar).
       - name: Export failure screenshots
         if: failure()
         env:
@@ -307,6 +310,7 @@ jobs:
           name: ci-ios-screens-failure
           path: |
             ${{ runner.temp }}/ci-ios-failure/*/*.png
+            ${{ runner.temp }}/ci-ios-failure/*/*.txt
             ${{ runner.temp }}/ci-ios-failure/*/manifest.json
           if-no-files-found: ignore
           retention-days: 7
