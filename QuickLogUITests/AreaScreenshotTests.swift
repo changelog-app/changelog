@@ -52,8 +52,8 @@ extension QuickLogScreenshotTests {
     let entries = try captureEntries(app, mode: "light", palette: .light)
     relaunchAtAX5(app)
     XCTAssertTrue(element("runningFeed", in: app).waitForExistence(timeout: 10))
-    let ax = try captureEntries(app, mode: "ax", palette: .light)
-    (entries + ax).forEach(add)
+    let axShots = try captureEntries(app, mode: "ax", palette: .light)
+    (entries + axShots).forEach(add)
   }
 
   @MainActor
@@ -65,8 +65,8 @@ extension QuickLogScreenshotTests {
   func testPracticeLight() throws {
     let app = XCUIApplication()
     let shots = try capturePractice(app, mode: "light", palette: .light)
-    let ax = try capturePractice(app, mode: "ax", palette: .light)
-    (shots + ax).forEach(add)
+    let axShots = try capturePractice(app, mode: "ax", palette: .light)
+    (shots + axShots).forEach(add)
   }
 
   @MainActor
@@ -78,8 +78,8 @@ extension QuickLogScreenshotTests {
   func testSettingsLight() throws {
     try captureSettings(.light)
     let account = try captureAccount(.light)
-    let ax = try captureAccount(.light, accessibility: true)
-    (account + ax).forEach(add)
+    let axShots = try captureAccount(.light, accessibility: true)
+    (account + axShots).forEach(add)
   }
 
   @MainActor
@@ -92,8 +92,8 @@ extension QuickLogScreenshotTests {
   @MainActor
   func testLogSheetsLight() throws {
     let shots = try captureLogSheets(.light)
-    let ax = try captureLogSheets(.light, ax5: true)
-    (shots + ax).forEach(add)
+    let axShots = try captureLogSheets(.light, ax5: true)
+    (shots + axShots).forEach(add)
   }
 
   /// Seeded journal with nursing stopped first: the timer tour starts idle (it followed the estimate's stop).
