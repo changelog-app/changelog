@@ -143,8 +143,8 @@ struct SettingsView: View {
             ForEach(Self.intervals, id: \.self) { minutes in
               intervalText(minutes).tag(Optional(minutes))
             }
-            .accessibilityIdentifier("feedInterval")
           }
+          .accessibilityIdentifier("feedInterval")
         }
       }
       if automatic {
