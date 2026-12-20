@@ -5,7 +5,7 @@ struct DiaperEntrySheet: View {
   let store: QuickLogStore
   @Environment(\.dismiss) private var dismiss
   @State private var kind: DiaperKind = .wet
-  @State private var offset = LogTimeOffset()
+  @State private var selection = LogTimeSelection.now
 
   var body: some View {
     LogSheet(title: "Diaper", store: store, canCancel: true) {
@@ -16,12 +16,12 @@ struct DiaperEntrySheet: View {
           ) { kind = option }
         }
       }
-      LogTimeStepper(field: .when, offset: $offset)
+      LogTimeStepper(field: .when, selection: $selection)
     } actions: {
       SheetPrimaryButton(
         title: "Log diaper", id: "saveDiaper", enabled: store.phase == .ready
       ) {
-        let event = CareEvent(date: offset.date(at: Date()), kind: .diaper(kind))
+        let event = CareEvent(date: selection.date(at: LogSheetClock.now), kind: .diaper(kind))
         Task {
           if await store.save(event) || store.failures.contains(where: { $0.id == event.id }) {
             dismiss()
@@ -46,8 +46,8 @@ struct NursingEntrySheet: View {
   @State private var past = false
   @State private var side: Side?
   @State private var minutes: Int? = 10
-  @State private var startOffset = LogTimeOffset()
-  @State private var endOffset = LogTimeOffset()
+  @State private var startTime = LogTimeSelection.now
+  @State private var endTime = LogTimeSelection.now
 
   var body: some View {
     LogSheet(title: "Nursing", store: store, canCancel: true) {
@@ -63,13 +63,13 @@ struct NursingEntrySheet: View {
       }
       if past {
         LogTimeStepper.LogDurationControl(minutes: $minutes)
-        LogTimeStepper(field: .ended, offset: $endOffset, duration: minutes, issue: timeIssue)
+        LogTimeStepper(field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
       } else {
-        LogTimeStepper(field: .started, offset: $startOffset, issue: timeIssue)
+        LogTimeStepper(field: .started, selection: $startTime, issue: timeIssue)
       }
     } actions: {
       TimelineView(.everyMinute) { _ in
-        let now = Date()
+        let now = LogSheetClock.now
         SheetPrimaryButton(
           title: past ? "Log feed" : "Start nursing", id: past ? "saveFeed" : "startNursing",
           enabled: store.phase == .ready && timeIssue(date(at: now), now, nil) == nil
@@ -80,7 +80,7 @@ struct NursingEntrySheet: View {
 
   private var duration: TimeInterval { TimeInterval((minutes ?? 10) * 60) }
 
-  private func date(at now: Date) -> Date { (past ? endOffset : startOffset).date(at: now) }
+  private func date(at now: Date) -> Date { (past ? endTime : startTime).date(at: now) }
 
   private func timeIssue(_ date: Date, _ now: Date, _ through: Date?) -> String? {
     let entry: Entry =
@@ -91,7 +91,7 @@ struct NursingEntrySheet: View {
   }
 
   private func submit() {
-    let now = Date()
+    let now = LogSheetClock.now
     let date = date(at: now)
     guard timeIssue(date, now, nil) == nil else { return }
     if past {

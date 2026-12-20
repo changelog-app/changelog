@@ -226,48 +226,6 @@ struct QuickLogView: View {
   }
 }
 
-extension CareEvent {
-  var failedTitle: String {
-    if case .stopUndone = kind { return "Couldn't resume the session" }
-    return "Couldn't save \(failureSubject)"
-  }
-
-  fileprivate var failureSubject: String {
-    switch kind {
-    case .bottle: "the bottle"
-    case .diaper: "the diaper"
-    case .growth: "the measurement"
-    case .note: "the note"
-    case .nursingStart, .nursingSwitch, .nursingStop: "the feed"
-    case .pumpStart, .pumpStop, .pumpAmount, .pump: "the pump"
-    case .stopUndone, .correction: "your change"
-    }
-  }
-
-  fileprivate func failureDetail(in unit: VolumeUnit) -> String {
-    let operation =
-      switch kind {
-      case .bottle(let amount, let milk):
-        Entry.bottle(date: date, amount: amount, milk: milk).logTitle(in: unit, spoken: true)
-      case .diaper(let kind): "\(kind.rawValue.capitalized) diaper"
-      case .growth: "Measurement"
-      case .note: "Note"
-      case .nursingStart(let side): side.map { "Start nursing, \($0.rawValue)" } ?? "Start nursing"
-      case .nursingSwitch(_, let side): "Switch to \(side.rawValue)"
-      case .nursingStop, .pumpStop: "Stop \(failureSubject)"
-      case .pumpStart: "Start pumping"
-      case .pumpAmount(_, let amount): "Add \(amount.formattedValue(in: unit)) \(unit.displayName)"
-      case .pump(let amount, let duration):
-        Entry.pump(end: date, amount: amount, duration: duration).logTitle(in: unit, spoken: true)
-      case .stopUndone: "Resume session"
-      case .correction(_, .note, _): "Edit note"
-      case .correction(_, let replacement, _):
-        replacement.map { "Edit: \($0.logTitle(in: unit, spoken: true))" } ?? "Remove entry"
-      }
-    return "\(operation), \(date.formatted(date: .abbreviated, time: .shortened))"
-  }
-}
-
 struct FailedEntryBanners: View {
   let store: QuickLogStore
 

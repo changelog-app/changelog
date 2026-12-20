@@ -82,11 +82,12 @@ public enum CorrectionValidator {
     if case .nursing = value, timeline.openSessions.contains(where: { $0.kind == .nursing }) {
       return SessionTimeValidation(.overlapsNursing)
     }
-    return timeIssue(value, through: through, timeline: timeline, now: now)
+    return timeIssue(value, through: through, includesInstant: true, timeline: timeline, now: now)
   }
 
   private static func timeIssue(
-    _ value: Entry, excluding id: UUID? = nil, through: Date? = nil, timeline: Timeline, now: Date
+    _ value: Entry, excluding id: UUID? = nil, through: Date? = nil,
+    includesInstant: Bool = false, timeline: Timeline, now: Date
   ) -> SessionTimeValidation? {
     if value.date > now { return SessionTimeValidation(.inFuture) }
     guard var span = interval(value) else { return nil }
@@ -99,7 +100,12 @@ public enum CorrectionValidator {
     }
     return
       timeline.entries.lazy.filter { $0.id != id }
-      .compactMap { interval($0.value) }.filter { span.overlaps($0) }
+      .compactMap { interval($0.value) }.filter { other in
+        if includesInstant, span.start == span.end, span.conflict == other.conflict {
+          return other.start <= span.start && (other.end.map { span.start < $0 } ?? true)
+        }
+        return span.overlaps(other)
+      }
       .max(by: { ($0.end ?? .distantFuture) < ($1.end ?? .distantFuture) })
       .map { SessionTimeValidation(span.conflict, conflictingEnd: $0.end) }
   }

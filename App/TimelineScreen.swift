@@ -254,46 +254,6 @@ struct TimelineScreen: View {
   }
 }
 
-struct JournalFeedback: View {
-  let store: QuickLogStore
-  @Environment(\.pebblePalette) private var palette
-
-  var body: some View {
-    if store.banner != nil || store.undoEntry != nil {
-      VStack(spacing: 4) {
-        if let banner = store.banner {
-          QuickLogBanner(
-            banner: banner, phase: store.phase,
-            savedStatus: store.resultID.flatMap { store.syncStatus(for: $0) },
-            undoStop: undoNursingStop
-          ) {
-            Task { await store.refresh() }
-          }
-        }
-        if let entry = store.undoEntry {
-          let reason = store.validation(for: entry.id, replacement: entry.value)
-          Button("Undo removal") { Task { _ = await store.undo() } }
-            .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-            .frame(minHeight: Pebble.Size.minTapTarget)
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("entryUndo")
-            .disabled(store.phase != .ready || reason != nil)
-          if let reason { Text(reason).font(.footnote) }
-        }
-      }
-      .padding(.horizontal, Pebble.Spacing.screenMargin)
-      .padding(.vertical, 4)
-      .foregroundStyle(palette.textPrimary)
-      .background(palette.background)
-    }
-  }
-
-  private var undoNursingStop: (() -> Void)? {
-    guard case .saved(let event) = store.banner, case .nursingStop = event.kind else { return nil }
-    return { Task { _ = await store.save(.stopUndone(stopID: event.id)) } }
-  }
-}
-
 struct TimelineRow: View {
   let entry: Entry
   let running: Bool

@@ -3,9 +3,7 @@ import XCTest
 extension QATourTests {
   @MainActor
   func logSheets() {
-    let arguments = [
-      "-qaJournal", UUID().uuidString, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-    ]
+    let arguments = logSheetArguments()
     launch(mode, arguments: arguments)
     let log = app.buttons["logAnything"]
     step("sheets-toolbar", flow: "log-sheets") {
@@ -19,12 +17,12 @@ extension QATourTests {
       }
     }
     checkWhenSheet("bottle", kind: "bottle", section: "When")
-    if mode == .ax5 { return }
     checkWhenSheet("diaper", kind: "diaper", section: "When")
     checkWhenSheet("nursing-start", kind: "nursing", section: "Started")
     checkWhenSheet("nursing-past", kind: "nursing", section: "Ended", segment: "Past feed")
     checkWhenSheet("pump-start", kind: "pump", section: "Started")
     checkWhenSheet("pump-past", kind: "pump", section: "Ended", segment: "Past pump")
+    if mode == .ax5 { return }
     for kind in ["Diaper", "Nursing"] {
       step("sheets-earlier-\(kind.lowercased())", flow: "log-sheets", restore: cancelLogOverlay) {
         try tapLogControl(app.buttons["log\(kind)"])
@@ -34,7 +32,89 @@ extension QATourTests {
         try expectTime(value, startsWith: "Now")
       }
     }
-    if mode == .light { savePastFeed(arguments: arguments) }
+    if mode == .light {
+      savePastFeed(arguments: arguments)
+      saveBackdatedLogs()
+      savePickedClockTime()
+    }
+  }
+
+  private func logSheetArguments() -> [String] {
+    [
+      "-qaJournal", UUID().uuidString, "-qaNow", "2026-01-05T14:26",
+      "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+    ]
+  }
+
+  @MainActor
+  private func saveBackdatedLogs() {
+    let cases = [
+      ("Diaper", "Diaper, wet"), ("Bottle", "Bottle"), ("Pump", "Pump"),
+    ]
+    for (kind, label) in cases {
+      let arguments = logSheetArguments()
+      step("sheets-\(kind.lowercased())-save", flow: "log-sheets", restore: cancelLogOverlay) {
+        launch(mode, arguments: arguments)
+        try openLogPicker()
+        try tapLogControl(app.buttons["logPicker.\(kind.lowercased())"])
+        if kind == "Pump" { try tapLogControl(app.buttons["Past pump"]) }
+        try chooseFifteenMinutesAgo()
+        try tapLogControl(app.buttons["save\(kind)"])
+        try verifySavedTime("2:11 PM", label: label, arguments: arguments)
+      }
+    }
+  }
+
+  @MainActor
+  private func savePickedClockTime() {
+    let arguments = logSheetArguments() + ["-qaLogAdvanceOnWheel", "5"]
+    step("sheets-wheel-save", flow: "log-sheets", restore: cancelLogOverlay) {
+      launch(mode, arguments: arguments)
+      try openLogPicker()
+      try tapLogControl(app.buttons["logPicker.bottle"])
+      try chooseFifteenMinutesAgo()
+      let time = element("whenStepper")
+      try tapLogControl(time)
+      let wheels = app.pickerWheels
+      let minute = wheels.element(boundBy: 1)
+      try revealLogControl(minute)
+      minute.adjust(toPickerWheelValue: "12")
+      try expectTime(time, startsWith: "19 minutes ago")
+      try expect(
+        normalizedTime(time.value).hasSuffix("2:12 PM"), "Clock did not stay at 2:12 PM: \(time)")
+      try tapLogControl(app.buttons["saveBottle"])
+      try verifySavedTime("2:12 PM", label: "Bottle", arguments: arguments)
+    }
+  }
+
+  @MainActor
+  private func chooseFifteenMinutesAgo() throws {
+    for _ in 0..<3 { try tapLogControl(app.buttons["whenEarlier"]) }
+    try expectTime(element("whenStepper"), startsWith: "15 minutes ago")
+  }
+
+  @MainActor
+  private func verifySavedTime(_ time: String, label: String, arguments: [String]) throws {
+    try expect(
+      element("whenStepper").waitForNonExistence(timeout: 10), "\(label) did not dismiss")
+    launch(mode, arguments: arguments)
+    try tapLogControl(app.tabBars.buttons["Timeline"])
+    let rows = app.buttons.matching(identifier: "timelineRow")
+      .matching(NSPredicate(format: "label == %@", label))
+    let row = rows.firstMatch
+    try expect(row.waitForExistence(timeout: 10), "\(label) did not persist")
+    try expect(rows.count == 1, "Expected one \(label) row, found \(rows.count)")
+    // An entry outside the fixed day would add a second day line.
+    let days = app.descendants(matching: .any).matching(identifier: "timelineDayLine")
+    try expect(days.count == 1, "\(label) saved on a different day than January 5")
+    let actual = normalizedTime(row.value)
+    try expect(
+      actual == time || actual.hasPrefix("\(time). "), "Expected \(label) at \(time), got \(actual)"
+    )
+  }
+
+  private func normalizedTime(_ value: Any?) -> String {
+    (value as? String ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
   }
 
   @MainActor
@@ -43,8 +123,7 @@ extension QATourTests {
       try openLogPicker()
       try tapLogControl(app.buttons["logPicker.nursing"])
       try tapLogControl(app.buttons["Past feed"])
-      for _ in 0..<3 { try tapLogControl(app.buttons["whenEarlier"]) }
-      try expectTime(element("whenStepper"), startsWith: "15 minutes ago")
+      try chooseFifteenMinutesAgo()
       try tapLogControl(app.buttons["saveFeed"])
       assertSaved("Feed saved")
 
@@ -103,8 +182,9 @@ extension QATourTests {
 
   @MainActor
   private func tapLogControl(_ target: XCUIElement) throws {
+    try expect(
+      target.wait(for: \.isEnabled, toEqual: true, timeout: 10), "Control disabled: \(target)")
     try revealLogControl(target)
-    try expect(target.isEnabled, "Control disabled: \(target)")
     target.tap()
   }
 
@@ -112,12 +192,20 @@ extension QATourTests {
   private func revealLogControl(_ target: XCUIElement) throws {
     try expect(target.waitForExistence(timeout: 10), "Control missing: \(target)")
     guard !target.isHittable else { return }
-    let scroll =
-      app.scrollViews.containing(.any, identifier: "whenStepper").firstMatch
+    let sheet = app.scrollViews.containing(.any, identifier: "whenStepper").firstMatch
+    let picker = app.scrollViews.containing(.button, identifier: "logPicker.bottle").firstMatch
+    let scroll = sheet.exists ? sheet : picker
     try expect(scroll.exists, "No scroll view for \(target)")
-    for _ in 0..<5 where !target.isHittable { drag(scroll, from: 0.7, to: 0.3) }
-    for _ in 0..<5 where !target.isHittable { drag(scroll, from: 0.3, to: 0.7) }
+    for _ in 0..<5 where !target.isHittable { dragLogSheet(scroll, from: 0.7, to: 0.3) }
+    for _ in 0..<5 where !target.isHittable { dragLogSheet(scroll, from: 0.3, to: 0.7) }
     try expect(target.isHittable, "Control not reachable: \(target)")
+  }
+
+  @MainActor
+  private func dragLogSheet(_ scroll: XCUIElement, from startY: CGFloat, to endY: CGFloat) {
+    let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: startY))
+    let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: endY))
+    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
   }
 
   @MainActor

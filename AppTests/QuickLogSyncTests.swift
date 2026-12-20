@@ -45,7 +45,9 @@ struct QuickLogSyncTests {
   private func directory() -> URL {
     FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   }
+}
 
+extension QuickLogSyncTests {
   @Test func unconfirmedPastFeedRetriesAndUploadsBothEventsTogether() async throws {
     let directory = directory()
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -83,6 +85,55 @@ struct QuickLogSyncTests {
     #expect(store.syncStatus(for: pending.id) == .synced)
   }
 
+  @Test func recoveryAppendsMissingPastFeedWithOriginalIDs() async throws {
+    let directory = directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let spy = PracticeSpy(hub: InMemorySyncHub())
+    let session = try SyncSession.practice(directory: directory, transport: spy)
+    try await session.prepare()
+    let original = try await session.journal.load()
+    let end = Date.now.addingTimeInterval(-60)
+    let start = CareEvent(
+      date: end.addingTimeInterval(-120), kind: .nursingStart(side: .both),
+      by: session.caregiverID)
+    let stop = CareEvent(date: end, kind: .nursingStop(startID: start.id), by: start.by)
+
+    let (result, snapshot) = try await QuickLogStore.commitPastFeed(
+      start: start, stop: stop, recovering: true, journal: session.journal, publisher: .disabled)
+
+    #expect(result == .saved)
+    let expected = original + [start, stop]
+    #expect(snapshot?.events == expected)
+    #expect(snapshot?.summary.openNursing == nil)
+    #expect(try await session.journal.load() == expected)
+  }
+
+  @Test func recoveryRejectsMismatchedPastFeedStopWithSameID() async throws {
+    let directory = directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let spy = PracticeSpy(hub: InMemorySyncHub())
+    let session = try SyncSession.practice(directory: directory, transport: spy)
+    try await session.prepare()
+    let end = Date.now.addingTimeInterval(-60)
+    let start = CareEvent(
+      date: end.addingTimeInterval(-120), kind: .nursingStart(side: .right),
+      by: session.caregiverID)
+    let stop = CareEvent(date: end, kind: .nursingStop(startID: start.id), by: start.by)
+    let differentStop = CareEvent(
+      id: stop.id, date: end.addingTimeInterval(-1), kind: stop.kind, by: stop.by)
+    try await session.journal.appendPastFeed(start: start, stop: differentStop)
+    let original = try await session.journal.load()
+
+    await #expect(throws: JournalError.verificationFailed) {
+      try await QuickLogStore.commitPastFeed(
+        start: start, stop: stop, recovering: true, journal: session.journal, publisher: .disabled)
+    }
+
+    #expect(try await session.journal.load() == original)
+  }
+}
+
+extension QuickLogSyncTests {
   @Test func verifiedSavePrecedesUploadAndRetryChangesOnlySyncState() async throws {
     let directory = directory()
     defer { try? FileManager.default.removeItem(at: directory) }

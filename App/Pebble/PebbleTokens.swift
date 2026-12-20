@@ -266,7 +266,6 @@ extension Pebble.Size {
 
   enum SheetPrimary {
     static let height: CGFloat = 60
-    static let aboveSafeArea: CGFloat = 40
     static let disabledOpacity = 0.42
   }
 

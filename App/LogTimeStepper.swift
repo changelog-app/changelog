@@ -45,11 +45,12 @@ struct LogTimeStepper: View {
   }
 
   let field: Field
-  @Binding var offset: LogTimeOffset
+  @Binding var selection: LogTimeSelection
   var duration: Int?
   var issue: (Date, Date, Date?) -> String? = { _, _, _ in nil }
 
   @State private var picking = false
+  @State private var wheelLimit: String?
   @Environment(\.calendar) private var calendar
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -59,13 +60,10 @@ struct LogTimeStepper: View {
 
   var body: some View {
     TimelineView(.everyMinute) { _ in
-      let now = Date()
-      let earlier = offset.minutes + LogTimeOffset.stepMinutes
-      let limit =
-        earlier > LogTimeOffset.maximumMinutes
-        ? "Choose a time within the last 24 hours."
-        : issue(LogTimeOffset(minutes: earlier).date(at: now), now, offset.date(at: now))
-      let reason = issue(offset.date(at: now), now, nil) ?? limit
+      let now = LogSheetClock.now
+      let current = selection.date(at: now)
+      let limit = earlierLimit(at: now)
+      let reason = issue(current, now, nil) ?? wheelLimit ?? limit
 
       VStack(alignment: .leading, spacing: 8) {
         SheetSectionLabel(field.rawValue.uppercased())
@@ -74,7 +72,7 @@ struct LogTimeStepper: View {
           ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
         layout {
           if typeSize.isAccessibilitySize { value(at: now, reason: reason) }
-          step(earlier: false, disabled: offset.minutes == 0)
+          step(earlier: false, disabled: selection.offset(at: now).minutes == 0)
           if !typeSize.isAccessibilitySize { value(at: now, reason: reason) }
           step(earlier: true, disabled: limit != nil)
         }
@@ -96,9 +94,11 @@ struct LogTimeStepper: View {
   }
 
   private func value(at now: Date, reason: String?) -> some View {
-    let detail = detail(at: offset.date(at: now))
+    let detail = detail(at: selection.date(at: now))
+    let offset = selection.offset(at: now)
     return Button {
       picking.toggle()
+      wheelLimit = nil
     } label: {
       VStack(spacing: 2) {
         Text(offset.label)
@@ -165,33 +165,41 @@ struct LogTimeStepper: View {
   }
 
   private func adjust(earlier: Bool) {
-    let proposed =
-      offset.minutes + (earlier ? LogTimeOffset.stepMinutes : -LogTimeOffset.stepMinutes)
-    guard proposed <= LogTimeOffset.maximumMinutes else { return }
-    let next = LogTimeOffset(minutes: proposed)
-    let now = Date()
-    // Later must remain available so the user can leave an invalid time after the log changes.
-    if !earlier || issue(next.date(at: now), now, offset.date(at: now)) == nil {
-      offset = next
+    let now = LogSheetClock.now
+    guard !earlier || earlierLimit(at: now) == nil else { return }
+    wheelLimit = nil
+    let offset = selection.offset(at: now)
+    selection = .offset(earlier ? offset.steppedEarlier : offset.steppedLater)
+  }
+
+  private func earlierLimit(at now: Date) -> String? {
+    let offset = selection.offset(at: now)
+    guard offset.minutes + LogTimeOffset.stepMinutes <= LogTimeOffset.maximumMinutes else {
+      return "Choose a time within the last 24 hours."
     }
+    return issue(offset.steppedEarlier.date(at: now), now, selection.date(at: now))
   }
 
   private func wheel(at now: Date) -> some View {
-    let oldest = LogTimeOffset(minutes: LogTimeOffset.maximumMinutes).date(at: now)
+    let range = LogTimeSelection.range(at: now)
     return DatePicker(
       field.rawValue,
       selection: Binding {
-        offset.date(at: now)
+        min(now, max(range.lowerBound, selection.date(at: now)))
       } set: { choice in
+        let now = LogSheetClock.now
         let time = calendar.dateComponents([.hour, .minute], from: choice)
-        guard
+        guard let minute = calendar.dateInterval(of: .minute, for: now),
           let date = calendar.nextDate(
-            after: now.addingTimeInterval(1), matching: time,
-            matchingPolicy: .nextTime, direction: .backward
-          ), (oldest...now).contains(date)
+            after: minute.end, matching: time, matchingPolicy: .strict, direction: .backward)
         else { return }
-        offset = LogTimeOffset(minutes: Int(now.timeIntervalSince(date) / 60))
-      }, in: oldest...now, displayedComponents: .hourAndMinute
+        let result = selection.choosingClockTime(date, at: now) {
+          issue($0, now, $1)
+        }
+        selection = result.selection
+        wheelLimit = result.limit
+        if result.limit == nil { LogSheetClock.didPickTime() }
+      }, in: range, displayedComponents: .hourAndMinute
     )
     .datePickerStyle(.wheel)
     .labelsHidden()
@@ -208,4 +216,26 @@ struct LogTimeStepper: View {
     formatter.timeStyle = .short
     return formatter.string(from: date.addingTimeInterval(-Double(duration * 60)), to: date)
   }
+}
+
+@MainActor
+enum LogSheetClock {
+  static var now: Date {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.enabled { return QAHooks.date(Date()).addingTimeInterval(advance) }
+    #endif
+    return Date()
+  }
+
+  static func didPickTime() {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.enabled {
+        advance = TimeInterval(UserDefaults.standard.integer(forKey: "qaLogAdvanceOnWheel")) * 60
+      }
+    #endif
+  }
+
+  #if DEBUG && targetEnvironment(simulator)
+    private static var advance: TimeInterval = 0
+  #endif
 }

@@ -18,9 +18,6 @@ extension QuickLogScreenshotTests {
     let mode = ax5 ? (palette == .night ? "night-ax" : "ax") : palette.rawValue
     let toolbar = app.buttons["logAnything"]
     let picker = app.buttons["logPicker.bottle"]
-    let when = element("whenStepper", in: app)
-    let sheet = app.scrollViews.containing(.any, identifier: "whenStepper").firstMatch
-    let cancel = app.buttons["Cancel"].firstMatch
     var shots: [XCTAttachment] = []
 
     func captureScreen(_ screen: String) {
@@ -37,24 +34,41 @@ extension QuickLogScreenshotTests {
     captureScreen("picker")
 
     if ax5 {
-      let diaper = app.buttons["logPicker.diaper"]
-      let pickerScroll = app.scrollViews.containing(.button, identifier: "logPicker.bottle")
-      revealLogSheetControl(diaper, in: pickerScroll.firstMatch)
-      tapWhenEnabled(diaper)
-      XCTAssertTrue(when.waitForExistence(timeout: Self.busyTimeout))
-      let earlier = app.buttons["whenEarlier"]
-      revealLogSheetControl(earlier, in: sheet)
-      for _ in 0..<3 { tapWhenEnabled(earlier) }
-      captureScreen("diaper-stepper")
-      return shots
+      captureAXLogSheet(app, captureScreen: captureScreen)
+    } else {
+      captureStandardLogSheets(app, captureScreen: captureScreen)
     }
+    return shots
+  }
 
+  @MainActor
+  private func captureAXLogSheet(
+    _ app: XCUIApplication, captureScreen: @MainActor (String) -> Void
+  ) {
+    let diaper = app.buttons["logPicker.diaper"]
+    let pickerScroll = app.scrollViews.containing(.button, identifier: "logPicker.bottle")
+    revealLogSheetControl(diaper, in: pickerScroll.firstMatch)
+    tapWhenEnabled(diaper)
+    let earlier = app.buttons["whenEarlier"]
+    let sheet = app.scrollViews.containing(.any, identifier: "whenStepper").firstMatch
+    revealLogSheetControl(earlier, in: sheet)
+    for _ in 0..<3 { tapWhenEnabled(earlier) }
+    captureScreen("diaper-stepper")
+  }
+
+  @MainActor
+  private func captureStandardLogSheets(
+    _ app: XCUIApplication, captureScreen: @MainActor (String) -> Void
+  ) {
+    let when = element("whenStepper", in: app)
+    let sheet = app.scrollViews.containing(.any, identifier: "whenStepper").firstMatch
+    let cancel = app.buttons["Cancel"].firstMatch
     let screens = [
       ("bottle", "bottle"), ("diaper", "diaper"), ("nursing", "nursing-start"),
       ("pump", "pump-start"),
     ]
     for (kind, screen) in screens {
-      if kind != "bottle" { tapWhenEnabled(toolbar) }
+      if kind != "bottle" { tapWhenEnabled(app.buttons["logAnything"]) }
       tapWhenEnabled(app.buttons["logPicker.\(kind)"])
       revealLogSheetControl(when, in: sheet)
       captureScreen(screen)
@@ -73,7 +87,6 @@ extension QuickLogScreenshotTests {
       tapWhenEnabled(cancel)
       XCTAssertTrue(cancel.waitForNonExistence(timeout: Self.busyTimeout))
     }
-    return shots
   }
 
   @MainActor

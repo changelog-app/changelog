@@ -12,7 +12,7 @@ struct BottleEntrySheet: View {
   @State private var amount = ""
   @State private var milk: MilkType?
   @State private var editingAmount = false
-  @State private var offset = LogTimeOffset(minutes: 0)
+  @State private var selection = LogTimeSelection.now
 
   var body: some View {
     LogSheet(title: "Bottle", store: store, canCancel: true) {
@@ -25,7 +25,7 @@ struct BottleEntrySheet: View {
             amount = ""
             milk = nil
           })
-        LogTimeStepper(field: .when, offset: $offset)
+        LogTimeStepper(field: .when, selection: $selection)
       } else if store.phase != .unavailable {
         ProgressView("Opening journal")
       }
@@ -34,10 +34,13 @@ struct BottleEntrySheet: View {
         title: "Log bottle", id: "saveBottle",
         enabled: initialized && store.phase == .ready && validation.hint == nil
       ) {
-        let event = CareEvent(
-          date: offset.date(at: Date()), kind: .bottle(amount: validation.volume, milk: milk))
+        let id = UUID()
+        let date = selection.date(at: LogSheetClock.now)
+        let volume = validation.volume
+        let milk = milk
         Task {
-          if await store.save(event) || store.failures.contains(where: { $0.id == event.id }) {
+          let saved = await store.saveBottle(amount: volume, milk: milk, at: date, id: id)
+          if saved || store.failures.contains(where: { $0.id == id }) {
             dismiss()
           }
         }
@@ -94,8 +97,8 @@ struct PumpEntrySheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var amount = ""
   @State private var minutes: Int?
-  @State private var startOffset = LogTimeOffset(minutes: 0)
-  @State private var endOffset = LogTimeOffset(minutes: 0)
+  @State private var startTime = LogTimeSelection.now
+  @State private var endTime = LogTimeSelection.now
   @State private var past = false
   @State private var editingAmount = false
 
@@ -120,19 +123,19 @@ struct PumpEntrySheet: View {
       }
       if isPast {
         LogTimeStepper.LogDurationControl(minutes: $minutes)
-        LogTimeStepper(field: .ended, offset: $endOffset, duration: minutes, issue: timeIssue)
+        LogTimeStepper(field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
       } else if isStart {
-        LogTimeStepper(field: .started, offset: $startOffset, issue: timeIssue)
+        LogTimeStepper(field: .started, selection: $startTime, issue: timeIssue)
       }
     } actions: {
       TimelineView(.everyMinute) { _ in
-        let now = Date()
+        let now = LogSheetClock.now
         SheetPrimaryButton(
           title: isStart ? "Start pumping" : isPast ? "Log pump" : "Add amount",
           id: isStart ? "startPump" : isPast ? "savePump" : "addPumpAmount",
           enabled: store.phase == .ready
             && (isStart || (isPast && validation == .empty) || validation.volume != nil)
-            && (!(isStart || isPast) || timeIssue(offset.date(at: now), now, nil) == nil)
+            && (!(isStart || isPast) || timeIssue(selection.date(at: now), now, nil) == nil)
         ) { submit() }
       }
       if isAfterStop {
@@ -160,7 +163,7 @@ struct PumpEntrySheet: View {
     }
   }
   private var isAfterStop: Bool { if case .afterStop = mode { true } else { false } }
-  private var offset: LogTimeOffset { isStart ? startOffset : endOffset }
+  private var selection: LogTimeSelection { isStart ? startTime : endTime }
   private var pumpKind: CareEvent.Kind {
     isStart
       ? .pumpStart
@@ -183,8 +186,8 @@ struct PumpEntrySheet: View {
     let volume = validation.volume
     switch mode {
     case .past, .choice:
-      let now = Date()
-      let date = offset.date(at: now)
+      let now = LogSheetClock.now
+      let date = selection.date(at: now)
       guard timeIssue(date, now, nil) == nil else { return }
       save(pumpKind, at: date)
     case .afterStop(let stop, _):

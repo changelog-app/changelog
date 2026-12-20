@@ -141,7 +141,7 @@ struct SessionSlot: View {
   let kind: Kind
   let store: QuickLogStore
   var accessory = false
-  var showEarlier: (() -> Void)? = nil
+  var showEarlier: (() -> Void)?
   let showPastPump: () -> Void
 
   @Environment(\.pebbleMode) private var mode

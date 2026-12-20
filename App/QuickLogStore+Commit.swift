@@ -42,6 +42,10 @@ extension QuickLogStore {
       CareEvent(date: CareLog.eventDate(date, for: kind, in: sharingSourceJournal), kind: kind))
   }
 
+  func saveBottle(amount: Volume?, milk: MilkType?, at date: Date, id: UUID) async -> Bool {
+    await save(CareEvent(id: id, date: date, kind: .bottle(amount: amount, milk: milk)))
+  }
+
   func undo() async -> Bool {
     guard let undoEntry else { return false }
     return await correct(undoEntry.id, replacement: undoEntry.value)

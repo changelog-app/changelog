@@ -345,7 +345,7 @@
     "milkToggle": { "height": 56, "padding": 4, "gap": 4, "check": 18 },
     "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54 },
     "sheetRow": { "minHeight": 68, "radius": 30, "stepButton": 44 },
-    "sheetPrimary": { "height": 60, "aboveSafeArea": 40, "disabledOpacity": 0.42 },
+    "sheetPrimary": { "height": 60, "disabledOpacity": 0.42 },
     "sheetSecondary": { "height": 48 },
     "sheetNote": { "radius": 26 },
     "pillHeight": 44,

@@ -177,14 +177,14 @@ enum CareLog {
   }
 
   static func saveBottle(
-    amount: Volume?, milk: MilkType?, journal: isolated Journal,
+    amount: Volume?, milk: MilkType?, at date: Date = Date(), journal: isolated Journal,
     publisher: SnapshotPublisher = .live,
     protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
   ) async -> CommitResult {
     do {
       try CareJournal.prepareForEdits(journal)
       let choice = try milk ?? Core.Summary(events: journal.load()).lastMilkType
-      try journal.append(CareEvent(kind: .bottle(amount: amount, milk: choice)))
+      try journal.append(CareEvent(date: date, kind: .bottle(amount: amount, milk: choice)))
       _ = try? load(journal: journal, publisher: publisher)
       return .saved
     } catch {
