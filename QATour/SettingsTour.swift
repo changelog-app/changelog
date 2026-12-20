@@ -1,5 +1,6 @@
 import UIKit
 import XCTest
+import notify
 
 extension ShippedFlowsTests {
   @MainActor
@@ -206,7 +207,8 @@ extension ShippedFlowsTests {
 
   @MainActor
   private func changeTextSize(_ size: String, in tour: QATour) throws {
-    tour.app.open(try XCTUnwrap(URL(string: "changelog://qa-text-size/\(size)")))
+    // In the running app: `XCUIApplication.open(_:)` relaunches it and closes every sheet (#455 run 50566378877).
+    notify_post("com.kivarsha.changelog.qa-text-size.\(size)")
     try tour.requireProbe("size=\(size);")
   }
 

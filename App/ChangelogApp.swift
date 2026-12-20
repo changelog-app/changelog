@@ -102,6 +102,7 @@ struct PebbleRoot: View {
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.testDynamicType {
         journal.dynamicTypeSize(qaTypeSize)
+          .task { for await size in QAHooks.typeSizeRequests() { qaTypeSize = size } }
       } else {
         journal
       }
@@ -224,15 +225,6 @@ struct PebbleRoot: View {
       page = .today
     }
     .onOpenURL { url in
-      #if DEBUG && targetEnvironment(simulator)
-        if QAHooks.testDynamicType {
-          switch url.absoluteString {
-          case "changelog://qa-text-size/accessibility1": qaTypeSize = .accessibility1
-          case "changelog://qa-text-size/large": qaTypeSize = .large
-          default: break
-          }
-        }
-      #endif
       if url == CareWidgetFile.todayURL {
         NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
       }

@@ -1,5 +1,6 @@
 import UIKit
 import XCTest
+import notify
 
 extension QuickLogScreenshotTests {
   @MainActor
@@ -92,7 +93,7 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(app.buttons["settings"])
     let settings = app.navigationBars["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 10))
-    app.open(try XCTUnwrap(URL(string: "changelog://qa-text-size/accessibility1")))
+    setTextSize("accessibility1")  // Ignored without -qaTestDynamicType.
     XCTAssertTrue(sizeProbe("large", in: app).waitForExistence(timeout: 10))
     XCTAssertTrue(settings.exists)
 
@@ -120,11 +121,16 @@ extension QuickLogScreenshotTests {
   ) throws {
     XCTAssertTrue(element.waitForExistence(timeout: 10))
     for size in ["accessibility1", "large"] {
-      app.open(try XCTUnwrap(URL(string: "changelog://qa-text-size/\(size)")))
+      setTextSize(size)
       XCTAssertTrue(sizeProbe(size, in: app).waitForExistence(timeout: 10), "Expected \(size)")
       XCTAssertTrue(element.waitForExistence(timeout: 5), "\(element) closed at \(size)")
       check()
     }
+  }
+
+  /// In the running app: `XCUIApplication.open(_:)` relaunches it and closes every sheet (run 50566378877).
+  private func setTextSize(_ size: String) {
+    notify_post("com.kivarsha.changelog.qa-text-size.\(size)")
   }
 
   @MainActor
