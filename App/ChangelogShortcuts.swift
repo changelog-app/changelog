@@ -25,7 +25,7 @@ struct ShortcutEnvironment {
     let result: CommitResult
     if case .bottle(let amount, let milk) = kind {
       result = await CareLog.saveBottle(
-        amount: amount, milk: milk, journal: journal, publisher: publisher,
+        amount: amount, milk: milk, at: date, journal: journal, publisher: publisher,
         protectedDataAvailable: protectedDataAvailable)
     } else {
       result = await CareLog.commit(

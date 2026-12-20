@@ -22,7 +22,7 @@ final class TabTitlesTour: XCTestCase {
 
     var toolbar: [String] {
       switch self {
-      case .today: ["settings", "addNote"]
+      case .today: ["settings", "logAnything"]
       case .timeline: ["addEntry"]
       case .growth: ["addMeasurement"]
       }
