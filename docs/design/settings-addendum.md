@@ -25,7 +25,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 | Feed interval | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h. Under Automatic: "Estimates the next feed from the last 48 hours of feed logs." | owner, [#453](https://github.com/changelog-app/changelog/issues/453) |
 | Estimate default | New installs: on, Automatic. A fixed interval someone already picked stays. Turning the switch on from Off selects Automatic | owner, #453 |
 | Log buttons | People choose which buttons show and their order. Hiding a button removes it from Today's log buttons and the Quick log widget only | owner, chat 2026-12-19 |
-| Time shortcuts | Three "ago" values, default 5, 15 and 30 min. Time ring switch for long-press time picking, default on. Settings uses the "ago" pill style from the Radial quick log round | owner, chat 2026-12-19 |
+| Time shortcuts | Three "ago" values, default 5, 15 and 30 min, for the radial time ring only. Log sheets use a WHEN stepper ([quick-log addendum](quick-log-addendum.md) D8, D14). Time ring switch for long-press time picking, default on | owner, chat 2026-12-19 |
 
 ## 2. Notes for other documents
 
@@ -122,7 +122,7 @@ The `unitToggle` geometry from the pump addendum §9: recessed capsule, visual h
 
 ### Pill menu (Time shortcuts)
 
-The same capsule as the "ago" pills from the Radial quick log round: raised, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pillLabel` in `textPrimary`, then `chevron.up.chevron.down` 13 in `textSecondary`, gap 6. If that round changes pill tokens, this pill follows.
+A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pillLabel` in `textPrimary`, then `chevron.up.chevron.down` 13 in `textSecondary`, gap 6. The quick-log round dropped "ago" pills from the sheets (stepper instead), so this spec stands alone.
 
 ## 6. Rows
 
@@ -170,7 +170,7 @@ The automatic calculation is specified in #453, not here.
 
 Pushed from Customize. Inline title "Log buttons", system back button. Mockups: `mockups/settings/log-buttons-light.png`, `-night`, `-ax5`.
 
-1. **PREVIEW:** a recessed tray (radius 26, padding 14) with Today's buttons in miniature: capsules 44 tall, glyph 20, `pillLabel`, 10 gap, two columns. An odd last button spans both columns. Decorative: hidden from VoiceOver.
+1. **PREVIEW:** a recessed tray (radius 26, padding 14) with Today's buttons in miniature: capsules 44 tall, glyph 20, `pillLabel`, 10 gap, two columns, laid out as Today (quick-log addendum §5.1). Decorative: hidden from VoiceOver.
 2. **SHOWN ON TODAY:** one tray, one row per button in the user's order: Bottle, Diaper, Nursing, Pump by default. Each row: glyph chip, title, switch, reorder handle. A hidden row shows subtitle "Hidden" and its chip at 45% opacity; the title keeps full contrast.
 3. **Footnote:** "Hidden buttons also leave the Quick log widget. Timeline and Siri can still log them."
 
@@ -178,7 +178,7 @@ Rules:
 - At least one button stays shown. Disable the last shown button's switch.
 - A running session always shows its Stop in its slot, even if its button is hidden (pump addendum §2).
 - Reorder: drag the handle. Implementer's call between `List` with `.onMove` and a custom drag; keep the Pebble rows.
-- Today's grid fills two columns in the user's order. An odd last button spans both columns.
+- Today's grid: slots are pairs in the user's order. A hidden button's row partner spans its row; two or fewer shown sit in one row ([quick-log addendum](quick-log-addendum.md) §5.1, owner D9).
 - **Amends pump addendum §2** ("each slot belongs to its session; nothing moves between slots"): slots follow the user's order. A Stop still replaces its own session's button in place, and nothing moves while a session runs.
 
 ## 8. Time shortcuts page
@@ -186,8 +186,10 @@ Rules:
 Pushed from Customize. Inline title "Time shortcuts", system back button. Mockups: `mockups/settings/time-shortcuts-light.png`, `-night`.
 
 1. **SHORTCUTS:** one tray, three rows. Chip shows the number (1, 2, 3) in `chipGlyph`, 17 Bold. Title "Shortcut 1" to "Shortcut 3". Trailing pill menu: "5 min ago", "15 min ago", "30 min ago".
-2. **Footnote:** "Shown when you log. Sorted shortest first."
-3. **LONG-PRESS:** one row: chip `circle.dashed` (final glyph follows the Radial quick log round), title "Time ring", subtitle "Hold a log button to pick a time", switch (`timeRingEnabled`), default on.
+2. **Footnote:** "Used by the time ring. Sorted shortest first."
+3. **LONG-PRESS:** one row: chip `circle.dashed`, title "Time ring", subtitle "Hold a log button to pick a time", switch (`timeRingEnabled`), default on.
+
+These values feed the radial time ring only ([quick-log addendum](quick-log-addendum.md) §3.2, D14). Log sheets use the WHEN stepper with a fixed 5 min step (§4.1 there). While Time ring is off, the SHORTCUTS rows are disabled (opacity 0.42) and keep their values.
 
 Menu values: 1, 2, 5, 10, 15, 20, 30, 45 min, 1 h, 1 h 30 min, 2 h. No duplicates: a value already used by another shortcut is disabled in the menu. After a change, re-sort shortest first.
 
@@ -306,7 +308,7 @@ No new colors. The switch reuses existing tokens (section 5). The implementation
 | Estimate | "Show next feed estimate", "Feed interval", "Automatic", "Estimates the next feed from the last 48 hours of feed logs." |
 | Customize | "Log buttons", "Time shortcuts", "5, 15, 30 min ago. Ring on." |
 | Log buttons page | "Preview", "Shown on Today", "Hidden", "Hidden buttons also leave the Quick log widget. Timeline and Siri can still log them." |
-| Time shortcuts page | "Shortcuts", "Shortcut 1", "5 min ago", "Shown when you log. Sorted shortest first.", "Long-press", "Time ring", "Hold a log button to pick a time" |
+| Time shortcuts page | "Shortcuts", "Shortcut 1", "5 min ago", "Used by the time ring. Sorted shortest first.", "Long-press", "Time ring", "Hold a log button to pick a time" |
 | About | "Version", "Account", "Sync", "Off", "Last backup", "Copy diagnostics", "Copied" |
 
 The Sync off-while-sharing confirmation reuses the #408 Leave copy.
