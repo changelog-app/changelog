@@ -1,4 +1,5 @@
-"""Factory-opened ideas the planner accepts: daily canary, Swift CodeQL findings, Agent QA findings. Exact shape only."""
+"""Factory-opened ideas the planner accepts: daily canary, Swift CodeQL findings, red main, Agent QA findings. Exact
+shape only."""
 
 import re
 
@@ -122,6 +123,40 @@ def finding(issue):
     return rule, path
 
 
+# Owner test-time plan A (coordinator 2026-12-19): a red `main` CI run opens one top-priority fix idea.
+UNBLOCKER, JOBS = "factory:unblocker", ("ci-core", "ci-ios-test", "ci-ios-screens")
+RED = re.compile(r"<!-- factory-main-red:v1:([a-f0-9]{40}):([1-9]\d{0,15}):([a-z-]+(?:,[a-z-]+)*) -->\Z")
+
+
+def red_title(sha):
+    return f"Fix red main CI at {sha[:7]}"
+
+
+def red_body(sha, run, jobs):
+    return "\n\n".join([
+        "### Problem", f"`main` CI at `{sha}` failed {', '.join(f'`{job}`' for job in jobs)} in CI run {run}.",
+        "### Desired outcome", "`main` CI passes again.",
+        "### Acceptance criteria",
+        f"- Fix the cause of the failures in CI run {run}; never skip, disable or loosen a test.\n"
+        "- A flaky test becomes deterministic.",
+        "### Sensitive areas", "\n".join(f"- [ ] {area}" for area in SENSITIVE),
+        f"<!-- factory-main-red:v1:{sha}:{run}:{','.join(jobs)} -->",
+    ])
+
+
+def main_red(issue):
+    """(sha, run) of a verified controller-opened red-main fix idea, else None."""
+    match = RED.search(issue.get("body") or "") if isinstance(issue, dict) else None
+    user = issue.get("user") or {} if match else {}
+    jobs = match[3].split(",") if match else []
+    if (not match or "pull_request" in issue or jobs != sorted(set(jobs) & set(JOBS))
+            or (user.get("id"), user.get("login"), user.get("type")) != (APP_ID, APP_LOGIN, "Bot")
+            or UNBLOCKER not in {label.get("name") for label in issue.get("labels") or []}
+            or (issue.get("title"), issue.get("body")) != (red_title(match[1]), red_body(match[1], match[2], jobs))):
+        return None
+    return match[1], int(match[2])
+
+
 def qa_finding(issue, runs):
     """Flow of a judge-filed QA idea whose judge and QA runs verify on main, else None. `runs(id)` reads a run."""
     user = issue.get("user") or {} if isinstance(issue, dict) else {}
@@ -146,7 +181,7 @@ def qa_finding(issue, runs):
 
 
 def verified(issue, runs=None):
-    if canary_day(issue) is not None or ios_canary_day(issue) is not None or finding(issue) is not None:
+    if any(check(issue) is not None for check in (canary_day, ios_canary_day, finding, main_red)):
         return True
     return runs is not None and qa_finding(issue, runs) is not None
 
