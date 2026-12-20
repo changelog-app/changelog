@@ -243,19 +243,16 @@ extension PebbleRoot {
   private func showSavedBanner() async {
     guard case .saved(let event) = store.banner else { return }
     let minutes = store.radialMinutes(for: event.id)
-    let receipt = minutes.map { RadialReceipt(event: event, minutes: $0) }
     if scenePhase == .active {
-      AccessibilityNotification.Announcement(
-        receipt?.announcement
-          ?? event.saveAnnouncement(summary: store.summary, resumedNursing: store.resumedNursing)
-      ).post()
+      AccessibilityNotification.Announcement(store.savedAnnouncement(for: event, minutes: minutes))
+        .post()
     }
     #if DEBUG && targetEnvironment(simulator)
       if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
     #endif
     do {
       let delay: Duration =
-        if case .nursingStop = event.kind { .seconds(8) } else { .seconds(receipt == nil ? 4 : 8) }
+        if case .nursingStop = event.kind { .seconds(8) } else { .seconds(minutes == nil ? 4 : 8) }
       try await Task.sleep(for: delay)
       store.dismissSaved(event.id)
     } catch {}
