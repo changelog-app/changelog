@@ -7,6 +7,7 @@ The tokens in `pebble-tokens.json` are the source of truth for values; this file
 Pumping, concurrent nursing and pumping timers, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
 Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, Timeline only.
+Lock Screen widgets (Care times, Last feed, Last diaper, Next feed estimate) are in [`lock-screen-addendum.md`](lock-screen-addendum.md), which replaces §11 "Lock Screen widgets". Owner decision 2026-12-20 (#79): glyph + time circulars; times show while locked.
 Settings layout, rows and controls, the Sync with caregivers switch and the Customize pages are in [`settings-addendum.md`](settings-addendum.md), which overrides §10 "Settings" where they differ. Owner decision 2026-12-19: variant B "Grouped trays".
 Quick log shortcuts (the radial ring on Today's log buttons, the WHEN stepper in log sheets, hidden log buttons and the "+" picker) are in [`quick-log-addendum.md`](quick-log-addendum.md), which overrides this file and the pump addendum where they differ. Owner decision 2026-12-19: ring T2 "Slim band".
 
@@ -490,12 +491,11 @@ Use whole minutes, never seconds or an estimate countdown.
 Quick log has [small and medium layouts](widgets-addendum.md#6-quick-log-360).
 Bottle opens Today for amount entry. Other buttons log directly, including in locked StandBy.
 
-### Lock Screen widget (accessoryRectangular)
-- Opt-in through the widget gallery. System rendered, no glyphs. Two rows:
-  - "Feed started" and elapsed time, or "Last feed" and time ago.
-  - "Last change" / "8 min ago".
-- Mark the values `.privacySensitive()`, so they redact when the user has turned on hiding data on the locked screen.
-- Keep feed details, estimates, totals and recent entries off the Lock Screen.
+### Lock Screen widgets
+Care times (rectangular: heads over a small day line) and Last feed, Last diaper and
+Next feed estimate (circular, inline) follow [`lock-screen-addendum.md`](lock-screen-addendum.md).
+Opt-in through the widget gallery. Times only, shown while locked. Whole minutes.
+No feed or diaper kind, side, amounts, totals or names. The estimate stays dashed and "around".
 
 ### Timer Live Activity
 - Lock Screen and Dynamic Island: show elapsed time, including seconds. Stop counting
