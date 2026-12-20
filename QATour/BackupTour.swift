@@ -8,7 +8,7 @@ extension ShippedFlowsTests {
     tour.step("backup-export") {
       try tour.press(app.buttons["logDiaper"])
       try tour.press(app.buttons["Dirty"])
-      try tour.require(tour.banner("Dirty diaper saved on this iPhone"))
+      try tour.require(tour.banner("Dirty diaper saved"))
       try openBackupExport(tour)
       try tour.require(tour.element("backupExportNotice"))
       try tour.require(app.buttons["backupShare"])
@@ -145,7 +145,7 @@ extension QATourTests {
     step("backup-export-sheet", flow: "backup") {
       press(app.buttons["logDiaper"])
       press(app.buttons["Dirty"])
-      assertSaved("Dirty diaper saved on this iPhone")
+      assertSaved("Dirty diaper saved")
       openBackupFromSettings("settingsExport")
       XCTAssertTrue(app.buttons["backupShare"].waitForExistence(timeout: 10))
       XCTAssertEqual(element("backupCount").label, "1 event")

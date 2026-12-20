@@ -23,7 +23,7 @@ extension ShippedFlowsTests {
         try tour.press(app.buttons["amountChip2"])
         tour.preserveEvidence()
         try tour.press(app.buttons["addPumpAmount"])
-        try tour.require(tour.banner("Pump amount saved on this iPhone"))
+        try tour.require(tour.banner("Pump amount saved"))
         try tour.press(tour.tab("Timeline"))
         // Timeline exposes the spoken form of the visual title “Pump, 2 fl oz”.
         try tour.require(tour.row("Pump, 2 fluid ounces"))

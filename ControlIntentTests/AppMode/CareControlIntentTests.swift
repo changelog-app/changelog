@@ -97,7 +97,7 @@ struct CareControlIntentTests {
     defer { fixture.cleanUp() }
     let env = fixture.env
     let started = try await nursing(true).reply(env: env)
-    #expect(started == "Feed saved on this iPhone.")
+    #expect(started == "Feed saved.")
     let duplicate = try await nursing(true).reply(env: env)
     #expect(duplicate == "A feed is already running.")
     let starts = try await env.journal.load()
@@ -106,7 +106,7 @@ struct CareControlIntentTests {
 
     let stopped = try await nursing(false).reply(env: env)
     let idle = try await nursing(false).reply(env: env)
-    #expect(stopped == "Feed saved on this iPhone.")
+    #expect(stopped == "Feed saved.")
     #expect(idle == "No feed is running.")
     let events = try await env.journal.load()
     #expect(events.first == first)
@@ -147,7 +147,7 @@ struct CareControlIntentTests {
     let intent = try #require(configuration.action)
     let expectedKind = try #require(DiaperKind(rawValue: kind.rawValue))
     let reply = try await intent.reply(env: fixture.env)
-    #expect(reply == "\(kind.rawValue.capitalized) diaper saved on this iPhone.")
+    #expect(reply == "\(kind.rawValue.capitalized) diaper saved.")
     let events = try await fixture.env.journal.load()
     #expect(events.map(\.kind) == [.diaper(expectedKind)])
     #expect(fixture.flags.writes == [false])
