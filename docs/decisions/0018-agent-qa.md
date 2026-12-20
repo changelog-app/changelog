@@ -26,7 +26,10 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   `report.md`, PNGs. `check` validates the schema; never blocks merges.
 - Coverage (coordinator 2026-12-16): `.github/agent-qa/areas.json` lists
   areas; each shipped `docs/PRODUCT.md` item maps to one (test-pinned), plus
-  cross-cutting checks. Every flow names its `area`. Step `Order coverage`
+  cross-cutting checks. Every flow names its `area`. App switcher privacy
+  moved to the nightly QA tour (coordinator 2026-12-19): `ui_swipe` has no
+  hold, so the switcher never opened in 14 days; #147 counts it only when
+  both light privacy steps passed. Step `Order coverage`
   reads `agent-qa-report` artifacts (`report.json` only, 14 days) of verified
   earlier runs and lists areas never or least recently covered first; agent
   works down the list in its 25 min budget, unreached = `not covered` (time

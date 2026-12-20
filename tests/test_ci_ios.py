@@ -165,8 +165,8 @@ printf '%s\\n' "$@" >> build-args
         else:
             build, checks = build + ["CODE_SIGNING_ALLOWED=NO"], []
         common = [*build, "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2"]
-        # Build, then boot without waiting on data migration (stub fails on bootstatus); then test.
-        head = [*build, "build-for-testing", *checks, "boot"]
+        # Boot while building (coordinator 2026-12-19: migration overlaps the build), no bootstatus wait; then test.
+        head = ["boot", *build, "build-for-testing", *checks]
         self.assertEqual(args[:len(head)], head)
         return common, args[len(head):]
 
@@ -293,11 +293,13 @@ printf '%s\\n' "$@" >> build-args
         result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(args[-2:], ["build-for-testing", "boot"])
+        self.assertEqual((args[0], args[-1]), ("boot", "build-for-testing"))
+        self.assertNotIn("test-without-building", args)
         result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True, shard="screens")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(args[-2:], ["entitlements ChangelogWidgets", "boot"])
+        self.assertEqual((args[0], args[-1]), ("boot", "entitlements ChangelogWidgets"))
+        self.assertNotIn("test-without-building", args)
 
     def test_retries_then_uses_first_available_ios_iphone(self):
         fallback = phone("iPhone 16", 1)

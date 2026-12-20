@@ -63,8 +63,12 @@ pick_simulator() {
   done
 }
 
+# Fast fail (coordinator 2026-12-19): stop at a test's last failed attempt, or once the sibling shard failed.
+xcfail="$(dirname "${BASH_SOURCE[0]}")/xcfail.py"
+
 run_shard() {
   local shard="$1"
+  export SHARD="$shard"
   pick_simulator
   IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
   echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
@@ -79,9 +83,10 @@ run_shard() {
   if [[ "${CAPTURE_QUICK_LOG:-}" != true ]]; then
     [[ "$shard" == test ]] || { echo "::error::ci-ios-screens captures on pull requests and main only." >&2; exit 1; }
     # Merge group: the PR round's area selection (step 5); capture tests skip themselves here.
-    local skips=(QATour) name
+    local skips=() name
     while IFS= read -r name; do skips+=("QuickLogUITests/$name"); done < <(unselected_tests)
-    xcodebuild "${build_args[@]}" "${skips[@]/#/-skip-testing:}" build test
+    python3 -I "$xcfail" 1 xcodebuild "${build_args[@]}" -skip-testing:QATour \
+      ${skips[@]+"${skips[@]/#/-skip-testing:}"} build test
     return
   fi
   # The image's phone has never run this app on an ephemeral runner: fresh for the journal.
@@ -89,48 +94,46 @@ run_shard() {
   # Fresh-simulator UI launch can time out on busy runners (#214): retry a failed test once.
   # PR runs only; merge group and main push stay single-shot.
   result_args=(-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2)
-  # Build first, then boot; tests start while data migration finishes (build 1.5 min uncontended; first
-  # UI test still waits ~7-11 min for migration per runner, runs 49780087643, 49794305943).
+  # Boot while building (coordinator 2026-12-19, step 2): the first UI test waited ~6 min after a 3-min cached
+  # build for data migration (run 50553359416); booting first overlaps the two.
+  xcrun simctl boot "$sim_udid" &
+  booting=$!
   xcodebuild "${build_args[@]}" build-for-testing
   if [[ "$shard" == screens ]]; then
     check_app_group "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app"
   fi
-  xcrun simctl boot "$sim_udid"
+  wait "$booting"
   xcrun simctl ui "$sim_udid" appearance light
   # Night runs here: with both night tests in screens, #333 run 49835436960 took test 15.5 min, screens 27.9;
   # widgets add ~1.5 min (#313 run 49762571216).
   if [[ "$shard" == test ]]; then
     local skips=("$night_ax_test" "${dark_tests[@]}" "$contrast_test") name
     while IFS= read -r name; do skips+=("QuickLogUITests/$name"); done < <(unselected_tests)
-    xcodebuild "${build_args[@]}" "${result_args[@]}" "${skips[@]/#/-skip-testing:}" -skip-testing:QATour \
-      -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${skips[@]/#/-skip-testing:}" \
+      -skip-testing:QATour -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
     return
   fi
-  contrast_status=0
   if [[ "${FULL:-}" == true ]]; then
     # Night-AX first: its retry absorbs the fresh-simulator launch timeout (#214; #333 run 49835436960 failed the
     # first launch at 74 s), which the unretried widget pass cannot.
-    xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$night_ax_test" \
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$night_ax_test" \
       -resultBundlePath "$RUNNER_TEMP/QuickLogNightAX.xcresult" test-without-building
     xcrun simctl ui "$sim_udid" appearance dark
-    xcodebuild "${build_args[@]}" "${result_args[@]}" "${dark_tests[@]/#/-only-testing:}" \
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${dark_tests[@]/#/-only-testing:}" \
       -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
     xcrun simctl ui "$sim_udid" increase_contrast enabled
     TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
-      xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
-        -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building || contrast_status=$?
+      python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
+        -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
     xcrun simctl ui "$sim_udid" increase_contrast disabled
     # Widgets last: after the widget test switched appearance on SpringBoard, every later app launch stayed light
     # (dark background red 241-243; runs 49981680020, 49992068582). Once: each extra fresh simulator costs a
     # 7-11 min migration. No retry: a second attempt finds them placed.
     xcrun simctl ui "$sim_udid" appearance light
   fi
-  widget_status=0
-  TEST_RUNNER_FRESH_WIDGET_SIMULATOR=1 xcodebuild "${build_args[@]}" -parallel-testing-enabled NO \
+  TEST_RUNNER_FRESH_WIDGET_SIMULATOR=1 python3 -I "$xcfail" 1 xcodebuild "${build_args[@]}" -parallel-testing-enabled NO \
     -only-testing:QuickLogUITests/WidgetScreenshotTests \
-    -resultBundlePath "$RUNNER_TEMP/Widget.xcresult" test-without-building || widget_status=$?
-  if [[ "$contrast_status" != 0 ]]; then return "$contrast_status"; fi
-  return "$widget_status"
+    -resultBundlePath "$RUNNER_TEMP/Widget.xcresult" test-without-building
 }
 
 extract() {

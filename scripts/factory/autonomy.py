@@ -9,8 +9,10 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-from .canary import (APP_LOGIN, FILE, FINDING_LABEL, IOS_MARKER, LABEL, MARKER, NOTE, RULE, body, canary_day, finding,
-                     finding_body, finding_title, ios_body, ios_canary_day, ios_title, title)
+from .canary import (APP_LOGIN, FILE, FINDING_LABEL, IOS_MARKER, JOBS, LABEL, MARKER, NOTE, RULE, UNBLOCKER, body,
+                     canary_day, finding, finding_body, finding_title, ios_body, ios_canary_day, ios_title, main_red,
+                     red_body, red_title, title)
+from . import guardrail_report
 from .health_cards import card
 from . import qa_judge
 from .metrics import recent_human_dispatches
@@ -166,6 +168,70 @@ def open_findings(repo, limit=5):
     return opened
 
 
+def verdicts(root, run):
+    """{job: red} for required jobs that finished in this attempt. Superseded (never started) jobs give none; a
+    cancel with steps counts only on its timeout annotation."""
+    found = {}
+    for job in api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]:
+        if job["name"] not in JOBS:
+            continue
+        if job["conclusion"] in ("success", "failure", "timed_out"):
+            found[job["name"]] = job["conclusion"] != "success"
+        elif job["conclusion"] == "cancelled" and job["steps"] and any(
+                guardrail_report.TIMEOUT in str(note.get("message") or "")
+                for note in api(f"{root}/check-runs/{job['id']}/annotations?per_page=50")):
+            found[job["name"]] = True
+    return found
+
+
+def red_main(repo):
+    """(sha, run, red jobs) of the newest main push CI run with a red required job that no newer run passed, unless
+    those failures are CI infra (`guardrail_report.infra`; starved runs re-run in `rerun_main`). Else None."""
+    root, seen = f"repos/{repo}", set()
+    for done in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=10")[
+            "workflow_runs"]:
+        if ((done["path"], done["head_branch"], done["event"]) != (CI, "main", "push")
+                or not re.fullmatch(SHA, done["head_sha"])):
+            raise ValueError("Unexpected CI run")
+        found = verdicts(root, done)
+        red = sorted(job for job, bad in found.items() if bad and job not in seen)
+        if red:
+            return None if guardrail_report.infra(lambda _, path: api(f"{root}/{path}"), done) else (
+                done["head_sha"], done["id"], red)
+        seen |= found.keys()
+        if seen >= set(JOBS):
+            return None
+    return None
+
+
+def open_red_main(repo):
+    """Owner test-time plan A (coordinator 2026-12-19): a red `main` run opens one App-opened `factory:unblocker` fix
+    idea (assignment takes it first) and one #147 line. One open at a time; never twice for a SHA."""
+    root, red = f"repos/{repo}", red_main(repo)
+    if not red or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+        return None
+    sha, run_id, jobs = red
+    rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&labels={quote(UNBLOCKER)}&state=all&per_page=100",
+               paginate=True)
+    known = [(row["state"], found) for row in rows if (found := main_red(row))]
+    if any(state == "open" or found[0] == sha for state, found in known):
+        return None
+    issue = app_write("POST", f"{root}/issues", {"title": red_title(sha), "body": red_body(sha, run_id, jobs),
+                                                 "labels": [UNBLOCKER]})
+    if main_red(issue) != (sha, run_id):
+        raise RuntimeError("Red main idea not verified")
+    post(repo, STATUS, f"`main` CI red at {sha[:7]} ({', '.join(jobs)}, run {run_id}): opened top-priority fix idea "
+                       f"#{issue['number']}.\n\n<!-- factory-main-red:v1:{sha} -->")
+    return issue["number"]
+
+
+def main_ci(event, payload):
+    """This wake is a completed `main` push CI run."""
+    done = payload.get("workflow_run") or {}
+    return event == "workflow_run" and (done.get("path"), done.get("event"), done.get("head_branch")) == (
+        CI, "push", "main")
+
+
 def dispatch_agent_qa(repo, now):
     """Sweep wake, once per UTC day: run Agent QA when App/ or Packages/ changed on main since the last run.
     Event-driven one-shot (ADR 0018), not polling; its run dispatches the judge."""
@@ -220,14 +286,32 @@ def nightly(repo, now, sweep):
     return "dispatched" if dispatched else "ok"
 
 
-def qa_age(repo, now, covered=qa_judge.covered):
+# Coordinator 2026-12-19: app-switcher privacy left Agent QA (its tools cannot open the switcher). It counts only when
+# both light privacy steps passed in the shipped tour; skipped, uncovered or aborted steps never count.
+SWITCHER = {"privacy-today", "privacy-bottle"}
+
+
+def switcher(root, runs, fetch):
+    for done in runs:
+        found = [x for x in api(f"{root}/actions/runs/{done['id']}/artifacts?per_page=100")["artifacts"]
+                 if x["name"] == "qa-tour-shipped-manifest" and not x["expired"]]
+        if found:
+            with fetch(found[0]) as bundle:
+                steps = json.loads(bundle.read("manifest.json"))["steps"]
+            if {s["id"] for s in steps if s.get("mode") == "light" and s.get("status") == "passed"} >= SWITCHER:
+                return f"{done['updated_at'][:16]}Z (run {done['id']})"
+    return f"not in the last {len(runs)} nightly runs"
+
+
+def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
     """Factory review 2026-12-18: green nightly runs overstated QA coverage (Agent QA reached 2 of 14 areas). One #147
     line per UTC day: the last passing QA tour and Agent QA coverage age, oldest areas first."""
     marker = f"<!-- factory-qa-age:v1:{now.date().isoformat()} -->"
     if any(marker in c["body"] for c in bot_comments(repo, STATUS)):
         return "ok"
     root, tour = f"repos/{repo}", "none in the last 10 nightly runs"
-    for done in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=10")["workflow_runs"]:
+    runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=10")["workflow_runs"]
+    for done in runs:
         jobs = api(f"{root}/actions/runs/{done['id']}/attempts/{done['run_attempt']}/jobs?per_page=100")["jobs"]
         if any(job["name"] == "qa-tour" and job["conclusion"] == "success" for job in jobs):
             tour = f"{done['updated_at'][:16]}Z (run {done['id']})"
@@ -238,7 +322,8 @@ def qa_age(repo, now, covered=qa_judge.covered):
     paused = json.loads(Path(".github/factory/qa-tour.json").read_text())["paused"]
     # Coordinator 2026-12-19: nightly tour runs light and AX5 only; keep the gap visible daily.
     gap = (f" Tour modes {'/'.join(paused['modes'])} paused: {paused['why']} (#{paused['until']})." if paused["modes"] else "")
-    post(repo, STATUS, f"QA evidence: last passing QA tour {tour}.{gap} Agent QA covered {len(seen)} of {len(listed)} "
+    post(repo, STATUS, f"QA evidence: last passing QA tour {tour}.{gap} App switcher privacy (tour steps) last passed "
+                       f"{switcher(root, runs, fetch)}. Agent QA covered {len(seen)} of {len(listed)} "
                        f"areas in {qa_judge.KEEP} days; oldest: {', '.join(oldest)}.\n\n{marker}")
     return "posted"
 
@@ -309,7 +394,7 @@ TEMPLATES = [re.compile(p) for p in (
     r"Batched into #[1-9]\d*'s Copilot task \(factory\)\.\n\n<!-- factory-batch:v1:[1-9]\d* -->")]
 RETRY = re.compile(rf"(?s)(@copilot .*)\n\n<!-- factory-copilot-retry:v1:{SHA} -->")
 COPILOT_APP = 1143301
-CONTROLLER = ".github/workflows/factory-controller.yml"
+CONTROLLER, CI = ".github/workflows/factory-controller.yml", ".github/workflows/ci.yml"
 
 
 def controller_assigned(repo, n, when, logs):
@@ -496,6 +581,13 @@ def main(argv):
         print(f"CodeQL ideas opened: {open_findings(repo)}")
     except ERRORS:
         print("::warning::CodeQL finding ideas skipped.")
+    try:
+        with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
+            payload = json.load(source)
+        if os.environ.get("SWEEP") == "true" or main_ci(os.environ.get("EVENT"), payload):
+            print(f"Red main fix idea: {open_red_main(repo)}")
+    except ERRORS:
+        print("::warning::Red main check skipped.")
     try:
         if os.environ.get("SWEEP") == "true":
             print(f"Agent QA dispatched at: {dispatch_agent_qa(repo, now)}")
