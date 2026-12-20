@@ -1,5 +1,13 @@
 import Foundation
 
+extension Journal {
+  static func validateSessionTime(_ event: CareEvent, timeline: Timeline, now: Date) throws {
+    let rejection = CorrectionValidator.shortcutError(
+      for: event, timeline: timeline, now: now, requiresElapsedTime: false)
+    if let rejection { throw JournalError.invalidCorrection(rejection.error) }
+  }
+}
+
 public enum CorrectionError: Error, Equatable, Sendable {
   case endBeforeStart, inFuture, overlapsNursing, overlapsPump, unknownEntry, entryChanged
   case kindMismatch, invalidGrowth, invalidNote
@@ -28,8 +36,8 @@ public enum CorrectionValidator {
     }
   }
 
-  public static func backdateRejection(
-    for event: CareEvent, timeline: Timeline, now: Date
+  public static func shortcutError(
+    for event: CareEvent, timeline: Timeline, now: Date, requiresElapsedTime: Bool = true
   ) -> BackdateRejection? {
     if event.date > CareEvent.roundedDate(now) {
       return BackdateRejection(error: .inFuture, boundary: nil)
@@ -51,9 +59,13 @@ public enum CorrectionValidator {
       case (.nursingStop, .nursing), (.pumpStop, .pumping): break
       default: return nil
       }
-      let latestSwitch = timeline.nursingSwitches(for: id).last?.date
-      let boundary = max(session.start, latestSwitch ?? session.start)
-      if event.date <= boundary {
+      // A concurrent correction can move the start after an ordinary stop's timestamp.
+      // Keep the existing clamp for that race. Radial choices use the visible start.
+      let start =
+        requiresElapsedTime
+        ? session.start : min(session.start, timeline.recordedStart(for: id) ?? session.start)
+      let boundary = max(start, timeline.nursingSwitches(for: id).last?.date ?? start)
+      if event.date < boundary || (requiresElapsedTime && event.date == boundary) {
         return BackdateRejection(error: .endBeforeStart, boundary: boundary)
       }
       return nil

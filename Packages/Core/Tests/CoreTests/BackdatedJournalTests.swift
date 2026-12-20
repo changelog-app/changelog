@@ -13,21 +13,21 @@ struct BackdatedJournalTests {
       let end = CareEvent(date: now - 10 * 60, kind: .nursingStop(startID: start.id))
       let draft = CareEvent(date: now - 15 * 60, kind: .nursingStart(side: .right))
       #expect(
-        CorrectionValidator.backdateRejection(for: draft, timeline: .init(events: []), now: now)
+        CorrectionValidator.shortcutError(for: draft, timeline: .init(events: []), now: now)
           == nil)
       try await journal.append(start)
       try await journal.append(end)
       let timeline = try await Timeline(events: journal.load())
-      let rejection = CorrectionValidator.backdateRejection(
+      let rejection = CorrectionValidator.shortcutError(
         for: draft, timeline: timeline, now: now)
       #expect(rejection?.error == .overlapsNursing)
       #expect(rejection?.boundary == end.date)
       await #expect(throws: JournalError.invalidCorrection(.overlapsNursing)) {
-        try await journal.append(draft, validatingBackdate: true)
+        try await journal.append(draft)
       }
       #expect(try await journal.load() == [start, end])
       let after = CareEvent(date: end.date, kind: draft.kind)
-      #expect(try await journal.append(after, validatingBackdate: true) == .saved)
+      #expect(try await journal.append(after) == .saved)
     }
   }
 
@@ -46,17 +46,17 @@ struct BackdatedJournalTests {
       ] {
         for time in [boundary - 1, boundary] {
           let draft = CareEvent(date: time, kind: kind)
-          let rejection = CorrectionValidator.backdateRejection(
+          let rejection = CorrectionValidator.shortcutError(
             for: draft, timeline: timeline, now: now)
           #expect(rejection?.error == .endBeforeStart)
           #expect(rejection?.boundary == boundary)
-          await #expect(throws: JournalError.invalidCorrection(.endBeforeStart)) {
-            try await journal.append(draft, validatingBackdate: true)
+          if time < boundary {
+            await #expect(throws: JournalError.invalidCorrection(.endBeforeStart)) {
+              try await journal.append(draft)
+            }
           }
         }
-        #expect(
-          try await journal.append(
-            CareEvent(date: boundary + 1, kind: kind), validatingBackdate: true) == .saved)
+        #expect(try await journal.append(CareEvent(date: boundary, kind: kind)) == .saved)
       }
       #expect(try await journal.load().count == 5)
     }
@@ -70,17 +70,19 @@ struct BackdatedJournalTests {
       let kind = CareEvent.Kind.pump(amount: Volume(value: 3, unit: .fluidOunces), duration: nil)
       let inside = CareEvent(date: now - 15 * 60, kind: kind)
       try await journal.append(pump)
-      await #expect(throws: JournalError.invalidCorrection(.overlapsPump)) {
-        try await journal.append(inside, validatingBackdate: true)
-      }
+      let openTimeline = try await Timeline(events: journal.load())
+      #expect(
+        CorrectionValidator.shortcutError(for: inside, timeline: openTimeline, now: now)?.error
+          == .overlapsPump)
       try await journal.append(end)
-      await #expect(throws: JournalError.invalidCorrection(.overlapsPump)) {
-        try await journal.append(inside, validatingBackdate: true)
-      }
+      let closedTimeline = try await Timeline(events: journal.load())
+      #expect(
+        CorrectionValidator.shortcutError(for: inside, timeline: closedTimeline, now: now)?.error
+          == .overlapsPump)
       #expect(try await journal.load() == [pump, end])
       #expect(
         try await journal.append(
-          CareEvent(date: end.date, kind: kind), validatingBackdate: true) == .saved)
+          CareEvent(date: end.date, kind: kind)) == .saved)
       #expect(try await journal.append(inside) == .saved)
     }
   }
@@ -92,7 +94,7 @@ struct BackdatedJournalTests {
         CareEvent(date: now - 10 * 60, kind: .nursingStart(side: .left)),
         CareEvent(date: now - 5 * 60, kind: .pumpStart),
       ]
-      for event in starts { try await journal.append(event, validatingBackdate: true) }
+      for event in starts { try await journal.append(event) }
       let events = try await journal.load()
       #expect(Timeline(events: events).openSessions.count == 2)
       for event in starts {

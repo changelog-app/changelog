@@ -108,20 +108,20 @@ struct RadialSavedBanner: View {
         .padding(.horizontal, 10)
         .frame(minWidth: 44, minHeight: 44)
     }
-
-    struct FailedEntryBanners: View {
-      let store: QuickLogStore
-
-      var body: some View {
-        ForEach(store.failures.reversed()) { event in
-          QuickLogBanner(
-            banner: .failed(event), phase: store.phase,
-            discard: { Task { await store.discard(event.id) } },
-            retry: { Task { _ = await store.retry(event.id) } })
-        }
-      }
-    }
     .buttonStyle(PebbleButtonStyle())
-      .accessibilityIdentifier(id)
+    .accessibilityIdentifier(id)
+  }
+}
+
+struct FailedEntryBanners: View {
+  let store: QuickLogStore
+
+  var body: some View {
+    ForEach(store.failures.reversed()) { event in
+      QuickLogBanner(
+        banner: .failed(event), phase: store.phase,
+        discard: { Task { await store.discard(event.id) } },
+        retry: { Task { _ = await store.retry(event.id) } })
+    }
   }
 }

@@ -214,8 +214,7 @@ enum CareLog {
   }
 
   static func commit(
-    _ event: CareEvent, expecting value: Entry? = nil, validatingBackdate: Bool = false,
-    journal: isolated Journal,
+    _ event: CareEvent, expecting value: Entry? = nil, journal: isolated Journal,
     publisher: SnapshotPublisher = .live,
     protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
   ) async -> CommitResult {
@@ -226,8 +225,7 @@ enum CareLog {
           let fault = SyntheticSaveScenario.current?.takeFault(for: event, in: journal)
           if fault == .beforeAppend { return .notConfirmed }
         #endif
-        let outcome = try journal.append(
-          event, expecting: value, validatingBackdate: validatingBackdate)
+        let outcome = try journal.append(event, expecting: value)
         #if DEBUG && targetEnvironment(simulator)
           if fault == .afterAppend { return .notConfirmed }
         #endif

@@ -1,7 +1,6 @@
 import Core
 import SwiftUI
-
-private typealias LogSlotSelection = (@escaping () -> Void) -> Void
+import UIKit
 
 enum QuickLogSheet: Identifiable {
   case bottle, pump
@@ -86,16 +85,14 @@ struct QuickLogActions: View {
 
   private var diaper: some View {
     let face = SlotFace(title: "Diaper", glyph: "glyph-diaper")
-    return LogSlotPopover(slot: .diaper, store: store, face: face) { select in
-      ForEach(DiaperKind.allCases, id: \.self) { kind in
-        Button(kind.rawValue.capitalized) {
-          select { Task { _ = await store.save(.diaper(kind)) } }
-        }
-      }
-    }
-    .buttonStyle(PebbleButtonStyle())
-    .accessibilityLabel("Log diaper")
-    .accessibilityIdentifier("logDiaper")
+    return RadialMenuSlot(
+      slot: .diaper, store: store, face: face, label: "Log diaper", id: "logDiaper",
+      menu: UIMenu(
+        children: DiaperKind.allCases.map { kind in
+          UIAction(title: kind.rawValue.capitalized) { _ in
+            Task { _ = await store.save(.diaper(kind)) }
+          }
+        }))
   }
 
   private var nursing: some View {
@@ -164,7 +161,6 @@ struct SessionSlot: View {
 
   @Environment(\.pebbleMode) private var mode
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.radialInteraction) private var radial
   @AccessibilityFocusState private var stopFocused: Bool
 
   private var open: CareEvent? {
@@ -203,47 +199,31 @@ struct SessionSlot: View {
         .transition(.opacity)
       } else {
         let face = SlotFace(title: title, glyph: glyph, accessory: accessory)
-        Group {
-          if radial != nil {
-            LogSlotPopover(slot: kind == .nursing ? .nursing : .pump, store: store, face: face) {
-              menuItems(select: $0)
-            }
-          } else {
-            Menu {
-              menuItems(select: { $0() })
-            } label: {
-              face
-            }
-          }
-        }
-        .modifier(SessionMenuStyle(outlined: accessory))
-        .accessibilityLabel(kind == .nursing ? "Start nursing" : "Pump")
-        .accessibilityHint(kind == .nursing ? "" : "Start pumping or log a past pump")
-        .accessibilityIdentifier(kind == .nursing ? "logNursing" : "logPump")
+        RadialMenuSlot(
+          slot: kind == .nursing ? .nursing : .pump, store: store, face: face,
+          label: kind == .nursing ? "Start nursing" : "Pump",
+          id: kind == .nursing ? "logNursing" : "logPump", menu: nativeMenu
+        )
         .transition(.opacity)
       }
     }
     .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: open?.id)
   }
 
-  @ViewBuilder private func menuItems(select: @escaping LogSlotSelection) -> some View {
+  private var nativeMenu: UIMenu {
     if kind == .nursing {
-      ForEach(Side.allCases, id: \.self) { side in
-        Button(side.rawValue.capitalized) {
-          select { save(.nursingStart(side: side)) }
-        }
-      }
-      Button("No side") {
-        select { save(.nursingStart(side: nil)) }
-      }
-    } else {
-      Button("Start pumping", systemImage: "play.fill") {
-        select { save(.pumpStart) }
-      }
-      Button("Log a past pump", systemImage: "plus") {
-        select(showPastPump)
-      }
+      return UIMenu(
+        children: Side.allCases.map { side in
+          UIAction(title: side.rawValue.capitalized) { _ in save(.nursingStart(side: side)) }
+        } + [UIAction(title: "No side") { _ in save(.nursingStart(side: nil)) }])
     }
+    return UIMenu(children: [
+      UIAction(title: "Start pumping", image: UIImage(systemName: "play.fill")) { _ in
+        save(.pumpStart)
+      },
+      UIAction(title: "Log a past pump", image: UIImage(systemName: "plus")) { _ in showPastPump()
+      },
+    ])
   }
 
   private var stopHint: String {
@@ -255,21 +235,6 @@ struct SessionSlot: View {
   private func save(_ kind: CareEvent.Kind) {
     let tapTime = RadialSlot.now
     Task { _ = await store.save(kind, at: tapTime) }
-  }
-}
-
-private struct SessionMenuStyle: ViewModifier {
-  let outlined: Bool
-  @Environment(\.pebblePalette) private var palette
-
-  func body(content: Content) -> some View {
-    if outlined {
-      content
-        .buttonStyle(.plain)
-        .overlay { Capsule().strokeBorder(palette.estimateOutline, lineWidth: 1.5) }
-    } else {
-      content.buttonStyle(PebbleButtonStyle())
-    }
   }
 }
 
@@ -313,62 +278,119 @@ struct SlotFace: View {
   }
 }
 
-private struct LogSlotPopover<Items: View>: View {
+private struct RadialMenuSlot: View {
   let slot: RadialSlot
   let store: QuickLogStore
   let face: SlotFace
-  @ViewBuilder let items: (@escaping LogSlotSelection) -> Items
+  let label: String
+  let id: String
+  let menu: UIMenu
+  @Environment(\.radialInteraction) private var radial
   @Environment(\.pebblePalette) private var palette
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-  @State private var presented = false
-  @State private var showingEarlier = false
-  @State private var selectedAction: (() -> Void)?
 
   var body: some View {
-    Button {
-      presented = true
-    } label: {
-      face
+    let choices = slot.choices(store: store, unit: unit)
+    let canHold = enabled && store.phase == .ready && radial != nil && !voiceOver && !switchControl
+    Group {
+      if face.accessory {
+        face.overlay { Capsule().strokeBorder(palette.estimateOutline, lineWidth: 1.5) }
+      } else {
+        face.modifier(PebblePressSurface(pressed: false))
+      }
     }
-    .modifier(RadialTrigger(slot: slot, store: store, face: face))
-    .popover(isPresented: $presented, arrowEdge: .bottom) {
-      VStack(alignment: .leading, spacing: 0) {
-        items(select)
-        Divider()
-        Button("Earlier…") {
-          select { showingEarlier = true }
+    .accessibilityHidden(true)
+    .overlay {
+      RadialMenuControl(
+        menu: menu, label: label, id: id, enabled: enabled, canHold: canHold,
+        actions: radial != nil && enabled && store.phase == .ready
+          ? slot.accessibleChoices(choices, store: store) : [],
+        store: store
+      ) { state, origin, point, frame in
+        guard let radial else { return }
+        switch state {
+        case .began:
+          let anchor = RadialInteraction.Anchor(
+            slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize)
+          radial.begin(anchor, choices: choices, origin: origin, store: store)
+        case .changed: radial.move(to: point)
+        case .ended: radial.end(at: point, store: store)
+        case .cancelled, .failed: radial.cancel()
+        default: break
         }
-        .accessibilityIdentifier("menuEarlier")
-      }
-      .buttonStyle(LogSlotMenuItem())
-      .foregroundStyle(palette.textPrimary)
-      .background(palette.surfaceRaised)
-      .frame(idealWidth: 220)
-      .presentationCompactAdaptation(.popover)
-      .onDisappear {
-        let action = selectedAction
-        selectedAction = nil
-        action?()
       }
     }
-    .sheet(isPresented: $showingEarlier) {
-      RadialEarlier(slot: slot, choices: slot.choices(store: store, unit: unit), store: store)
+    .onChange(of: canHold) { _, current in
+      if !current { radial?.cancel() }
     }
-  }
-
-  private func select(_ action: @escaping () -> Void) {
-    selectedAction = action
-    presented = false
   }
 }
 
-private struct LogSlotMenuItem: ButtonStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .padding(.horizontal, 16)
-      .frame(minHeight: 44, alignment: .leading)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(configuration.isPressed ? Color.primary.opacity(0.1) : .clear)
-      .contentShape(Rectangle())
+private struct RadialMenuControl: UIViewRepresentable {
+  let menu: UIMenu
+  let label: String
+  let id: String
+  let enabled: Bool
+  let canHold: Bool
+  let actions: [RadialSlot.AccessibleChoice]
+  let store: QuickLogStore
+  var update: (UIGestureRecognizer.State, CGPoint, CGPoint, CGRect) -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeUIView(context: Context) -> UIButton {
+    let button = UIButton(type: .system)
+    button.showsMenuAsPrimaryAction = true
+    button.isAccessibilityElement = true
+    let hold = context.coordinator.hold
+    hold.minimumPressDuration = 0.35
+    hold.allowableMovement = 10
+    hold.delegate = context.coordinator
+    hold.addTarget(context.coordinator, action: #selector(Coordinator.held))
+    button.addGestureRecognizer(hold)
+    return button
+  }
+
+  func updateUIView(_ button: UIButton, context: Context) {
+    context.coordinator.update = update
+    context.coordinator.hold.isEnabled = canHold
+    button.menu = menu
+    button.isEnabled = enabled
+    button.accessibilityLabel = label
+    button.accessibilityHint = id == "logPump" ? "Start pumping or log a past pump" : nil
+    button.accessibilityIdentifier = id
+    button.accessibilityCustomActions = actions.map { option in
+      UIAccessibilityCustomAction(name: option.title) { _ in
+        option.save(to: store)
+        return true
+      }
+    }
+  }
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    let hold = RadialHold.Recognizer(target: nil, action: nil)
+    var update: ((UIGestureRecognizer.State, CGPoint, CGPoint, CGRect) -> Void)?
+
+    @objc func held() {
+      guard let button = hold.view as? UIButton else { return }
+      if hold.state == .began { button.isContextMenuInteractionEnabled = false }
+      update?(
+        hold.state, hold.origin, hold.location(in: nil), button.convert(button.bounds, to: nil))
+      if hold.state == .ended || hold.state == .cancelled {
+        button.isContextMenuInteractionEnabled = true
+      }
+    }
+
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer,
+      shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+      // Wait for the hold before opening UIButton's menu, not before scrolling.
+      otherGestureRecognizer.view === gestureRecognizer.view
+    }
   }
 }

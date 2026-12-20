@@ -65,20 +65,7 @@ final class QuickLogStore {
     }
   }
 
-  func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
-    try await updateJournal { journal, publisher in
-      let count = try await Self.restore(backup.events, journal: journal)
-      defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
-      defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
-      return await Self.snapshotAfterWrite(count, journal: journal, publisher: publisher)
-    }
-  }
-
-  func confirmImport(_ preview: HuckleberryPreview) async throws -> Int {
-    try await updateJournal { try await Self.confirmImport(preview, journal: $0, publisher: $1) }
-  }
-
-  private func updateJournal(_ write: JournalWrite) async throws -> Int {
+  func updateJournal(_ write: JournalWrite) async throws -> Int {
     let canWrite = phase == .ready || phase == .unavailable
     guard canWrite, failures.isEmpty else { throw BackupStoreError.notReady }
     let previousPhase = phase
@@ -147,20 +134,12 @@ final class QuickLogStore {
     await retrySync()
   }
 
-  func save(_ draft: CareEvent) async -> Bool {
-    await save(draft, radialMinutes: nil)
-  }
-
-  func saveRadial(_ draft: CareEvent, minutes: Int) async -> Bool {
-    await save(draft, radialMinutes: minutes)
-  }
-
   func radialMinutes(for id: UUID) -> Int? {
     if confirmedRadial?.id == id { return confirmedRadial?.minutes }
     return pendingRadialMinutes[id]
   }
 
-  private func save(_ draft: CareEvent, radialMinutes: Int?) async -> Bool {
+  func save(_ draft: CareEvent, radialMinutes: Int? = nil) async -> Bool {
     let event =
       session.map {
         CareEvent(id: draft.id, date: draft.date, kind: draft.kind, by: $0.caregiverID)
@@ -181,8 +160,7 @@ final class QuickLogStore {
     retryAnchors[event.id] = events.last?.id
     pendingRadialMinutes[event.id] = radialMinutes
     let result = await commit(
-      event, expecting: expectedEntries[event.id], validatingBackdate: radialMinutes != nil,
-      journal: journal, publisher: publisher)
+      event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher)
     return await finish(result, for: event)
   }
 
@@ -215,8 +193,8 @@ final class QuickLogStore {
     show(nil)
     do {
       let (snapshot, result) = try await Self.recover(
-        event, after: retryAnchors[id], expecting: expectedEntries[id],
-        validatingBackdate: pendingRadialMinutes[id] != nil, journal: journal, publisher: publisher)
+        event, after: retryAnchors[id], expecting: expectedEntries[id], journal: journal,
+        publisher: publisher)
       project(snapshot)
       if let result { return await finish(result, for: event) }
       confirm(event)
@@ -320,7 +298,8 @@ extension QuickLogStore {
         queueSync()
       } else {
         updateUndo(for: event)
-        recordConfirmation(for: event.id)
+        confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
+        forget(event.id)
         savedCount += 1
       }
       return true
@@ -387,7 +366,8 @@ extension QuickLogStore {
   private func confirm(_ event: CareEvent) {
     if syncEnabled { verifiedForSync.insert(event.id) }
     updateUndo(for: event)
-    recordConfirmation(for: event.id)
+    confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
+    forget(event.id)
     switch event.kind {
     case .pumpStop(let startID) where pumpAmountTarget(for: startID) == event.id:
       confirmedPumpStop = event
@@ -407,11 +387,6 @@ extension QuickLogStore {
     savedCount += 1
   }
 
-  private func recordConfirmation(for id: UUID) {
-    confirmedRadial = pendingRadialMinutes[id].map { (id, $0) }
-    forget(id)
-  }
-
   private func updateUndo(for event: CareEvent) {
     if case .correction(let id, let replacement, _) = event.kind {
       if replacement == nil, phase == .unavailable || !entries.contains(where: { $0.id == id }) {
@@ -421,5 +396,4 @@ extension QuickLogStore {
       }
     }
   }
-
 }

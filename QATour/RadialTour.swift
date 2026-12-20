@@ -9,21 +9,6 @@ extension ShippedFlowsTests {
     }
     radialPumping(tour)
 
-    tour.launch("light")
-    tour.step("radial-earlier-sheet", flow: "radial") {
-      try tour.press(tour.app.buttons["logDiaper"])
-      try tour.press(tour.app.buttons["menuEarlier"])
-      try tour.require(tour.app.navigationBars["Earlier"])
-      try tour.require(tour.element("whenStepper"))
-      tour.preserveEvidence(audit: false)
-      try tour.press(tour.app.buttons["Cancel"])
-      try tour.press(tour.app.buttons["logBottle"])
-      let earlier = tour.app.buttons["menuEarlier"]
-      try tour.reveal([earlier])
-      try tour.press(earlier)
-      try tour.require(tour.element("whenStepper"))
-    }
-
     tour.launch("ax5")
     tour.step("radial-ax5-banner", audit: true, flow: "radial") {
       try tour.requireProbe("ax5=true")
@@ -93,6 +78,19 @@ extension ShippedFlowsTests {
   private func radialNursing(_ tour: QATour, mode: String) {
     let app = tour.app
     tour.launch(mode, hour: "12", extra: ["-qaRadialClock", "YES"])
+    if mode == "light" {
+      tour.step("radial-nursing-undo", flow: "radial") {
+        try dragRadial("logNursing", in: tour, fromLeft: 16, radius: 120)
+        let start = try XCTUnwrap(Calendar.current.date(from: DateComponents(hour: 11, minute: 30)))
+        let time = start.formatted(.dateTime.hour().minute().locale(Locale(identifier: "en_US")))
+        try requireRadialBanner("Feed started", detail: "Both sides, at \(time)", in: tour)
+        try tour.press(app.buttons["bannerUndo"])
+        try tour.require(app.buttons["logNursing"])
+        try tour.press(tour.tab("Timeline"))
+        try tour.require(app.staticTexts["No entries yet."])
+        try tour.press(tour.tab("Today"))
+      }
+    }
     tour.step("radial-nursing-start", flow: "radial") {
       // Cross Both, then select its rightmost time wedge (30 minutes).
       try dragRadial("logNursing", in: tour, fromLeft: 16, radius: 120)

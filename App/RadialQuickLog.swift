@@ -210,7 +210,7 @@ final class RadialInteraction {
     let now = RadialSlot.now
     let event = choice.event(at: now, minutes: result.minutes)
     guard store.radialRejection(for: event, now: now) == nil else { return }
-    Task { _ = await store.saveRadial(event, minutes: result.minutes) }
+    Task { _ = await store.save(event, radialMinutes: result.minutes) }
   }
 
   func cancel() { presentation = nil }
@@ -243,7 +243,6 @@ struct RadialTrigger: ViewModifier {
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @State private var frame = CGRect.zero
-  @State private var earlier = false
 
   func body(content: Content) -> some View {
     if let interaction {
@@ -275,26 +274,20 @@ struct RadialTrigger: ViewModifier {
         }
         .accessibilityActions {
           if enabled && store.phase == .ready {
-            ForEach(choices, id: \.id) { choice in
-              let now = RadialSlot.now
-              if store.radialRejection(for: choice.event(at: now), now: now) == nil {
-                Button(choice.action) {
-                  let event = choice.event(at: RadialSlot.now)
-                  Task { _ = await store.saveRadial(event, minutes: choice.minutes) }
-                }
+            ForEach(slot.accessibleChoices(choices, store: store), id: \.title) { option in
+              Button(option.title) {
+                option.save(to: store)
               }
             }
-            if !slot.isStop { Button("Earlier…") { earlier = true } }
           }
         }
-        .sheet(isPresented: $earlier) { RadialEarlier(slot: slot, choices: choices, store: store) }
     } else {
       content
     }
   }
 }
 
-private struct RadialHold: UIGestureRecognizerRepresentable {
+struct RadialHold: UIGestureRecognizerRepresentable {
   let enabled: Bool
   let update: @MainActor (UIGestureRecognizer.State, CGPoint, CGPoint) -> Void
 
@@ -324,60 +317,33 @@ private struct RadialHold: UIGestureRecognizerRepresentable {
   }
 }
 
-struct RadialEarlier: View {
-  let slot: RadialSlot
-  let choices: [RadialSlot.Choice]
-  let store: QuickLogStore
-  @State private var index = 0
-  @State private var minutes = 5
-  @Environment(\.dismiss) private var dismiss
+extension RadialSlot {
+  struct AccessibleChoice {
+    let title: String
+    let choice: Choice
+    let minutes: Int
 
-  var body: some View {
-    let choice = choices[index]
-    let now = RadialSlot.now
-    let reason = store.radialRejection(for: choice.event(at: now, minutes: minutes), now: now)
-    NavigationStack {
-      Form {
-        Picker(slot.name, selection: $index) {
-          ForEach(choices.indices, id: \.self) { index in Text(choices[index].title).tag(index) }
-        }
-        RadialTimeStepper(minutes: $minutes, now: now)
-        if let reason { Text(reason) }
-      }
-      .navigationTitle("Earlier")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Log") {
-            let event = choice.event(at: RadialSlot.now, minutes: minutes)
-            Task {
-              if await store.saveRadial(event, minutes: minutes) { dismiss() }
-            }
-          }
+    @MainActor func save(to store: QuickLogStore) {
+      let now = RadialSlot.now
+      let event = choice.event(at: now, minutes: minutes)
+      guard store.radialRejection(for: event, now: now) == nil else { return }
+      Task { _ = await store.save(event, radialMinutes: minutes) }
+    }
+  }
 
-          struct RadialTimeStepper: View {
-            @Binding var minutes: Int
-            let now: Date
-
-            var body: some View {
-              let time = now.addingTimeInterval(-60 * Double(minutes))
-                .formatted(date: .omitted, time: .shortened)
-              let spoken = minutes == 0 ? "Now" : "\(minutes) minutes ago"
-              Stepper(value: $minutes, in: 0...1440, step: 5) {
-                VStack(alignment: .leading) {
-                  Text("When")
-                  Text(minutes == 0 ? "Now, \(time)" : "\(minutes) min ago, \(time)")
-                    .foregroundStyle(.secondary)
-                }
-              }
-              .accessibilityLabel("When")
-              .accessibilityValue("\(spoken), \(time)")
-              .accessibilityIdentifier("whenStepper")
-            }
-          }
-          .disabled(reason != nil || store.phase != .ready)
-        }
+  @MainActor func accessibleChoices(
+    _ choices: [Choice], store: QuickLogStore
+  ) -> [AccessibleChoice] {
+    let now = Self.now
+    return choices.flatMap { choice in
+      let times = isStop ? [choice.minutes] : [0] + Self.times
+      return times.compactMap { minutes in
+        guard store.radialRejection(for: choice.event(at: now, minutes: minutes), now: now) == nil
+        else { return nil }
+        let title =
+          isStop || minutes == 0
+          ? choice.action : "\(choice.action), \(minutes) minutes ago"
+        return AccessibleChoice(title: title, choice: choice, minutes: minutes)
       }
     }
   }

@@ -12,8 +12,6 @@ struct BottleEntrySheet: View {
   @State private var amount = ""
   @State private var milk: MilkType?
   @State private var editingAmount = false
-  @State private var earlier = false
-  @State private var minutes = 5
 
   var body: some View {
     LogSheet(title: "Bottle", store: store, canCancel: true) {
@@ -22,16 +20,6 @@ struct BottleEntrySheet: View {
         AmountControl(
           amount: $amount, unit: $unit, kind: .bottle, validation: validation, caption: caption,
           fieldID: "bottleAmount", editing: $editingAmount)
-        if earlier {
-          RadialTimeStepper(minutes: $minutes, now: RadialSlot.now)
-        } else {
-          Button {
-            earlier = true
-          } label: {
-            Text("Earlier…").frame(minHeight: 44).contentShape(Rectangle())
-          }
-          .accessibilityIdentifier("menuEarlier")
-        }
       } else if store.phase != .unavailable {
         ProgressView("Opening journal")
       }
@@ -40,15 +28,9 @@ struct BottleEntrySheet: View {
         title: "Log bottle", id: "saveBottle",
         enabled: initialized && store.phase == .ready && validation.hint == nil
       ) {
-        let offset = earlier ? minutes : nil
-        let date = offset.map { RadialSlot.now.addingTimeInterval(-60 * Double($0)) } ?? .now
-        let event = CareEvent(date: date, kind: .bottle(amount: validation.volume, milk: milk))
+        let event = CareEvent(kind: .bottle(amount: validation.volume, milk: milk))
         Task {
-          let saved =
-            if let offset { await store.saveRadial(event, minutes: offset) } else {
-              await store.save(event)
-            }
-          if saved || store.failures.contains(where: { $0.id == event.id }) {
+          if await store.save(event) || store.failures.contains(where: { $0.id == event.id }) {
             dismiss()
           }
         }
@@ -182,6 +164,51 @@ struct PumpEntrySheet: View {
         dismiss()
       }
     }
+  }
+}
+
+private struct PumpStopNote: View {
+  let start: Date
+  let end: Date
+  let undo: () -> Void
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let layout =
+      typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+    let duration = Int(max(0, end.timeIntervalSince(start)) / 60)
+    layout {
+      Image(systemName: "checkmark")
+        .foregroundStyle(palette.chipGlyph)
+        .frame(width: 40, height: 40)
+        .background(palette.chipFill, in: Circle())
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text("Pump saved, \(duration) min").font(Pebble.TypeStyle.rowTitle)
+        Text("\(interval). Add the amount now or later.")
+          .font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .combine)
+      Button(action: undo) {
+        Label("Undo", systemImage: "arrow.uturn.backward")
+          .font(Pebble.TypeStyle.pillLabel)
+          .padding(.horizontal, 12).frame(minHeight: 44)
+      }
+      .buttonStyle(PebbleButtonStyle())
+      .accessibilityIdentifier("undoStop")
+    }
+    .padding(14)
+    .pebbleRecessed(radius: Pebble.Size.SheetNote.radius)
+  }
+
+  private var interval: String {
+    let formatter = DateIntervalFormatter()
+    formatter.dateStyle = .none
+    formatter.timeStyle = .short
+    return formatter.string(from: start, to: end)
   }
 }
 
