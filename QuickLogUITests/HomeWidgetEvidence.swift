@@ -131,16 +131,7 @@ extension XCTestCase {
     wait: Bool = true
   ) throws {
     let exists = wait ? element.waitForExistence(timeout: 10) : element.exists
-    // A widget still sliding into place has no activation point, and `isHittable` then fails the test
-    // ("Activation point invalid", #455 run 50566378877). Wait for a stable frame first.
-    var frame = CGRect.null
-    for _ in 0..<(exists ? 20 : 0) {
-      let now = element.frame
-      if !now.isEmpty, now == frame { break }
-      frame = now
-      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "Widget settles")], timeout: 0.3)
-    }
-    guard exists, !element.frame.isEmpty, element.isHittable else {
+    guard exists, element.isHittable else {
       throw HomeWidgetFailure(
         description: "Could not place \(family): \(step)\n\(springboard.debugDescription)")
     }
