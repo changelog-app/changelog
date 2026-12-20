@@ -179,6 +179,8 @@ jobs:
     # passing Night retry, so the whole round was lost (a timeout costs the full job plus a re-run).
     timeout-minutes: 75
     permissions:
+      # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -195,6 +197,7 @@ jobs:
         run: bash scripts/build-unsigned-device.sh -showBuildSettings
       - name: Build and test simulator
         env:
+          GH_TOKEN: ${{ github.token }}
           CAPTURE_QUICK_LOG: ${{ github.event_name == 'pull_request' }}
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
@@ -234,6 +237,8 @@ jobs:
     # Room for one retry of the longest capture: #397 run 50199251944 hit 50:03 after a passing Dark retry (731 s).
     timeout-minutes: 70
     permissions:
+      # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -247,6 +252,7 @@ jobs:
         run: xcodegen generate
       - name: Build and test simulator
         env:
+          GH_TOKEN: ${{ github.token }}
           CAPTURE_QUICK_LOG: "true"
         run: bash scripts/ci-ios.sh screens
       - name: Extract synthetic screenshots

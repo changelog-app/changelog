@@ -613,8 +613,8 @@ starvation, re-queue) reads the shards; the gate only mirrors them.
 Invariant: a shard the gate needs has no `continue-on-error` or `strategy`.
 Red PR shard uploads XCTest failure screenshots as `ci-ios-failure` /
 `ci-ios-screens-failure` (7 days). PR capture uses the image phone (never ran
-this app), builds, then boots and tests while migration finishes; waiting on
-`bootstatus` beside the build slowed it 1.2 → 5.9 min (run 49777291030). Owner 2026-12-15:
+this app), boots it while building (step 2 below), then tests while migration finishes; no `bootstatus` wait
+(waiting on it beside the build slowed the build 1.2 → 5.9 min, run 49777291030). Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
@@ -631,6 +631,10 @@ trails the end, median 3.9 min, p75 8.2); critic failed, timed out or never aske
 when a changed path draws (`ci_paths.SCREENS`, or App/Controls/Shared Swift declaring a View, Shape,
 style, Widget or App; deleted Swift counts): 4 of the last 30 idea PRs skip it. Merge group and nightly
 qa-tour are the backstop. `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
+Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
+stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
+shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair. Shards boot
+the simulator while `build-for-testing` runs (step 2).
 Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed both PR
 shards and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`; test + screens
 = the group's suite). Main-push `proof` accepts the same, so the Mac run does not move to main. Screens skipped on
