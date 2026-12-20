@@ -62,7 +62,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["Formula"])
       try tour.press(app.buttons["amountChip120"])
       try tour.press(app.buttons["saveBottle"])
-      try tour.require(tour.banner("Bottle saved on this iPhone"))
+      try tour.require(tour.banner("Bottle saved"))
 
       // Aim through the 90 mL wedge to its middle time wedge.
       let before = Date()

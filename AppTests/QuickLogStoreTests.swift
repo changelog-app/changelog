@@ -231,11 +231,11 @@ extension QuickLogStoreTests {
       let staleFeed = store.summary?.openNursing
       if transition != .alreadyRunning {
         let stopped = await StopNursingIntent().reply(env: env)
-        try #require(stopped == "Nursing stopped. 0 min, saved on this iPhone.")
+        try #require(stopped == "Nursing stopped. 0 min.")
       }
       if transition != .notRunning {
         let started = await StartNursingIntent().reply(env: env)
-        try #require(started == "Feed saved on this iPhone.")
+        try #require(started == "Feed saved.")
       }
       let events = try await env.journal.load()
       let currentFeed = Summary(events: events).openNursing
@@ -265,7 +265,7 @@ extension QuickLogStoreTests {
       let store = QuickLogStore(journal: env.journal, publisher: .discarding)
       await store.refresh()
       let reply = try await LogBottleIntent().reply(env: env)
-      try #require(reply == "Bottle saved on this iPhone.")
+      try #require(reply == "Bottle saved.")
       #expect(store.summary?.lastBottle == nil)
 
       #expect(await store.save(.diaper(.wet)))

@@ -40,7 +40,7 @@ import XCTest
       XCTAssertTrue(start.exists)
       XCTAssertTrue(
         app.staticTexts["savedBanner"].wait(
-          for: \.label, toEqual: "Feed saved on this iPhone", timeout: 10))
+          for: \.label, toEqual: "Feed saved", timeout: 10))
       reveal(retry, in: scroll, towardTop: false)
       assertActionable(discard)
       assertActionable(stopPumping)
@@ -57,7 +57,7 @@ import XCTest
       XCTAssertFalse(discard.exists)
       XCTAssertTrue(
         app.staticTexts["savedBanner"].wait(
-          for: \.label, toEqual: "Wet diaper saved on this iPhone", timeout: 10))
+          for: \.label, toEqual: "Wet diaper saved", timeout: 10))
     }
 
     @MainActor

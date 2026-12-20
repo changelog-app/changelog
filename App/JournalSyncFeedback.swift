@@ -18,7 +18,7 @@ struct RowSync {
       text += "by \(author)"
     }
     if !text.isEmpty { text += ". " }
-    if saved { text += "Saved on this iPhone. " }
+    if saved && status == .failed { text += "Saved on this iPhone. " }
     return text + status.rowText
   }
 }

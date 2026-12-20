@@ -21,7 +21,7 @@ extension ShippedFlowsTests {
     tour.step("huckleberry-preview") {
       try tour.press(app.buttons["logDiaper"])
       try tour.press(app.buttons["Dirty"])
-      try tour.require(tour.banner("Dirty diaper saved on this iPhone"))
+      try tour.require(tour.banner("Dirty diaper saved"))
       try openPreview()
       try checkHuckleberryPreview(tour)
     }

@@ -298,12 +298,7 @@ extension PebbleRoot {
     if let minutes = store.radialMinutes(for: event.id) {
       return RadialReceipt(event: event, minutes: minutes).announcement
     }
-    return switch event.kind {
-    case .pumpStop where store.summary?.openNursing != nil: "Pumping stopped. Nursing continues."
-    case .nursingStop where store.summary?.openPump != nil: "Nursing stopped. Pumping continues."
-    case .stopUndone: store.resumedNursing ? "Nursing resumed" : "Pumping resumed"
-    default: event.savedTitle
-    }
+    return event.saveAnnouncement(summary: store.summary, resumedNursing: store.resumedNursing)
   }
 
   private var useNativeAccessory: Bool {

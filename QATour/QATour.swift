@@ -86,7 +86,7 @@ final class QATour {
     let journal = UUID()
     launch("ax5", journal: journal, extra: ["-qaShortcut", "bottle"])
     step(id, audit: true, flow: "quick-log") {
-      try requireProbe("reply=Bottle saved on this iPhone.")
+      try requireProbe("reply=Bottle saved.")
       launch("ax5", journal: journal, hour: "12")
       try requireProbe("ax5=true")
       let feed = element("lastFeed")
