@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
+
 public struct RadialLayout: Sendable {
   public struct Segment: Sendable {
     public let angle: Double

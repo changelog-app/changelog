@@ -3,6 +3,10 @@ import Testing
 
 @testable import Core
 
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
+
 struct RadialLayoutTests {
   private let safeFrame = CGRect(x: 8, y: 104, width: 386, height: 684)
 
