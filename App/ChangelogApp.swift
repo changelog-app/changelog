@@ -78,7 +78,7 @@ struct PebbleRoot: View {
   private var live: PracticeLiveSync { runtime.live }
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.dynamicTypeSize) private var systemTypeSize
   private var preferences = SettingsPreferences()
   @State private var page: Page = .today
   @State private var radial = RadialInteraction()
@@ -87,6 +87,7 @@ struct PebbleRoot: View {
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
+    @State private var qaTypeSize = DynamicTypeSize.large
   #endif
 
   init(runtime: PracticePushRuntime) {
@@ -94,9 +95,29 @@ struct PebbleRoot: View {
   }
 
   var body: some View {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.testDynamicType {
+        journal.dynamicTypeSize(qaTypeSize)
+          .task { for await size in QAHooks.typeSizeRequests() { qaTypeSize = size } }
+      } else {
+        journal
+      }
+    #else
+      journal
+    #endif
+  }
+
+  private var typeSize: DynamicTypeSize {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.testDynamicType { return qaTypeSize }
+    #endif
+    return systemTypeSize
+  }
+
+  private var journal: some View {
     @Bindable var store = store
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
-    TimelineView(.everyMinute) { context in
+    return TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
         let now = QAHooks.date(context.date)
       #else
@@ -105,6 +126,7 @@ struct PebbleRoot: View {
       let hour = Calendar.current.component(.hour, from: now)
       let mode = preferences.nightSetting.mode(system: colorScheme, hour: hour)
       let palette = Pebble.palette(for: mode)
+      let nativeAccessoryEnabled = !typeSize.isAccessibilitySize && showsAccessory
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
           navigation(palette) {
@@ -124,7 +146,10 @@ struct PebbleRoot: View {
       }
       .disabled(account.service?.isErasing == true)
       .tabBarMinimizeBehavior(.never)
-      .modifier(FeedAccessory(store: store, enabled: useNativeAccessory && showsAccessory))
+      // Switch the accessory, not the tab hierarchy that owns the sheets.
+      .tabViewBottomAccessory(isEnabled: nativeAccessoryEnabled) {
+        RunningFeedAccessory(store: store)
+      }
       .overlay { RadialOverlay(radial: radial) }
       .pumpStopSheet(store: store)
       .sheet(isPresented: $store.timelinePastPumpPresented) {
@@ -283,26 +308,14 @@ extension PebbleRoot {
     _ palette: PebblePalette, @ViewBuilder content: () -> Content
   ) -> some View {
     navigation(palette) {
-      if typeSize.isAccessibilitySize {
-        VStack(spacing: 0) {
-          content().clipped()
-          if showsAccessory {
-            RunningFeedAccessory(store: store).pinnedFeedTray()
-          }
+      VStack(spacing: 0) {
+        // Keep the sheet owner mounted. At standard sizes, clip outside the visible screen.
+        content().clipShape(Rectangle().inset(by: typeSize.isAccessibilitySize ? 0 : -4096))
+        if typeSize.isAccessibilitySize, showsAccessory {
+          RunningFeedAccessory(store: store).pinnedFeedTray()
         }
-      } else {
-        content()
-          .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !useNativeAccessory, showsAccessory {
-              RunningFeedAccessory(store: store).background(.bar)
-            }
-          }
       }
     }
-  }
-
-  private var useNativeAccessory: Bool {
-    !typeSize.isAccessibilitySize
   }
 
   private var failureAnnouncement: String? {
@@ -313,22 +326,6 @@ extension PebbleRoot {
     case .unreadable: return "Can't read your journal. Reload it to keep logging."
     case .alreadySaved: return "Already saved. You can remove this entry in Timeline."
     default: return nil
-    }
-  }
-
-  private struct FeedAccessory: ViewModifier {
-    let store: QuickLogStore
-    let enabled: Bool
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    func body(content: Content) -> some View {
-      if !typeSize.isAccessibilitySize {
-        content.tabViewBottomAccessory(isEnabled: enabled) {
-          if enabled { RunningFeedAccessory(store: store) }
-        }
-      } else {
-        content
-      }
     }
   }
 
@@ -346,40 +343,6 @@ extension PebbleRoot {
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
         }
-    }
-  }
-}
-
-private struct NavigationTitleStyle: UIViewControllerRepresentable {
-  let color: UIColor
-
-  func makeUIViewController(context: Context) -> Controller { Controller() }
-
-  func updateUIViewController(_ controller: Controller, context: Context) {
-    controller.titleColor = color
-    controller.apply()
-  }
-
-  final class Controller: UIViewController {
-    var titleColor = UIColor.label
-
-    override func viewWillAppear(_ animated: Bool) {
-      super.viewWillAppear(animated)
-      apply()
-    }
-
-    func apply() {
-      guard let item = navigationController?.topViewController?.navigationItem else { return }
-      let appearance = UINavigationBarAppearance()
-      appearance.configureWithTransparentBackground()
-      let title = UIFont.systemFont(ofSize: 34, weight: .bold)
-      let descriptor = title.fontDescriptor.withDesign(.rounded) ?? title.fontDescriptor
-      appearance.largeTitleTextAttributes = [
-        .font: UIFont(descriptor: descriptor, size: 0), .foregroundColor: titleColor,
-      ]
-      appearance.titleTextAttributes = [.foregroundColor: titleColor]
-      item.scrollEdgeAppearance = appearance
-      item.standardAppearance = appearance
     }
   }
 }

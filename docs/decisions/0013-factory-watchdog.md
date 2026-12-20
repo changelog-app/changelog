@@ -1,8 +1,8 @@
 # Factory reconciliation and bounded repair
 
-Status: Accepted; amended by [choice A](https://github.com/kivarsha/changelog/issues/79#issuecomment-7651355060) for [#78](https://github.com/kivarsha/changelog/issues/78#issuecomment-7651417293).
-Stall notification amended by [choice A for #102](https://github.com/kivarsha/changelog/issues/102#issuecomment-7660514539).
-Dated session retries authorized by [choice A for #101](https://github.com/kivarsha/changelog/issues/101#issuecomment-7660515667).
+Status: Accepted; amended by [choice A](https://github.com/changelog-app/changelog/issues/79#issuecomment-7651355060) for [#78](https://github.com/changelog-app/changelog/issues/78#issuecomment-7651417293).
+Stall notification amended by [choice A for #102](https://github.com/changelog-app/changelog/issues/102#issuecomment-7660514539).
+Dated session retries authorized by [choice A for #101](https://github.com/changelog-app/changelog/issues/101#issuecomment-7660515667).
 Native merge queue authorized by the [owner decision in #143](https://github.com/changelog-app/changelog/issues/143), 2026-12-13.
 Capability reporting amended by [choice A for #144](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095).
 Trusted-check repairs authorized by the [direct owner decision in #151](https://github.com/changelog-app/changelog/issues/151).
@@ -125,7 +125,7 @@ and review progress before calling it stuck.
 ## Consequences
 Repair cannot create PRs, merge, close work or bypass admission. Owner PAT
 mention starts repair, grants no merge authority. Under the
-[#82 scope](https://github.com/kivarsha/changelog/issues/82#issuecomment-7658926695),
+[#82 scope](https://github.com/changelog-app/changelog/issues/82#issuecomment-7658926695),
 skip and report an unverifiable item. Incomplete shared state cannot
 authorize a write. Reporting failure grants no retry or merge authority. No
 retry evidence → leave item for manual review. Failed or incomplete probe
