@@ -35,10 +35,7 @@ final class QuickLogStore {
   }
   var entries: [TimelineEntry] { timeline.entries }
   @ObservationIgnored private var preferenceObserver: AnyCancellable?
-  @ObservationIgnored var refreshPending = false
-  private(set) var phase: Phase = .unloaded {
-    didSet { resumePendingEstimateRefresh() }
-  }
+  private(set) var phase: Phase = .unloaded
   private let clock: () -> Date
   private(set) var estimateNow: Date
   private(set) var summary: Summary? {

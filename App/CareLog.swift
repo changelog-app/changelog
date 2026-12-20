@@ -109,15 +109,19 @@ struct SnapshotPublisher: Sendable {
       volumeUnit: unit ?? .milliliters)
   }
 
-  func observePreferences(_ refresh: @escaping @Sendable () -> Void) -> AnyCancellable? {
+  func observeEstimateChanges(
+    _ changed: @escaping @MainActor @Sendable () -> Void
+  ) -> AnyCancellable? {
     guard enabled else { return nil }
     return NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
       .receive(on: DispatchQueue.main)
       .map { _ in preferences() }
       .prepend(preferences())
-      .removeDuplicates()
+      .removeDuplicates {
+        $0.interval == $1.interval && $0.mode == $1.mode && $0.lastFixed == $1.lastFixed
+      }
       .dropFirst()
-      .sink { _ in refresh() }
+      .sink { _ in MainActor.assumeIsolated { changed() } }
   }
 
   static let live = Self(
@@ -163,6 +167,10 @@ struct SnapshotPublisher: Sendable {
     enqueue { writeSummary(summary) }
   }
 
+  func republishEstimate(_ summary: Core.Summary, generatedAt: Date) {
+    enqueue { writeSnapshot(summary, generatedAt: generatedAt) }
+  }
+
   private func enqueue(_ write: @escaping @Sendable () -> Void) {
     guard enabled else { return }
     gate.activeErases.withLock { count in
@@ -173,9 +181,14 @@ struct SnapshotPublisher: Sendable {
   private func writeSummary(_ summary: Core.Summary) {
     guard gate.activeErases.withLock({ $0 == 0 }) else { return }
     publishNursingRunning(summary.openNursing != nil)
+    writeSnapshot(summary, generatedAt: .now)
+  }
+
+  private func writeSnapshot(_ summary: Core.Summary, generatedAt: Date) {
+    guard gate.activeErases.withLock({ $0 == 0 }) else { return }
     let settings = preferences()
     let snapshot = WidgetSnapshot(
-      summary: summary, generatedAt: .now, preference: settings.estimate, calendar: .current,
+      summary: summary, generatedAt: generatedAt, preference: settings.estimate, calendar: .current,
       volumeUnit: settings.volumeUnit)
     do {
       try write(snapshot)

@@ -2,24 +2,14 @@ import Combine
 
 extension QuickLogStore {
   func observeEstimatePreferences(on publisher: SnapshotPublisher) -> AnyCancellable? {
-    publisher.observePreferences { [weak self] in
-      Task { @MainActor in await self?.refreshEstimate() }
-    }
-  }
-
-  func resumePendingEstimateRefresh() {
-    if phase == .ready && refreshPending {
-      refreshPending = false
-      Task { await refreshEstimate() }
+    publisher.observeEstimateChanges { [weak self] in
+      guard let self, phase == .ready, let summary, !events.isEmpty else { return }
+      publisher.republishEstimate(summary, generatedAt: estimateNow)
     }
   }
 
   func refreshEstimate() async {
     updateEstimateClock()
-    guard phase != .working else {
-      refreshPending = true
-      return
-    }
     await refresh()
   }
 }

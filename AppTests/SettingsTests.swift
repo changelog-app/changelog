@@ -1,5 +1,6 @@
 import Core
 import Foundation
+import Observation
 import Testing
 
 @MainActor
@@ -126,6 +127,49 @@ struct SettingsTests {
     #expect(defaults.object(forKey: "lastBackupSharedAt") as? Date == first)
   }
 
+  @Test func estimatePreferencesOnlyRepublishTheCurrentProjection() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: folder)
+    }
+    defaults.set(150, forKey: "nextFeedIntervalMinutes")
+    defaults.set(180, forKey: "nextFeedLastFixedMinutes")
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    try await journal.append(CareEvent(date: start, kind: .bottle(amount: nil)))
+    let probe = SnapshotProbe()
+    let store = QuickLogStore(
+      source: .local(journal), widgetPublisher: probe.publisher(suite: suite),
+      clock: { start + 3600 })
+    await store.refresh()
+    try #require(store.phase == .ready)
+    try #require(probe.snapshot?.nextFeedAround == start + 150 * 60)
+    let calls = probe.calls
+    withObservationTracking {
+      _ = store.phase
+    } onChange: {
+      Issue.record("Preference changes must not change the journal phase")
+    }
+
+    defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
+    // Drain the observer's main-queue delivery before changing mode.
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
+    }
+    #expect(probe.calls == calls)
+
+    // A reload would pick up this later start instead of using the current summary.
+    try await journal.append(CareEvent(date: start + 1800, kind: .bottle(amount: nil)))
+    defaults.set("automatic", forKey: "nextFeedEstimateMode")
+    try await waitForEstimate(start + 180 * 60, probe: probe)
+    #expect(probe.snapshot?.generatedAt == store.estimateNow)
+    #expect(store.events.count == 1)
+    #expect(store.phase == .ready)
+  }
+
   @Test func livePreferencesUpdateAllSurfacesWithoutAnotherSave() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -151,6 +195,7 @@ struct SettingsTests {
       try await journal.append(CareEvent(date: earlier, kind: bottle.kind))
     }
     let events = try await journal.load()
+    await store.refresh()
     defaults.set(150, forKey: "nextFeedIntervalMinutes")
     defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
     try await waitForEstimate(bottle.date + 150 * 60, probe: probe)
