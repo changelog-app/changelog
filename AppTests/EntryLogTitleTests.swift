@@ -3,6 +3,52 @@ import Foundation
 import Testing
 
 struct EntryLogTitleTests {
+  @Test func saveConfirmationsNameTheEntryWithoutStorageCopy() {
+    let id = UUID()
+    let amount = Volume(value: 120, unit: .milliliters)
+    let examples: [(CareEvent.Kind, String)] = [
+      (.bottle(amount: amount), "Bottle saved"),
+      (.diaper(.wet), "Wet diaper saved"),
+      (.diaper(.dirty), "Dirty diaper saved"),
+      (.diaper(.mixed), "Mixed diaper saved"),
+      (.nursingStart(side: nil), "Feed saved"),
+      (.nursingSwitch(startID: id, side: .right), "Feed saved"),
+      (.nursingStop(startID: id), "Feed saved"),
+      (.growth(GrowthMeasurement(weight: Weight(value: 4, unit: .kilograms))), "Measurement saved"),
+      (.note("Example note"), "Note saved"),
+      (.pumpStart, "Pump saved"),
+      (.pumpStop(startID: id), "Pump saved"),
+      (.pump(amount: amount, duration: nil), "Pump saved"),
+      (.pumpAmount(stopID: id, amount: amount), "Pump amount saved"),
+      (.stopUndone(stopID: id), "Session resumed"),
+      (.correction(entryID: id, replacement: nil), "Entry removed from Timeline"),
+      (.correction(entryID: id, replacement: .diaper(date: .now, kind: .wet)), "Changes saved"),
+    ]
+    for (kind, title) in examples {
+      let event = CareEvent(kind: kind)
+      #expect(event.savedTitle == title)
+      if case .stopUndone = kind { continue }
+      #expect(event.saveAnnouncement(summary: nil, resumedNursing: false) == event.savedTitle)
+    }
+  }
+
+  @Test func saveAnnouncementsDescribeContinuingAndResumedTimers() {
+    let nursing = CareEvent(kind: .nursingStart(side: .left))
+    let pump = CareEvent(kind: .pumpStart)
+    let stopNursing = CareEvent(kind: .nursingStop(startID: nursing.id))
+    let stopPump = CareEvent(kind: .pumpStop(startID: pump.id))
+    let undo = CareEvent(kind: .stopUndone(stopID: stopNursing.id))
+
+    #expect(
+      stopPump.saveAnnouncement(summary: Summary(events: [nursing]), resumedNursing: false)
+        == "Pumping stopped. Nursing continues.")
+    #expect(
+      stopNursing.saveAnnouncement(summary: Summary(events: [pump]), resumedNursing: false)
+        == "Nursing stopped. Pumping continues.")
+    #expect(undo.saveAnnouncement(summary: nil, resumedNursing: true) == "Nursing resumed")
+    #expect(undo.saveAnnouncement(summary: nil, resumedNursing: false) == "Pumping resumed")
+  }
+
   @Test func shortNursingEntryUsesSubMinuteDuration() {
     let start = Date(timeIntervalSinceReferenceDate: 0)
     let entry = Entry.nursing(start: start, end: start.addingTimeInterval(59), side: .left)

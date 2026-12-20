@@ -29,7 +29,7 @@ extension QATourTests {
       app.buttons["Left"].tap()
       XCTAssertTrue(stop.waitForExistence(timeout: 10))
       stopNursing()
-      assertSaved("Feed saved on this iPhone")
+      assertSaved("Feed saved")
       let lastFeed = element("lastFeed")
       XCTAssertTrue(lastFeed.waitForExistence(timeout: 10))
       let label = lastFeed.label
@@ -60,7 +60,7 @@ extension QATourTests {
       press(picker)
       expectSidePill("Switch to left")
       stopNursing()
-      assertSaved("Feed saved on this iPhone")
+      assertSaved("Feed saved")
       let lastFeed = element("lastFeed")
       XCTAssertTrue(lastFeed.waitForExistence(timeout: 10))
       let label = lastFeed.label

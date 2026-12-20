@@ -6,7 +6,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.staticTexts["savedBanner"].waitForExistence(timeout: 10))
     let tree = try app.snapshot()
     let banner = snapshotNode(tree) {
-      $0.identifier == "savedBanner" && $0.label == "Pump saved on this iPhone"
+      $0.identifier == "savedBanner" && $0.label == "Pump saved"
     }
     XCTAssertNotNil(banner, "Pump-stop banner disappeared before the clearance check")
     let scrollFrame = try XCTUnwrap(snapshotNode(tree) { $0.elementType == .scrollView }?.frame)
