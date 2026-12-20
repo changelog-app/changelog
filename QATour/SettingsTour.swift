@@ -23,7 +23,11 @@ extension ShippedFlowsTests {
           for field in fields {
             try tour.check(widget.label.contains(field), "\(id) lacks \(field)")
           }
-          for field in ["pump", "bottle", "wet", "Last 12 hours"] {
+          for field in [
+            "pump", "bottle", "nursing", "left", "right", "mL", "milliliters", "oz", "milk",
+            "formula", "wet", "dirty", "mixed", "total", "feeds", "diapers", "note",
+            "Last 12 hours",
+          ] {
             try tour.check(!widget.label.localizedCaseInsensitiveContains(field), "\(id): \(field)")
           }
         }

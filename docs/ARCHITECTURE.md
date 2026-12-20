@@ -205,7 +205,9 @@ enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
 the estimate stays in the footer without a marker. Check bottle units and today's
 totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
 The Lock Screen starts without a Changelog widget. Add **Care times** below the clock;
-check that it and StandBy expose only times and redact them when locked data is hidden.
+check that only times show while locked, before Face ID. Turn off Lock Screen Widgets
+under Allow Access When Locked and check for placeholders. StandBy shows only times
+and redacts them when locked data is hidden.
 
 On two enrolled phones, log a synthetic bottle on one. Without opening the app on
 the other, check its “Practice” label and feed time. Only the Lock Screen shows
@@ -223,6 +225,9 @@ fresh synthetic data, idle and nursing, in system light and dark. The
 `widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
 The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
+Under privacy redaction, check `widget-face-lock-{idle,running}-{light,dark}.png`
+for readable times on synthetic wallpapers. Check `widget-face-small-redacted-light.png`
+for hidden Home Screen care data.
 Quick log adds 12 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
 On device, start both timers. Stop each separately. Check both widgets refresh.

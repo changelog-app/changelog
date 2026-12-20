@@ -319,6 +319,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
               for size in ("small", "medium", "large")
               for state in ("idle", "running") for mode in ("light", "dark")]
     shots += ["widget-face-medium-dense-light", "widget-face-large-dense-dark"]
+    shots += ["widget-face-small-redacted-light"]
+    shots += [f"widget-face-lock-{state}-{mode}" for state in ("idle", "running") for mode in ("light", "dark")]
     shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
               for state in ("idle", "running", "both") for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")

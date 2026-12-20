@@ -556,7 +556,7 @@ struct DayLine: View {
 - **CI capture (Q9):** capture the widgets in tinted and clear where the simulator renders them. List any mode CI can't capture for device QA.
 - **Device check:**
   - Home Screen light, dark, tinted and clear (whatever CI didn't capture); StandBy shows times only.
-  - Redaction on the locked phone.
+  - Home Screen and StandBy redact care data. Lock Screen times stay visible while locked.
   - Quick log with nursing and pumping together; check both widgets update within seconds.
   - Cross midnight: today's counters reset, and the 12-hour line doesn't.
 - **Timeline:**
