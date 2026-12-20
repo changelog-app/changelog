@@ -23,8 +23,14 @@ proof of enforcement.
 - Home Screen widgets reveal up to 48 feed and diaper marks from the last 12 hours.
   VoiceOver can read the last bottle amount, nursing side and diaper kind on all sizes.
   The large widget also reveals today's totals.
-  Care times exposes only times on the Lock Screen and in StandBy. Mark all care values
-  `privacySensitive` for system redaction. Gallery previews use synthetic data.
+  Lock Screen widgets (Care times, Last feed, Last diaper, Next feed estimate) and StandBy
+  expose only times. Lock Screen times stay visible while the phone is locked, including
+  Always On ([owner choice L5 B on #79](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023)).
+  Anyone who sees the phone can read time since the last feed and diaper, the next feed
+  estimate and the last 12 hours as dots. Never kind, side, amount or names. The system's
+  Allow Access When Locked switch for Lock Screen widgets hides them until unlock.
+  Home Screen and StandBy mark all care values `privacySensitive` for system redaction.
+  Gallery previews use synthetic data.
   The extension cannot read the private journal. Its local App Group file holds only
   the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
   growth, names, milk type and all pump data except the running pump start.
@@ -162,6 +168,12 @@ proof of enforcement.
   replace.
 - Background and widget push bodies contain only an APS refresh flag. Apple
   sees the destination token and timing, not journal entries or caregiver IDs.
+- For a nursing Live Activity, Apple sees opaque device, session, caregiver and
+  channel identifiers and timer times. The start alert says “Timer started.”
+  No sound, side, name, amount, kind or note travels in the payload. Someone
+  looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
+  from the local timer cache. Only enrolled practice nursing sessions upload
+  activity tokens. Pumping and private-journal timers keep their tokens on the phone.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and summary update
   times for one active practice membership. It cannot read entries or write.

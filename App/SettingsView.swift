@@ -83,13 +83,19 @@ struct SettingsView: View {
             .frame(minHeight: Pebble.Size.minTapTarget)
             .accessibilityIdentifier("estimateEnabled")
             .accessibilityFocused($estimateFocused)
-          if preferences.intervalMinutes != 0 {
-            picker("Feed interval", id: "feedInterval", selection: preferences.$intervalMinutes) {
+          if preferences.estimateEnabled {
+            picker("Feed interval", id: "feedInterval", selection: fixedInterval) {
+              Text("Automatic").tag(nil as Int?)
               Text("2 h").tag(120)
               Text("2 h 30 min").tag(150)
               Text("3 h").tag(180)
               Text("3 h 30 min").tag(210)
               Text("4 h").tag(240)
+            }
+            if case .automatic = preferences.estimatePreference {
+              Text("Estimates the next feed from the last 48 hours of feed logs.")
+                .font(.footnote)
+                .foregroundStyle(palette.textSecondary)
             }
           }
         }
@@ -141,14 +147,12 @@ struct SettingsView: View {
   }
 
   private var estimateEnabled: Binding<Bool> {
-    Binding {
-      preferences.intervalMinutes != 0
-    } set: { enabled in
-      preferences.intervalMinutes = SettingsPreferences.estimateInterval(
-        enabled: enabled, current: preferences.intervalMinutes)
-    }
+    Binding(get: { preferences.estimateEnabled }, set: { preferences.estimateEnabled = $0 })
   }
 
+  private var fixedInterval: Binding<Int?> {
+    Binding(get: { preferences.fixedInterval }, set: { preferences.fixedInterval = $0 })
+  }
 }
 
 extension SettingsView {

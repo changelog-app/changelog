@@ -31,7 +31,7 @@ TRIGGERS = (
     "App/", "Packages/", "Controls/", "Shared/", "Widgets/", "QATour/", "AppTests/", "QuickLogUITests/",
     "ControlIntentTests/", "Config/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
     "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
-    "scripts/app-group.sh", "scripts/screenshot-sets/",
+    "scripts/app-group.sh", "scripts/screenshot-sets/", "scripts/capture-feed-timer.sh", "scripts/ocr-lines.swift",
 )
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths no light/night screen area renders: unit tests run on every round; widget code has its own shard.
@@ -48,6 +48,10 @@ WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/Pebble/Pebbl
            "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh",
            "scripts/require-xcode.sh", "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh",
            "scripts/app-group.sh")
+# #288 feed-timer capture inputs: the path-gated ci-ios-timer job.
+TIMER = ("App/FeedTimers.swift", "App/FeedTimerPlan.swift", "Shared/FeedTimerAttributes.swift",
+         "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
+         "scripts/ocr-lines.swift")
 SETS = Path(__file__).resolve().parent / "screenshot-sets"
 
 
@@ -307,7 +311,8 @@ def main(mode):
         except (KeyError, OSError, TypeError, ValueError) as error:
             print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
             selected = "all"
-        values = {"skip": skip(paths), "widgets": widgets(paths), "areas": selected}
+        values = {"skip": skip(paths), "widgets": widgets(paths), "areas": selected,
+                  "timer": paths is None or any(p in TIMER for p in paths)}
         if os.environ.get("EVENT") == "merge_group" and not values["skip"]:
             try:
                 if tested_head(os.environ["HEAD_SHA"]):

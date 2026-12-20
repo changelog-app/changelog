@@ -51,7 +51,7 @@ extension QuickLogScreenshotTests {
     // Appearance runs and retries share this simulator. Reuse an existing fixture, even offscreen.
     if !findRow(note, in: app) && !note.exists {
       tabs["Today"].tap()
-      app.buttons["addNote"].tap()
+      openNote(from: "logAnything", in: app)
       let save = app.buttons["entrySave"]
       XCTAssertFalse(save.isEnabled)
       let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
@@ -71,8 +71,7 @@ extension QuickLogScreenshotTests {
     let originalText = "Walk \(UInt32.random(in: 100_000_000...999_999_999))"
     let updated = "\(originalText) outside"
     app.tabBars.buttons["Timeline"].tap()
-    app.buttons["addEntry"].tap()
-    app.buttons["Add note"].tap()
+    openNote(from: "addEntry", in: app)
     let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
     text.tap()
     text.typeText(originalText)
@@ -96,6 +95,14 @@ extension QuickLogScreenshotTests {
     app.buttons["Remove from timeline"].tap()
     assertSaved("Entry removed from Timeline", in: app)
     XCTAssertTrue(edited.waitForNonExistence(timeout: 10))
+  }
+
+  @MainActor
+  private func openNote(from identifier: String, in app: XCUIApplication) {
+    app.buttons[identifier].tap()
+    let note = app.buttons["logPicker.note"]
+    XCTAssertTrue(note.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    note.tap()
   }
 
   @MainActor
@@ -138,10 +145,10 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(line.label.hasPrefix("Day line,"), "Capture must show the full-day axis")
     if ax5 { XCTAssertGreaterThan(line.frame.height, 78) }
     let scroll = app.scrollViews.firstMatch
-    var layout = try TodayLayout(snapshot: app.snapshot())
+    var layout = try TodayLayout.settled(in: app)
     for _ in 0..<8 where !layout.viewport.contains(line.frame) {
       drag(scroll, from: 0.65, to: 0.48)
-      layout = try TodayLayout(snapshot: app.snapshot())
+      layout = try TodayLayout.settled(in: app)
     }
     XCTAssertTrue(layout.viewport.contains(line.frame), "Day line must be fully visible")
     let mode = ax5 ? "ax" : palette.rawValue

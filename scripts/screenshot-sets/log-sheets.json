@@ -1,0 +1,38 @@
+{
+  "area": "LogSheets",
+  "tests": [
+    "QuickLogScreenshotTests/testLogSheetsLight",
+    "QuickLogScreenshotTests/testLogSheetsNight"
+  ],
+  "paths": [
+    "QuickLogUITests/LogSheetEvidence.swift"
+  ],
+  "light": [
+    "log-sheets-light-toolbar",
+    "log-sheets-light-picker",
+    "log-sheets-light-bottle",
+    "log-sheets-light-diaper",
+    "log-sheets-light-nursing-start",
+    "log-sheets-light-pump-start",
+    "log-sheets-light-wheel",
+    "log-sheets-light-pump-past"
+  ],
+  "night": [
+    "log-sheets-night-toolbar",
+    "log-sheets-night-picker",
+    "log-sheets-night-bottle",
+    "log-sheets-night-diaper",
+    "log-sheets-night-nursing-start",
+    "log-sheets-night-pump-start",
+    "log-sheets-night-wheel",
+    "log-sheets-night-pump-past"
+  ],
+  "ax": [
+    "log-sheets-ax-picker",
+    "log-sheets-ax-diaper-stepper"
+  ],
+  "night-ax": [
+    "log-sheets-night-ax-picker",
+    "log-sheets-night-ax-diaper-stepper"
+  ]
+}

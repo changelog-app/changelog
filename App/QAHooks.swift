@@ -1,4 +1,5 @@
 #if DEBUG && targetEnvironment(simulator)
+  import ActivityKit
   import Core
   import SwiftUI
   import WidgetKit
@@ -96,6 +97,7 @@
     }()
 
     static var enabled: Bool { journal != nil }
+    static let capturesTimer = ProcessInfo.processInfo.arguments.contains("-qaTimerCapture")
     static var dayLineFixture: Bool { enabled && defaults.bool(forKey: "qaDayLineFixture") }
     static var failShare: Bool { enabled && defaults.bool(forKey: "qaFailShare") }
 
@@ -126,24 +128,32 @@
 
     static func makeStore() -> QuickLogStore {
       guard let journal, let directory else { return QuickLogStore(journal: CareJournal.shared) }
-      if dayLineFixture, let fixedDate {
-        try? seedDayLineFixture(in: directory, now: fixedDate)
+      if let fixedDate {
+        if let state = defaults.string(forKey: "qaEstimateFixture") {
+          let starts = state == "learned" ? [750, 600, 450, 300, 150, 0] : [0]
+          let events = starts.map {
+            CareEvent(date: fixedDate - Double($0 * 60), kind: .bottle(amount: nil))
+          }
+          try? seedFixture(in: directory, events: events)
+        } else if dayLineFixture {
+          try? seedFixture(in: directory, events: dayLineEvents(now: fixedDate))
+        }
       }
       let store = QuickLogStore(
         source: .local(journal),
         widgetPublisher: defaults.bool(forKey: "qaWidget") ? .live : .disabled,
-        accountFiles: AccountJournalFiles(directory: directory))
+        accountFiles: AccountJournalFiles(directory: directory), clock: { QAHooks.date(.now) })
       store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
       return store
     }
 
-    private static func seedDayLineFixture(in directory: URL, now: Date) throws {
+    private static func seedFixture(in directory: URL, events: [CareEvent]) throws {
       let folder = directory.appending(path: "CareJournal")
       let url = folder.appending(path: "events.jsonl")
       guard !FileManager.default.fileExists(atPath: url.path) else { return }
       let encoder = JSONEncoder()
       var data = Data()
-      for event in dayLineEvents(now: now) {
+      for event in events {
         data.append(try encoder.encode(event))
         data.append(0x0A)
       }
@@ -233,6 +243,29 @@
       default:
         return nil
       }
+    }
+  }
+
+  struct QATimerProbe: View {
+    let session: UUID
+    @State private var active = false
+
+    var body: some View {
+      Text("Timer status")
+        .font(.system(size: 1))
+        .foregroundStyle(.clear)
+        .accessibilityIdentifier("qaTimerStatus")
+        .accessibilityValue(active ? "active" : "waiting")
+        .task(id: session) {
+          await FeedTimers.drain()
+          while !Task.isCancelled {
+            active = Activity<FeedTimerAttributes>.activities.contains {
+              UUID(uuidString: $0.attributes.sessionID) == session && $0.activityState == .active
+            }
+            if active { return }
+            try? await Task.sleep(for: .milliseconds(250))
+          }
+        }
     }
   }
 

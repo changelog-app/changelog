@@ -17,7 +17,9 @@ extension XCTestCase {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"] + arguments
-    if estimateEnabled { app.launchArguments += ["-nextFeedIntervalMinutes", "150"] }
+    if estimateEnabled {
+      app.launchArguments += ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "150"]
+    }
     XCUIDevice.shared.appearance = palette == .dark ? .dark : .light
     app.launch()
     return app
@@ -40,9 +42,26 @@ extension XCTestCase {
       control.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout),
       "\(control.identifier) stayed disabled", file: file, line: line)
     XCTAssertTrue(
+      settled(control), "\(control.identifier) never came to rest on screen", file: file, line: line)
+    XCTAssertTrue(
       control.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout),
       "\(control.identifier) not hittable", file: file, line: line)
     control.tap()
+  }
+
+  /// Menus morph in from their button. A hittability query mid-morph fails the test with "Activation point
+  /// invalid" ("Left" in the side menu: 3 first attempts in 24 h, #428 run 50480788287). Wait for a still frame.
+  @MainActor
+  func settled(_ control: XCUIElement) -> Bool {
+    var last = CGRect.null
+    let deadline = Date.now.addingTimeInterval(Self.busyTimeout)
+    while Date.now < deadline {
+      let frame = control.frame
+      if !frame.isEmpty, frame == last { return true }
+      last = frame
+      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "Frame settles")], timeout: 0.3)
+    }
+    return false
   }
 
   /// Fails with the label actually shown and a screenshot, so a missed tap stays visible.

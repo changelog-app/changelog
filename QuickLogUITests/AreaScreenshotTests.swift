@@ -89,6 +89,13 @@ extension QuickLogScreenshotTests {
     [shot, ax5].forEach(add)
   }
 
+  @MainActor
+  func testLogSheetsLight() throws {
+    let shots = try captureLogSheets(.light)
+    let ax = try captureLogSheets(.light, ax5: true)
+    (shots + ax).forEach(add)
+  }
+
   /// Seeded journal with nursing stopped first: the timer tour starts idle (it followed the estimate's stop).
   @MainActor
   private func timers(_ palette: Palette, mode: String) throws -> [XCTAttachment] {
@@ -146,5 +153,10 @@ extension QuickLogScreenshotTests {
   @MainActor
   func testDayLineNight() throws {
     add(try captureDayLineNearHour(.night))
+  }
+
+  @MainActor
+  func testLogSheetsNight() throws {
+    try captureLogSheets(.night).forEach(add)
   }
 }

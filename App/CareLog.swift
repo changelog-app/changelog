@@ -1,3 +1,4 @@
+import Combine
 import Core
 import Foundation
 import Synchronization
@@ -71,6 +72,23 @@ enum CommitResult: Equatable, Sendable {
 }
 
 struct SnapshotPublisher: Sendable {
+  struct Preferences: Equatable, Sendable {
+    let interval: Int?
+    let mode: String?
+    let lastFixed: Int?
+    let volumeUnit: VolumeUnit
+
+    var estimate: EstimatePreference {
+      .decode(interval: interval, mode: mode, lastFixed: lastFixed)
+    }
+  }
+
+  private struct EstimateKey: Equatable {
+    let interval: Int?
+    let mode: String?
+    let lastFixed: Int?
+  }
+
   private final class PublicationGate: Sendable {
     let activeErases = Mutex(0)
   }
@@ -82,17 +100,36 @@ struct SnapshotPublisher: Sendable {
   let write: @Sendable (WidgetSnapshot) throws -> Void
   var reload: @Sendable () -> Void
   var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
-  var preferences: @Sendable () -> (intervalMinutes: Int, volumeUnit: VolumeUnit) = {
+  var preferences: @Sendable () -> Preferences = {
     Self.preferences(in: .standard)
   }
   private(set) var enabled = true
   var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
 
-  static func preferences(in defaults: UserDefaults) -> (
-    intervalMinutes: Int, volumeUnit: VolumeUnit
-  ) {
+  static func preferences(in defaults: UserDefaults) -> Preferences {
     let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
-    return (defaults.integer(forKey: "nextFeedIntervalMinutes"), unit ?? .milliliters)
+    return Preferences(
+      interval: defaults.object(forKey: "nextFeedIntervalMinutes") as? Int,
+      mode: defaults.string(forKey: "nextFeedEstimateMode"),
+      lastFixed: defaults.object(forKey: "nextFeedLastFixedMinutes") as? Int,
+      volumeUnit: unit ?? .milliliters)
+  }
+
+  func observeEstimateChanges(
+    _ changed: @escaping @MainActor @Sendable () -> Void
+  ) -> AnyCancellable? {
+    guard enabled else { return nil }
+    let key: () -> EstimateKey = {
+      let values = preferences()
+      return EstimateKey(interval: values.interval, mode: values.mode, lastFixed: values.lastFixed)
+    }
+    let changes: AnyPublisher<EstimateKey, Never> = NotificationCenter.default
+      .publisher(for: UserDefaults.didChangeNotification)
+      .receive(on: DispatchQueue.main)
+      .map { (_: Notification) -> EstimateKey in key() }
+      .eraseToAnyPublisher()
+    return changes.prepend(key()).removeDuplicates().dropFirst()
+      .sink { (_: EstimateKey) in MainActor.assumeIsolated { changed() } }
   }
 
   static let live = Self(
@@ -113,6 +150,7 @@ struct SnapshotPublisher: Sendable {
     await withCheckedContinuation { continuation in
       queue.async { continuation.resume() }
     }
+    await FeedTimers.drain()
   }
 
   func pausePublication() {
@@ -143,6 +181,21 @@ struct SnapshotPublisher: Sendable {
     enqueue { writeSummary(summary) }
   }
 
+  func republishEstimate(_ summary: Core.Summary, generatedAt: Date) {
+    enqueue { writeSnapshot(summary, generatedAt: generatedAt) }
+  }
+
+  func publishTimers(_ events: [CareEvent]) {
+    guard enabled else { return }
+    #if DEBUG && targetEnvironment(simulator)
+      // In-app screenshot tours exercise journal timers without SpringBoard consent UI.
+      if ProcessInfo.processInfo.arguments.contains("-qaInAppTimersOnly") { return }
+    #endif
+    gate.activeErases.withLock { count in
+      if count == 0 { FeedTimers.reconcile(events) }
+    }
+  }
+
   private func enqueue(_ write: @escaping @Sendable () -> Void) {
     guard enabled else { return }
     gate.activeErases.withLock { count in
@@ -153,9 +206,14 @@ struct SnapshotPublisher: Sendable {
   private func writeSummary(_ summary: Core.Summary) {
     guard gate.activeErases.withLock({ $0 == 0 }) else { return }
     publishNursingRunning(summary.openNursing != nil)
+    writeSnapshot(summary, generatedAt: .now)
+  }
+
+  private func writeSnapshot(_ summary: Core.Summary, generatedAt: Date) {
+    guard gate.activeErases.withLock({ $0 == 0 }) else { return }
     let settings = preferences()
     let snapshot = WidgetSnapshot(
-      summary: summary, generatedAt: .now, intervalMinutes: settings.intervalMinutes,
+      summary: summary, generatedAt: generatedAt, preference: settings.estimate, calendar: .current,
       volumeUnit: settings.volumeUnit)
     do {
       try write(snapshot)
@@ -177,14 +235,14 @@ enum CareLog {
   }
 
   static func saveBottle(
-    amount: Volume?, milk: MilkType?, journal: isolated Journal,
+    amount: Volume?, milk: MilkType?, at date: Date = Date(), journal: isolated Journal,
     publisher: SnapshotPublisher = .live,
     protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
   ) async -> CommitResult {
     do {
       try CareJournal.prepareForEdits(journal)
       let choice = try milk ?? Core.Summary(events: journal.load()).lastMilkType
-      try journal.append(CareEvent(kind: .bottle(amount: amount, milk: choice)))
+      try journal.append(CareEvent(date: date, kind: .bottle(amount: amount, milk: choice)))
       _ = try? load(journal: journal, publisher: publisher)
       return .saved
     } catch {
@@ -209,7 +267,10 @@ enum CareLog {
     journal: isolated Journal, recovering event: CareEvent? = nil, publisher: SnapshotPublisher?
   ) throws -> [CareEvent] {
     let events = try journal.load(recovering: event)
-    if event.map(events.contains) ?? true { publisher?.publish(events) }
+    if event.map(events.contains) ?? true {
+      publisher?.publish(events)
+      if journal === CareJournal.shared { publisher?.publishTimers(events) }
+    }
     return events
   }
 

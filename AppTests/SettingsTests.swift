@@ -1,14 +1,73 @@
 import Core
 import Foundation
+import Observation
 import Testing
 
 @MainActor
 struct SettingsTests {
-  @Test func estimateToggleUsesDefaultOnlyWhenOff() {
-    #expect(SettingsPreferences.estimateInterval(enabled: true, current: 0) == 180)
-    #expect(SettingsPreferences.estimateInterval(enabled: true, current: 150) == 150)
-    #expect(SettingsPreferences.estimateInterval(enabled: false, current: 180) == 0)
-    #expect(SettingsPreferences.estimateInterval(enabled: false, current: 0) == 0)
+  @Test func automaticStartsWithoutWritingAndKeepsFixedChoice() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let preferences = SettingsPreferences(defaults: defaults)
+    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 180))
+    #expect(defaults.object(forKey: "nextFeedIntervalMinutes") == nil)
+    preferences.estimateEnabled = false
+    preferences.estimateEnabled = true
+    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 180)
+    preferences.fixedInterval = 210
+    #expect(preferences.estimatePreference == .fixed(210))
+    #expect(defaults.integer(forKey: "nextFeedLastFixedMinutes") == 210)
+    preferences.fixedInterval = nil
+    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 210))
+    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 210)
+  }
+
+  @Test func legacyFixedIntervalSurvivesOffAndRelaunch() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(150, forKey: "nextFeedIntervalMinutes")
+    let preferences = SettingsPreferences(defaults: defaults)
+    preferences.estimateEnabled = false
+    let relaunched = SettingsPreferences(defaults: defaults)
+    #expect(relaunched.estimatePreference == .off)
+    relaunched.estimateEnabled = true
+    #expect(relaunched.estimatePreference == .automatic(fallbackMinutes: 150))
+    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 150)
+  }
+
+  @Test func automaticRetainsLegacyIntervalForDowngrade() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(150, forKey: "nextFeedIntervalMinutes")
+    let preferences = SettingsPreferences(defaults: defaults)
+    preferences.fixedInterval = nil
+    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 150))
+    let legacyMinutes = defaults.integer(forKey: "nextFeedIntervalMinutes")
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    let summary = Summary(events: [CareEvent(date: start, kind: .bottle(amount: nil))])
+    #expect(summary.nextFeedEstimate(intervalMinutes: legacyMinutes) == .around(start + 9000))
+  }
+
+  @Test func clockRefreshAdmitsFutureFeedWithoutChangingJournal() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    try await journal.append(CareEvent(date: start, kind: .bottle(amount: nil)))
+    var now = start - 1
+    let store = QuickLogStore(
+      source: .local(journal), widgetPublisher: .disabled, clock: { now })
+    await store.refresh()
+    let summary = try #require(store.summary)
+    #expect(summary.nextFeedStart(after: store.estimateNow) == start)
+    now = start
+    await store.refreshEstimate()
+    #expect(store.summary == summary)
+    #expect(store.estimateNow == start)
+    #expect(summary.nextFeedStart(after: store.estimateNow) == nil)
   }
 
   @Test func settingsReadAndKeepExistingStoredKeys() async throws {
@@ -25,14 +84,14 @@ struct SettingsTests {
     defaults.set("imperial", forKey: "growthUnits")
     let original = try #require(defaults.persistentDomain(forName: suite))
     let preferences = SettingsPreferences(defaults: defaults)
-    #expect(preferences.intervalMinutes == 150)
+    #expect(preferences.estimatePreference == .fixed(150))
     #expect(preferences.nightSetting == .on)
     #expect(preferences.volumeUnit == .fluidOunces)
     #expect(preferences.growthUnits == .imperial)
     let afterRead = try #require(defaults.persistentDomain(forName: suite))
     #expect(NSDictionary(dictionary: afterRead) == NSDictionary(dictionary: original))
 
-    preferences.intervalMinutes = 240
+    preferences.fixedInterval = 240
     preferences.nightSetting = .off
     preferences.volumeUnit = .milliliters
     preferences.growthUnits = .metric
@@ -68,7 +127,50 @@ struct SettingsTests {
     #expect(defaults.object(forKey: "lastBackupSharedAt") as? Date == first)
   }
 
-  @Test func activeRefreshUsesCurrentWidgetPreferencesWithoutAnotherSave() async throws {
+  @Test func estimatePreferencesOnlyRepublishTheCurrentProjection() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: folder)
+    }
+    defaults.set(150, forKey: "nextFeedIntervalMinutes")
+    defaults.set(180, forKey: "nextFeedLastFixedMinutes")
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    try await journal.append(CareEvent(date: start, kind: .bottle(amount: nil)))
+    let probe = SnapshotProbe()
+    let store = QuickLogStore(
+      source: .local(journal), widgetPublisher: probe.publisher(suite: suite),
+      clock: { start + 3600 })
+    await store.refresh()
+    try #require(store.phase == .ready)
+    try #require(probe.snapshot?.nextFeedAround == start + 150 * 60)
+    let calls = probe.calls
+    withObservationTracking {
+      _ = store.phase
+    } onChange: {
+      Issue.record("Preference changes must not change the journal phase")
+    }
+
+    defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
+    // Drain the observer's main-queue delivery before changing mode.
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
+    }
+    #expect(probe.calls == calls)
+
+    // A reload would pick up this later start instead of using the current summary.
+    try await journal.append(CareEvent(date: start + 1800, kind: .bottle(amount: nil)))
+    defaults.set("automatic", forKey: "nextFeedEstimateMode")
+    try await waitForEstimate(start + 180 * 60, probe: probe)
+    #expect(probe.snapshot?.generatedAt == store.estimateNow)
+    #expect(store.events.count == 1)
+    #expect(store.phase == .ready)
+  }
+
+  @Test func livePreferencesUpdateAllSurfacesWithoutAnotherSave() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     let folder = FileManager.default.temporaryDirectory.appending(path: suite)
@@ -77,22 +179,50 @@ struct SettingsTests {
       try? FileManager.default.removeItem(at: folder)
     }
     let journal = Journal(url: folder.appending(path: "events.jsonl"))
-    let bottle = CareEvent(kind: .bottle(amount: Volume(value: 2, unit: .fluidOunces)))
+    let bottle = CareEvent(
+      date: Date(timeIntervalSince1970: 1_700_000_000),
+      kind: .bottle(amount: Volume(value: 2, unit: .fluidOunces)))
     try await journal.append(bottle)
     let probe = SnapshotProbe()
     let store = QuickLogStore(journal: journal, publisher: probe.publisher(suite: suite))
     await store.refresh()
     let original = try #require(probe.snapshot)
-    #expect(original.nextFeedAround == nil)
+    #expect(original.nextFeedAround == bottle.date.addingTimeInterval(180 * 60))
     #expect(original.volumeUnit == .milliliters)
 
+    for offset in 1...5 {
+      let earlier = bottle.date.addingTimeInterval(-Double(offset) * 120 * 60)
+      try await journal.append(CareEvent(date: earlier, kind: bottle.kind))
+    }
+    let events = try await journal.load()
+    await store.refresh()
     defaults.set(150, forKey: "nextFeedIntervalMinutes")
     defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
-    await store.refresh()
+    try await waitForEstimate(bottle.date + 150 * 60, probe: probe)
     let updated = try #require(probe.snapshot)
     #expect(updated.nextFeedAround == bottle.date.addingTimeInterval(150 * 60))
     #expect(updated.volumeUnit == .fluidOunces)
-    #expect(try await journal.load() == [bottle])
+
+    defaults.set("automatic", forKey: "nextFeedEstimateMode")
+    try await waitForEstimate(bottle.date + 120 * 60, probe: probe)
+    let automatic = try #require(probe.snapshot)
+    let summary = try #require(store.summary)
+    let today = summary.nextFeedEstimate(
+      preference: SettingsPreferences(defaults: defaults).estimatePreference,
+      now: store.estimateNow, calendar: .current)
+    #expect(today.basis == .learned)
+    let line = DayLineModel(
+      window: bottle.date..<(bottle.date + 86400), entries: store.entries, runningIDs: [])
+    #expect(line.estimate(today.estimate, isCurrent: true) == automatic.nextFeedAround)
+    #expect(try await journal.load() == events)
+  }
+
+  private func waitForEstimate(_ expected: Date, probe: SnapshotProbe) async throws {
+    let deadline = ContinuousClock.now + .seconds(3)
+    while probe.snapshot?.nextFeedAround != expected && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(probe.snapshot?.nextFeedAround == expected)
   }
 
   @Test func diagnosticsContainOnlyAllowedFieldsAndAccountWord() {
