@@ -144,22 +144,22 @@ struct SettingsChevron: View {
       .foregroundStyle(palette.textSecondary)
       .accessibilityHidden(true)
   }
+}
 
-  @MainActor func settingsLink<Destination: View>(
-    _ title: LocalizedStringKey, subtitle: String? = nil, symbol: String,
-    @ViewBuilder destination: @escaping () -> Destination
-  ) -> some View {
-    NavigationLink {
-      destination()
-    } label: {
-      SettingsRow(title: title, symbol: symbol, subtitle: subtitle) {
-        SettingsChevron()
-      }
+@MainActor func settingsLink<Destination: View>(
+  _ title: LocalizedStringKey, subtitle: String? = nil, symbol: String,
+  @ViewBuilder destination: @escaping () -> Destination
+) -> some View {
+  NavigationLink {
+    destination()
+  } label: {
+    SettingsRow(title: title, symbol: symbol, subtitle: subtitle) {
+      SettingsChevron()
     }
-    .buttonStyle(PebbleButtonStyle(drawsSurface: false))
-    .accessibilityLabel(Text(title))
-    .accessibilityValue(subtitle ?? "")
   }
+  .buttonStyle(PebbleButtonStyle(drawsSurface: false))
+  .accessibilityLabel(Text(title))
+  .accessibilityValue(subtitle ?? "")
 }
 
 struct SettingsFootnote<Content: View>: View {

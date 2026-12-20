@@ -5,7 +5,7 @@ extension ShippedFlowsTests {
   func customize(_ tour: QATour) {
     let app = tour.app
     for mode in ["light", "night", "ax5"] {
-      let suite = ["-qaLogButtonSuite", UUID().uuidString]
+      let suite = ["-qaCustomizeSuite", UUID().uuidString]
       tour.launch(mode, hour: "12", extra: suite)
       if mode != "ax5" { timeShortcuts(tour) }
       tour.step("settings-log-buttons", audit: true, flow: "settings") {

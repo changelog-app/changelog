@@ -274,10 +274,10 @@ private struct QuickLogWidgetLayout {
   let nursing: Bool
   let pumping: Bool
 
-  private var hiddenStops: [Tile] {
+  private var stops: [Tile] {
     var tiles: [Tile] = []
-    if nursing && preferences.hidden.contains(.nursing) { tiles.append(.nursing) }
-    if pumping && preferences.hidden.contains(.pump) { tiles.append(.pump) }
+    if nursing { tiles.append(.nursing) }
+    if pumping { tiles.append(.pump) }
     return tiles
   }
 
@@ -295,7 +295,6 @@ private struct QuickLogWidgetLayout {
       }
     }
     if small {
-      let stops = hiddenStops
       let selected = Set((stops + visible.filter { !stops.contains($0) }).prefix(4))
       let tiles = visible.filter { selected.contains($0) }
       return [Array(tiles.prefix(2)), Array(tiles.dropFirst(2))].filter { !$0.isEmpty }

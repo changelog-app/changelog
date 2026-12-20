@@ -18,21 +18,6 @@ struct SettingsPreferences: DynamicProperty {
     _growthUnits = AppStorage(wrappedValue: .metric, "growthUnits", store: defaults)
   }
 
-  struct ShortcutSettings: DynamicProperty {
-    @AppStorage("quickLogShortcutMinutes") private var stored = ""
-    @AppStorage("timeRingEnabled") var ringEnabled = true
-
-    var value: TimeShortcutPreferences {
-      TimeShortcutPreferences(stored: stored, ringEnabled: ringEnabled)
-    }
-
-    func replace(at index: Int, with minutes: Int) {
-      var next = value
-      next.replace(at: index, with: minutes)
-      stored = next.stored
-    }
-  }
-
   var estimatePreference: EstimatePreference {
     .decode(interval: intervalMinutes, mode: estimateMode, lastFixed: lastFixedMinutes)
   }
@@ -76,5 +61,40 @@ struct SettingsPreferences: DynamicProperty {
   ) {
     guard completed, !failed else { return }
     defaults.set(now, forKey: "lastBackupSharedAt")
+  }
+}
+
+@MainActor
+struct ShortcutSettings: DynamicProperty {
+  @AppStorage("quickLogShortcutMinutes", store: LogButtonDefaults.qaSuite) private var stored = ""
+  @AppStorage("timeRingEnabled", store: LogButtonDefaults.qaSuite) var ringEnabled = true
+
+  var value: TimeShortcutPreferences {
+    TimeShortcutPreferences(stored: stored, ringEnabled: ringEnabled)
+  }
+
+  func replace(at index: Int, with minutes: Int) {
+    var next = value
+    next.replace(at: index, with: minutes)
+    stored = next.stored
+  }
+}
+
+@MainActor
+struct LogDrawerSettings: DynamicProperty {
+  @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = ""
+  @State private var locked: LogButtonPreferences?
+
+  var value: LogButtonPreferences { locked ?? LogButtonPreferences(stored: stored) }
+
+  func track(_ running: Set<LogButtonKind>) {
+    locked = running.isEmpty ? nil : value
+  }
+
+  static func running(in summary: Summary?) -> Set<LogButtonKind> {
+    var kinds: Set<LogButtonKind> = []
+    if summary?.openNursing != nil { kinds.insert(.nursing) }
+    if summary?.openPump != nil { kinds.insert(.pump) }
+    return kinds
   }
 }

@@ -24,44 +24,31 @@ enum QuickLogSheet: Identifiable {
 
 struct QuickLogActions: View {
   let store: QuickLogStore
+  let preferences: LogButtonPreferences
   let showEntry: (LogPicker.Kind) -> Void
   let showPastPump: () -> Void
 
   @Environment(\.dynamicTypeSize) private var typeSize
-  @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = ""
-  @State private var locked: LogButtonPreferences?
   private typealias GridSize = Pebble.Size.LogButtonGrid
 
-  private var running: Set<LogButtonKind> {
-    var kinds: Set<LogButtonKind> = []
-    if store.summary?.openNursing != nil { kinds.insert(.nursing) }
-    if store.summary?.openPump != nil { kinds.insert(.pump) }
-    return kinds
-  }
-
   var body: some View {
-    let preference = locked ?? LogButtonPreferences(stored: stored)
-    let rows = preference.rows(running: running)
-    Group {
-      if typeSize.isAccessibilitySize {
-        VStack(spacing: GridSize.rowGap) {
-          ForEach(preference.shown.filter { !running.contains($0) }, id: \.self, content: button)
-        }
-      } else {
-        Grid(horizontalSpacing: GridSize.columnGap, verticalSpacing: GridSize.rowGap) {
-          ForEach(rows, id: \.self) { row in
-            GridRow {
-              ForEach(row, id: \.self) {
-                button($0).gridCellColumns(rows.count > 1 && row.count == 1 ? 2 : 1)
-              }
+    let running = LogDrawerSettings.running(in: store.summary)
+    let rows = preferences.rows(running: running)
+    if typeSize.isAccessibilitySize {
+      VStack(spacing: GridSize.rowGap) {
+        ForEach(preferences.shown.filter { !running.contains($0) }, id: \.self, content: button)
+      }
+    } else {
+      Grid(horizontalSpacing: GridSize.columnGap, verticalSpacing: GridSize.rowGap) {
+        ForEach(rows, id: \.self) { row in
+          GridRow {
+            ForEach(row, id: \.self) {
+              button($0).gridCellColumns(rows.count > 1 && row.count == 1 ? 2 : 1)
             }
           }
         }
-        .fixedSize(horizontal: false, vertical: true)
       }
-    }
-    .onChange(of: running, initial: true) { _, current in
-      locked = current.isEmpty ? nil : preference
+      .fixedSize(horizontal: false, vertical: true)
     }
   }
 
