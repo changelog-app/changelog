@@ -365,12 +365,13 @@ esac
                     test = {
                         "-QuickLogDark": "testSyntheticQuickLogDark",
                         "-QuickLogContrast": "testSyntheticQuickLogIncreasedContrast",
-                        "-QuickLog": "testSyntheticQuickLog",
+                        # Step 3 (coordinator 2026-12-19): light and night shots come from per-area tests.
+                        "-QuickLog": f"test{('Today', 'Timeline', 'Timers')[index % 3]}Light",
                         "-QuickLogNightAX": "testSyntheticQuickLogNightAX",
                         "-Widget": "testSyntheticWidgets",
                     }[suffix]
                     if suffix == "-QuickLog" and ("-night-" in name + "-" or self.registry.get(name) == "night"):
-                        test = "testSyntheticQuickLogNight"
+                        test = f"test{('Today', 'Timeline', 'Timers')[index % 3]}Night"
                     if name.startswith("backup-"):
                         _, mode, screen = name.split("-")
                         test = f"testBackup{screen.title()}{mode.title()}"

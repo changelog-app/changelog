@@ -142,20 +142,22 @@ extract() {
     exit 1
   fi
   if [[ "$shard" == test ]]; then modes="light ax night"; else modes="night-ax dark contrast-light contrast-dark contrast-night"; fi
+  # Light (with its AX5 passes) and night come from one test per area (coordinator 2026-12-19, step 3).
+  local areas="(Today|Timeline|Timers|Practice|FailedSave|Settings|DayLine)"
   for mode in $modes; do
     source="$attachments-QuickLog"
-    test_id="QuickLogScreenshotTests/testSyntheticQuickLog()"
+    test_id="QuickLogScreenshotTests/test${areas}Light\\(\\)$"
     if [[ "$mode" == dark ]]; then
       source="$attachments-QuickLogDark"
-      test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark()"
+      test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark\\(\\)$"
     elif [[ "$mode" == night ]]; then
-      test_id="QuickLogScreenshotTests/testSyntheticQuickLogNight()"
+      test_id="QuickLogScreenshotTests/test${areas}Night\\(\\)$"
     elif [[ "$mode" == night-ax ]]; then
       source="$attachments-QuickLogNightAX"
-      test_id="QuickLogScreenshotTests/testSyntheticQuickLogNightAX()"
+      test_id="QuickLogScreenshotTests/testSyntheticQuickLogNightAX\\(\\)$"
     elif [[ "$mode" == contrast-* ]]; then
       source="$attachments-QuickLogContrast"
-      test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast()"
+      test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast\\(\\)$"
     fi
     pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" --argjson sets "$sets" '
       def named($mode): $sets[$mode] // [];
@@ -166,11 +168,11 @@ extract() {
        | {name: $name, file: .exportedFileName}] as $backup
       | select(($backup | map(.name) | sort) == (if $mode == "light" or $mode == "dark" or $mode == "night" then
             ["backup-\($mode)-export", "backup-\($mode)-huckleberry", "backup-\($mode)-restore"] else [] end))
-      | [.[] | select(.testIdentifier | endswith($test_id)) | .attachments[]
+      | [.[] | select(.testIdentifier | test($test_id)) | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>[a-z0-9-]+)(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | select($shot.name | IN(named($mode)[])) | $shot + {file: .exportedFileName}] as $named
       | select(($named | map(.name) | sort) == (named($mode) | sort))
-      | [.[] | select(.testIdentifier | endswith($test_id))
+      | [.[] | select(.testIdentifier | test($test_id))
        | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>(?<screen>quick-log|timeline|growth)-" + $mode + "-(?<page>[1-8]|idle(?:-bottom)?|nursing|pumping(?:-bottom)?|both(?:-bottom)?|bottle-sheet|pump-sheet|pump-after-stop|save-failed|practice))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
