@@ -655,7 +655,10 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Estimate:** hide during nursing. Fixed adds the chosen interval to the latest feed start.
   Automatic groups starts less than 30 minutes from each group's first start.
   Use gaps within 48 hours of the newest group start. Stay in learning mode
-  with fewer than five gaps or an overall median above 1.5 times the fallback.
+  with fewer than five gaps. If the overall median exceeds 1.5 times the fallback,
+  stay in learning mode unless the window has at least ten groups and at least
+  three gaps starting in the day or evening bands with a combined median
+  at or below that cutoff.
   Add the fallback to the latest ungrouped start while learning. Otherwise add the median gap
   to the newest group start. With three or more gaps starting in the anchor's
   local band, weight that band's median twice and the overall median once.

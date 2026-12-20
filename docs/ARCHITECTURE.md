@@ -91,9 +91,11 @@ open per kind fills Today. Today, Timeline and the widget publisher call the
 same Core estimate with the resolved summary, local preference, clock and calendar.
 Automatic groups bottle and completed nursing starts before taking the last
 48 elapsed hours of gaps. With fewer than five gaps, add the fallback to the
-latest ungrouped start. **Known limit:** when the overall median gap exceeds
-1.5× the fallback, Automatic stays on the fallback and Today shows the
-learning footnote. Otherwise local time determines the band. No learned state
+latest ungrouped start. An overall median above 1.5× the fallback suggests
+missed logs. Keep learning from the gaps only if the window has at least ten
+groups and at least three gaps starting from 06:00 to before 21:00 local
+whose median stays at or below that cutoff. Overnight gaps still count
+toward the estimate. No learned state
 persists. The widget receives only `nextFeedAround`, computed at `generatedAt`.
 Growth filters the projection for measurements. New readings use grams and centimeters;
 Growth and Timeline share one display preference. The app runs the local
