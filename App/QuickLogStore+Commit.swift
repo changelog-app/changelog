@@ -100,6 +100,19 @@ extension QuickLogStore {
       events: journal.eventsForBackup(), volumeUnit: volumeUnit, growthUnits: growthUnits)
   }
 
+  func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
+    try await updateJournal { journal, publisher in
+      let count = try await Self.restore(backup.events, journal: journal)
+      defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
+      defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
+      return await Self.snapshotAfterWrite(count, journal: journal, publisher: publisher)
+    }
+  }
+
+  func confirmImport(_ preview: HuckleberryPreview) async throws -> Int {
+    try await updateJournal { try await Self.confirmImport(preview, journal: $0, publisher: $1) }
+  }
+
   static func restore(
     _ events: [CareEvent], journal: isolated Journal
   ) throws -> Int {

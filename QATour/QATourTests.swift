@@ -187,7 +187,8 @@ final class QATourTests: TourCase {
       XCTAssertTrue(off.label.hasPrefix("Next feed estimate is off"))
     }
     step("estimate-on", flow: "estimate") {
-      launch(.light, arguments: ["-nextFeedIntervalMinutes", "180"])
+      launch(
+        .light, arguments: ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "180"])
       let around = text(startingWith: "Next feed estimate: around")
       XCTAssertTrue(around.waitForExistence(timeout: 15), "Estimate missing with a 3 h interval")
     }

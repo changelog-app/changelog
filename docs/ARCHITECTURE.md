@@ -87,7 +87,14 @@ from the same projection. From 8 PM to 6 AM the top tray is
 Tonight; its line spans 8 PM to 8 AM. Marks link to existing entry IDs. The line
 stores nothing and does not read the widget snapshot.
 Summary reads that projection for last-logged times and `openSessions`; newest
-open per kind fills Today. Only bottles and nursing affect the next-feed estimate.
+open per kind fills Today. Today, Timeline and the widget publisher call the
+same Core estimate with the resolved summary, local preference, clock and calendar.
+Automatic groups bottle and completed nursing starts before taking the last
+48 elapsed hours of gaps. With fewer than five gaps, add the fallback to the
+latest ungrouped start. **Known limit:** when the overall median gap exceeds
+1.5× the fallback, Automatic stays on the fallback and Today shows the
+learning footnote. Otherwise local time determines the band. No learned state
+persists. The widget receives only `nextFeedAround`, computed at `generatedAt`.
 Growth filters the projection for measurements. New readings use grams and centimeters;
 Growth and Timeline share one display preference. The app runs the local
 [growth upgrade](decisions/0002-storage.md#growth-and-notes) before edits and
