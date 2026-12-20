@@ -35,7 +35,7 @@ struct CareShortcutsTests {
       var bottle = LogBottleIntent()
       bottle.amount = 2.5
       let reply = try await bottle.reply(env: env)
-      #expect(reply == "Bottle saved on this iPhone.")
+      #expect(reply == "Bottle saved.")
       let kinds = try await env.journal.load().map(\.kind)
       let amount = Volume(value: 2.5, unit: unit)
       #expect(kinds == [.bottle(amount: amount)])
@@ -52,7 +52,7 @@ struct CareShortcutsTests {
       await store.refresh()
       #expect(store.summary?.lastBottle == nil)
       let reply = try await LogBottleIntent().reply(env: env)
-      #expect(reply == "Bottle saved on this iPhone.")
+      #expect(reply == "Bottle saved.")
       await store.refresh()
       #expect(store.summary?.lastBottle?.kind == .bottle(amount: nil))
       let events = try await env.journal.load()
@@ -82,7 +82,7 @@ struct CareShortcutsTests {
       var start = StartNursingIntent()
       start.side = .right
       let started = await start.reply(env: env)
-      #expect(started == "Feed saved on this iPhone.")
+      #expect(started == "Feed saved.")
       let beforeDuplicate = probe.calls
       #expect(beforeDuplicate.count == 2)
       #expect(beforeDuplicate.last == .reload)
@@ -93,7 +93,7 @@ struct CareShortcutsTests {
       let first = try #require(running.first)
       #expect(running.map(\.kind) == [.nursingStart(side: .right)])
       let stopped = await stop.reply(env: env)
-      #expect(stopped == "Nursing stopped. 0 min, saved on this iPhone.")
+      #expect(stopped == "Nursing stopped. 0 min.")
       let kinds = try await env.journal.load().map(\.kind)
       #expect(kinds == [first.kind, .nursingStop(startID: first.id)])
     }
@@ -150,7 +150,7 @@ struct CareShortcutsTests {
       var diaper = LogDiaperIntent()
       diaper.kind = .mixed
       let reply = await diaper.reply(env: env)
-      #expect(reply == "Mixed diaper saved on this iPhone.")
+      #expect(reply == "Mixed diaper saved.")
       let kinds = try await env.journal.load().map(\.kind)
       #expect(kinds == [.diaper(.mixed)])
     }
@@ -176,7 +176,7 @@ struct CareShortcutsTests {
       past.amount = 2.5
       past.minutes = 18
       past.ended = now.addingTimeInterval(-3600)
-      #expect(await past.reply(env: env, now: now) == "Pump saved on this iPhone.")
+      #expect(await past.reply(env: env, now: now) == "Pump saved.")
       let events = try await env.journal.load()
       #expect(events.first?.date == past.ended)
       #expect(
@@ -194,7 +194,7 @@ struct CareShortcutsTests {
       #expect(empty == "Nothing is running.")
       _ = await StartNursingIntent().reply(env: env)
       #expect(await StopPumpingIntent().reply(env: env) == "Pumping isn't running.")
-      _ = await StartPumpingIntent().reply(env: env)
+      #expect(await StartPumpingIntent().reply(env: env) == "Pump saved.")
       #expect(await StartPumpingIntent().reply(env: env) == "Pumping is already running.")
       let running = try await env.journal.load()
       try #require(running.count == 2)
@@ -204,7 +204,7 @@ struct CareShortcutsTests {
       } catch is CancellationError {}
       #expect(try await env.journal.load() == running)
       let both = try await timer.reply(env: env) { .both }
-      #expect(both == "Both stopped and saved on this iPhone.")
+      #expect(both == "Both stopped and saved.")
       let stopped = try await env.journal.load()
       #expect(
         stopped.suffix(2).map(\.kind) == [
@@ -228,6 +228,8 @@ struct CareShortcutsTests {
       #expect(summary.openPump != nil)
       let single = try await StopTimerIntent().reply(env: env) { throw CancellationError() }
       #expect(single.hasPrefix("Pumping stopped."))
+      #expect(single.hasSuffix(" min. Add the amount in Changelog."))
+      #expect(!single.contains("this iPhone"))
     }
   }
 

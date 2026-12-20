@@ -48,7 +48,7 @@ struct ShortcutEnvironment {
       result = open == nil ? .notRunning : .feedChanged
     }
     return switch (kind, result) {
-    case (_, .saved): "\(label) saved on this iPhone."
+    case (_, .saved): "\(label) saved."
     case (_, .needsFirstUnlock): throw CareIntentError(message: Self.unlockReply)
     case (.pumpStart, .alreadyRunning): "Pumping is already running."
     case (.pumpStart, _), (.pump, _): throw CareIntentError(message: Self.saveFailed)
@@ -195,16 +195,15 @@ struct TimerStops {
         nursingID: observedNursing?.id, pumpID: observedPump?.id, at: .now, journal: env.journal,
         publisher: env.publisher)
       if !stops.isEmpty { await env.publisher.finishPublication() }
-      if stops.count == 2 { return "Both stopped and saved on this iPhone." }
+      if stops.count == 2 { return "Both stopped and saved." }
       if let stop = stops.first {
         switch (stop.kind, observedNursing, observedPump) {
         case (.nursingStop, let start?, _):
           let minutes = Int(stop.date.timeIntervalSince(start.date) / 60)
-          return "Nursing stopped. \(max(0, minutes)) min, saved on this iPhone."
+          return "Nursing stopped. \(max(0, minutes)) min."
         case (.pumpStop, _, let start?):
           let minutes = Int(stop.date.timeIntervalSince(start.date) / 60)
-          return
-            "Pumping stopped. \(max(0, minutes)) min, saved on this iPhone. Add the amount in Changelog."
+          return "Pumping stopped. \(max(0, minutes)) min. Add the amount in Changelog."
         default: return ShortcutEnvironment.saveFailed
         }
       }
