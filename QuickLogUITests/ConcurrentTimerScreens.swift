@@ -41,13 +41,10 @@ extension QuickLogScreenshotTests {
 
     let feed = element("runningFeed", in: app)
     let pump = element("runningPump", in: app)
-    app.buttons["logNursing"].tap()
-    // iOS 27 (#401 run 50265498398, #406 run 50277662745 failed here): the side choice can still be animating in,
-    // and the running feed took over 10 s. Tap it once hittable; give the feed 20 s.
-    let noSide = app.buttons["No side"]
-    XCTAssertTrue(noSide.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    noSide.tap()
-    XCTAssertTrue(feed.waitForExistence(timeout: 20))
+    waitForBannerToClear(app)
+    tapWhenEnabled(app.buttons["logNursing"])
+    tapWhenEnabled(app.buttons["No side"])
+    XCTAssertTrue(feed.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(app.buttons["logPump"].isHittable)
     XCTAssertFalse(pump.exists)
     let setSide = app.buttons["switchSide"]
