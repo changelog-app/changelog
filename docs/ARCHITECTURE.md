@@ -369,7 +369,7 @@ github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-co
 four locks. A closed bump PR is not reopened for the same change set.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
-as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL or
+as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL/red-main or
 Agent QA judge idea; 2026-12-17: #303 had none). Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
 ≤300 chars; `#<source> …` when several wait, one per line for several);
 reply wakes controller. Card
@@ -640,7 +640,11 @@ merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Owner 2026-12-18 Mac budget:
+`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Red `main` CI (owner test-time plan A,
+coordinator 2026-12-19): newest verdict per `ci-core`/`ci-ios-test`/`ci-ios-screens`; superseded never-started jobs
+and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main push CI wake or sweep) opens one App
+`factory:unblocker` fix idea (exact shape verified like the canary; one open at a time, never twice per SHA) + one
+#147 line; assignment takes it first. Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
 per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); a sweep wake also posts
