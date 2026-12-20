@@ -170,10 +170,14 @@ def collect():
             out.write(f"{key}<<{fence}\n{value}\n{fence}\n")
 
 
+# A bullet and its indented sub-bullets. #427 (run 50449143754) named a fix in sub-bullets and was deleted as malformed.
+ITEMS = r"(?:- [^\n]+\n(?: {2,4}- [^\n]+\n)*)+"
+
+
 def valid(body, head):
     """Header, Root cause, Fix, Check; a named fix (not `unknown`); `@` only in code spans."""
-    sections = re.match(rf"Factory diagnosis \(v1\) {head}\n+Root cause:\n+((?:- [^\n]+\n)+)\n*Fix:\n+((?:- [^\n]+\n)+)"
-                        r"\n*Check:\n+((?:- [^\n]+(?:\n|$))+)", body)
+    sections = re.match(rf"Factory diagnosis \(v1\) {head}\n+Root cause:\n+({ITEMS})\n*Fix:\n+({ITEMS})"
+                        rf"\n*Check:\n+((?:- [^\n]+(?:\n|$)(?: {{2,4}}- [^\n]+(?:\n|$))*)+)", body)
     if not sections or "@" in re.sub(r"`[^`\n]*`", "", "".join(sections.groups())):
         return False
     return not any(line.lower().startswith("- unknown") for line in sections[2].splitlines())
