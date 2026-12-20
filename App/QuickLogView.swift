@@ -5,6 +5,7 @@ struct QuickLogView: View {
   let store: QuickLogStore
   let account: AccountHolder
   let now: Date
+  let radial: RadialInteraction
   @Environment(\.pebblePalette) private var palette
   @Environment(\.pebbleMode) private var mode
   @Environment(\.scenePhase) private var scenePhase
@@ -29,6 +30,7 @@ struct QuickLogView: View {
     .modifier(AddNoteAction(store: store))
     .id(store.eraseGeneration)
     .onChange(of: store.eraseGeneration) {
+      radial.cancel()
       BottleSheetRequest.shared.pending = false
       if case .settings = sheet { return }
       sheet = nil
@@ -61,6 +63,7 @@ struct QuickLogView: View {
       case .pump: PumpEntrySheet(mode: .past, store: store)
       case .addAmount(let target, let entry):
         PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
+      case .edit(let entry): EntryEditor(store: store, entry: entry)
       case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
       }
     }
@@ -88,6 +91,7 @@ struct QuickLogView: View {
       }
     }
     .foregroundStyle(palette.textPrimary)
+    .radialHost(radial)
   }
 
   private var dock: some View {
@@ -181,7 +185,11 @@ struct QuickLogView: View {
 
   private var feedback: some View {
     ZStack {
-      if let banner = store.banner {
+      if case .saved(let event) = store.banner, let minutes = store.radialMinutes(for: event.id) {
+        RadialSavedBanner(receipt: RadialReceipt(event: event, minutes: minutes), store: store) {
+          sheet = .edit($0)
+        }
+      } else if let banner = store.banner {
         QuickLogBanner(
           banner: banner, phase: store.phase,
           savedStatus: store.resultID.flatMap { store.syncStatus(for: $0) },
@@ -246,19 +254,6 @@ extension CareEvent {
         replacement.map { "Edit: \($0.logTitle(in: unit, spoken: true))" } ?? "Remove entry"
       }
     return "\(operation), \(date.formatted(date: .abbreviated, time: .shortened))"
-  }
-}
-
-struct FailedEntryBanners: View {
-  let store: QuickLogStore
-
-  var body: some View {
-    ForEach(store.failures.reversed()) { event in
-      QuickLogBanner(
-        banner: .failed(event), phase: store.phase,
-        discard: { Task { await store.discard(event.id) } },
-        retry: { Task { _ = await store.retry(event.id) } })
-    }
   }
 }
 

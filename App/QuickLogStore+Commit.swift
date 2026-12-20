@@ -69,6 +69,27 @@ extension QuickLogStore {
     ).map(Self.message)
   }
 
+  func radialRejection(for draft: CareEvent, now: Date) -> String? {
+    guard
+      let rejection = CorrectionValidator.backdateRejection(
+        for: draft, timeline: timeline, now: now)
+    else { return nil }
+    guard let boundary = rejection.boundary else { return Self.message(for: rejection.error) }
+    let time = boundary.formatted(date: .omitted, time: .shortened)
+    switch rejection.error {
+    case .overlapsNursing: return "Overlaps the \(time) feed"
+    case .overlapsPump: return "Overlaps the \(time) pump session"
+    case .endBeforeStart:
+      if case .nursingStop(let id) = draft.kind,
+        timeline.nursingSwitches(for: id).last?.date == boundary
+      {
+        return "Choose a time after the \(time) side switch"
+      }
+      return "Choose a time after the \(time) start"
+    default: return Self.message(for: rejection.error)
+    }
+  }
+
   static func message(for error: CorrectionError) -> String {
     switch error {
     case .endBeforeStart: "The session can't end before it starts."
@@ -224,7 +245,8 @@ extension QuickLogStore {
   }
 
   func commit(
-    _ event: CareEvent, expecting entry: Entry?, journal: Journal, publisher: SnapshotPublisher
+    _ event: CareEvent, expecting entry: Entry?, validatingBackdate: Bool, journal: Journal,
+    publisher: SnapshotPublisher
   ) async -> CommitResult {
     #if DEBUG && targetEnvironment(simulator)
       if let qaBeforeNursingStop, case .nursingStop(let startID) = event.kind {
@@ -240,12 +262,14 @@ extension QuickLogStore {
         return .notConfirmed
       }
     #endif
-    return await CareLog.commit(event, expecting: entry, journal: journal, publisher: publisher)
+    return await CareLog.commit(
+      event, expecting: entry, validatingBackdate: validatingBackdate, journal: journal,
+      publisher: publisher)
   }
 
   static func recover(
-    _ event: CareEvent, after anchor: UUID?, expecting value: Entry?, journal: isolated Journal,
-    publisher: SnapshotPublisher
+    _ event: CareEvent, after anchor: UUID?, expecting value: Entry?, validatingBackdate: Bool,
+    journal: isolated Journal, publisher: SnapshotPublisher
   ) async throws -> ([CareEvent], CommitResult?) {
     let events = try CareLog.load(journal: journal, recovering: event, publisher: publisher)
     if events.contains(event) { return (events, nil) }
@@ -279,14 +303,17 @@ extension QuickLogStore {
       case .pumpStart: .pumping(start: event.date)
       default: nil
       }
-    if let start {
+    if let start, !validatingBackdate {
       let error = CorrectionValidator.validateTimes(
         start, excluding: event.id, timeline: Timeline(events: events), now: .now)
       if let error { return (events, .invalidEntry(error)) }
     }
     // Keep stale checks and append on the journal actor, including Shortcut writes.
     return (
-      events, await CareLog.commit(event, expecting: value, journal: journal, publisher: publisher)
+      events,
+      await CareLog.commit(
+        event, expecting: value, validatingBackdate: validatingBackdate, journal: journal,
+        publisher: publisher)
     )
   }
 

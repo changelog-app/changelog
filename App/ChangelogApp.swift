@@ -86,6 +86,7 @@ struct PebbleRoot: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   private var preferences = SettingsPreferences()
   @State private var page: Page = .today
+  @State private var radial = RadialInteraction()
   @State private var account = AccountHolder()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
@@ -111,7 +112,9 @@ struct PebbleRoot: View {
       let palette = Pebble.palette(for: mode)
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
-          navigation(palette) { QuickLogView(store: store, account: account, now: now) }
+          navigation(palette) {
+            QuickLogView(store: store, account: account, now: now, radial: radial)
+          }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
@@ -127,6 +130,7 @@ struct PebbleRoot: View {
       .disabled(account.service?.isErasing == true)
       .tabBarMinimizeBehavior(.never)
       .modifier(FeedAccessory(store: store, enabled: useNativeAccessory && showsAccessory))
+      .overlay { RadialOverlay(radial: radial) }
       .pumpStopSheet(store: store)
       .sheet(isPresented: $store.timelinePastPumpPresented) {
         PumpEntrySheet(mode: .past, store: store)
@@ -231,7 +235,10 @@ struct PebbleRoot: View {
         if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
       #endif
       do {
-        let delay: Duration = if case .nursingStop = event.kind { .seconds(8) } else { .seconds(4) }
+        let delay: Duration =
+          if store.radialMinutes(for: event.id) != nil {
+            .seconds(8)
+          } else if case .nursingStop = event.kind { .seconds(8) } else { .seconds(4) }
         try await Task.sleep(for: delay)
         store.dismissSaved(event.id)
       } catch {}
@@ -288,7 +295,10 @@ extension PebbleRoot {
   }
 
   private func announcement(for event: CareEvent) -> String {
-    switch event.kind {
+    if let minutes = store.radialMinutes(for: event.id) {
+      return RadialReceipt(event: event, minutes: minutes).announcement
+    }
+    return switch event.kind {
     case .pumpStop where store.summary?.openNursing != nil: "Pumping stopped. Nursing continues."
     case .nursingStop where store.summary?.openPump != nil: "Nursing stopped. Pumping continues."
     case .stopUndone: store.resumedNursing ? "Nursing resumed" : "Pumping resumed"

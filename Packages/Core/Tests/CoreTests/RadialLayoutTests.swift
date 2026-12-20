@@ -1,0 +1,165 @@
+import Foundation
+import Testing
+
+@testable import Core
+
+struct RadialLayoutTests {
+  private let safeFrame = CGRect(x: 8, y: 104, width: 386, height: 684)
+
+  @Test(arguments: [(104, 722, 3), (298, 722, 4), (104, 765, 3), (298, 765, 3), (201, 765, 3)])
+  func dockedFansFitAndKeepScreenOrder(originX: Int, originY: Int, count: Int) throws {
+    let layout = try #require(
+      RadialLayout(
+        origin: CGPoint(x: originX, y: originY), safeFrame: safeFrame, count: count,
+        accessibility: false, stop: false))
+    #expect(!layout.opensDown)
+    #expect(layout.primary.count == count)
+    #expect(layout.primary.allSatisfy { $0.width == (count == 4 ? 38 : 46) })
+    #expect(layout.secondary.count == count)
+    expectBand(layout.primary, in: layout, radius: 98)
+    for fan in layout.secondary {
+      #expect(fan.count == 3)
+      #expect(fan.allSatisfy { $0.width == 24 })
+      expectBand(fan, in: layout, radius: 152)
+    }
+  }
+
+  @Test func accessibilityFanNearTopOpensDownAndFits() throws {
+    let layout = try #require(
+      RadialLayout(
+        origin: CGPoint(x: 201, y: 144), safeFrame: safeFrame, count: 3, accessibility: true,
+        stop: false))
+    #expect(layout.opensDown)
+    #expect(layout.primary.map(\.angle) == [-136, -90, -44])
+    expectBand(layout.primary, in: layout, radius: 98)
+    for fan in layout.secondary {
+      expectBand(fan, in: layout, radius: 152)
+    }
+    #expect(hit(layout, radius: 47, angle: -90).hub)
+    #expect(hit(layout, radius: 49, angle: -90).primary == 1)
+    #expect(!hit(layout, radius: 161, angle: -90).outer)
+    #expect(hit(layout, radius: 162, angle: -90).outer)
+  }
+
+  @Test func fullRingFitsOnlyWithSpaceOnEverySide() throws {
+    let layout = try #require(
+      RadialLayout(
+        origin: CGPoint(x: 201, y: 446), safeFrame: safeFrame, count: 4, accessibility: false,
+        stop: false))
+    #expect(layout.primary.map(\.width) == [90, 90, 90, 90])
+    expectBand(layout.primary, in: layout, radius: 98)
+    #expect(layout.secondary.count == 4)
+    for fan in layout.secondary {
+      #expect(fan.map(\.width) == [120, 120, 120])
+      expectBand(fan, in: layout, radius: 152)
+    }
+    let selected = hit(layout, radius: 66, angle: layout.primary[0].angle)
+    for angle in stride(from: -180.0, through: 180, by: 15) {
+      #expect(hit(layout, radius: 60, angle: angle).primary != nil)
+      let outer = hit(layout, radius: 120, angle: angle, previous: selected)
+      #expect(outer.primary == 0)
+      #expect(outer.secondary != nil)
+    }
+  }
+
+  @Test func stopUsesFanWhenOnlyInnerBandFitsAsFullRing() throws {
+    let layout = try #require(
+      RadialLayout(
+        origin: CGPoint(x: 201, y: 680), safeFrame: safeFrame, count: 3, accessibility: false,
+        stop: true))
+    #expect(layout.primary.map(\.width) == [46, 46, 46])
+    #expect(hit(layout, radius: 66, angle: -90).primary == nil)
+  }
+
+  @Test func stopFanShrinksToFitWithoutAnOuterZone() throws {
+    let frame = CGRect(x: 0, y: 0, width: 154, height: 200)
+    let layout = try #require(
+      RadialLayout(
+        origin: CGPoint(x: 77, y: 190), safeFrame: frame, count: 3, accessibility: false,
+        stop: true))
+    #expect(layout.primary.map(\.width) == [34, 34, 34])
+    #expect(layout.secondary.isEmpty)
+    expectBand(layout.primary, in: layout, radius: 98, frame: frame)
+    let distant = hit(layout, radius: 160, angle: 90)
+    #expect(distant.primary == 1)
+    #expect(!distant.outer)
+    #expect(distant.secondary == nil)
+    #expect(
+      RadialLayout(
+        origin: CGPoint(x: 70, y: 190), safeFrame: CGRect(x: 0, y: 0, width: 140, height: 200),
+        count: 3, accessibility: false, stop: true) == nil)
+  }
+
+  @Test func hubAndOuterHysteresisLockAndReleasePrimary() throws {
+    let layout = try dockedLayout()
+    let inner = hit(layout, radius: 113.9, angle: 90)
+    #expect(inner.primary == 1)
+    #expect(!inner.outer)
+    #expect(hit(layout, radius: 33.9, angle: 90, previous: inner).hub)
+    #expect(hit(layout, radius: 34, angle: 90).primary == 1)
+
+    let angle = layout.secondary[1][2].angle
+    let outer = hit(layout, radius: 114, angle: angle, previous: inner)
+    #expect(outer.primary == 1)
+    #expect(outer.secondary == 2)
+    #expect(outer.outer)
+    #expect(hit(layout, radius: 106, angle: angle, previous: outer) == outer)
+    let unlocked = hit(layout, radius: 105.9, angle: 44, previous: outer)
+    #expect(unlocked.primary == 2)
+    #expect(unlocked.secondary == nil)
+    #expect(!unlocked.outer)
+    let missedTime = hit(layout, radius: 500, angle: -90, previous: outer)
+    #expect(missedTime.primary == 1)
+    #expect(missedTime.secondary == nil)
+    let direct = hit(layout, radius: 500, angle: 90)
+    #expect(direct.primary == 1)
+    #expect(direct.secondary == 1)
+  }
+
+  @Test func angularHysteresisAndEndSlopApplyToBothFans() throws {
+    let layout = try dockedLayout()
+    let left = hit(layout, radius: 66, angle: 136)
+    #expect(left.primary == 0)
+    #expect(hit(layout, radius: 66, angle: 109, previous: left).primary == 0)
+    #expect(hit(layout, radius: 66, angle: 108, previous: left).primary == 1)
+    #expect(hit(layout, radius: 66, angle: 169).primary == 0)
+    #expect(hit(layout, radius: 66, angle: 169.1, previous: left).primary == nil)
+
+    let time = hit(layout, radius: 120, angle: 90)
+    #expect(time.secondary == 1)
+    #expect(hit(layout, radius: 120, angle: 106, previous: time).secondary == 1)
+    #expect(hit(layout, radius: 120, angle: 107, previous: time).secondary == 0)
+    #expect(hit(layout, radius: 120, angle: 136, previous: time).secondary == 0)
+    #expect(hit(layout, radius: 120, angle: 136.1, previous: time).secondary == nil)
+  }
+
+  private func dockedLayout() throws -> RadialLayout {
+    try #require(
+      RadialLayout(
+        origin: CGPoint(x: 201, y: 765), safeFrame: safeFrame, count: 3, accessibility: false,
+        stop: false))
+  }
+
+  private func hit(
+    _ layout: RadialLayout, radius: CGFloat, angle: Double, previous: RadialLayout.Hit = .init()
+  ) -> RadialLayout.Hit {
+    layout.hit(RadialLayout.point(layout.origin, radius, angle), previous: previous)
+  }
+
+  private func expectBand(
+    _ segments: [RadialLayout.Segment], in layout: RadialLayout, radius: CGFloat,
+    frame: CGRect? = nil
+  ) {
+    let frame = (frame ?? safeFrame).insetBy(dx: -0.000_001, dy: -0.000_001)
+    let positions = segments.map {
+      RadialLayout.point(layout.origin, radius * layout.scale, $0.angle).x
+    }
+    #expect(zip(positions, positions.dropFirst()).allSatisfy { $0 <= $1 + 0.000_001 })
+    for segment in segments {
+      for fraction in 0...20 {
+        let angle = segment.angle + segment.width * (Double(fraction) / 20 - 0.5)
+        #expect(frame.contains(RadialLayout.point(layout.origin, radius * layout.scale, angle)))
+      }
+    }
+  }
+}

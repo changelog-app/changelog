@@ -1,9 +1,12 @@
 import Core
 import SwiftUI
 
+private typealias LogSlotSelection = (@escaping () -> Void) -> Void
+
 enum QuickLogSheet: Identifiable {
   case bottle, pump
   case addAmount(UUID, TimelineEntry)
+  case edit(TimelineEntry)
   case settings(focusEstimate: Bool)
 
   var id: String {
@@ -11,6 +14,7 @@ enum QuickLogSheet: Identifiable {
     case .bottle: "bottle"
     case .pump: "pastPump"
     case .addAmount(let target, _): target.uuidString
+    case .edit(let entry): "edit-\(entry.id)"
     case .settings: "settings"
     }
   }
@@ -72,21 +76,22 @@ struct QuickLogActions: View {
   }
 
   private var bottle: some View {
-    Button(action: showBottle) {
-      SlotFace(title: "Bottle", glyph: "glyph-bottle")
-    }
-    .buttonStyle(PebbleButtonStyle())
-    .accessibilityLabel("Log bottle")
-    .accessibilityIdentifier("logBottle")
+    let face = SlotFace(title: "Bottle", glyph: "glyph-bottle")
+    return Button(action: showBottle) { face }
+      .buttonStyle(PebbleButtonStyle())
+      .modifier(RadialTrigger(slot: .bottle, store: store, face: face))
+      .accessibilityLabel("Log bottle")
+      .accessibilityIdentifier("logBottle")
   }
 
   private var diaper: some View {
-    Menu {
+    let face = SlotFace(title: "Diaper", glyph: "glyph-diaper")
+    return LogSlotPopover(slot: .diaper, store: store, face: face) { select in
       ForEach(DiaperKind.allCases, id: \.self) { kind in
-        Button(kind.rawValue.capitalized) { Task { _ = await store.save(.diaper(kind)) } }
+        Button(kind.rawValue.capitalized) {
+          select { Task { _ = await store.save(.diaper(kind)) } }
+        }
       }
-    } label: {
-      SlotFace(title: "Diaper", glyph: "glyph-diaper")
     }
     .buttonStyle(PebbleButtonStyle())
     .accessibilityLabel("Log diaper")
@@ -159,6 +164,7 @@ struct SessionSlot: View {
 
   @Environment(\.pebbleMode) private var mode
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.radialInteraction) private var radial
   @AccessibilityFocusState private var stopFocused: Bool
 
   private var open: CareEvent? {
@@ -172,35 +178,43 @@ struct SessionSlot: View {
     let still = mode.isStill(reduceMotion: reduceMotion)
     Group {
       if let open {
+        let face = SlotFace(title: stopTitle, glyph: glyph, stop: true, accessory: accessory)
         Button {
           save(kind == .nursing ? .nursingStop(startID: open.id) : .pumpStop(startID: open.id))
         } label: {
-          SlotFace(title: stopTitle, glyph: glyph, stop: true, accessory: accessory)
+          face
         }
         .buttonStyle(PebbleButtonStyle(stop: true))
+        .modifier(
+          RadialTrigger(
+            slot: kind == .nursing ? .stopNursing(open.id) : .stopPump(open.id), store: store,
+            face: face)
+        )
         .accessibilityLabel(stopTitle)
         .accessibilityHint(stopHint)
         .accessibilityIdentifier(kind == .nursing ? "stopNursing" : "stopPumping")
         .accessibilityFocused($stopFocused)
         .task(id: open.id) {
-          if case .saved(let confirmed) = store.banner, confirmed.id == open.id {
+          let isRadial = store.radialMinutes(for: open.id) != nil
+          if case .saved(let confirmed) = store.banner, confirmed.id == open.id, !isRadial {
             stopFocused = true
           }
         }
         .transition(.opacity)
       } else {
-        Menu {
-          if kind == .nursing {
-            ForEach(Side.allCases, id: \.self) { side in
-              Button(side.rawValue.capitalized) { save(.nursingStart(side: side)) }
+        let face = SlotFace(title: title, glyph: glyph, accessory: accessory)
+        Group {
+          if radial != nil {
+            LogSlotPopover(slot: kind == .nursing ? .nursing : .pump, store: store, face: face) {
+              menuItems(select: $0)
             }
-            Button("No side") { save(.nursingStart(side: nil)) }
           } else {
-            Button("Start pumping", systemImage: "play.fill") { save(.pumpStart) }
-            Button("Log a past pump", systemImage: "plus", action: showPastPump)
+            Menu {
+              menuItems(select: { $0() })
+            } label: {
+              face
+            }
           }
-        } label: {
-          SlotFace(title: title, glyph: glyph, accessory: accessory)
         }
         .modifier(SessionMenuStyle(outlined: accessory))
         .accessibilityLabel(kind == .nursing ? "Start nursing" : "Pump")
@@ -212,6 +226,26 @@ struct SessionSlot: View {
     .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: open?.id)
   }
 
+  @ViewBuilder private func menuItems(select: @escaping LogSlotSelection) -> some View {
+    if kind == .nursing {
+      ForEach(Side.allCases, id: \.self) { side in
+        Button(side.rawValue.capitalized) {
+          select { save(.nursingStart(side: side)) }
+        }
+      }
+      Button("No side") {
+        select { save(.nursingStart(side: nil)) }
+      }
+    } else {
+      Button("Start pumping", systemImage: "play.fill") {
+        select { save(.pumpStart) }
+      }
+      Button("Log a past pump", systemImage: "plus") {
+        select(showPastPump)
+      }
+    }
+  }
+
   private var stopHint: String {
     if kind == .nursing { return "Ends and saves the feed" }
     return store.summary?.openNursing == nil
@@ -219,7 +253,7 @@ struct SessionSlot: View {
   }
 
   private func save(_ kind: CareEvent.Kind) {
-    let tapTime = Date()
+    let tapTime = RadialSlot.now
     Task { _ = await store.save(kind, at: tapTime) }
   }
 }
@@ -239,7 +273,7 @@ private struct SessionMenuStyle: ViewModifier {
   }
 }
 
-private struct SlotFace: View {
+struct SlotFace: View {
   let title: String
   let glyph: String
   var stop = false
@@ -276,5 +310,65 @@ private struct SlotFace: View {
       alignment: vertical ? .leading : .center
     )
     .contentShape(Rectangle())
+  }
+}
+
+private struct LogSlotPopover<Items: View>: View {
+  let slot: RadialSlot
+  let store: QuickLogStore
+  let face: SlotFace
+  @ViewBuilder let items: (@escaping LogSlotSelection) -> Items
+  @Environment(\.pebblePalette) private var palette
+  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
+  @State private var presented = false
+  @State private var showingEarlier = false
+  @State private var selectedAction: (() -> Void)?
+
+  var body: some View {
+    Button {
+      presented = true
+    } label: {
+      face
+    }
+    .modifier(RadialTrigger(slot: slot, store: store, face: face))
+    .popover(isPresented: $presented, arrowEdge: .bottom) {
+      VStack(alignment: .leading, spacing: 0) {
+        items(select)
+        Divider()
+        Button("Earlier…") {
+          select { showingEarlier = true }
+        }
+        .accessibilityIdentifier("menuEarlier")
+      }
+      .buttonStyle(LogSlotMenuItem())
+      .foregroundStyle(palette.textPrimary)
+      .background(palette.surfaceRaised)
+      .frame(idealWidth: 220)
+      .presentationCompactAdaptation(.popover)
+      .onDisappear {
+        let action = selectedAction
+        selectedAction = nil
+        action?()
+      }
+    }
+    .sheet(isPresented: $showingEarlier) {
+      RadialEarlier(slot: slot, choices: slot.choices(store: store, unit: unit), store: store)
+    }
+  }
+
+  private func select(_ action: @escaping () -> Void) {
+    selectedAction = action
+    presented = false
+  }
+}
+
+private struct LogSlotMenuItem: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .padding(.horizontal, 16)
+      .frame(minHeight: 44, alignment: .leading)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(configuration.isPressed ? Color.primary.opacity(0.1) : .clear)
+      .contentShape(Rectangle())
   }
 }

@@ -110,14 +110,18 @@ public actor Journal {
 
   /// Check and write share one actor turn, serialized with every other write, merge included.
   @discardableResult
-  public func append(_ event: CareEvent, expecting value: Entry? = nil) throws -> AppendOutcome {
+  public func append(
+    _ event: CareEvent, expecting value: Entry? = nil, validatingBackdate: Bool = false
+  ) throws -> AppendOutcome {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
     let history = try Self.replay(bytes)
     guard !history.events.contains(where: { $0.id == event.id }) else {
       throw JournalError.duplicateEvent
     }
-    if let outcome = try validate(event, expecting: value, events: history.events) {
+    if let outcome = try validate(
+      event, expecting: value, events: history.events, validatingBackdate: validatingBackdate)
+    {
       return outcome
     }
     let stamped = stamp([event], history: history)
@@ -133,10 +137,18 @@ public actor Journal {
 
   /// Throws for invalid writes; returns an outcome when the write must not happen.
   func validate(
-    _ event: CareEvent, expecting value: Entry?, events: [CareEvent], restoring: Bool = false
+    _ event: CareEvent, expecting value: Entry?, events: [CareEvent], restoring: Bool = false,
+    validatingBackdate: Bool = false
   ) throws -> AppendOutcome? {
-    lazy var timeline = Timeline(events: events, now: now())
-    lazy var currentTime = CareEvent.roundedDate(now())
+    lazy var instant = now()
+    lazy var timeline = Timeline(events: events, now: instant)
+    lazy var currentTime = CareEvent.roundedDate(instant)
+    if validatingBackdate,
+      let rejection = CorrectionValidator.backdateRejection(
+        for: event, timeline: timeline, now: instant)
+    {
+      throw JournalError.invalidCorrection(rejection.error)
+    }
     switch event.kind {
     case .growth(let measurement):
       guard restoring ? measurement.isValidForRestore : measurement.isValid else {

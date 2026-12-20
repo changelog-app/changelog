@@ -159,7 +159,7 @@ struct PebbleDestructiveButtonStyle: ButtonStyle {
   }
 }
 
-private struct PebblePressSurface: ViewModifier {
+struct PebblePressSurface: ViewModifier {
   @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion

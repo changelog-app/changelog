@@ -1,0 +1,127 @@
+import Core
+import SwiftUI
+
+struct RadialReceipt {
+  let event: CareEvent
+  let minutes: Int
+
+  var title: String {
+    switch event.kind {
+    case .diaper(let kind): "\(kind.rawValue.capitalized) diaper saved"
+    case .bottle(_, let milk):
+      milk.map { "Bottle saved, \($0.displayName.lowercased())" } ?? "Bottle saved"
+    case .nursingStart: "Feed started"
+    case .nursingStop: "Feed saved"
+    case .pump(let amount, _): amount.map { "Pump saved, \(volume($0))" } ?? "Pump saved"
+    case .pumpStop: "Pump saved"
+    default: event.savedTitle
+    }
+  }
+
+  func detail(entry: TimelineEntry?) -> String {
+    let time = event.date.formatted(date: .omitted, time: .shortened)
+    let ago = minutes == 0 ? "" : ", \(minutes) min ago"
+    switch event.kind {
+    case .bottle(let amount, _): return amount.map { "\(volume($0)) at \(time)" } ?? "At \(time)"
+    case .nursingStart(let side):
+      if side == .both { return "Both sides, at \(time)" }
+      return side.map { "\($0.rawValue.capitalized) side, at \(time)" } ?? "At \(time)"
+    case .pump: return "Ended \(time)"
+    case .nursingStop, .pumpStop:
+      if let entry {
+        let duration = max(0, Int(event.date.timeIntervalSince(entry.value.date) / 60))
+        return "Ended \(time), \(duration) min"
+      }
+      return "Ended \(time)"
+    default: return "At \(time)\(ago)"
+    }
+  }
+
+  var announcement: String {
+    minutes == 0 ? "\(title)." : "\(title), \(minutes) minutes ago."
+  }
+
+  var entryID: UUID {
+    switch event.kind {
+    case .nursingStop(let startID), .pumpStop(let startID): startID
+    default: event.id
+    }
+  }
+
+  private func volume(_ amount: Volume) -> String {
+    "\(amount.value.formatted()) \(amount.unit.displayName)"
+  }
+}
+
+struct RadialSavedBanner: View {
+  let receipt: RadialReceipt
+  let store: QuickLogStore
+  let edit: (TimelineEntry) -> Void
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let entry = store.entries.first { $0.id == receipt.entryID }
+    let layout =
+      typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+      : AnyLayout(HStackLayout(spacing: 8))
+    layout {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(receipt.title)
+          .font(Pebble.TypeStyle.bannerTitle)
+          .accessibilityIdentifier("radialSavedBanner")
+        Text(receipt.detail(entry: entry))
+          .font(Pebble.TypeStyle.bannerSubtitle)
+          .foregroundStyle(palette.textSecondary)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      if let entry {
+        HStack(spacing: 6) {
+          action("Undo", id: "bannerUndo") {
+            Task {
+              switch receipt.event.kind {
+              case .nursingStop, .pumpStop:
+                _ = await store.save(.stopUndone(stopID: receipt.event.id))
+              default:
+                _ = await store.correct(entry.id, replacement: nil, expecting: entry.value)
+              }
+            }
+          }
+          action("Edit", id: "bannerEdit") { edit(entry) }
+        }
+        .disabled(store.phase != .ready)
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 5)
+    .frame(minHeight: Pebble.Size.bannerMinHeight)
+    .pebbleRaised(radius: Pebble.Radius.banner)
+  }
+
+  private func action(
+    _ title: LocalizedStringKey, id: String, perform: @escaping () -> Void
+  ) -> some View {
+    Button(action: perform) {
+      Text(title)
+        .font(Pebble.TypeStyle.pillLabel)
+        .padding(.horizontal, 10)
+        .frame(minWidth: 44, minHeight: 44)
+    }
+
+    struct FailedEntryBanners: View {
+      let store: QuickLogStore
+
+      var body: some View {
+        ForEach(store.failures.reversed()) { event in
+          QuickLogBanner(
+            banner: .failed(event), phase: store.phase,
+            discard: { Task { await store.discard(event.id) } },
+            retry: { Task { _ = await store.retry(event.id) } })
+        }
+      }
+    }
+    .buttonStyle(PebbleButtonStyle())
+      .accessibilityIdentifier(id)
+  }
+}

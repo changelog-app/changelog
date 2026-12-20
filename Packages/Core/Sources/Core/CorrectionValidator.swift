@@ -6,6 +6,11 @@ public enum CorrectionError: Error, Equatable, Sendable {
 }
 
 public enum CorrectionValidator {
+  public struct BackdateRejection: Sendable {
+    public let error: CorrectionError
+    public let boundary: Date?
+  }
+
   struct SessionInterval {
     let conflict: CorrectionError
     let start: Date
@@ -17,6 +22,60 @@ public enum CorrectionValidator {
       if let otherEnd = other.end, otherEnd <= start { return false }
       return true
     }
+
+    func contains(_ date: Date) -> Bool {
+      start <= date && (end.map { date < $0 } ?? true)
+    }
+  }
+
+  public static func backdateRejection(
+    for event: CareEvent, timeline: Timeline, now: Date
+  ) -> BackdateRejection? {
+    if event.date > CareEvent.roundedDate(now) {
+      return BackdateRejection(error: .inFuture, boundary: nil)
+    }
+    switch event.kind {
+    case .nursingStart(let side):
+      return backdateOverlap(
+        .nursing(start: event.date, end: nil, side: side), for: event, timeline: timeline)
+    case .pumpStart:
+      return backdateOverlap(.pumping(start: event.date), for: event, timeline: timeline)
+    case .pump(let amount, let duration):
+      return backdateOverlap(
+        .pump(end: event.date, amount: amount, duration: duration), for: event,
+        timeline: timeline, point: duration == nil)
+    case .nursingStop(let id), .pumpStop(let id):
+      // Stale or wrong-kind stops keep the journal's existing transition outcome.
+      guard let session = timeline.session(id), session.end == nil else { return nil }
+      switch (event.kind, session.kind) {
+      case (.nursingStop, .nursing), (.pumpStop, .pumping): break
+      default: return nil
+      }
+      let latestSwitch = timeline.nursingSwitches(for: id).last?.date
+      let boundary = max(session.start, latestSwitch ?? session.start)
+      if event.date <= boundary {
+        return BackdateRejection(error: .endBeforeStart, boundary: boundary)
+      }
+      return nil
+    default:
+      return nil
+    }
+  }
+
+  private static func backdateOverlap(
+    _ value: Entry, for event: CareEvent, timeline: Timeline, point: Bool = false
+  ) -> BackdateRejection? {
+    guard let span = interval(value) else { return nil }
+    if let end = span.end, end < span.start {
+      return BackdateRejection(error: .endBeforeStart, boundary: span.start)
+    }
+    for entry in timeline.entries where entry.id != event.id {
+      guard let other = interval(entry.value), span.conflict == other.conflict,
+        point ? other.contains(event.date) : span.overlaps(other)
+      else { continue }
+      return BackdateRejection(error: span.conflict, boundary: other.end ?? other.start)
+    }
+    return nil
   }
 
   public static func validate(
