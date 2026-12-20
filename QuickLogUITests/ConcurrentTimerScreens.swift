@@ -85,7 +85,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
     start.tap()
     let left = app.buttons["Left"]
-    XCTAssertTrue(left.waitForExistence(timeout: 10))
+    XCTAssertTrue(left.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
     left.tap()
 
     let stop = app.buttons["stopNursing"]
@@ -94,7 +94,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(diaper.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     diaper.tap()
     let wet = app.buttons["Wet"]
-    XCTAssertTrue(wet.waitForExistence(timeout: 10))
+    XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
     wet.tap()
 
     let retry = app.buttons["Retry saving the diaper"]
