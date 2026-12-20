@@ -59,6 +59,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
       save.tap()
       XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+      waitForBannerToClear(app)
       XCTAssertTrue(findRow(note, in: app))
     }
     tapWhenEnabled(tabs["Today"])

@@ -198,7 +198,9 @@ struct SettingsTests {
     await store.refresh()
     defaults.set(150, forKey: "nextFeedIntervalMinutes")
     defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
-    try await waitForEstimate(bottle.date + 150 * 60, probe: probe)
+    try await waitForSnapshot(probe: probe) {
+      $0.nextFeedAround == bottle.date + 150 * 60 && $0.volumeUnit == .fluidOunces
+    }
     let updated = try #require(probe.snapshot)
     #expect(updated.nextFeedAround == bottle.date.addingTimeInterval(150 * 60))
     #expect(updated.volumeUnit == .fluidOunces)
@@ -218,11 +220,17 @@ struct SettingsTests {
   }
 
   private func waitForEstimate(_ expected: Date, probe: SnapshotProbe) async throws {
+    try await waitForSnapshot(probe: probe) { $0.nextFeedAround == expected }
+  }
+
+  private func waitForSnapshot(
+    probe: SnapshotProbe, _ ready: @escaping (WidgetSnapshot) -> Bool
+  ) async throws {
     let deadline = ContinuousClock.now + .seconds(3)
-    while probe.snapshot?.nextFeedAround != expected && ContinuousClock.now < deadline {
+    while !(probe.snapshot.map(ready) ?? false) && ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(10))
     }
-    try #require(probe.snapshot?.nextFeedAround == expected)
+    try #require(probe.snapshot.map(ready) == true)
   }
 
   @Test func diagnosticsContainOnlyAllowedFieldsAndAccountWord() {
