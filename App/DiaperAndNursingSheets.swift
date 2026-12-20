@@ -62,7 +62,7 @@ struct NursingEntrySheet: View {
         }
       }
       if past {
-        LogDurationControl(minutes: $minutes)
+        LogTimeStepper.LogDurationControl(minutes: $minutes)
         LogTimeStepper(field: .ended, offset: $endOffset, duration: minutes, issue: timeIssue)
       } else {
         LogTimeStepper(field: .started, offset: $startOffset, issue: timeIssue)

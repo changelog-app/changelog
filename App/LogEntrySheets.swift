@@ -119,7 +119,7 @@ struct PumpEntrySheet: View {
           editing: $editingAmount)
       }
       if isPast {
-        LogDurationControl(minutes: $minutes)
+        LogTimeStepper.LogDurationControl(minutes: $minutes)
         LogTimeStepper(field: .ended, offset: $endOffset, duration: minutes, issue: timeIssue)
       } else if isStart {
         LogTimeStepper(field: .started, offset: $startOffset, issue: timeIssue)
