@@ -168,7 +168,7 @@ class CodeQLFindingTests(unittest.TestCase):
 class NightlyTests(unittest.TestCase):
     """Owner 2026-12-18 Mac budget: Swift CodeQL build and qa-tour nightly on main tip, with a missed-run alarm."""
 
-    def run_nightly(self, now, runs, jobs=(), sweep=True, comments=()):
+    def run_nightly(self, now, runs, jobs=(), sweep=True, comments=(), drain=None):
         writes = []
         def api(path, **_):
             if "/workflows/ci.yml/runs?" in path:
@@ -179,7 +179,8 @@ class NightlyTests(unittest.TestCase):
             if "/issues/147/comments" in path:
                 return list(comments)
             self.fail(path)
-        with patch.object(a, "api", api), patch.object(a, "write_json", lambda p, m, b: writes.append((p, b))):
+        with patch.object(a, "api", api), patch.object(a, "write_json", lambda p, m, b: writes.append((p, b))), \
+                patch.object(a, "drain", lambda: drain):
             return a.nightly(REPO, now, sweep), writes
 
     def test_dispatches_once_a_day_and_alarms_after_26_h_without_both_jobs_passing(self):
@@ -204,6 +205,24 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(self.run_nightly(late, [yesterday], [], sweep=False, comments=[posted]), ("ok", []))  # Once a day.
         recent = yesterday | {"updated_at": "2026-12-20T01:30:00Z"}
         self.assertEqual(self.run_nightly(late, [recent], ran, sweep=False), ("ok", []))
+
+    def test_owner_drain_needs_only_codeql_build_and_never_alarms_on_the_tour(self):
+        # Owner drain 2026-12-19: qa-tour paused; CodeQL build stays nightly.
+        held = {"since": "2026-12-20", "why": "owner drain 2026-12-19"}
+        late = datetime(2026, 12, 20, 3, tzinfo=timezone.utc)
+        done = {"id": 1, "run_attempt": 1, "status": "completed", "created_at": "2026-12-20T00:13:00Z",
+                "updated_at": "2026-12-20T01:20:00Z"}
+        build = [{"name": "build", "conclusion": "success"}, {"name": "qa-tour", "conclusion": "skipped"}]
+        self.assertEqual(self.run_nightly(late + timedelta(hours=20), [done], build, sweep=False, drain=held), ("ok", []))
+        result, [(_, body)] = self.run_nightly(late + timedelta(hours=30), [done], build[1:], sweep=False, drain=held)
+        self.assertEqual(result, "missed")
+        self.assertTrue(body["body"].startswith("Nightly CodeQL build has not passed since the switch to nightly. "
+                                                "QA tour paused (owner drain)."))
+        self.assertTrue(json.loads(a.DRAIN.read_text())["why"].startswith("owner drain"))
+        with patch.object(a, "drain", lambda: held), patch.object(a, "api", side_effect=AssertionError("dispatch")):
+            self.assertEqual(a.dispatch_agent_qa(REPO, late), "paused (owner drain)")
+        gate = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["release-gate"]["steps"][-1]["run"]
+        self.assertIn("qa_tour=false qa_tour_shipped=false qa_tour_light=false qa_tour_ax5=false", gate)
 
 
 class FirstAttemptTests(unittest.TestCase):
@@ -262,7 +281,7 @@ class QaAgeTests(unittest.TestCase):
             return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
         seen = {"Growth": ("2026-12-17", 7), "Notes": ("2026-12-18", 8)}
         with patch.object(a, "api", api), patch.object(a, "bot_comments", lambda *_: comments), \
-                patch.object(a, "post", lambda repo, n, text: posts.append((n, text))):
+                patch.object(a, "post", lambda repo, n, text: posts.append((n, text))), patch.object(a, "drain", lambda: None):
             self.assertEqual(a.qa_age(REPO, now, lambda *_: seen), "posted")
             comments.append({"body": posts[0][1]})
             self.assertEqual(a.qa_age(REPO, now, lambda *_: seen), "ok")  # Once a UTC day.
@@ -274,6 +293,12 @@ class QaAgeTests(unittest.TestCase):
             f"QA evidence: last passing QA tour 2026-12-18T00:50Z (run 1). Tour modes {'/'.join(paused['modes'])} paused: "
             f"{paused['why']} (#{paused['until']}). Agent QA covered 2 of {listed} areas in 14 days; oldest: "), text)
         self.assertNotIn("Growth (2026-12-17), ", text.split("oldest: ")[1][:20])  # Never covered come first.
+        posts.clear()
+        with patch.object(a, "api", api), patch.object(a, "bot_comments", lambda *_: []), \
+                patch.object(a, "post", lambda repo, n, text: posts.append((n, text))), \
+                patch.object(a, "drain", lambda: {"since": "2026-12-20"}):
+            a.qa_age(REPO, now, lambda *_: seen)
+        self.assertTrue(posts[0][1].startswith("QA paused (owner drain since 2026-12-20). QA evidence:"), posts)
         self.assertTrue(text.endswith("<!-- factory-qa-age:v1:2026-12-19 -->"))
 
 

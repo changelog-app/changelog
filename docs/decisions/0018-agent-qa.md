@@ -24,6 +24,7 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
 - Output: artifact `agent-qa` (14 days): `report.json` (verdict per flow:
   works, needs improvement, needs redesign, broken, not covered),
   `report.md`, PNGs. `check` validates the schema; never blocks merges.
+- Paused while `.github/factory/drain.json` exists (owner drain 2026-12-19: drain open ideas first).
 - Coverage (coordinator 2026-12-16): `.github/agent-qa/areas.json` lists
   areas; each shipped `docs/PRODUCT.md` item maps to one (test-pinned), plus
   cross-cutting checks. Every flow names its `area`. Step `Order coverage`

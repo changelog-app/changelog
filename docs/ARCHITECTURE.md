@@ -628,6 +628,10 @@ merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
 `ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
+Owner drain 2026-12-19: while `.github/factory/drain.json` exists, `release-gate` skips every qa-tour job,
+autonomy dispatches no Agent QA and opens no iOS canary; CodeQL `build` and testflight still run. The nightly alarm
+needs only `build`; the #147 QA line starts "QA paused (owner drain since …)". Delete the file when no open idea is
+left but parked ones, or on the coordinator's word.
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
 per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); a sweep wake also posts
 one #147 line a day: last passing QA tour and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one #147 line per day of first-attempt
