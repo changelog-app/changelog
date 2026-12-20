@@ -36,31 +36,18 @@ struct ErasePhoneControl<Content: View>: View {
   @State private var busy = false
   @State private var result: String?
 
+  private var request: (() -> Void)? {
+    guard erase != nil else { return nil }
+    return { requestConfirmation() }
+  }
+
   var body: some View {
-    content(erase == nil ? nil : requestConfirmation, busy, result)
+    content(request, busy, result)
       .confirmationDialog(
         "Erase this iPhone?", isPresented: $confirming, titleVisibility: .visible
       ) {
-        Button("Erase this iPhone", role: .destructive) {
-          guard let erase else { return }
-          busy = true
-          Task {
-            let message: String
-            do {
-              try await erase()
-              message = "Erased from this iPhone."
-            } catch AccountRequestError.finishAccountRecovery {
-              message =
-                "Open Settings > Account to resolve the account deletion request before erasing this iPhone."
-            } catch {
-              message = "Couldn't finish erasing this iPhone. Try again."
-            }
-            result = message
-            busy = false
-            AccessibilityNotification.Announcement(message).post()
-          }
-        }
-        .accessibilityIdentifier("confirm-erase-phone")
+        Button("Erase this iPhone", role: .destructive, action: eraseConfirmed)
+          .accessibilityIdentifier("confirm-erase-phone")
         Button("Cancel", role: .cancel) {}
       } message: {
         Text(
@@ -75,5 +62,25 @@ struct ErasePhoneControl<Content: View>: View {
   private func requestConfirmation() {
     result = nil
     confirming = true
+  }
+
+  private func eraseConfirmed() {
+    guard let erase else { return }
+    busy = true
+    Task {
+      let message: String
+      do {
+        try await erase()
+        message = "Erased from this iPhone."
+      } catch AccountRequestError.finishAccountRecovery {
+        message =
+          "Open Settings > Account to resolve the account deletion request before erasing this iPhone."
+      } catch {
+        message = "Couldn't finish erasing this iPhone. Try again."
+      }
+      result = message
+      busy = false
+      AccessibilityNotification.Announcement(message).post()
+    }
   }
 }
