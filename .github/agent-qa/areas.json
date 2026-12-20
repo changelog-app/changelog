@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Agent QA coverage list. product = prefix of a shipped docs/PRODUCT.md item, or Cross-cutting. tests/test_agent_qa.py fails when a shipped item has no area.",
+  "note": "Agent QA coverage list. product = prefix of a shipped docs/PRODUCT.md item, or Cross-cutting. tests/test_agent_qa.py fails when a shipped item has no area. App switcher privacy moved to the nightly QA tour (light:privacy-today, light:privacy-bottle; coordinator 2026-12-19): ios-simulator tools cannot open the app switcher.",
   "areas": [
     {"area": "Nursing", "product": "Quick log",
      "check": "Start with a side, switch sides, stop; start with no side. Relaunch mid-timer: start nursing, terminate_app, launch_app; the timer and side must survive."},
@@ -30,8 +30,6 @@
      "check": "Settings app > Developer > Dark Appearance on; check Quick log, Timeline and Growth; off after."},
     {"area": "Largest text", "product": "Cross-cutting",
      "check": "Settings app > Accessibility > Display & Text Size > Larger Text at maximum; check Quick log, a running timer and Timeline; back to default after."},
-    {"area": "App switcher privacy", "product": "Cross-cutting",
-     "check": "ui_swipe from the bottom edge centre (2 points above the bottom) to mid-screen with duration 0.8, then ui_view: the Changelog card hides entries. Tap the card to return. Repeat with the bottle sheet open and an amount typed."},
     {"area": "Night palette", "product": "Cross-cutting",
      "check": "Today > Settings (gear) > Display > Night palette On, Off, Automatic; check Quick log each time."}
   ]

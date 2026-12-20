@@ -190,12 +190,7 @@ struct SessionSlot: View {
         .accessibilityHint(stopHint)
         .accessibilityIdentifier(kind == .nursing ? "stopNursing" : "stopPumping")
         .accessibilityFocused($stopFocused)
-        .task(id: open.id) {
-          let isRadial = store.radialMinutes(for: open.id) != nil
-          if case .saved(let confirmed) = store.banner, confirmed.id == open.id, !isRadial {
-            stopFocused = true
-          }
-        }
+        .task(id: open.id) { focusStop(for: open.id) }
         .transition(.opacity)
       } else {
         let face = SlotFace(title: title, glyph: glyph, accessory: accessory)
@@ -208,6 +203,13 @@ struct SessionSlot: View {
       }
     }
     .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: open?.id)
+  }
+
+  private func focusStop(for id: UUID) {
+    let isRadial = store.radialMinutes(for: id) != nil
+    if case .saved(let confirmed) = store.banner, confirmed.id == id, !isRadial {
+      stopFocused = true
+    }
   }
 
   private var nativeMenu: UIMenu {
@@ -311,22 +313,21 @@ private struct RadialMenuSlot: View {
           ? slot.accessibleChoices(choices, store: store) : [],
         store: store
       ) { state, origin, point, frame in
-        guard let radial else { return }
-        switch state {
-        case .began:
-          let anchor = RadialInteraction.Anchor(
-            slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize)
-          radial.begin(anchor, choices: choices, origin: origin, store: store)
-        case .changed: radial.move(to: point)
-        case .ended: radial.end(at: point, store: store)
-        case .cancelled, .failed: radial.cancel()
-        default: break
-        }
+        updateRadial(state, origin: origin, point: point, frame: frame, choices: choices)
       }
     }
     .onChange(of: canHold) { _, current in
       if !current { radial?.cancel() }
     }
+  }
+
+  private func updateRadial(
+    _ state: UIGestureRecognizer.State, origin: CGPoint, point: CGPoint, frame: CGRect,
+    choices: [RadialSlot.Choice]
+  ) {
+    let anchor = RadialInteraction.Anchor(
+      slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize)
+    radial?.update(state, anchor: anchor, choices: choices, location: (origin, point), store: store)
   }
 }
 
@@ -364,7 +365,7 @@ private struct RadialMenuControl: UIViewRepresentable {
     button.accessibilityHint = id == "logPump" ? "Start pumping or log a past pump" : nil
     button.accessibilityIdentifier = id
     button.accessibilityCustomActions = actions.map { option in
-      UIAccessibilityCustomAction(name: option.title) { _ in
+      UIAccessibilityCustomAction(name: option.title) { (_: UIAccessibilityCustomAction) -> Bool in
         option.save(to: store)
         return true
       }

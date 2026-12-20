@@ -372,7 +372,7 @@ github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-co
 four locks. A closed bump PR is not reopened for the same change set.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
-as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL or
+as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL/red-main or
 Agent QA judge idea; 2026-12-17: #303 had none). Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
 ≤300 chars; `#<source> …` when several wait, one per line for several);
 reply wakes controller. Card
@@ -469,7 +469,8 @@ Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 once per PR (build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,
 deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
-Verified `Factory diagnosis (v1)` comment → repair links it in one owner
+Verified `Factory diagnosis (v1)` comment (sections take bullets with indented sub-bullets: #427's named fix sat in
+sub-bullets and was deleted; a top-level `- unknown` fix stays rejected, #455) → repair links it in one owner
 `@copilot` round; that head gets no generic nudge. Red round on a later
 head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + #147
 row, no @mention. Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
@@ -633,6 +634,11 @@ trails the end, median 3.9 min, p75 8.2); critic failed, timed out or never aske
 when a changed path draws (`ci_paths.SCREENS`, or App/Controls/Shared Swift declaring a View, Shape,
 style, Widget or App; deleted Swift counts): 4 of the last 30 idea PRs skip it. Merge group and nightly
 qa-tour are the backstop. `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
+Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed both PR
+shards and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`; test + screens
+= the group's suite). Main-push `proof` accepts the same, so the Mac run does not move to main. Screens skipped on
+the PR, a red shard or app changes since → the group runs (backstop). 12-18/19: ~12 Mac-min per group, about half
+qualified.
 Owner 2026-12-18 (10 of 14 merge-main conflict
 pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
 file `scripts/screenshot-sets/<set>.json` (mode → exact names; extract merges, rejects unknown modes, bad names and
@@ -643,11 +649,15 @@ merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Owner 2026-12-18 Mac budget:
+`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Red `main` CI (owner test-time plan A,
+coordinator 2026-12-19): newest verdict per `ci-core`/`ci-ios-test`/`ci-ios-screens`; superseded never-started jobs
+and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main push CI wake or sweep) opens one App
+`factory:unblocker` fix idea (exact shape verified like the canary; one open at a time, never twice per SHA) + one
+#147 line; assignment takes it first. Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
 per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); a sweep wake also posts
-one #147 line a day: last passing QA tour and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one #147 line per day of first-attempt
+one #147 line a day: last passing QA tour, last run where shipped-tour steps `light:privacy-today` and `light:privacy-bottle` both passed (app-switcher privacy, artifact `qa-tour-shipped-manifest`; coordinator 2026-12-19), and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one #147 line per day of first-attempt
 XCTest failures in ci-ios shards, retried or not, costliest sites first (factory review 2026-12-18); ubuntu `release-gate` skips one that already passed on a re-run.
 They were 881 + 542 Mac-min/day per push. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
@@ -674,7 +684,7 @@ Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
 partner. Sign the simulator build ad hoc. Verify App Group entitlements in
 the app and widget before install. Areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
-item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
+item, test-pinned) least recently covered first. App switcher privacy is tour-only: ios-simulator tools cannot open the switcher (coordinator 2026-12-19). Artifacts `agent-qa` (14
 days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
 `agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas

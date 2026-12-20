@@ -11,38 +11,41 @@ struct RadialOverlay: View {
 
   var body: some View {
     GeometryReader { geometry in
-      let frame = geometry.frame(in: .global)
-      let offset = CGPoint(x: -frame.minX, y: -frame.minY)
-      ZStack(alignment: .topLeading) {
-        if scenePhase == .active, let state = radial.presentation {
-          palette.radialScrim.ignoresSafeArea()
-          if contrast == .increased {
-            palette.background.opacity(mode == .night ? 0.68 : 0.408).ignoresSafeArea()
-          }
-          heldButton(state, offset: offset)
-          RadialFan(state: state, offset: offset, frame: frame)
-            .transition(
-              mode == .night
-                ? .identity
-                : .asymmetric(
-                  insertion: reduceMotion
-                    ? .opacity
-                    : .opacity.combined(
-                      with: .scale(
-                        scale: 0.6,
-                        anchor: UnitPoint(
-                          x: (state.layout.origin.x + offset.x) / max(1, frame.width),
-                          y: (state.layout.origin.y + offset.y) / max(1, frame.height)))),
-                  removal: .opacity))
-        }
-      }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      surface(in: geometry.frame(in: .global))
     }
     .animation(openCloseAnimation, value: radial.presentation != nil)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
     .sensoryFeedback(.impact(weight: .medium), trigger: radial.openings)
     .sensoryFeedback(.selection, trigger: radial.ticks)
+  }
+
+  private func surface(in frame: CGRect) -> some View {
+    let offset = CGPoint(x: -frame.minX, y: -frame.minY)
+    return ZStack(alignment: .topLeading) {
+      if scenePhase == .active, let state = radial.presentation {
+        palette.radialScrim.ignoresSafeArea()
+        if contrast == .increased {
+          palette.background.opacity(mode == .night ? 0.68 : 0.408).ignoresSafeArea()
+        }
+        heldButton(state, offset: offset)
+        RadialFan(state: state, offset: offset, frame: frame)
+          .transition(
+            mode == .night
+              ? .identity
+              : .asymmetric(
+                insertion: reduceMotion
+                  ? .opacity
+                  : .opacity.combined(
+                    with: .scale(
+                      scale: 0.6,
+                      anchor: UnitPoint(
+                        x: (state.layout.origin.x + offset.x) / max(1, frame.width),
+                        y: (state.layout.origin.y + offset.y) / max(1, frame.height)))),
+                removal: .opacity))
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private var openCloseAnimation: Animation? {
@@ -83,17 +86,11 @@ private struct RadialFan: View {
   var body: some View {
     ZStack(alignment: .topLeading) {
       ForEach(state.choices.indices, id: \.self) { index in
-        let choice = state.choices[index]
-        segment(
-          state.layout.primary[index], id: choice.id, label: choice.label, outer: false,
-          appearance: primaryAppearance(index), lastUsed: choice.lastUsed)
+        primarySegment(at: index)
       }
       .opacity(hit.hub ? 0.35 : 1)
       ForEach(secondary.indices, id: \.self) { index in
-        let time = RadialSlot.times[index]
-        segment(
-          secondary[index], id: "time.\(time)", label: "\(time)m", outer: true,
-          appearance: secondaryAppearance(index))
+        secondarySegment(at: index)
       }
       hub
       readout
@@ -101,6 +98,20 @@ private struct RadialFan: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .animation(
       mode.isStill(reduceMotion: reduceMotion) ? nil : .easeOut(duration: 0.12), value: hit)
+  }
+
+  private func primarySegment(at index: Int) -> some View {
+    let choice = state.choices[index]
+    return segment(
+      state.layout.primary[index], id: choice.id, label: choice.label, outer: false,
+      appearance: primaryAppearance(index), lastUsed: choice.lastUsed)
+  }
+
+  private func secondarySegment(at index: Int) -> some View {
+    let time = RadialSlot.times[index]
+    return segment(
+      secondary[index], id: "time.\(time)", label: "\(time)m", outer: true,
+      appearance: secondaryAppearance(index))
   }
 
   private enum Appearance {
@@ -240,7 +251,7 @@ private struct RadialFan: View {
   }
 
   private func edgePoints(_ segments: [RadialLayout.Segment], radius: CGFloat) -> [CGPoint] {
-    segments.flatMap { segment in
+    segments.flatMap { (segment: RadialLayout.Segment) -> [CGPoint] in
       let low = segment.angle - segment.width / 2
       let high = segment.angle + segment.width / 2
       let extremes = (-2...2).map { 90.0 + Double($0) * 180 }.filter { low...high ~= $0 }

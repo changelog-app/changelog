@@ -55,14 +55,14 @@ enum RadialSlot {
   @MainActor func choices(store: QuickLogStore, unit: VolumeUnit) -> [Choice] {
     switch self {
     case .diaper:
-      DiaperKind.allCases.map { kind in
+      DiaperKind.allCases.map { (kind: DiaperKind) -> Choice in
         let label = kind.rawValue.capitalized
         return Choice(
           id: "diaper.\(kind.rawValue)", label: label, title: "\(label) diaper",
           action: "Log \(kind.rawValue) diaper", kind: .diaper(kind))
       }
     case .nursing:
-      [Side.left, .both, .right].map { side in
+      [Side.left, .both, .right].map { (side: Side) -> Choice in
         let label = side.rawValue.capitalized
         return Choice(
           id: "nursing.\(side.rawValue)", label: label,
@@ -91,7 +91,8 @@ enum RadialSlot {
         nil
       }
     let milk = bottle ? store.lastMilkType : nil
-    return AmountControl.presets(in: unit, kind: bottle ? .bottle : .pump).map { value in
+    let presets = AmountControl.presets(in: unit, kind: bottle ? .bottle : .pump)
+    return presets.map { (value: Int) -> Choice in
       let volume = Volume(value: Double(value), unit: unit)
       let suffix = milk.map { " \($0.displayName.lowercased())" } ?? ""
       let amount = "\(value) \(unit.displayName)"
@@ -166,6 +167,19 @@ final class RadialInteraction {
   func place(in frame: CGRect) {
     if self.frame != frame { cancel() }
     self.frame = frame
+  }
+
+  func update(
+    _ state: UIGestureRecognizer.State, anchor: Anchor, choices: [RadialSlot.Choice],
+    location: (origin: CGPoint, current: CGPoint), store: QuickLogStore
+  ) {
+    switch state {
+    case .began: begin(anchor, choices: choices, origin: location.origin, store: store)
+    case .changed: move(to: location.current)
+    case .ended: end(at: location.current, store: store)
+    case .cancelled, .failed: cancel()
+    default: break
+    }
   }
 
   func begin(
@@ -258,14 +272,9 @@ struct RadialTrigger: ViewModifier {
         }
         .gesture(
           RadialHold(enabled: canHold) { state, origin, point in
-            guard canHold else { return }
-            switch state {
-            case .began:
-              interaction.begin(anchor, choices: choices, origin: origin, store: store)
-            case .changed: interaction.move(to: point)
-            case .ended: interaction.end(at: point, store: store)
-            case .cancelled, .failed: interaction.cancel()
-            default: break
+            if canHold {
+              interaction.update(
+                state, anchor: anchor, choices: choices, location: (origin, point), store: store)
             }
           }
         )
@@ -335,9 +344,9 @@ extension RadialSlot {
     _ choices: [Choice], store: QuickLogStore
   ) -> [AccessibleChoice] {
     let now = Self.now
-    return choices.flatMap { choice in
-      let times = isStop ? [choice.minutes] : [0] + Self.times
-      return times.compactMap { minutes in
+    return choices.flatMap { (choice: Choice) -> [AccessibleChoice] in
+      let times: [Int] = isStop ? [choice.minutes] : [0] + Self.times
+      return times.compactMap { (minutes: Int) -> AccessibleChoice? in
         guard store.radialRejection(for: choice.event(at: now, minutes: minutes), now: now) == nil
         else { return nil }
         let title =

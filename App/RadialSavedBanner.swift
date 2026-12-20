@@ -79,14 +79,7 @@ struct RadialSavedBanner: View {
       if let entry {
         HStack(spacing: 6) {
           action("Undo", id: "bannerUndo") {
-            Task {
-              switch receipt.event.kind {
-              case .nursingStop, .pumpStop:
-                _ = await store.save(.stopUndone(stopID: receipt.event.id))
-              default:
-                _ = await store.correct(entry.id, replacement: nil, expecting: entry.value)
-              }
-            }
+            Task { await undo(entry) }
           }
           action("Edit", id: "bannerEdit") { edit(entry) }
         }
@@ -97,6 +90,15 @@ struct RadialSavedBanner: View {
     .padding(.vertical, 5)
     .frame(minHeight: Pebble.Size.bannerMinHeight)
     .pebbleRaised(radius: Pebble.Radius.banner)
+  }
+
+  private func undo(_ entry: TimelineEntry) async {
+    switch receipt.event.kind {
+    case .nursingStop, .pumpStop:
+      _ = await store.save(.stopUndone(stopID: receipt.event.id))
+    default:
+      _ = await store.correct(entry.id, replacement: nil, expecting: entry.value)
+    }
   }
 
   private func action(
