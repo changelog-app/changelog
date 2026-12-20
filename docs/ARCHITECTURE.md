@@ -83,7 +83,9 @@ Summary reads that projection for last-logged times and `openSessions`; newest
 open per kind fills Today. Today, Timeline and the widget publisher call the
 same Core estimate with the resolved summary, local preference, clock and calendar.
 Automatic groups bottle and completed nursing starts before taking the last
-48 elapsed hours of gaps. Local time determines the band. No learned state
+48 elapsed hours of gaps. With fewer than five gaps or an overall median
+above 1.5 times the fallback, add the fallback to the latest ungrouped start.
+Otherwise local time determines the band. No learned state
 persists. The widget receives only `nextFeedAround`, computed at `generatedAt`.
 Growth filters the projection for measurements. New readings use grams and centimeters;
 Growth and Timeline share one display preference. The app runs the local

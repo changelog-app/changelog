@@ -93,6 +93,19 @@ struct SummaryEstimateTests {
     }
   }
 
+  @Test func sparseMedianFallsBackFromLatestUngroupedStartOnlyAboveCutoff() {
+    checkAutomatic(
+      bottles([0, 270, 540, 810, 1080, 1350, 1365]), now: minute(1365),
+      expected: .around(minute(1620)), basis: .learned)
+    let sparse = bottles([0, 271, 542, 813, 1084, 1355, 1370])
+    checkAutomatic(
+      sparse, now: minute(1370), expected: .around(minute(1550)), basis: .learning)
+    let longer = Summary(events: sparse).nextFeedEstimate(
+      preference: .automatic(fallbackMinutes: 210), now: minute(1370), calendar: utc)
+    #expect(longer.estimate == .around(minute(1626)))
+    #expect(longer.basis == .learned)
+  }
+
   @Test func averagesMiddleGapsAndResistsMissedFeed() {
     checkAutomatic(
       bottles([0, 60, 150, 270, 420, 600, 810]), now: minute(810),

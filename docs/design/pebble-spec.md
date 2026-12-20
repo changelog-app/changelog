@@ -644,8 +644,9 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **One running feed at a time.** If the partner stops it on their phone, this phone's card changes to the idle Last feed card on the next sync.
 - **Estimate:** hide during nursing. Fixed adds the chosen interval to the latest feed start.
   Automatic groups starts less than 30 minutes from each group's first start.
-  Use gaps within 48 hours of the newest group start. Below five gaps, add
-  the fallback to the latest ungrouped start. Otherwise add the median gap
+  Use gaps within 48 hours of the newest group start. Stay in learning mode
+  with fewer than five gaps or an overall median above 1.5 times the fallback.
+  Add the fallback to the latest ungrouped start while learning. Otherwise add the median gap
   to the newest group start. With three or more gaps starting in the anchor's
   local band, weight that band's median twice and the overall median once.
   Bands start at 06:00, 17:00 and 21:00. Keep "around" even after the time

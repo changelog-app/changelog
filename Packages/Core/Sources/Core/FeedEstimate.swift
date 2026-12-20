@@ -68,10 +68,9 @@ private func automaticEstimate(
 
   // A group straddling the cutoff belongs to its first start.
   let window = groups.drop { anchor.timeIntervalSince($0) > 48 * 3600 }
-  guard window.count >= 6 else {
-    let date = latest.date.addingTimeInterval(TimeInterval(fallbackMinutes) * 60)
-    return FeedEstimate(estimate: .around(date), basis: .learning)
-  }
+  let fallback = TimeInterval(fallbackMinutes) * 60
+  let learning = FeedEstimate(estimate: .around(latest.date + fallback), basis: .learning)
+  guard window.count >= 6 else { return learning }
 
   enum Band { case day, evening, overnight }
   func band(_ date: Date) -> Band {
@@ -96,6 +95,7 @@ private func automaticEstimate(
     if band(start) == target { matching.append(gap) }
   }
   let overall = median(gaps)
+  guard overall <= 1.5 * fallback else { return learning }
   let interval = matching.count >= 3 ? (overall + 2 * median(matching)) / 3 : overall
   return FeedEstimate(estimate: .around(anchor.addingTimeInterval(interval)), basis: .learned)
 }
