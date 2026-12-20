@@ -220,14 +220,32 @@ def nightly(repo, now, sweep):
     return "dispatched" if dispatched else "ok"
 
 
-def qa_age(repo, now, covered=qa_judge.covered):
+# Coordinator 2026-12-19: app-switcher privacy left Agent QA (its tools cannot open the switcher). It counts only when
+# both light privacy steps passed in the shipped tour; skipped, uncovered or aborted steps never count.
+SWITCHER = {"privacy-today", "privacy-bottle"}
+
+
+def switcher(root, runs, fetch):
+    for done in runs:
+        found = [x for x in api(f"{root}/actions/runs/{done['id']}/artifacts?per_page=100")["artifacts"]
+                 if x["name"] == "qa-tour-shipped-manifest" and not x["expired"]]
+        if found:
+            with fetch(found[0]) as bundle:
+                steps = json.loads(bundle.read("manifest.json"))["steps"]
+            if {s["id"] for s in steps if s.get("mode") == "light" and s.get("status") == "passed"} >= SWITCHER:
+                return f"{done['updated_at'][:16]}Z (run {done['id']})"
+    return f"not in the last {len(runs)} nightly runs"
+
+
+def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
     """Factory review 2026-12-18: green nightly runs overstated QA coverage (Agent QA reached 2 of 14 areas). One #147
     line per UTC day: the last passing QA tour and Agent QA coverage age, oldest areas first."""
     marker = f"<!-- factory-qa-age:v1:{now.date().isoformat()} -->"
     if any(marker in c["body"] for c in bot_comments(repo, STATUS)):
         return "ok"
     root, tour = f"repos/{repo}", "none in the last 10 nightly runs"
-    for done in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=10")["workflow_runs"]:
+    runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=10")["workflow_runs"]
+    for done in runs:
         jobs = api(f"{root}/actions/runs/{done['id']}/attempts/{done['run_attempt']}/jobs?per_page=100")["jobs"]
         if any(job["name"] == "qa-tour" and job["conclusion"] == "success" for job in jobs):
             tour = f"{done['updated_at'][:16]}Z (run {done['id']})"
@@ -238,7 +256,8 @@ def qa_age(repo, now, covered=qa_judge.covered):
     paused = json.loads(Path(".github/factory/qa-tour.json").read_text())["paused"]
     # Coordinator 2026-12-19: nightly tour runs light and AX5 only; keep the gap visible daily.
     gap = (f" Tour modes {'/'.join(paused['modes'])} paused: {paused['why']} (#{paused['until']})." if paused["modes"] else "")
-    post(repo, STATUS, f"QA evidence: last passing QA tour {tour}.{gap} Agent QA covered {len(seen)} of {len(listed)} "
+    post(repo, STATUS, f"QA evidence: last passing QA tour {tour}.{gap} App switcher privacy (tour steps) last passed "
+                       f"{switcher(root, runs, fetch)}. Agent QA covered {len(seen)} of {len(listed)} "
                        f"areas in {qa_judge.KEEP} days; oldest: {', '.join(oldest)}.\n\n{marker}")
     return "posted"
 
