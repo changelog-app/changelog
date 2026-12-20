@@ -1,4 +1,6 @@
+import UIKit
 import XCTest
+import notify
 
 extension ShippedFlowsTests {
   @MainActor
@@ -146,6 +148,7 @@ extension ShippedFlowsTests {
     let interval = app.buttons["feedInterval"]
     let done = app.buttons["settingsDone"]
 
+    settingsAndBottleAtChangingTextSizes(tour)
     tour.launch("light", interval: nil, hour: "12")
     tour.step("settings-gear") {
       try tour.require(app.navigationBars["Today"])
@@ -187,6 +190,59 @@ extension ShippedFlowsTests {
     tour.launch("ax5", hour: "12")
     estimateOffTap(tour)
     nightOn(tour)
+  }
+
+  @MainActor
+  private func settingsAndBottleAtChangingTextSizes(_ tour: QATour) {
+    let app = tour.app
+    tour.launch(
+      "light",
+      extra: [
+        "-qaTestDynamicType", "YES", "-bottleVolumeUnit", "milliliters",
+        "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue,
+      ])
+    tour.step("settings-text-size") {
+      try tour.requireProbe("size=large;")
+      try tour.press(app.buttons["settings"])
+      try tour.require(app.navigationBars["Settings"])
+      try tour.pressSettingsAction("settingsCaregivers")
+      let caregivers = app.navigationBars["Caregivers"]
+      try tour.require(caregivers)
+      for size in ["accessibility1", "large"] {
+        try changeTextSize(size, in: tour)
+        try tour.require(caregivers)
+      }
+      try tour.press(caregivers.buttons.firstMatch)
+      try tour.require(app.navigationBars["Settings"])
+    }
+    tour.step("bottle-text-size") {
+      if app.navigationBars["Settings"].exists { try tour.press(app.buttons["settingsDone"]) }
+      try changeTextSize("large", in: tour)
+      try tour.press(app.buttons["logBottle"])
+      let clear = app.buttons["Clear amount"]
+      if clear.exists { try tour.press(clear) }
+      try tour.press(tour.element("amountValue"))
+      let field = app.textFields["bottleAmount"]
+      try tour.press(field)
+      field.typeText("75")
+      try tour.press(app.buttons["Done"])
+      let amount = tour.element("amountValue")
+      try tour.require(amount)
+      try tour.check(amount.value as? String == "75 milliliters", "Bottle draft wasn't entered")
+      for size in ["accessibility1", "large"] {
+        try changeTextSize(size, in: tour)
+        try tour.require(app.navigationBars["Bottle"])
+        try tour.require(amount)
+        try tour.check(amount.value as? String == "75 milliliters", "Bottle draft changed")
+      }
+    }
+  }
+
+  @MainActor
+  private func changeTextSize(_ size: String, in tour: QATour) throws {
+    // In the running app: `XCUIApplication.open(_:)` relaunches it and closes every sheet (#455 run 50566378877).
+    notify_post("com.kivarsha.changelog.qa-text-size.\(size)")
+    try tour.requireProbe("size=\(size);")
   }
 
   @MainActor
