@@ -23,7 +23,15 @@
     var body: some View {
       let updated = QAHooks.date(.now)
       Group {
-        if let content = SyntheticSaveScenario.current?.widgetContent(now: updated) {
+        if UserDefaults.standard.bool(forKey: "qaWidgetPrivacy") {
+          VStack(spacing: 24) {
+            lockFace(.idle, updated, "idle")
+            lockFace(.both, updated, "running")
+            let idle = SyntheticWidget.idle.snapshot(now: updated)
+            face(.ready(idle), updated, .systemSmall, "small")
+          }
+          .redacted(reason: .privacy)
+        } else if let content = SyntheticSaveScenario.current?.widgetContent(now: updated) {
           VStack(spacing: 8) {
             face(content, updated, .systemSmall, "small")
             face(content, updated, .systemMedium, "medium")
@@ -34,6 +42,22 @@
         }
       }
       .preferredColorScheme(appearance == "light" ? .light : .dark)
+    }
+
+    private func lockFace(_ fixture: SyntheticWidget, _ now: Date, _ state: String) -> some View {
+      CareWidgetFace(
+        content: .ready(fixture.snapshot(now: now)), now: now, family: .accessoryRectangular,
+        palette: palette
+      )
+      .frame(width: 160, height: 68)
+      .padding()
+      .background(
+        LinearGradient(
+          colors: [palette.background, palette.dayLineEstimate.opacity(0.3)],
+          startPoint: .topLeading, endPoint: .bottomTrailing
+        ).background(palette.background)
+      )
+      .accessibilityIdentifier("widget-lock-\(state)")
     }
 
     private func face(

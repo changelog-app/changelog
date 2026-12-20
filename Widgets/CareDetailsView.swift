@@ -2,31 +2,6 @@ import Core
 import SwiftUI
 import WidgetKit
 
-enum CareWidgetContent {
-  case empty, emptyDemo, unavailable, practiceUnavailable
-  case ready(WidgetSnapshot)
-
-  var practice: Bool {
-    switch self {
-    case .emptyDemo, .practiceUnavailable: true
-    case .ready(let snapshot): snapshot.practice == true
-    case .empty, .unavailable: false
-    }
-  }
-
-  var snapshot: WidgetSnapshot? {
-    if case .ready(let snapshot) = self { return snapshot }
-    return nil
-  }
-
-  var unavailable: Bool {
-    switch self {
-    case .unavailable, .practiceUnavailable: true
-    default: false
-    }
-  }
-}
-
 struct CareWidgetFace: View {
   let content: CareWidgetContent
   let now: Date
@@ -37,6 +12,7 @@ struct CareWidgetFace: View {
   var body: some View {
     if family == .accessoryRectangular {
       CareWidgetLockScreen(content: content, now: now)
+        .carePrivacy(family)
     } else {
       CareHomeFace(
         content: content, now: now, family: family, palette: palette,
@@ -272,7 +248,9 @@ private struct CareHomeFace: View {
     .accessibilityElement(children: .combine)
     .accessibilityHidden(running && !content.practice)
   }
+}
 
+extension CareHomeFace {
   private func counters(_ totals: WidgetSnapshot.Today) -> some View {
     HStack(spacing: Grid.counter.columnGap) {
       counter("glyph-nurse", "\(totals.feeds)", "feeds")

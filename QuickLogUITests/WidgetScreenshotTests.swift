@@ -36,13 +36,16 @@ final class WidgetScreenshotTests: XCTestCase {
     app.buttons["Left"].tap()
     assertSaved("Feed saved", in: app)
     for size in HomeSize.allCases {
+      if size != .small {
+        XCUIDevice.shared.press(.home)
+        try removeWidget(showing: "Nursing, left", on: springboard)
+        try addHomeWidget(size, on: springboard)
+        // Foreground refresh republishes the running feed to the newly installed family.
+        app.activate()
+      }
       app.tabBars.buttons["Timeline"].tap()
       XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
       XCUIDevice.shared.press(.home)
-      if size != .small {
-        try removeWidget(showing: "Nursing, left", on: springboard)
-        try addHomeWidget(size, on: springboard)
-      }
       try capture(size, around: nil, on: springboard, since: seedStart)
       section("Nursing, left", on: springboard).tap()
       XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
@@ -52,11 +55,44 @@ final class WidgetScreenshotTests: XCTestCase {
     }
     try assertPracticeWidget(in: app, on: springboard)
     captureFixedFaces(in: app)
+    capturePrivacyFaces(in: app)
     captureQuickLogFaces(in: app)
   }
 }
 
 extension WidgetScreenshotTests {
+  @MainActor
+  private func capturePrivacyFaces(in app: XCUIApplication) {
+    for mode in ["light", "dark"] {
+      app.terminate()
+      app.launchArguments =
+        ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+        + widgetFaceArguments("idle", mode: mode) + ["-qaWidgetPrivacy", "YES"]
+      app.launch()
+      for state in ["idle", "running"] {
+        let face = element("widget-lock-\(state)", in: app)
+        XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
+        let feed = state == "idle" ? "Last feed 2 h 5 min ago" : "Feed started 12 min ago"
+        let expected = "Updated 2:41 PM \(feed) Diaper 45 min ago"
+        XCTAssertEqual(
+          face.label.components(separatedBy: .alphanumerics.inverted).filter { !$0.isEmpty },
+          expected.components(separatedBy: .alphanumerics.inverted).filter { !$0.isEmpty })
+        let attachment = XCTAttachment(screenshot: face.screenshot())
+        attachment.name = "widget-face-lock-\(state)-\(mode)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+      }
+      if mode == "light" {
+        let small = element("widget-small", in: app)
+        XCTAssertTrue(small.waitForExistence(timeout: Self.busyTimeout))
+        let attachment = XCTAttachment(screenshot: small.screenshot())
+        attachment.name = "widget-face-small-redacted-light"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+      }
+    }
+  }
+
   @MainActor
   private func captureQuickLogFaces(in app: XCUIApplication) {
     for fixture: QuickLogFixture in [.idle, .running, .both] {

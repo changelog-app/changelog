@@ -92,10 +92,11 @@ struct CareDayLine: View {
     return large ? palette.surfaceRecessed : palette.surfaceRaised
   }
   private var window: DayLineWindow { DayLineWindow(now: now, quickLog: quickLog) }
-  private var hidden: Bool { redaction.contains(.privacy) }
+  private var hidden: Bool { CareWidgetPrivacy.redacts(family) && redaction.contains(.privacy) }
+  private var showsDetails: Bool { CareWidgetPrivacy.redacts(family) && !timesOnly }
 
   var body: some View {
-    if axisOnly || hidden || timesOnly {
+    if axisOnly || hidden || !showsDetails {
       drawing.accessibilityHidden(true)
     } else {
       drawing
@@ -120,7 +121,7 @@ struct CareDayLine: View {
             if let running, running <= now {
               session(start: running, width: width, current: current)
                 .widgetAccentable()
-            } else if let estimate, !timesOnly {
+            } else if let estimate, showsDetails {
               marker(at: width * window.fraction(for: estimate))
             }
             let radius = max(LineStyle.nowDotMin, feed * LineStyle.nowDotRatio)
@@ -130,7 +131,7 @@ struct CareDayLine: View {
               .widgetAccentable(running != nil)
               .position(x: current, y: lanes / 2)
           }
-          .privacySensitive()
+          .carePrivacy(family)
         }
       }
     }
@@ -221,7 +222,9 @@ struct CareDayLine: View {
     }
     .frame(height: line.height)
   }
+}
 
+extension CareDayLine {
   private var ring: some View {
     Circle().fill(mode == .accented ? Color.clear : surface).padding(-LineStyle.chipRing)
   }
@@ -239,7 +242,7 @@ struct CareDayLine: View {
       Rectangle().fill(palette.separator).frame(width: LineStyle.stemWidth, height: abs(offset))
         .position(x: pos, y: lanes / 2 + offset / 2)
       Group {
-        if timesOnly {
+        if !showsDetails {
           Circle().fill(above ? palette.logButtonGlyph : palette.textSecondary)
             .frame(width: 6, height: 6)
         } else if line.silhouette && cluster.count == 1 {
@@ -269,7 +272,7 @@ struct CareDayLine: View {
       Rectangle().fill(palette.runBar).frame(width: LineStyle.stemWidth, height: offset)
         .position(x: pos, y: lanes / 2 - offset / 2)
       Group {
-        if timesOnly {
+        if !showsDetails {
           Circle().fill(palette.runBar).frame(width: 6, height: 6)
         } else if quickLog {
           let name = CareGlyph.nursing(side)
