@@ -90,6 +90,12 @@ allows only the session ID and kind (nursing or pumping). The Lock Screen
 and Dynamic Island may show that kind with elapsed time. Never store side,
 name, amount or notes in the timer cache. Never infer kind from a cache miss.
 
+[Recorded choice A on #435](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)
+allows Quick log actions in locked StandBy after first unlock. Show elapsed time
+only for a running session, never its side. The app resolves the current start
+ID and verifies each save. No journal access in the extension. Bottle opens the
+app for entry. Practice buttons open the app without writing the real journal.
+
 ## Timeline corrections
 Append corrections against the original entry ID (start ID for timed sessions).
 Edits carry a replacement. Delete hides the entry; Undo appends its prior

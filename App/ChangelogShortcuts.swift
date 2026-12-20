@@ -21,11 +21,8 @@ struct ShortcutEnvironment {
     return Volume(value: amount, unit: unit ?? .milliliters)
   }
 
-  func saveVerified(
-    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now,
-    includeStartTime: Bool = true
-  ) async throws -> String {
-    var result: CommitResult
+  func commitVerified(_ kind: CareEvent.Kind, at date: Date = .now) async -> CommitResult {
+    let result: CommitResult
     if case .bottle(let amount, let milk) = kind {
       result = await CareLog.saveBottle(
         amount: amount, milk: milk, journal: journal, publisher: publisher,
@@ -36,6 +33,14 @@ struct ShortcutEnvironment {
         protectedDataAvailable: protectedDataAvailable)
     }
     if case .saved = result { await publisher.finishPublication() }
+    return result
+  }
+
+  func saveVerified(
+    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now,
+    includeStartTime: Bool = true
+  ) async throws -> String {
+    var result = await commitVerified(kind, at: date)
     if case .alreadyStopped = result {
       // Siri and control replies keep their copy; the "already stopped" banner lands in idea 5.
       let summary = try? await Core.Summary(events: journal.load())

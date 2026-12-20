@@ -1,6 +1,31 @@
 import Core
 import SwiftUI
 
+@MainActor
+@Observable
+final class BottleSheetRequest {
+  static let shared = BottleSheetRequest()
+  var pending = false
+
+  func canOpen(_ store: QuickLogStore, _ account: AccountHolder, _ sheet: QuickLogSheet?) -> Bool {
+    guard pending, store.phase == .ready, account.service?.isErasing != true,
+      !store.timelinePastPumpPresented, store.confirmedPumpStop == nil
+    else { return false }
+    switch sheet {
+    case nil, .bottle: return true
+    default: return false
+    }
+  }
+}
+
+extension OpenBottleSheetIntent {
+  @MainActor static func openBottle() {
+    // Cold launch can precede the Today tab's notification subscription.
+    BottleSheetRequest.shared.pending = true
+    NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
+  }
+}
+
 @main
 struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate

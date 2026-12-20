@@ -3,18 +3,19 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
 from urllib.parse import quote
 
-from .canary import (APP_LOGIN, FILE, FINDING_LABEL, LABEL, MARKER, NOTE, RULE, body, canary_day, finding,
-                     finding_body, finding_title, title)
+from .canary import (APP_LOGIN, FILE, FINDING_LABEL, IOS_MARKER, LABEL, MARKER, NOTE, RULE, body, canary_day, finding,
+                     finding_body, finding_title, ios_body, ios_canary_day, ios_title, title)
 from .health_cards import card
 from . import qa_judge
 from .metrics import recent_human_dispatches
 from .owner_identity import is_owner
-from .watchdog import BOT_ID, api, run, timestamp, write_json
+from .watchdog import BOT_ID, api, read, run, timestamp, write_json
 
 STATUS, GATE, INBOX = 147, 84, 79
 LEAD, RECOVERY, WINDOW = timedelta(hours=2), timedelta(hours=25), timedelta(hours=72)
@@ -75,6 +76,46 @@ def open_canary(repo, now, weekly=False):
     if canary_day(issue) != day:
         raise RuntimeError("Canary idea not verified")
     return issue["number"]
+
+
+IOS_WEEKDAY, IOS_WAIT = 2, timedelta(hours=6)  # Wednesdays (UTC): never beside the Monday docs canary.
+
+
+def open_ios_canary(repo, now):
+    """Weekly iOS canary (coordinator receipt #84 comment 7876112900): app path, outside the #84 streak."""
+    day, root = now.date().isoformat(), f"repos/{repo}"
+    if now.weekday() != IOS_WEEKDAY or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+        return None
+    rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&state=all&since={day}T00:00:00Z&per_page=100",
+               paginate=True)
+    if any((m := IOS_MARKER.search(i.get("body") or "")) and m[1] == day for i in rows):
+        return None
+    issue = app_write("POST", f"{root}/issues", {"title": ios_title(day), "body": ios_body(day), "labels": [LABEL]})
+    if ios_canary_day(issue) != day:
+        raise RuntimeError("iOS canary idea not verified")
+    return issue["number"]
+
+
+def ios_row(repo, now):
+    """One #147 line per iOS canary once merged or IOS_WAIT old: lead time, no gate effect."""
+    root = f"repos/{repo}"
+    rows = api(f"{root}/issues?labels=factory%3Acanary&state=all&since={stamp(now - timedelta(days=8))}&per_page=100",
+               paginate=True)
+    posted = "\n".join(c["body"] for c in bot_comments(repo, STATUS))
+    for issue in sorted(rows, key=lambda i: i["number"], reverse=True):
+        if not (day := ios_canary_day(issue)) or f"<!-- factory-ios-canary:v1:{day} -->" in posted:
+            continue
+        created = timestamp(issue["created_at"])
+        done, pr = merged(repo, issue["number"])
+        if done:
+            text = f"merged in {int((done - created).total_seconds()) // 60} min (#{issue['number']} → #{pr})"
+        elif now - created >= IOS_WAIT:
+            text = f"not merged in {IOS_WAIT.seconds // 3600} h (#{issue['number']})"
+        else:
+            return None
+        post(repo, STATUS, f"iOS canary {day}: {text}. Outside the #84 gate.\n\n<!-- factory-ios-canary:v1:{day} -->")
+        return day
+    return None
 
 
 def scan_findings(repo):
@@ -194,7 +235,10 @@ def qa_age(repo, now, covered=qa_judge.covered):
     listed = qa_judge.areas()
     seen = covered(repo, {a["area"] for a in listed})
     oldest = [f"{a['area']} ({seen.get(a['area'], ('never',))[0]})" for a in qa_judge.order(listed, seen)[:3]]
-    post(repo, STATUS, f"QA evidence: last passing QA tour {tour}. Agent QA covered {len(seen)} of {len(listed)} "
+    paused = json.loads(Path(".github/factory/qa-tour.json").read_text())["paused"]
+    # Coordinator 2026-12-19: nightly tour runs light and AX5 only; keep the gap visible daily.
+    gap = (f" Tour modes {'/'.join(paused['modes'])} paused: {paused['why']} (#{paused['until']})." if paused["modes"] else "")
+    post(repo, STATUS, f"QA evidence: last passing QA tour {tour}.{gap} Agent QA covered {len(seen)} of {len(listed)} "
                        f"areas in {qa_judge.KEEP} days; oldest: {', '.join(oldest)}.\n\n{marker}")
     return "posted"
 
@@ -248,25 +292,94 @@ def wake(repo, event, run_id, now, payload=None):
     return True
 
 
+# Retro 2026-12-19: the controller writes with the owner token, so its nudges looked like interventions (393 in
+# 72 h). Excluded only with proof: GitHub names an App, an unedited comment is exactly a controller template, or
+# Copilot's agent assigned its own PR at creation (its app logged the session right after).
+SHA = r"[a-f0-9]{40}"
+LINK = r"https://github\.com/[\w.-]+/[\w.-]+/pull/[1-9]\d*#issuecomment-[1-9]\d*"
+DETAIL = r"(?:\n\n[^<@`]*)?"
+TEMPLATES = [re.compile(p) for p in (
+    rf"@copilot Repair the (?:merge conflict or failed required checks|failed required checks|failed merge-group checks"
+    rf"(?: \((?:ci-core|ci-ios|ci-core, ci-ios)\))?) on PR #[1-9]\d* at {SHA}\.{DETAIL}\n\n<!-- factory-watchdog:nudge:v1:{SHA} -->",
+    rf"@copilot `main` moved to {SHA} and PR #[1-9]\d* now conflicts at {SHA}\. Merge `main` into this branch, resolve "
+    rf"the conflicts keeping both sides' behavior, and push\.\n\n<!-- factory-watchdog:conflict:v1:{SHA}:{SHA} -->",
+    rf"@copilot Fix the must-fix items in the factory review: {LINK}(?: Also fix the failed required checks on this "
+    rf"head\.{DETAIL})?\n\n<!-- factory-review-fix:v1:{SHA} -->",
+    rf"@copilot Apply the root cause and fix in the factory diagnosis: {LINK}\n\n<!-- factory-diagnose-fix:v1:{SHA} -->",
+    r"Batched into #[1-9]\d*'s Copilot task \(factory\)\.\n\n<!-- factory-batch:v1:[1-9]\d* -->")]
+RETRY = re.compile(rf"(?s)(@copilot .*)\n\n<!-- factory-copilot-retry:v1:{SHA} -->")
+COPILOT_APP = 1143301
+CONTROLLER = ".github/workflows/factory-controller.yml"
+
+
+def controller_assigned(repo, n, when, logs):
+    """A successful controller `assign` job, running at `when`, logged `Assigned #n` (receipt, coordinator 2026-12-19)."""
+    root, window = f"repos/{repo}", f"{stamp(when - timedelta(minutes=20))}..{stamp(when)}"
+    for done in api(f"{root}/actions/workflows/factory-controller.yml/runs?created={quote(window)}&per_page=100")["workflow_runs"]:
+        if (done["path"], done["head_branch"]) != (CONTROLLER, "main"):
+            continue
+        for job in api(f"{root}/actions/runs/{done['id']}/attempts/{done['run_attempt']}/jobs?per_page=100")["jobs"]:
+            if (job["name"] != "assign" or job["conclusion"] != "success"
+                    or not timestamp(job["started_at"]) <= when <= timestamp(job["completed_at"])):
+                continue
+            if job["id"] not in logs:
+                logs[job["id"]] = read("--allow-escape-sequences", f"{root}/actions/jobs/{int(job['id'])}/logs")
+            if re.search(rf"Z Assigned #{int(n)}$", logs[job["id"]], re.M):
+                return True
+    return False
+
+
+def automated(issue, row, rows, controller=lambda n, when: False):
+    if row.get("performed_via_github_app"):
+        return True
+    when = timestamp(row["created_at"])
+    if row["event"] == "commented":
+        body = row.get("body") or ""
+        if row.get("updated_at") != row["created_at"]:
+            return False
+        retry = RETRY.fullmatch(body)
+        return any(p.fullmatch(body) for p in TEMPLATES) or bool(retry) and any(
+            r.get("event") == "commented" and r.get("body") == retry[1] and timestamp(r["created_at"]) < when
+            and is_owner(r.get("actor") or r.get("user") or {}) for r in rows)
+    if row["event"] != "assigned":
+        return False
+    if "pull_request" not in issue:
+        return controller(issue["number"], when)
+    made = timestamp(issue["created_at"])
+    return abs((when - made).total_seconds()) <= 60 and any(
+        r.get("event") == "copilot_work_started" and (r.get("performed_via_github_app") or {}).get("id") == COPILOT_APP
+        and 0 <= (timestamp(r["created_at"]) - made).total_seconds() <= 600 for r in rows)
+
+
 def interventions(repo, now):
-    """Owner labels, assignments, comments and human dispatches in 72h. None when history is incomplete."""
+    """(owner labels, assignments, comments and human dispatches in 72h, proven controller writes excluded from them).
+    None when history is incomplete."""
     since = now - WINDOW
     try:
         count = recent_human_dispatches(repo, now)
         if count is None:
             return None
-        root = f"repos/{repo}"
+        root, excluded, logs, proven = f"repos/{repo}", 0, {}, {}
+        def controller(n, when):
+            if (n, when) not in proven:
+                proven[(n, when)] = controller_assigned(repo, n, when, logs)
+            return proven[(n, when)]
         for issue in api(f"{root}/issues?state=all&since={stamp(since)}&per_page=100", paginate=True):
-            for row in api(f"{root}/issues/{issue['number']}/timeline?per_page=100", paginate=True):
+            rows = api(f"{root}/issues/{issue['number']}/timeline?per_page=100", paginate=True)
+            for row in rows:
                 actor = row.get("actor") or row.get("user") or {}
                 if not row.get("created_at") or timestamp(row["created_at"]) < since or not is_owner(actor):
                     continue
                 # Decisions answers and the heartbeat are intended owner input, not interventions.
-                count += row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX and not (
-                    issue["number"] == STATUS and (row.get("body") or "").startswith(HEARTBEAT)))
+                if row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX and not (
+                        issue["number"] == STATUS and (row.get("body") or "").startswith(HEARTBEAT))):
+                    if automated(issue, row, rows, controller):
+                        excluded += 1
+                    else:
+                        count += 1
         count += sum(is_owner(c["user"]) and timestamp(c["created_at"]) >= since
                      for c in api(f"{root}/pulls/comments?since={stamp(since)}&per_page=100", paginate=True))
-        return count
+        return count, excluded
     except ERRORS:
         return None
 
@@ -293,7 +406,7 @@ def canaries(repo, now, weekly=False):
     return out
 
 
-def verdict(now, runs, log, count, weekly=False):
+def verdict(now, runs, log, count, weekly=False, excluded=None):
     """Return (PASS|FAIL|PENDING, rows, failure key). Incomplete evidence never passes.
     Weekly mode: canaries up to 7 days apart still count as consecutive; a skipped day never fails."""
     def lead(day):
@@ -332,14 +445,15 @@ def verdict(now, runs, log, count, weekly=False):
         ok &= bool(passed)
         if passed is False:
             failure = failure or f"drill:{weeks[0]}"
-    rows.append(("Owner interventions (72 h)", "unknown" if count is None else str(count), "—"))
+    rows.append(("Owner interventions (72 h)", "unknown" if count is None else str(count),
+                 "—" if excluded is None else f"{excluded} controller writes excluded (proven)"))
     ok &= count == 0
     return ("FAIL" if failure else "PASS" if ok else "PENDING"), rows, failure
 
 
-def report(repo, now, count=None, weekly=False):
+def report(repo, now, count=None, weekly=False, excluded=None):
     day = now.date().isoformat()
-    result, rows, failure = verdict(now, canaries(repo, now, weekly), drill_log(repo), count, weekly)
+    result, rows, failure = verdict(now, canaries(repo, now, weekly), drill_log(repo), count, weekly, excluded)
     lines = [f"Autonomy gate {day}: **{result}**", "", "| Check | Result | Evidence |", "| --- | --- | --- |",
              *(f"| {a} | {b} | {c} |" for a, b, c in rows)]
     text = "\n".join(lines)
@@ -375,6 +489,10 @@ def main(argv):
     cadence = weekly(repo)
     open_canary(repo, now, cadence)
     try:
+        print(f"iOS canary: opened {open_ios_canary(repo, now)}, reported {ios_row(repo, now)}")
+    except ERRORS:
+        print("::warning::iOS canary skipped.")
+    try:
         print(f"CodeQL ideas opened: {open_findings(repo)}")
     except ERRORS:
         print("::warning::CodeQL finding ideas skipped.")
@@ -402,7 +520,8 @@ def main(argv):
     marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
     if os.environ.get("SWEEP") == "true" or not any(
             marker in c["body"] for c in bot_comments(repo, STATUS)):
-        print(f"Autonomy gate: {report(repo, now, interventions(repo, now), cadence)}")
+        count, excluded = interventions(repo, now) or (None, None)
+        print(f"Autonomy gate: {report(repo, now, count, cadence, excluded)}")
 
 
 if __name__ == "__main__":

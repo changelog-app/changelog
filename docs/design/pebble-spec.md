@@ -7,6 +7,8 @@ The tokens in `pebble-tokens.json` are the source of truth for values; this file
 Pumping, concurrent nursing and pumping timers, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
 Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, Timeline only.
+Settings layout, rows and controls, the Sync with caregivers switch and the Customize pages are in [`settings-addendum.md`](settings-addendum.md), which overrides §10 "Settings" where they differ. Owner decision 2026-12-19: variant B "Grouped trays".
+Quick log shortcuts (the radial ring on Today's log buttons, the WHEN stepper in log sheets, hidden log buttons and the "+" picker) are in [`quick-log-addendum.md`](quick-log-addendum.md), which overrides this file and the pump addendum where they differ. Owner decision 2026-12-19: ring T2 "Slim band".
 
 Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All sizes are in points.
 
@@ -347,6 +349,8 @@ the text in a banner, save announcement or Lock Screen surface.
 
 ### Settings
 
+Layout, rows, controls and the Customize pages: see [`settings-addendum.md`](settings-addendum.md), which overrides this section where they differ.
+
 The top-left gear opens a Pebble sheet, not a tab. Label it "Settings"
 (`settings`). Done (`settingsDone`) closes it. Cover the sheet when inactive.
 Use the active palette and stack controls at accessibility sizes through AX5.
@@ -480,6 +484,8 @@ confirmation. Use the active Pebble palette throughout.
 Care times uses the [12-hour day line](widgets-addendum.md#5-care-times-per-family)
 in all three sizes. Tap anywhere to open Today. StandBy shows times only.
 Use whole minutes, never seconds or an estimate countdown.
+Quick log has [small and medium layouts](widgets-addendum.md#6-quick-log-360).
+Bottle opens Today for amount entry. Other buttons log directly, including in locked StandBy.
 
 ### Lock Screen widget (accessoryRectangular)
 - Opt-in through the widget gallery. System rendered, no glyphs. Two rows:
@@ -634,7 +640,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 
 ## 16. Behavior rules that affect the design
 
-- **Saving:** every logging entry point uses the same save function: the app, Siri, the Action button and Control Center. Widgets are read-only. The banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
+- **Saving:** the app, Siri, Action button, Control Center and Quick log widget use the same save function. Care times is read-only. Quick log refreshes after verification without a banner. In the app, the banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
 - **Sync states,** always in words:
   - "Synced" (or "All entries synced, 1 min ago").
   - "Waiting to sync".

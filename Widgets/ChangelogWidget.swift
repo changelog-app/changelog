@@ -3,9 +3,10 @@ import SwiftUI
 import WidgetKit
 
 @main
-struct ChangelogWidgetBundle: WidgetBundle {
+struct ChangelogWidgets: WidgetBundle {
   var body: some Widget {
     ChangelogWidget()
+    QuickLogWidget()
     FeedTimerLiveActivity()
   }
 }
@@ -75,6 +76,23 @@ private struct CareWidgetView: View {
   } timeline: {
     previewEntry(.idle)
     previewEntry(.running)
+    previewEntry(.dense)
+  }
+
+  #Preview("Quick log", as: .systemSmall) {
+    QuickLogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    previewEntry(.both)
+  }
+
+  #Preview("Quick log", as: .systemMedium) {
+    QuickLogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    previewEntry(.both)
     previewEntry(.dense)
   }
 #endif

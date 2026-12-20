@@ -3,6 +3,30 @@ import XCTest
 
 extension ShippedFlowsTests {
   @MainActor
+  func quickLogWidget(_ tour: QATour) {
+    for fixture in QuickLogFixture.allCases {
+      tour.launch("light", extra: quickLogFaceArguments(fixture, mode: "light"))
+      tour.step("widget-quick-log-\(fixture.rawValue)", audit: true, flow: "widget") {
+        for size in [HomeSize.small, .medium] {
+          let face = tour.element("widget-\(size.rawValue)")
+          try tour.require(face)
+          let labels = face.buttons.allElementsBoundByIndex.map(\.label).sorted()
+          try tour.check(labels == fixture.buttons(for: size), "\(size) buttons: \(labels)")
+          if fixture == .practice { try tour.require(face.staticTexts["Practice"]) }
+          if fixture == .unavailable { try tour.require(face.staticTexts["Unavailable"]) }
+        }
+        if fixture == .practice || fixture == .unavailable {
+          tour.note = "Check that every button opens Changelog without logging."
+          return
+        }
+        tour.note =
+          "On device, check Tinted and Clear. Verify Bottle opens without saving. "
+          + "Run both timers, stop each separately and check both widgets refresh."
+      }
+    }
+  }
+
+  @MainActor
   func widgetDayLine(_ tour: QATour) {
     for (state, kind) in [("idle", "bottle"), ("running", "left"), ("right", "right")] {
       tour.launch("light", extra: widgetFaceArguments(state, mode: "light"))

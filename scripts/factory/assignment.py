@@ -14,9 +14,14 @@ import subprocess
 
 from scripts.ci_paths import touches
 from scripts.factory import decisions as d
-from scripts.factory.canary import canary_day
+from scripts.factory.canary import canary_day as docs_canary_day, ios_canary_day
 from scripts.factory.owner_identity import is_owner
 from scripts.factory.planner import admitted_issue, form_requires_decision, revision
+
+
+def canary_day(issue):
+    """Docs or weekly iOS canary: both jump the queue and never batch."""
+    return docs_canary_day(issue) or ios_canary_day(issue)
 
 
 COPILOT = 198982749

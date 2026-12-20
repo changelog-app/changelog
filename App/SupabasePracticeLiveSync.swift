@@ -1,5 +1,4 @@
 import Core
-import WidgetKit
 
 extension SupabaseSyncTransport: PracticeListeningTransport {}
 
@@ -14,7 +13,7 @@ extension PracticeLiveSync {
           events, for: scope, hasPendingUploads: pending)
         let selected = try CareWidgetFile.selectMember(scope)
         guard changed || selected else { return false }
-        WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+        SnapshotPublisher.reloadNow()
         return true
       },
       reconcileTimers: timers,

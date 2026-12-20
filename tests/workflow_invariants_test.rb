@@ -201,7 +201,7 @@ class WorkflowInvariantsTest < Minitest::Test
     # Owner decision 2026-12-17: iOS 27 SDK only; CodeQL build alone stays on macos-26 + Xcode 26.6.
     ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__))).transform_keys { |key| key == true ? "on" : key }
     check = ->(id, job) { policy(ci.merge("jobs" => ci["jobs"].merge(id => job)), I::CI) }
-    %w[ci-ios-test ci-ios-screens qa-tour-shipped qa-tour-modes testflight build].each do |id|
+    %w[ci-ios-test ci-ios-screens qa-tour-shipped qa-tour-light qa-tour-ax5 testflight build].each do |id|
       job = ci["jobs"][id]
       assert_empty check.call(id, job)
       refute_empty check.call(id, job.merge("env" => {}))

@@ -7,7 +7,7 @@ import re
 import sys
 
 from . import guardrail_report, parking
-from .watchdog import api, write_json
+from .watchdog import api, read, write_json
 
 SHA = re.compile(r"[a-f0-9]{40}")
 
@@ -56,10 +56,13 @@ def main(mode):
     checked = []
     def stop(pr):
         if guardrail_report.eligible(pr, repo, allowed):
-            guardrail_report.reconcile_red(request, pr, repo, allowed)
+            def log(job):
+                return read("--allow-escape-sequences", f"{root}/actions/jobs/{positive(job)}/logs")
+            hold = guardrail_report.reconcile_red(request, pr, repo, allowed, log)
             n, head = positive(pr["number"]), pr["head"]["sha"]
             if SHA.fullmatch(head):
-                checked.append([n, head])
+                # Held (CI infra or a known flake): repair skips its red-CI @copilot round.
+                checked.append([n, head, hold] if hold else [n, head])
     inspect(api(root + "/pulls?state=open&base=main&per_page=100", paginate=True), stop)
     try:
         guardrail_report.rerun_main(request)

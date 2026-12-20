@@ -197,7 +197,7 @@ Three blocks with two equal flexible gaps:
 | Family | Layout |
 |---|---|
 | Small | 2 × 2 raised tiles, 62 × 62, radius 18, 8 apart, pinned to the corners: Nursing, Bottle / Wet, Dirty. The glyph (24) sits above the label (`widgetCaption`) |
-| Medium | **Top row,** 26 tall: the Quick log day line (150 × 26) leading, the status trailing. **Then two rows of capsules,** 40 tall, radius 20, 8 apart: Bottle, Wet, Dirty (thirds); Nursing, Pump (halves; the session slots from the pump addendum §2). Leading glyph 20, 8 gap, label `widgetValue` at 15 |
+| Medium | **Top row,** 26 tall: the Quick log day line (150 × 26) leading, the status trailing. **Then two rows of capsules,** 40 tall, radius 20, 8 apart: Bottle, Wet, Dirty (thirds); Nursing, Pump (halves; the session slots from the pump addendum §2). Leading glyph 20, 8 gap, label `widgetValue` at 15. Hidden log buttons drop out: [quick-log addendum](quick-log-addendum.md) §5.4 |
 
 - **Stop:** a running session's button becomes `stopFill` with the session glyph and label in `stopLabel`. Never `stop.fill` (pump addendum §12).
   - Small: the glyph (20) above "Stop" and "12 min".

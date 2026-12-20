@@ -414,7 +414,8 @@ jobs:
       build: ${{ steps.gate.outputs.build }}
       qa_tour: ${{ steps.gate.outputs.qa_tour }}
       qa_tour_shipped: ${{ steps.gate.outputs.qa_tour_shipped }}
-      qa_tour_modes: ${{ steps.gate.outputs.qa_tour_modes }}
+      qa_tour_light: ${{ steps.gate.outputs.qa_tour_light }}
+      qa_tour_ax5: ${{ steps.gate.outputs.qa_tour_ax5 }}
     steps:
       - name: Skip release jobs that passed in an earlier attempt
         id: gate
@@ -436,15 +437,18 @@ jobs:
           qa_tour="$QA_TOUR"
           case "$passed" in *" build "*) build=false ;; esac
           qa_tour_shipped=true
-          qa_tour_modes=true
+          qa_tour_light=true
+          qa_tour_ax5=true
           case "$passed" in *" qa-tour "*) qa_tour=false ;; esac
           case "$passed" in *" qa-tour-shipped "*|*" qa-tour "*) qa_tour_shipped=false ;; esac
-          case "$passed" in *" qa-tour-modes "*|*" qa-tour "*) qa_tour_modes=false ;; esac
+          case "$passed" in *" qa-tour-light "*|*" qa-tour "*) qa_tour_light=false ;; esac
+          case "$passed" in *" qa-tour-ax5 "*|*" qa-tour "*) qa_tour_ax5=false ;; esac
           {
             echo "build=$build"
             echo "qa_tour=$qa_tour"
             echo "qa_tour_shipped=$qa_tour_shipped"
-            echo "qa_tour_modes=$qa_tour_modes"
+            echo "qa_tour_light=$qa_tour_light"
+            echo "qa_tour_ax5=$qa_tour_ax5"
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -592,7 +596,8 @@ jobs:
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    timeout-minutes: 60
+    # Measured 68 min (run 50453610407): build 10, shipped flows 35, tab titles 16, Release check 4.
+    timeout-minutes: 80
     permissions:
       contents: read
     steps:
@@ -628,15 +633,16 @@ jobs:
             exit 1
           fi
 
-  qa-tour-modes:
+  qa-tour-light:
     # Owner request 2026-12-15: QA pass of every shipped flow (QATour/). Evidence for daily review; never required.
     # Owner 2026-12-18 Mac budget: nightly on main tip with `build`; backstop for PRs that skip ci-ios-screens.
     # Coordinator 2026-12-18 (option B): one 60-min tour stopped before its modes (run 50419238343: build 13 +
-    # shipped 31 + tab titles 15 min); this part runs the light, dark, night and AX5 tour.
+    # shipped 31 + tab titles 15 min); this part runs the light tour. Coordinator 2026-12-19: one
+    # job per mode; dark and night paused (.github/factory/qa-tour.json).
     needs: release-gate
-    if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour_modes == 'true' }}
+    if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour_light == 'true' }}
     concurrency:
-      group: main-qa-tour-modes
+      group: main-qa-tour-light
       cancel-in-progress: false
     runs-on: xcode-27
     env:
@@ -656,22 +662,63 @@ jobs:
         env:
           QA_TOUR_DIR: ${{ runner.temp }}/qa-tour
           QA_TOUR_PART: modes
+          QA_TOUR_MODES: light
         run: bash scripts/qa-tour.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: qa-tour-modes
+          name: qa-tour-light
+          path: ${{ runner.temp }}/qa-tour
+          if-no-files-found: warn
+          retention-days: 14
+
+  qa-tour-ax5:
+    # Owner request 2026-12-15: QA pass of every shipped flow (QATour/). Evidence for daily review; never required.
+    # Owner 2026-12-18 Mac budget: nightly on main tip with `build`; backstop for PRs that skip ci-ios-screens.
+    # Coordinator 2026-12-18 (option B): one 60-min tour stopped before its modes (run 50419238343: build 13 +
+    # shipped 31 + tab titles 15 min); this part runs the AX5 tour. Coordinator 2026-12-19: one
+    # job per mode; dark and night paused (.github/factory/qa-tour.json).
+    needs: release-gate
+    if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour_ax5 == 'true' }}
+    concurrency:
+      group: main-qa-tour-ax5
+      cancel-in-progress: false
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Run QA tour
+        env:
+          QA_TOUR_DIR: ${{ runner.temp }}/qa-tour
+          QA_TOUR_PART: modes
+          QA_TOUR_MODES: ax5
+        run: bash scripts/qa-tour.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-tour-ax5
           path: ${{ runner.temp }}/qa-tour
           if-no-files-found: warn
           retention-days: 14
 
   qa-tour:
     # Merges both parts and validates the tour as one manifest; its success means both parts passed (#413 alarm).
-    needs: [release-gate, qa-tour-shipped, qa-tour-modes]
+    needs: [release-gate, qa-tour-shipped, qa-tour-light, qa-tour-ax5]
     if: >-
       ${{ !cancelled() && needs.release-gate.outputs.qa_tour == 'true' &&
       contains(fromJSON('["success","skipped"]'), needs.qa-tour-shipped.result) &&
-      contains(fromJSON('["success","skipped"]'), needs.qa-tour-modes.result) }}
+      contains(fromJSON('["success","skipped"]'), needs.qa-tour-light.result) &&
+      contains(fromJSON('["success","skipped"]'), needs.qa-tour-ax5.result) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -691,20 +738,30 @@ jobs:
           out="$RUNNER_TEMP/qa-tour"
           # A part skipped on a re-run passed in an earlier attempt; its artifact belongs to this run.
           gh run download "$RUN_ID" -n qa-tour-shipped -D "$parts/shipped"
-          gh run download "$RUN_ID" -n qa-tour-modes -D "$parts/modes"
           mkdir -p "$out"
-          cp "$parts"/shipped/*.png "$parts"/modes/*.png "$out/"
-          jq --slurpfile modes "$parts/modes/modes.json" '.steps += $modes[0].steps' \
-            "$parts/shipped/manifest.json" > "$out/manifest.json"
+          cp "$parts"/shipped/*.png "$out/"
+          cp "$parts/shipped/manifest.json" "$out/manifest.json"
+          # Enabled modes: .github/factory/qa-tour.json (coordinator 2026-12-19; one job each).
+          for mode in $(jq -r '.modes[]' .github/factory/qa-tour.json); do
+            gh run download "$RUN_ID" -n "qa-tour-$mode" -D "$parts/$mode"
+            cp "$parts/$mode"/*.png "$out/"
+            jq --slurpfile modes "$parts/$mode/modes.json" '.steps += $modes[0].steps' "$out/manifest.json" \
+              > "$out/manifest.next" && mv "$out/manifest.next" "$out/manifest.json"
+          done
       - name: Validate QA tour
         shell: bash
         run: |
           out="$RUNNER_TEMP/qa-tour"
           # Expected steps: QATour/steps/<first word of the step id>.json (owner 2026-12-18: one central list kept
           # conflicting on merge-main).
-          screenshots="$(jq -er --slurpfile expected <(cat QATour/steps/*.json) '
+          # Paused modes (.github/factory/qa-tour.json) need not appear; every step that ran is still checked.
+          screenshots="$(jq -er --slurpfile expected <(cat QATour/steps/*.json) \
+            --slurpfile config .github/factory/qa-tour.json '
             select(.version == 1 and .caregiver == "Partner")
-            | select(([.steps[] | "\(.mode):\(.id)"] | sort) == ($expected | flatten | sort))
+            | [.steps[] | "\(.mode):\(.id)"] as $have
+            | select(($have | sort) == ($expected | flatten | map(. as $key
+                | select(($config[0].paused.modes | any(.[]; . == ($key | split(":")[0])) | not)
+                  or ($have | any(.[]; . == $key)))) | sort))
             | select(all(.steps[];
                 (.status | IN("passed", "failed", "notShipped", "notCovered"))
                 and (if .status == "passed" then .reason == null else (.reason | length > 0) end)

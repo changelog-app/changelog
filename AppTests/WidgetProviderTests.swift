@@ -7,6 +7,19 @@ import WidgetKit
 struct WidgetProviderTests {
   private let now = Date(timeIntervalSinceReferenceDate: 700_000_000)
 
+  @Test func quickLogOverridesEveryActionOutsideAvailableRealContent() throws {
+    let practice = WidgetSnapshot(
+      practiceRunningFeedStart: now, lastFeedStart: now, lastDiaper: nil, generatedAt: now)
+    for content: CareWidgetContent in [
+      .emptyDemo, .ready(practice), .practiceUnavailable, .unavailable,
+    ] {
+      let _: OpenQuickLogAppIntent = try #require(content.quickLogOverride)
+    }
+    #expect(CareWidgetContent.empty.quickLogOverride == nil)
+    let real = WidgetSnapshot(summary: Summary(events: []), generatedAt: now)
+    #expect(CareWidgetContent.ready(real).quickLogOverride == nil)
+  }
+
   @MainActor
   @Test func practiceMarkerMatchesAcrossStates() {
     let snapshot = WidgetSnapshot(
@@ -78,6 +91,14 @@ struct WidgetProviderTests {
       return
     }
     #expect(entry.retryDate == now.addingTimeInterval(15 * 60))
+  }
+
+  @Test func pumpAloneKeepsStopAndMinuteUpdates() {
+    let snapshot = WidgetSnapshot(
+      summary: Summary(events: [CareEvent(date: now, kind: .pumpStart)]), generatedAt: now)
+    let entry = CareWidgetProvider { snapshot }.entry(isPreview: false, now: now)
+    #expect(entry.content.snapshot?.runningPumpStart == now)
+    #expect(entry.timeline.entries.count == 181)
   }
 
   @Test func populatedTimelineCoversThreeHoursOnMinuteBoundaries() {

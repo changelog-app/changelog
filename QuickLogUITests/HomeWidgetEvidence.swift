@@ -13,6 +13,30 @@ extension XCTestCase {
     ]
   }
 
+  enum QuickLogFixture: String, CaseIterable {
+    case idle, running, both, practice, unavailable
+
+    func buttons(for size: HomeSize) -> [String] {
+      if self == .practice || self == .unavailable {
+        var titles = ["Nursing", "Bottle", "Wet", "Dirty"]
+        if size == .medium { titles.append("Pump") }
+        return titles.map { "Open Changelog, \($0)" }.sorted()
+      }
+      var labels = [
+        self == .idle ? "Start nursing" : "Stop nursing, 12 minutes",
+        "Log bottle", "Log wet diaper", "Log dirty diaper",
+      ]
+      if size == .medium {
+        labels.append(self == .both ? "Stop pumping, 6 minutes" : "Start pumping")
+      }
+      return labels.sorted()
+    }
+  }
+
+  func quickLogFaceArguments(_ fixture: QuickLogFixture, mode: String) -> [String] {
+    widgetFaceArguments(fixture.rawValue, mode: mode) + ["-qaQuickLogWidget", "YES"]
+  }
+
   enum HomeSize: String, CaseIterable {
     case small, medium, large
 

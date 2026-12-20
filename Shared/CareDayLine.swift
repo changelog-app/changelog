@@ -72,6 +72,7 @@ struct CareDayLine: View {
   let timesOnly: Bool
   let axisOnly: Bool
   let summary: String
+  var quickLog = false
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.colorSchemeContrast) private var contrast
@@ -80,11 +81,17 @@ struct CareDayLine: View {
   @Environment(\.redactionReasons) private var redaction
 
   private var large: Bool { family == .systemLarge }
-  private var line: LineStyle { family == .systemSmall ? .small : large ? .large : .medium }
+  private var line: LineStyle {
+    if quickLog { return .quickLog }
+    return family == .systemSmall ? .small : large ? .large : .medium
+  }
   private var lanes: CGFloat { line.height - line.labelHeight }
   private var feed: CGFloat { line.feedChip }
-  private var surface: Color { large ? palette.surfaceRecessed : palette.surfaceRaised }
-  private var window: DayLineWindow { DayLineWindow(now: now) }
+  private var surface: Color {
+    if quickLog { return palette.background }
+    return large ? palette.surfaceRecessed : palette.surfaceRaised
+  }
+  private var window: DayLineWindow { DayLineWindow(now: now, quickLog: quickLog) }
   private var hidden: Bool { redaction.contains(.privacy) }
 
   var body: some View {
@@ -94,7 +101,7 @@ struct CareDayLine: View {
       drawing
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("widgetDayLine")
-        .accessibilityLabel("Last 12 hours")
+        .accessibilityLabel(quickLog ? "Last 3 hours" : "Last 12 hours")
         .accessibilityValue(summary)
     }
   }
@@ -264,6 +271,10 @@ struct CareDayLine: View {
       Group {
         if timesOnly {
           Circle().fill(palette.runBar).frame(width: 6, height: 6)
+        } else if quickLog {
+          let name = CareGlyph.nursing(side)
+          CareGlyph(name: name == "circle.fill" ? name : name + "-fill", size: feed)
+            .foregroundStyle(palette.runBar)
         } else {
           CareChip(
             glyph: CareGlyph.nursing(side), size: feed, palette: palette, running: true,

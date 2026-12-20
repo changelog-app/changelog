@@ -1,0 +1,14 @@
+{
+  "modes": [
+    "light",
+    "ax5"
+  ],
+  "paused": {
+    "modes": [
+      "dark",
+      "night"
+    ],
+    "until": 450,
+    "why": "text size change closes Settings mid-tour"
+  }
+}

@@ -21,8 +21,8 @@ beyond selected backend dependencies.
 - [ ] Two-caregiver sync.
 - [ ] Live Activity: partner's running feed on both Lock Screens.
 - [x] Pumping (timer or past entry, amount) and bottle milk type (breast milk / formula).
-- [ ] Huckleberry CSV import.
-- [ ] JSON backup and restore. [Version 1](backup-format.md) covers every current event kind, including corrections, growth and notes, plus volume and growth units. Each new event kind must extend the format and pass a round-trip test.
+- [x] Huckleberry CSV import.
+- [x] JSON backup and restore. [Version 1](backup-format.md) covers every current event kind, including corrections, growth and notes, plus volume and growth units. Each new event kind must extend the format and pass a round-trip test.
 
 ## Non-goals
 

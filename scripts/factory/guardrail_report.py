@@ -5,7 +5,7 @@ import fnmatch
 import re
 from urllib.parse import urlencode
 
-from . import diagnose
+from . import diagnose, flakes
 from .owner_identity import LOGIN_PATTERN
 
 
@@ -24,6 +24,20 @@ NOTE_EVERY = 3
 # GitHub ends a job past `timeout-minutes` as `cancelled` with this annotation (#301, #296, #300 sat 1-3 h silent).
 TIMEOUT = "has exceeded the maximum execution time"
 GAP = timedelta(minutes=5)
+# Retro 2026-12-19 (coordinator): #428 spent 3 Copilot rounds on capture plumbing. Copilot cannot fix a runner, a
+# simulator host or a setup step, and a known flake needs another machine, not a change. Either is held from Copilot,
+# re-run once, and never a red round; infra still red after that goes to one factory issue and #147.
+SHARDS = ("ci-core", "ci-ios-test", "ci-ios-screens")
+TESTS = "Build and test simulator"
+SETUP = re.compile(r"Set up job|Run actions/(?:checkout|upload-artifact)@\w+|Require Xcode [\d.]+|Install pinned \w+|"
+                   r"Trust the Swift installer signing key|Run swift-actions/setup-swift@\w+|Post .+|Complete job")
+HOST = re.compile(r"runner has received a shutdown signal|lost communication with the server|signal kill before "
+                  r"establishing connection|never finished bootstrapping|Unable to boot|Failed to boot|"
+                  r"Incompatible device|No space left on device", re.I)
+HELD = re.compile(r"<!-- factory-ci-held:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->\Z")
+INFRA = "factory:ci-infra"
+FLAKES = re.compile(r"<!-- factory-flakes:v1:\d{4}-\d\d-\d\d -->\Z")
+SITE = re.compile(r"`([\w+]+\.swift:\d+)`")
 ALLOWLIST = {"tests/test_assignment_isolation.py", ".github/workflows/factory-controller.yml"}
 # Paths whose change alters factory guardrails. Lowercased fnmatch patterns.
 CONTROL = (".github/*", "config/factory/*", "factory.json", "*/factory.json", "factory.y*ml", "*/factory.y*ml",
@@ -93,7 +107,7 @@ def starved(request, run):
 
 
 # Main-push-only macOS jobs: a starved one blocks TestFlight or the tour even when another job really failed.
-RELEASE = {"testflight", "qa-tour", "qa-tour-shipped", "qa-tour-modes", "build"}
+RELEASE = {"testflight", "qa-tour", "qa-tour-shipped", "qa-tour-light", "qa-tour-ax5", "build"}
 
 
 def release_starved(request, run):
@@ -112,6 +126,65 @@ def timed_out(request, run):
             if any(n.get("annotation_level") == "failure" and TIMEOUT in str(n.get("message") or "") for n in notes):
                 return True
     return False
+
+
+def failed_shards(request, run):
+    page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+    return [j for j in page["jobs"] if j["name"] in SHARDS and j["steps"]
+            and j["conclusion"] in {"failure", "timed_out", "cancelled"}]
+
+
+def stopped_at(job):
+    return next((s["name"] for s in job["steps"] if s.get("conclusion") in {"failure", "cancelled", "timed_out"}), None)
+
+
+def infra(request, run):
+    """Every failed shard stopped outside its tests: a setup or upload step (a timeout there too), or a lost runner
+    or simulator host in its failure annotations. Names each `job step`, else None."""
+    found = []
+    for job in failed_shards(request, run):
+        notes = request("GET", f"check-runs/{job['id']}/annotations?per_page=50")
+        text = " ".join(str(n.get("message") or "") for n in notes if n.get("annotation_level") == "failure")
+        step = stopped_at(job)
+        if job["conclusion"] == "cancelled" and TIMEOUT not in text or not (
+                step and SETUP.fullmatch(step) or HOST.search(text)):
+            return None
+        found.append(f"{job['name']} `{step or 'lost runner'}`")
+    return ", ".join(found) or None
+
+
+def flaky(request, log, run, now):
+    """Every failed shard failed in its iOS tests only, at sites #147 named costliest first-attempt failures in the
+    last 3 days (#414). Names the sites, else None."""
+    jobs = failed_shards(request, run)
+    if not jobs or any(j["name"] == "ci-core" or j["conclusion"] != "failure" or stopped_at(j) != TESTS for j in jobs):
+        return None
+    since = (now - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    known = {site for c in pages(request, f"issues/{STATUS}/comments?since={since}")
+             if _owned(c) and FLAKES.search(c["body"]) for site in SITE.findall(c["body"])}
+    if not known:
+        return None
+    sites = {site for j in jobs for _, _, site in flakes.attempts(log(j["id"]))}
+    return ", ".join(f"`{s}`" for s in sorted(sites)) if sites and sites <= known else None
+
+
+def report_infra(request, n, head, why, run):
+    """Infra still red after its one re-run: one line per head on the open factory issue (opened once) and #147."""
+    marker = f"<!-- factory-ci-infra:v1:{n}:{head} -->"
+    issues = [i for i in pages(request, f"issues?state=open&labels={INFRA.replace(':', '%3A')}")
+              if i["user"]["id"] == BOT and "pull_request" not in i]
+    line = (f"#{n} CI at {head[:7]} is red outside its tests after one re-run: {why} "
+            f"(run {run['id']}, attempt {run['run_attempt']}). Held from Copilot.")
+    if not issues:
+        issue = request("POST", "issues", {"title": "CI infra failures", "labels": [INFRA], "body": (
+            "Red CI that Copilot cannot fix: setup steps, lost runners, simulator hosts. Each comment is one PR head "
+            "held from Copilot after one re-run. Fix the cause, then re-run that PR's failed jobs.")})
+    else:
+        issue = min(issues, key=lambda i: i["number"])
+    if not any(_owned(c) and c["body"].endswith(marker) for c in pages(request, f"issues/{issue['number']}/comments")):
+        request("POST", f"issues/{issue['number']}/comments", {"body": f"{line}\n\n{marker}"})
+    if not any(_owned(c) and c["body"].endswith(marker) for c in pages(request, f"issues/{STATUS}/comments?since={run['created_at']}")):
+        request("POST", f"issues/{STATUS}/comments", {"body": f"{line} #{issue['number']}\n\n{marker}"})
 
 
 def expired(run, now):
@@ -166,25 +239,31 @@ def rerun_main(request, now=None):
     return run["id"]
 
 
-def red_history(request, pr, repo, now=None):
-    """Return (red rounds, starved run to re-run). Runner-starved attempts never count as red."""
+def red_history(request, pr, repo, now=None, log=None):
+    """Return (red rounds, starved run to re-run, starved-out run, held). Runner-starved and infra attempts never
+    count as red; held = (kind, why, run) when the live head's newest attempt is infra or a first-attempt flake."""
     # One branch page, newest runs first. Look behind reruns only until two rounds are proven.
     head, branch = pr["head"]["sha"], pr["head"]["ref"]
     query = urlencode({"event": "pull_request", "branch": branch, "per_page": 100})
     runs = request("GET", "actions/runs?" + query)["workflow_runs"]
-    red, reruns, hungry = set(), [], set()
+    red, reruns, hungry, held = set(), [], set(), {}
     unique = newest = None
 
     def observe(run):
         if (run["status"] == "completed" and run["conclusion"] == "cancelled"
                 and _time(run["updated_at"]) - _time(run["run_started_at"]) >= timedelta(minutes=29)
                 and timed_out(request, run)):
-            red.add((run["head_sha"], str(run["run_attempt"])))
+            if why := infra(request, run):
+                held[(run["id"], run["run_attempt"])] = ("infra", why)
+            else:
+                red.add((run["head_sha"], str(run["run_attempt"])))
             return
         if run["status"] != "completed" or run["conclusion"] not in {"failure", "timed_out", "action_required"}:
             return
         if run["conclusion"] == "failure" and starved(request, run):
             hungry.add((run["id"], run["run_attempt"]))
+        elif why := infra(request, run):
+            held[(run["id"], run["run_attempt"])] = ("infra", why)
         else:
             red.add((run["head_sha"], str(run["run_attempt"])))
 
@@ -218,31 +297,37 @@ def red_history(request, pr, repo, now=None):
             reruns.append(run)
 
     now = now or datetime.now(timezone.utc)
-    hungry_now = newest is not None and (newest["id"], newest["run_attempt"]) in hungry
+    key = newest and (newest["id"], newest["run_attempt"])
+    if (log and newest and newest["run_attempt"] == 1 and (head, "1") in red
+            and (why := flaky(request, log, newest, now))):
+        red.discard((head, "1"))
+        held[key] = ("flake", why)
+    hold = newest and key in held and (*held[key], newest)
+    hungry_now = newest is not None and key in hungry
     retry = newest if hungry_now and due(newest, now) else None
     spent = newest if hungry_now and expired(newest, now) else None
     budget = 6
     for run in sorted(reruns, key=lambda r: r["head_sha"] != head):
         for attempt in range(run["run_attempt"] - 1, 0, -1):
             if not budget or (len(red) >= 2 and any(sha == head for sha, _ in red)):
-                return red, retry, spent
+                return red, retry, spent, hold
             old = request("GET", f"actions/runs/{run['id']}/attempts/{attempt}")
             budget -= 1
             if (old["id"], old["head_sha"], old["run_attempt"]) != (run["id"], run["head_sha"], attempt):
                 raise ValueError("Inconsistent CI attempt")
             observe(old)
-    return red, retry, spent
+    return red, retry, spent, hold
 
 
-def reconcile_red(request, pr, repo, allowed):
-    """Recover coalesced completions. Never stop work from an old head alone."""
+def reconcile_red(request, pr, repo, allowed, log=None):
+    """Recover coalesced completions. Never stop work from an old head alone. Returns the hold kind, else None."""
     if not eligible(pr, repo, allowed):
         return
     n = pr["number"]
     if type(n) is not int or n < 1:
         raise ValueError("Invalid PR number")
     head = pr["head"]["sha"]
-    red, retry, spent = red_history(request, pr, repo)
+    red, retry, spent, hold = red_history(request, pr, repo, log=log)
     if retry is not None:
         live = request("GET", f"pulls/{n}")
         if eligible(live, repo, allowed) and live["head"]["sha"] == head:
@@ -258,11 +343,33 @@ def reconcile_red(request, pr, repo, allowed):
                 and not any(_owned(c) and c["body"] == notice for c in pages(request, f"issues/{n}/comments"))):
             request("POST", f"issues/{n}/comments", {"body": notice})
             request("POST", f"issues/{STATUS}/comments", {"body": notice})
-    keys = sorted(red, key=lambda key: (key[0] != head, key))
-    if not keys or keys[0][0] != head:
-        return
+    if not hold and head not in {sha for sha, _ in red}:
+        return None
     path = f"issues/{n}/comments"
     raw = list(pages(request, path))
+    # An attempt re-run as held never counts as a red round, even if its re-run is red.
+    red -= {(m[2], m[3]) for c in raw if _owned(c) and (m := HELD.search(c["body"])) and m[1] == str(n)}
+    if hold:
+        kind, why, run = hold
+        live = request("GET", f"pulls/{n}")
+        if not (eligible(live, repo, allowed) and live["head"]["sha"] == head):
+            return None
+        marker = f"<!-- factory-ci-held:v1:{n}:{head}:1 -->"
+        if run["run_attempt"] == 1:
+            if any(_owned(c) and c["body"].endswith(marker) for c in raw):
+                return kind
+            request("POST", f"actions/runs/{run['id']}/rerun-failed-jobs", {})
+            request("POST", path, {"body": (
+                f"CI {kind} ({why}): re-ran failed jobs once instead of asking Copilot."
+                f"\n\n{marker}")})
+        elif kind == "infra":
+            report_infra(request, n, head, why, run)
+        else:
+            return None
+        return kind
+    keys = sorted(red, key=lambda key: (key[0] != head, key))
+    if not keys or keys[0][0] != head:
+        return None
     owned = [c for c in raw if _owned(c)]
     seen = {m.groups()[1:] for c in owned if (m := ROUND.fullmatch(c["body"])) and m[1] == str(n)}
     # No @mention: the owner is pinged only through #79 cards (coordinator 2026-12-15).

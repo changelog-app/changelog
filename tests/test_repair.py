@@ -162,6 +162,9 @@ class RepairTests(unittest.TestCase):
         latest = PR | {"mergeable_state": "clean"}
         self.worker.update(api=api, queue=lambda *_: "clear", credential=post,
                            api_pages=lambda path: runs(path.split("/commits/")[1].split("/")[0]))
+        for held in ("infra", "flake"):  # `stop` re-ran it (retro 2026-12-19): never a Copilot round.
+            self.worker["repair"](latest, REPO, [], 17, "synthetic", held)
+        self.assertEqual(comments, [])
         self.worker["repair"](latest, REPO, [], 17, "synthetic")
         first = comments[0]["body"]
         self.assertIn("\n\nFailed: ci-ios-test.\n- ci-ios-test QuickLogUITests/QuickLogScreenshotTests.swift:373: "
@@ -338,7 +341,8 @@ class StopTests(unittest.TestCase):
     # The required ci-ios gate (ubuntu) fails whenever a shard does, starved or not (coordinator 2026-12-16).
     GATE = {"name": "ci-ios", "conclusion": "failure", "runner_name": "r3", "steps": [{}]}
     FAILED = [{"name": "ci-core", "conclusion": "success", "runner_name": "r1", "steps": [{}]},
-              {"name": "ci-ios-test", "conclusion": "failure", "runner_name": "r2", "steps": [{}]}, GATE]
+              {"id": 2, "name": "ci-ios-test", "conclusion": "failure", "runner_name": "r2",
+               "steps": [{"name": "Build and test simulator", "conclusion": "failure"}]}, GATE]
     # #241: ci-ios "not acquired by Runner of type hosted": cancelled, no runner, no steps; run conclusion failure.
     STARVED = [{"name": "ci-core", "conclusion": "success", "runner_name": "r1", "steps": [{}]},
                {"name": "ci-ios-test", "conclusion": "cancelled", "runner_name": "", "steps": []},
@@ -347,6 +351,9 @@ class StopTests(unittest.TestCase):
     notes = ()
     existing = ()
     status = ()
+    infra_issues = ()
+    infra_notes = ()
+    log = ""
 
     def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked"):
         from scripts.factory import repair
@@ -361,6 +368,10 @@ class StopTests(unittest.TestCase):
                 return [pr]
             if "labels=factory%3Aparked" in path or "labels=factory%3Astalled" in path:
                 return []
+            if "labels=factory%3Aci-infra" in path:
+                return list(self.infra_issues)
+            if "/issues/300/comments?" in path:
+                return list(self.infra_notes)
             if "/actions/workflows/ci.yml/runs?" in path:
                 return {"workflow_runs": list(main)}
             if "/actions/runs?" in path:
@@ -383,6 +394,7 @@ class StopTests(unittest.TestCase):
                            GITHUB_EVENT_NAME="issue_comment", FACTORY_ALLOWED_AUTHORS='["lead"]', FACTORY_OWNER_LOGIN="lead",
                            CHECK_REPAIR_HEALTH="true", GITHUB_OUTPUT=str(Path(directory, "out"))), \
                 patch.object(repair, "api", api), patch.object(repair, "write_json", post), \
+                patch.object(repair, "read", lambda *args: self.log), \
                 contextlib.redirect_stdout(io.StringIO()) as printed:
             repair.main("stop")
             out = Path(directory, "out")
@@ -399,6 +411,76 @@ class StopTests(unittest.TestCase):
         stop = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["stop"]
         self.assertEqual(stop["permissions"]["pull-requests"], "write")
         self.assertEqual(stop["permissions"]["actions"], "write")
+
+    def test_infra_red_reruns_once_then_one_issue_line_and_never_a_round_or_copilot(self):
+        # Retro 2026-12-19: #428 spent 3 Copilot rounds on CI plumbing (simctl launch race, "Incompatible device",
+        # 70-min timeout in a capture step). Copilot cannot fix a setup step or a lost runner.
+        jobs = [{"id": 2, "name": "ci-ios-test", "conclusion": "failure", "runner_name": "r2", "steps": [
+                     {"name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "conclusion": "success"},
+                     {"name": "Require Xcode 27.2", "conclusion": "failure"}]},
+                {"id": 3, "name": "ci-ios-screens", "conclusion": "failure", "runner_name": "r3", "steps": [
+                     {"name": "Build and test simulator", "conclusion": "failure"}]}, self.GATE]
+        self.notes = [{"annotation_level": "failure", "message": "The runner has received a shutdown signal."}]
+        posts = []
+        def post(path, method, body):
+            posts.append((path, body))
+            return {"number": 300}
+        out, _ = self.run_stop(post, jobs=jobs)
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/actions/runs/5/rerun-failed-jobs",
+                                                 f"repos/{REPO}/issues/7/comments"])
+        held = f"<!-- factory-ci-held:v1:7:{HEAD}:1 -->"
+        self.assertIn("CI infra (ci-ios-test `Require Xcode 27.2`, ci-ios-screens `Build and test simulator`)",
+                      posts[1][1]["body"])
+        self.assertTrue(posts[1][1]["body"].endswith(held))
+        self.assertEqual(out, f'checked=[[7,"{HEAD}","infra"]]\n')
+        self.existing = [{"user": {"id": 41898282}, "body": posts[1][1]["body"], "created_at": "t", "updated_at": "t"}]
+        posts.clear()
+        self.run_stop(post, jobs=jobs)
+        self.assertEqual(posts, [])  # One re-run per head.
+        # Still infra after its re-run: open the factory issue once, one line there and on #147, no round.
+        second = self.RED | {"run_attempt": 2}
+        out, _ = self.run_stop(post, runs=[second], jobs=jobs)
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues", f"repos/{REPO}/issues/300/comments",
+                                                 f"repos/{REPO}/issues/147/comments"])
+        self.assertEqual(posts[0][1]["labels"], ["factory:ci-infra"])
+        marker = f"<!-- factory-ci-infra:v1:7:{HEAD} -->"
+        self.assertTrue(posts[1][1]["body"].endswith(marker))
+        self.assertIn("#300", posts[2][1]["body"])
+        self.assertEqual(out, f'checked=[[7,"{HEAD}","infra"]]\n')
+        self.infra_issues = [{"number": 300, "user": {"id": 41898282}}]
+        self.infra_notes = self.status = [{"user": {"id": 41898282}, "body": f"x\n\n{marker}", "created_at": "t",
+                                           "updated_at": "t"}]
+        posts.clear()
+        self.run_stop(post, runs=[second], jobs=jobs)
+        self.assertEqual(posts, [])
+        # A real test failure on the re-run is a round; the held attempt 1 never is.
+        self.notes = []
+        out, _ = self.run_stop(post, runs=[second], jobs=self.FAILED)
+        self.assertEqual(posts, [(f"repos/{REPO}/issues/7/comments",
+                                  {"body": f"<!-- factory-ci-round:v1:7:{HEAD}:2 -->"})])
+        self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
+
+    def test_known_flake_reruns_once_instead_of_copilot_and_unknown_test_failure_is_a_round(self):
+        # #414 line: TodayLayoutEvidence.swift:131 failed 7 first attempts (40 min) in 24 h.
+        self.status = [{"user": {"id": 41898282}, "created_at": "t", "updated_at": "t", "body": (
+            "First-attempt XCTest failures, 24 h: 71 in 118 ci-ios shard jobs, 515 test-min. Costliest: "
+            "`TodayLayoutEvidence.swift:131` testSyntheticQuickLog ×7, 40 min.\n\n<!-- factory-flakes:v1:2026-12-19 -->")}]
+        failed = ("/Users/runner/work/c/c/QuickLogUITests/TodayLayoutEvidence.swift:131: error: "
+                  "-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLog] : timed out\n"
+                  "Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLog]' failed (60.0 seconds).\n")
+        posts = []
+        for log, expected in ((failed * 2, "flake"), (failed.replace(":131:", ":187:"), None)):
+            self.log = log
+            posts.clear()
+            out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)))
+            if expected:
+                self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/5/rerun-failed-jobs", {}))
+                self.assertIn("CI flake (`TodayLayoutEvidence.swift:131`)", posts[1][1]["body"])
+                self.assertEqual(out, f'checked=[[7,"{HEAD}","flake"]]\n')
+            else:
+                self.assertEqual(posts, [(f"repos/{REPO}/issues/7/comments",
+                                          {"body": f"<!-- factory-ci-round:v1:7:{HEAD}:1 -->"})])
+                self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
 
     def test_runner_starved_ci_reruns_every_5_min_for_6_h_then_one_notice_and_is_never_a_round(self):
         # #253: PR CI 49582008126 starved on attempts 1 and 2; one re-run per head left it red for hours.
