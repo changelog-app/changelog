@@ -90,6 +90,59 @@ class CanaryTests(unittest.TestCase):
                 a.open_canary(REPO, NOW - timedelta(days=2), weekly=True)  # Monday
 
 
+class IosCanaryTests(unittest.TestCase):
+    """Coordinator receipt #84 comment 7876112900: weekly iOS canary on an app path, outside the #84 gate."""
+
+    def ios(self, day=DAY, **change):
+        return idea(day, title=c.ios_title(day), body=c.ios_body(day)) | change
+
+    def test_exact_ios_shape_is_admitted_but_never_a_gate_canary(self):
+        from scripts.factory import assignment
+        from scripts.factory.planner import admitted_issue, form_requires_decision
+
+        self.assertEqual(c.ios_canary_day(self.ios()), DAY)
+        self.assertIsNone(c.canary_day(self.ios()))  # The #84 streak counts docs canaries only.
+        self.assertIsNone(c.ios_canary_day(idea()))
+        for spoof in ({"labels": []}, {"body": c.ios_body(DAY).replace(c.IOS_PATH, "App/Main.swift")},
+                      {"title": c.title(DAY)}, {"created_at": "2026-12-15T23:59:00Z"}):
+            with self.subTest(spoof=spoof):
+                self.assertIsNone(c.ios_canary_day(self.ios(**spoof)))
+        self.assertIn(f"`{c.IOS_PATH}`", c.ios_body(DAY))
+        self.assertFalse(form_requires_decision(c.ios_body(DAY)))
+        self.assertTrue(admitted_issue(c.APP_LOGIN, self.ios(), frozenset({"owner"})))
+        self.assertEqual(assignment.canary_day(self.ios()), DAY)
+        self.assertIn('static let day = "', Path(c.IOS_PATH).read_text())
+
+    def test_opens_wednesdays_once_and_reports_one_row(self):
+        listed, posted = [], []
+        def api(path, **_):
+            return [] if "factory%3Ahalt" in path else listed
+        def create(args, **kw):
+            posted.append(json.loads(kw["input"]))
+            listed.append(self.ios())
+            return type("R", (), {"returncode": 0, "stdout": json.dumps(self.ios())})
+        with patch.object(a, "api", api), patch.object(a.subprocess, "run", create), \
+                patch.dict(os.environ, CANARY_TOKEN="synthetic"):
+            self.assertIsNone(a.open_ios_canary(REPO, NOW - timedelta(days=2)))  # Monday: docs only.
+            self.assertEqual(a.open_ios_canary(REPO, NOW), 9)  # 2026-12-16 is a Wednesday.
+            self.assertIsNone(a.open_ios_canary(REPO, NOW))
+        self.assertEqual(posted, [{"title": c.ios_title(DAY), "body": c.ios_body(DAY), "labels": [c.LABEL]}])
+        rows, merged = [], {}
+        with patch.object(a, "api", lambda *_, **__: [self.ios(), idea()]), \
+                patch.object(a, "bot_comments", lambda *_: rows), \
+                patch.object(a, "merged", lambda repo, n: merged.get(n, (None, None))), \
+                patch.object(a, "post", lambda repo, n, text: rows.append({"body": text})):
+            self.assertIsNone(a.ios_row(REPO, datetime(2026, 12, 16, 1, tzinfo=timezone.utc)))  # Open under 6 h: wait.
+            merged[9] = (datetime(2026, 12, 16, 2, 37, tzinfo=timezone.utc), 31)
+            self.assertEqual(a.ios_row(REPO, NOW), DAY)
+            self.assertIsNone(a.ios_row(REPO, NOW))  # Once per canary.
+            rows.clear()
+            merged.clear()
+            self.assertEqual(a.ios_row(REPO, NOW + timedelta(hours=6)), DAY)
+        self.assertEqual(rows[0]["body"], f"iOS canary {DAY}: not merged in 6 h (#9). Outside the #84 gate.\n\n"
+                                          f"<!-- factory-ios-canary:v1:{DAY} -->")
+
+
 RULE, FILE = "swift/path-injection", "App/QuickLogStore.swift"
 
 
@@ -541,6 +594,7 @@ class DailyTests(unittest.TestCase):
                     patch.dict(os.environ, GH_REPO=REPO, EVENT="issue_comment", SWEEP=sweep), \
                     patch.object(a, "datetime", wraps=a.datetime) as clock, \
                     patch.object(a, "open_canary") as opened, patch.object(a, "bot_comments", return_value=comments), \
+                    patch.object(a, "open_ios_canary"), patch.object(a, "ios_row"), \
                     patch.object(a, "interventions", return_value=0), patch.object(a, "report", return_value="PENDING") as report:
                 clock.now.return_value = NOW
                 a.main(["daily"])
