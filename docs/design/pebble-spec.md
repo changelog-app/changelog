@@ -8,6 +8,7 @@ Pumping, concurrent nursing and pumping timers, the bottle milk type and the two
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
 Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, Timeline only.
 Settings layout, rows and controls, the Sync with caregivers switch and the Customize pages are in [`settings-addendum.md`](settings-addendum.md), which overrides §10 "Settings" where they differ. Owner decision 2026-12-19: variant B "Grouped trays".
+Quick log shortcuts (the radial ring on Today's log buttons, the WHEN stepper in log sheets, hidden log buttons and the "+" picker) are in [`quick-log-addendum.md`](quick-log-addendum.md), which overrides this file and the pump addendum where they differ. Owner decision 2026-12-19: ring T2 "Slim band".
 
 Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All sizes are in points.
 

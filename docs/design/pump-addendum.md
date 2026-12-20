@@ -22,13 +22,13 @@ Replaces "Log buttons" in §10 and §11, and the "log buttons are not capsules" 
 |---|---|
 | Grid | 2 columns × 2 rows, column gap 12, row gap 12, 16 side margins. Column width = (screen − 32 − 12) / 2, which is 179 on a 402 pt screen |
 | Button | `Capsule()`, height 60, `.pebbleRaised` (§4). Leading glyph 26, gap 10, label `logButtonLabel` |
-| Row 1 | Bottle, Diaper. Always the same |
-| Row 2 (lowest) | Left slot is **Nursing**, right slot is **Pump**. Each slot belongs to its session; nothing moves between slots |
+| Row 1 | Bottle, Diaper by default. Order and visibility follow Settings › Log buttons ([settings addendum](settings-addendum.md) §2, §7); hidden buttons: [quick-log addendum](quick-log-addendum.md) §5.1 |
+| Row 2 (lowest) | **Nursing** left, **Pump** right by default. Slots follow the user's order (settings addendum §2, §7). A Stop replaces its own session's button in place; nothing moves while a session runs |
 | Stop | A running session's slot becomes its Stop: `stopFill`, then the **session glyph** (nursing or pump, 24, in `stopLabel`) and "Stop nursing" or "Stop pumping" (`logButtonLabel` size, `stopLabel` color). The glyph shows which timer; `stop.fill` is not used here, because two identical squares side by side don't say which is which. At night, a 2 pt `nightStopOutline` (section 11) |
 | Block height | 132 (was 106). Pinned 24 above the tab bar |
 | Pinning | Reserve the measured dock height plus `Pebble.Spacing.sectionGapToday`. Use `.safeAreaInset(edge: .bottom)` with `.scrollEdgeEffectStyle(.soft, for: .bottom)` (§10). At AX sizes, give the pinned timer controls their own space below the scroll view. Every row must scroll fully clear of the dock |
 
-Row 2 states:
+Row 2 states (default order):
 
 | Running | Left slot | Right slot |
 |---|---|---|
@@ -44,8 +44,8 @@ Behavior:
   - "Log a past pump" (`plus`): opens the Pump sheet in log mode (section 7).
 - **Each Stop** ends only its own session at the tap time (§16 rule, unchanged). There is no "stop both" button in the app.
 - **Slot swap:** in light and dark, `.animation(.spring(response: 0.35, dampingFraction: 0.9), value: runningSet)` with an opacity transition per slot. At night or with Reduce Motion, swap without animation.
-- **VoiceOver order:** Bottle, Diaper, then the left slot, then the right slot. After a start is saved, move focus to that session's Stop with `@AccessibilityFocusState`. The Stops are labelled "Stop nursing" and "Stop pumping", never just "Stop".
-- **AX sizes** (§15): pin running Stops in slot order and the nursing Switch above the tab bar. Stack them when they do not fit side by side. Bottle, Diaper and available starts stay in the scroll view.
+- **VoiceOver order:** slot order, row by row (Bottle, Diaper, then the left and right slots by default). After a start is saved, move focus to that session's Stop with `@AccessibilityFocusState`. The Stops are labelled "Stop nursing" and "Stop pumping", never just "Stop".
+- **AX sizes** (§15): pin running Stops in slot order and the nursing Switch above the tab bar. Stack them when they do not fit side by side. The other shown buttons and available starts stay in the scroll view, in slot order.
 - **Glyphs:** the table gives base sizes. Scale Today glyphs up to the caps in Pebble spec §8.
 - **Large non-AX sizes** (xLarge to xxxLarge): labels may wrap to 2 lines. The height grows from 60 to fit, and both slots in a row share the height.
 
