@@ -1,4 +1,8 @@
 [
+  "light:today-bottle-hidden-nursing",
   "light:today-end",
-  "night:today-end"
+  "light:today-pump-hidden",
+  "night:today-bottle-hidden-nursing",
+  "night:today-end",
+  "night:today-pump-hidden"
 ]

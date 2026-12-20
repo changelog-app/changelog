@@ -75,6 +75,20 @@ struct RadialLayoutTests {
     #expect(hit(layout, radius: 66, angle: -90).primary == nil)
   }
 
+  @Test func disabledTimeRingKeepsPrimarySelectionAtNow() throws {
+    let layout = try #require(
+      RadialLayout(
+        origin: CGPoint(x: 201, y: 765), safeFrame: safeFrame, count: 3,
+        accessibility: false, stop: false, timeRingEnabled: false))
+    #expect(layout.secondary.isEmpty)
+    let primary = hit(layout, radius: 66, angle: 90)
+    let distant = hit(layout, radius: 140, angle: 90, previous: primary)
+    #expect(primary.primary == 1)
+    #expect(distant.primary == primary.primary)
+    #expect(!distant.outer)
+    #expect(distant.secondary == nil)
+  }
+
   @Test func stopFanShrinksToFitWithoutAnOuterZone() throws {
     let frame = CGRect(x: 0, y: 0, width: 154, height: 200)
     let layout = try #require(

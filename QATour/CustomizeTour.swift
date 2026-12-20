@@ -1,0 +1,114 @@
+import XCTest
+
+extension ShippedFlowsTests {
+  @MainActor
+  func customize(_ tour: QATour) {
+    let app = tour.app
+    for mode in ["light", "night", "ax5"] {
+      let suite = ["-qaLogButtonSuite", UUID().uuidString]
+      tour.launch(mode, hour: "12", extra: suite)
+      if mode != "ax5" { timeShortcuts(tour) }
+      tour.step("settings-log-buttons", audit: true, flow: "settings") {
+        if mode == "ax5" {
+          try tour.press(app.buttons["settings"])
+        } else {
+          try tour.press(app.navigationBars["Time shortcuts"].buttons.firstMatch)
+        }
+        try tour.pressSettingsAction("settingsLogButtons")
+        try tour.require(app.navigationBars["Log buttons"])
+        for kind in ["Bottle", "Diaper", "Nursing", "Pump"] {
+          try tour.require(app.switches["logButton\(kind)"])
+        }
+        tour.note = "Check the preview is silent. Use VoiceOver Move up and Move down on a switch."
+      }
+      guard mode != "ax5" else { continue }
+      tour.step("today-pump-hidden") {
+        try toggleLogButton("Pump", in: tour)
+        try exitLogButtons(in: tour)
+        let nursing = app.buttons["logNursing"]
+        let tray = tour.element("logTray")
+        try tour.require(nursing)
+        try tour.check(!app.buttons["logPump"].exists, "Pump still shows on Today")
+        try tour.check(
+          nursing.frame.width >= tray.frame.width - 34, "Nursing does not span its row")
+      }
+      tour.step("widget-quick-log-pump-hidden", audit: true, flow: "widget") {
+        try checkWidgetPumpHidden(in: tour, mode: mode, suite: suite)
+      }
+      tour.step("today-bottle-hidden-nursing") {
+        tour.launch(mode, hour: "12", extra: suite)
+        try tour.press(app.buttons["settings"])
+        try tour.pressSettingsAction("settingsLogButtons")
+        try toggleLogButton("Pump", in: tour)
+        try toggleLogButton("Bottle", in: tour)
+        try exitLogButtons(in: tour)
+        let nursing = app.buttons["logNursing"]
+        try tour.press(nursing)
+        try tour.press(app.buttons["Left"])
+        let stop = app.buttons["stopNursing"]
+        try tour.require(stop)
+        try tour.check(!app.buttons["logBottle"].exists, "Bottle still shows")
+        try tour.check(app.buttons["logPump"].exists, "Pump did not return")
+      }
+    }
+  }
+
+  @MainActor
+  private func timeShortcuts(_ tour: QATour) {
+    let app = tour.app
+    tour.step("settings-customize", flow: "settings") {
+      try tour.press(app.buttons["settings"])
+      let shortcuts = app.buttons["settingsTimeShortcuts"]
+      let scroll = app.scrollViews["settingsScroll"]
+      for _ in 0..<4 where !shortcuts.isHittable { scroll.swipeUp() }
+      try tour.check(
+        shortcuts.value as? String == "5, 15, 30 min ago. Ring on.", "Wrong shortcut summary")
+      try tour.check(
+        app.buttons["settingsLogButtons"].value as? String == "Bottle, Diaper, Nursing, Pump",
+        "Wrong log button order")
+    }
+    tour.step("settings-time-shortcuts", audit: true, flow: "settings") {
+      try tour.pressSettingsAction("settingsTimeShortcuts")
+      try tour.require(app.navigationBars["Time shortcuts"])
+      for index in 1...3 { try tour.require(tour.element("timeShortcut\(index)")) }
+      let ring = app.switches["timeRingEnabled"]
+      let shortcut = tour.element("timeShortcut1")
+      try tour.press(ring)
+      defer {
+        if ring.value as? String == "0", ring.isHittable { ring.tap() }
+      }
+      try tour.check(!shortcut.isEnabled, "Shortcuts are enabled with the ring off")
+      try tour.press(ring)
+      try tour.check(shortcut.isEnabled, "Shortcuts are disabled with the ring on")
+      try tour.check(shortcut.value as? String == "5 minutes ago", "Shortcut value was lost")
+      tour.note = "With VoiceOver, check each shortcut value and the Time ring switch."
+    }
+  }
+
+  @MainActor
+  private func toggleLogButton(_ kind: String, in tour: QATour) throws {
+    let control = tour.app.switches["logButton\(kind)"]
+    let scroll = tour.app.scrollViews.firstMatch
+    for _ in 0..<4 where !control.isHittable { scroll.swipeUp() }
+    try tour.press(control)
+  }
+
+  @MainActor
+  private func exitLogButtons(in tour: QATour) throws {
+    try tour.press(tour.app.navigationBars["Log buttons"].buttons.firstMatch)
+    try tour.press(tour.app.buttons["settingsDone"])
+  }
+
+  @MainActor
+  private func checkWidgetPumpHidden(in tour: QATour, mode: String, suite: [String]) throws {
+    tour.launch(mode, extra: quickLogFaceArguments(.both, mode: mode) + suite)
+    for size in ["small", "medium"] {
+      let face = tour.element("widget-\(size)")
+      try tour.require(face.buttons["Stop pumping, 6 minutes"])
+    }
+    tour.launch(mode, extra: quickLogFaceArguments(.idle, mode: mode) + suite)
+    let medium = tour.element("widget-medium")
+    try tour.require(medium.buttons["Start nursing"])
+    try tour.check(!medium.buttons["Start pumping"].exists, "Pump still shows in the widget")
+  }
+}

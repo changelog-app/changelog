@@ -78,7 +78,8 @@ private struct RadialFan: View {
   private var scale: CGFloat { state.layout.scale }
   private var hit: RadialLayout.Hit { state.hit }
   private var secondary: [RadialLayout.Segment] {
-    guard !state.slot.isStop, let index = hit.primary, state.primaryRejections[index] == nil
+    guard let index = hit.primary, state.layout.secondary.indices.contains(index),
+      state.primaryRejections[index] == nil
     else { return [] }
     return state.layout.secondary[index]
   }
@@ -108,7 +109,7 @@ private struct RadialFan: View {
   }
 
   private func secondarySegment(at index: Int) -> some View {
-    let time = RadialSlot.times[index]
+    let time = state.times[index]
     return segment(
       secondary[index], id: "time.\(time)", label: "\(time)m", outer: true,
       appearance: secondaryAppearance(index))

@@ -28,6 +28,7 @@ targets:
       - Widgets/CareWidgetLockScreen.swift
       - Shared/CareDayLine.swift
       - Shared/NursingRunningFlag.swift
+      - Shared/LogButtonDefaults.swift
     dependencies:
       - package: Core
       - package: supabase-swift
@@ -75,6 +76,7 @@ targets:
       - App/QuickLogIntent.swift
       - App/OpenQuickLogIntents.swift
       - Shared/CareDayLine.swift
+      - Shared/LogButtonDefaults.swift
       - App/Assets.xcassets
     dependencies:
       - package: Core

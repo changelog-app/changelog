@@ -52,7 +52,7 @@ flowchart LR
 
 | App view | Responsibility |
 |---|---|
-| `App/SettingsView.swift` | Pebble Settings sheet on Today. Uses existing app preferences and shared backup screens. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time shortcuts in local defaults and log button order and visibility in App Group defaults for the Quick log widget. Neither is in the journal backup or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
 
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.

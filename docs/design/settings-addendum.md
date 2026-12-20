@@ -7,9 +7,9 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 
 **Status: confirmed by the owner 2026-12-19.** Variant B "Grouped trays". Decisions are in section 1.
 
-**Rollout:** Grouped trays ship in #459. Sync with caregivers waits for the
-[two-phone trial and real-entry sharing](../sync-rollout.md). Customize waits
-for radial quick log. Neither section 7 nor section 8 ships in #459.
+**Rollout:** Grouped trays shipped in #459. Customize uses radial quick log.
+Sync with caregivers waits for the
+[two-phone trial and real-entry sharing](../sync-rollout.md).
 
 **Mockups:** in `mockups/settings/`. iPhone 17 Pro, 402 × 874 pt at 3x. "Whole page" frames are scroll captures, taller than the screen. Synthetic data only: 9:41 AM (light, dark), 3:12 AM (night); not signed in; sync off; estimate on, automatic; night palette automatic; mL and kg, cm; version 1.0 (1423).
 

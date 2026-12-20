@@ -18,6 +18,21 @@ struct SettingsPreferences: DynamicProperty {
     _growthUnits = AppStorage(wrappedValue: .metric, "growthUnits", store: defaults)
   }
 
+  struct ShortcutSettings: DynamicProperty {
+    @AppStorage("quickLogShortcutMinutes") private var stored = ""
+    @AppStorage("timeRingEnabled") var ringEnabled = true
+
+    var value: TimeShortcutPreferences {
+      TimeShortcutPreferences(stored: stored, ringEnabled: ringEnabled)
+    }
+
+    func replace(at index: Int, with minutes: Int) {
+      var next = value
+      next.replace(at: index, with: minutes)
+      stored = next.stored
+    }
+  }
+
   var estimatePreference: EstimatePreference {
     .decode(interval: intervalMinutes, mode: estimateMode, lastFixed: lastFixedMinutes)
   }

@@ -181,7 +181,7 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 ### 3.9 While that kind's timer runs
 
 - The slot is Stop (pump §2). Tap stops now (unchanged).
-- Long-press opens ring 1 only: "5m / 15m / 30m ago". Release stops with the end backdated (D16).
+- Long-press opens ring 1 only, with the three Time shortcuts even when Time ring is off. Release stops with the end backdated (D16).
 - Stop pumping: after the commit, the after-Stop sheet opens (pump §4) with the backdated range in its note.
 - Another kind's ring works as normal during a session (Pump ring while nursing runs).
 
