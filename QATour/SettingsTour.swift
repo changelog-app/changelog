@@ -58,12 +58,7 @@ extension ShippedFlowsTests {
       let todayFeed = tour.element("lastFeed")
       try tour.require(todayFeed)
       try tour.check(todayFeed.label.contains("120"), "Today did not show the saved bottle")
-      let estimate = tour.element("nextFeedEstimate")
-      try tour.require(estimate)
-      let spoken = estimate.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      try tour.check(spoken.contains("Using 3 h until there are enough feeds."), spoken)
-      let time = try XCTUnwrap(spoken.firstMatch(of: /around \d{1,2}:\d{2} [AP]M/))
-      around = String(time.output)
+      around = try learningEstimateTime(tour)
 
       let note = "Sample widget note"
       try tour.press(app.buttons["addNote"])
@@ -87,11 +82,28 @@ extension ShippedFlowsTests {
       try tour.check(!privateDetails.firstMatch.exists, "Widget exposed a milk type or note")
     }
     tour.step("widget-estimate-learning") {
-      let estimate = section("Next feed estimate", on: springboard)
-      try tour.check(estimate.waitForExistence(timeout: 60), "No automatic estimate on widget")
-      let spoken = estimate.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      try tour.check(!around.isEmpty && spoken.contains(around), "\(spoken) expected \(around)")
+      try checkWidgetEstimate(tour, on: springboard, expected: around)
     }
+  }
+
+  @MainActor
+  private func learningEstimateTime(_ tour: QATour) throws -> String {
+    let estimate = tour.element("nextFeedEstimate")
+    try tour.require(estimate)
+    let spoken = estimate.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    try tour.check(spoken.contains("Using 3 h until there are enough feeds."), spoken)
+    let time = try XCTUnwrap(spoken.firstMatch(of: /around \d{1,2}:\d{2} [AP]M/))
+    return String(time.output)
+  }
+
+  @MainActor
+  private func checkWidgetEstimate(
+    _ tour: QATour, on springboard: XCUIApplication, expected: String
+  ) throws {
+    let estimate = section("Next feed estimate", on: springboard)
+    try tour.check(estimate.waitForExistence(timeout: 60), "No automatic estimate on widget")
+    let spoken = estimate.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    try tour.check(!expected.isEmpty && spoken.contains(expected), "\(spoken) expected \(expected)")
   }
 
   @MainActor

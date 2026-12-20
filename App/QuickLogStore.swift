@@ -35,19 +35,14 @@ final class QuickLogStore {
   }
   var entries: [TimelineEntry] { timeline.entries }
   @ObservationIgnored private var preferenceObserver: AnyCancellable?
-  @ObservationIgnored private var refreshPending = false
+  @ObservationIgnored var refreshPending = false
   private(set) var phase: Phase = .unloaded {
-    didSet {
-      if phase == .ready && refreshPending {
-        refreshPending = false
-        Task { await refreshEstimate() }
-      }
-    }
+    didSet { resumePendingEstimateRefresh() }
   }
   private let clock: () -> Date
   private(set) var estimateNow: Date
   private(set) var summary: Summary? {
-    didSet { estimateNow = clock() }
+    didSet { updateEstimateClock() }
   }
   private(set) var banner: Banner?
   private(set) var resultID: UUID?
@@ -78,34 +73,12 @@ final class QuickLogStore {
       self.session = session
       self.accountFiles = nil
     }
-    preferenceObserver = publisher.observePreferences { [weak self] in
-      Task { @MainActor in await self?.refreshEstimate() }
-    }
+    preferenceObserver = observeEstimatePreferences(on: publisher)
   }
 
-  func refreshEstimate() async {
-    estimateNow = clock()
-    guard phase != .working else {
-      refreshPending = true
-      return
-    }
-    await refresh()
-  }
+  func updateEstimateClock() { estimateNow = clock() }
 
-  func restore(_ backup: Backup, defaults: UserDefaults = .standard) async throws -> Int {
-    try await updateJournal { journal, publisher in
-      let count = try await Self.restore(backup.events, journal: journal)
-      defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
-      defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
-      return await Self.snapshotAfterWrite(count, journal: journal, publisher: publisher)
-    }
-  }
-
-  func confirmImport(_ preview: HuckleberryPreview) async throws -> Int {
-    try await updateJournal { try await Self.confirmImport(preview, journal: $0, publisher: $1) }
-  }
-
-  private func updateJournal(_ write: JournalWrite) async throws -> Int {
+  func updateJournal(_ write: JournalWrite) async throws -> Int {
     let canWrite = phase == .ready || phase == .unavailable
     guard canWrite, failures.isEmpty else { throw BackupStoreError.notReady }
     let previousPhase = phase
@@ -275,7 +248,6 @@ final class QuickLogStore {
   func dismissSaved(_ eventID: UUID) {
     if case .saved(let event) = banner, event.id == eventID { show(nil) }
   }
-
 }
 
 extension QuickLogStore {
@@ -424,5 +396,4 @@ extension QuickLogStore {
       }
     }
   }
-
 }

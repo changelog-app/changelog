@@ -175,6 +175,7 @@ targets:
       - App/PumpShortcuts.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
+      - App/QuickLogStore+Estimate.swift
       - App/SettingsPreferences.swift
       - App/SheetVolume.swift
       - App/SyncConfig.swift
