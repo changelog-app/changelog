@@ -2,8 +2,8 @@
 # iOS CI shards (coordinator 2026-12-16: PR ci-ios wall time <= 30 min, full coverage; one job took 32-38 min).
 #   ci-ios.sh test      unit tests + light/AX/night capture of $AREAS (PR) or every area (main full suite, FULL=true);
 #                       merge group: unsigned build-for-testing only, no simulator (owner 2026-12-20)
-#   ci-ios.sh screens   night-AX, dark, Increase Contrast, then Home Screen widgets (widget-path PRs and main full
-#                       suite, FULL=true)
+#   ci-ios.sh screens   PR: light/AX/night capture of its $AREAS share, then Home Screen widgets if $WIDGETS (night-AX,
+#                       dark, Increase Contrast first when no area ran); main full suite (FULL=true): those three, widgets
 # Owner test-time plan A (coordinator 2026-12-19): $AREAS = `all`, `none` or comma-separated areas from
 # scripts/ci_paths.py; unset → all. Areas, their tests and paths: scripts/screenshot-sets/*.json.
 #   ci-ios.sh extract test|screens    copy each shard's validated screenshots to $RUNNER_TEMP/quick-log-shots
@@ -22,9 +22,20 @@ sets_dir="${BASH_SOURCE[0]%/*}/screenshot-sets"
 bundles() {
   case "$1" in
     test) echo QuickLog ;;
-    screens) echo QuickLogNightAX QuickLogDark QuickLogContrast Widget ;;
+    screens)
+      if [[ "${FULL:-}" == true ]]; then echo QuickLogNightAX QuickLogDark QuickLogContrast Widget; return; fi
+      if [[ -n "$(selected_tests)" ]]; then echo QuickLog
+      elif [[ "${WIDGETS:-true}" != false ]]; then echo QuickLogNightAX QuickLogDark QuickLogContrast; fi
+      if [[ "${WIDGETS:-true}" != false ]]; then echo Widget; fi ;;
     *) exit 2 ;;
   esac
+}
+
+# Tests of this shard's $AREAS share (scripts/ci_paths.py `shares`); unset → every area.
+selected_tests() {
+  jq -sr --arg on "${AREAS:-all}" '
+    (if $on == "all" or $on == "" then [.[].area] elif $on == "none" then [] else $on | split(",") end) as $areas
+    | [.[] | select(.area | IN($areas[])) | .tests // [] | .[]] | unique[]' "$sets_dir"/*.json
 }
 
 # Tests of the areas this PR round leaves out (none on main or without $AREAS).
@@ -111,20 +122,32 @@ run_shard() {
       -skip-testing:QATour -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
     return
   fi
-  # PR rounds start this shard only for widget paths and keep this order: widgets first on a fresh simulator went red
-  # 3/3 (#491 runs 50612820157, 50615347890 x2: stale medium timeline, missed banner), after it ~1/96.
+  # PR: this shard's area share first (balance; ci_paths.SCREENS_AREAS), then widgets if WIDGETS paths changed.
+  local name tests=()
+  if [[ "${FULL:-}" != true ]]; then
+    while IFS= read -r name; do tests+=("-only-testing:QuickLogUITests/$name"); done < <(selected_tests)
+    if (( ${#tests[@]} )); then
+      python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${tests[@]}" \
+        -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
+    fi
+    [[ "${WIDGETS:-true}" != false ]] || return 0
+  fi
+  # Widgets need a warm simulator: first on a fresh one went red 3/3 (#491 runs 50612820157, 50615347890 x2: stale
+  # medium timeline, missed banner); after ~30 min of other UI tests ~1/96. No area ran → night-AX, dark, contrast.
   # Night-AX first: its retry absorbs the fresh-simulator launch timeout (#214; #333 run 49835436960 failed the
   # first launch at 74 s), which the unretried widget pass cannot.
-  python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$night_ax_test" \
-    -resultBundlePath "$RUNNER_TEMP/QuickLogNightAX.xcresult" test-without-building
-  xcrun simctl ui "$sim_udid" appearance dark
-  python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${dark_tests[@]/#/-only-testing:}" \
-    -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
-  xcrun simctl ui "$sim_udid" increase_contrast enabled
-  TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
-    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
-      -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
-  xcrun simctl ui "$sim_udid" increase_contrast disabled
+  if (( ! ${#tests[@]} )); then
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$night_ax_test" \
+      -resultBundlePath "$RUNNER_TEMP/QuickLogNightAX.xcresult" test-without-building
+    xcrun simctl ui "$sim_udid" appearance dark
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${dark_tests[@]/#/-only-testing:}" \
+      -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
+    xcrun simctl ui "$sim_udid" increase_contrast enabled
+    TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
+      python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
+        -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
+    xcrun simctl ui "$sim_udid" increase_contrast disabled
+  fi
   # Widgets last: after the widget test switched appearance on SpringBoard, every later app launch stayed light
   # (dark background red 241-243; runs 49981680020, 49992068582). Once: each extra fresh simulator costs a
   # 7-11 min migration. No retry: a second attempt finds them placed.
@@ -169,10 +192,14 @@ extract() {
     echo "::error::scripts/screenshot-sets: no area, unknown mode or key, bad name, a name in two sets, or a new area without light and night names."
     exit 1
   fi
-  if [[ "$shard" == test ]]; then modes="light ax night"
-  else modes="night-ax dark contrast-light contrast-dark contrast-night"; fi
+  local ran
+  ran=" $(bundles "$shard" | tr '\n' ' ') "
+  modes=""
+  [[ "$ran" != *" QuickLog "* ]] || modes="light ax night"
+  [[ "$ran" != *" QuickLogDark "* ]] || modes="$modes night-ax dark contrast-light contrast-dark contrast-night"
   # Light (with its AX5 passes) and night come from one test per area (coordinator 2026-12-19, step 3); a PR round
-  # expects only its areas' captures (step 4). Dark, night-AX and contrast run every area, on main and widget PRs.
+  # expects only its shard's share of its areas (step 4). Dark, night-AX and contrast run every area: main, and the
+  # widget warm-up.
   local on="${AREAS:-all}"
   [[ "${FULL:-}" != true ]] || on=all
   for mode in $modes; do
@@ -196,7 +223,8 @@ extract() {
       | [$registry.tests[] | select(want(.area) and (.test | endswith($suffix))) | .test] as $tests
       | def mine: if $test_id == "" then (.testIdentifier | rtrimstr("()") | split("/") | .[-2:] | join("/") | IN($tests[]))
           else .testIdentifier | test($test_id) end;
-      [.[] | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore|Huckleberry)(?<mode>Light|Dark|Night)\\(\\)$")) as $test
+      [.[] | select(want("Backup"))
+       | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore|Huckleberry)(?<mode>Light|Dark|Night)\\(\\)$")) as $test
        | select(($test.mode | ascii_downcase) == $mode)
        | ("backup-" + $mode + "-" + ($test.screen | ascii_downcase)) as $name
        | .attachments[] | select(.suggestedHumanReadableName | test("^" + $name + "(?:_[^/]+\\.png|\\.png)?$"))
@@ -238,7 +266,7 @@ extract() {
     ' "$source/manifest.json")"
     copy "$source" "$pages"
   done
-  if [[ "$shard" == screens ]]; then
+  if [[ "$ran" == *" Widget "* ]]; then
     source="$attachments-Widget"
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testSyntheticWidgets()"))

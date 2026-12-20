@@ -9,8 +9,9 @@ debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-1
        `core=failed`, no Mac (owner 2026-12-18 Mac budget: 12 of 191 PR runs, 171 Mac-min/day). Doubt → proceed.
 areas, widgets: owner test-time plan A (coordinator 2026-12-19). PR rounds capture light + night only for UI areas
        whose paths changed (scripts/screenshot-sets/*.json `area` + `paths`); a changed path no area claims → `all`;
-       NO_AREA paths select none. ci-ios-screens runs only for WIDGETS paths (night-AX, dark, contrast warm the
-       simulator, then widgets). Untouched areas run in the 2-hourly main full suite (owner 2026-12-20).
+       NO_AREA paths select none. `shares` splits them: SCREENS_AREAS on ci-ios-screens, the rest on ci-ios-test.
+       ci-ios-screens runs for those areas or WIDGETS paths (widgets last; night-AX, dark, contrast warm the simulator
+       when no area ran). Untouched areas run in the 2-hourly main full suite (owner 2026-12-20).
 tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
        and nothing in TRIGGERS changed from that head to the group commit (owner drain 2026-12-19; owner 2026-12-20:
        merge groups compile only, and that head's test shard compiled the same tree). main push `proof` accepts it.
@@ -109,6 +110,20 @@ def areas(paths, claims=None):
 
 def widgets(paths):
     return paths is None or any(hit(path, WIDGETS) for path in paths)
+
+
+# Balance (coordinator 2026-12-19 step 3; #491 round 4 put 54 min of UI tests on ci-ios-test): on PR rounds these
+# areas run on ci-ios-screens, ahead of widgets (~25 min, which warms its simulator); other areas, new ones too, on
+# ci-ios-test with Today, Timers and the unlisted tests (~24 min). 19 of the last 21 iOS PRs selected every area.
+SCREENS_AREAS = ("Backup", "DayLine", "LogSheets", "Practice", "Settings", "Timeline")
+
+
+def shares(selected, claims=None):
+    """(ci-ios-test areas, ci-ios-screens areas), each `none` or comma-separated."""
+    claims = registry() if claims is None else claims
+    on = sorted(claims) if selected == "all" else [] if selected == "none" else selected.split(",")
+    return (",".join(a for a in on if a not in SCREENS_AREAS) or "none",
+            ",".join(a for a in on if a in SCREENS_AREAS) or "none")
 
 
 def changed_paths():
@@ -250,7 +265,7 @@ def ios(run_id):
 
 def shards_passed(head):
     """A pull_request CI run on `head` passed ci-ios-test and the ci-ios gate (latest attempt). The gate holds
-    ci-ios-screens to success when widgets changed; owner 2026-12-20: merge groups only compile."""
+    ci-ios-screens to success when it ran; owner 2026-12-20: merge groups only compile."""
     for page in gh(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=20"):
         for run in page["workflow_runs"]:
             jobs = {j["name"]: j["conclusion"] for p in gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100")
@@ -307,12 +322,12 @@ def main(mode):
     if mode != "proof":
         paths = values.pop("paths")
         try:
-            selected = areas(paths)
+            test, screens = shares(areas(paths))
         except (KeyError, OSError, TypeError, ValueError) as error:
             print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
-            selected = "all"
-        values = {"skip": skip(paths), "widgets": widgets(paths), "areas": selected,
-                  "timer": paths is None or any(p in TIMER for p in paths)}
+            test = screens = "all"
+        values = {"skip": skip(paths), "widgets": widgets(paths), "test_areas": test, "screens_areas": screens,
+                  "screens": widgets(paths) or screens != "none", "timer": paths is None or any(p in TIMER for p in paths)}
         if os.environ.get("EVENT") == "merge_group" and not values["skip"]:
             try:
                 if tested_head(os.environ["HEAD_SHA"]):

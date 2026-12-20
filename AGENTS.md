@@ -42,7 +42,7 @@ New UI test or area-only screen file → list it in its area's
 `scripts/screenshot-sets/<area>.json` (`tests`, `paths`). PR rounds capture
 touched areas, light + night; merge queue compiles only; dark, contrast, night
 AX5 and every area run in the 2-hourly main full suite (owner 2026-12-19/20).
-Widget-path PRs also run dark, contrast and night AX5 first: widgets need a warm simulator.
+PR areas split over both shards (`ci_paths.shares`); widgets run last on a warm simulator.
 Volume preset changes: set units in Settings. Check the visible unit and
 spoken chip labels; see [pump spec §9](docs/design/pump-addendum.md#9-amount-control-bottle-and-pump).
 Update product, architecture and decision docs

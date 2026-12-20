@@ -71,7 +71,8 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
         self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "areas=all", "timer=true"])  # API error.
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "test_areas=FailedSave,Timers,Today", "screens_areas=Backup,DayLine,LogSheets,Practice,Settings,Timeline",
+                                                          "screens=true", "timer=true"])  # API error.
 
     def test_pr_rounds_capture_changed_areas_and_widgets_only_for_widget_paths(self):
         # Owner test-time plan A (coordinator 2026-12-19): unclaimed app paths capture every area.
@@ -98,14 +99,20 @@ class CiPathsTests(unittest.TestCase):
                 self.assertTrue((ROOT / path).exists(), (area, path))
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
         files = {"pulls/7/files": [[{"filename": "App/SettingsView.swift"}]]}
-        self.assertEqual(self.run_mode("skip", files, **pr),
-                         ["skip=false", "widgets=false", "areas=Backup,Settings", "timer=false"])
+        # Balance (#491 round 4: 54 min of UI tests on ci-ios-test): SCREENS_AREAS run on ci-ios-screens.
+        self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=none",
+                                                             "screens_areas=Backup,Settings", "screens=true", "timer=false"])
+        self.assertEqual(ci_paths.shares("all"), ("FailedSave,Timers,Today",
+                                                  "Backup,DayLine,LogSheets,Practice,Settings,Timeline"))
+        self.assertEqual(ci_paths.shares("Today,Zoo,Timeline", {}), ("Today,Zoo", "Timeline"))
+        self.assertEqual(ci_paths.shares("none"), ("none", "none"))
         with patch.object(ci_paths, "registry", side_effect=ValueError):
-            self.assertEqual(self.run_mode("skip", files, **pr),
-                             ["skip=false", "widgets=false", "areas=all", "timer=false"])
+            self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=all",
+                                                                 "screens_areas=all", "screens=true", "timer=false"])
         # #288 feed-timer evidence: its own path-gated job.
         self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "QATour/FeedTimerTour.swift"}]]}, **pr),
-                         ["skip=false", "widgets=false", "areas=none", "timer=true"])
+                         ["skip=false", "widgets=false", "test_areas=none", "screens_areas=none", "screens=false",
+                          "timer=true"])
 
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
         sha, tested = "c" * 40, "a" * 40
@@ -278,5 +285,5 @@ class DebounceTests(unittest.TestCase):
         job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("ci-ios-test", "ci-ios-screens"):
             self.assertIn("needs.paths.outputs.core != 'failed'", job[shard]["if"])
-        self.assertIn("needs.paths.outputs.widgets != 'false'", job["ci-ios-screens"]["if"])
+        self.assertIn("needs.paths.outputs.screens != 'false'", job["ci-ios-screens"]["if"])
         self.assertNotIn("screens", job["ci-ios-test"]["if"])

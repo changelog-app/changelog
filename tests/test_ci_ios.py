@@ -200,8 +200,9 @@ printf '%s\\n' "$@" >> build-args
         self.assertEqual(self.capture_args("test", AREAS="Settings", FULL="true"), self.capture_args("test"))
 
     def test_screens_shard_captures_night_ax_then_dark_then_increased_contrast_then_widgets(self):
-        # PR rounds too (widget paths only): widgets first on a fresh simulator went red 3/3 on #491.
-        self.assertEqual(self.capture_args("screens"), self.capture_args("screens", FULL="true"))
+        # PR rounds too when widget paths changed and no screens area ran: widgets first on a fresh simulator went red
+        # 3/3 on #491.
+        self.assertEqual(self.capture_args("screens", AREAS="none"), self.capture_args("screens", FULL="true"))
         common, args = self.capture_args("screens", FULL="true")
         night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
@@ -220,6 +221,20 @@ printf '%s\\n' "$@" >> build-args
             "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests",
             "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
         ])
+
+    def test_pull_request_screens_shard_runs_its_area_share_then_widgets(self):
+        # Balance (#491 round 4: 54 min of UI tests on ci-ios-test): its areas first, which also warm the simulator.
+        common, args = self.capture_args("screens", AREAS="Backup,Settings")
+        sets = [json.loads(p.read_text()) for p in sorted((SCRIPT.parent / "screenshot-sets").glob("*.json"))]
+        mine = sorted({t for data in sets if data["area"] in ("Backup", "Settings") for t in data.get("tests", [])})
+        self.assertIn("QuickLogScreenshotTests/testSettingsNight", mine)
+        areas = [*common, *(f"-only-testing:QuickLogUITests/{t}" for t in mine),
+                 "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building"]
+        self.assertEqual(args, ["appearance light", *areas, "appearance light", "capture widgets", *common[:-3],
+                                "-only-testing:QuickLogUITests/WidgetScreenshotTests",
+                                "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building"])
+        self.assertEqual(self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false"),
+                         (common, ["appearance light", *areas]))
 
     def test_missing_app_group_stops_screens_before_any_test(self):
         for groups, bundle in (((GROUP, []), "ChangelogWidgets.appex"), (([], GROUP), "Changelog.app")):
@@ -275,8 +290,8 @@ printf '%s\\n' "$@" >> build-args
             ("pull_request", "success", "failure", False, {}),
             ("pull_request", "failure", "success", False, {}),
             ("pull_request", "cancelled", "success", False, {}),  # Starved shard: not a pass.
-            ("pull_request", "success", "skipped", True, {"WANT_WIDGETS": "false"}),  # No widget path changed.
-            ("pull_request", "success", "success", False, {"WANT_WIDGETS": "false"}),
+            ("pull_request", "success", "skipped", True, {"WANT_SCREENS": "false"}),  # No screens area or widget path.
+            ("pull_request", "success", "success", False, {"WANT_SCREENS": "false"}),
             ("pull_request", "skipped", "skipped", False, {"CORE": "failed"}),  # Red ci-core: no Mac, still red.
             ("merge_group", "success", "skipped", True, {}),
             ("merge_group", "failure", "skipped", False, {}),
@@ -380,7 +395,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             return "-QuickLogDark"
         return "-QuickLog"
 
-    def export(self, names, script=SCRIPT, retry=False, **env):
+    def export(self, names, script=SCRIPT, retry=False, screens=None, **env):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("test", "screens"):
             export = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Extract synthetic screenshots")
@@ -444,6 +459,7 @@ esac
                 ["bash", str(script), "extract", shard],
                 capture_output=True, text=True, env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory, "FULL": "true", **env,
+                    **(screens or {} if shard == "screens" else {}),
                 },
             ) for shard in ("test", "screens")]
             result = next((r for r in results if r.returncode), results[0])
@@ -506,27 +522,35 @@ esac
                 result, _ = self.export([*self.shots, invalid])
                 self.assertNotEqual(result.returncode, 0)
 
-    def test_pull_request_round_expects_only_its_areas_and_widget_shard(self):
-        # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture changed areas light + night. Screens runs
-        # only for widget paths, night-AX, dark and contrast first (warm simulator), so it expects all of those.
-        mine = [n for n in self.shots if self.bundle(n) == "-QuickLog" and (
-            self.registry.get(n) in ("light", "ax", "night") and self.areas[n] in ("Settings", "Backup")
-            or n.startswith(("backup-light-", "backup-night-")))]
-        screens = [n for n in self.shots if self.bundle(n) != "-QuickLog"]
+    def test_pull_request_round_expects_each_shards_area_share_and_widgets(self):
+        # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture changed areas light + night, each shard its
+        # share (ci_paths.shares). Widget paths add widgets on screens, after its areas (or night-AX, dark, contrast).
+        def light_night(*areas):
+            return [n for n in self.shots if self.bundle(n) == "-QuickLog"
+                    and ("Backup" if n.startswith("backup-") else self.area(n)) in areas]
+        mine, today = light_night("Settings", "Backup"), light_night("Today")
+        widgets = [n for n in self.shots if n.startswith("widget-")]
+        warm = [n for n in self.shots if self.bundle(n) not in ("-QuickLog", "-Widget")]
         self.assertTrue(any(n.startswith("account-ax-") for n in mine) and any("-night" in n for n in mine))
-        self.assertTrue(any(n.startswith("widget-") for n in screens) and any("-dark" in n for n in screens))
-        pr = {"FULL": "", "AREAS": "Backup,Settings"}
-        result, exported = self.export([*mine, *screens], **pr)
+        self.assertTrue(today and warm and widgets)
+        pr = {"FULL": "", "AREAS": "Today", "screens": {"AREAS": "Backup,Settings", "WIDGETS": "true"}}
+        result, exported = self.export([*mine, *today, *widgets], **pr)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(exported, sorted(f"{name}.png" for name in mine + screens))
-        result, exported = self.export([*self.shots], **pr)  # Unselected areas' captures are ignored.
-        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + screens)))
-        for missing in ("settings-night", "account-ax-signin", "backup-light-restore", screens[0]):
+        self.assertEqual(exported, sorted(f"{name}.png" for name in mine + today + widgets))
+        result, exported = self.export([*self.shots], **pr)  # Other areas' and warm-up captures are ignored.
+        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today + widgets)))
+        for missing in ("settings-night", "account-ax-signin", "backup-light-restore", today[0], widgets[0]):
             with self.subTest(missing=missing):
-                result, _ = self.export([n for n in mine + screens if n != missing], **pr)
+                result, _ = self.export([n for n in mine + today + widgets if n != missing], **pr)
                 self.assertNotEqual(result.returncode, 0)
-        result, exported = self.export(screens, FULL="", AREAS="none")
-        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in screens)))
+        no_widgets = {**pr, "screens": {"AREAS": "Backup,Settings", "WIDGETS": "false"}}
+        result, exported = self.export([*mine, *today], **no_widgets)
+        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today)))
+        widget_only = {"FULL": "", "AREAS": "none", "screens": {"AREAS": "none", "WIDGETS": "true"}}
+        result, exported = self.export([*warm, *widgets], **widget_only)
+        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in warm + widgets)))
+        result, _ = self.export(widgets, **widget_only)
+        self.assertNotEqual(result.returncode, 0)
 
     def test_rejects_duplicate_ax_both_running_screenshot(self):
         result, _ = self.export([*self.shots, "quick-log-ax-both-bottom"])

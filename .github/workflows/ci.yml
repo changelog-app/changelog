@@ -176,8 +176,8 @@ jobs:
   # Two macOS shards run in parallel; required `ci-ios` passes only when both did (ruleset unchanged).
   ci-ios-test:
     name: ci-ios-test
-    # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture light + night of the areas their paths touch.
-    # Owner 2026-12-20: merge groups compile only; every area and mode runs in the 2-hourly main full suite (dispatch
+    # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture light + night of the areas their paths touch,
+    # this shard's share (scripts/ci_paths.py `shares`). Owner 2026-12-20: merge groups compile only; every area and mode runs in the 2-hourly main full suite (dispatch
     # `suite: full`), never per merge. Owner 2026-12-15: no TRIGGERS path → skip (PR, merge group).
     needs: [paths]
     if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'full')) }}
@@ -189,8 +189,9 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # iOS 27.2 PR capture: test step 48.8 min, job 50m03s (run 50153075478; Huckleberry 157 s vs 35 s on 26.5).
     # Room for one retry of the longest capture (testSyntheticQuickLog 1105 s): #398 run 50202990888 hit 60:00 in a
-    # passing Night retry, so the whole round was lost (a timeout costs the full job plus a re-run).
-    timeout-minutes: 75
+    # passing Night retry, so the whole round was lost (a timeout costs the full job plus a re-run). Per-area tests:
+    # every area took 63 min (#491 run 50627281217) and timed out at 75 (run 50644016586); the full suite runs them all.
+    timeout-minutes: 90
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read
@@ -212,17 +213,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CAPTURE_QUICK_LOG: ${{ github.event_name != 'merge_group' }}
-          AREAS: ${{ needs.paths.outputs.areas }}
+          AREAS: ${{ needs.paths.outputs.test_areas }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
-        if: github.event_name != 'merge_group' && needs.paths.outputs.areas != 'none'
+        if: github.event_name != 'merge_group' && needs.paths.outputs.test_areas != 'none'
         env:
-          AREAS: ${{ needs.paths.outputs.areas }}
+          AREAS: ${{ needs.paths.outputs.test_areas }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh extract test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'merge_group' && needs.paths.outputs.areas != 'none'
+        if: github.event_name != 'merge_group' && needs.paths.outputs.test_areas != 'none'
         with:
           name: quick-log-screenshots
           path: ${{ runner.temp }}/quick-log-shots/*.png
@@ -244,10 +245,11 @@ jobs:
 
   ci-ios-screens:
     name: ci-ios-screens
-    # Owner test-time plan A (coordinator 2026-12-19): PR rounds run this shard only when a WIDGETS path changed
-    # (scripts/ci_paths.py): night-AX, dark and Increase Contrast warm the simulator, then widgets. Never on merge groups.
+    # Owner test-time plan A (coordinator 2026-12-19): PR rounds run this shard for its area share (scripts/ci_paths.py
+    # `shares`) or a WIDGETS path: areas first, then widgets (night-AX, dark, Increase Contrast warm the simulator when no
+    # area ran). Main full suite: those three, then widgets. Never on merge groups.
     needs: [paths]
-    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.widgets != 'false') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite == 'full')) }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.screens != 'false') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite == 'full')) }}
     concurrency:
       group: ${{ github.event_name == 'workflow_dispatch' && 'main-ci-ios-screens' || format('ci-ios-screens-{0}', github.run_id) }}
       cancel-in-progress: false
@@ -255,7 +257,8 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # Room for one retry of the longest capture: #397 run 50199251944 hit 50:03 after a passing Dark retry (731 s).
-    timeout-minutes: 70
+    # Night-AX, dark, contrast and widgets took 59 and 67 min (#491 runs 50627281217, 50644016586).
+    timeout-minutes: 85
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read
@@ -274,10 +277,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CAPTURE_QUICK_LOG: "true"
+          AREAS: ${{ needs.paths.outputs.screens_areas }}
+          WIDGETS: ${{ needs.paths.outputs.widgets }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh screens
       - name: Extract synthetic screenshots
         env:
+          AREAS: ${{ needs.paths.outputs.screens_areas }}
+          WIDGETS: ${{ needs.paths.outputs.widgets }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh extract screens
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -290,6 +297,8 @@ jobs:
       - name: Export failure screenshots
         if: failure()
         env:
+          AREAS: ${{ needs.paths.outputs.screens_areas }}
+          WIDGETS: ${{ needs.paths.outputs.widgets }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh failures screens
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -350,7 +359,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           TEST: ${{ needs.ci-ios-test.result }}
           SCREENS: ${{ needs.ci-ios-screens.result }}
-          WANT_WIDGETS: ${{ needs.paths.outputs.widgets }}
+          WANT_SCREENS: ${{ needs.paths.outputs.screens }}
           CORE: ${{ needs.paths.outputs.core }}
         run: |
           if [ "$CORE" = failed ]; then
@@ -358,7 +367,7 @@ jobs:
             exit 1
           fi
           screens=skipped
-          if [ "$EVENT" = pull_request ] && [ "$WANT_WIDGETS" != false ]; then screens=success; fi
+          if [ "$EVENT" = pull_request ] && [ "$WANT_SCREENS" != false ]; then screens=success; fi
           if [ "$TEST" != success ] || [ "$SCREENS" != "$screens" ]; then
             echo "::error::ci-ios-test $TEST, ci-ios-screens $SCREENS (need success, $screens). See the shard jobs."
             exit 1
@@ -400,7 +409,9 @@ jobs:
     outputs:
       skip: ${{ steps.paths.outputs.skip }}
       widgets: ${{ steps.paths.outputs.widgets }}
-      areas: ${{ steps.paths.outputs.areas }}
+      test_areas: ${{ steps.paths.outputs.test_areas }}
+      screens_areas: ${{ steps.paths.outputs.screens_areas }}
+      screens: ${{ steps.paths.outputs.screens }}
       timer: ${{ steps.paths.outputs.timer }}
       core: ${{ steps.debounce.outputs.core }}
     steps:

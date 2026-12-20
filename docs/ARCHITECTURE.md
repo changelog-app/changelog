@@ -653,12 +653,16 @@ Owner ideas still use gh-aw sanitized text.
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
-capture: PR rounds touched areas only, the main full suite every area; merge groups compile only) and
-`ci-ios-screens` (PR: widget paths only; PR and `main`: night-AX, dark, Increase Contrast, then
-widgets last, since its appearance switch left later launches light; never merge groups). Balance: with both night tests in
+capture: PR rounds their share of touched areas, the main full suite every area; merge groups compile only) and
+`ci-ios-screens` (PR: its share of touched areas, then widgets for widget paths; `main` full suite: night-AX, dark,
+Increase Contrast, then widgets last, since its appearance switch left later launches light; never merge groups).
+PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, LogSheets, DayLine, Practice, Backup on screens
+(~25 min), the rest on test (~24 min with unlisted tests); one shard held all of them in 54 min (#491 run
+50627281217), and 19 of the last 21 iOS PRs touched every area. Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
-(`ci-ios-test` 75 min, `ci-ios-screens` 70: #398 test hit 60:00 and #397 screens 50:03, each in a passing retry).
+(`ci-ios-test` 90 min, `ci-ios-screens` 85: #398 test hit 60:00 and #397 screens 50:03, each in a passing retry;
+the full suite's every-area test shard took 63 min and timed out at 75, run 50644016586).
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
@@ -691,8 +695,9 @@ night capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.j
 area; `NO_AREA` (unit and Core tests, Controls, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
 capture plumbing). Dark, Increase Contrast, night
-AX5 and untouched areas: main full suite, plus dark, contrast and night-AX ahead of widgets on widget-path PRs
-(widgets first on a fresh simulator: 3/3 red on #491, stale medium timeline or missed banner; after them ~1/96). Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
+AX5 and untouched areas: main full suite. Widgets need a warm simulator (first on a fresh one: 3/3 red on #491, stale
+medium timeline or missed banner; after ~30 min of other UI tests ~1/96): on PRs they follow screens' area share, or
+night-AX, dark and contrast when that share is empty. Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
 2 real `ci-ios-test` failures, 0 in 48 h): merge groups compile only (`ci-ios-test` = unsigned `build-for-testing` of
 app, widgets and every test target for a generic simulator, no boot, no tests; #470's tested-head skip skips it too).
 Main pushes run `ci-core` + `testflight` only. Full suite (every area and mode, widgets) = ci.yml dispatch
