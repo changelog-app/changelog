@@ -1,31 +1,84 @@
 # Changelog
 
-Changelog is a planned iPhone care log for feeds, diapers and growth, with widgets, Siri shortcuts and sync between two phones.
+Changelog is an iPhone app for logging a baby's feeds, diapers, pumping and growth, built for one hand in a dark room at 3 a.m. Today answers the two questions that come up most: when was the last feed, and when is the next one likely. Logging a bottle or a diaper takes a tap or two.
 
-## Status
+AI agents, mostly GitHub Copilot, write the code through an automated "factory" in this repository, and the owner makes the product calls. The app needs iOS 27 and is in internal TestFlight testing; it isn't on the App Store.
 
-- Built: A SwiftUI app shell, a standalone Swift core package and unsigned simulator builds.
-- In progress: [Factory sweep](https://github.com/kivarsha/changelog/issues/82).
-- Next: Care logging, the rest of the [app MVP](docs/PRODUCT.md#mvp-checklist) and the [factory dashboard](https://github.com/kivarsha/changelog/issues/73).
+<table>
+  <tr>
+    <td align="center"><img src="docs/readme/today.jpg" width="180" alt="Today with a nursing timer running and recent entries"><br><sub>Today</sub></td>
+    <td align="center"><img src="docs/readme/today-night.jpg" width="180" alt="Today in the night palette with the last feed and the next feed estimate"><br><sub>Night palette</sub></td>
+    <td align="center"><img src="docs/readme/log-sheet.jpg" width="180" alt="Nursing sheet with side choice and a start time stepper"><br><sub>Logging a feed</sub></td>
+    <td align="center"><img src="docs/readme/timeline.jpg" width="180" alt="Timeline with a day line and the day's entries"><br><sub>Timeline</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/readme/log-picker.jpg" width="180" alt="Log picker with bottle, diaper, nursing, pump, growth and note"><br><sub>Log picker</sub></td>
+    <td align="center"><img src="docs/readme/growth.jpg" width="180" alt="Growth list with weight and length"><br><sub>Growth</sub></td>
+    <td align="center"><img src="docs/readme/widget.jpg" width="180" alt="Medium Care times widget on the Home Screen"><br><sub>Care times widget</sub></td>
+    <td align="center"><img src="docs/readme/lock-screen.jpg" width="180" alt="Feeding timer Live Activity on the Lock Screen"><br><sub>Lock Screen timer</sub></td>
+  </tr>
+</table>
 
-The [iPhone build workflow](https://github.com/kivarsha/changelog/pull/56) has merged, but a successful device build is unverified. Follow factory work in [Factory status](https://github.com/changelog-app/changelog/issues/147).
+<sub>Screenshots come from CI runs on a simulator with made-up entries.</sub>
 
-[Open PRs](https://github.com/kivarsha/changelog/pulls) · [Copilot agent sessions](https://github.com/kivarsha/changelog/agents)
+## What works today
 
-## How it's built
+- Today shows a running timer or the last feed, the latest entries and an estimate of the next feed from an interval you set. The estimate is labeled as one and never raises an alarm.
+- Log bottles (breast milk or formula, in mL or fl oz), wet, dirty or mixed diapers, nursing with a side and mid-feed switching, and pumping by timer or after the fact. The + button opens one picker for all six kinds of entry, growth and notes included. The bottle, diaper, nursing and pump sheets start at Now and step back five minutes at a time when you're logging late.
+- Timeline lists each day's entries under a day line. You can edit any entry, and a delete asks first and can be undone.
+- Growth records weight and length in metric or imperial units.
+- Two Home Screen widgets. Care times shows feed and diaper times in three sizes, with an opt-in Lock Screen version. Quick log logs a wet or dirty diaper, starts and stops nursing or pumping, and opens the bottle sheet.
+- A running nursing or pumping timer appears on the Lock Screen and in the Dynamic Island. So far that's been checked in the simulator only.
+- Siri can log a bottle, a diaper or a pump, start and stop nursing or pumping, and say when the last feed was. Running these on a locked phone hasn't been checked on a device yet.
+- Settings has the feed interval, the night palette, units, your account and caregivers. You can import history from a Huckleberry CSV export and back up or restore the whole log as JSON.
+
+Still in progress:
+
+- Sharing one log between two caregivers. Sign in with Apple, in-person QR invites, live sync through Supabase, refreshing the other phone's widgets and the nursing timer on both Lock Screens are built, but they carry practice entries only. Real entries stay on each phone until a two-phone trial passes.
+- Control Center and Action button controls for bottle, nursing and diaper ship in TestFlight builds but still need a check on a locked iPhone.
+
+The [MVP checklist](docs/PRODUCT.md#mvp-checklist) tracks the rest.
+
+## How the factory works
+
+The factory is a set of GitHub Actions workflows and AI agents. The owner files ideas and answers product questions. Agents plan, write, review and test the code, and every change lands through a pull request.
 
 ```mermaid
-flowchart LR
-    Idea --> Plan --> Copilot --> CI --> Merge[Auto-merge] --> Build[Unsigned build]
+flowchart TD
+    Idea[Idea form] --> Plan[Plan<br>Claude Opus]
+    Plan <--> PlanCritic[Plan critic<br>GPT Astra]
+    Plan -- owner call --> Decide[Owner decides<br>in Decisions]
+    Decide --> Build
+    Plan --> Build[Copilot cloud agent<br>GPT Sol]
+    Build --> CI[CI: ci-core and<br>iPhone test shards]
+    Build --> Critic[Build critic<br>Claude Sonnet]
+    CI -- red --> Fix[Fix round<br>or diagnosis]
+    Critic -- must fix --> Fix
+    Fix --> Build
+    CI -- green --> Queue[Merge queue to main]
+    Critic -- no must-fix --> Queue
+    Queue --> TestFlight[TestFlight build]
+    Queue -- supabase changes --> Supabase[Supabase deploy]
 ```
 
-Copilot implements the plan. The owner weighs in when a decision is needed. Eligible PRs merge after required checks pass, and CI packages unsigned builds from `main`.
+1. An idea starts as an issue from the [Idea form](https://github.com/changelog-app/changelog/issues/new?template=idea.yml). The planner (Claude Opus) posts a plan on it after a model from another family (GPT Astra) critiques the draft.
+2. The planner settles routine choices itself and cites the product doc, design spec or decision record behind each one. Questions about product, privacy, money, health wording or architecture go to the owner as a card in [Decisions](https://github.com/changelog-app/changelog/issues/79). The owner replies with a letter or an emoji, and the factory records the answer on the idea.
+3. The controller assigns the plan to Copilot's cloud agent, which runs on GPT Sol, or GPT Astra for sensitive work. [Owner setup](docs/OWNER-SETUP.md#which-models-do-the-work) explains how the models are picked and updated.
+4. `ci-core` runs on Linux: Core tests, lint, factory tests, database tests, a secret scan and a commit identity check. When app code changes, iPhone simulator shards run the UI tests and capture screenshots. A build critic (Claude Sonnet) reviews the diff and screenshots at the same time.
+5. A red check or a must-fix review sends Copilot one fix round. After a second red round, a diagnosis agent reads the failure logs and posts what to fix. If that doesn't work either, the pull request is marked stalled for a person to look at.
+6. Green pull requests go through GitHub's merge queue into `main`. Each push to `main` uploads an internal TestFlight build, and changes under `supabase/` deploy the backend.
+
+A privacy scan also checks every push to `main`. A hit opens a pull request that restores the previous version, held with `factory:halt` until the owner reviews it.
+
+The factory doesn't run on its own yet. The owner still answers decisions, and stuck work still needs someone to step in most days. The autonomy gate in [#84](https://github.com/changelog-app/changelog/issues/84) tracks that. Between December 14 and 19, 2026 (UTC), 201 pull requests merged, about 33 a day. Copilot's cloud agent wrote 65 of them; most of the rest were factory and CI changes.
+
+[Factory status](https://github.com/changelog-app/changelog/issues/147) lists open work, problems and a weekly digest. [Open pull requests](https://github.com/changelog-app/changelog/pulls) show what's being built now. The [architecture doc](docs/ARCHITECTURE.md#how-the-factory-works) has the full rules.
 
 ## Propose an idea
 
-Use the [Idea form](https://github.com/kivarsha/changelog/issues/new?template=idea.yml). You don't need to add labels.
+Use the [Idea form](https://github.com/changelog-app/changelog/issues/new?template=idea.yml). You don't need to add labels. The factory plans ideas from allowlisted accounts on its own; other ideas wait for the owner.
 
-Check [Factory status](https://github.com/changelog-app/changelog/issues/147) for open work and the weekly digest. Answer a question in [Decisions](https://github.com/changelog-app/changelog/issues/79) by reacting to its comment. The source issue records your answer.
+Check [Factory status](https://github.com/changelog-app/changelog/issues/147) for open work and the weekly digest. Answer a question in [Decisions](https://github.com/changelog-app/changelog/issues/79) by replying or reacting to its comment. The source issue records your answer.
 
 To try the app, install it from TestFlight. The [setup steps](docs/OWNER-SETUP.md#install-changelog-with-testflight) cover the one-time App Store Connect work.
 
@@ -35,8 +88,10 @@ To try the app, install it from TestFlight. The [setup steps](docs/OWNER-SETUP.m
 ## Repository map
 
 - [`App/`](App/): SwiftUI app.
+- [`Widgets/`](Widgets/), [`Controls/`](Controls/), [`Shared/`](Shared/): widgets, Live Activity, Control Center controls and the code they share with the app.
 - [`Packages/Core/`](Packages/Core/): Swift domain package with no dependencies.
-- [`scripts/factory/`](scripts/factory/): Factory automation.
-- [`docs/`](docs/): [Architecture](docs/ARCHITECTURE.md), [threat model](docs/THREAT-MODEL.md) and [decision records](docs/decisions/).
+- [`supabase/`](supabase/): database migrations and Edge Functions for caregiver sync.
+- [`scripts/factory/`](scripts/factory/) and [`.github/`](.github/): factory automation, workflows and model pins.
+- [`docs/`](docs/): [product](docs/PRODUCT.md), [architecture](docs/ARCHITECTURE.md), [threat model](docs/THREAT-MODEL.md), [design](docs/design/pebble-spec.md) and [decision records](docs/decisions/).
 
 This repository is public. Use synthetic data only, including in issues, screenshots and test fixtures.
