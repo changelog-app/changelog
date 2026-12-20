@@ -1,5 +1,18 @@
 {
-  "light": ["timeline-light-near-hour"],
-  "night": ["timeline-night-near-hour"],
-  "ax": ["timeline-ax-near-hour"]
+  "area": "Timeline",
+  "tests": [
+    "QuickLogScreenshotTests/testTimelineLight",
+    "QuickLogScreenshotTests/testTimelineNight",
+    "QuickLogScreenshotTests/testTimelineNoteCanBeEditedAndRemoved",
+    "QuickLogScreenshotTests/testMeasurementSaveRejectsFiniteInputOutsideBaseUnitRange"
+  ],
+  "paths": [
+    "App/DayLine.swift",
+    "App/EntryDraft.swift",
+    "App/EntryEditor.swift",
+    "App/GrowthEntryFields.swift",
+    "App/GrowthScreen.swift",
+    "App/TimelineScreen.swift",
+    "Shared/CareDayLine.swift"
+  ]
 }

@@ -1,4 +1,21 @@
 {
-  "light": ["caregiver-light-invite", "caregiver-light-members", "caregiver-light-choice"],
-  "night": ["caregiver-night-invite", "caregiver-night-members", "caregiver-night-choice"]
+  "area": "Practice",
+  "paths": [
+    "App/CaregiverInviteCode.swift",
+    "App/CaregiverQA.swift",
+    "App/CaregiverScanner.swift",
+    "App/CaregiverSyncStatus.swift",
+    "App/CaregiversScreen.swift",
+    "QuickLogUITests/CaregiverScreens.swift"
+  ],
+  "light": [
+    "caregiver-light-invite",
+    "caregiver-light-members",
+    "caregiver-light-choice"
+  ],
+  "night": [
+    "caregiver-night-invite",
+    "caregiver-night-members",
+    "caregiver-night-choice"
+  ]
 }

@@ -1,4 +1,11 @@
 {
-  "light": ["quick-log-light-bottle-saved", "quick-log-light-wet-diaper-saved"],
-  "night": ["quick-log-night-bottle-saved", "quick-log-night-wet-diaper-saved"]
+  "area": "Today",
+  "light": [
+    "quick-log-light-bottle-saved",
+    "quick-log-light-wet-diaper-saved"
+  ],
+  "night": [
+    "quick-log-night-bottle-saved",
+    "quick-log-night-wet-diaper-saved"
+  ]
 }

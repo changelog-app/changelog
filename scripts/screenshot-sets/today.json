@@ -1,0 +1,14 @@
+{
+  "area": "Today",
+  "tests": [
+    "QuickLogScreenshotTests/testTodayLight",
+    "QuickLogScreenshotTests/testTodayNight",
+    "QuickLogScreenshotTests/testBottleSheetHidesWhileInactive"
+  ],
+  "paths": [
+    "App/EstimateBox.swift",
+    "App/QuickLogCards.swift",
+    "App/RunningFeedAccessory.swift",
+    "App/PumpStopSheet.swift"
+  ]
+}
