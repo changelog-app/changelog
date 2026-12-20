@@ -244,10 +244,12 @@ With real-data sync off, label the journal “Practice journal” and keep Today
 on the local journal. Show the invite as a QR with a text countdown. VoiceOver
 reads the time remaining, never the code. After expiry, offer “New code”.
 
-Scanning asks the partner to sign in and choose a display name. Show “Waiting
-for approval” until the owner approves. Then show the count and date range
-of local entries before offering Add or Archive. Explain that archived entries
-stay off the shared timeline and can be exported from Settings > Export backup.
+After scanning, require Sign in with Apple. Ask new members for a display name.
+For an existing member or owner, show “Join as (name)” without a text field.
+On joining, show the local entry count and date range before offering Add or
+Archive. Explain that archived entries stay off the shared timeline and can
+be exported from Settings > Export backup. Refresh the owner's list to see
+new members and their Remove buttons.
 
 ### Today (Quick log), with a feed running
 
@@ -351,7 +353,7 @@ the text in a banner, save announcement or Lock Screen surface.
 
 ### Settings
 
-Layout, rows, controls and the Customize pages: see [`settings-addendum.md`](settings-addendum.md), which overrides this section where they differ.
+See the [Settings addendum](settings-addendum.md) for tray order, rows, controls and staged features.
 
 The top-left gear opens a Pebble sheet, not a tab. Label it "Settings"
 (`settings`). Done (`settingsDone`) closes it. Cover the sheet when inactive.
@@ -359,28 +361,8 @@ Use the active palette and stack controls at accessibility sizes through AX5.
 Changelog preferences live here; iOS Settings keeps permissions such as
 notifications and Siri.
 
-Sections, in order:
-
-1. **Account and sharing.** Account (`settingsAccount`) shows its status.
-   Caregivers (`settingsCaregivers`) opens the sharing page.
-2. **Next feed estimate** (`settingsEstimate`). Default on, Automatic.
-   Keep existing Off (`0` in `nextFeedIntervalMinutes`) and fixed choices.
-   Turning it back on selects Automatic. Keep the last fixed interval for
-   learning (default 3 h). Show the picker only while on: Automatic, 2 h,
-   2 h 30 min, 3 h, 3 h 30 min, 4 h. Under Automatic show
-   "Estimates the next feed from the last 48 hours of feed logs."
-3. **Display.** Night palette: Off, On or Automatic. Keep `nightPalette`.
-4. **Units.** Bottle: mL or fl oz (`bottleVolumeUnit`). Growth: kg and cm
-   or lb and in (`growthUnits`). Backup includes both preferences.
-5. **Data.** Export backup (`settingsExport`) and Restore backup
-   (`settingsRestore`) push shared backup screens. Offer Import from
-   Huckleberry when available.
-6. **About.** Show "Version X (Y)" (`versionFooter`), then the account status
-   (`diagnosticsAccount`). Show sync status when sync exists.
-   Show "Last backup shared" with its time when known.
-
-Keep all existing preference keys and values. The only new key is
-`lastBackupSharedAt` (`Date`). Write it only when the share reports completion.
+Keep existing preference keys and values. Backup includes both unit preferences.
+Write `lastBackupSharedAt` (`Date`) only when the share reports completion.
 It stays on device, out of backups and sync. Sharing does not prove a file
 can be restored.
 
@@ -655,7 +637,10 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Estimate:** hide during nursing. Fixed adds the chosen interval to the latest feed start.
   Automatic groups starts less than 30 minutes from each group's first start.
   Use gaps within 48 hours of the newest group start. Stay in learning mode
-  with fewer than five gaps or an overall median above 1.5 times the fallback.
+  with fewer than five gaps. If the overall median exceeds 1.5 times the fallback,
+  stay in learning mode unless the window has at least ten groups and at least
+  three gaps starting in the day or evening bands with a combined median
+  at or below that cutoff.
   Add the fallback to the latest ungrouped start while learning. Otherwise add the median gap
   to the newest group start. With three or more gaps starting in the anchor's
   local band, weight that band's median twice and the overall median once.

@@ -88,14 +88,23 @@ private func automaticEstimate(
 
   let target = band(anchor)
   var gaps: [TimeInterval] = []
+  var nonOvernight: [TimeInterval] = []
   var matching: [TimeInterval] = []
   for (start, end) in zip(window, window.dropFirst()) {
     let gap = end.timeIntervalSince(start)
     gaps.append(gap)
-    if band(start) == target { matching.append(gap) }
+    let startBand = band(start)
+    if startBand != .overnight { nonOvernight.append(gap) }
+    if startBand == target { matching.append(gap) }
   }
   let overall = median(gaps)
-  guard overall <= 1.5 * fallback else { return learning }
+  let cutoff = 1.5 * fallback
+  if overall > cutoff {
+    // Discount long nights only with two days' worth of five feeds and a daytime sample.
+    guard window.count >= 10, nonOvernight.count >= 3, median(nonOvernight) <= cutoff else {
+      return learning
+    }
+  }
   let interval = matching.count >= 3 ? (overall + 2 * median(matching)) / 3 : overall
   return FeedEstimate(estimate: .around(anchor.addingTimeInterval(interval)), basis: .learned)
 }

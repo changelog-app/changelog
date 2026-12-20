@@ -1,0 +1,4 @@
+{
+  "light": ["caregiver-light-invite", "caregiver-light-members", "caregiver-light-choice"],
+  "night": ["caregiver-night-invite", "caregiver-night-members", "caregiver-night-choice"]
+}

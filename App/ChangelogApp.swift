@@ -81,6 +81,7 @@ struct PebbleRoot: View {
   @Environment(\.dynamicTypeSize) private var systemTypeSize
   private var preferences = SettingsPreferences()
   @State private var page: Page = .today
+  @State private var radial = RadialInteraction()
   @State private var account = AccountHolder()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
@@ -115,8 +116,6 @@ struct PebbleRoot: View {
 
   private var journal: some View {
     @Bindable var store = store
-    let clockChange = NotificationCenter.default.publisher(
-      for: UIApplication.significantTimeChangeNotification)
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     return TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
@@ -130,7 +129,9 @@ struct PebbleRoot: View {
       let nativeAccessoryEnabled = !typeSize.isAccessibilitySize && showsAccessory
       TabView(selection: $page) {
         Tab("Today", systemImage: "clock", value: Page.today) {
-          navigation(palette) { QuickLogView(store: store, account: account, now: now) }
+          navigation(palette) {
+            QuickLogView(store: store, account: account, now: now, radial: radial)
+          }
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
@@ -149,6 +150,7 @@ struct PebbleRoot: View {
       .tabViewBottomAccessory(isEnabled: nativeAccessoryEnabled) {
         RunningFeedAccessory(store: store)
       }
+      .overlay { RadialOverlay(radial: radial) }
       .pumpStopSheet(store: store)
       .sheet(isPresented: $store.timelinePastPumpPresented) {
         PumpEntrySheet(mode: .past, store: store)
@@ -175,16 +177,7 @@ struct PebbleRoot: View {
       #endif
       await store.refreshEstimate()
     }
-    .onReceive(clockChange) { _ in
-      Task { await store.refreshEstimate() }
-    }
-    .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
-      Task { await store.refreshEstimate() }
-    }
-    .task(id: scenePhase == .active ? store.estimateNow : nil) {
-      guard scenePhase == .active else { return }
-      await store.refreshAtNextFeedStart()
-    }
+    .modifier(EstimateRefresh(store: store))
     .task { await BackupFiles.shared.cleanStaleExports() }
     .environment(live)
     .task {
@@ -269,18 +262,17 @@ extension PebbleRoot {
 
   private func showSavedBanner() async {
     guard case .saved(let event) = store.banner else { return }
+    let minutes = store.radialMinutes(for: event.id)
     if scenePhase == .active {
-      AccessibilityNotification.Announcement(
-        event.saveAnnouncement(
-          summary: store.summary, resumedNursing: store.resumedNursing,
-          endedAt: store.timeline.session(event.id)?.end)
-      ).post()
+      AccessibilityNotification.Announcement(store.savedAnnouncement(for: event, minutes: minutes))
+        .post()
     }
     #if DEBUG && targetEnvironment(simulator)
       if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
     #endif
     do {
-      let delay: Duration = if case .nursingStop = event.kind { .seconds(8) } else { .seconds(4) }
+      let delay: Duration =
+        if case .nursingStop = event.kind { .seconds(8) } else { .seconds(minutes == nil ? 4 : 8) }
       try await Task.sleep(for: delay)
       store.dismissSaved(event.id)
     } catch {}

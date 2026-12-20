@@ -53,6 +53,8 @@
       "stopLabel": "#FFFFFF",
       "destructiveText": "#9A4C1C",
       "estimateOutline": "#957F62",
+      "radialScrim": { "hex": "#F6EBD9", "opacity": 0.9019607843137255 },
+      "radialChipOutline": "#8A7457",
       "tabInactive": "#62513C",
       "tabSelected": "#2E2418",
       "tabSelectedFill": {
@@ -87,6 +89,8 @@
       "stopLabel": "#2A1A06",
       "destructiveText": "#F2B565",
       "estimateOutline": "#756650",
+      "radialScrim": { "hex": "#1A150F", "opacity": 0.9019607843137255 },
+      "radialChipOutline": "#857560",
       "tabInactive": "#C2B29C",
       "tabSelected": "#F5EADB",
       "tabSelectedFill": {
@@ -121,6 +125,8 @@
       "stopLabel": "#F0AC68",
       "destructiveText": "#F0AC68",
       "estimateOutline": "#7C5634",
+      "radialScrim": { "hex": "#000000", "opacity": 0.9411764705882353 },
+      "radialChipOutline": "#7F5227",
       "tabInactive": "#A87244",
       "tabSelected": "#E8A15E",
       "tabSelectedFill": {
@@ -322,7 +328,8 @@
     "sectionHeaderBottom": 2
   },
   "size": {
-    "settingsRow": { "minHeight": 64, "radius": 22, "chip": 34, "gap": 12, "paddingHorizontal": 12 },
+    "settingsGroup": { "radius": 26, "rowMinHeight": 64, "rowPadding": [8, 14, 8, 12], "chip": 34, "gap": 12, "separatorInset": 58, "headerLeading": 12, "headerGap": 8, "footnoteGap": 8, "sectionGap": 28 },
+    "pebbleSwitch": { "width": 63, "height": 28, "knobWidth": 37, "knobHeight": 24, "inset": 2, "offStroke": 1.5, "offStrokeIncreaseContrast": 2, "offKnobStroke": 1 },
     "accountActionRow": { "minHeight": 56, "radius": 22, "chip": 34, "paddingLeading": 12, "paddingTrailing": 14 },
     "infoTray": { "radius": 34, "rowMinHeight": 66, "rowPadding": [10, 16], "chip": 34, "separatorInset": 62 },
     "accountStatusCard": { "radius": 34, "padding": [16, 18, 18, 18], "chip": 40, "bodyTopGap": 10 },
@@ -343,7 +350,7 @@
     "amountStepper": { "height": 84, "radius": 34, "padding": 14, "stepButton": 56, "value": 44, "unit": 20, "empty": 26 },
     "amountChip": { "height": 44, "gap": 10, "suggestionWidthFactor": 1.8, "selectedStroke": 1.5 },
     "milkToggle": { "height": 56, "padding": 4, "gap": 4, "check": 18 },
-    "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54 },
+    "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54, "selectedStroke": 1.5 },
     "sheetRow": { "minHeight": 68, "radius": 30, "stepButton": 44 },
     "sheetPrimary": { "height": 60, "disabledOpacity": 0.42 },
     "sheetSecondary": { "height": 48 },
@@ -527,6 +534,20 @@
       "insert": "opacity + move(edge: .top)",
       "duration": 0.25
     }
+  },
+  "radial": {
+    "variant": "slimBand",
+    "holdSeconds": 0.35, "holdSlop": 10, "hubRadius": 34, "hubRingRadius": 28,
+    "ring1": { "labelRadius": 66, "band": [88, 98], "segment": { "upTo3": 46, "four": 38 }, "segmentMin": 34, "label": 16 },
+    "ring2": { "labelRadius": 120, "band": [142, 152], "segment": 24, "lockRadius": 110, "lockHysteresis": 4, "label": 15 },
+    "axScale": 1.42, "axLabel": [23, 21],
+    "notch": 3.5, "segmentCorner": 3, "idleOpacity": 0.45, "lockedOutline": 1.8, "previewOutline": 1.4, "previewDash": [3, 3],
+    "activeLabelBoost": 2, "lastDot": 5, "hubDash": [3, 4],
+    "angularHysteresis": 4, "endSlopDegrees": 10, "safeInset": 8, "rotateStepDegrees": 0.5,
+    "readoutMinHeight": 44, "readoutGap": 14,
+    "motion": { "openFromRadiusScale": 0.6, "openResponse": 0.28, "openDamping": 0.82, "activeFade": 0.12,
+                "reduceMotionFade": 0.12, "closeFade": 0.18 },
+    "bannerSeconds": 8
   },
   "haptics": {
     "pressDay": ".sensoryFeedback(.impact(flexibility: .soft), trigger:) / UIImpactFeedbackGenerator(style: .soft)",

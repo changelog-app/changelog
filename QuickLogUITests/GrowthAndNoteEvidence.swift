@@ -45,7 +45,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(measurement.waitForExistence(timeout: 10))
     }
 
-    tabs["Timeline"].tap()
+    tapWhenEnabled(tabs["Timeline"])
     XCTAssertTrue(app.buttons["addEntry"].waitForExistence(timeout: 10))
     let note = row("timelineRow", labeled: "Note: \(Self.note)", in: app)
     // Appearance runs and retries share this simulator. Reuse an existing fixture, even offscreen.
@@ -62,9 +62,9 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(save.waitForNonExistence(timeout: 10))
       waitForBannerToClear(app)
       tapWhenEnabled(tabs["Timeline"])
-      XCTAssertTrue(note.waitForExistence(timeout: 10))
+      XCTAssertTrue(findRow(note, in: app))
     }
-    tabs["Today"].tap()
+    tapWhenEnabled(tabs["Today"])
   }
 
   @MainActor

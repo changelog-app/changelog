@@ -106,6 +106,25 @@ struct SummaryEstimateTests {
     #expect(longer.basis == .learned)
   }
 
+  @Test func longNightsDoNotHideRegularDaytimeFeeds() {
+    // Five feeds per day. Overall median 300 min, daytime and evening median 270.
+    let starts = [360, 600, 840, 1140, 1440, 1800, 2040, 2280, 2580, 2880, 3240]
+    checkAutomatic(
+      bottles(starts), now: minute(3240), expected: .around(minute(3500)), basis: .learned)
+  }
+
+  @Test func nineStartsCannotOverrideSparseMedian() {
+    let starts = [320, 600, 840, 1140, 1440, 1800, 2040, 2280, 2880]
+    checkAutomatic(
+      bottles(starts), now: minute(2880), expected: .around(minute(3060)), basis: .learning)
+  }
+
+  @Test func oneMissedMidnightFeedKeepsTheMorningEstimate() {
+    let starts = [360, 600, 840, 1140, 1800, 2040, 2280, 2580, 2880, 3240]
+    checkAutomatic(
+      bottles(starts), now: minute(3240), expected: .around(minute(3500)), basis: .learned)
+  }
+
   @Test func averagesMiddleGapsAndResistsMissedFeed() {
     checkAutomatic(
       bottles([0, 60, 150, 270, 420, 600, 810]), now: minute(810),

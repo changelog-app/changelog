@@ -28,6 +28,7 @@ select ok(not has_function_privilege('anon', rpc, 'execute')
           'only signed-in clients may execute ' || rpc)
 from unnest(array['public.is_member(uuid)', 'public.create_log(text,uuid,boolean)',
                   'public.create_invite(uuid,boolean)', 'public.accept_invite(text,text,uuid,boolean)',
+                  'public.invite_member_name(text,boolean)',
                   'public.membership_status(uuid,boolean)', 'public.membership_for_caregiver(uuid,boolean)',
                   'public.approve_member(uuid,uuid)', 'public.put_summary(uuid,jsonb,bigint,integer)',
                   'public.register_widget_key(uuid,bytea)']) rpc;
@@ -38,6 +39,7 @@ from unnest(array['public.create_invite(uuid)', 'public.accept_invite(text,text,
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
 select throws_ok('select * from membership_private.recovery', '42501', null, 'anon cannot read recovery mappings');
+select throws_ok('select * from membership_private.device_recovery', '42501', null, 'anon cannot read device bindings');
 select throws_ok(statement, '42501', null, 'anon denied ' || op || ' on ' || relation)
 from denied_operations order by relation, op;
 select throws_ok(statement, '42501', null, 'anon cannot call ' || rpc)
@@ -46,6 +48,7 @@ from (values
     ('create_log', 'select create_log(''Guest'', gen_random_uuid(), true)'),
     ('create_invite', 'select create_invite(gen_random_uuid(), true)'),
     ('accept_invite', 'select accept_invite(''synthetic'', ''Guest'', gen_random_uuid(), true)'),
+    ('invite_member_name', 'select invite_member_name(''synthetic'', true)'),
     ('membership_status', 'select membership_status(gen_random_uuid(), true)'),
     ('approve_member', 'select approve_member(gen_random_uuid(), gen_random_uuid())'),
     ('put_summary', 'select put_summary(gen_random_uuid(), ''{}'', 1, 0)'),
@@ -61,10 +64,14 @@ select throws_ok('select create_log(''Guest'', gen_random_uuid(), false)', '4250
 set local request.jwt.claims to '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
 select throws_ok('select * from membership_private.recovery', '42501', null,
                  'authenticated clients cannot read recovery mappings directly');
+select throws_ok('select * from membership_private.device_recovery', '42501', null,
+                 'authenticated clients cannot read device bindings directly');
 select throws_ok('select create_log(''Guest'', gen_random_uuid(), true)', '42501', null,
                  'account without a linked Apple identity cannot create a log');
 select throws_ok('select accept_invite(''synthetic'', ''Guest'', gen_random_uuid(), true)', '42501', null,
                  'account without a linked Apple identity cannot accept invites');
+select throws_ok('select invite_member_name(''synthetic'', true)', '42501', null,
+                 'account without a linked Apple identity cannot preview invites');
 select throws_ok(statement, '42501', null, 'authenticated denied ' || op || ' on ' || relation)
 from denied_operations
 where relation in ('invites', 'push_jobs', 'push_deliveries', 'la_sessions', 'apns_token_cache')

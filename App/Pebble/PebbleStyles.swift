@@ -134,10 +134,13 @@ struct PebbleButtonStyle: ButtonStyle {
   var radius: CGFloat?
   var fill: Color?
   var stop = false
+  var drawsSurface = true
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.modifier(
-      PebblePressSurface(radius: radius, fill: fill, stop: stop, pressed: configuration.isPressed))
+      PebblePressSurface(
+        radius: radius, fill: fill, stop: stop, drawsSurface: drawsSurface,
+        pressed: configuration.isPressed))
   }
 }
 
@@ -159,24 +162,25 @@ struct PebbleDestructiveButtonStyle: ButtonStyle {
   }
 }
 
-private struct PebblePressSurface: ViewModifier {
+struct PebblePressSurface: ViewModifier {
   @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var radius: CGFloat?
   var fill: Color?
   var stop = false
+  var drawsSurface = true
   let pressed: Bool
 
   func body(content: Content) -> some View {
     let opacityOnly = mode.isStill(reduceMotion: reduceMotion)
     content
       .background {
-        if let radius {
+        if drawsSurface, let radius {
           RaisedSurface(
             shape: RoundedRectangle(cornerRadius: radius, style: .continuous),
             fill: fill, pressed: pressed && !opacityOnly)
-        } else {
+        } else if drawsSurface {
           RaisedSurface(
             shape: Capsule(), fill: stop ? palette.stopColors.fill : fill,
             pressed: pressed && !opacityOnly

@@ -133,9 +133,13 @@ def parse_answer(body):
 
 
 def per_line(body):
-    """Lines of a multi-answer reply (every non-empty line `#N …`, at least two), else None."""
+    """`#N …` lines of a multi-line reply with two of them or one letter-style answer, else None.
+    Other lines are ignored: #79 "#478 A\\n#483 A\\n\\n(note…)" became one written answer for #478 (#483 got none)."""
     lines = [line.strip() for line in (body or "").strip().splitlines() if line.strip()]
-    return lines if len(lines) > 1 and all(TARGETED.fullmatch(line) for line in lines) else None
+    targeted = [line for line in lines if TARGETED.fullmatch(line)]
+    if len(lines) > 1 and (len(targeted) > 1 or any(parse_answer(line)[1] != "custom" for line in targeted)):
+        return targeted
+    return None
 
 
 def answer_text(body, number):

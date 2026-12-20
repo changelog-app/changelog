@@ -75,6 +75,7 @@ struct BackupContent: View {
     .background { PebbleBackground() }
     .navigationTitle(didShare ? "Journal backup" : (page?.title ?? start.rawValue))
     .navigationBarTitleDisplayMode(.inline)
+    .pebbleInlineTitleColor()
     .navigationBarBackButtonHidden(busy != nil)
     .toolbar {
       if page != nil {

@@ -32,7 +32,7 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 | Row | ID | Chip | Subtitle | VoiceOver |
 |---|---|---|---|---|
 | Account | `settingsAccount` | `person.crop.circle` | The state's status text (section 4). While the account service loads: "Checking" | Label "Account", value = subtitle, hint "Opens account settings" |
-| Caregivers | `settingsCaregivers` | `person.2` | "Only you, on this iPhone". With `store.syncEnabled`: "Shared with Partner (practice)" | Label "Caregivers", value = subtitle |
+| Caregivers | `settingsCaregivers` | `person.2` | "Only you". With `store.syncEnabled`: "Shared with Partner (practice)" | Label "Caregivers", value = subtitle |
 
 - **Caregivers page:** content unchanged from #380.
 - **Loading:** the app root creates the account service once so enrolled members can resume practice sync without opening Settings. Disable the Account row and Copy diagnostics until the service exists.

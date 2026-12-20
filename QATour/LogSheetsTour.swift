@@ -27,7 +27,8 @@ extension QATourTests {
     for kind in ["Diaper", "Nursing"] {
       step("sheets-earlier-\(kind.lowercased())", flow: "log-sheets", restore: cancelLogOverlay) {
         try tapLogControl(app.buttons["log\(kind)"])
-        try tapLogControl(app.buttons["menuEarlier"])
+        let earlier = app.buttons["menuEarlier"]
+        try tapLogControl(earlier.exists ? earlier : app.buttons["Earlier…"])
         let value = element("whenStepper")
         try expect(value.waitForExistence(timeout: 10), "Earlier did not open the \(kind) sheet")
         try expectTime(value, startsWith: "Now")
