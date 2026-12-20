@@ -4,21 +4,6 @@ extension EnvironmentValues {
   @Entry var erasePhone: (@MainActor @Sendable () async throws -> Void)?
 }
 
-struct ErasePhoneButton: View {
-  var body: some View {
-    ErasePhoneControl { erase, busy, result in
-      if let erase {
-        Button("Erase this iPhone", role: .destructive, action: erase)
-          .buttonStyle(.bordered)
-          .controlSize(.large)
-          .disabled(busy)
-          .accessibilityIdentifier("erase-phone")
-        ErasePhoneStatus(busy: busy, result: result)
-      }
-    }
-  }
-}
-
 struct ErasePhoneStatus: View {
   let busy: Bool
   let result: String?

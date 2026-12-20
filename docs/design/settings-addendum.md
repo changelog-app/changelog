@@ -1,7 +1,7 @@
 # Pebble addendum: Settings
 
 Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that file.
-- **Replaces:** the Settings layout in §10 "Settings", and the row visuals in [`account-addendum.md`](account-addendum.md) §2. Account and Caregivers content and IDs are unchanged.
+- **Replaces:** the Settings layout in §10 "Settings" and the row visuals in [`account-addendum.md`](account-addendum.md) §2–3. Account and Caregivers now use grouped trays too (#500). IDs and confirmations stay unchanged.
 - **Adds:** the Sync with caregivers switch, a Customize section (Log buttons, Time shortcuts) and an automatic feed interval.
 - **Unchanged:** preference keys and values not listed here, backup contents, Copy diagnostics fields.
 

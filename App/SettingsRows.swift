@@ -162,6 +162,25 @@ struct SettingsChevron: View {
   .accessibilityValue(subtitle ?? "")
 }
 
+private struct SettingsActionStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var isEnabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    PebbleButtonStyle(drawsSurface: false).makeBody(configuration: configuration)
+      .opacity(isEnabled ? 1 : Pebble.Size.disabledOpacity)
+  }
+}
+
+@MainActor func settingsButton(
+  _ title: String, symbol: String, destructive: Bool = false, action: @escaping () -> Void
+) -> some View {
+  Button(role: destructive ? .destructive : nil, action: action) {
+    SettingsRow(title: "\(title)", symbol: symbol, destructive: destructive) {}
+  }
+  .buttonStyle(SettingsActionStyle())
+  .accessibilityLabel(title)
+}
+
 struct SettingsFootnote<Content: View>: View {
   @ViewBuilder let content: () -> Content
   @Environment(\.pebblePalette) private var palette

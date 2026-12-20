@@ -5,6 +5,13 @@ extension QuickLogScreenshotTests {
   func captureCaregivers(_ palette: Palette) throws -> [XCTAttachment] {
     let prefix = "caregiver-\(palette.rawValue)"
     let owner = try openCaregivers(palette, role: "owner")
+    let scroll = owner.scrollViews.firstMatch
+    let join = owner.buttons["caregiverJoin"]
+    XCTAssertTrue(join.waitForExistence(timeout: 10))
+    XCTAssertTrue(settled(join))
+    XCTAssertTrue(join.isHittable)
+    XCTAssertTrue(owner.buttons["caregiverCreate"].isHittable)
+    let home = try capture(owner, scroll: scroll, named: "\(prefix)-home", palette: palette)
     for id in ["caregiverCreate", "caregiverSubmit", "caregiverInvite"] {
       tapWhenEnabled(owner.buttons[id])
     }
@@ -12,14 +19,14 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(code.waitForExistence(timeout: 10))
     XCTAssertTrue(settled(code))
     XCTAssertTrue(owner.frame.contains(code.frame))
-    let scroll = owner.scrollViews.firstMatch
     let invite = try capture(owner, scroll: scroll, named: "\(prefix)-invite", palette: palette)
 
     let refresh = owner.buttons["caregiverRefresh"]
-    if !refresh.isHittable { scroll.swipeUp() }
+    for _ in 0..<4 where !refresh.isHittable { drag(scroll, from: 0.72, to: 0.38) }
     tapWhenEnabled(refresh)
     let remove = owner.buttons["caregiverRemove"]
     waitForLabel(remove, "Remove Partner", in: owner)
+    for _ in 0..<4 where !remove.isHittable { drag(scroll, from: 0.38, to: 0.72) }
     XCTAssertTrue(remove.isHittable)
     XCTAssertFalse(code.exists)
     let members = try capture(owner, scroll: scroll, named: "\(prefix)-members", palette: palette)
@@ -33,7 +40,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(guest.buttons["caregiverArchive"].isHittable)
     let choice = try capture(
       guest, scroll: guest.scrollViews.firstMatch, named: "\(prefix)-choice", palette: palette)
-    return [invite, members, choice]
+    return [home, invite, members, choice]
   }
 
   @MainActor

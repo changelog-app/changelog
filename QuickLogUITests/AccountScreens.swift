@@ -28,9 +28,13 @@ extension QuickLogScreenshotTests {
     let scroll = app.scrollViews.firstMatch
     XCTAssertTrue(element("accountStatus", in: app).waitForExistence(timeout: 10))
     XCTAssertEqual(element("accountStatus", in: app).label, "Not signed in")
+    revealAccountControl(signIn, in: scroll)
+    let explanation = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "No name or email")).firstMatch
+    XCTAssertTrue(explanation.waitForExistence(timeout: 10))
+    XCTAssertLessThanOrEqual(explanation.frame.maxY, signIn.frame.minY)
     shots.append(
       try capture(app, scroll: scroll, named: "account-\(mode)-signin", palette: palette))
-    revealAccountControl(signIn, in: scroll)
     signIn.tap()
     let delete = app.buttons["accountDelete"]
     XCTAssertTrue(delete.waitForExistence(timeout: 10))
@@ -74,6 +78,7 @@ extension QuickLogScreenshotTests {
           named: "account-\(palette.rawValue)-settings",
           palette: palette))
     }
+    revealAccountControl(account, in: app.scrollViews["settingsScroll"])
     account.tap()
     return shots
   }

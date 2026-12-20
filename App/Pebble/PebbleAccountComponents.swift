@@ -67,38 +67,6 @@ struct AccountCaption: View {
   }
 }
 
-struct AccountActionRow: View {
-  let title: String
-  let symbol: String
-  let identifier: String
-  var destructive = false
-  var caption: String?
-  var hint: String?
-  let action: () -> Void
-  @Environment(\.pebblePalette) private var palette
-  @Environment(\.isEnabled) private var isEnabled
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Pebble.Size.captionGap) {
-      Button(role: destructive ? .destructive : nil, action: action) {
-        AccountChipLabel(symbol: symbol, destructive: destructive) {
-          Text(title)
-            .font(.headline)
-            .multilineTextAlignment(.leading)
-            .foregroundStyle(destructive ? palette.destructiveText : palette.textPrimary)
-        }
-        .accountActionFrame()
-      }
-      .buttonStyle(PebbleButtonStyle(radius: Pebble.Size.AccountActionRow.radius))
-      .opacity(isEnabled ? 1 : Pebble.Size.disabledOpacity)
-      .accessibilityLabel(title)
-      .accessibilityHint(hint ?? "")
-      .accessibilityIdentifier(identifier)
-      if let caption { AccountCaption(text: caption) }
-    }
-  }
-}
-
 extension View {
   func accountActionFrame() -> some View {
     padding(.vertical, Pebble.Size.captionGap)

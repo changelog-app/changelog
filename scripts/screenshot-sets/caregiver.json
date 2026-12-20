@@ -5,15 +5,18 @@
     "App/CaregiverQA.swift",
     "App/CaregiverScanner.swift",
     "App/CaregiverSyncStatus.swift",
+    "App/CaregiversScreen+Exit.swift",
     "App/CaregiversScreen.swift",
     "QuickLogUITests/CaregiverScreens.swift"
   ],
   "light": [
+    "caregiver-light-home",
     "caregiver-light-invite",
     "caregiver-light-members",
     "caregiver-light-choice"
   ],
   "night": [
+    "caregiver-night-home",
     "caregiver-night-invite",
     "caregiver-night-members",
     "caregiver-night-choice"
