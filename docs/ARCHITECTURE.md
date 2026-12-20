@@ -419,7 +419,8 @@ four locks. A closed bump PR is not reopened for the same change set.
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
 as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL/red-main or
 Agent QA judge idea; 2026-12-17: #303 had none). Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
-≤300 chars; `#<source> …` when several wait, one per line for several);
+≤300 chars; `#<source> …` when several wait, one per line for several; other lines beside
+two `#N` lines or one `#N <letter>` line are ignored);
 reply wakes controller. Card
 emoji still count on next wake. Controller records one final `Recorded your
 choice: X` (or quoted `Recorded your answer`) receipt on the source issue and
