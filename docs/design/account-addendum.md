@@ -50,20 +50,17 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 
 - **Navigation:** pushed inside Settings' `NavigationStack`. Inline title "Account" and the system back button.
 - **Layout:** a `ScrollView` with 16 side margins and `PebbleBackground`. Top to bottom:
-  1. **Status card** (recessed, radius 34, padding 16 top, 18 sides, 18 bottom):
-     - A 40 pt chip with the state glyph.
-     - The status title (`cardTitle`): ID `accountStatus`, trait `.isHeader`. Its text is exactly the status text, because the QA tour reads it.
-     - The body (`rowSubtitle`, `textSecondary`), 10 below the title, as a separate element.
-  2. **Busy row or result banner**, when present, 10 to 12 below the card (section 5).
-  3. **State content** (section 4). Blocks are 20 apart. Captions sit 8 below their row.
+  1. **Status tray:** state chip, "Account" and trailing status value. Keep `accountStatus` and `.isHeader` on the exact status text. Detail follows as a footnote.
+  2. **Busy row or result banner**, when present (section 5).
+  3. **State content** (section 4). Follow [Settings §3–4](settings-addendum.md) for grouped trays, row metrics and spacing. Earlier mockups predate #500.
 
 ### Components
 
 | Component | Spec |
 |---|---|
-| Info tray | `sectionHeader` title, then a recessed tray (radius 34, vertical padding 4). Rows: min height 66, padding 10 / 16, 34 pt chip aligned to the first line, title `rowTitle`, subtitle `rowSubtitle` `textSecondary`. `separator` inset 62. Not interactive. Each row is one VoiceOver element (`.combine`) |
-| Action row | A raised group (`.pebbleRaised(radius: 22)`) holding one `Button`. Min height 56, padding 8 top and bottom, 12 leading, 14 trailing, 34 pt chip, 12 gap, title `.headline`. No chevron. Destructive rows color the title and chip glyph with `destructiveText`; the chip fill stays `chipFill` |
-| Caption | `rowSubtitle` in `textSecondary`, 8 below the row, inset 10. Centered only under the Apple button |
+| Info tray | `SettingsTray` with noninteractive `SettingsRow`s. Each row is one VoiceOver element (`.combine`). Confirmation sheets keep their recessed info trays. |
+| Action row | Full-row button, no chevron. Destructive rows use `destructiveText` for title and chip glyph. |
+| Caption | `SettingsFootnote` below the tray or Apple button |
 | Apple button | The existing `AppleSignInControl` (`ASAuthorizationAppleIDButton(type: .signIn)`). See below |
 | Busy row | `ProgressView()` plus a label (`rowSubtitle` Semibold, `textSecondary`). Min height 44, gap 10. ID `accountBusy` |
 | Result banner | The saved and failed banner component from §11, placed in the page instead of floating. Raised, radius 22, min height 56, padding 8 top and bottom, 16 leading, 10 trailing. Icon 22: `checkmark.circle` for success, `exclamationmark.circle` for failure, `info.circle` for a cancel. Title `bannerTitle`, subtitle `bannerSubtitle`. ID `accountResult`, whose accessibility label is the full message: title and subtitle joined with a space |
@@ -103,8 +100,8 @@ Rows in this order:
 | `iphone` | Your journal stays on this iPhone | Signing out or deleting your account keeps it, unless you choose to erase it. |
 | `eye.slash` | No name or email | Changelog doesn't ask Apple for them. |
 
-- **Apple button:** 16 below the tray (`accountSignIn`).
-- **Caption** under the button, centered: "You can sign out or delete your account at any time."
+- **Apple button:** below the tray at every text size (`accountSignIn`, [owner choice A](https://github.com/changelog-app/changelog/issues/500#issuecomment-7894629875)).
+- **Footnote** under the button: "You can sign out or delete your account at any time."
 - **Accuracy:** the third row is true because `requestedScopes = []` (`AppleAccountAuthorization.swift`). If scopes are ever added, change the row.
 
 ### Signed in: action rows
@@ -131,7 +128,7 @@ Sign out has no confirmation, as in #380.
 
 | Action | Busy label | Success banner (title / subtitle) | Failure banner | Cancel banner |
 |---|---|---|---|---|
-| Sign in | Signing in | None: the status card changes. Announce "Signed in with Apple." | Couldn't sign in. Try again. | Sign in canceled. Nothing changed. |
+| Sign in | Signing in | None: the status value changes. Announce "Signed in with Apple." | Couldn't sign in. Try again. | Sign in canceled. Nothing changed. |
 | Sign out | Signing out | Signed out. / Your journal is still on this iPhone. | Couldn't finish signing out. Try again. | n/a |
 | Delete, switch off | Deleting your account | Account deleted. / Your journal is still on this iPhone. | Couldn't finish deleting your account. Try again. | Deletion canceled. Nothing was deleted. |
 | Delete, switch on | Deleting your account | Account deleted. / The journal was erased from this iPhone. | Same | Same |
@@ -278,14 +275,14 @@ The Apple button's colors are Apple's. At night it is the brightest element on t
 
 ### Targets
 - Everything tappable is at least 44 × 44.
-- Settings rows are 64 tall, action rows 56, the Apple button 44 to 92, and the delete button 60.
+- Settings and Account rows are at least 64 tall, the Apple button 44 to 92, and the sheet's delete button 60.
 
 ### Dynamic Type (accessibility sizes)
 
 | Element | Change |
 |---|---|
-| Status card | The chip sits above the title; the body wraps |
-| Signed out | The Apple button and its caption move directly under the status card, before "What an account does" (frame "Signed out, AX5") |
+| Status row | The chip, title and status value stack; the footnote wraps |
+| Signed out | The Apple button and footnote stay below "What an account does" |
 | Info tray rows | The chip sits above the text |
 | Action and Settings rows | The chip sits above the title, the title wraps, and the chevron stays trailing |
 | Delete and Erase sheets | The confirm button isn't pinned; it follows the content (frame "Delete sheet, AX5") |
@@ -294,7 +291,7 @@ The Apple button's colors are Apple's. At night it is the brightest element on t
 Test at AX5 on the smallest supported iPhone.
 
 ### VoiceOver
-- **Status title** (`accountStatus`) is a header. The body is a separate element after it.
+- **Status value** (`accountStatus`) is a header. The footnote is a separate element after it.
 - **Info rows** are combined elements and aren't buttons.
 - **Action rows** are buttons labelled with their title. Hints are listed in section 4.
 - **Busy and result messages** are each announced once (section 5).

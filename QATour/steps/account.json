@@ -15,10 +15,12 @@
   "light:account-recovery-retry",
   "light:account-recovery-unconfirmed",
   "light:account-settings",
-  "light:account-sign-in",
   "light:account-sign-in-failed",
   "light:account-sign-out",
+  "light:account-signed-in",
   "light:account-signed-out",
   "light:account-signing-in",
-  "light:account-unavailable"
+  "light:account-unavailable",
+  "night:account-signed-in",
+  "night:account-signed-out"
 ]

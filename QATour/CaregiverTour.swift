@@ -27,10 +27,21 @@ extension QATourTests {
   }
 
   @MainActor
+  private func caregiverHome() {
+    step("caregiver-home", flow: "caregivers") {
+      openCaregivers()
+      XCTAssertTrue(app.buttons["caregiverCreate"].waitForExistence(timeout: 5))
+      XCTAssertTrue(app.buttons["caregiverJoin"].isHittable)
+    }
+  }
+
+  @MainActor
   private func syncStatus(at mode: Mode) {
     launchCaregivers(mode, role: "owner", extra: ["-qaSyncOutage", "YES"])
+    let captureHome = mode == .light || mode == .night
+    if captureHome { caregiverHome() }
     step("caregiver-sync-outage", flow: "caregivers") {
-      openCaregivers()
+      if !captureHome { openCaregivers() }
       press(app.buttons["caregiverCreate"])
       press(app.buttons["caregiverSubmit"])
       press(app.buttons["caregiverSyncStatus"])
@@ -139,7 +150,9 @@ extension QATourTests {
     pressSettingsRow("settingsCaregivers")
     XCTAssertTrue(app.navigationBars["Caregivers"].waitForExistence(timeout: 5))
   }
+}
 
+extension QATourTests {
   @MainActor
   private func ownerInvite(mode: Mode) {
     let quickExpiry = mode == .dark

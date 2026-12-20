@@ -31,7 +31,7 @@ struct AccountScreen: View {
   @Binding var busy: Bool
   @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.dynamicTypeSize) private var typeSize
+  private typealias Size = Pebble.Size.SettingsGroup
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.AppleButton.height
   @State private var confirmation: AccountConfirmation?
@@ -42,9 +42,9 @@ struct AccountScreen: View {
   @State private var failureCount = 0
 
   var body: some View {
-    SettingsPage(title: "Account", spacing: Pebble.Size.accountBlockGap) {
+    SettingsPage(title: "Account", spacing: Size.sectionGap) {
       VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapToday) {
-        AccountStatusCard(state: account.state)
+        AccountStatusSection(state: account.state)
         if let busyLabel {
           HStack(spacing: Pebble.Size.BusyRow.gap) {
             ProgressView().accessibilityHidden(true)
@@ -74,74 +74,79 @@ struct AccountScreen: View {
 
   @ViewBuilder private var stateContent: some View {
     switch account.state {
-    case .notConfigured: EmptyView()
+    case .notConfigured, .recoveryUnavailable: EmptyView()
     case .signedOut:
-      VStack(spacing: Pebble.Spacing.screenMargin) {
-        if typeSize.isAccessibilitySize {
-          appleSignIn
-          accountInfo
-        } else {
-          accountInfo
-          appleSignIn
-        }
-      }
+      accountInfo
+      appleSignIn
     case .signedIn:
       let caption = "If you sign out, your journal stays on this iPhone."
-      AccountActionRow(
-        title: "Sign out", symbol: "rectangle.portrait.and.arrow.right",
-        identifier: "accountSignOut",
-        caption: caption, hint: caption
-      ) { run(.signOut) }
+      actionSection("On this iPhone", caption: caption) {
+        settingsButton("Sign out", symbol: "rectangle.portrait.and.arrow.right") { run(.signOut) }
+          .accessibilityHint(caption)
+          .accessibilityIdentifier("accountSignOut")
+      }
       deleteButton(allowErase: true, retrying: false)
     case .deletionRecovery(let confirmed, let eraseRequested, let canRetryRemote):
       recovery(confirmed: confirmed, eraseRequested: eraseRequested, canRetryRemote: canRetryRemote)
-    case .recoveryUnavailable:
-      AccountCaption(
-        text:
-          "If this keeps showing, copy diagnostics in Settings and include them when you report it."
-      )
     }
   }
 
   private var accountInfo: some View {
-    AccountInfoTray(title: "What an account does") {
-      AccountInfoRow(
-        symbol: "person.2", title: "Needed for sharing, later",
-        subtitle: "Sharing the log with a partner comes in a later update.")
-      AccountInfoSeparator()
-      AccountInfoRow(
-        symbol: "iphone", title: "Your journal stays on this iPhone",
-        subtitle: "Signing out or deleting your account keeps it, unless you choose to erase it.")
-      AccountInfoSeparator()
-      AccountInfoRow(
-        symbol: "eye.slash", title: "No name or email",
-        subtitle: "Changelog doesn't ask Apple for them.")
+    SettingsTray(title: "What an account does") {
+      SettingsRow(
+        title: "Needed for sharing, later", symbol: "person.2",
+        subtitle: "Sharing the log with a partner comes in a later update."
+      ) {}
+      .accessibilityElement(children: .combine)
+      SettingsRow(
+        title: "Your journal stays on this iPhone", symbol: "iphone",
+        subtitle: "Signing out or deleting your account keeps it, unless you choose to erase it."
+      ) {}
+      .accessibilityElement(children: .combine)
+      SettingsRow(
+        title: "No name or email", symbol: "eye.slash",
+        subtitle: "Changelog doesn't ask Apple for them."
+      ) {}
+      .accessibilityElement(children: .combine)
     }
   }
 
   private var appleSignIn: some View {
     let height = min(
       Pebble.Size.AppleButton.maxHeight, max(Pebble.Size.AppleButton.minHeight, signInHeight))
-    return VStack(spacing: Pebble.Size.captionGap) {
+    return VStack(alignment: .leading, spacing: Size.footnoteGap) {
       AppleSignInControl(style: mode == .light ? .black : .white, cornerRadius: height / 2) {
         run(.signIn)
       }
       .id(mode == .light)
       .frame(maxWidth: .infinity)
       .frame(height: height)
-      AccountCaption(text: "You can sign out or delete your account at any time.", centered: true)
+      SettingsFootnote { Text("You can sign out or delete your account at any time.") }
+    }
+  }
+
+  private func actionSection<Rows: View>(
+    _ title: LocalizedStringKey, caption: String, @ViewBuilder rows: @escaping () -> Rows
+  ) -> some View {
+    VStack(alignment: .leading, spacing: Size.footnoteGap) {
+      SettingsTray(title: title, rows: rows)
+      SettingsFootnote { Text(caption) }
     }
   }
 
   private func deleteButton(allowErase: Bool, retrying: Bool) -> some View {
-    AccountActionRow(
-      title: retrying ? "Retry account deletion" : "Delete account", symbol: "trash",
-      identifier: retrying ? "retryAccountDelete" : "accountDelete", destructive: true,
+    actionSection(
+      "Account deletion",
       caption: retrying
         ? "Apple will ask you to confirm it's you."
-        : "Deletes your account and any shared logs you own.",
-      hint: "Opens a summary before anything is deleted"
-    ) { confirmation = .delete(allowErase: allowErase, retrying: retrying) }
+        : "Deletes your account and any shared logs you own."
+    ) {
+      settingsButton(
+        retrying ? "Retry account deletion" : "Delete account", symbol: "trash", destructive: true
+      ) { confirmation = .delete(allowErase: allowErase, retrying: retrying) }
+      .accessibilityHint("Opens a summary before anything is deleted")
+      .accessibilityIdentifier(retrying ? "retryAccountDelete" : "accountDelete")
+    }
   }
 
   @ViewBuilder private func recovery(
@@ -149,25 +154,33 @@ struct AccountScreen: View {
   ) -> some View {
     if !confirmed && canRetryRemote {
       deleteButton(allowErase: eraseRequested, retrying: true)
-      AccountActionRow(
-        title: "Sign out on this iPhone", symbol: "rectangle.portrait.and.arrow.right",
-        identifier: "recoverySignOut"
-      ) { run(.recoverySignOut) }
+      SettingsTray(title: "On this iPhone") {
+        settingsButton("Sign out on this iPhone", symbol: "rectangle.portrait.and.arrow.right") {
+          run(.recoverySignOut)
+        }
+        .accessibilityIdentifier("recoverySignOut")
+      }
     } else {
       let detail = "This step does not erase or restore journal entries."
-      AccountActionRow(
-        title: "Clear account data", symbol: "iphone",
-        identifier: "accountKeepJournals",
+      actionSection(
+        "On this iPhone",
         caption: confirmed
           ? detail : "\(detail) Apple will ask you to verify the account that asked for deletion."
-      ) { run(.finishLocally(erase: false, remoteConfirmed: confirmed)) }
+      ) {
+        settingsButton("Clear account data", symbol: "iphone") {
+          run(.finishLocally(erase: false, remoteConfirmed: confirmed))
+        }
+        .accessibilityIdentifier("accountKeepJournals")
+      }
     }
     if eraseRequested {
-      AccountActionRow(
-        title: "Erase the journal from this iPhone", symbol: "trash",
-        identifier: "accountLocalErase",
-        destructive: true, caption: "You asked to erase it when you deleted your account."
-      ) { confirmation = .localErase(remoteConfirmed: confirmed) }
+      actionSection("Journal", caption: "You asked to erase it when you deleted your account.") {
+        settingsButton("Erase the journal from this iPhone", symbol: "trash", destructive: true) {
+          confirmation = .localErase(remoteConfirmed: confirmed)
+        }
+        .accessibilityHint("Asks before erasing the journal from this iPhone")
+        .accessibilityIdentifier("accountLocalErase")
+      }
     }
   }
 
@@ -205,7 +218,7 @@ struct AccountScreen: View {
   }
 }
 
-private struct AccountStatusCard: View {
+private struct AccountStatusSection: View {
   let state: AccountState
   @Environment(\.pebblePalette) private var palette
 
@@ -239,17 +252,28 @@ private struct AccountStatusCard: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Pebble.Size.AccountStatusCard.bodyTopGap) {
-      AccountChipLabel(symbol: symbol, size: Pebble.Size.AccountStatusCard.chip) {
-        Text(state.statusText)
-          .font(Pebble.TypeStyle.cardTitle)
-          .accessibilityAddTraits(.isHeader)
-          .accessibilityIdentifier("accountStatus")
+    VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.footnoteGap) {
+      SettingsTray(title: "Status") {
+        SettingsRow(
+          title: "Account", symbol: symbol, stackTrailing: true, titleIsDecorative: true
+        ) {
+          Text(state.statusText)
+            .font(.body)
+            .foregroundStyle(palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("accountStatus")
+        }
       }
-      Text(detail).font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
+      SettingsFootnote { Text(detail) }
+      if case .recoveryUnavailable = state {
+        SettingsFootnote {
+          Text(
+            "If this keeps showing, copy diagnostics in Settings and include them when you report it."
+          )
+        }
+      }
     }
-    .padding(Pebble.Size.AccountStatusCard.padding)
-    .pebbleRecessed(radius: Pebble.Size.AccountStatusCard.radius)
   }
 }
 
