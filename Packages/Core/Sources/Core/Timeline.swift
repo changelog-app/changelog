@@ -156,6 +156,8 @@ public struct Timeline: Sendable {
 
   func startSide(for id: UUID) -> Side? { records[id]?.startSide }
 
+  func recordedStart(for id: UUID) -> Date? { records[id]?.root.date }
+
   func correctionTarget(_ id: UUID) -> (value: Entry, hidden: Bool)? {
     records[id].map { ($0.value, $0.hidden) }
   }
@@ -181,7 +183,7 @@ public struct Timeline: Sendable {
 
 extension Timeline {
   /// §3.4: nursing and pump transitions check the projection by session ID, not file order.
-  /// A stop before the start is kept (§3.3 clamps it); a closed session writes nothing.
+  /// A closed session writes nothing. Journal checks local write times separately.
   func transition(_ kind: CareEvent.Kind) throws -> AppendOutcome? {
     switch kind {
     case .nursingStart where openSessions.contains(where: { $0.kind == .nursing }):

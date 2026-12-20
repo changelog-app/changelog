@@ -22,17 +22,20 @@ extension QATourTests {
     checkWhenSheet("nursing-past", kind: "nursing", section: "Ended", segment: "Past feed")
     checkWhenSheet("pump-start", kind: "pump", section: "Started")
     checkWhenSheet("pump-past", kind: "pump", section: "Ended", segment: "Past pump")
+    if mode == .light || mode == .night { captureWhenStates() }
     if mode == .ax5 { return }
     for kind in ["Diaper", "Nursing"] {
       step("sheets-earlier-\(kind.lowercased())", flow: "log-sheets", restore: cancelLogOverlay) {
         try tapLogControl(app.buttons["log\(kind)"])
-        try tapLogControl(app.buttons["menuEarlier"])
+        let earlier = app.buttons["menuEarlier"]
+        try tapLogControl(earlier.exists ? earlier : app.buttons["Earlier…"])
         let value = element("whenStepper")
         try expect(value.waitForExistence(timeout: 10), "Earlier did not open the \(kind) sheet")
         try expectTime(value, startsWith: "Now")
       }
     }
     if mode == .light {
+      checkWhenLimit()
       savePastFeed(arguments: arguments)
       saveBackdatedLogs()
       savePickedClockTime()
@@ -150,17 +153,69 @@ extension QATourTests {
       let earlier = app.buttons["whenEarlier"]
       let later = app.buttons["whenLater"]
       try expectTime(value, startsWith: "Now")
+      try expect(earlier.exists, "Missing earlier button")
       try expect(later.exists, "Missing later button")
+      XCTAssertEqual(earlier.label, "5 minutes earlier")
+      XCTAssertEqual(later.label, "5 minutes later")
+      if mode == .ax5 {
+        XCTAssertLessThan(earlier.frame.minY, later.frame.minY, "Minus should be above plus")
+      } else {
+        XCTAssertLessThan(earlier.frame.minX, later.frame.minX, "Minus should be left of plus")
+      }
       XCTAssertFalse(later.isEnabled, "Can move into the future from Now")
       for _ in 0..<3 { try tapLogControl(earlier) }
       try expectTime(value, startsWith: "15 minutes ago")
       try tapLogControl(later)
       try expectTime(value, startsWith: "10 minutes ago")
       try tapLogControl(earlier)
+      try expectTime(value, startsWith: "15 minutes ago")
       try tapLogControl(value)
       let wheel = app.pickerWheels.firstMatch
       try expect(wheel.waitForExistence(timeout: 10), "Inline time wheel did not open")
       if mode == .ax5 { try revealLogControl(wheel) }
+    }
+  }
+
+  @MainActor
+  private func captureWhenStates() {
+    for (id, backdated) in [("sheets-when-now", false), ("sheets-when-15", true)] {
+      step(id, flow: "log-sheets", restore: cancelLogOverlay) {
+        try openLogPicker()
+        try tapLogControl(app.buttons["logPicker.bottle"])
+        let value = element("whenStepper")
+        try revealLogControl(value)
+        if backdated {
+          try chooseFifteenMinutesAgo()
+        } else {
+          try expectTime(value, startsWith: "Now")
+        }
+        let later = app.buttons["whenLater"]
+        try revealLogControl(later)
+        XCTAssertEqual(later.isEnabled, backdated)
+      }
+    }
+  }
+
+  @MainActor
+  private func checkWhenLimit() {
+    step("sheets-when-limit", flow: "log-sheets", restore: cancelLogOverlay) {
+      try openLogPicker()
+      try tapLogControl(app.buttons["logPicker.bottle"])
+      let value = element("whenStepper")
+      try tapLogControl(value)
+      let minute = app.pickerWheels.element(boundBy: 1)
+      try revealLogControl(minute)
+      // At 2:26 PM, 2:27 PM resolves to yesterday, one minute inside the 24-hour window.
+      minute.adjust(toPickerWheelValue: "27")
+      try expectTime(value, startsWith: "23 hours 59 minutes ago")
+      try tapLogControl(value)
+      let reason = app.staticTexts["Choose a time within the last 24 hours."]
+      try expect(reason.exists, "Missing 24-hour limit reason")
+      let earlier = app.buttons["whenEarlier"]
+      try expect(earlier.exists, "Missing earlier button at limit")
+      XCTAssertFalse(earlier.isEnabled, "Can step past the 24-hour limit")
+      try tapLogControl(app.buttons["whenLater"])
+      try expectTime(value, startsWith: "23 hours 54 minutes ago")
     }
   }
 

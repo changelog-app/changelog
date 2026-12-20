@@ -50,6 +50,8 @@ struct PebblePalette {
   let stopLabel: Color
   let destructiveText: Color
   let estimateOutline: Color
+  let radialScrim: Color
+  let radialChipOutline: Color
   let tabInactive: Color
   let tabSelected: Color
   let tabSelectedFill: Color
@@ -84,6 +86,8 @@ struct PebblePalette {
     stopLabel: Color(rgb: 0xFFFFFF),
     destructiveText: Color(rgb: 0x9A4C1C),
     estimateOutline: Color(rgb: 0x957F62),
+    radialScrim: Color(rgb: 0xF6EBD9, opacity: 0.9019607843137255),
+    radialChipOutline: Color(rgb: 0x8A7457),
     tabInactive: Color(rgb: 0x62513C),
     tabSelected: Color(rgb: 0x2E2418),
     tabSelectedFill: Color(rgb: 0x2E2418, opacity: 0.08),
@@ -112,6 +116,8 @@ struct PebblePalette {
     stopLabel: Color(rgb: 0x2A1A06),
     destructiveText: Color(rgb: 0xF2B565),
     estimateOutline: Color(rgb: 0x756650),
+    radialScrim: Color(rgb: 0x1A150F, opacity: 0.9019607843137255),
+    radialChipOutline: Color(rgb: 0x857560),
     tabInactive: Color(rgb: 0xC2B29C),
     tabSelected: Color(rgb: 0xF5EADB),
     tabSelectedFill: Color(rgb: 0xFFF0DC, opacity: 0.10),
@@ -140,6 +146,8 @@ struct PebblePalette {
     stopLabel: Color(rgb: 0xF0AC68),
     destructiveText: Color(rgb: 0xF0AC68),
     estimateOutline: Color(rgb: 0x7C5634),
+    radialScrim: Color(rgb: 0x000000, opacity: 0.9411764705882353),
+    radialChipOutline: Color(rgb: 0x7F5227),
     tabInactive: Color(rgb: 0xA87244),
     tabSelected: Color(rgb: 0xE8A15E),
     tabSelectedFill: Color(rgb: 0xE8A15E, opacity: 0.10),
@@ -252,6 +260,7 @@ extension Pebble.Size {
   }
 
   enum UnitToggle {
+    static let selectedStroke: CGFloat = 1.5
     static let visualHeight: CGFloat = 36
     static let hitHeight: CGFloat = 44
     static let padding: CGFloat = 3

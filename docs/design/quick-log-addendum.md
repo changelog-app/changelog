@@ -38,6 +38,7 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 | D18 | Undo of an open start and the past-feed write are implementer checks (section 12, Q6 and Q7) | owner, chat 2026-12-19 |
 | D19 | Diaper and Nursing menus end with "Earlier…", which opens the sheet | owner, chat 2026-12-19 |
 | D20 | Ring style **T2 "Slim band"**: 10 pt notched band, text-only segments ("Wet", "120", "15m"), the choice filled, no circles. Not chosen: T1 hairline, T3 text on arc. Comparison: `mockups/quick-log/radial-compare.png` | owner, chat 2026-12-19 |
+| D21 | WHEN stepper: − moves earlier; + moves later. Replaces the original §4.1 mapping | owner, chat 2026-12-20 ([#493](https://github.com/changelog-app/changelog/issues/493)) |
 
 **Order and D9.** Settings §7 lets people order the buttons. Slots are pairs in that order (1–2, 3–4); D9 applies within those rows (section 5.1).
 
@@ -62,10 +63,9 @@ One motion: press a log button on Today, hold, drag onto a segment of ring 1, op
 | Commit | On release. The readout (section 3.7) says exactly what release does |
 | Off when | VoiceOver or Switch Control runs; the journal isn't `.ready`; the button is disabled |
 
-**Tap vs menu (Q9).** Diaper, Nursing and Pump use SwiftUI `Menu`, which owns its long-press. Implementer's call:
-- wrap the slot in a `UIButton` (`showsMenuAsPrimaryAction = true`) with a `UILongPressGestureRecognizer` the menu's interaction waits on; or
-- replace the `Menu` with a `Button` that shows the same items as a popover.
-Keep the menu items and identifiers (`logDiaper`, `logNursing`, `logPump`).
+**Tap vs menu (Q9).** Diaper, Nursing and Pump use `UIButton` with
+`showsMenuAsPrimaryAction`. The menu gesture waits for the radial hold to fail.
+Tap keeps the existing items and identifiers (`logDiaper`, `logNursing`, `logPump`).
 
 ### 3.2 Rings per kind
 
@@ -200,18 +200,18 @@ Run `CorrectionValidator` rules before showing a ring:
 
 ### 4.1 WHEN stepper (D8)
 
-Same shell as the amount stepper (pump §9).
+Same shell as the amount stepper (pump §9). Sheet mockups predate D21; simulator screenshots show the current order.
 
 | Part | Spec |
 |---|---|
 | Section label | `sectionHeader` 13: "WHEN" (instant kinds), "STARTED" (timer start), "ENDED" (finished feed or pump) |
 | Row | Recessed, radius 34, height 84, padding 14 |
-| Buttons | Raised 56 pt circles, `minus` / `plus` 22 with a "5" (10 Bold) under the glyph. + = 5 min earlier, − = 5 min later. `.buttonRepeatBehavior(.enabled)` |
+| Buttons | Raised 56 pt circles, `minus` / `plus` 22 with a "5" (10 Bold) under the glyph. Left − moves 5 min earlier; right + moves 5 min later. `.buttonRepeatBehavior(.enabled)` |
 | Value | "15 min ago", 28 Bold rounded, `textPrimary`, `.monospacedDigit()`. "Now" at 0. From 60: "1 h 5 min ago" |
 | Detail | Under the value, `subheadline.weight(.semibold)`, `textSecondary`: "2:26 PM" / "Timer from 2:36 PM" / "2:11 to 2:26 PM" (past pump: end − duration to end). Refresh each minute (`TimelineView(.everyMinute)`) |
-| Default | Now. − is off (opacity 0.38) at Now |
+| Default | Now. + is off (opacity 0.38) at Now |
 | Any time | Tap the value: inline wheel `DatePicker(.hourAndMinute)` under the row, last 24 hours, not in the future. The value gets the selected-chip style (`chipFill`, 1.5 pt `chipGlyph`) while the wheel shows. Wheel times off the 5-minute grid are fine |
-| Limits | At 24 h or a validation limit (section 3.10), + turns off. The wheel stops before an overlap. Show the reason below the row with `exclamationmark.circle`: "Earlier overlaps the feed that ended 3:04 AM." |
+| Limits | − turns off when the next step would pass 24 h or a validation limit (section 3.10). The wheel stops before an overlap. Show the reason below the row with `exclamationmark.circle`: "Earlier overlaps the feed that ended 3:04 AM." |
 | Δ base | Stepper offsets use save time − Δ. Wheel picks keep the chosen clock time |
 | Step | Fixed 5 min (D14) |
 
@@ -332,15 +332,16 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
     - Nursing: "Start left side", "Start right side", "Start both sides".
     - Pump: "Log pump, 90 milliliters" per preset.
     - Stop nursing / Stop pumping: "Stop, ended 5 minutes ago" per valid shortcut.
-  - Earlier times: menus' "Earlier…" (4.4) and the sheets' stepper.
+  - Radial phase: named actions include the same 5, 15 and 30 minute options.
+    The "Earlier…" menus and WHEN stepper belong to the sheets phase (§4).
 - **Voice Control:** names unchanged. "Long press Diaper" opens the ring but can't drag; "Show actions" lists the actions above.
-- **WHEN stepper:** one adjustable element. Label "When" ("Started", "Ended"), value "15 minutes ago, 2:26 PM". Swipe up = 5 min earlier. Double-tap opens the wheel. A limit is read as a hint: "Earlier overlaps the feed that ended 3:04 AM".
+- **WHEN stepper:** VoiceOver focuses one adjustable element. Label "When" ("Started", "Ended"), value "15 minutes ago, 2:26 PM". Swipe up for 5 min later; swipe down for 5 min earlier. Double-tap to open the wheel. A limit is read as a hint: "Earlier overlaps the feed that ended 3:04 AM". Outside VoiceOver, the buttons retain their directional labels: "5 minutes earlier" and "5 minutes later".
 - **Announcements** after commit: the banner text plus the time ("Wet diaper saved, 15 minutes ago").
 
 ### Dynamic Type
 
 - Ring at AX sizes: section 3.3 AX column (radii × 1.42, labels 23 / 21); the ring opens down from rows near the top.
-- Stepper at AX sizes: value and time on top (36 / 28), then "− 5" and "+ 5" as two full-width 64 pt capsules (`sheets-light.png` frame 7). The sheet goes to `.large`.
+- Stepper at AX sizes: value and time on top (36 / 28), then "− 5" (earlier) above "+ 5" (later). Both capsules are full-width and 64 pt tall. The sheet goes to `.large`.
 - Log buttons at AX sizes: 5.3.
 - Check AX5 on the smallest iPhone with both timers running.
 
@@ -428,7 +429,9 @@ Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15 min ago
 
 ## 12. Implementation notes
 
-- **QA tour:** add `QATour/steps/radial.json` and a sheets step for the flows here; replace the flow's probe. XCUITest drives the ring with `XCUICoordinate.press(forDuration: 0.5, thenDragTo:)`.
+- **QA tour:** `QATour/steps/radial.json` registers ring flows, hub cancel and Undo
+  for backdated entries and open starts. XCUITest drives the ring with
+  `XCUICoordinate.press(forDuration: 0.5, thenDragTo:)`. Sheets are a separate phase.
 - **Tests:** placement is pure geometry. Unit-test 3.3 with the four default origins, one full-width origin and an AX origin. Hit testing: hub, each zone, the 106/114 hysteresis, the end slop. Layout: 5.1 for every hidden set and a custom order.
 - **Identifiers:** `radialSegment.<kind>.<value>` (`radialSegment.diaper.wet`, `radialSegment.time.15`), `radialReadout`, `whenStepper`, `whenEarlier`, `whenLater`, `menuEarlier`, `logAnything`, `logPicker.<kind>`, `bannerUndo`, `bannerEdit`.
 - **ADR:** none for the UI. D15 keeps ADR 0002 unchanged.
@@ -437,9 +440,9 @@ Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15 min ago
 
 | # | Check | Default if unclear |
 |---|---|---|
-| Q6 | Undo of a ring-started nursing or pump session: `.correction(entryID:, replacement: nil)` on an open start, or a new undo kind. Check `CorrectionValidator` | Don't add a `CareEvent.Kind`; prove the correction path first |
+| Q6 | Undo an open radial start with `.correction(entryID:, replacement: nil)` | No new `CareEvent.Kind` |
 | Q7 | The past-feed sheet writes a start and a stop. Write both in one journal commit, so a failure never leaves an open feed | One commit |
-| Q9 | Long-press on `Menu`-based buttons: wrap in `UIButton` (`showsMenuAsPrimaryAction`) with a long-press recognizer the menu waits on, or a `Button` with a popover (3.1) | The `UIButton` wrap; keep identifiers |
+| Q9 | `UIButton` menu waits for the long-press recognizer (§3.1) | Keep tap items and identifiers |
 
 ## Files
 

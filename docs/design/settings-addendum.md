@@ -7,6 +7,10 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 
 **Status: confirmed by the owner 2026-12-19.** Variant B "Grouped trays". Decisions are in section 1.
 
+**Rollout:** Grouped trays ship in #459. Sync with caregivers waits for the
+[two-phone trial and real-entry sharing](../sync-rollout.md). Customize waits
+for radial quick log. Neither section 7 nor section 8 ships in #459.
+
 **Mockups:** in `mockups/settings/`. iPhone 17 Pro, 402 × 874 pt at 3x. "Whole page" frames are scroll captures, taller than the screen. Synthetic data only: 9:41 AM (light, dark), 3:12 AM (night); not signed in; sync off; estimate on, automatic; night palette automatic; mL and kg, cm; version 1.0 (1423).
 
 <img src="mockups/settings/settings-light-screen.png" width="170"> <img src="mockups/settings/settings-night-screen.png" width="170"> <img src="mockups/settings/log-buttons-light.png" width="170"> <img src="mockups/settings/time-shortcuts-light.png" width="170">
@@ -315,7 +319,7 @@ The Sync off-while-sharing confirmation reuses the #408 Leave copy.
 
 ## 12. Tests and QA tour
 
-- **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, night, ax5). The erase steps keep `erase-phone`, now in Data.
+- **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, night, ax5). The erase steps show the Data row (`erase-phone`), dialog, result, then the empty Timeline.
 - **New steps:** `light:settings-log-buttons`, `night:settings-log-buttons`, `ax5:settings-log-buttons`, `light:settings-time-shortcuts`, `night:settings-time-shortcuts`, `light:settings-sync-off`.
 - **`QATour/SettingsTour.swift`:** `feedInterval` and `nightPalette` stay menu buttons; add Automatic to the interval walk.
 - **UI tests:** `settingsExport` and `settingsRestore` keep their IDs (`QuickLogUITests/BackupScreens.swift`).

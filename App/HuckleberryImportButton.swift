@@ -12,20 +12,26 @@ struct HuckleberryImportButton: View {
   }
 
   var body: some View {
-    SettingsAction("Import from Huckleberry", symbol: "square.and.arrow.down", action: choose)
-      .accessibilityIdentifier("huckleberryImport")
-      .fileImporter(isPresented: $choosingCSV, allowedContentTypes: [.commaSeparatedText]) {
-        switch $0 {
-        case .success(let url): sheet = Selection(source: .file(url))
-        case .failure(let error):
-          if (error as? CocoaError)?.code != .userCancelled {
-            sheet = Selection(source: .unreadable)
-          }
+    Button(action: choose) {
+      SettingsRow(title: "Import from Huckleberry", symbol: "square.and.arrow.down") {
+        SettingsChevron()
+      }
+    }
+    .buttonStyle(PebbleButtonStyle(drawsSurface: false))
+    .accessibilityLabel("Import from Huckleberry")
+    .accessibilityIdentifier("huckleberryImport")
+    .fileImporter(isPresented: $choosingCSV, allowedContentTypes: [.commaSeparatedText]) {
+      switch $0 {
+      case .success(let url): sheet = Selection(source: .file(url))
+      case .failure(let error):
+        if (error as? CocoaError)?.code != .userCancelled {
+          sheet = Selection(source: .unreadable)
         }
       }
-      .sheet(item: $sheet) { sheet in
-        HuckleberryImportSheet(store: store, source: sheet.source)
-      }
+    }
+    .sheet(item: $sheet) { sheet in
+      HuckleberryImportSheet(store: store, source: sheet.source)
+    }
   }
 
   private func choose() {

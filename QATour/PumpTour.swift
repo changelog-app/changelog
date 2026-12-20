@@ -47,8 +47,11 @@ extension ShippedFlowsTests {
   @MainActor
   private func setPumpUnit(_ unit: String, in tour: QATour) throws {
     try tour.press(tour.app.buttons["settings"])
-    try tour.pressSettingsAction("bottleVolumeUnit")
-    try tour.press(tour.app.buttons[unit])
+    let option = tour.app.buttons[unit]
+    let scroll = tour.app.scrollViews["settingsScroll"]
+    for _ in 0..<4 where !option.isHittable { scroll.swipeUp() }
+    try tour.press(option)
+    try tour.check(option.isSelected, "Bottle volume option did not stay selected")
     try tour.press(tour.app.buttons["settingsDone"])
   }
 }

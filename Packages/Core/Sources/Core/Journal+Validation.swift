@@ -5,8 +5,9 @@ extension Journal {
   func validate(
     _ event: CareEvent, expecting value: Entry?, events: [CareEvent], restoring: Bool = false
   ) throws -> AppendOutcome? {
-    lazy var timeline = Timeline(events: events, now: now())
-    lazy var currentTime = CareEvent.roundedDate(now())
+    lazy var instant = now()
+    lazy var timeline = Timeline(events: events, now: instant)
+    lazy var currentTime = CareEvent.roundedDate(instant)
     switch event.kind {
     case .growth(let measurement):
       guard restoring ? measurement.isValidForRestore : measurement.isValid else {
@@ -29,7 +30,12 @@ extension Journal {
       if !restoring {
         try validateNewStart(event, timeline: timeline, now: currentTime)
       }
-    case .nursingStop, .nursingSwitch, .pumpStop:
+    case .nursingStop, .pumpStop:
+      if let outcome = try timeline.transition(event.kind) { return outcome }
+      if !restoring {
+        try Self.validateSessionTime(event, timeline: timeline, now: instant)
+      }
+    case .nursingSwitch:
       return try timeline.transition(event.kind)
     case .pumpAmount(let target, let amount):
       guard timeline.acceptsPumpAmount(target: target), amount.value > 0 else {

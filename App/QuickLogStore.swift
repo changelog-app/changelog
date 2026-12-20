@@ -20,6 +20,8 @@ final class QuickLogStore {
   private var pendingRemovals: [UUID: TimelineEntry] = [:]
   private var expectedEntries: [UUID: Entry] = [:]
   private var retryAnchors: [UUID: UUID] = [:]
+  private var pendingRadialMinutes: [UUID: Int] = [:]
+  private var confirmedRadial: (id: UUID, minutes: Int)?
   private(set) var pastFeedStops: [UUID: CareEvent] = [:]
   var confirmedPumpStop: CareEvent?
   var timelinePastPumpPresented = false
@@ -104,7 +106,12 @@ final class QuickLogStore {
     }
   }
 
-  func save(_ draft: CareEvent) async -> Bool {
+  func radialMinutes(for id: UUID) -> Int? {
+    if confirmedRadial?.id == id { return confirmedRadial?.minutes }
+    return pendingRadialMinutes[id]
+  }
+
+  func save(_ draft: CareEvent, radialMinutes: Int? = nil) async -> Bool {
     let event =
       session.map {
         CareEvent(id: draft.id, date: draft.date, kind: draft.kind, by: $0.caregiverID)
@@ -114,15 +121,16 @@ final class QuickLogStore {
       return false
     }
     switch event.kind {
-    case .nursingStart where summary.openNursing != nil: return false
+    case .nursingStart where radialMinutes == nil && summary.openNursing != nil: return false
     case .nursingSwitch(let id, _) where summary.openNursing?.id != id: return false
-    case .pumpStart where summary.openPump != nil: return false
+    case .pumpStart where radialMinutes == nil && summary.openPump != nil: return false
     default: break
     }
 
     phase = .working
     show(nil)
     retryAnchors[event.id] = events.last?.id
+    pendingRadialMinutes[event.id] = radialMinutes
     let result = await commit(
       event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher)
     return await finish(result, for: event)
@@ -235,6 +243,7 @@ final class QuickLogStore {
     pastFeedStops.removeValue(forKey: id)
     expectedEntries.removeValue(forKey: id)
     pendingRemovals.removeValue(forKey: id)
+    pendingRadialMinutes.removeValue(forKey: id)
   }
 
   func show(_ banner: Banner?, id: UUID? = nil) {
@@ -263,6 +272,8 @@ extension QuickLogStore {
       pendingRemovals.removeAll()
       expectedEntries.removeAll()
       retryAnchors.removeAll()
+      pendingRadialMinutes.removeAll()
+      confirmedRadial = nil
       pastFeedStops.removeAll()
       failures.removeAll()
       syncState = nil
@@ -283,8 +294,9 @@ extension QuickLogStore {
     switch result {
     case .invalidEntry(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
+      let wasRadial = pendingRadialMinutes[event.id] != nil
       forget(event.id)
-      if error == .entryChanged {
+      if error == .entryChanged || wasRadial {
         guard await load() else { return false }
       }
       show(.rejected(Self.message(for: error)), id: event.id)
@@ -298,6 +310,7 @@ extension QuickLogStore {
         queueSync()
       } else {
         updateUndo(for: event)
+        confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
         forget(event.id)
         savedCount += 1
       }
@@ -350,6 +363,7 @@ extension QuickLogStore {
       if let stop = pastFeedStops[event.id] { verifiedForSync.insert(stop.id) }
     }
     updateUndo(for: event)
+    confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
     forget(event.id)
     switch event.kind {
     case .pumpStop(let startID) where pumpAmountTarget(for: startID) == event.id:

@@ -3,74 +3,7 @@ import XCTest
 
 final class QuickLogScreenshotTests: XCTestCase {
   @MainActor
-  func testSyntheticQuickLog() throws {
-    var confirmations: [XCTAttachment] = []
-    let app = try launchWithSyntheticJournal(.light) { confirmations.append($0) }
-    let standard = try baselineMeasurements(app)
-    let light = try captureJournal(app, named: "quick-log-light", palette: .light)
-    exerciseCorrections(app)
-    let entriesLight = try captureEntries(app, mode: "light", palette: .light)
-
-    relaunchAtAX5(app)
-    let accessibility = try captureLightAX(app, baseline: standard)
-
-    app.terminate()
-    app.launchArguments.removeLast(2)
-    app.launch()
-    let lightEstimate = try captureEstimate(
-      app, named: "quick-log-light-\(light.count + 1)", palette: .light)
-    app.terminate()
-    app.launchArguments.removeLast(4)
-    app.launch()
-    let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
-    var shots = confirmations + light + [lightEstimate] + entriesLight
-    shots += accessibility + timers
-    shots += try capturePractice(app, mode: "light", palette: .light)
-    shots += try capturePractice(app, mode: "ax", palette: .light)
-    shots.append(try captureFailedSave(.light))
-    try captureSettings(.light)
-    shots += try captureAccount(.light)
-    shots += try captureAccount(.light, accessibility: true)
-    shots.append(try captureDayLineNearHour(.light))
-    shots.append(try captureDayLineNearHour(.light, ax5: true))
-    shots += try captureLogSheets(.light)
-    shots += try captureLogSheets(.light, ax5: true)
-    // Failed attempts must not leave named screenshots that collide with the retry.
-    shots.forEach(add)
-  }
-
-  @MainActor
-  private func captureLightAX(
-    _ app: XCUIApplication, baseline: (feedHeight: CGFloat, buttonWidth: CGFloat)
-  ) throws -> [XCTAttachment] {
-    let feed = element("runningFeed", in: app)
-    XCTAssertTrue(feed.waitForExistence(timeout: 10))
-    XCTAssertGreaterThan(feed.frame.height, baseline.feedHeight)
-    let stop = app.buttons["stopNursing"]
-    assertPinned(app, "stopNursing", "switchSide")
-    let axNursing = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light,
-      pinnedTray: true)
-    XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, baseline.buttonWidth)
-    let accessibility = try captureJournal(
-      app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
-    let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
-    logMixedDiaper(app)
-    // At AX5 the save banner occupies a row above Pump. Its dismissal moves the tap target.
-    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 10))
-    startAXPump(app)
-    try assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
-    let axBoth = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-both-bottom", palette: .light)
-    try assertAXSwitchLabels(app, palette: .light)
-    stopAXPump(app)
-    let axEstimate = try captureEstimate(
-      app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light, accessibility: true)
-    return accessibility + [axEstimate, axNursing, axBoth] + entriesAX
-  }
-
-  @MainActor
-  private func baselineMeasurements(_ app: XCUIApplication) throws -> (
+  func baselineMeasurements(_ app: XCUIApplication) throws -> (
     feedHeight: CGFloat, buttonWidth: CGFloat
   ) {
     let snapshot = try app.snapshot()
@@ -94,31 +27,6 @@ final class QuickLogScreenshotTests: XCTestCase {
     try captureSettings(.dark)
     let account = try captureAccount(.dark)
     (pages + [estimate] + entries + timers + practice + account).forEach(add)
-  }
-
-  @MainActor
-  func testSyntheticQuickLogNight() throws {
-    var confirmations: [XCTAttachment] = []
-    let app = try launchWithSyntheticJournal(.night) { confirmations.append($0) }
-    let pages = try captureJournal(app, named: "quick-log-night", palette: .night)
-    try assertNightTab("Timeline", in: app)
-    app.tabBars.buttons["Timeline"].tap()
-    try assertNightTab("Today", in: app)
-    app.tabBars.buttons["Today"].tap()
-    let entries = try captureEntries(app, mode: "night", palette: .night)
-    let estimate = try captureEstimate(
-      app, named: "quick-log-night-\(pages.count + 1)", palette: .night)
-    app.terminate()
-    app.launch()
-    let timers = try exerciseConcurrentTimers(app, mode: "night", palette: .night)
-    let practice = try capturePractice(app, mode: "night", palette: .night)
-    let failedSave = try captureFailedSave(.night)
-    try captureSettings(.night)
-    let account = try captureAccount(.night)
-    let dayLine = try captureDayLineNearHour(.night)
-    let shots = confirmations + pages + [estimate] + entries + timers + practice
-    let sheets = try captureLogSheets(.night)
-    (shots + [failedSave, dayLine] + account + sheets).forEach(add)
   }
 
   @MainActor
@@ -255,7 +163,7 @@ final class QuickLogScreenshotTests: XCTestCase {
 
 extension QuickLogScreenshotTests {
   @MainActor
-  private func captureJournal(
+  func captureJournal(
     _ app: XCUIApplication, named name: String, palette: Palette, diaperKind: String = "wet",
     pinnedControl: XCUIElement? = nil
   ) throws -> [XCTAttachment] {
@@ -306,7 +214,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func logMixedDiaper(_ app: XCUIApplication) {
+  func logMixedDiaper(_ app: XCUIApplication) {
     let diaper = app.buttons["logDiaper"]
     let scroll = app.scrollViews.firstMatch
     for _ in 0..<8 where !diaper.isHittable {
@@ -320,7 +228,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func exerciseCorrections(_ app: XCUIApplication) {
+  func exerciseCorrections(_ app: XCUIApplication) {
     let tabs = app.tabBars.buttons
     let rows = app.buttons.matching(identifier: "timelineRow")
     tabs["Timeline"].tap()

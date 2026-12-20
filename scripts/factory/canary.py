@@ -125,22 +125,24 @@ def finding(issue):
 
 # Owner test-time plan A (coordinator 2026-12-19): a red `main` CI run opens one top-priority fix idea.
 UNBLOCKER, JOBS = "factory:unblocker", ("ci-core", "ci-ios-test", "ci-ios-screens")
-RED = re.compile(r"<!-- factory-main-red:v1:([a-f0-9]{40}):([1-9]\d{0,15}):([a-z-]+(?:,[a-z-]+)*) -->\Z")
+RED = re.compile(r"<!-- factory-main-red:v1:([a-f0-9]{40}):([1-9]\d{0,15}):([a-z-]+(?:,[a-z-]+)*):([a-f0-9]{40}|none) -->\Z")
 
 
 def red_title(sha):
     return f"Fix red main CI at {sha[:7]}"
 
 
-def red_body(sha, run, jobs):
+def red_body(sha, run, jobs, since=None):
+    """Owner 2026-12-20: name the commits since the last run where these jobs passed."""
+    span = f"Commits since the last green run: `{since}...{sha}`." if since else "No green run in the last 20."
     return "\n\n".join([
-        "### Problem", f"`main` CI at `{sha}` failed {', '.join(f'`{job}`' for job in jobs)} in CI run {run}.",
+        "### Problem", f"`main` CI at `{sha}` failed {', '.join(f'`{job}`' for job in jobs)} in CI run {run}. {span}",
         "### Desired outcome", "`main` CI passes again.",
         "### Acceptance criteria",
         f"- Fix the cause of the failures in CI run {run}; never skip, disable or loosen a test.\n"
         "- A flaky test becomes deterministic.",
         "### Sensitive areas", "\n".join(f"- [ ] {area}" for area in SENSITIVE),
-        f"<!-- factory-main-red:v1:{sha}:{run}:{','.join(jobs)} -->",
+        f"<!-- factory-main-red:v1:{sha}:{run}:{','.join(jobs)}:{since or 'none'} -->",
     ])
 
 
@@ -152,7 +154,8 @@ def main_red(issue):
     if (not match or "pull_request" in issue or jobs != sorted(set(jobs) & set(JOBS))
             or (user.get("id"), user.get("login"), user.get("type")) != (APP_ID, APP_LOGIN, "Bot")
             or UNBLOCKER not in {label.get("name") for label in issue.get("labels") or []}
-            or (issue.get("title"), issue.get("body")) != (red_title(match[1]), red_body(match[1], match[2], jobs))):
+            or (issue.get("title"), issue.get("body")) != (
+                red_title(match[1]), red_body(match[1], match[2], jobs, None if match[4] == "none" else match[4]))):
         return None
     return match[1], int(match[2])
 

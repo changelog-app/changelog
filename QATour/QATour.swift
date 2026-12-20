@@ -152,9 +152,9 @@ final class QATour {
     afterCapture = nil
   }
 
-  func preserveEvidence() {
+  func preserveEvidence(audit: Bool = true) {
     stepScreenshot = XCUIScreen.main.screenshot()
-    stepAudit = accessibilityAudit()
+    if audit { stepAudit = accessibilityAudit() }
   }
 
   func accessibilityAudit() -> [String] {
