@@ -141,7 +141,7 @@ proof of enforcement.
   transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
   That demo never sends entries to the network or widget snapshot. In a
   configured build, Caregivers sends and receives entries only for the separate
-  membership practice journal, after log creation or approval and join choice.
+  membership practice journal, after log creation or the joining device's Add/Archive choice.
   The signed-in account and log scope uploads, callbacks and catch-up.
   Diagnostics contains counts, times and error codes, never entries or tokens.
   Siri and Controls still use the local journal.
@@ -182,12 +182,15 @@ proof of enforcement.
   its key and push tokens. Never cache the response or log the credential.
 - Invites: the camera reads a code in person. The QR contains no link, journal
   data or account identifier. Keep the code in memory and out of diagnostics.
-  Redemption checks the practice flag and consumes the code once within ten
-  minutes. A pending member cannot read entries or approve their own request.
+  Anyone who sees an unused, unexpired QR can sign in with Apple, join
+  immediately and read the log without owner approval. Redemption checks the
+  practice flag. Codes expire after ten minutes and work once. Owner Remove
+  stops future access on every device for that member. It cannot undo a read.
+  Migration activates existing requests. A `pending` status grants no access.
   Archive keeps pre-join history outside the shared journal.
 - Paused project: availability loss only; phones keep data.
 - Leaving or removal revokes access to the log and deletes that caregiver's
-  device registrations and activity tokens for the log. It cannot revoke
+  recovery nonces, device registrations and activity tokens for the log. It cannot revoke
   entries already on a phone. Deleting the shared log also leaves those copies.
   Erase this iPhone affects only this phone, not earlier backups or exports.
 

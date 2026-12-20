@@ -1,20 +1,21 @@
 # Two-caregiver sync: design
 
-Status: decided 2026-12-15 (owner). Implementer-facing and self-contained.
+Status: decided 2026-12-15 (owner), amended 2026-12-20 for invites. Implementer-facing and self-contained.
 Synthetic examples only ("Partner", "Caregiver 1"). Bundle ID
 `com.kivarsha.changelog`. iOS 27 deployment target. Facts marked (doc) were
 checked against official docs on 2026-12-15; sources at the end.
 
 ## 0. Decisions this design implements
 
-| Topic | Decision (owner, 2026-12-15) |
+| Topic | Owner decision |
 |---|---|
 | Backend | Supabase Free: Postgres + RLS, Realtime, Auth, Edge Functions. No card, no paid plan |
 | Encryption | No app-level end-to-end encryption |
 | Quiet-week pause | Accepted (no keep-awake job) |
 | Partner's nursing on your Lock Screen | Automatic (Live Activity push-to-start) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
-| Partner's existing entries at join | After approval, show count and date range. Add merges by ID; Archive keeps them on this iPhone for export. |
+| Invites | Sign in with Apple. A valid QR grants immediate access. Each extra device needs a fresh code; the same account keeps its caregiver identity. |
+| Local entries at join | Show count and date range on each joining device. Add merges by ID; Archive keeps them on that device for export. |
 | Start | Groundwork now; two-phone trial with made-up entries before any real entry leaves a phone |
 | Pumping | Nursing and pumping may run at the same time; at most one of each per log in normal use (`docs/design/pump-addendum.md`) |
 
@@ -224,14 +225,17 @@ legacy `null` shows no attribution. "By" means who logged it.
 
 ## 5. Deletion semantics
 
-- Join: show the count and date range of visible local entries after approval.
+- Join: scan, sign in with Apple, then enter a name or confirm “Join as (name)”
+  for an existing account in this log. After redemption, show the count and
+  date range of visible local entries. Each joining device needs its own
+  Add/Archive receipt before upload, including a second owner device.
   Add merges by event ID. Archive retains the pre-join journal for export on
   this iPhone. Archived entries stay off the timeline and never upload.
 - Delete one entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
-  membership. This cascades to **all** their `devices` for that log and those
-  devices’ `activity_tokens`. Each iPhone keeps its local entries. The owner
+  membership. This deletes all their recovery nonces and `devices` for that
+  log, including each device's `activity_tokens`. Each iPhone keeps its local entries. The owner
   keeps the shared log. Owners delete the log instead of leaving
   ([owner choice A](https://github.com/changelog-app/changelog/issues/286#issuecomment-7751063411)).
 - Delete shared log (owner): deletes the log row (cascades). Other phones show
@@ -369,18 +373,29 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 - `create_invite(log_id, practice)` returns `code` and `expires_at` to the owner.
   Store only `sha256(code)` and the ten-minute expiry. The in-person QR holds
   only the random 128-bit code.
+- `invite_member_name(code, practice)`: require Sign in with Apple. Return only
+  the caller's name for a valid invite to a log they already belong to.
+  Otherwise return null. Never consume the code.
 - `accept_invite(code, display_name, caregiver_id, practice) returns uuid`:
-  require a matching practice flag and an unexpired, unused code. Consume it
-  and insert a `pending` member in the same statement.
+  require Sign in with Apple. Lock the invite. Reject unknown, expired, used
+  or wrong-practice codes (`22023`). Insert new members as `active`; require
+  1–40 characters after trimming (`22004`). Existing members and owners keep
+  their role, name and caregiver ID. Ignore the supplied name for them.
+  Register the device nonce and consume the invite in one transaction,
+  even for an owner self-scan. A failed transaction never consumes an invite.
+- `membership_private.device_recovery` supports multiple nonces per membership.
+  Backfill from `membership_private.recovery` and mirror new log creation.
+  Reusing a nonce for the same log with a fresh invite succeeds.
+  A different log for the same account
+  and practice flag conflicts (`22023`).
 - `membership_status(log_id, practice)` returns the caller's status without
   granting pending members access to journal lines.
 - After an interrupted create or accept, recover only the caller's membership
   for this nonce and practice flag. A new enrollment gets a new join receipt.
-- `approve_member(log_id, user_id)`: owner only; `pending` → `active`.
-  The app rechecks the displayed name and enrollment before approval. The RPC
-  cannot distinguish a replacement request made between that check and the write.
-  The app offers Leave only after approval. Decline and removal match the
-  displayed enrollment in the DELETE itself.
+- Migration activates existing `pending` rows. Keep `approve_member` for old
+  clients; already active memberships return `22023`. Unexpected `pending`
+  allows refresh only, never Add/Archive or uploads. Owners refresh the
+  active roster to see new members. Remove matches the displayed enrollment.
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
   `(hlc_w, hlc_c)` is greater than stored.
 - `register_widget_key(device_id, key_hash)`: own device.
@@ -693,6 +708,14 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   stop on either phone; both stop offline; start nursing and pumping together;
   undo stop; delete and undo; leave; remove; delete shared log; delete account.
   Record lag (median, slowest) and misses for Lock Screen, app and widgets.
+- On an iPad, scan a fresh invite with the partner's Apple Account. Confirm
+  the existing name without retyping it. Choose Add or Archive. Check sync
+  both ways and one roster entry for the partner.
+- On another device, scan the owner's own invite with the owner's Apple Account.
+  Relaunch before choosing Add or Archive. Check no upload until the choice,
+  then owner controls with no Leave.
+- Remove the partner once. Check that neither their phone nor their iPad can
+  read new entries or upload. Both keep their local copies.
 - To test the timer, open **Caregivers > Sync status** on both enrolled phones.
   Tap **Start practice feed** on one and lock both. Check that each phone shows
   one advancing timer. Stop on the other phone, then tap **Undo practice feed stop**.
@@ -748,7 +771,8 @@ channel; the two-phone trial in §15 tests delivery.
   in Apple Developer and replace. Sign in with Apple key theft: can revoke
   users' Apple tokens; revoke and replace.
 - Push content passes through Apple: times and random IDs only.
-- Invites: in-person QR, 10 minutes, single use, owner approval. No links.
+- Invites: anyone who sees the unused QR can sign in with Apple and read the
+  log immediately. Single use, 10 minutes, no links. Owner Remove stops future access.
 - Paused project = availability loss only; phones keep data.
 
 ## 18. Why not the alternatives
