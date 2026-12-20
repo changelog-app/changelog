@@ -12,6 +12,8 @@ extension ShippedFlowsTests {
     }
 
     signInFailure(tour)
+    tour.launch("night", extra: ["--fake-account-signed-out"])
+    signIn(tour) { try openAccount(tour) }
     let journal = UUID()
     signInAndOut(tour, journal: journal)
     deletion(tour, journal: journal, erase: false)
@@ -36,15 +38,9 @@ extension ShippedFlowsTests {
       try tour.pressSettingsAction("settingsCaregivers")
       try tour.require(app.navigationBars["Caregivers"])
     }
-    tour.step("account-signed-out", audit: true) {
+    signIn(tour) {
       try tour.press(app.navigationBars["Caregivers"].buttons.firstMatch)
       try tour.pressSettingsAction("settingsAccount")
-      try requireAccountState("Not signed in", in: tour)
-      try tour.require(app.staticTexts["What an account does"])
-    }
-    tour.step("account-sign-in", audit: true) {
-      try pressControl("accountSignIn", in: tour)
-      try requireAccountState("Signed in with Apple", in: tour)
     }
     tour.step("account-diagnostics", audit: true) {
       try tour.press(app.navigationBars["Account"].buttons.firstMatch)
@@ -73,6 +69,21 @@ extension ShippedFlowsTests {
   }
 
   @MainActor
+  private func signIn(_ tour: QATour, open: () throws -> Void) {
+    tour.step("account-signed-out", audit: true) {
+      try open()
+      try requireAccountState("Not signed in", in: tour)
+      try tour.require(tour.app.staticTexts["What an account does"])
+    }
+    tour.step("account-signed-in", audit: true) {
+      try pressControl("accountSignIn", in: tour)
+      try requireAccountState("Signed in with Apple", in: tour)
+      try tour.require(tour.app.buttons["accountSignOut"])
+      try tour.require(tour.app.buttons["accountDelete"])
+    }
+  }
+
+  @MainActor
   private func signInFailure(_ tour: QATour) {
     tour.launch("light", extra: ["--fake-account-signed-out", "--fake-account-sign-in-failure"])
     tour.step("account-signing-in") {
@@ -85,7 +96,9 @@ extension ShippedFlowsTests {
       try requireAccountState("Not signed in", in: tour)
     }
   }
+}
 
+extension ShippedFlowsTests {
   @MainActor
   private func recoverRemoteDeletion(_ tour: QATour, journal: UUID) {
     tour.launch(

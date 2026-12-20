@@ -2,10 +2,12 @@ import Core
 import SwiftUI
 
 struct CaregiversScreen: View {
+  typealias Size = Pebble.Size.SettingsGroup
+  @Environment(\.pebblePalette) var palette
   let flow: CaregiverFlow
   @State private var scanner = false
   @State private var name = "Caregiver"
-  @State private var confirmation: ExitConfirmation?
+  @State var confirmation: ExitConfirmation?
   @FocusState private var editingName: Bool
   @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.minTapTarget
@@ -37,40 +39,44 @@ struct CaregiversScreen: View {
   }
 
   var body: some View {
-    SettingsPage(title: "Caregivers") {
-      if !SyncPolicy.realDataEnabled {
-        Label("Practice journal", systemImage: "book.closed")
-          .font(.headline)
-        Text("Only practice entries are used here. Your own journal stays on this iPhone.")
-      }
-      switch flow.account.state {
-      case .notConfigured:
-        Text("Sync isn't set up in this build.")
-      case .recoveryUnavailable, .deletionRecovery:
-        Text("Open Account to finish your account request before sharing.")
-      case .signedOut, .signedIn:
-        if flow.accountChanged {
-          ProgressView("Checking account")
-        } else if flow.available {
-          content.disabled(flow.busy)
-        } else {
-          Text("Sharing isn't available for this journal.")
+    SettingsPage(title: "Caregivers", spacing: Size.sectionGap) {
+      VStack(alignment: .leading, spacing: Size.footnoteGap) {
+        switch flow.account.state {
+        case .notConfigured:
+          SettingsFootnote { Text("Sync isn't set up in this build.") }
+        case .recoveryUnavailable, .deletionRecovery:
+          SettingsFootnote { Text("Open Account to finish your account request before sharing.") }
+        case .signedOut, .signedIn:
+          if flow.accountChanged {
+            ProgressView("Checking account")
+          } else if flow.available {
+            VStack(alignment: .leading, spacing: Size.sectionGap) { content }.disabled(flow.busy)
+          } else {
+            SettingsFootnote { Text("Sharing isn't available for this journal.") }
+          }
+        }
+        if !SyncPolicy.realDataEnabled {
+          SettingsFootnote { Text("Practice journal. Your own journal stays on this iPhone.") }
         }
       }
       if let membership = flow.liveMembership {
-        syncStatusLink.id(membership.join)
+        SettingsTray(title: "Sync") { syncStatusLink.id(membership.join) }
       }
       if flow.busy { ProgressView("Please wait") }
       if let message = flow.message {
-        Text(message).accessibilityIdentifier("caregiverError")
-        if message == "Couldn't sync. Tap to retry." {
-          action("Retry", id: "caregiverRetryMembership") { await flow.checkMembership() }
+        VStack(alignment: .leading, spacing: Size.footnoteGap) {
+          if message == "Couldn't sync. Tap to retry." {
+            SettingsTray(title: "Connection") {
+              action("Retry", "arrow.clockwise", "caregiverRetryMembership") {
+                await flow.checkMembership()
+              }
+            }
+          }
+          SettingsFootnote { Text(message).accessibilityIdentifier("caregiverError") }
         }
       }
-      ErasePhoneButton().disabled(flow.busy)
+      dataTray.disabled(flow.busy)
     }
-    .buttonStyle(.bordered)
-    .controlSize(.large)
     .navigationBarBackButtonHidden(flow.busy)
     .refreshable { await flow.refresh() }
     .task {
@@ -113,64 +119,80 @@ extension CaregiversScreen {
   @ViewBuilder private var content: some View {
     switch flow.page {
     case .opening:
-      if !flow.busy { refreshButton }
-    case .home:
-      Button(
-        SyncPolicy.realDataEnabled ? "Create a shared log" : "Try sharing with practice entries"
-      ) {
-        name = "Caregiver"
-        flow.startCreate()
-      }
-      .accessibilityIdentifier("caregiverCreate")
-      Button("Join a partner’s log") { scanner = true }
-        .accessibilityIdentifier("caregiverJoin")
-    case .ended:
-      heading("Sharing ended. Entries stay on this iPhone.", id: "caregiverSharingEnded")
-      Button("Start a new shared log") {
-        name = "Caregiver"
-        flow.startCreate()
-      }
-      .accessibilityIdentifier("caregiverRestart")
-      Button("Join a partner’s log") { scanner = true }
-        .accessibilityIdentifier("caregiverJoin")
+      if !flow.busy { SettingsTray(title: "Shared log") { refreshButton } }
+    case .home: share(ended: false)
+    case .ended: share(ended: true)
     case .create: profile(joining: false)
     case .checkingInvite, .join: profile(joining: true)
     case .owner:
       owner
     case .choice(let summary):
-      heading(Self.prompt(summary), id: "caregiverSummary")
-      Text(
-        "Add includes these entries in the shared log. If entries with the same ID differ, this iPhone keeps its copy."
-      )
-      Text(
-        "Archive keeps a copy on this iPhone for export and hides the entries from the shared timeline."
-      )
-      action("Add", id: "caregiverAdd") { await flow.choose(.add) }
-      action("Archive", id: "caregiverArchive") { await flow.choose(.archive) }
-      if !flow.isOwner { exitButton(.leave) }
-    case .resuming(let choice):
-      Text(choice == .add ? "Finish adding your entries." : "Finish archiving your entries.")
-        .accessibilityIdentifier("caregiverResumeChoice")
-      action("Continue", id: "caregiverResume") { await flow.choose(choice) }
-      if !flow.isOwner { exitButton(.leave) }
-    case .joined(let count, let conflicts):
-      heading("You’ve joined the log.", id: "caregiverJoined")
-      Text(
-        count == 1
-          ? "1 entry in this log on your iPhone." : "\(count) entries in this log on your iPhone."
-      )
-      .accessibilityIdentifier("caregiverPracticeCount")
-      if let conflicts {
-        Text(Self.conflictMessage(conflicts))
-          .accessibilityIdentifier("caregiverConflicts")
+      VStack(alignment: .leading, spacing: Size.footnoteGap) {
+        SettingsTray(title: "Entries on this iPhone") {
+          heading(Self.prompt(summary), "book.closed", "caregiverSummary")
+          action("Add", "plus.circle", "caregiverAdd") { await flow.choose(.add) }
+          action("Archive", "archivebox", "caregiverArchive") { await flow.choose(.archive) }
+        }
+        SettingsFootnote {
+          Text(
+            "Add puts these entries in the shared log. If entries with the same ID differ, this iPhone keeps its copy."
+          )
+        }
+        SettingsFootnote {
+          Text(
+            "Archive keeps a copy on this iPhone for export and hides the entries from the shared timeline."
+          )
+        }
       }
-      refreshButton
-      exitButton(.leave)
+    case .resuming(let choice):
+      SettingsTray(title: "Shared log") {
+        heading(
+          choice == .add ? "Finish adding your entries." : "Finish archiving your entries.",
+          choice == .add ? "plus.circle" : "archivebox", "caregiverResumeChoice")
+        action("Continue", "arrow.right", "caregiverResume") { await flow.choose(choice) }
+      }
+    case .joined(let count, let conflicts):
+      VStack(alignment: .leading, spacing: Size.footnoteGap) {
+        SettingsTray(title: "Shared log") {
+          heading("You’ve joined the log.", "person.2", "caregiverJoined")
+          refreshButton
+        }
+        SettingsFootnote {
+          Text(
+            count == 1
+              ? "1 entry in this log on your iPhone."
+              : "\(count) entries in this log on your iPhone."
+          )
+          .accessibilityIdentifier("caregiverPracticeCount")
+        }
+        if let conflicts {
+          SettingsFootnote {
+            Text(Self.conflictMessage(conflicts)).accessibilityIdentifier("caregiverConflicts")
+          }
+        }
+      }
+    }
+  }
+
+  private func share(ended: Bool) -> some View {
+    let create =
+      SyncPolicy.realDataEnabled ? "Create a shared log" : "Try sharing with practice entries"
+    return SettingsTray(title: "Share") {
+      if ended {
+        heading("Sharing ended. Entries stay on this iPhone.", "iphone", "caregiverSharingEnded")
+      }
+      settingsButton(ended ? "Start a new shared log" : create, symbol: "person.2.badge.plus") {
+        name = "Caregiver"
+        flow.startCreate()
+      }
+      .accessibilityIdentifier(ended ? "caregiverRestart" : "caregiverCreate")
+      settingsButton("Join a partner’s log", symbol: "qrcode.viewfinder") { scanner = true }
+        .accessibilityIdentifier("caregiverJoin")
     }
   }
 
   private var syncStatusLink: some View {
-    NavigationLink {
+    settingsLink("Sync status", symbol: "icloud") {
       #if DEBUG && targetEnvironment(simulator)
         if let journal = outageFixture {
           CaregiverSyncStatusFixture(journal: journal)
@@ -180,9 +202,6 @@ extension CaregiversScreen {
       #else
         CaregiverLiveStatus(sharingEnded: flow.sharingEnded)
       #endif
-    } label: {
-      Label("Sync status", systemImage: "icloud")
-        .frame(minHeight: Pebble.Size.minTapTarget)
     }
     .accessibilityIdentifier("caregiverSyncStatus")
   }
@@ -198,111 +217,95 @@ extension CaregiversScreen {
 
   @ViewBuilder private func profile(joining: Bool) -> some View {
     if flow.account.state != .signedIn {
-      Text(joining ? "Sign in to join the shared log." : "Sign in to create your log.")
-      AppleSignInControl(style: mode == .light ? .black : .white) {
-        Task { await flow.signIn() }
+      VStack(alignment: .leading, spacing: Size.footnoteGap) {
+        AppleSignInControl(style: mode == .light ? .black : .white) {
+          Task { await flow.signIn() }
+        }
+        .id(mode == .light)
+        .frame(height: max(signInHeight, Pebble.Size.minTapTarget))
+        SettingsFootnote {
+          Text(joining ? "Sign in to join the shared log." : "Sign in to create your log.")
+        }
       }
-      .id(mode == .light)
-      .frame(height: max(signInHeight, Pebble.Size.minTapTarget))
-    } else if case .checkingInvite = flow.page {
-      if !flow.busy { refreshButton }
-    } else if case .join(let existing?) = flow.page {
-      action("Join as \(existing)", id: "caregiverSubmit") {
-        await flow.submit(name: existing)
+    } else if needsName {
+      VStack(alignment: .leading, spacing: Size.footnoteGap) {
+        SettingsTray(title: "What should your partner call you?") {
+          TextField("Display name", text: $name)
+            .padding(Size.rowPadding)
+            .frame(minHeight: Size.rowMinHeight)
+            .accessibilityLabel("Display name")
+            .accessibilityIdentifier("caregiverName")
+            .focused($editingName)
+            .submitLabel(.done)
+            .onSubmit { editingName = false }
+        }
+        SettingsFootnote { Text("Use 1 to 40 characters. A nickname is fine.") }
       }
-    } else {
-      Text("What should your partner call you?")
-        .font(.headline)
-      TextField("Display name", text: $name)
-        .textFieldStyle(.roundedBorder)
-        .accessibilityLabel("Display name")
-        .accessibilityIdentifier("caregiverName")
-        .focused($editingName)
-        .submitLabel(.done)
-        .onSubmit { editingName = false }
-      Text("Use 1 to 40 characters. A nickname is fine.")
-      action(joining ? "Join log" : "Create log", id: "caregiverSubmit") {
-        editingName = false
-        await flow.submit(name: name)
-      }
-      .disabled(
-        !(1...40).contains(
-          name.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count))
     }
-    Button("Cancel") { flow.cancelProfile() }
+    SettingsTray(title: "Shared log") {
+      if flow.account.state == .signedIn {
+        if case .checkingInvite = flow.page {
+          if !flow.busy { refreshButton }
+        } else if case .join(let existing?) = flow.page {
+          action("Join as \(existing)", "person.badge.plus", "caregiverSubmit") {
+            await flow.submit(name: existing)
+          }
+        } else {
+          action(joining ? "Join log" : "Create log", "person.2.badge.plus", "caregiverSubmit") {
+            editingName = false
+            await flow.submit(name: name)
+          }
+          .disabled(!validName)
+        }
+      }
+      settingsButton("Cancel", symbol: "xmark") { flow.cancelProfile() }
+    }
+  }
+
+  private var needsName: Bool {
+    switch flow.page {
+    case .create, .join(nil): true
+    default: false
+    }
+  }
+
+  private var validName: Bool {
+    (1...40).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count)
   }
 
   @ViewBuilder private var owner: some View {
-    heading("You own this log.", id: "caregiverOwner")
+    SettingsTray(title: "Shared log") {
+      heading("You own this log.", "person.crop.circle", "caregiverOwner")
+      if flow.invite == nil {
+        action("Invite partner", "qrcode", "caregiverInvite") { await flow.makeInvite() }
+      }
+    }
     if let invite = flow.invite {
       CaregiverInviteCode(invite: invite) { Task { await flow.makeInvite() } }
-    } else {
-      action("Invite partner", id: "caregiverInvite") { await flow.makeInvite() }
     }
-    ForEach(flow.members) { member in
-      exitButton(.remove(member))
+    SettingsTray(title: "Members") {
+      ForEach(flow.members) { member in memberRow(member) }
+      refreshButton
     }
-    refreshButton
-    exitButton(.delete)
   }
+}
 
-  private func exitButton(_ action: CaregiverFlow.Exit) -> some View {
-    let item = flow.enrollment.map { ExitConfirmation(action: action, enrollment: $0) }
-    return Button(item?.label ?? "", role: .destructive) { confirmation = item }
-      .accessibilityIdentifier(item?.identifier ?? "")
-  }
-
+extension CaregiversScreen {
   private var refreshButton: some View {
-    action("Refresh", id: "caregiverRefresh") { await flow.refresh() }
+    action("Refresh", "arrow.clockwise", "caregiverRefresh") { await flow.refresh() }
   }
 
-  private struct ExitConfirmation {
-    let action: CaregiverFlow.Exit
-    let enrollment: UUID
-
-    var label: String {
-      switch action {
-      case .leave: "Leave the shared log"
-      case .remove(let member): "Remove \(member.displayName)"
-      case .delete: "Delete the shared log"
-      }
-    }
-
-    var title: String { "\(label)?" }
-
-    var button: String {
-      switch action {
-      case .leave: "Leave"
-      case .remove: "Remove"
-      case .delete: "Delete"
-      }
-    }
-
-    var identifier: String { "caregiver\(button)" }
-
-    var message: String {
-      switch action {
-      case .leave:
-        "Every iPhone signed in as you stops syncing. Entries already on those iPhones stay there. "
-          + "Your partner keeps the shared log."
-      case .remove(let member):
-        "Every iPhone signed in as \(member.displayName) stops syncing. "
-          + "Entries already on \(member.displayName)’s iPhones stay there. You keep the shared log."
-      case .delete:
-        "It’s deleted from the sync server. Each iPhone keeps all entries it already has, "
-          + "including ones your partner logged."
-      }
-    }
-  }
-
-  private func heading(_ title: String, id: String) -> some View {
-    Text(title).font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier(id)
+  private func heading(_ title: String, _ symbol: String, _ id: String) -> some View {
+    SettingsRow(title: "\(title)", symbol: symbol) {}
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(.isHeader)
+      .accessibilityIdentifier(id)
   }
 
   private func action(
-    _ title: String, id: String, perform: @escaping @MainActor () async -> Void
+    _ title: String, _ symbol: String, _ id: String, perform: @escaping @MainActor () async -> Void
   ) -> some View {
-    Button(title) { Task { await perform() } }
+    settingsButton(title, symbol: symbol) { Task { await perform() } }
       .accessibilityIdentifier(id)
   }
 
