@@ -53,7 +53,6 @@ struct LogTimeStepper: View {
   @State private var wheelLimit: String?
   @Environment(\.calendar) private var calendar
   @Environment(\.dynamicTypeSize) private var typeSize
-  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.pebblePalette) private var palette
   @ScaledMetric(relativeTo: .title) private var valueSize = Pebble.Size.LogTimeStepper.value
   private typealias Size = Pebble.Size.LogTimeStepper
@@ -72,9 +71,9 @@ struct LogTimeStepper: View {
           ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
         layout {
           if typeSize.isAccessibilitySize { value(at: now, reason: reason) }
-          step(earlier: false, disabled: selection.offset(at: now).minutes == 0)
-          if !typeSize.isAccessibilitySize { value(at: now, reason: reason) }
           step(earlier: true, disabled: limit != nil)
+          if !typeSize.isAccessibilitySize { value(at: now, reason: reason) }
+          step(earlier: false, disabled: selection.offset(at: now).minutes == 0)
         }
         .padding(.horizontal, Size.padding)
         .padding(.vertical, typeSize.isAccessibilitySize ? 14 : 8)
@@ -125,8 +124,8 @@ struct LogTimeStepper: View {
     .accessibilityHint(reason ?? (picking ? "Hide time picker" : "Choose a time"))
     .accessibilityAdjustableAction { direction in
       switch direction {
-      case .increment: adjust(earlier: true)
-      case .decrement: adjust(earlier: false)
+      case .increment: adjust(earlier: false)
+      case .decrement: adjust(earlier: true)
       @unknown default: break
       }
     }
@@ -137,7 +136,7 @@ struct LogTimeStepper: View {
     Button {
       adjust(earlier: earlier)
     } label: {
-      let glyph = Image(systemName: earlier ? "plus" : "minus")
+      let glyph = Image(systemName: earlier ? "minus" : "plus")
         .font(.system(size: 22, weight: .semibold))
       let count = Text(LogTimeOffset.stepMinutes.formatted())
         .font(typeSize.isAccessibilitySize ? .body.weight(.bold) : .system(size: 10, weight: .bold))
@@ -161,7 +160,6 @@ struct LogTimeStepper: View {
     .opacity(disabled ? Size.disabledOpacity : 1)
     .accessibilityLabel(earlier ? "5 minutes earlier" : "5 minutes later")
     .accessibilityIdentifier(earlier ? "whenEarlier" : "whenLater")
-    .accessibilityHidden(voiceOver)
   }
 
   private func adjust(earlier: Bool) {

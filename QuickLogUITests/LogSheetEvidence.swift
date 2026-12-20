@@ -71,9 +71,16 @@ extension QuickLogScreenshotTests {
       if kind != "bottle" { tapWhenEnabled(app.buttons["logAnything"]) }
       tapWhenEnabled(app.buttons["logPicker.\(kind)"])
       revealLogSheetControl(when, in: sheet)
+      if kind == "bottle" {
+        XCTAssertTrue((when.value as? String)?.hasPrefix("Now") == true)
+        XCTAssertFalse(app.buttons["whenLater"].isEnabled)
+      }
       captureScreen(screen)
       if kind == "bottle" {
         for _ in 0..<3 { tapWhenEnabled(app.buttons["whenEarlier"]) }
+        XCTAssertTrue((when.value as? String)?.hasPrefix("15 minutes ago") == true)
+        XCTAssertTrue(app.buttons["whenLater"].isEnabled)
+        captureScreen("bottle-backdated")
         tapWhenEnabled(when)
         revealLogSheetControl(app.pickerWheels.firstMatch, in: sheet)
         captureScreen("wheel")
