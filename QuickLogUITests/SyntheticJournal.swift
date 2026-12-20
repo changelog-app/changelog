@@ -46,6 +46,19 @@ extension XCTestCase {
     field.typeText(text)
   }
 
+  /// A tap on an enabled, settled menu button can still leave its menu shut (full run 50679067605:
+  /// `logPump`, then no "Start pumping" for 30 s; the button's hold recognizer runs first and may take
+  /// it). Tap again until the item shows, then tap the item.
+  @MainActor
+  func choose(_ item: XCUIElement, from trigger: XCUIElement) {
+    for _ in 0..<3 {
+      if item.exists { break }
+      tapWhenEnabled(trigger)
+      if item.waitForExistence(timeout: 5) { break }
+    }
+    tapWhenEnabled(item)
+  }
+
   /// Today disables its controls while a write or reload runs; a tap on a disabled control is dropped.
   @MainActor
   func tapWhenEnabled(
@@ -143,8 +156,7 @@ extension XCTestCase {
     if stop.exists { tapWhenEnabled(stop) }
     let start = app.buttons["logNursing"]
     XCTAssertTrue(start.waitForExistence(timeout: 10))
-    tapWhenEnabled(start)
-    tapWhenEnabled(app.buttons["Left"])
+    choose(app.buttons["Left"], from: start)
     XCTAssertTrue(stop.waitForExistence(timeout: Self.busyTimeout))
     let feed = element("runningFeed", in: app)
     waitForLabel(feed, "Nursing, left side", in: app)
@@ -152,8 +164,7 @@ extension XCTestCase {
     waitForLabel(feed, "Nursing, right side", in: app)
     assertSavedRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
 
-    tapWhenEnabled(app.buttons["logDiaper"])
-    tapWhenEnabled(app.buttons["Wet"])
+    choose(app.buttons["Wet"], from: app.buttons["logDiaper"])
     onSave?("wet-diaper", "Wet diaper saved")
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
