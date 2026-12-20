@@ -26,7 +26,6 @@ struct QuickLogView: View {
         privacyCover.toolbar(.hidden, for: .navigationBar)
       }
     }
-    .modifier(AddNoteAction(store: store))
     .id(store.eraseGeneration)
     .onChange(of: store.eraseGeneration) {
       BottleSheetRequest.shared.pending = false
@@ -53,12 +52,28 @@ struct QuickLogView: View {
           .accessibilityIdentifier("settings")
           .accessibilityShowsLargeContentViewer { Label("Settings", systemImage: "gearshape") }
         }
+        ToolbarItem(placement: .topBarTrailing) {
+          Button {
+            sheet = .picker
+          } label: {
+            Label("Log", systemImage: "plus")
+              .labelStyle(.iconOnly)
+              .frame(width: Pebble.Size.navButton, height: Pebble.Size.navButton)
+          }
+          .accessibilityLabel("Log")
+          .accessibilityHint("Choose what to log")
+          .accessibilityIdentifier("logAnything")
+          .accessibilityShowsLargeContentViewer { Label("Log", systemImage: "plus") }
+          .disabled(store.phase != .ready)
+        }
       }
     }
-    .sheet(item: $sheet) { sheet in
+    .routedLogSheet(item: $sheet) { sheet in
       switch sheet {
+      case .picker: LogPicker(store: store, select: showEntry)
       case .bottle: BottleEntrySheet(store: store)
-      case .pump: PumpEntrySheet(mode: .past, store: store)
+      case .entry(let kind): LogDestination(store: store, kind: kind)
+      case .pastPump: PumpEntrySheet(mode: .past, store: store)
       case .addAmount(let target, let entry):
         PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
       case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
@@ -172,7 +187,7 @@ struct QuickLogView: View {
       }
       if store.summary != nil {
         QuickLogActions(
-          store: store, showBottle: { sheet = .bottle }, showPastPump: { sheet = .pump }
+          store: store, showEntry: showEntry, showPastPump: { sheet = .pastPump }
         )
         .disabled(store.phase != .ready)
       }
@@ -200,6 +215,10 @@ struct QuickLogView: View {
   private var undoNursingStop: (() -> Void)? {
     guard case .saved(let event) = store.banner, case .nursingStop = event.kind else { return nil }
     return { save(.stopUndone(stopID: event.id)) }
+  }
+
+  private func showEntry(_ kind: LogPicker.Kind) {
+    sheet = kind == .bottle ? .bottle : .entry(kind)
   }
 
   private func save(_ kind: CareEvent.Kind) {

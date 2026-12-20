@@ -343,7 +343,8 @@ esac
             def bundle(name):
                 if name in self.registry:
                     mode = self.registry[name]
-                    return {"dark": "-QuickLogDark"}.get(mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
+                    return {"dark": "-QuickLogDark", "night-ax": "-QuickLogNightAX"}.get(
+                        mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
                 if name.startswith("widget-"):
                     return "-Widget"
                 if name.startswith(("quick-log-contrast-", "timeline-contrast-", "account-contrast-")):

@@ -57,7 +57,8 @@ extension ShippedFlowsTests {
       try tour.check(todayFeed.label.contains("120"), "Today did not show the saved bottle")
 
       let note = "Sample widget note"
-      try tour.press(app.buttons["addNote"])
+      try tour.press(app.buttons["logAnything"])
+      try tour.press(app.buttons["logPicker.note"])
       let field = tour.element("noteText")
       try tour.press(field)
       field.typeText(note)

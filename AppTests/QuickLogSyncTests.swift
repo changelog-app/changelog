@@ -46,6 +46,43 @@ struct QuickLogSyncTests {
     FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   }
 
+  @Test func unconfirmedPastFeedRetriesAndUploadsBothEventsTogether() async throws {
+    let directory = directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let spy = PracticeSpy(hub: InMemorySyncHub())
+    let armed = Mutex(false)
+    let session = try SyncSession.practice(directory: directory, transport: spy) { url, offset in
+      if armed.withLock({ $0 }) { return Data() }
+      let reader = try FileHandle(forReadingFrom: url)
+      defer { try? reader.close() }
+      try reader.seek(toOffset: offset)
+      return try reader.readToEnd() ?? Data()
+    }
+    let store = QuickLogStore(session: session)
+    await store.refresh()
+    let uploads = await spy.uploads.count
+    let original = try await session.journal.load()
+    armed.withLock { $0 = true }
+    #expect(await !store.savePastFeed(side: .both, duration: 120, endingAt: .now))
+    #expect(store.hasPendingPastFeed)
+    let pending = try #require(store.failures.first)
+    let landed = try await session.journal.load()
+    let stop = try #require(landed.last)
+    #expect(Array(landed.dropFirst(original.count)) == [pending, stop])
+    #expect(stop.kind == .nursingStop(startID: pending.id))
+    #expect(store.summary?.openNursing == nil)
+    await store.retrySync()
+    #expect(await spy.uploads.count == uploads)
+    armed.withLock { $0 = false }
+    #expect(await store.retry(pending.id))
+    #expect(!store.hasPendingPastFeed)
+    #expect(store.banner == .saved(pending))
+    await store.syncTask?.value
+    #expect(await spy.uploads.dropFirst(uploads) == [[pending.id, stop.id]])
+    #expect(try await session.journal.load() == landed)
+    #expect(store.syncStatus(for: pending.id) == .synced)
+  }
+
   @Test func verifiedSavePrecedesUploadAndRetryChangesOnlySyncState() async throws {
     let directory = directory()
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -2,47 +2,26 @@ import Core
 import SwiftUI
 
 enum QuickLogSheet: Identifiable {
-  case bottle, pump
+  case picker, bottle, pastPump
+  case entry(LogPicker.Kind)
   case addAmount(UUID, TimelineEntry)
   case settings(focusEstimate: Bool)
 
   var id: String {
     switch self {
+    case .picker: "picker"
     case .bottle: "bottle"
-    case .pump: "pastPump"
+    case .pastPump: "pastPump"
+    case .entry(let kind): kind.rawValue
     case .addAmount(let target, _): target.uuidString
     case .settings: "settings"
     }
   }
 }
 
-struct AddNoteAction: ViewModifier {
-  let store: QuickLogStore
-  @State private var presented = false
-  @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.pebblePalette) private var palette
-
-  func body(content: Content) -> some View {
-    content
-      .toolbar {
-        if scenePhase == .active {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button("Add note", systemImage: "square.and.pencil") { presented = true }
-              .accessibilityIdentifier("addNote")
-              .disabled(store.phase != .ready)
-          }
-        }
-      }
-      .sheet(isPresented: $presented) {
-        EntryEditor(store: store, creating: .note)
-          .presentationBackground(palette.background)
-      }
-  }
-}
-
 struct QuickLogActions: View {
   let store: QuickLogStore
-  let showBottle: () -> Void
+  let showEntry: (LogPicker.Kind) -> Void
   let showPastPump: () -> Void
 
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -72,7 +51,9 @@ struct QuickLogActions: View {
   }
 
   private var bottle: some View {
-    Button(action: showBottle) {
+    Button {
+      showEntry(.bottle)
+    } label: {
       SlotFace(title: "Bottle", glyph: "glyph-bottle")
     }
     .buttonStyle(PebbleButtonStyle())
@@ -85,16 +66,21 @@ struct QuickLogActions: View {
       ForEach(DiaperKind.allCases, id: \.self) { kind in
         Button(kind.rawValue.capitalized) { Task { _ = await store.save(.diaper(kind)) } }
       }
+      Divider()
+      EarlierMenuButton { showEntry(.diaper) }
     } label: {
       SlotFace(title: "Diaper", glyph: "glyph-diaper")
     }
+    .menuOrder(.fixed)
     .buttonStyle(PebbleButtonStyle())
     .accessibilityLabel("Log diaper")
     .accessibilityIdentifier("logDiaper")
   }
 
   private var nursing: some View {
-    SessionSlot(kind: .nursing, store: store, showPastPump: showPastPump)
+    SessionSlot(
+      kind: .nursing, store: store, showEarlier: { showEntry(.nursing) }, showPastPump: showPastPump
+    )
   }
 
   private var pump: some View {
@@ -155,6 +141,7 @@ struct SessionSlot: View {
   let kind: Kind
   let store: QuickLogStore
   var accessory = false
+  var showEarlier: (() -> Void)? = nil
   let showPastPump: () -> Void
 
   @Environment(\.pebbleMode) private var mode
@@ -195,6 +182,10 @@ struct SessionSlot: View {
               Button(side.rawValue.capitalized) { save(.nursingStart(side: side)) }
             }
             Button("No side") { save(.nursingStart(side: nil)) }
+            if let showEarlier {
+              Divider()
+              EarlierMenuButton(action: showEarlier)
+            }
           } else {
             Button("Start pumping", systemImage: "play.fill") { save(.pumpStart) }
             Button("Log a past pump", systemImage: "plus", action: showPastPump)
@@ -202,6 +193,7 @@ struct SessionSlot: View {
         } label: {
           SlotFace(title: title, glyph: glyph, accessory: accessory)
         }
+        .menuOrder(kind == .nursing && showEarlier != nil ? .fixed : .automatic)
         .modifier(SessionMenuStyle(outlined: accessory))
         .accessibilityLabel(kind == .nursing ? "Start nursing" : "Pump")
         .accessibilityHint(kind == .nursing ? "" : "Start pumping or log a past pump")
@@ -221,6 +213,15 @@ struct SessionSlot: View {
   private func save(_ kind: CareEvent.Kind) {
     let tapTime = Date()
     Task { _ = await store.save(kind, at: tapTime) }
+  }
+}
+
+private struct EarlierMenuButton: View {
+  let action: () -> Void
+
+  var body: some View {
+    Button("Earlier…", systemImage: "clock.arrow.circlepath", action: action)
+      .accessibilityIdentifier("menuEarlier")
   }
 }
 

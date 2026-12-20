@@ -19,6 +19,7 @@ final class QuickLogStore {
   private var pendingRemovals: [UUID: TimelineEntry] = [:]
   private var expectedEntries: [UUID: Entry] = [:]
   private var retryAnchors: [UUID: UUID] = [:]
+  private var pastFeedStops: [UUID: CareEvent] = [:]
   var confirmedPumpStop: CareEvent?
   var timelinePastPumpPresented = false
   private(set) var resumedNursing = false
@@ -38,6 +39,7 @@ final class QuickLogStore {
   private(set) var banner: Banner?
   private(set) var resultID: UUID?
   private(set) var failures: [CareEvent] = []
+  var hasPendingPastFeed: Bool { failures.contains { pastFeedStops[$0.id] != nil } }
   private(set) var savedCount = 0
   private(set) var eraseGeneration = UUID()
   private(set) var failedCount = 0
@@ -136,6 +138,7 @@ final class QuickLogStore {
         catchUpFailed = true
       }
       verifiedForSync.subtract(pending.map(\.id))
+      verifiedForSync.subtract(pending.compactMap { pastFeedStops[$0.id]?.id })
     }
     if banner == .unreadable { show(nil) }
     for event in pending where events.contains(event) {
@@ -169,6 +172,39 @@ final class QuickLogStore {
     return await finish(result, for: event)
   }
 
+  func savePastFeed(side: Side?, duration: TimeInterval, endingAt end: Date) async -> Bool {
+    guard phase == .ready, summary != nil, pastFeedStops.isEmpty else { return false }
+    guard duration.isFinite, duration > 0 else {
+      show(.rejected(Self.message(for: .endBeforeStart)))
+      return false
+    }
+    let start = CareEvent(
+      date: end.addingTimeInterval(-duration), kind: .nursingStart(side: side),
+      by: session?.caregiverID)
+    let stop = CareEvent(date: end, kind: .nursingStop(startID: start.id), by: start.by)
+    pastFeedStops[start.id] = stop
+    return await savePastFeed(start: start, stop: stop, recovering: false)
+  }
+
+  private func savePastFeed(start: CareEvent, stop: CareEvent, recovering: Bool) async -> Bool {
+    phase = .working
+    show(nil)
+    do {
+      let (result, snapshot) = try await Self.commitPastFeed(
+        start: start, stop: stop, recovering: recovering, journal: journal, publisher: publisher)
+      if let snapshot {
+        project(snapshot.events)
+        // Use the start's "Feed saved" banner without offering to undo the stop.
+        confirm(start)
+        queueSync()
+        return true
+      }
+      return await finish(result, for: start)
+    } catch {
+      return await finish(.notConfirmed, for: start)
+    }
+  }
+
   func correct(
     _ id: UUID, replacement: Entry?, expecting value: Entry? = nil, eventID: UUID = UUID()
   ) async -> Bool {
@@ -194,6 +230,9 @@ final class QuickLogStore {
     guard phase != .working, let event = failures.first(where: { $0.id == id }) else {
       return false
     }
+    if let stop = pastFeedStops[id] {
+      return await savePastFeed(start: event, stop: stop, recovering: true)
+    }
     phase = .working
     show(nil)
     do {
@@ -214,15 +253,18 @@ final class QuickLogStore {
   func discard(_ id: UUID) async {
     guard phase != .working, let event = failures.first(where: { $0.id == id }) else { return }
     phase = .working
-    forget(id)
+    let pairedStop = pastFeedStops[id]
+    if pairedStop == nil { forget(id) }
     guard await load(recovering: [event], publish: true) else {
       summary = nil
       return
     }
+    if pairedStop != nil { forget(id) }
     if events.contains(event) {
       show(.alreadySaved, id: id)
       if syncEnabled {
         verifiedForSync.insert(id)
+        if let pairedStop { verifiedForSync.insert(pairedStop.id) }
         queueSync()
       }
     } else if resultID == id || banner == .unreadable {
@@ -234,6 +276,7 @@ final class QuickLogStore {
   private func forget(_ id: UUID) {
     failures.removeAll { $0.id == id }
     retryAnchors.removeValue(forKey: id)
+    pastFeedStops.removeValue(forKey: id)
     expectedEntries.removeValue(forKey: id)
     pendingRemovals.removeValue(forKey: id)
   }
@@ -265,6 +308,7 @@ extension QuickLogStore {
       pendingRemovals.removeAll()
       expectedEntries.removeAll()
       retryAnchors.removeAll()
+      pastFeedStops.removeAll()
       failures.removeAll()
       syncState = nil
       verifiedForSync.removeAll()
@@ -338,7 +382,8 @@ extension QuickLogStore {
     do {
       project(
         try await Self.snapshot(
-          journal: journal, pending: pending, publisher: publish ? publisher : nil))
+          journal: journal, pending: pending, publisher: publish ? publisher : nil,
+          pairedStops: pastFeedStops))
       return true
     } catch {
       // Keep the last known summary (including the timer) behind disabled controls.
@@ -364,7 +409,10 @@ extension QuickLogStore {
   }
 
   private func confirm(_ event: CareEvent) {
-    if syncEnabled { verifiedForSync.insert(event.id) }
+    if syncEnabled {
+      verifiedForSync.insert(event.id)
+      if let stop = pastFeedStops[event.id] { verifiedForSync.insert(stop.id) }
+    }
     updateUndo(for: event)
     forget(event.id)
     switch event.kind {

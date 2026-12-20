@@ -5,6 +5,16 @@ public enum CorrectionError: Error, Equatable, Sendable {
   case kindMismatch, invalidGrowth, invalidNote
 }
 
+public struct SessionTimeValidation: Equatable, Sendable {
+  public let error: CorrectionError
+  public let conflictingEnd: Date?
+
+  init(_ error: CorrectionError, conflictingEnd: Date? = nil) {
+    self.error = error
+    self.conflictingEnd = conflictingEnd
+  }
+}
+
 public enum CorrectionValidator {
   struct SessionInterval {
     let conflict: CorrectionError
@@ -61,14 +71,37 @@ public enum CorrectionValidator {
   public static func validateTimes(
     _ value: Entry, excluding id: UUID, timeline: Timeline, now: Date
   ) -> CorrectionError? {
-    if value.date > now { return .inFuture }
-    guard let span = interval(value) else { return nil }
-    if let end = span.end, end < span.start { return .endBeforeStart }
-    if let end = span.end, end > now { return .inFuture }
-    for entry in timeline.entries where entry.id != id {
-      if let other = interval(entry.value), span.overlaps(other) { return span.conflict }
+    timeIssue(value, excluding: id, timeline: timeline, now: now)?.error
+  }
+
+  /// A log control may sweep a closed session through a later end to catch crossed sessions.
+  public static func logSessionIssue(
+    _ value: Entry, through: Date? = nil, timeline: Timeline, now: Date
+  ) -> SessionTimeValidation? {
+    // Keep the existing nursing-start invariant even for a finished feed.
+    if case .nursing = value, timeline.openSessions.contains(where: { $0.kind == .nursing }) {
+      return SessionTimeValidation(.overlapsNursing)
     }
-    return nil
+    return timeIssue(value, through: through, timeline: timeline, now: now)
+  }
+
+  private static func timeIssue(
+    _ value: Entry, excluding id: UUID? = nil, through: Date? = nil, timeline: Timeline, now: Date
+  ) -> SessionTimeValidation? {
+    if value.date > now { return SessionTimeValidation(.inFuture) }
+    guard var span = interval(value) else { return nil }
+    if let end = span.end {
+      if end < span.start { return SessionTimeValidation(.endBeforeStart) }
+      if end > now { return SessionTimeValidation(.inFuture) }
+      if let through {
+        span = SessionInterval(conflict: span.conflict, start: span.start, end: max(through, end))
+      }
+    }
+    return
+      timeline.entries.lazy.filter { $0.id != id }
+      .compactMap { interval($0.value) }.filter { span.overlaps($0) }
+      .max(by: { ($0.end ?? .distantFuture) < ($1.end ?? .distantFuture) })
+      .map { SessionTimeValidation(span.conflict, conflictingEnd: $0.end) }
   }
 
   static func interval(_ value: Entry) -> SessionInterval? {

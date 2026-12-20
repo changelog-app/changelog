@@ -12,6 +12,7 @@ struct BottleEntrySheet: View {
   @State private var amount = ""
   @State private var milk: MilkType?
   @State private var editingAmount = false
+  @State private var offset = LogTimeOffset(minutes: 0)
 
   var body: some View {
     LogSheet(title: "Bottle", store: store, canCancel: true) {
@@ -19,7 +20,12 @@ struct BottleEntrySheet: View {
         MilkTypeControl(milk: $milk)
         AmountControl(
           amount: $amount, unit: $unit, kind: .bottle, validation: validation, caption: caption,
-          fieldID: "bottleAmount", editing: $editingAmount)
+          fieldID: "bottleAmount", editing: $editingAmount,
+          clearBottleDefaults: {
+            amount = ""
+            milk = nil
+          })
+        LogTimeStepper(field: .when, offset: $offset)
       } else if store.phase != .unavailable {
         ProgressView("Opening journal")
       }
@@ -28,7 +34,8 @@ struct BottleEntrySheet: View {
         title: "Log bottle", id: "saveBottle",
         enabled: initialized && store.phase == .ready && validation.hint == nil
       ) {
-        let event = CareEvent(kind: .bottle(amount: validation.volume, milk: milk))
+        let event = CareEvent(
+          date: offset.date(at: Date()), kind: .bottle(amount: validation.volume, milk: milk))
         Task {
           if await store.save(event) || store.failures.contains(where: { $0.id == event.id }) {
             dismiss()
@@ -74,7 +81,7 @@ struct BottleEntrySheet: View {
 
 struct PumpEntrySheet: View {
   enum Mode {
-    case past
+    case past, choice
     case afterStop(stop: CareEvent, start: Date)
     case addAmount(targetID: UUID, entry: TimelineEntry)
   }
@@ -87,12 +94,16 @@ struct PumpEntrySheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var amount = ""
   @State private var minutes: Int?
-  @State private var ended: Date?
+  @State private var startOffset = LogTimeOffset(minutes: 0)
+  @State private var endOffset = LogTimeOffset(minutes: 0)
+  @State private var past = false
   @State private var editingAmount = false
-  @State private var timeError: String?
 
   var body: some View {
-    LogSheet(title: isPast ? "Log a past pump" : "Pump", store: store, canCancel: !isAfterStop) {
+    LogSheet(title: title, store: store, canCancel: !isAfterStop) {
+      if case .choice = mode {
+        SessionLogMode(past: $past, pastTitle: "Past pump")
+      }
       if case .afterStop(let stop, let start) = mode {
         PumpStopNote(start: start, end: stop.date) { save(.stopUndone(stopID: stop.id)) }
       }
@@ -100,23 +111,30 @@ struct PumpEntrySheet: View {
         Text("Ended \(end.formatted(date: .abbreviated, time: .shortened))")
           .font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
       }
-      AmountControl(
-        amount: $amount, unit: $unit, kind: .pump, validation: validation,
-        suggestion: store.summary?.lastPumpAmount,
-        caption: isPast ? "Total from both sides." : nil, fieldID: "pumpAmount",
-        editing: $editingAmount)
+      if !isStart {
+        AmountControl(
+          amount: $amount, unit: $unit, kind: .pump, validation: validation,
+          suggestion: store.summary?.lastPumpAmount,
+          caption: isPast ? "Total from both sides." : nil, fieldID: "pumpAmount",
+          editing: $editingAmount)
+      }
       if isPast {
-        PumpTimeControl(minutes: $minutes, ended: $ended)
-        if let timeError {
-          Label(timeError, systemImage: "exclamationmark.circle").font(Pebble.TypeStyle.rowSubtitle)
-        }
+        LogDurationControl(minutes: $minutes)
+        LogTimeStepper(field: .ended, offset: $endOffset, duration: minutes, issue: timeIssue)
+      } else if isStart {
+        LogTimeStepper(field: .started, offset: $startOffset, issue: timeIssue)
       }
     } actions: {
-      SheetPrimaryButton(
-        title: isPast ? "Log pump" : "Add amount", id: isPast ? "savePump" : "addPumpAmount",
-        enabled: store.phase == .ready
-          && ((isPast && validation == .empty) || validation.volume != nil)
-      ) { submit() }
+      TimelineView(.everyMinute) { _ in
+        let now = Date()
+        SheetPrimaryButton(
+          title: isStart ? "Start pumping" : isPast ? "Log pump" : "Add amount",
+          id: isStart ? "startPump" : isPast ? "savePump" : "addPumpAmount",
+          enabled: store.phase == .ready
+            && (isStart || (isPast && validation == .empty) || validation.volume != nil)
+            && (!(isStart || isPast) || timeIssue(offset.date(at: now), now, nil) == nil)
+        ) { submit() }
+      }
       if isAfterStop {
         Button {
           dismiss()
@@ -130,11 +148,33 @@ struct PumpEntrySheet: View {
         .disabled(store.phase == .working)
       }
     }
-    .onChange(of: ended) { timeError = nil }
   }
 
-  private var isPast: Bool { if case .past = mode { true } else { false } }
+  private var title: String { if case .past = mode { "Log a past pump" } else { "Pump" } }
+  private var isStart: Bool { if case .choice = mode { !past } else { false } }
+  private var isPast: Bool {
+    switch mode {
+    case .past: true
+    case .choice: past
+    default: false
+    }
+  }
   private var isAfterStop: Bool { if case .afterStop = mode { true } else { false } }
+  private var offset: LogTimeOffset { isStart ? startOffset : endOffset }
+  private var pumpKind: CareEvent.Kind {
+    isStart
+      ? .pumpStart
+      : .pump(amount: validation.volume, duration: minutes.map { TimeInterval($0 * 60) })
+  }
+
+  private func timeIssue(_ date: Date, _ now: Date, _ through: Date?) -> String? {
+    let entry: Entry =
+      isStart
+      ? .pumping(start: date)
+      : .pump(end: date, amount: validation.volume, duration: minutes.map { TimeInterval($0 * 60) })
+    return store.logSessionIssue(for: entry, through: through, now: now)?.logSheetMessage
+  }
+
   private var validation: SheetVolume.Validation {
     SheetVolume.parse(amount, unit: unit, locale: locale)
   }
@@ -142,14 +182,11 @@ struct PumpEntrySheet: View {
   private func submit() {
     let volume = validation.volume
     switch mode {
-    case .past:
+    case .past, .choice:
       let now = Date()
-      let date = ended ?? now
-      guard PumpTimeControl.range(at: now).contains(date) else {
-        timeError = "Choose an end time in the last 24 hours."
-        return
-      }
-      save(.pump(amount: volume, duration: minutes.map { TimeInterval($0 * 60) }), at: date)
+      let date = offset.date(at: now)
+      guard timeIssue(date, now, nil) == nil else { return }
+      save(pumpKind, at: date)
     case .afterStop(let stop, _):
       if let volume { save(.pumpAmount(stopID: stop.id, amount: volume)) }
     case .addAmount(let targetID, _):
@@ -212,87 +249,7 @@ private struct PumpStopNote: View {
   }
 }
 
-private struct PumpTimeControl: View {
-  @Binding var minutes: Int?
-  @Binding var ended: Date?
-  @State private var picking = false
-  @Environment(\.calendar) private var calendar
-  @Environment(\.pebblePalette) private var palette
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  static func range(at now: Date) -> ClosedRange<Date> {
-    now.addingTimeInterval(-24 * 60 * 60)...now
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      SheetSectionLabel("DURATION AND TIME")
-      row {
-        Text("Duration").font(Pebble.TypeStyle.rowTitle)
-        Spacer(minLength: 0)
-        Text(minutes.map { "\($0) min" } ?? "Not set").foregroundStyle(palette.textSecondary)
-        HStack {
-          SheetStepButton(
-            symbol: "minus", label: "Decrease duration", size: Pebble.Size.SheetRow.stepButton,
-            disabled: (minutes ?? 0) <= 1
-          ) { minutes = max(1, (minutes ?? 1) - 1) }
-          .accessibilityIdentifier("decreaseDuration")
-          SheetStepButton(
-            symbol: "plus", label: "Increase duration", size: Pebble.Size.SheetRow.stepButton,
-            disabled: (minutes ?? 0) >= 90
-          ) { minutes = min(90, (minutes ?? 9) + 1) }
-          .accessibilityIdentifier("increaseDuration")
-        }
-      }
-      row {
-        Text("Ended").font(Pebble.TypeStyle.rowTitle)
-        Spacer(minLength: 0)
-        if picking {
-          let now = Date()
-          let range = Self.range(at: now)
-          DatePicker(
-            "Ended",
-            selection: Binding {
-              max(range.lowerBound, min(ended ?? now, now))
-            } set: { choice in
-              let time = calendar.dateComponents([.hour, .minute], from: choice)
-              let date = calendar.nextDate(
-                after: now.addingTimeInterval(1), matching: time,
-                matchingPolicy: .nextTime, direction: .backward)
-              if let date, range.contains(date) { ended = date }
-            }, in: range, displayedComponents: .hourAndMinute
-          )
-          .datePickerStyle(.wheel)
-          .labelsHidden()
-          .accessibilityLabel("Ended")
-        } else {
-          Button {
-            picking = true
-          } label: {
-            Text(ended?.formatted(date: .omitted, time: .shortened) ?? "Now")
-              .padding(.horizontal, 16).frame(minHeight: 44)
-          }
-          .buttonStyle(PebbleButtonStyle())
-          .accessibilityLabel("Ended")
-          .accessibilityValue(ended?.formatted(date: .abbreviated, time: .shortened) ?? "Now")
-        }
-      }
-    }
-  }
-
-  private func row<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-    let layout =
-      typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-    return layout { content() }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 8)
-      .frame(maxWidth: .infinity, minHeight: Pebble.Size.SheetRow.minHeight, alignment: .leading)
-      .pebbleRecessed(radius: Pebble.Size.SheetRow.radius)
-  }
-}
-
-private struct SheetPrimaryButton: View {
+struct SheetPrimaryButton: View {
   let title: String
   let id: String
   let enabled: Bool
@@ -312,7 +269,7 @@ private struct SheetPrimaryButton: View {
   }
 }
 
-private struct LogSheet<Content: View, Actions: View>: View {
+struct LogSheet<Content: View, Actions: View>: View {
   let title: String
   let store: QuickLogStore
   let canCancel: Bool
@@ -323,37 +280,48 @@ private struct LogSheet<Content: View, Actions: View>: View {
   @Environment(\.pebbleMode) private var mode
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.dismiss) private var dismiss
+  @State private var contentHeight: CGFloat = 0
+  @State private var footerHeight: CGFloat = 0
+  @State private var capacity: CGSize = .zero
+  private typealias Size = Pebble.Size.LogSheet
+
+  private var requestedHeight: CGFloat {
+    ceil(Size.header + contentHeight + footerHeight + Size.bottomAboveSafeArea)
+  }
+
+  private var fits: Bool {
+    !typeSize.isAccessibilitySize && contentHeight > 0
+      && requestedHeight < capacity.height
+  }
 
   var body: some View {
     Group {
       if scenePhase == .active {
         NavigationStack {
-          ScrollView {
-            VStack(alignment: .leading, spacing: 18) { content() }
-              .padding(.horizontal, Pebble.Spacing.screenMargin)
-              .padding(.vertical, 12)
-              .disabled(store.phase != .ready)
-          }
-          .scrollDismissesKeyboard(.interactively)
-          .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 4) {
-              if let banner = store.banner {
-                switch banner {
-                case .rejected, .unreadable:
-                  QuickLogBanner(banner: banner, phase: store.phase) {
-                    Task { await store.refresh() }
-                  }
-                default: EmptyView()
-                }
-              }
-              actions()
+          VStack(spacing: 0) {
+            ScrollView {
+              VStack(alignment: .leading, spacing: 18) { content() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Pebble.Spacing.screenMargin)
+                .padding(.top, 12)
+                .disabled(store.phase != .ready)
+                .onGeometryChange(
+                  for: CGFloat.self, of: { $0.size.height }, action: { contentHeight = $0 })
             }
-            .padding(.horizontal, Pebble.Spacing.screenMargin)
-            .padding(.top, 8)
-            .padding(.bottom, Pebble.Size.SheetPrimary.aboveSafeArea)
-            .background { sheetBackground }
+            .frame(maxHeight: fits ? contentHeight : .infinity)
+            .scrollDismissesKeyboard(.interactively)
+            if Actions.self != EmptyView.self {
+              footer
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(
+                  for: CGFloat.self, of: { $0.size.height }, action: { footerHeight = $0 })
+            }
           }
+          .padding(.bottom, Size.bottomAboveSafeArea)
+          .frame(maxHeight: .infinity, alignment: .top)
           .background { sheetBackground }
           .foregroundStyle(palette.textPrimary)
           .navigationTitle(title)
@@ -372,6 +340,11 @@ private struct LogSheet<Content: View, Actions: View>: View {
             }
           }
         }
+        .onGeometryChange(
+          for: CGSize.self, of: { $0.size },
+          action: { size in
+            if size.width != capacity.width || size.height > capacity.height { capacity = size }
+          })
       } else {
         palette.background.ignoresSafeArea().accessibilityHidden(true)
       }
@@ -379,10 +352,33 @@ private struct LogSheet<Content: View, Actions: View>: View {
     .overlay(alignment: .top) {
       if let edge = palette.sheetTopEdge { edge.frame(height: 1).allowsHitTesting(false) }
     }
-    .presentationDetents([.large])
+    .presentationDetents(fits ? [.height(requestedHeight)] : [.large])
     .presentationDragIndicator(.visible)
     .presentationBackground(palette.sheetBackground)
     .interactiveDismissDisabled(store.phase == .working)
+    .animation(sheetAnimation, value: fits ? requestedHeight : nil)
+  }
+
+  private var sheetAnimation: Animation? {
+    mode.isStill(reduceMotion: reduceMotion)
+      ? nil : .spring(response: 0.35, dampingFraction: 0.9)
+  }
+
+  private var footer: some View {
+    VStack(spacing: 4) {
+      if let banner = store.banner {
+        switch banner {
+        case .rejected, .unreadable:
+          QuickLogBanner(banner: banner, phase: store.phase) {
+            Task { await store.refresh() }
+          }
+        default: EmptyView()
+        }
+      }
+      actions()
+    }
+    .padding(.horizontal, Pebble.Spacing.screenMargin)
+    .padding(.top, Size.primaryGap)
   }
 
   private var sheetBackground: some View {

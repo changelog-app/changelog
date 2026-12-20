@@ -126,6 +126,31 @@ public actor Journal {
     return .saved
   }
 
+  /// A past feed is two ordinary events, validated and committed as one write.
+  public func appendPastFeed(start: CareEvent, stop: CareEvent) throws {
+    guard case .nursingStart(let side) = start.kind,
+      case .nursingStop(let startID) = stop.kind, startID == start.id, start.by == stop.by
+    else { throw JournalError.invalidNursingTransition }
+    guard start.date < stop.date else { throw JournalError.invalidCorrection(.endBeforeStart) }
+    try prepareFile()
+    let bytes = try Data(contentsOf: url)
+    let history = try Self.replay(bytes)
+    guard start.id != stop.id,
+      !history.events.contains(where: { $0.id == start.id || $0.id == stop.id })
+    else { throw JournalError.duplicateEvent }
+    let currentTime = now()
+    let timeline = Timeline(events: history.events, now: currentTime)
+    if let issue = CorrectionValidator.logSessionIssue(
+      .nursing(start: start.date, end: stop.date, side: side),
+      timeline: timeline, now: CareEvent.roundedDate(currentTime))
+    {
+      throw JournalError.invalidCorrection(issue.error)
+    }
+    let stamped = stamp([start, stop], history: history)
+    try write(stamped.events, after: bytes, at: history.offset)
+    checkpoint(stamped)
+  }
+
   public func skippedLineCount() throws -> Int {
     try prepareFile()
     return try Self.replay(Data(contentsOf: url)).skipped
@@ -154,7 +179,12 @@ public actor Journal {
         entryID: id, replacement: replacement, timeline: timeline, now: currentTime,
         restoring: restoring)
       if let error { throw JournalError.invalidCorrection(error) }
-    case .nursingStart, .nursingStop, .nursingSwitch, .pumpStart, .pumpStop:
+    case .nursingStart, .pumpStart:
+      _ = try timeline.transition(event.kind)
+      if !restoring {
+        try validateNewStart(event, timeline: timeline, now: currentTime)
+      }
+    case .nursingStop, .nursingSwitch, .pumpStop:
       return try timeline.transition(event.kind)
     case .pumpAmount(let target, let amount):
       guard timeline.acceptsPumpAmount(target: target), amount.value > 0 else {
@@ -174,6 +204,14 @@ public actor Journal {
     default: break
     }
     return nil
+  }
+
+  private func validateNewStart(_ event: CareEvent, timeline: Timeline, now: Date) throws {
+    if let error = CorrectionValidator.validateTimes(
+      Timeline.rootValue(event), excluding: event.id, timeline: timeline, now: now)
+    {
+      throw JournalError.invalidCorrection(error)
+    }
   }
 
   /// Stops only the sessions observed by the caller, committing a pair atomically.
@@ -218,7 +256,7 @@ public actor Journal {
     _ lines: Data, decodingTo events: [CareEvent], after bytes: Data, at offset: Int,
     atomically: Bool
   ) throws {
-    // Both stops need independent v2 lines, but a crash must not commit only one.
+    // A multi-event write must not leave only part of the batch on disk.
     if atomically {
       var options: Data.WritingOptions = .atomic
       #if os(iOS)

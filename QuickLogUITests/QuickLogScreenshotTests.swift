@@ -55,6 +55,8 @@ final class QuickLogScreenshotTests: XCTestCase {
     shots += try captureAccount(.light, accessibility: true)
     shots.append(try captureDayLineNearHour(.light))
     shots.append(try captureDayLineNearHour(.light, ax5: true))
+    shots += try captureLogSheets(.light)
+    shots += try captureLogSheets(.light, ax5: true)
     // Failed attempts must not leave named screenshots that collide with the retry.
     shots.forEach(add)
   }
@@ -107,12 +109,14 @@ final class QuickLogScreenshotTests: XCTestCase {
     let account = try captureAccount(.night)
     let dayLine = try captureDayLineNearHour(.night)
     let shots = confirmations + pages + [estimate] + entries + timers + practice
-    (shots + [failedSave, dayLine] + account).forEach(add)
+    let sheets = try captureLogSheets(.night)
+    (shots + [failedSave, dayLine] + account + sheets).forEach(add)
   }
 
   @MainActor
   func testSyntheticQuickLogNightAX() throws {
     try captureNightAX()
+    try captureLogSheets(.night, ax5: true).forEach(add)
   }
 
   @MainActor

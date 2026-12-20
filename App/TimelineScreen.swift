@@ -2,6 +2,20 @@ import Core
 import SwiftUI
 
 struct TimelineScreen: View {
+  private enum Sheet: Identifiable {
+    case picker
+    case creation(LogPicker.Kind)
+    case edit(TimelineEntry)
+
+    var id: String {
+      switch self {
+      case .picker: "picker"
+      case .creation(let kind): kind.rawValue
+      case .edit(let entry): entry.id.uuidString
+      }
+    }
+  }
+
   let store: QuickLogStore
   let now: Date
   @Environment(\.calendar) private var calendar
@@ -14,8 +28,7 @@ struct TimelineScreen: View {
   @AccessibilityFocusState private var focusedEntry: UUID?
   @State private var focusRequest: UUID?
   @State private var highlight: (entryID: UUID, stamp: UUID)?
-  @State private var selection: TimelineEntry?
-  @State private var creation: EntryEditor.Creation?
+  @State private var sheet: Sheet?
 
   var body: some View {
     Group {
@@ -25,13 +38,13 @@ struct TimelineScreen: View {
           .navigationBarTitleDisplayMode(.inline)
           .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-              Menu {
-                Button("Add note") { creation = .note }
-                Button("Add measurement") { creation = .measurement }
-              } label: {
-                Label("Add entry", systemImage: "plus")
+              Button("Add entry", systemImage: "plus") {
+                sheet = .picker
               }
+              .labelStyle(.iconOnly)
               .accessibilityIdentifier("addEntry")
+              .accessibilityHint("Choose what to log")
+              .accessibilityShowsLargeContentViewer { Label("Add entry", systemImage: "plus") }
               .disabled(store.phase != .ready)
             }
           }
@@ -40,13 +53,15 @@ struct TimelineScreen: View {
           .toolbar(.hidden, for: .navigationBar)
       }
     }
-    .sheet(item: $creation) { kind in
-      EntryEditor(store: store, creating: kind)
-        .presentationBackground(palette.background)
-    }
-    .sheet(item: $selection) { entry in
-      EntryEditor(store: store, entry: entry)
-        .presentationBackground(palette.background)
+    .routedLogSheet(item: $sheet) { sheet in
+      switch sheet {
+      case .picker: LogPicker(store: store) { self.sheet = .creation($0) }
+      case .creation(let kind): LogDestination(store: store, kind: kind)
+      case .edit(let entry):
+        EntryEditor(store: store, entry: entry)
+          .presentationDetents([.large])
+          .presentationBackground(palette.background)
+      }
     }
   }
 
@@ -184,7 +199,7 @@ struct TimelineScreen: View {
         estimate: estimate, selectedID: highlight?.entryID, title: title, summary: summary
       ) { mark in
         if mark.isRunning {
-          if store.phase == .ready { selection = mark.entry }
+          if store.phase == .ready { sheet = .edit(mark.entry) }
         } else {
           jump(to: mark.id, scroll: scroll, focus: false)
         }
@@ -216,7 +231,7 @@ struct TimelineScreen: View {
     let highlighted = highlight?.entryID == entry.id
     let requestsFocus = focusRequest == entry.id
     return Button {
-      selection = entry
+      sheet = .edit(entry)
     } label: {
       TimelineRow(
         entry: entry.value, running: running, sync: RowSync(entry.id, in: store)
@@ -237,10 +252,6 @@ struct TimelineScreen: View {
     }
     .disabled(store.phase != .ready)
   }
-}
-
-extension EntryEditor.Creation: Identifiable {
-  var id: Self { self }
 }
 
 struct JournalFeedback: View {

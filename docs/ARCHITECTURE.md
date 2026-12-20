@@ -52,10 +52,11 @@ flowchart LR
 | `App/SettingsView.swift` | Pebble Settings sheet on Today. Uses existing app preferences and shared backup screens. About shows version, sync status when available, last backup shared and local-only diagnostics. |
 
 App records bottles with optional milk type, nursing and pumping timers,
-side switches, past pumps, pump amounts, diapers, measurements, notes and corrections.
+side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
 It verifies both bytes and decoded events before confirming a save. Stopping both
 timers atomically replaces the file with its complete prefix and two v2 stop lines.
+Logging a past feed uses the same atomic write for its start and stop.
 Manual [backup and restore](backup-format.md) uses the same event codec. Core
 validates the file and merges IDs in the journal actor. The app handles the
 share sheet, Files picker, preview and local unit preferences.
@@ -122,6 +123,8 @@ a temporary broadcast channel and a dummy authorization code.
 provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
 Today, Timeline and Growth are the only tabs. Today's gear opens Settings.
+Today's Log button and Timeline's Add entry open the same six-kind picker.
+Log sheets save the chosen minute offset relative to the save tap. Growth and Note keep their date picker.
 Account and Caregivers are its first rows. About holds diagnostics.
 [#345](https://github.com/changelog-app/changelog/issues/345) supersedes
 [#283 choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040).
