@@ -55,6 +55,19 @@ struct EntryLogTitleTests {
     #expect(entry.logTitle(in: .milliliters) == "Nursing, left, under 1 min")
   }
 
+  @Test func backdatedSaveAnnouncementsUseTheLoggedTime() {
+    let now = Date(timeIntervalSinceReferenceDate: 120_000)
+    let end = now.addingTimeInterval(-900)
+    let diaper = CareEvent(date: end, kind: .diaper(.wet))
+    let feed = CareEvent(date: end.addingTimeInterval(-600), kind: .nursingStart(side: nil))
+    #expect(
+      diaper.saveAnnouncement(summary: nil, resumedNursing: false, now: now)
+        == "Wet diaper saved, 15 minutes ago")
+    #expect(
+      feed.saveAnnouncement(summary: nil, resumedNursing: false, endedAt: end, now: now)
+        == "Feed saved, 15 minutes ago")
+  }
+
   @Test func historicalAmountsFollowCurrentUnitInVisualAndSpokenTitles() {
     let date = Date(timeIntervalSinceReferenceDate: 0)
     let bottle = Entry.bottle(

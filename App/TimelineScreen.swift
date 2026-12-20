@@ -2,6 +2,20 @@ import Core
 import SwiftUI
 
 struct TimelineScreen: View {
+  private enum Sheet: Identifiable {
+    case picker
+    case creation(LogPicker.Kind)
+    case edit(TimelineEntry)
+
+    var id: String {
+      switch self {
+      case .picker: "picker"
+      case .creation(let kind): kind.rawValue
+      case .edit(let entry): entry.id.uuidString
+      }
+    }
+  }
+
   let store: QuickLogStore
   let now: Date
   @Environment(\.calendar) private var calendar
@@ -14,8 +28,7 @@ struct TimelineScreen: View {
   @AccessibilityFocusState private var focusedEntry: UUID?
   @State private var focusRequest: UUID?
   @State private var highlight: (entryID: UUID, stamp: UUID)?
-  @State private var selection: TimelineEntry?
-  @State private var creation: EntryEditor.Creation?
+  @State private var sheet: Sheet?
 
   var body: some View {
     Group {
@@ -25,13 +38,13 @@ struct TimelineScreen: View {
           .navigationBarTitleDisplayMode(.inline)
           .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-              Menu {
-                Button("Add note") { creation = .note }
-                Button("Add measurement") { creation = .measurement }
-              } label: {
-                Label("Add entry", systemImage: "plus")
+              Button("Add entry", systemImage: "plus") {
+                sheet = .picker
               }
+              .labelStyle(.iconOnly)
               .accessibilityIdentifier("addEntry")
+              .accessibilityHint("Choose what to log")
+              .accessibilityShowsLargeContentViewer { Label("Add entry", systemImage: "plus") }
               .disabled(store.phase != .ready)
             }
           }
@@ -40,13 +53,15 @@ struct TimelineScreen: View {
           .toolbar(.hidden, for: .navigationBar)
       }
     }
-    .sheet(item: $creation) { kind in
-      EntryEditor(store: store, creating: kind)
-        .presentationBackground(palette.background)
-    }
-    .sheet(item: $selection) { entry in
-      EntryEditor(store: store, entry: entry)
-        .presentationBackground(palette.background)
+    .routedLogSheet(item: $sheet) { sheet in
+      switch sheet {
+      case .picker: LogPicker(store: store) { self.sheet = .creation($0) }
+      case .creation(let kind): LogDestination(store: store, kind: kind)
+      case .edit(let entry):
+        EntryEditor(store: store, entry: entry)
+          .presentationDetents([.large])
+          .presentationBackground(palette.background)
+      }
     }
   }
 
@@ -186,7 +201,7 @@ struct TimelineScreen: View {
         estimate: estimate, selectedID: highlight?.entryID, title: title, summary: summary
       ) { mark in
         if mark.isRunning {
-          if store.phase == .ready { selection = mark.entry }
+          if store.phase == .ready { sheet = .edit(mark.entry) }
         } else {
           jump(to: mark.id, scroll: scroll, focus: false)
         }
@@ -218,7 +233,7 @@ struct TimelineScreen: View {
     let highlighted = highlight?.entryID == entry.id
     let requestsFocus = focusRequest == entry.id
     return Button {
-      selection = entry
+      sheet = .edit(entry)
     } label: {
       TimelineRow(
         entry: entry.value, running: running, sync: RowSync(entry.id, in: store)
@@ -238,50 +253,6 @@ struct TimelineScreen: View {
       focusRequest = nil
     }
     .disabled(store.phase != .ready)
-  }
-}
-
-extension EntryEditor.Creation: Identifiable {
-  var id: Self { self }
-}
-
-struct JournalFeedback: View {
-  let store: QuickLogStore
-  @Environment(\.pebblePalette) private var palette
-
-  var body: some View {
-    if store.banner != nil || store.undoEntry != nil {
-      VStack(spacing: 4) {
-        if let banner = store.banner {
-          QuickLogBanner(
-            banner: banner, phase: store.phase,
-            savedStatus: store.resultID.flatMap { store.syncStatus(for: $0) },
-            undoStop: undoNursingStop
-          ) {
-            Task { await store.refresh() }
-          }
-        }
-        if let entry = store.undoEntry {
-          let reason = store.validation(for: entry.id, replacement: entry.value)
-          Button("Undo removal") { Task { _ = await store.undo() } }
-            .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-            .frame(minHeight: Pebble.Size.minTapTarget)
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("entryUndo")
-            .disabled(store.phase != .ready || reason != nil)
-          if let reason { Text(reason).font(.footnote) }
-        }
-      }
-      .padding(.horizontal, Pebble.Spacing.screenMargin)
-      .padding(.vertical, 4)
-      .foregroundStyle(palette.textPrimary)
-      .background(palette.background)
-    }
-  }
-
-  private var undoNursingStop: (() -> Void)? {
-    guard case .saved(let event) = store.banner, case .nursingStop = event.kind else { return nil }
-    return { Task { _ = await store.save(.stopUndone(stopID: event.id)) } }
   }
 }
 

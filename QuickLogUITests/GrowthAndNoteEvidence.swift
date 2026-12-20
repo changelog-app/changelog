@@ -51,7 +51,7 @@ extension QuickLogScreenshotTests {
     // Appearance runs and retries share this simulator. Reuse an existing fixture, even offscreen.
     if !findRow(note, in: app) && !note.exists {
       tabs["Today"].tap()
-      app.buttons["addNote"].tap()
+      openNote(from: "logAnything", in: app)
       let save = app.buttons["entrySave"]
       XCTAssertFalse(save.isEnabled)
       let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
@@ -71,8 +71,7 @@ extension QuickLogScreenshotTests {
     let originalText = "Walk \(UInt32.random(in: 100_000_000...999_999_999))"
     let updated = "\(originalText) outside"
     app.tabBars.buttons["Timeline"].tap()
-    app.buttons["addEntry"].tap()
-    app.buttons["Add note"].tap()
+    openNote(from: "addEntry", in: app)
     let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
     text.tap()
     text.typeText(originalText)
@@ -96,6 +95,14 @@ extension QuickLogScreenshotTests {
     app.buttons["Remove from timeline"].tap()
     assertSaved("Entry removed from Timeline", in: app)
     XCTAssertTrue(edited.waitForNonExistence(timeout: 10))
+  }
+
+  @MainActor
+  private func openNote(from identifier: String, in app: XCUIApplication) {
+    app.buttons[identifier].tap()
+    let note = app.buttons["logPicker.note"]
+    XCTAssertTrue(note.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    note.tap()
   }
 
   @MainActor

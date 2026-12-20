@@ -246,7 +246,9 @@ extension PebbleRoot {
     guard case .saved(let event) = store.banner else { return }
     if scenePhase == .active {
       AccessibilityNotification.Announcement(
-        event.saveAnnouncement(summary: store.summary, resumedNursing: store.resumedNursing)
+        event.saveAnnouncement(
+          summary: store.summary, resumedNursing: store.resumedNursing,
+          endedAt: store.timeline.session(event.id)?.end)
       ).post()
     }
     #if DEBUG && targetEnvironment(simulator)

@@ -61,7 +61,8 @@ extension ShippedFlowsTests {
       around = try learningEstimateTime(tour)
 
       let note = "Sample widget note"
-      try tour.press(app.buttons["addNote"])
+      try tour.press(app.buttons["logAnything"])
+      try tour.press(app.buttons["logPicker.note"])
       let field = tour.element("noteText")
       try tour.press(field)
       field.typeText(note)

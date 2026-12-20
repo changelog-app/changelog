@@ -124,7 +124,7 @@ Rule: **never stop a session by guessing.** Every reply comes after the save com
 
 ## 7. Pump sheet
 
-Shared: `.presentationDetents([.large])`, `.presentationDragIndicator(.visible)`, `.presentationBackground(palette.sheetBackground)` with grain in light mode, 16 side margins. The primary button is pinned 40 above the bottom safe area.
+Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs detents and primary placement. Keep the drag indicator, sheet background with light-mode grain, and 16 pt side margins.
 
 **Log mode** ("Log a past pump"), title "Log a past pump":
 - **Close:** a leading 44 pt glass circle with `xmark` (label "Cancel").
@@ -132,13 +132,8 @@ Shared: `.presentationDetents([.large])`, `.presentationDragIndicator(.visible)`
   - Suggestion chip "Last: 110": the last pump's amount. Tapping fills the value; nothing is prefilled.
   - Presets follow the selected unit (section 9).
   - Caption: "Total from both sides."
-- **Section label** "DURATION AND TIME", then:
-  - Row "Duration", recessed, radius 30, min height 68.
-    - Value starts at "Not set" with a −/+ pair (44 pt circles).
-    - The first + sets 10 min. Step 1 min, range 1 to 90. `.buttonRepeatBehavior(.enabled)`.
-  - Row "Ended", same style, with a raised 44 pt capsule "Now".
-    - Tapping opens `DatePicker(selection:in:displayedComponents: .hourAndMinute)` limited to the last 24 hours, not in the future.
-    - The start time is the end time minus the duration.
+- **DURATION:** Recessed row, radius 30, min height 68. Starts at "Not set". The first + sets 10 min. Step 1 min, range 1 to 90, with repeating 44 pt buttons.
+- **ENDED:** Use the [time stepper and inline wheel](quick-log-addendum.md#41-when-stepper-d8). Start time is end time minus duration.
 - **Primary:** "Log pump" (`stopFill` capsule, height 60, label `logButtonLabel` in `stopLabel`). It's enabled with or without an amount.
 - **On commit:** dismiss, show "Pump saved", and fire `.success`.
 - Available while nursing runs.
@@ -176,7 +171,7 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
 | Value | `amountValue`: `.system(size: amountSize, weight: .bold)` with `.monospacedDigit()`, `@ScaledMetric(relativeTo: .largeTitle) var amountSize = 44`. Unit at 20 pt Semibold in `textSecondary`. Empty: "Not set" at 26 pt Semibold in `textSecondary`. Tapping the value opens a decimal-pad `TextField` (repo parsing) |
 | Caption | `rowSubtitle` in `textSecondary`, 8 below the stepper |
 | Chips | Raised capsules, 44 tall, gap 10, `pillLabel` at 16. The suggestion chip is 1.8× wider. Selected: fill `chipFill`, text `chipGlyph`, 1.5 pt `chipGlyph` stroke. Show the pump unit once next to the preset row. mL: bottle 60, 90, 120, 150; pump 60, 90, 120. fl oz: bottle 2, 3, 4, 5; pump 2, 3, 4 |
-| Clear | Text button "Clear amount", 44 tall, `textSecondary`. Hidden when empty |
+| Clear | "Clear amount", 44 pt tall, `textSecondary`. Hidden when empty. Bottle defaults use [the inline Clear button](quick-log-addendum.md#42-where-it-goes) |
 | VoiceOver | Stepper and value form one adjustable element: label "Amount", value "120 milliliters" or "Not set", with `.accessibilityAdjustableAction` stepping by one step. Chips read "120 milliliters", and the suggestion "Last pump, 110 milliliters" |
 
 Typed amounts must be positive and at most 500 mL or 16 fl oz, depending on the selected unit. Apply this limit in bottle and pump sheets and the entry editor. If a unit change puts the amount over the limit, show the hint and disable saving; do not clamp.
@@ -194,10 +189,10 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 | Pump title | "Pump, 110 mL, 15 min" / "Pump, 110 mL" / "Pump, 15 min" / "Pump" |
 | Timeline row time | Start time, as for nursing |
 | Summary and sync | "Sunday, 14 December. 3 feeds, 2 pumps, 2 diapers, 1 in progress." / "Since 8 PM: 3 feeds, 1 pump, 3 diapers, 2 in progress." / "1 entry waiting to sync: the pump in progress" / "2 entries waiting to sync: the feed and the pump in progress" |
-| Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "Same as the last bottle", "Clear amount", "Log bottle" |
+| Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "Same as the last bottle", "Clear", "WHEN", "Log bottle" |
 | Malformed or nonpositive amount | "Enter an amount greater than zero, or leave it blank." |
 | Over-limit amount, selected unit | "Enter up to 500 mL, or leave it blank." / "Enter up to 16 fl oz, or leave it blank." |
-| Pump sheet, log | "Log a past pump", "Total from both sides.", "Last: 110", "DURATION AND TIME", "Duration", "Not set", "Ended", "Now", "Log pump" |
+| Pump sheet, log | "Log a past pump", "Total from both sides.", "Last: 110", "DURATION", "Duration", "Not set", "ENDED", "Now", "Log pump" |
 | Pump sheet, after Stop | "Pump", "Pump saved, 14 min", "2:58 to 3:12 AM. Add the amount now or later.", "Add amount", "Not now" |
 | Banners | "Pump saved", "Pump amount saved", "Already stopped by Partner at 3:10 AM", "Undo", "Couldn't save the pump" / "Your entry is kept on this screen." / "Retry" / "Discard" |
 | Announcements | "Pumping stopped. Nursing continues." / "Nursing stopped. Pumping continues." / "Nursing resumed" / "Pumping resumed" |
@@ -222,7 +217,7 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
     "milkToggle": { "height": 56, "padding": 4, "gap": 4, "check": 18 },
     "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54 },
     "sheetRow": { "minHeight": 68, "radius": 30, "stepButton": 44 },
-    "sheetPrimary": { "height": 60, "aboveSafeArea": 40, "disabledOpacity": 0.42 },
+    "sheetPrimary": { "height": 60, "disabledOpacity": 0.42 },
     "sheetSecondary": { "height": 48 },
     "sheetNote": { "radius": 26 }
   }

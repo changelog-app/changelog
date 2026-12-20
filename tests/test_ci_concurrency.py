@@ -79,21 +79,28 @@ class CIConcurrencyTests(unittest.TestCase):
         self.assertEqual(jobs["testflight"]["concurrency"], {"group": "testflight-upload", "cancel-in-progress": False})
         gate = jobs["release-gate"]
         self.assertEqual(gate["needs"], ["testflight"])
-        script = gate["steps"][0]["run"]
+        script = next(st["run"] for st in gate["steps"] if st.get("name") == "Skip release jobs that passed in an earlier attempt")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "gh").write_text('#!/bin/sh\n[ -z "$FAIL" ] || exit 1\ncase "$2" in *attempts/1/*) echo "$PASSED" ;; esac\n')
             (root / "gh").chmod(0o755)
-            def gate_for(attempt, passed, fail=""):
+            def gate_for(attempt, passed, fail="", cwd=root):
                 out = root / "out"
                 out.write_text("")
-                subprocess.run(["bash", "-e", "-c", script], check=True, env=os.environ | {
+                subprocess.run(["bash", "-e", "-c", script], check=True, cwd=cwd, env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out), "PASSED": passed,
-                    "ATTEMPT": str(attempt), "GH_REPO": "o/r", "RUN_ID": "1", "FAIL": fail})
+                    "ATTEMPT": str(attempt), "GH_REPO": "o/r", "RUN_ID": "1", "FAIL": fail,
+                    "GITHUB_STEP_SUMMARY": str(root / "summary")})
                 return out.read_text()
             tour = lambda merged, shipped, light, ax5: (f"qa_tour={merged}\nqa_tour_shipped={shipped}\n"  # noqa: E731
                                                         f"qa_tour_light={light}\nqa_tour_ax5={ax5}\n")
             self.assertEqual(gate_for(1, "build qa-tour"), "build=true\n" + tour("true", "true", "true", "true"))
+            # Owner drain 2026-12-19: drain.json pauses every tour job; CodeQL build still runs.
+            drained = root / "drained"
+            (drained / ".github/factory").mkdir(parents=True)
+            (drained / ".github/factory/drain.json").write_text('{"since": "2026-12-20", "why": "owner drain"}')
+            self.assertEqual(gate_for(1, "", cwd=drained), "build=true\n" + tour("false", "false", "false", "false"))
+            self.assertIn("QA tour paused (owner drain)", (root / "summary").read_text())
             # Re-run of a failed nightly: the passed build stays done; the tour that never passed runs.
             self.assertEqual(gate_for(2, "release-gate build"), "build=false\n" + tour("true", "true", "true", "true"))
             # The part that passed stays done; the others and the merge run again.

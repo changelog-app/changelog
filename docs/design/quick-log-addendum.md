@@ -211,8 +211,8 @@ Same shell as the amount stepper (pump §9).
 | Detail | Under the value, `subheadline.weight(.semibold)`, `textSecondary`: "2:26 PM" / "Timer from 2:36 PM" / "2:11 to 2:26 PM" (past pump: end − duration to end). Refresh each minute (`TimelineView(.everyMinute)`) |
 | Default | Now. − is off (opacity 0.38) at Now |
 | Any time | Tap the value: inline wheel `DatePicker(.hourAndMinute)` under the row, last 24 hours, not in the future. The value gets the selected-chip style (`chipFill`, 1.5 pt `chipGlyph`) while the wheel shows. Wheel times off the 5-minute grid are fine |
-| Limits | 24 h back, or a validation limit (section 3.10): + turns off and one line under the row says why, with `exclamationmark.circle`: "Earlier overlaps the feed that ended 3:04 AM." |
-| Δ base | Save time − Δ, so an open sheet still means "15 min before I tapped Log" |
+| Limits | At 24 h or a validation limit (section 3.10), + turns off. The wheel stops before an overlap. Show the reason below the row with `exclamationmark.circle`: "Earlier overlaps the feed that ended 3:04 AM." |
+| Δ base | Stepper offsets use save time − Δ. Wheel picks keep the chosen clock time |
 | Step | Fixed 5 min (D14) |
 
 ### 4.2 Where it goes

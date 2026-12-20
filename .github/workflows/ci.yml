@@ -416,6 +416,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       build: ${{ steps.gate.outputs.build }}
       qa_tour: ${{ steps.gate.outputs.qa_tour }}
@@ -423,6 +424,11 @@ jobs:
       qa_tour_light: ${{ steps.gate.outputs.qa_tour_light }}
       qa_tour_ax5: ${{ steps.gate.outputs.qa_tour_ax5 }}
     steps:
+      # Owner drain 2026-12-19: `.github/factory/drain.json` pauses every qa-tour job; CodeQL `build` keeps running.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/factory
       - name: Skip release jobs that passed in an earlier attempt
         id: gate
         env:
@@ -449,6 +455,10 @@ jobs:
           case "$passed" in *" qa-tour-shipped "*|*" qa-tour "*) qa_tour_shipped=false ;; esac
           case "$passed" in *" qa-tour-light "*|*" qa-tour "*) qa_tour_light=false ;; esac
           case "$passed" in *" qa-tour-ax5 "*|*" qa-tour "*) qa_tour_ax5=false ;; esac
+          if [[ -f .github/factory/drain.json ]]; then
+            echo "QA tour paused (owner drain): $(jq -r '.why' .github/factory/drain.json)" >> "$GITHUB_STEP_SUMMARY"
+            qa_tour=false qa_tour_shipped=false qa_tour_light=false qa_tour_ax5=false
+          fi
           {
             echo "build=$build"
             echo "qa_tour=$qa_tour"
