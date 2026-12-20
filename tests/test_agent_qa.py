@@ -290,7 +290,7 @@ class DispatchTests(unittest.TestCase):
             if "/agent-qa.yml/runs" in path:
                 return {"workflow_runs": [last] if last else []}
             return {"sha": "b" * 40} if path.endswith("/commits/main") else {"files": [{"filename": f} for f in files]}
-        with patch.object(autonomy, "api", api), \
+        with patch.object(autonomy, "api", api), patch.object(autonomy, "drain", lambda: None), \
                 patch.object(autonomy, "write_json", lambda path, method, payload: posted.append(path)):
             return autonomy.dispatch_agent_qa(REPO, self.NOW), posted
 
