@@ -101,7 +101,7 @@ extension QATourTests {
       self.launchCaregivers(mode, role: "owner", journal: journal)
       self.press(self.app.buttons["logDiaper"])
       self.press(self.app.buttons["Wet"])
-      self.assertSaved("Wet diaper saved on this iPhone")
+      self.assertSaved("Wet diaper saved")
       self.press(self.app.buttons["settings"])
       XCTAssertTrue(self.app.navigationBars["Settings"].waitForExistence(timeout: 5))
     } canceled: {

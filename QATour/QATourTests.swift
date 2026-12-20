@@ -80,7 +80,7 @@ final class QATourTests: TourCase {
     bottleSheet()
     step("bottle-save", flow: "bottle") {
       saveBottle()
-      assertSaved("Bottle saved on this iPhone")
+      assertSaved("Bottle saved")
       let label = element("lastFeed").label
       XCTAssertNotNil(label.range(of: #"Logged .*Bottle, 120 "#, options: .regularExpression), label)
     }
@@ -138,7 +138,7 @@ final class QATourTests: TourCase {
     }
     step("nursing-stop", flow: "nursing") {
       press(stop)
-      assertSaved("Feed saved on this iPhone")
+      assertSaved("Feed saved")
       XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10), "Start button missing after stop")
     }
     nursingWithoutSide()
@@ -150,7 +150,7 @@ final class QATourTests: TourCase {
       step("diaper-\(kind.lowercased())", flow: "diaper") {
         press(app.buttons["logDiaper"])
         app.buttons[kind].tap()
-        assertSaved("\(kind) diaper saved on this iPhone")
+        assertSaved("\(kind) diaper saved")
         let last = element("lastDiaper").label
         XCTAssertTrue(last.hasPrefix("Diaper, \(kind.lowercased())"), last)
       }
@@ -334,7 +334,7 @@ extension QATourTests {
       app.buttons["Fluid ounces"].tap()
       typeAmount("4")
       saveBottle()
-      assertSaved("Bottle saved on this iPhone")
+      assertSaved("Bottle saved")
       let label = element("lastFeed").label
       XCTAssertTrue(label.contains("Bottle, 4 "), label)
     })
@@ -345,7 +345,7 @@ extension QATourTests {
       XCTAssertTrue(app.buttons["Breast milk"].isSelected, "Breast milk not selected")
       app.buttons["amountChip90"].tap()
       saveBottle()
-      assertSaved("Bottle saved on this iPhone")
+      assertSaved("Bottle saved")
       let label = element("lastFeed").label
       XCTAssertTrue(label.lowercased().contains("breast milk"), label)
       openBottle()
@@ -364,7 +364,7 @@ extension QATourTests {
       XCTAssertTrue(app.buttons["savePump"].waitForExistence(timeout: 10), "Past pump sheet did not open")
       app.buttons["amountChip90"].tap()
       app.buttons["savePump"].tap()
-      assertSaved("Pump saved on this iPhone")
+      assertSaved("Pump saved")
     })
     step("pump-start", flow: "pumping", restore: { self.stopPumping() }, {
       press(app.buttons["logPump"])

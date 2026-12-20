@@ -2,7 +2,6 @@ import Core
 import CryptoKit
 import Supabase
 import UIKit
-import WidgetKit
 
 @MainActor
 final class PracticePushRuntime {
@@ -162,7 +161,7 @@ final class PracticePushRuntime {
     // An unreadable selection already hides the snapshot; it must not prevent sign-out.
     let selected = (try? CareWidgetFile.selectForPublication(.real)) == true
     if cleared || selected {
-      WidgetCenter.shared.reloadTimelines(ofKind: CareWidgetFile.kind)
+      SnapshotPublisher.reloadNow()
     }
   }
 

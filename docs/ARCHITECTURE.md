@@ -1,6 +1,9 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a separate
 [local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
+Quick log sends explicit starts, stops and diapers to the app process. The app checks
+real mode, resolves open sessions by kind and uses the same verified commit as Siri.
+Publication reloads both widgets and the nursing control. Bottle requests the Today sheet.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
@@ -200,6 +203,12 @@ fresh synthetic data, idle and nursing, in system light and dark. The
 `widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
 The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
+Quick log adds 12 fixed-clock captures:
+`widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
+On device, start both timers. Stop each separately. Check both widgets refresh.
+Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
+Verify locked StandBy logging after first unlock and redaction of elapsed time.
+In practice, verify buttons open Changelog without adding real entries.
 Check Tinted and Clear on device: the simulator test switches light and dark only.
 Leave Changelog on Timeline, go Home, then tap the installed widget.
 Verify the warm app opens Today. See
@@ -360,7 +369,7 @@ github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-co
 four locks. A closed bump PR is not reopened for the same change set.
 
 Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
-as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL or
+as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL/red-main or
 Agent QA judge idea; 2026-12-17: #303 had none). Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
 ≤300 chars; `#<source> …` when several wait, one per line for several);
 reply wakes controller. Card
@@ -631,7 +640,11 @@ merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
 merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
 `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
 `ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Owner 2026-12-18 Mac budget:
+`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Red `main` CI (owner test-time plan A,
+coordinator 2026-12-19): newest verdict per `ci-core`/`ci-ios-test`/`ci-ios-screens`; superseded never-started jobs
+and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main push CI wake or sweep) opens one App
+`factory:unblocker` fix idea (exact shape verified like the canary; one open at a time, never twice per SHA) + one
+#147 line; assignment takes it first. Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 Owner drain 2026-12-19: while `.github/factory/drain.json` exists, `release-gate` skips every qa-tour job,
 autonomy dispatches no Agent QA and opens no iOS canary; CodeQL `build` and testflight still run. The nightly alarm
@@ -639,7 +652,7 @@ needs only `build`; the #147 QA line starts "QA paused (owner drain since …)".
 left but parked ones, or on the coordinator's word.
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
 per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); a sweep wake also posts
-one #147 line a day: last passing QA tour and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one #147 line per day of first-attempt
+one #147 line a day: last passing QA tour, last run where shipped-tour steps `light:privacy-today` and `light:privacy-bottle` both passed (app-switcher privacy, artifact `qa-tour-shipped-manifest`; coordinator 2026-12-19), and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one #147 line per day of first-attempt
 XCTest failures in ci-ios shards, retried or not, costliest sites first (factory review 2026-12-18); ubuntu `release-gate` skips one that already passed on a re-run.
 They were 881 + 542 Mac-min/day per push. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
@@ -666,7 +679,7 @@ Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
 partner. Sign the simulator build ad hoc. Verify App Group entitlements in
 the app and widget before install. Areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
-item, test-pinned) least recently covered first. Artifacts `agent-qa` (14
+item, test-pinned) least recently covered first. App switcher privacy is tour-only: ios-simulator tools cannot open the switcher (coordinator 2026-12-19). Artifacts `agent-qa` (14
 days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
 `agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
