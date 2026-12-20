@@ -36,13 +36,16 @@ final class WidgetScreenshotTests: XCTestCase {
     app.buttons["Left"].tap()
     assertSaved("Feed saved", in: app)
     for size in HomeSize.allCases {
+      if size != .small {
+        XCUIDevice.shared.press(.home)
+        try removeWidget(showing: "Nursing, left", on: springboard)
+        try addHomeWidget(size, on: springboard)
+        // Foreground refresh republishes the running feed to the newly installed family.
+        app.activate()
+      }
       app.tabBars.buttons["Timeline"].tap()
       XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
       XCUIDevice.shared.press(.home)
-      if size != .small {
-        try removeWidget(showing: "Nursing, left", on: springboard)
-        try addHomeWidget(size, on: springboard)
-      }
       try capture(size, around: nil, on: springboard, since: seedStart)
       section("Nursing, left", on: springboard).tap()
       XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
