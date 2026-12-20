@@ -63,3 +63,39 @@ struct SettingsPreferences: DynamicProperty {
     defaults.set(now, forKey: "lastBackupSharedAt")
   }
 }
+
+@MainActor
+struct ShortcutSettings: DynamicProperty {
+  @AppStorage(LogButtonDefaults.shortcutKey, store: LogButtonDefaults.qaSuite)
+  private var stored = ""
+  @AppStorage(LogButtonDefaults.ringKey, store: LogButtonDefaults.qaSuite) var ringEnabled = true
+
+  var value: TimeShortcutPreferences {
+    TimeShortcutPreferences(stored: stored, ringEnabled: ringEnabled)
+  }
+
+  func replace(at index: Int, with minutes: Int) {
+    var next = value
+    next.replace(at: index, with: minutes)
+    stored = next.stored
+  }
+}
+
+@MainActor
+struct LogDrawerSettings: DynamicProperty {
+  @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = Data()
+  @State private var lock = LogDrawerPreferenceLock()
+
+  var value: LogButtonPreferences { lock.resolve(LogButtonPreferences(stored: stored)) }
+
+  func track(_ running: Set<LogButtonKind>) {
+    lock.track(running, stored: LogButtonPreferences(stored: stored))
+  }
+
+  static func running(in summary: Summary?) -> Set<LogButtonKind> {
+    var kinds: Set<LogButtonKind> = []
+    if summary?.openNursing != nil { kinds.insert(.nursing) }
+    if summary?.openPump != nil { kinds.insert(.pump) }
+    return kinds
+  }
+}

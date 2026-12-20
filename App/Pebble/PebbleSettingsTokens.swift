@@ -14,6 +14,14 @@ extension Pebble.Size {
     static let sectionGap: CGFloat = 28
   }
 
+  enum LogButtonPreview {
+    static let radius: CGFloat = 26
+    static let padding: CGFloat = 14
+    static let buttonHeight: CGFloat = 44
+    static let gap: CGFloat = 10
+    static let glyph: CGFloat = 20
+  }
+
   enum PebbleSwitch {
     static let width: CGFloat = 63
     static let height: CGFloat = 28

@@ -66,6 +66,8 @@ struct SettingsRow<Trailing: View>: View {
   var stackTrailing = false
   var image: Image?
   var titleIsDecorative = false
+  var chipOpacity = 1.0
+  var chipText: String?
   @ViewBuilder let trailing: () -> Trailing
 
   @Environment(\.pebblePalette) private var palette
@@ -79,7 +81,10 @@ struct SettingsRow<Trailing: View>: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: Size.gap))
       : AnyLayout(HStackLayout(spacing: Size.gap))
     layout {
-      AccountChipLabel(symbol: symbol, size: Size.chip, destructive: destructive, image: image) {
+      AccountChipLabel(
+        symbol: symbol, size: Size.chip, destructive: destructive, image: image,
+        chipOpacity: chipOpacity, chipText: chipText
+      ) {
         VStack(alignment: .leading, spacing: 2) {
           Text(title)
             .font(Pebble.TypeStyle.rowTitle)
@@ -87,6 +92,7 @@ struct SettingsRow<Trailing: View>: View {
             .accessibilityHidden(titleIsDecorative)
           if let subtitle {
             Text(subtitle).font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
+              .accessibilityHidden(titleIsDecorative)
           }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -138,6 +144,22 @@ struct SettingsChevron: View {
       .foregroundStyle(palette.textSecondary)
       .accessibilityHidden(true)
   }
+}
+
+@MainActor func settingsLink<Destination: View>(
+  _ title: LocalizedStringKey, subtitle: String? = nil, symbol: String,
+  @ViewBuilder destination: @escaping () -> Destination
+) -> some View {
+  NavigationLink {
+    destination()
+  } label: {
+    SettingsRow(title: title, symbol: symbol, subtitle: subtitle) {
+      SettingsChevron()
+    }
+  }
+  .buttonStyle(PebbleButtonStyle(drawsSurface: false))
+  .accessibilityLabel(Text(title))
+  .accessibilityValue(subtitle ?? "")
 }
 
 struct SettingsFootnote<Content: View>: View {

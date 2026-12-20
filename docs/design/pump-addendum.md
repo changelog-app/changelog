@@ -20,12 +20,12 @@ Replaces "Log buttons" in §10 and §11, and the "log buttons are not capsules" 
 
 | Item | Value |
 |---|---|
-| Grid | 2 columns × 2 rows, column gap 12, row gap 12, 16 side margins. Column width = (screen − 32 − 12) / 2, which is 179 on a 402 pt screen |
+| Grid | Up to 2 columns × 2 rows, 12 pt gaps, 16 pt side margins. A hidden button's partner spans its row. Two or fewer shown share one row |
 | Button | `Capsule()`, height 60, `.pebbleRaised` (§4). Leading glyph 26, gap 10, label `logButtonLabel` |
 | Row 1 | Bottle, Diaper by default. Order and visibility follow Settings › Log buttons ([settings addendum](settings-addendum.md) §2, §7); hidden buttons: [quick-log addendum](quick-log-addendum.md) §5.1 |
 | Row 2 (lowest) | **Nursing** left, **Pump** right by default. Slots follow the user's order (settings addendum §2, §7). A Stop replaces its own session's button in place; nothing moves while a session runs |
-| Stop | A running session's slot becomes its Stop: `stopFill`, then the **session glyph** (nursing or pump, 24, in `stopLabel`) and "Stop nursing" or "Stop pumping" (`logButtonLabel` size, `stopLabel` color). The glyph shows which timer; `stop.fill` is not used here, because two identical squares side by side don't say which is which. At night, a 2 pt `nightStopOutline` (section 11) |
-| Block height | 132 (was 106). Pinned 24 above the tab bar |
+| Stop | A running session's slot becomes its Stop even when its button is hidden: `stopFill`, then the **session glyph** (nursing or pump, 24, in `stopLabel`) and "Stop nursing" or "Stop pumping" (`logButtonLabel` size, `stopLabel` color). The glyph shows which timer; `stop.fill` is not used here. At night, a 2 pt `nightStopOutline` (section 11) |
+| Block height | 132 pt for two rows, 60 pt for one. Pinned 24 pt above the tab bar |
 | Pinning | Reserve the measured dock height plus `Pebble.Spacing.sectionGapToday`. Use `.safeAreaInset(edge: .bottom)` with `.scrollEdgeEffectStyle(.soft, for: .bottom)` (§10). At AX sizes, give the pinned timer controls their own space below the scroll view. Every row must scroll fully clear of the dock |
 
 Row 2 states (default order):

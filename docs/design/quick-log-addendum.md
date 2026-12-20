@@ -182,7 +182,7 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 ### 3.9 While that kind's timer runs
 
 - The slot is Stop (pump §2). Tap stops now (unchanged).
-- Long-press opens ring 1 only: "5m / 15m / 30m ago". Release stops with the end backdated (D16).
+- Long-press opens ring 1 only, with the three Time shortcuts even when Time ring is off. Release stops with the end backdated (D16).
 - Stop pumping: after the commit, the after-Stop sheet opens (pump §4) with the backdated range in its note.
 - Another kind's ring works as normal during a session (Pump ring while nursing runs).
 
@@ -281,7 +281,7 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
 ### 5.4 Quick log widget (widgets addendum §6)
 
 - **Medium:** instant row Bottle, Wet, Dirty; session row Nursing, Pump; hidden kinds drop out; each row splits evenly. Diaper hidden removes Wet and Dirty. The widget keeps these rows; within a row it follows the user's order.
-- **Small:** the first four of Nursing, Bottle, Wet, Dirty, Pump.
+- **Small:** keep running Stops, then fill up to four tiles from visible Nursing, Bottle, Wet, Dirty, Pump in that priority. Display selected tiles in the user's order; the default display uses the same priority.
 - A running hidden session still shows Stop.
 - Source: an App Group `UserDefaults` key written by Settings (D15). Not in `WidgetSnapshot`, so [ADR 0002](../decisions/0002-storage.md) is unchanged. Reload widget timelines on change.
 

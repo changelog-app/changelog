@@ -26,6 +26,7 @@ struct AccountJournalFiles: Sendable {
     try CareWidgetFile.erase()
     try WidgetCredentials.eraseStaged()
     try NursingRunningFlag.erase()
+    try LogButtonDefaults.erase()
     SnapshotPublisher.reloadNow()
   }
 

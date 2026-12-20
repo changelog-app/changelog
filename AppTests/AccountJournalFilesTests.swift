@@ -155,4 +155,32 @@ struct AccountJournalFilesTests {
     let receipt = try await sharing.joinReceipt(logID: logID, joinID: joinID)
     #expect(receipt?.completed == (erase ? nil : true))
   }
+
+  @Test(arguments: [false, true])
+  func eraseResetsCustomizeWithoutChangingUnrelatedDefaults(erase: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let groupName = UUID().uuidString
+    let localName = UUID().uuidString
+    let group = try #require(UserDefaults(suiteName: groupName))
+    let local = try #require(UserDefaults(suiteName: localName))
+    defer {
+      group.removePersistentDomain(forName: groupName)
+      local.removePersistentDomain(forName: localName)
+    }
+    group.set(try LogButtonPreferences(hidden: [.pump]).encoded(), forKey: LogButtonDefaults.key)
+    local.set("1,2,5", forKey: LogButtonDefaults.shortcutKey)
+    local.set(false, forKey: LogButtonDefaults.ringKey)
+    local.set("night", forKey: "otherPreference")
+    let files = AccountJournalFiles(directory: directory) {
+      try LogButtonDefaults.erase(
+        logButtons: UserDefaults(suiteName: groupName),
+        shortcuts: #require(UserDefaults(suiteName: localName)))
+    }
+    let journal = Journal(url: directory.appending(path: "CareJournal/events.jsonl"))
+    try await files.cleanUp(erase: erase, journal: journal, widgetPublisher: .disabled)
+    #expect((group.object(forKey: LogButtonDefaults.key) == nil) == erase)
+    #expect((local.object(forKey: LogButtonDefaults.shortcutKey) == nil) == erase)
+    #expect((local.object(forKey: LogButtonDefaults.ringKey) == nil) == erase)
+    #expect(local.string(forKey: "otherPreference") == "night")
+  }
 }

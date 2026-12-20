@@ -52,7 +52,7 @@ flowchart LR
 
 | App view | Responsibility |
 |---|---|
-| `App/SettingsView.swift` | Pebble Settings sheet on Today. Uses existing app preferences and shared backup screens. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time shortcuts in local defaults and log button order and visibility in App Group defaults for the Quick log widget. Neither is in the journal backup or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
 
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
@@ -657,9 +657,9 @@ job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture: PR rounds their share of touched areas, the main full suite every area; merge groups compile only) and
 `ci-ios-screens` (PR: its share of touched areas, then widgets for widget paths; `main` full suite: night-AX, dark,
 Increase Contrast, then widgets last, since its appearance switch left later launches light; never merge groups).
-PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, LogSheets, DayLine, Practice, Backup on screens
-(~25 min), the rest on test (~24 min with unlisted tests); one shard held all of them in 54 min (#491 run
-50627281217), and 19 of the last 21 iOS PRs touched every area. Balance: with both night tests in
+PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, DayLine, Practice, Backup on screens (~28 min),
+the rest on test with unlisted tests (~37 min); one shard held all of them in 54 min (#491 run 50627281217), and 19
+of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
 (`ci-ios-test` 90 min, `ci-ios-screens` 85: #398 test hit 60:00 and #397 screens 50:03, each in a passing retry;
@@ -703,7 +703,8 @@ night-AX, dark and contrast when that share is empty. Owner 2026-12-20 (rigor ch
 app, widgets and every test target for a generic simulator, no boot, no tests; #470's tested-head skip skips it too).
 Main pushes run `ci-core` + `testflight` only. Full suite (every area and mode, widgets) = ci.yml dispatch
 `suite: full` (title "CI full suite") from the controller's autonomy wake (`autonomy.dispatch_full`, sweep or main CI
-wake; Actions cron is unreliable): ≥2 h after the last full run, only when main changed TRIGGERS since it, never while
+wake; Actions cron is unreliable): ≥2 h after the last full run (≥6 h while `.github/factory/drain.json` exists: owner
+B, [#79 comment 7894196291](https://github.com/changelog-app/changelog/issues/79#issuecomment-7894196291)), only when main changed TRIGGERS since it, never while
 one runs; per-shard concurrency keeps one. Red full run → fix idea naming the commits since the last green run;
 `testflight` never waits for it.
 Light and night captures run one test per area (coordinator 2026-12-19, step 3; `AreaScreenshotTests.swift`):

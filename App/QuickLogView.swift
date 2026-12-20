@@ -13,6 +13,7 @@ struct QuickLogView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
   @State private var sheet: QuickLogSheet?
+  private var drawerSettings = LogDrawerSettings()
 
   var body: some View {
     Group {
@@ -27,6 +28,9 @@ struct QuickLogView: View {
       }
     }
     .id(store.eraseGeneration)
+    .onChange(of: LogDrawerSettings.running(in: store.summary), initial: true) { _, running in
+      drawerSettings.track(running)
+    }
     .onChange(of: store.eraseGeneration) {
       radial.cancel()
       BottleSheetRequest.shared.pending = false
@@ -187,7 +191,8 @@ struct QuickLogView: View {
       }
       if store.summary != nil {
         QuickLogActions(
-          store: store, showEntry: showEntry, showPastPump: { sheet = .pastPump }
+          store: store, preferences: drawerSettings.value, showEntry: showEntry,
+          showPastPump: { sheet = .pastPump }
         )
         .disabled(store.phase != .ready)
       }

@@ -150,10 +150,8 @@ extension XCTestCase {
     waitForLabel(feed, "Nursing, right side", in: app)
     assertSavedRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
 
-    app.buttons["logDiaper"].tap()
-    let wet = app.buttons["Wet"]
-    XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    wet.tap()
+    tapWhenEnabled(app.buttons["logDiaper"])
+    tapWhenEnabled(app.buttons["Wet"])
     onSave?("wet-diaper", "Wet diaper saved")
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }

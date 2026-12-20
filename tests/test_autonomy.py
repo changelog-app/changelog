@@ -325,7 +325,7 @@ class RedMainTests(unittest.TestCase):
         self.assertFalse(a.main_ci("workflow_run", {"workflow_run": done | {"event": "pull_request"}}))
         self.assertFalse(a.main_ci("issues", {"workflow_run": done}))
 
-    def dispatch(self, runs, files=(), status="ahead"):
+    def dispatch(self, runs, files=(), status="ahead", held=None):
         sent = []
         def api(path, **_):
             if "/workflows/ci.yml/runs?" in path:
@@ -337,10 +337,11 @@ class RedMainTests(unittest.TestCase):
                 self.assertTrue(path.endswith(f"/compare/{SHA_A}...{SHA_C}"), path)
                 return {"status": status, "files": [{"filename": f} for f in files]}
             raise AssertionError(path)
-        with patch.object(a, "api", api), patch.object(a, "write_json", lambda p, m, b: sent.append((p, b))):
+        with (patch.object(a, "api", api), patch.object(a, "write_json", lambda p, m, b: sent.append((p, b))),
+              patch.object(a, "drain", lambda: held)):
             return a.dispatch_full(REPO, NOW), sent
 
-    def test_full_suite_every_2_h_only_when_main_changed_since_the_last_full_run(self):
+    def test_full_suite_every_2_h_or_6_h_in_drain_only_when_main_changed_since_the_last_full_run(self):
         old = "2026-12-16T09:30:00Z"  # 2.5 h before NOW.
         dispatched = (SHA_C, [(f"repos/{REPO}/actions/workflows/ci.yml/dispatches",
                                {"ref": "main", "inputs": {"suite": "full"}})])
@@ -351,6 +352,11 @@ class RedMainTests(unittest.TestCase):
         self.assertEqual(self.dispatch([ci_run(1, SHA_A)], ["App/QuickLogView.swift"]), (None, []))  # 1 h ago.
         self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old, status="in_progress")]), (None, []))
         self.assertEqual(self.dispatch([ci_run(1, SHA_C, created_at=old, conclusion="failure")]), (None, []))
+        # Owner B (#79 comment 7894196291): every 6 h during drain mode.
+        held = {"since": "2026-12-20", "why": "owner drain"}
+        changed = (["App/QuickLogView.swift"], "ahead", held)
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], *changed), (None, []))
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at="2026-12-16T05:59:00Z")], *changed), dispatched)
         nightly = ci_run(2, SHA_C, display_title="CI")
         self.assertEqual(self.dispatch([nightly, ci_run(1, SHA_A, created_at=old)], ["App/A.swift"]), dispatched)
         workflow = load_workflow(WORKFLOWS / "ci.yml")

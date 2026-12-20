@@ -7,9 +7,9 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 
 **Status: confirmed by the owner 2026-12-19.** Variant B "Grouped trays". Decisions are in section 1.
 
-**Rollout:** Grouped trays ship in #459. Sync with caregivers waits for the
-[two-phone trial and real-entry sharing](../sync-rollout.md). Customize waits
-for radial quick log. Neither section 7 nor section 8 ships in #459.
+**Rollout:** Grouped trays shipped in #459. Customize uses radial quick log.
+Sync with caregivers waits for the
+[two-phone trial and real-entry sharing](../sync-rollout.md).
 
 **Mockups:** in `mockups/settings/`. iPhone 17 Pro, 402 × 874 pt at 3x. "Whole page" frames are scroll captures, taller than the screen. Synthetic data only: 9:41 AM (light, dark), 3:12 AM (night); not signed in; sync off; estimate on, automatic; night palette automatic; mL and kg, cm; version 1.0 (1423).
 
@@ -180,6 +180,7 @@ Pushed from Customize. Inline title "Log buttons", system back button. Mockups: 
 
 Rules:
 - At least one button stays shown. Disable the last shown button's switch.
+- Erase this iPhone resets Log buttons and Time shortcuts to defaults.
 - A running session always shows its Stop in its slot, even if its button is hidden (pump addendum §2).
 - Reorder: drag the handle. Implementer's call between `List` with `.onMove` and a custom drag; keep the Pebble rows.
 - Today's grid: slots are pairs in the user's order. A hidden button's row partner spans its row; two or fewer shown sit in one row ([quick-log addendum](quick-log-addendum.md) §5.1, owner D9).
