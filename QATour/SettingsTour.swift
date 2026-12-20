@@ -123,6 +123,7 @@ extension ShippedFlowsTests {
     try tour.require(app.buttons["logBottle"])
     try tour.check(tour.tab("Today").isSelected, "Widget URL did not select Today")
     try tour.press(app.buttons["settings"])
+    let done = app.buttons["settingsDone"]
     try tour.require(done)
     XCUIDevice.shared.press(.home)
     app.open(url)
