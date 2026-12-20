@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # iOS CI shards (coordinator 2026-12-16: PR ci-ios wall time <= 30 min, full coverage; one job took 32-38 min).
-#   ci-ios.sh test      unit tests + light/AX/night capture of $AREAS (PR) or every area (main, FULL=true), or the whole
-#                       suite without capture (merge group)
+#   ci-ios.sh test      unit tests + light/AX/night capture of $AREAS (PR) or every area (main, FULL=true), or unit tests
+#                       + $AREAS tests without capture (merge group)
 #   ci-ios.sh screens   Home Screen widget capture (PR); main (FULL=true) runs night-AX, dark + Increase Contrast first
 # Owner test-time plan A (coordinator 2026-12-19): $AREAS = `all`, `none` or comma-separated areas from
 # scripts/ci_paths.py; unset → all. Areas, their tests and paths: scripts/screenshot-sets/*.json.
@@ -78,7 +78,10 @@ run_shard() {
   fi
   if [[ "${CAPTURE_QUICK_LOG:-}" != true ]]; then
     [[ "$shard" == test ]] || { echo "::error::ci-ios-screens captures on pull requests and main only." >&2; exit 1; }
-    xcodebuild "${build_args[@]}" -skip-testing:QATour build test
+    # Merge group: the PR round's area selection (step 5); capture tests skip themselves here.
+    local skips=(QATour) name
+    while IFS= read -r name; do skips+=("QuickLogUITests/$name"); done < <(unselected_tests)
+    xcodebuild "${build_args[@]}" "${skips[@]/#/-skip-testing:}" build test
     return
   fi
   # The image's phone has never run this app on an ephemeral runner: fresh for the journal.

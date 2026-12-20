@@ -128,6 +128,17 @@ printf '%s\\n' "$@" >> build-args
             "CODE_SIGNING_ALLOWED=NO", "-skip-testing:QATour", "build", "test",
         ])
 
+    def test_merge_group_runs_the_pr_round_area_selection(self):
+        # Coordinator 2026-12-19, step 5: same selection as the PR head, never the full suite.
+        image = phone("iPhone 17", 1)
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [image]}}, AREAS="Backup,Settings")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        skips = [a for a in args if a.startswith("-skip-testing:")]
+        self.assertEqual(skips[0], "-skip-testing:QATour")
+        self.assertIn("-skip-testing:QuickLogUITests/QuickLogScreenshotTests/testTodayLight", skips)
+        self.assertNotIn("-skip-testing:QuickLogUITests/QuickLogScreenshotTests/testSettingsLight", skips)
+        self.assertEqual(args[-2:], ["build", "test"])
+
     def test_prefers_iphone_17_on_newest_matching_ios_runtime(self):
         preferred = phone("iPhone 17", 1)
         result, polls, delays, args = self.run_build({"devices": {

@@ -598,7 +598,7 @@ Owner ideas still use gh-aw sanitized text.
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
-capture: PR rounds touched areas only, `main` every area; whole suite, capture skipped, on merge groups) and
+capture: PR rounds touched areas only, `main` every area; merge groups run the PR round's areas, capture skipped) and
 `ci-ios-screens` (PR: Home Screen widget capture, widget paths only; `main`: night-AX, dark, Increase Contrast, then
 widgets last, since its appearance switch left later launches light; never merge groups). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
