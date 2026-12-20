@@ -266,12 +266,42 @@ extension Pebble.Size {
 
   enum SheetPrimary {
     static let height: CGFloat = 60
-    static let aboveSafeArea: CGFloat = 40
     static let disabledOpacity = 0.42
   }
 
   enum SheetSecondary { static let height: CGFloat = 48 }
   enum SheetNote { static let radius: CGFloat = 26 }
+
+  enum LogTimeStepper {
+    static let height: CGFloat = 84
+    static let radius: CGFloat = 34
+    static let padding: CGFloat = 14
+    static let button: CGFloat = 56
+    static let value: CGFloat = 28
+    static let disabledOpacity = 0.38
+  }
+
+  enum LogSheet {
+    static let header: CGFloat = 76
+    static let primaryGap: CGFloat = 20
+    static let bottomAboveSafeArea: CGFloat = 16
+    static let wheelHeight: CGFloat = 194
+  }
+
+  enum LogKindTile {
+    static let height: CGFloat = 96
+    static let radius: CGFloat = 26
+    static let glyph: CGFloat = 30
+    static let gap: CGFloat = 10
+  }
+
+  enum LogPicker {
+    static let tileHeight: CGFloat = 104
+    static let tileRadius: CGFloat = 28
+    static let tileGap: CGFloat = 12
+    static let glyph: CGFloat = 32
+  }
+
   static let pillHeight: CGFloat = 44
   static let pillPaddingHorizontal: CGFloat = 16
   static let pillGlyph: CGFloat = 17

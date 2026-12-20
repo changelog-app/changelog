@@ -6,21 +6,52 @@ final class QuickLogScreenshotTests: XCTestCase {
   func testSyntheticQuickLog() throws {
     var confirmations: [XCTAttachment] = []
     let app = try launchWithSyntheticJournal(.light) { confirmations.append($0) }
-    let feed = element("runningFeed", in: app)
     let standard = try baselineMeasurements(app)
     let light = try captureJournal(app, named: "quick-log-light", palette: .light)
     exerciseCorrections(app)
     let entriesLight = try captureEntries(app, mode: "light", palette: .light)
 
     relaunchAtAX5(app)
+    let accessibility = try captureLightAX(app, baseline: standard)
+
+    app.terminate()
+    app.launchArguments.removeLast(2)
+    app.launch()
+    let lightEstimate = try captureEstimate(
+      app, named: "quick-log-light-\(light.count + 1)", palette: .light)
+    app.terminate()
+    app.launchArguments.removeLast(2)
+    app.launch()
+    let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
+    var shots = confirmations + light + [lightEstimate] + entriesLight
+    shots += accessibility + timers
+    shots += try capturePractice(app, mode: "light", palette: .light)
+    shots += try capturePractice(app, mode: "ax", palette: .light)
+    shots.append(try captureFailedSave(.light))
+    try captureSettings(.light)
+    shots += try captureAccount(.light)
+    shots += try captureAccount(.light, accessibility: true)
+    shots.append(try captureDayLineNearHour(.light))
+    shots.append(try captureDayLineNearHour(.light, ax5: true))
+    shots += try captureLogSheets(.light)
+    shots += try captureLogSheets(.light, ax5: true)
+    // Failed attempts must not leave named screenshots that collide with the retry.
+    shots.forEach(add)
+  }
+
+  @MainActor
+  private func captureLightAX(
+    _ app: XCUIApplication, baseline: (feedHeight: CGFloat, buttonWidth: CGFloat)
+  ) throws -> [XCTAttachment] {
+    let feed = element("runningFeed", in: app)
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
-    XCTAssertGreaterThan(feed.frame.height, standard.feedHeight)
+    XCTAssertGreaterThan(feed.frame.height, baseline.feedHeight)
     let stop = app.buttons["stopNursing"]
     assertPinned(app, "stopNursing", "switchSide")
     let axNursing = try capture(
       app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light,
       pinnedTray: true)
-    XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standard.buttonWidth)
+    XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, baseline.buttonWidth)
     let accessibility = try captureJournal(
       app, named: "quick-log-ax", palette: .light, diaperKind: "dirty", pinnedControl: stop)
     let entriesAX = try captureEntries(app, mode: "ax", palette: .light)
@@ -35,28 +66,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     stopAXPump(app)
     let axEstimate = try captureEstimate(
       app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light, accessibility: true)
-
-    app.terminate()
-    app.launchArguments.removeLast(2)
-    app.launch()
-    let lightEstimate = try captureEstimate(
-      app, named: "quick-log-light-\(light.count + 1)", palette: .light)
-    app.terminate()
-    app.launchArguments.removeLast(2)
-    app.launch()
-    let timers = try exerciseConcurrentTimers(app, mode: "light", palette: .light)
-    var shots = confirmations + light + [lightEstimate] + entriesLight
-    shots += accessibility + [axEstimate, axNursing, axBoth] + entriesAX + timers
-    shots += try capturePractice(app, mode: "light", palette: .light)
-    shots += try capturePractice(app, mode: "ax", palette: .light)
-    shots.append(try captureFailedSave(.light))
-    try captureSettings(.light)
-    shots += try captureAccount(.light)
-    shots += try captureAccount(.light, accessibility: true)
-    shots.append(try captureDayLineNearHour(.light))
-    shots.append(try captureDayLineNearHour(.light, ax5: true))
-    // Failed attempts must not leave named screenshots that collide with the retry.
-    shots.forEach(add)
+    return accessibility + [axEstimate, axNursing, axBoth] + entriesAX
   }
 
   @MainActor
@@ -107,12 +117,14 @@ final class QuickLogScreenshotTests: XCTestCase {
     let account = try captureAccount(.night)
     let dayLine = try captureDayLineNearHour(.night)
     let shots = confirmations + pages + [estimate] + entries + timers + practice
-    (shots + [failedSave, dayLine] + account).forEach(add)
+    let sheets = try captureLogSheets(.night)
+    (shots + [failedSave, dayLine] + account + sheets).forEach(add)
   }
 
   @MainActor
   func testSyntheticQuickLogNightAX() throws {
     try captureNightAX()
+    try captureLogSheets(.night, ax5: true).forEach(add)
   }
 
   @MainActor

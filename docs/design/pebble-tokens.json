@@ -345,7 +345,7 @@
     "milkToggle": { "height": 56, "padding": 4, "gap": 4, "check": 18 },
     "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54 },
     "sheetRow": { "minHeight": 68, "radius": 30, "stepButton": 44 },
-    "sheetPrimary": { "height": 60, "aboveSafeArea": 40, "disabledOpacity": 0.42 },
+    "sheetPrimary": { "height": 60, "disabledOpacity": 0.42 },
     "sheetSecondary": { "height": 48 },
     "sheetNote": { "radius": 26 },
     "pillHeight": 44,
@@ -494,6 +494,11 @@
     },
     "design": "rounded"
   },
+  "timeStepper": { "height": 84, "radius": 34, "padding": 14, "button": 56, "stepMinutes": 5, "value": 28,
+                   "rangeHours": 24, "disabledOpacity": 0.38 },
+  "logSheet": { "header": 76, "primaryGap": 20, "bottomAboveSafeArea": 16, "wheelHeight": 194 },
+  "kindTile": { "height": 96, "radius": 26, "glyph": 30, "gap": 10 },
+  "picker": { "height": 412, "tileHeight": 104, "tileRadius": 28, "tileGap": 12, "glyph": 32 },
   "motion": {
     "press": {
       "scale": 0.97,

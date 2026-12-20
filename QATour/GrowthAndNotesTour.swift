@@ -9,7 +9,7 @@ extension QATourTests {
         "-qaJournal", UUID().uuidString, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       ])
     metricGrowth()
-    timelineAddMenu()
+    timelineLogPicker()
     imperialGrowth()
     displayUnits()
     if mode != .ax5 { notes() }
@@ -48,22 +48,23 @@ extension QATourTests {
   }
 
   @MainActor
-  private func timelineAddMenu() {
+  private func timelineLogPicker() {
     step(
-      "timeline-add-menu", flow: "timeline", restore: { self.dismissAddMenu() },
+      "timeline-log-picker", flow: "timeline", restore: { self.dismissLogPicker() },
       {
         app.tabBars.buttons["Timeline"].tap()
-        try openAddMenu()
-        XCTAssertTrue(app.buttons["Add note"].isHittable)
-        XCTAssertTrue(app.buttons["Add measurement"].isHittable)
+        try openTimelineLogPicker()
+        for kind in ["bottle", "diaper", "nursing", "pump", "growth", "note"] {
+          XCTAssertTrue(app.buttons["logPicker.\(kind)"].exists, "Missing tile: \(kind)")
+        }
       })
   }
 
   @MainActor
   private func imperialGrowth() {
     captureEditor("measurement-imperial-editor", flow: "growth") {
-      try openAddMenu()
-      try openEditor(app.buttons["Add measurement"], title: "Add measurement")
+      try openTimelineLogPicker()
+      try openEditor(app.buttons["logPicker.growth"], title: "Add measurement")
       XCTAssertTrue(inputPicker.buttons["Metric"].isSelected)
       try tap(inputPicker.buttons["Imperial"])
       try fill("measurementWeight", label: "Weight (lb)", with: "21")
@@ -135,7 +136,10 @@ extension QATourTests {
     let editedRow = row("timelineRow", labeled: "Note: \(edited)")
     captureEditor("note-editor", flow: "note") {
       app.tabBars.buttons["Today"].tap()
-      try openEditor(app.buttons["addNote"], title: "Add note")
+      try tap(app.buttons["logAnything"])
+      let note = app.buttons["logPicker.note"]
+      try require(note.waitForExistence(timeout: 10), "Note tile did not open")
+      try openEditor(note, title: "Add note")
       XCTAssertFalse(app.buttons["entrySave"].isEnabled)
       try fill("noteText", with: original)
     }
@@ -219,21 +223,22 @@ extension QATourTests {
   }
 
   @MainActor
-  private func openAddMenu() throws {
-    let measurement = app.buttons["Add measurement"]
-    if !measurement.isHittable { try tap(app.buttons["addEntry"]) }
+  private func openTimelineLogPicker() throws {
+    let measurement = app.buttons["logPicker.growth"]
+    if !measurement.exists { try tap(app.buttons["addEntry"]) }
     try require(
-      measurement.waitForExistence(timeout: 5) && measurement.isHittable, "Add entry menu is closed"
+      measurement.waitForExistence(timeout: 5), "Timeline log picker did not open"
     )
   }
 
   @MainActor
-  private func dismissAddMenu() {
-    guard app.tabBars.buttons["Timeline"].isSelected else { return }
-    let measurement = app.buttons["Add measurement"]
-    if measurement.exists && measurement.isHittable {
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
-      XCTAssertTrue(measurement.waitForNonExistence(timeout: 5), "Add entry menu did not dismiss")
+  private func dismissLogPicker() {
+    let measurement = app.buttons["logPicker.growth"]
+    let cancel = app.buttons["Cancel"].firstMatch
+    if measurement.exists && cancel.isHittable {
+      cancel.tap()
+      XCTAssertTrue(
+        measurement.waitForNonExistence(timeout: 5), "Timeline log picker did not dismiss")
     }
   }
 

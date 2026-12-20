@@ -42,6 +42,10 @@ extension QuickLogStore {
       CareEvent(date: CareLog.eventDate(date, for: kind, in: sharingSourceJournal), kind: kind))
   }
 
+  func saveBottle(amount: Volume?, milk: MilkType?, at date: Date, id: UUID) async -> Bool {
+    await save(CareEvent(id: id, date: date, kind: .bottle(amount: amount, milk: milk)))
+  }
+
   func undo() async -> Bool {
     guard let undoEntry else { return false }
     return await correct(undoEntry.id, replacement: undoEntry.value)
@@ -67,6 +71,12 @@ extension QuickLogStore {
     CorrectionValidator.validate(
       entryID: id, replacement: replacement, events: events, now: Date()
     ).map(Self.message)
+  }
+
+  func logSessionIssue(
+    for entry: Entry, through: Date? = nil, now: Date
+  ) -> SessionTimeValidation? {
+    CorrectionValidator.logSessionIssue(entry, through: through, timeline: timeline, now: now)
   }
 
   static func message(for error: CorrectionError) -> String {
@@ -120,7 +130,8 @@ extension QuickLogStore {
   }
 
   static func snapshot(
-    journal: isolated Journal, pending: [CareEvent], publisher: SnapshotPublisher?
+    journal: isolated Journal, pending: [CareEvent], publisher: SnapshotPublisher?,
+    pairedStops: [UUID: CareEvent] = [:]
   ) throws -> [CareEvent] {
     // One synchronized replay for the batch; publish only from this journal turn.
     let events = try journal.load(recovering: pending.first)
@@ -128,11 +139,48 @@ extension QuickLogStore {
     where events.contains(where: { $0.id == event.id && $0 != event }) {
       throw JournalError.verificationFailed
     }
+    for start in pending {
+      if let stop = pairedStops[start.id] {
+        _ = try pastFeedPresent(start: start, stop: stop, in: events)
+      }
+    }
     if pending.isEmpty || pending.contains(where: events.contains) {
       publisher?.publish(events)
       if journal === CareJournal.shared { publisher?.publishTimers(events) }
     }
     return events
+  }
+
+  static func commitPastFeed(
+    start: CareEvent, stop: CareEvent, recovering: Bool = false, journal: isolated Journal,
+    publisher: SnapshotPublisher
+  ) throws -> (CommitResult, RestoredSnapshot?) {
+    try requirePreparedJournal(journal)
+    if recovering {
+      let events = try journal.load(recovering: start)
+      if try pastFeedPresent(start: start, stop: stop, in: events) {
+        let snapshot = RestoredSnapshot(events)
+        publisher.publish(snapshot.summary)
+        if journal === CareJournal.shared { publisher.publishTimers(events) }
+        return (.saved, snapshot)
+      }
+    }
+    do {
+      try journal.appendPastFeed(start: start, stop: stop)
+    } catch JournalError.invalidCorrection(let error) {
+      return (.invalidEntry(error), nil)
+    }
+    return (.saved, snapshotAfterWrite(2, journal: journal, publisher: publisher).1)
+  }
+
+  private nonisolated static func pastFeedPresent(
+    start: CareEvent, stop: CareEvent, in events: [CareEvent]
+  ) throws -> Bool {
+    let storedStart = events.first { $0.id == start.id }
+    let storedStop = events.first { $0.id == stop.id }
+    if storedStart == nil && storedStop == nil { return false }
+    guard storedStart == start, storedStop == stop else { throw JournalError.verificationFailed }
+    return true
   }
 
   convenience init(journal: Journal, publisher: SnapshotPublisher = .live) {
