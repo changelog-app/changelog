@@ -286,9 +286,9 @@ class WorkflowInvariantsTest < Minitest::Test
     ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
       .transform_keys { |key| key == true ? "on" : key }
     release, ios = ci["jobs"]["testflight"], ci["jobs"]["ci-ios"]
-    assert_equal %w[proof ci-ios], release["needs"]
-    assert_includes release["if"], "(needs.proof.outputs.tested == 'true' || needs.ci-ios.result == 'success')"
-    assert_includes ios["if"], "needs.proof.outputs.tested != 'true'"
+    # Coordinator 2026-12-19: proven by the merge group, never waiting on the main full suite.
+    assert_equal %w[proof], release["needs"]
+    assert release["if"].end_with?("&& needs.proof.outputs.tested == 'true'")
     assert_equal({ "actions" => "read", "contents" => "read" }, ci["jobs"]["proof"]["permissions"])
     assert_includes ios["if"], "needs.paths.outputs.skip != 'true'"
     assert_equal({ "contents" => "read", "pull-requests" => "read" }, ci["jobs"]["paths"]["permissions"])

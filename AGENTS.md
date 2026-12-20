@@ -35,6 +35,10 @@ information, secrets or private fixtures. Keep Core independent of UI and
 backend frameworks. Test affected behavior. Run applicable checks; never
 claim unrun checks passed. UI feature or flow change → add or extend its
 `QATour/` steps (replace the flow's probe); missing steps = review must-fix.
+New UI test or area-only screen file → list it in its area's
+`scripts/screenshot-sets/<area>.json` (`tests`, `paths`). PR rounds capture
+touched areas, light + night; dark, contrast, night AX5 run on `main` only
+(owner test-time plan A).
 Volume preset changes: set units in Settings. Check the visible unit and
 spoken chip labels; see [pump spec §9](docs/design/pump-addendum.md#9-amount-control-bottle-and-pump).
 Update product, architecture and decision docs

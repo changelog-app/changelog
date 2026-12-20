@@ -167,10 +167,14 @@ jobs:
   # Two macOS shards run in parallel; required `ci-ios` passes only when both did (ruleset unchanged).
   ci-ios-test:
     name: ci-ios-test
-    # Main push reuses merge-group ci-ios by SHA (coordinator 2026-12-15): runs on main only without that proof.
-    # Owner 2026-12-15: PRs and merge groups touching no TRIGGERS path (scripts/ci_paths.py) skip it.
+    # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture light + night of the areas their paths touch;
+    # main push captures every area (`proof` full: TRIGGERS changed since the last main full pass). One main run at a
+    # time; a newer main push replaces the pending one. Owner 2026-12-15: no TRIGGERS path → skip (PR, merge group).
     needs: [proof, paths]
-    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
+    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.full != 'false')) }}
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'main-ci-ios-test' || format('ci-ios-test-{0}', github.run_id) }}
+      cancel-in-progress: false
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -195,13 +199,18 @@ jobs:
         run: bash scripts/build-unsigned-device.sh -showBuildSettings
       - name: Build and test simulator
         env:
-          CAPTURE_QUICK_LOG: ${{ github.event_name == 'pull_request' }}
+          CAPTURE_QUICK_LOG: ${{ github.event_name != 'merge_group' }}
+          AREAS: ${{ needs.paths.outputs.areas }}
+          FULL: ${{ github.event_name == 'push' }}
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'merge_group' && needs.paths.outputs.areas != 'none'
+        env:
+          AREAS: ${{ needs.paths.outputs.areas }}
+          FULL: ${{ github.event_name == 'push' }}
         run: bash scripts/ci-ios.sh extract test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'merge_group' && needs.paths.outputs.areas != 'none'
         with:
           name: quick-log-screenshots
           path: ${{ runner.temp }}/quick-log-shots/*.png
@@ -209,10 +218,10 @@ jobs:
           retention-days: 7
       # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
       - name: Export failure screenshots
-        if: failure() && github.event_name == 'pull_request'
+        if: failure() && github.event_name != 'merge_group'
         run: bash scripts/ci-ios.sh failures test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() && github.event_name == 'pull_request'
+        if: failure() && github.event_name != 'merge_group'
         with:
           name: ci-ios-failure
           path: |
@@ -223,11 +232,13 @@ jobs:
 
   ci-ios-screens:
     name: ci-ios-screens
-    # PR capture only: merge groups and main run the suite once in ci-ios-test, where capture tests skip.
-    # Owner 2026-12-18 Mac budget: only for PRs that touch a screen (scripts/ci_paths.py SCREENS); nightly qa-tour
-    # and the merge group are the backstop.
-    needs: [paths]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.screens != 'false' }}
+    # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture widgets only, when a WIDGETS path changed
+    # (scripts/ci_paths.py); main push adds night-AX, dark and Increase Contrast. Never on merge groups.
+    needs: [proof, paths]
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.widgets != 'false') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.full != 'false')) }}
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'main-ci-ios-screens' || format('ci-ios-screens-{0}', github.run_id) }}
+      cancel-in-progress: false
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -248,12 +259,13 @@ jobs:
       - name: Build and test simulator
         env:
           CAPTURE_QUICK_LOG: "true"
+          FULL: ${{ github.event_name == 'push' }}
         run: bash scripts/ci-ios.sh screens
       - name: Extract synthetic screenshots
-        if: github.event_name == 'pull_request'
+        env:
+          FULL: ${{ github.event_name == 'push' }}
         run: bash scripts/ci-ios.sh extract screens
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'pull_request'
         with:
           name: quick-log-screenshots-screens
           path: ${{ runner.temp }}/quick-log-shots/*.png
@@ -261,10 +273,12 @@ jobs:
           retention-days: 7
       # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one).
       - name: Export failure screenshots
-        if: failure() && github.event_name == 'pull_request'
+        if: failure()
+        env:
+          FULL: ${{ github.event_name == 'push' }}
         run: bash scripts/ci-ios.sh failures screens
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() && github.event_name == 'pull_request'
+        if: failure()
         with:
           name: ci-ios-screens-failure
           path: |
@@ -275,8 +289,9 @@ jobs:
 
   ci-ios:
     name: ci-ios
-    needs: [proof, paths, ci-ios-test, ci-ios-screens]
-    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || (github.event_name == 'push' && needs.proof.outputs.tested != 'true')) }}
+    # Required on PRs and merge groups. Main push: red shards open a fix idea (scripts/factory/autonomy.py).
+    needs: [paths, ci-ios-test, ci-ios-screens]
+    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && github.ref != 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -286,7 +301,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           TEST: ${{ needs.ci-ios-test.result }}
           SCREENS: ${{ needs.ci-ios-screens.result }}
-          WANT_SCREENS: ${{ needs.paths.outputs.screens }}
+          WANT_WIDGETS: ${{ needs.paths.outputs.widgets }}
           CORE: ${{ needs.paths.outputs.core }}
         run: |
           if [ "$CORE" = failed ]; then
@@ -294,7 +309,7 @@ jobs:
             exit 1
           fi
           screens=skipped
-          if [ "$EVENT" = pull_request ] && [ "$WANT_SCREENS" != false ]; then screens=success; fi
+          if [ "$EVENT" = pull_request ] && [ "$WANT_WIDGETS" != false ]; then screens=success; fi
           if [ "$TEST" != success ] || [ "$SCREENS" != "$screens" ]; then
             echo "::error::ci-ios-test $TEST, ci-ios-screens $SCREENS (need success, $screens). See the shard jobs."
             exit 1
@@ -310,11 +325,12 @@ jobs:
       contents: read
     outputs:
       tested: ${{ steps.proof.outputs.tested }}
+      full: ${{ steps.proof.outputs.full }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Find a merge-group ci-ios pass for this SHA
+      - name: Find a merge-group ci-ios pass for this SHA and the last main full pass
         id: proof
         env:
           GH_TOKEN: ${{ github.token }}
@@ -335,7 +351,8 @@ jobs:
       pull-requests: read
     outputs:
       skip: ${{ steps.paths.outputs.skip }}
-      screens: ${{ steps.paths.outputs.screens }}
+      widgets: ${{ steps.paths.outputs.widgets }}
+      areas: ${{ steps.paths.outputs.areas }}
       core: ${{ steps.debounce.outputs.core }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -754,11 +771,12 @@ jobs:
 
   testflight:
     # Owner decision 2026-12-14: TestFlight install path. Missing settings fail the job; never a silent skip (#338 outage).
-    # Upload only a tested tree: merge-group ci-ios passed on this SHA, or ci-ios ran here first.
-    needs: [proof, ci-ios]
+    # Upload only a tested tree: merge-group ci-ios passed on this SHA. Coordinator 2026-12-19: never waits for the main
+    # full suite (a dark or AX5 glitch may reach one build; a red main opens a fix idea). No proof → no upload (1 of 60).
+    needs: [proof]
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() &&
-      (needs.proof.outputs.tested == 'true' || needs.ci-ios.result == 'success')
+      needs.proof.outputs.tested == 'true'
     environment: testflight
     # One upload at a time; a newer pending upload replaces an older pending one (newest main SHA wins).
     concurrency: {group: testflight-upload, cancel-in-progress: false}

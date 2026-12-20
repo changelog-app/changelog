@@ -1,4 +1,30 @@
 {
+  "area": "Settings",
+  "tests": [
+    "QuickLogScreenshotTests/testSettingsLight",
+    "QuickLogScreenshotTests/testSettingsNight"
+  ],
+  "paths": [
+    "App/AccountConfirmationSheet.swift",
+    "App/AccountFeedback.swift",
+    "App/AccountScreen.swift",
+    "App/BackupView.swift",
+    "App/CaregiverInviteCode.swift",
+    "App/CaregiverScanner.swift",
+    "App/CaregiverSyncStatus.swift",
+    "App/CaregiversScreen.swift",
+    "App/DiagnosticsReport.swift",
+    "App/ErasePhoneButton.swift",
+    "App/HuckleberryImportButton.swift",
+    "App/Pebble/PebbleAccountComponents.swift",
+    "App/Pebble/PebbleAccountTokens.swift",
+    "App/PracticeLiveSync.swift",
+    "App/PracticePushRuntime.swift",
+    "App/SupabasePracticeLiveSync.swift",
+    "App/SettingsView.swift",
+    "QuickLogUITests/AccountScreens.swift",
+    "QuickLogUITests/SettingsScreens.swift"
+  ],
   "light": [
     "settings-gear",
     "settings-light",

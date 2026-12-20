@@ -1,0 +1,17 @@
+{
+  "area": "Timers",
+  "tests": [
+    "QuickLogScreenshotTests/testTimersLight",
+    "QuickLogScreenshotTests/testTimersNight",
+    "QuickLogScreenshotTests/testPumpStopBannerKeepsEstimateAboveTray",
+    "TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry"
+  ],
+  "paths": [
+    "App/EstimateBox.swift",
+    "App/QuickLogCards.swift",
+    "App/RunningFeedAccessory.swift",
+    "App/PumpStopSheet.swift",
+    "QuickLogUITests/ConcurrentTimerScreens.swift",
+    "QuickLogUITests/TimerFailureTests.swift"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "area": "FailedSave",
+  "tests": [
+    "QuickLogScreenshotTests/testFailedSaveLight",
+    "QuickLogScreenshotTests/testFailedSaveNight"
+  ],
+  "paths": [
+    "App/EstimateBox.swift",
+    "App/QuickLogCards.swift",
+    "App/RunningFeedAccessory.swift",
+    "QuickLogUITests/ConcurrentTimerScreens.swift"
+  ]
+}

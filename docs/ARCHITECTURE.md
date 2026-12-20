@@ -598,9 +598,9 @@ Owner ideas still use gh-aw sanitized text.
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
-capture on PRs; whole suite, capture skipped, on merge groups and `main`) and
-`ci-ios-screens` (PR only: night-AX, dark, Increase Contrast, then Home Screen
-widget capture last, since its appearance switch left later launches light; skipped elsewhere). Balance: with both night tests in
+capture: PR rounds touched areas only, `main` every area; whole suite, capture skipped, on merge groups) and
+`ci-ios-screens` (PR: Home Screen widget capture, widget paths only; `main`: night-AX, dark, Increase Contrast, then
+widgets last, since its appearance switch left later launches light; never merge groups). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
 (`ci-ios-test` 75 min, `ci-ios-screens` 70: #398 test hit 60:00 and #397 screens 50:03, each in a passing retry).
@@ -626,25 +626,31 @@ ci-core (12/191 PR runs took a Mac with ci-core red: 171 Mac-min/day). Owner 202
 PRs, 46% of 3,392 PR Mac-min on rounds not green; a must-fix push cost a full round on most): then this head's
 pending build critic (≤30 min, `review.WAIT`); must-fix → hold for the fix push, which cancels the run (≤75 min in
 all, then start); no request yet → wait ≤10 min after Copilot's session end for one (coordinator 2026-12-18: request
-trails the end, median 3.9 min, p75 8.2); critic failed, timed out or never asked → start. Same checks on the final head and merge group. `ci-ios-screens` runs only
-when a changed path draws (`ci_paths.SCREENS`, or App/Controls/Shared Swift declaring a View, Shape,
-style, Widget or App; deleted Swift counts): 4 of the last 30 idea PRs skip it. Merge group and nightly
-qa-tour are the backstop. `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
+trails the end, median 3.9 min, p75 8.2); critic failed, timed out or never asked → start. Same checks on the final head and merge group.
+`supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
+Owner test-time plan A (coordinator 2026-12-19, owner-authorized rigor change; UI tests 73 of ~94 Mac-min per round,
+run 50553359416; 24 h: PR screens 1,497 Mac-min, half not green): PR rounds always run unit and app tests; light +
+night capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.json` `area`, `paths`, `tests`;
+`ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
+area; `NO_AREA` (unit and Core tests, Controls, QATour, widget code) → none. Widget capture only for
+`ci_paths.WIDGETS` (Widgets/, Shared/, widget test code, build and capture plumbing). Dark, Increase Contrast, night
+AX5 and untouched areas: `main` push only. `proof` `full=false` only when a main ancestor's shards both passed and no
+TRIGGERS path changed since; per-shard concurrency keeps one main run and the newest pending one (an older pending
+never starts). Red main shard → fix idea; `testflight` never waits for it.
 Light and night captures run one test per area (coordinator 2026-12-19, step 3; `AreaScreenshotTests.swift`):
 Today (with its AX5 pass), Timeline (corrections, entries, AX entries), Timers, Practice, FailedSave, Settings
 (with Account), DayLine. Seeded areas start from the shared synthetic journal. `ci-ios.sh extract` gathers each
 mode's shots from all its area tests; dark, night-AX and contrast stay one test each.
 Owner 2026-12-18 (10 of 14 merge-main conflict
 pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
-file `scripts/screenshot-sets/<set>.json` (mode → exact names; extract merges, rejects unknown modes, bad names and
+file `scripts/screenshot-sets/<set>.json` (`area`, mode → exact names; extract merges, rejects unknown modes, bad names and
 names in two sets; fixtures read the same files); QA tour expected steps live in `QATour/steps/<first word of the
 step id>.json`. Adding a set or steps edits no shared list.
-Main push reuses
-merge-group ci-ios by SHA (coordinator 2026-12-15): job `proof` finds a
-merge-group CI run on the same SHA whose `ci-ios` passed (or skipped, with no
-`TRIGGERS` change since the newest main ancestor whose `ci-ios` passed); only without it does
-`ci-ios` run on main. `testflight` uploads only with that proof or a passing
-`ci-ios`. Main push = `testflight` only (one at a time, newest pending wins). Owner 2026-12-18 Mac budget:
+TestFlight proof
+(coordinator 2026-12-15): job `proof` finds a merge-group CI run on the same SHA whose `ci-ios` passed (or skipped,
+with no `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed). `testflight` uploads only with it (one
+at a time, newest pending wins), beside the main full suite (coordinator 2026-12-19: a dark or AX5 glitch may reach
+one build). No proof (1 of 60 main pushes) → no upload; next proven push uploads. Gate `ci-ios` skips main. Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one #147 line
 per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); a sweep wake also posts

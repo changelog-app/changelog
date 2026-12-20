@@ -1,20 +1,24 @@
 """ci-ios path rule. Owner 2026-12-15: factory/docs-only PRs skip ci-ios. Every doubt runs ci-ios.
 
 skip:  pull_request / merge_group → `skip=true` only when no changed path is in TRIGGERS.
-proof: main push → `tested=true` when the merge group for this SHA passed ci-ios, or skipped it and nothing in
-       TRIGGERS changed since the newest main ancestor whose ci-ios passed.
+proof: main push → `tested=true` (TestFlight may upload) when the merge group for this SHA passed ci-ios, or skipped it
+       and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed. `full=false` only when a
+       main ancestor's full suite passed (both shards) and nothing in TRIGGERS changed since.
 debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-12-17: 878 Mac-min in 2 days went
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
        `core=failed`, no Mac (owner 2026-12-18 Mac budget: 12 of 191 PR runs, 171 Mac-min/day). Doubt → proceed.
-screens: pull_request → `screens=false` only when no changed path renders a screen (owner 2026-12-18 Mac budget:
-       PR ci-ios-screens runs for screen changes; merge group and nightly qa-tour are the backstop).
+areas, widgets: owner test-time plan A (coordinator 2026-12-19). PR rounds capture light + night only for UI areas
+       whose paths changed (scripts/screenshot-sets/*.json `area` + `paths`); a changed path no area claims → `all`;
+       NO_AREA paths select none. ci-ios-screens captures widgets only for WIDGETS paths. Dark, Increase Contrast,
+       night AX5 and untouched areas run on the main push (`full`).
 Never exits non-zero: a failed job would count as a red CI round.
 """
 
 from datetime import datetime, timezone
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -28,25 +32,33 @@ TRIGGERS = (
     "scripts/app-group.sh", "scripts/screenshot-sets/",
 )
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
-# Paths that render (dark, night-AX, contrast, widget captures). Data 2026-12-18: 26 of the last 30 idea PRs touched
-# one. App/Controls/Shared Swift counts when it declares something that draws; tests/test_ci_paths.py pins this.
-SCREENS = ("QuickLogUITests/", "Widgets/", "App/Pebble/", "Config/", "project.yml", "Package.resolved",
-           ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
-           "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/app-group.sh",
-           "scripts/screenshot-sets/")
-DRAWS = re.compile(r":\s*(?:[\w.]+,\s*)*(?:View|ViewModifier|ButtonStyle|PrimitiveButtonStyle|LabelStyle|ToggleStyle|Shape"
-                   r"|Widget|WidgetBundle|ControlWidget|App)\b|\bsome (?:View|Widget|Scene)\b")
+# Paths no light/night screen area renders: unit tests run on every round; widget code has its own shard.
+NO_AREA = ("AppTests/", "ControlIntentTests/", "Packages/Core/Tests/", "Controls/", "QATour/", "Widgets/",
+           "QuickLogUITests/WidgetScreenshotTests.swift", "QuickLogUITests/HomeWidgetEvidence.swift")
+# Widget capture inputs: widget and shared code, widget test code, and the build and capture plumbing.
+WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/Pebble/PebbleWidgetTokens.swift",
+           "QuickLogUITests/WidgetScreenshotTests.swift", "QuickLogUITests/HomeWidgetEvidence.swift", "Config/",
+           "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh",
+           "scripts/require-xcode.sh", "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh",
+           "scripts/app-group.sh")
+SETS = Path(__file__).resolve().parent / "screenshot-sets"
+SHARDS = ("ci-ios-test", "ci-ios-screens")
+
+
+def hit(path, patterns):
+    return any(path.startswith(t) if t.endswith("/") else path == t or path.endswith("/" + t) for t in patterns)
 
 
 def touches(paths):
-    return any(path.startswith(t) if t.endswith("/") else path == t or path.endswith("/" + t)
-               for path in paths for t in TRIGGERS)
+    return any(hit(path, TRIGGERS) for path in paths)
 
 
-def gh(path):
-    out = subprocess.run(["gh", "api", "--paginate", "--slurp", f"repos/{os.environ['GH_REPO']}/{path}"],
+def gh(path, paginate=True):
+    """Response pages: every page, or the first only."""
+    flags = ["--paginate", "--slurp"] if paginate else []
+    out = subprocess.run(["gh", "api", *flags, f"repos/{os.environ['GH_REPO']}/{path}"],
                          check=True, capture_output=True, text=True, timeout=60).stdout
-    return json.loads(out)
+    return json.loads(out) if paginate else [json.loads(out)]
 
 
 def names(files):
@@ -62,24 +74,33 @@ def changed(base, head):
     return names(files)
 
 
-def screen(path, read):
-    """Changing `path` can change a capture. Unreadable (deleted, renamed) Swift counts."""
-    if any(path.startswith(s) if s.endswith("/") else path == s or path.endswith("/" + s) for s in SCREENS):
-        return True
-    if not path.startswith(("App/", "Controls/", "Shared/")):
-        return False
-    if not path.endswith(".swift"):
-        return True  # assets, strings, plists, entitlements
-    text = read(path)
-    return text is None or bool(DRAWS.search(text))
+def registry():
+    """{area: paths it claims} from scripts/screenshot-sets/*.json."""
+    claims = {}
+    for path in sorted(SETS.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        claims.setdefault(data["area"], []).extend(data.get("paths", []))
+    return claims
 
 
-def read_file(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return f.read()
-    except (OSError, UnicodeDecodeError):
-        return None
+def areas(paths, claims=None):
+    """`all`, `none` or comma-separated areas to capture on a PR round."""
+    claims = registry() if claims is None else claims
+    if paths is None:
+        return "all"
+    found = set()
+    for path in paths:
+        if not touches([path]) or hit(path, NO_AREA):
+            continue
+        owners = {area for area, own in claims.items() if hit(path, own)}
+        if not owners:
+            return "all"
+        found |= owners
+    return ",".join(sorted(found)) or "none"
+
+
+def widgets(paths):
+    return paths is None or any(hit(path, WIDGETS) for path in paths)
 
 
 def changed_paths():
@@ -91,10 +112,6 @@ def changed_paths():
 
 def skip(paths):
     return paths is not None and not touches(paths)
-
-
-def screens(paths, read=read_file):
-    return paths is None or any(screen(path, read) for path in paths)
 
 
 QUIET, SESSION_CAP, POLL, CORE_CAP = 240, 3600, 30, 1200
@@ -223,6 +240,20 @@ def ios(run_id):
     return [j["conclusion"] for j in jobs if j["name"] == "ci-ios"]
 
 
+def full():
+    """Main push runs the full suite unless an ancestor's full suite passed and no TRIGGERS path changed since."""
+    sha = os.environ["HEAD_SHA"]
+    [page] = gh("actions/workflows/ci.yml/runs?event=push&branch=main&status=completed&per_page=30", paginate=False)
+    for run in page["workflow_runs"]:
+        if run["head_sha"] == sha:
+            continue
+        jobs = [j for page in gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100") for j in page["jobs"]]
+        if sorted(j["conclusion"] for j in jobs if j["name"] in SHARDS) == ["success", "success"]:
+            paths = changed(run["head_sha"], sha)
+            return paths is None or touches(paths)
+    return True
+
+
 def proof():
     sha = os.environ["HEAD_SHA"]
     groups = [r for page in gh(f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}&per_page=20")
@@ -247,17 +278,25 @@ def main(mode):
     if mode == "debounce":
         debounce()
         return
-    try:
-        if mode == "proof":
-            values = {"tested": proof()}
-        else:
-            paths = changed_paths()
-            values = {"skip": skip(paths), "screens": screens(paths)}
-    except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
-        print(f"::warning::ci-ios path check failed ({type(error).__name__}); running ci-ios.", file=sys.stderr)
-        values = {"tested": False} if mode == "proof" else {"skip": False, "screens": True}
+    checks = {"tested": proof, "full": full} if mode == "proof" else {"paths": changed_paths}
+    doubt = {"tested": False, "full": True, "paths": None}
+    values = {}
+    for key, check in checks.items():
+        try:
+            values[key] = check()
+        except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"::warning::ci-ios {key} check failed ({type(error).__name__}); running ci-ios.", file=sys.stderr)
+            values[key] = doubt[key]
+    if mode != "proof":
+        paths = values.pop("paths")
+        try:
+            selected = areas(paths)
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
+            selected = "all"
+        values = {"skip": skip(paths), "widgets": widgets(paths), "areas": selected}
     for key, value in values.items():
-        print(f"{key}={'true' if value else 'false'}")
+        print(f"{key}={value if isinstance(value, str) else 'true' if value else 'false'}")
 
 
 if __name__ == "__main__":
