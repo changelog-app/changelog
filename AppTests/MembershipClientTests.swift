@@ -115,6 +115,37 @@ import XCTest
       }
     }
 
+    func testOnlyOwnerCanEndSharingAndDeleteTheRetainedLog() async throws {
+      let hub = InMemoryMembershipHub()
+      let ownerID = UUID()
+      let owner = hub.endpoint(userID: ownerID)
+      let guest = hub.endpoint(userID: UUID())
+      let log = UUID()
+      hub.seed(logID: log, ownerID: ownerID, lines: ["synthetic"])
+      let invite = try await owner.createInvite(logID: log)
+      _ = try await guest.acceptInvite(code: invite.code, displayName: "Guest", caregiverID: UUID())
+      let pending = try await owner.createInvite(logID: log)
+      await assertDenied(.forbidden) { try await guest.endSharing(logID: log) }
+      await assertDenied(.forbidden) {
+        try await hub.endpoint(userID: ownerID, practice: false).endSharing(logID: log)
+      }
+      try await owner.endSharing(logID: log)
+      try await owner.endSharing(logID: log)
+      for client in [owner, guest] {
+        let status = try await client.membership(logID: log)
+        XCTAssertEqual(status, .none)
+        await assertDenied(.forbidden) { _ = try await client.fetchLines(logID: log) }
+      }
+      await assertDenied(.forbidden) { _ = try await owner.createInvite(logID: log) }
+      await assertDenied(.invalidInvite) {
+        _ = try await guest.acceptInvite(
+          code: pending.code, displayName: "Guest", caregiverID: UUID())
+      }
+      await assertDenied(.forbidden) { try await guest.deleteLog(logID: log) }
+      try await owner.deleteLog(logID: log)
+      await assertDenied(.forbidden) { try await owner.endSharing(logID: log) }
+    }
+
     func testRecoveryBindsAccountScopeAndAcceptance() async throws {
       let hub = InMemoryMembershipHub()
       let owner = hub.endpoint(userID: UUID())

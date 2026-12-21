@@ -13,6 +13,7 @@
 
     private struct Log {
       let practice: Bool
+      var ended = false
       var members: [UUID: Member]
       let lines: [String]
     }
@@ -72,7 +73,7 @@
       func recoverLog(caregiverID: UUID) throws -> RecoveredMembership? {
         let id = try caller()
         let matches = hub.logs.compactMap { logID, log -> RecoveredMembership? in
-          guard log.practice == practice, let member = log.members[id],
+          guard !log.ended, log.practice == practice, let member = log.members[id],
             member.recoveryNonces.contains(caregiverID)
           else { return nil }
           return RecoveredMembership(logID: logID, joinID: member.joinID)
@@ -104,7 +105,8 @@
 
       private func invitedLog(code: String) -> UUID? {
         guard MembershipInvite.validCode(code), let invite = hub.invites[code],
-          hub.now() < invite.expiresAt, hub.logs[invite.logID]?.practice == practice
+          hub.now() < invite.expiresAt, let log = hub.logs[invite.logID],
+          !log.ended, log.practice == practice
         else { return nil }
         return invite.logID
       }
@@ -158,16 +160,23 @@
         hub.logs[logID]?.members.removeValue(forKey: userID)
       }
 
-      func deleteLog(logID: UUID) throws {
-        try requireOwner(logID)
-        hub.logs.removeValue(forKey: logID)
+      func endSharing(logID: UUID) throws {
+        let id = try caller()
+        guard let log = hub.logs[logID], log.practice == practice, log.members[id]?.status == .owner
+        else { throw MembershipError.forbidden }
+        hub.logs[logID]?.ended = true
         hub.invites = hub.invites.filter { $0.value.logID != logID }
+      }
+
+      func deleteLog(logID: UUID) throws {
+        try endSharing(logID: logID)
+        hub.logs.removeValue(forKey: logID)
       }
 
       func membership(logID: UUID) throws -> MembershipStatus {
         let id = try caller()
         try hub.checkStatus()
-        guard let log = hub.logs[logID], log.practice == practice else { return .none }
+        guard let log = hub.logs[logID], !log.ended, log.practice == practice else { return .none }
         return log.members[id]?.status ?? .none
       }
 

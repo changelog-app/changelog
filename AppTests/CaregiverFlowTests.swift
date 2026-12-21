@@ -2,6 +2,10 @@ import Core
 import Foundation
 import Testing
 
+#if canImport(Supabase)
+  import Supabase
+#endif
+
 #if DEBUG
   @MainActor
   struct CaregiverFlowTests {
@@ -58,7 +62,7 @@ import Testing
       #expect(!(FileManager.default.fileExists(atPath: directory.appending(path: "private").path)))
     }
 
-    @Test(arguments: [ExitPath.leave, .remove, .delete])
+    @Test(arguments: [ExitPath.leave, .remove, .end, .delete])
     func confirmedExitKeepsEntriesAndCanRestart(_ path: ExitPath) async throws {
       let directory = try FileManager.default.url(
         for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
@@ -90,13 +94,16 @@ import Testing
       case .leave: await guest.confirm(.leave, enrollment: binding.join)
       case .remove:
         await owner.confirm(.remove(try #require(owner.members.first)), enrollment: ownerJoin)
+      case .end:
+        try await owner.scope().client.endSharing(logID: binding.log)
       case .delete: await owner.confirm(.delete, enrollment: ownerJoin)
       }
       await guest.checkMembership()
       #expect(guest.sharingEnded && guest.liveMembership == nil)
-      #expect(stops == (path == .delete ? 2 : 1))
       await owner.checkMembership()
-      #expect(owner.members.isEmpty && owner.sharingEnded == (path == .delete))
+      let bothEnded = path == .end || path == .delete
+      #expect(stops == (bothEnded ? 2 : 1))
+      #expect(owner.members.isEmpty && owner.sharingEnded == bothEnded)
       let relaunched = launch(user)
       try await expectEndedAfterRelaunch(relaunched)
       relaunched.startCreate()
@@ -105,7 +112,7 @@ import Testing
       #expect(try Data(contentsOf: file) == bytes)
     }
 
-    enum ExitPath { case leave, remove, delete }
+    enum ExitPath { case leave, remove, end, delete }
 
     private func exitFlow(
       _ id: UUID, directory: URL, hub: InMemoryMembershipHub, onStop: @escaping () -> Void
@@ -227,6 +234,37 @@ import Testing
   }
 
   extension CaregiverFlowTests {
+    #if canImport(Supabase)
+      @Test func lostEndReplyRetriesTheSameRPCWithoutCheckingStatus() async throws {
+        let logID = UUID()
+        let url = try #require(URL(string: "https://example.invalid/rest/v1"))
+        let server = EndServer()
+        let database = PostgrestClient(
+          url: url, fetch: { try await server.respond(to: $0, logID: logID) }, retryEnabled: false)
+        let endpoint = PostgrestMembership(database: database, caller: UUID(), practice: true)
+        try await endpoint.endSharing(logID: logID)
+        #expect(await server.attempts == 2)
+      }
+
+      private actor EndServer {
+        private(set) var attempts = 0
+
+        func respond(to request: URLRequest, logID: UUID) throws -> (Data, URLResponse) {
+          let url = try #require(request.url)
+          #expect(url.path == "/rest/v1/rpc/end_sharing")
+          #expect(request.httpMethod == "POST")
+          let body = try #require(request.httpBody)
+          let params = try JSONDecoder().decode([String: AnyJSON].self, from: body)
+          #expect(params == ["log_id": .string(logID.uuidString), "practice": .bool(true)])
+          attempts += 1
+          if attempts == 1 { throw URLError(.networkConnectionLost) }
+          let response = try #require(
+            HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+          return (Data(#""2026-12-21T08:30:00.000001+00:00""#.utf8), response)
+        }
+      }
+    #endif
+
     @Test(arguments: [true, false])
     func secondDeviceNeedsItsOwnChoice(ownerDevice: Bool) async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

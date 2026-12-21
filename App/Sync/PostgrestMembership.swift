@@ -40,9 +40,24 @@ struct PostgrestMembership: MembershipTransport {
     guard deleted.count == 1 else { throw MembershipError.forbidden }
   }
 
+  func endSharing(logID: UUID) async throws {
+    let params: [String: AnyJSON] = [
+      "log_id": .string(logID.uuidString), "practice": .bool(practice),
+    ]
+    func end() async throws {
+      let _: Date = try await database.rpc("end_sharing", params: params).execute().value
+    }
+    do {
+      try await end()
+    } catch let error as URLError where error.code != .cancelled {
+      // Only the idempotent RPC can confirm a lost reply. Removed status alone cannot.
+      try Task.checkCancellation()
+      try await end()
+    }
+  }
+
   func deleteLog(logID: UUID) async throws {
     struct Deleted: Decodable { let id: UUID }
-    guard try await membership(logID: logID) == .owner else { throw MembershipError.forbidden }
     let deleted: [Deleted] = try await database.from("logs").delete()
       .eq("id", value: logID).eq("owner_id", value: caller).eq("practice", value: practice)
       .select("id").execute().value
