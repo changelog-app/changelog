@@ -278,6 +278,7 @@ struct LogSheet<Content: View, Actions: View>: View {
   let title: String
   let store: QuickLogStore
   let canCancel: Bool
+  var cancelLabel: LocalizedStringKey = "Cancel"
   @ViewBuilder let content: () -> Content
   @ViewBuilder let actions: () -> Actions
   @Environment(\.scenePhase) private var scenePhase
@@ -339,7 +340,7 @@ struct LogSheet<Content: View, Actions: View>: View {
                 } label: {
                   Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
                 }
-                .accessibilityLabel("Cancel")
+                .accessibilityLabel(cancelLabel)
                 .disabled(store.phase == .working)
               }
             }

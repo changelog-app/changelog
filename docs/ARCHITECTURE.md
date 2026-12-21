@@ -95,14 +95,16 @@ stores nothing and does not read the widget snapshot.
 Summary reads that projection for last-logged times and `openSessions`; newest
 open per kind fills Today. Today, Timeline and the widget publisher call the
 same Core estimate with the resolved summary, local preference, clock and calendar.
-Automatic groups bottle and completed nursing starts before taking the last
-48 elapsed hours of gaps. With fewer than five gaps, add the fallback to the
+Automatic groups bottle and completed nursing starts, then counts groups within
+48 hours of the newest group's first start. With fewer than five gaps, add the fallback to the
 latest ungrouped start. An overall median above 1.5× the fallback suggests
 missed logs. Keep learning from the gaps only if the window has at least ten
 groups and at least three gaps starting from 06:00 to before 21:00 local
 whose median stays at or below that cutoff. Overnight gaps still count
-toward the estimate. No learned state
-persists. The widget receives only `nextFeedAround`, computed at `generatedAt`.
+toward the estimate. Today's [details sheet](design/feed-estimate-addendum.md)
+reads the counted starts, gaps, medians and fallback reason from that same result.
+Neither the explanation nor the learned state persists. The widget receives only
+`nextFeedAround`, computed at `generatedAt`.
 Growth filters the projection for measurements. New readings use grams and centimeters;
 Growth and Timeline share one display preference. The app runs the local
 [growth upgrade](decisions/0002-storage.md#growth-and-notes) before edits and

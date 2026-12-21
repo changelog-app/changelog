@@ -184,6 +184,7 @@ targets:
       - App/DiagnosticsReport.swift
       - App/EntryDraft.swift
       - App/EntryLogTitle.swift
+      - App/EstimateDetailsCopy.swift
       - App/FeedText.swift
       - App/FeedTimerPlan.swift
       - App/FeedTimers.swift

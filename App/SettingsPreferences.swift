@@ -22,6 +22,12 @@ struct SettingsPreferences: DynamicProperty {
     .decode(interval: intervalMinutes, mode: estimateMode, lastFixed: lastFixedMinutes)
   }
 
+  var estimateFallbackSource: EstimateDetailsCopy.FallbackSource {
+    if intervalMinutes == nil { return .defaultInterval }
+    if let lastFixedMinutes, lastFixedMinutes > 0 { return .lastFixed }
+    return .unknown
+  }
+
   var estimateEnabled: Bool {
     get { estimatePreference != .off }
     nonmutating set {

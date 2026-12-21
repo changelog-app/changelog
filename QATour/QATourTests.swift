@@ -189,8 +189,12 @@ final class QATourTests: TourCase {
     step("estimate-on", flow: "estimate") {
       launch(
         .light, arguments: ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "180"])
-      let around = text(startingWith: "Next feed estimate: around")
+      let around = app.buttons["nextFeedEstimate"]
       XCTAssertTrue(around.waitForExistence(timeout: 15), "Estimate missing with a 3 h interval")
+      XCTAssertTrue(around.label.hasPrefix("Next feed estimate: around"))
+      for _ in 0..<4 where !around.isHittable { app.scrollViews.firstMatch.swipeUp() }
+      around.tap()
+      XCTAssertTrue(app.navigationBars["Next feed estimate"].waitForExistence(timeout: 10))
     }
     launch(.light)
   }

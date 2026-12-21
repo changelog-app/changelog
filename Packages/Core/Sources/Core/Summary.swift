@@ -32,10 +32,12 @@ public struct Summary: Equatable, Sendable {
   public func nextFeedEstimate(intervalMinutes: Int) -> NextFeedEstimate {
     guard openNursing == nil else { return .running }
     guard intervalMinutes > 0 else { return .off }
-    guard let start = [lastBottle?.date, lastNursing?.date].compactMap({ $0 }).max() else {
-      return .noFeed
-    }
+    guard let start = latestEstimateStart else { return .noFeed }
     return .around(start.addingTimeInterval(TimeInterval(intervalMinutes) * 60))
+  }
+
+  var latestEstimateStart: Date? {
+    [lastBottle?.date, lastNursing?.date].compactMap { $0 }.max()
   }
 
   public init(events: [CareEvent]) {

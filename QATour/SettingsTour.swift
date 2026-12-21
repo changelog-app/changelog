@@ -100,7 +100,7 @@ extension ShippedFlowsTests {
     let estimate = tour.element("nextFeedEstimate")
     try tour.require(estimate)
     let spoken = estimate.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    try tour.check(spoken.contains("Using 3 hours until there are enough feeds."), spoken)
+    try tour.check(spoken.contains("Using 3 hours as a fallback."), spoken)
     let time = try XCTUnwrap(spoken.firstMatch(of: /around \d{1,2}:\d{2} [AP]M/))
     return String(time.output)
   }

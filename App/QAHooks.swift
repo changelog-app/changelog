@@ -201,7 +201,7 @@
       guard let journal, let directory else { return QuickLogStore(journal: CareJournal.shared) }
       if let fixedDate {
         if let state = defaults.string(forKey: "qaEstimateFixture") {
-          let starts = state == "learned" ? [750, 600, 450, 300, 150, 0] : [0]
+          let starts = estimateFixtureOffsets(state)
           let events = starts.map {
             CareEvent(date: fixedDate - Double($0 * 60), kind: .bottle(amount: nil))
           }

@@ -14,9 +14,20 @@ public enum EstimatePreference: Equatable, Sendable {
 }
 
 public struct FeedEstimate: Equatable, Sendable {
+  public typealias Explanation = FeedEstimateExplanation
+  public static let windowHours = 48
+  public static let minimumFeedCount = 6
+
   public enum Basis: Sendable { case learning, learned, fixed }
   public let estimate: NextFeedEstimate
   public let basis: Basis?
+  public let explanation: Explanation
+
+  init(estimate: NextFeedEstimate, basis: Basis? = nil, explanation: Explanation = Explanation()) {
+    self.estimate = estimate
+    self.basis = basis
+    self.explanation = explanation
+  }
 }
 
 extension Entry {
@@ -36,12 +47,19 @@ extension Summary {
   public func nextFeedEstimate(
     preference: EstimatePreference, now: Date, calendar: Calendar
   ) -> FeedEstimate {
-    guard openNursing == nil else { return FeedEstimate(estimate: .running, basis: nil) }
+    guard openNursing == nil else { return FeedEstimate(estimate: .running) }
     switch preference {
-    case .off: return FeedEstimate(estimate: .off, basis: nil)
+    case .off: return FeedEstimate(estimate: .off)
     case .fixed(let minutes):
       let estimate = nextFeedEstimate(intervalMinutes: minutes)
-      return FeedEstimate(estimate: estimate, basis: estimate == .noFeed ? nil : .fixed)
+      var explanation = FeedEstimate.Explanation()
+      explanation.fixedMinutes = minutes
+      if case .around = estimate, let start = latestEstimateStart {
+        explanation.latestStart = start
+        explanation.anchor = start
+      }
+      return FeedEstimate(
+        estimate: estimate, basis: estimate == .noFeed ? nil : .fixed, explanation: explanation)
     case .automatic(let fallback):
       return automaticEstimate(
         entries: entries, fallbackMinutes: fallback, now: now, calendar: calendar)
@@ -57,54 +75,93 @@ private func automaticEstimate(
     return (date, entry.id)
   }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
 
-  var groups: [Date] = []
+  var groups: [(start: Date, count: Int)] = []
   for start in starts {
-    if let first = groups.last, start.date.timeIntervalSince(first) < 1800 { continue }
-    groups.append(start.date)
+    if let first = groups.last, start.date.timeIntervalSince(first.start) < 1800 {
+      groups[groups.count - 1].count += 1
+    } else {
+      groups.append((start.date, 1))
+    }
   }
-  guard let anchor = groups.last, let latest = starts.last else {
-    return FeedEstimate(estimate: .noFeed, basis: nil)
+  guard let anchor = groups.last?.start, let latest = starts.last else {
+    return FeedEstimate(estimate: .noFeed)
   }
 
   // A group straddling the cutoff belongs to its first start.
-  let window = groups.drop { anchor.timeIntervalSince($0) > 48 * 3600 }
+  let window = groups.drop {
+    anchor.timeIntervalSince($0.start) > TimeInterval(FeedEstimate.windowHours * 3600)
+  }
+  var explanation = FeedEstimate.Explanation()
+  explanation.countedStarts = window.map(\.start)
+  explanation.mergedStartCount = window.reduce(0) { $0 + $1.count - 1 }
+  explanation.latestStart = latest.date
+  explanation.anchor = anchor
+  return explainAutomatic(
+    explanation, anchor: anchor, latest: latest.date, fallbackMinutes: fallbackMinutes,
+    calendar: calendar)
+}
+
+private func explainAutomatic(
+  _ evidence: FeedEstimate.Explanation, anchor: Date, latest: Date, fallbackMinutes: Int,
+  calendar: Calendar
+) -> FeedEstimate {
+  var explanation = evidence
   let fallback = TimeInterval(fallbackMinutes) * 60
-  let learning = FeedEstimate(estimate: .around(latest.date + fallback), basis: .learning)
-  guard window.count >= 6 else { return learning }
-
-  enum Band { case day, evening, overnight }
-  func band(_ date: Date) -> Band {
-    switch calendar.component(.hour, from: date) {
-    case 6..<17: .day
-    case 17..<21: .evening
-    default: .overnight
-    }
+  let cutoff = 1.5 * fallback
+  func learning(_ reason: FeedEstimate.Explanation.LearningReason) -> FeedEstimate {
+    var evidence = explanation
+    evidence.anchor = latest
+    evidence.fallbackMinutes = fallbackMinutes
+    if evidence.overallMedian != nil { evidence.longGapCutoff = cutoff }
+    evidence.learningReason = reason
+    return FeedEstimate(
+      estimate: .around(latest + fallback), basis: .learning, explanation: evidence)
   }
+  let count = evidence.countedStarts.count
+  guard count >= FeedEstimate.minimumFeedCount else { return learning(.tooFewFeeds(count: count)) }
 
-  func median(_ gaps: [TimeInterval]) -> TimeInterval {
-    let sorted = gaps.sorted()
-    return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
-  }
-
-  let target = band(anchor)
-  var gaps: [TimeInterval] = []
+  let target = band(anchor, calendar: calendar)
+  var gaps: [FeedEstimate.Explanation.Gap] = []
   var nonOvernight: [TimeInterval] = []
   var matching: [TimeInterval] = []
-  for (start, end) in zip(window, window.dropFirst()) {
+  for (start, end) in zip(explanation.countedStarts, explanation.countedStarts.dropFirst()) {
     let gap = end.timeIntervalSince(start)
-    gaps.append(gap)
-    let startBand = band(start)
+    let startBand = band(start, calendar: calendar)
+    gaps.append(.init(duration: gap, countsForBand: startBand == target))
     if startBand != .overnight { nonOvernight.append(gap) }
     if startBand == target { matching.append(gap) }
   }
-  let overall = median(gaps)
-  let cutoff = 1.5 * fallback
+  let overall = median(gaps.map(\.duration))
+  explanation.overallMedian = overall
   if overall > cutoff {
     // Discount long nights only with two days' worth of five feeds and a daytime sample.
-    guard window.count >= 10, nonOvernight.count >= 3, median(nonOvernight) <= cutoff else {
-      return learning
+    if count < 10 { return learning(.longGapsTooFewFeeds(count: count, need: 10)) }
+    if nonOvernight.count < 3 {
+      return learning(.longGapsTooFewDaytimeGaps(count: nonOvernight.count, need: 3))
     }
+    if median(nonOvernight) > cutoff { return learning(.longGapsDaytimeTooLong(cutoff: cutoff)) }
   }
-  let interval = matching.count >= 3 ? (overall + 2 * median(matching)) / 3 : overall
-  return FeedEstimate(estimate: .around(anchor.addingTimeInterval(interval)), basis: .learned)
+  let bandMedian = matching.count >= 3 ? median(matching) : nil
+  let interval = bandMedian.map { (overall + 2 * $0) / 3 } ?? overall
+  explanation.gaps = gaps
+  explanation.band = target
+  explanation.bandGapCount = matching.count
+  explanation.bandMedian = bandMedian
+  explanation.interval = interval
+  return FeedEstimate(
+    estimate: .around(anchor.addingTimeInterval(interval)), basis: .learned,
+    explanation: explanation)
+}
+
+private func band(_ date: Date, calendar: Calendar) -> FeedEstimate.Explanation.Band {
+  switch calendar.component(.hour, from: date) {
+  case 6..<17: .day
+  case 17..<21: .evening
+  default: .overnight
+  }
+}
+
+private func median(_ gaps: [TimeInterval]) -> TimeInterval {
+  let sorted = gaps.sorted()
+  return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
 }

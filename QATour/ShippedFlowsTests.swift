@@ -25,8 +25,7 @@ final class ShippedFlowsTests: XCTestCase {
     tour.step("empty-today") {
       try tour.require(tour.app.staticTexts["Nothing here yet. Your first entry starts the day."])
     }
-    tour.estimate(
-      "estimate-first-feed", prefix: "Next feed estimate: after the first feed")
+    firstFeedEstimateDetails(tour)
     tour.step("empty-timeline") {
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.app.staticTexts["No entries yet."])

@@ -1,7 +1,117 @@
 import UIKit
 import XCTest
+import notify
 
 extension QuickLogScreenshotTests {
+  @MainActor
+  func captureEstimateDetails(_ palette: Palette) throws {
+    let states = [
+      ("band", "Across 8 feeds"), ("learned", "Only 2 gaps"),
+      ("sparse", "Automatic needs at least 6"), ("long", "Long gaps need 10"),
+      ("fixed", "Your setting adds 2 hours"),
+      ("empty", "There’s no feed start"),
+    ]
+    for (state, reason) in states {
+      try captureDetailsState(state, reason: reason, palette: palette)
+    }
+    if palette == .night {
+      let axApp = try launchEstimateDetails("band", palette: .night, ax5: true)
+      defer { axApp.terminate() }
+      tapWhenEnabled(try revealEstimate(in: axApp))
+      XCTAssertTrue(
+        axApp.navigationBars["Next feed estimate"].waitForExistence(timeout: Self.busyTimeout))
+      XCTAssertFalse(element("estimateGapStrip", in: axApp).exists)
+      addEstimateScreenshot(axApp, named: "estimate-night-details-ax5")
+    }
+
+    let off = try launchEstimateDetails("off", palette: palette)
+    defer { off.terminate() }
+    let card = try revealEstimate(in: off)
+    XCTAssertTrue(card.label.contains("is off"))
+    addEstimateScreenshot(off, named: "estimate-\(palette.rawValue)-details-off")
+    tapWhenEnabled(card)
+    assertFocusedEstimateSettings(in: off)
+  }
+
+  @MainActor
+  private func launchEstimateDetails(
+    _ state: String, palette: Palette, ax5: Bool = false
+  ) throws -> XCUIApplication {
+    let automatic = state != "fixed" && state != "off"
+    var arguments = [
+      "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T13:10",
+      "-qaEstimateFixture", state, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+      "-qaEstimateNursing", state == "band" ? "YES" : "NO", "-qaInAppTimersOnly",
+      "-nextFeedEstimateMode", automatic ? "automatic" : "fixed",
+      "-nextFeedIntervalMinutes", state == "off" ? "0" : (automatic ? "180" : "150"),
+    ]
+    arguments += ["-nextFeedLastFixedMinutes", state == "sparse" ? "150" : "0"]
+    if ax5 {
+      arguments += [
+        "-UIPreferredContentSizeCategoryName",
+        UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+      ]
+    }
+    return try launchOnFreshSimulator(palette, arguments: arguments)
+  }
+
+  @MainActor
+  private func captureDetailsState(_ state: String, reason: String, palette: Palette) throws {
+    let app = try launchEstimateDetails(state, palette: palette)
+    defer { app.terminate() }
+    let card = try revealEstimate(in: app)
+    let navigation = app.navigationBars["Next feed estimate"]
+    tapWhenEnabled(card)
+    XCTAssertTrue(navigation.waitForExistence(timeout: Self.busyTimeout))
+    let explanation = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", reason)).firstMatch
+    XCTAssertTrue(explanation.exists, reason)
+    addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-details-\(state)")
+    guard state == "band" else { return }
+    tapWhenEnabled(navigation.buttons["Close"])
+    XCTAssertTrue(navigation.waitForNonExistence(timeout: Self.busyTimeout))
+    tapWhenEnabled(try revealEstimate(in: app))
+    XCTAssertTrue(navigation.waitForExistence(timeout: Self.busyTimeout))
+    let settings = app.buttons["estimateSettings"]
+    for _ in 0..<4 where !settings.isHittable { app.swipeUp() }
+    tapWhenEnabled(settings)
+    assertFocusedEstimateSettings(in: app)
+    tapWhenEnabled(app.buttons["settingsDone"])
+    tapWhenEnabled(try revealEstimate(in: app))
+    XCTAssertTrue(navigation.waitForExistence(timeout: Self.busyTimeout))
+    notify_post("com.kivarsha.changelog.qa-estimate-nursing")
+    XCTAssertTrue(navigation.waitForNonExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertFalse(card.exists)
+    addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-details-running")
+  }
+
+  @MainActor
+  private func revealEstimate(in app: XCUIApplication) throws -> XCUIElement {
+    let card = app.buttons["nextFeedEstimate"]
+    XCTAssertTrue(card.waitForExistence(timeout: Self.busyTimeout))
+    let today = app.scrollViews.firstMatch
+    for _ in 0..<6 where !card.isHittable || card.frame.maxY > dockTop(app) {
+      drag(today, from: 0.68, to: 0.25)
+    }
+    XCTAssertGreaterThanOrEqual(card.frame.height, 44)
+    return card
+  }
+
+  @MainActor
+  private func assertFocusedEstimateSettings(in app: XCUIApplication) {
+    XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(app.switches["estimateEnabled"].isHittable)
+  }
+
+  @MainActor
+  private func addEstimateScreenshot(_ app: XCUIApplication, named name: String) {
+    let attachment = XCTAttachment(screenshot: app.screenshot())
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+
   @MainActor
   func captureIncreasedContrastEstimate(
     _ palette: Palette, named name: String, rgb: UInt32

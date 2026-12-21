@@ -1,4 +1,5 @@
 import XCTest
+import notify
 
 extension ShippedFlowsTests {
   var automaticEstimateArguments: [String] {
@@ -18,21 +19,7 @@ extension ShippedFlowsTests {
           "-qaDayLineFixture", "YES", "-qaNow", "2025-12-14T14:41",
         ])
       tour.step("settings-automatic", flow: "settings") {
-        try tour.press(app.buttons["settings"])
-        let picker = app.buttons["feedInterval"]
-        try tour.require(picker)
-        try tour.check(
-          picker.value as? String
-            == "Automatic. Estimates the next feed from the last 48 hours of feed logs.",
-          "Expected Automatic interval and its explanation")
-        let scroll = app.scrollViews["settingsScroll"]
-        for _ in 0..<4 where !picker.isHittable || !scroll.frame.contains(picker.frame) {
-          let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-          let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-          start.press(
-            forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
-        }
-        try tour.check(picker.isHittable, "Interval menu is not visible")
+        try checkAutomaticSetting(tour)
       }
       tour.step("timeline-estimate-learned", flow: "timeline") {
         try tour.press(app.buttons["settingsDone"])
@@ -46,16 +33,121 @@ extension ShippedFlowsTests {
       tour.step("estimate-learned", flow: "estimate") {
         try checkToday(time: "3:11 PM", footnote: "Based on recent feeds.", tour: tour)
       }
+      tour.step("estimate-details-learned", flow: "estimate") {
+        try openEstimateDetails(tour)
+        try tour.require(tour.element("estimateGapStrip"))
+      }
       tour.step("timeline-estimate-backdated", flow: "timeline") {
+        try closeEstimateDetails(tour)
         try tour.press(tour.tab("Timeline"))
         try removeFeed(start: "10:05", tour: tour)
         try checkDayLine(time: "3:36 PM", tour: tour)
       }
       tour.step("estimate-learning", flow: "estimate") {
         try checkToday(
-          time: "3:36 PM", footnote: "Using 3 hours until there are enough feeds.",
+          time: "3:36 PM", footnote: "Using 3 hours as a fallback.",
           visibleDuration: "3h", tour: tour)
       }
+      tour.step("estimate-details-sparse", flow: "estimate") {
+        try openEstimateDetails(tour)
+        try tour.require(app.staticTexts["Counted starts"])
+      }
+    }
+    estimateDetailsFallbacks(tour)
+  }
+
+  @MainActor
+  private func checkAutomaticSetting(_ tour: QATour) throws {
+    let app = tour.app
+    try tour.press(app.buttons["settings"])
+    let picker = app.buttons["feedInterval"]
+    try tour.require(picker)
+    try tour.check(
+      picker.value as? String
+        == "Automatic. Estimates the next feed from the last 48 hours of feed logs.",
+      "Expected Automatic interval and its explanation")
+    let scroll = app.scrollViews["settingsScroll"]
+    for _ in 0..<4 where !picker.isHittable || !scroll.frame.contains(picker.frame) {
+      let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+      let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+      start.press(
+        forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+    try tour.check(picker.isHittable, "Interval menu is not visible")
+  }
+
+  @MainActor
+  func openEstimateDetails(_ tour: QATour) throws {
+    let card = tour.app.buttons["nextFeedEstimate"]
+    try tour.reveal([card], clearingLogTray: true)
+    try tour.press(card)
+    try tour.require(tour.app.navigationBars["Next feed estimate"])
+  }
+
+  @MainActor
+  func firstFeedEstimateDetails(_ tour: QATour) {
+    tour.step("estimate-first-feed", flow: "estimate") {
+      try openEstimateDetails(tour)
+      try tour.require(tour.app.staticTexts["There’s no feed start to count from yet."])
+      tour.preserveEvidence(audit: false)
+      try closeEstimateDetails(tour)
+    }
+  }
+
+  @MainActor
+  private func closeEstimateDetails(_ tour: QATour) throws {
+    let navigation = tour.app.navigationBars["Next feed estimate"]
+    try tour.press(navigation.buttons["Close"])
+    try tour.check(navigation.waitForNonExistence(timeout: 10), "Details did not close")
+  }
+
+  @MainActor
+  private func estimateDetailsFallbacks(_ tour: QATour) {
+    let app = tour.app
+    tour.launch(
+      "night", interval: nil,
+      extra: automaticEstimateArguments + [
+        "-qaEstimateFixture", "learned", "-qaNow", "2026-12-15T13:10",
+      ])
+    tour.step("estimate-details-overall", flow: "estimate") {
+      try openEstimateDetails(tour)
+      try tour.require(
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Only 2 gaps'")).firstMatch)
+    }
+
+    tour.launch(
+      "night", interval: nil,
+      extra: automaticEstimateArguments + [
+        "-qaEstimateFixture", "long", "-qaNow", "2026-12-15T13:10",
+      ])
+    tour.step("estimate-details-long", flow: "estimate") {
+      try openEstimateDetails(tour)
+      try tour.require(app.staticTexts["Why this interval?"])
+      try tour.check(!tour.element("estimateGapStrip").exists, "Fallback has a learned chart")
+    }
+    tour.launch(
+      "light", interval: 150,
+      extra: [
+        "-qaEstimateFixture", "fixed", "-qaNow", "2026-12-15T13:10", "-qaEstimateNursing", "YES",
+        "-qaInAppTimersOnly",
+      ])
+    tour.step("estimate-details-fixed", flow: "estimate") {
+      try openEstimateDetails(tour)
+      let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Around 3:40'"))
+      try tour.require(result.firstMatch)
+    }
+    tour.step("estimate-details-settings", flow: "estimate") {
+      try tour.press(app.buttons["estimateSettings"])
+      try tour.require(app.navigationBars["Settings"])
+      try tour.check(app.switches["estimateEnabled"].isHittable, "Estimate setting not in view")
+    }
+    tour.step("estimate-details-running", flow: "estimate") {
+      try tour.press(app.buttons["settingsDone"])
+      try openEstimateDetails(tour)
+      notify_post("com.kivarsha.changelog.qa-estimate-nursing")
+      try tour.require(app.buttons["stopNursing"])
+      try tour.check(!app.navigationBars["Next feed estimate"].exists, "Details during nursing")
+      try tour.check(!app.buttons["nextFeedEstimate"].exists, "Estimate during nursing")
     }
   }
 
@@ -97,7 +189,7 @@ extension ShippedFlowsTests {
     try tour.check(spoken.contains(footnote), spoken)
     if let visibleDuration {
       let text = try renderedText(in: card)
-      try tour.check(text.filter { !$0.isWhitespace }.contains("Using\(visibleDuration)until"), text)
+      try tour.check(text.filter { !$0.isWhitespace }.contains("Using\(visibleDuration)as"), text)
     }
     if tour.mode == "night" { try tour.requireNightPixels() }
   }

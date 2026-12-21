@@ -1,7 +1,7 @@
 # Pebble addendum: next feed estimate
 
 [Owner approval, 2026-12-21: round 2, variant 2](https://github.com/changelog-app/changelog/issues/528#issuecomment-7910063179).
-Approved design, not shipped behavior. Keep the estimate math in [Pebble](pebble-spec.md)
+Today shows these details. The estimate math stays in [Pebble](pebble-spec.md)
 §§1, 10–11, 14–16 and [FeedEstimate.swift](../../Packages/Core/Sources/Core/FeedEstimate.swift).
 
 ## A. See each gap in order

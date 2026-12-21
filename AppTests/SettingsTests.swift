@@ -37,6 +37,7 @@ struct SettingsTests {
     defer { defaults.removePersistentDomain(forName: suite) }
     let preferences = SettingsPreferences(defaults: defaults)
     #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 180))
+    #expect(preferences.estimateFallbackSource == .defaultInterval)
     #expect(defaults.object(forKey: "nextFeedIntervalMinutes") == nil)
     preferences.estimateEnabled = false
     preferences.estimateEnabled = true
@@ -46,6 +47,7 @@ struct SettingsTests {
     #expect(defaults.integer(forKey: "nextFeedLastFixedMinutes") == 210)
     preferences.fixedInterval = nil
     #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 210))
+    #expect(preferences.estimateFallbackSource == .lastFixed)
     #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 210)
   }
 
