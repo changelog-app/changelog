@@ -35,6 +35,7 @@ extension ShippedFlowsTests {
           "Check Practice and both care times with VoiceOver. Only Lock Screen reads Updated."
       }
     }
+    lockScreenWidgets(tour)
   }
 
   @MainActor

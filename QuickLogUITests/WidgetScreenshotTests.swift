@@ -56,11 +56,37 @@ final class WidgetScreenshotTests: XCTestCase {
     try assertPracticeWidget(in: app, on: springboard)
     captureFixedFaces(in: app)
     capturePrivacyFaces(in: app)
+    captureLockWidgetFaces(in: app)
     captureQuickLogFaces(in: app)
   }
 }
 
 extension WidgetScreenshotTests {
+  @MainActor
+  private func captureLockWidgetFaces(in app: XCUIApplication) {
+    for mode in ["light", "dark"] {
+      app.terminate()
+      app.launchArguments =
+        ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+        + lockWidgetArguments(mode: mode)
+      app.launch()
+      for kind in LockWidgetKind.allCases {
+        for family in ["circular", "inline"] {
+          for state in ["idle", "running"] {
+            let id = kind.faceID(family: family, state: state)
+            let face = element(id, in: app)
+            XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout), id)
+            XCTAssertEqual(kind.spokenLabels(in: face), [kind.spokenLabel(state: state)], id)
+            let attachment = XCTAttachment(screenshot: face.screenshot())
+            attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(state)-\(mode)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+          }
+        }
+      }
+    }
+  }
+
   @MainActor
   private func capturePrivacyFaces(in app: XCUIApplication) {
     for mode in ["light", "dark"] {

@@ -207,15 +207,18 @@ Check medium and large with the estimate on, off and during nursing. Only the id
 enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
 the estimate stays in the footer without a marker. Check bottle units and today's
 totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
-The Lock Screen starts without a Changelog widget. Add **Care times** below the clock;
-check that only times show while locked, before Face ID. Turn off Lock Screen Widgets
-under Allow Access When Locked and check for placeholders. StandBy shows only times
-and redacts them when locked data is hidden.
+The Lock Screen starts without a Changelog widget. Add **Last feed** and **Last diaper**
+above the clock (inline) and below it (circular), plus **Care times** below the clock.
+Check the glyphs and times on light and dark wallpapers, while locked and before Face ID.
+Start nursing. Last feed shows elapsed minutes; Last diaper stays unchanged apart from
+aging by the minute. No “Updated” line on either new widget. Tap each to open Today.
+Turn off Lock Screen Widgets under Allow Access When Locked and check for placeholders.
+StandBy shows only times and redacts them when locked data is hidden.
 
 On two enrolled phones, log a synthetic bottle on one. Without opening the app on
-the other, check its “Practice” label and feed time. Only the Lock Screen shows
-“Updated”. Practice snapshots carry times only, never day line marks. Disconnect
-the recipient and reload: only its practice snapshot may appear. A pump must
+the other, check its “Practice” label and feed time. Practice snapshots carry times
+only, never day line marks. Disconnect the recipient and reload: only its practice
+snapshot may appear. A pump must
 not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`

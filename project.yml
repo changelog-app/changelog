@@ -27,6 +27,8 @@ targets:
       - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareWidgetContent.swift
       - Widgets/CareWidgetLockScreen.swift
+      - Widgets/CareAccessoryFace.swift
+      - Shared/LockGlyphs.xcassets
       - Widgets/CareWidgetPrivacy.swift
       - Shared/CareDayLine.swift
       - Shared/NursingRunningFlag.swift
@@ -80,6 +82,7 @@ targets:
       - Shared/CareDayLine.swift
       - Shared/LogButtonDefaults.swift
       - App/Assets.xcassets
+      - Shared/LockGlyphs.xcassets
     dependencies:
       - package: Core
     settings:
@@ -212,6 +215,8 @@ targets:
       - Widgets/CareDetailsView.swift
       - Widgets/CareWidgetContent.swift
       - Widgets/CareWidgetLockScreen.swift
+      - Widgets/CareAccessoryFace.swift
+      - Widgets/CarePushHandler.swift
       - Widgets/CareWidgetPrivacy.swift
       - Shared/CareDayLine.swift
       - AppTests
