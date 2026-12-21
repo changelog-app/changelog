@@ -20,6 +20,9 @@ import urllib.request
 API = "https://api.supabase.com/v1/projects/"
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 MAX_WINDOW = timedelta(hours=24)  # Logs endpoint limit.
+# Run 50760725285: both calls 403 from Actions with urllib's default agent; the Ruby deploy proof gets through.
+AGENT = "changelog-supabase-sync-check/1"
+EDGE_BLOCK = -2  # Cloudflare refused the client (error 1010), not the token.
 
 # Practice logs only: real-log volume would expose a real family's activity in a public log.
 DB_SQL = """
@@ -95,7 +98,11 @@ def call(request):
         with urllib.request.urlopen(request, timeout=60) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
-        return error.code
+        try:
+            page = error.read(4096)
+        except (OSError, ValueError):
+            page = b""
+        return EDGE_BLOCK if error.code == 403 and b"error code: 1010" in page else error.code
     except (OSError, ValueError):
         return 0
 
@@ -104,14 +111,14 @@ def database(ref, token, since, until):
     query = DB_SQL.format(since=since.strftime(STAMP), until=until.strftime(STAMP))
     body = json.dumps({"query": query, "read_only": True}).encode()
     return call(urllib.request.Request(f"{API}{ref}/database/query", data=body, method="POST", headers={
-        "Authorization": f"Bearer {token}", "Content-Type": "application/json"}))
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json", "User-Agent": AGENT}))
 
 
 def gateway(ref, token, since, until):
     query = urllib.parse.urlencode({"sql": LOGS_SQL, "iso_timestamp_start": since.strftime(STAMP),
                                     "iso_timestamp_end": until.strftime(STAMP)})
     reply = call(urllib.request.Request(f"{API}{ref}/analytics/endpoints/logs?{query}",
-                                        headers={"Authorization": f"Bearer {token}"}))
+                                        headers={"Authorization": f"Bearer {token}", "User-Agent": AGENT}))
     if isinstance(reply, dict):
         return -1 if reply.get("error") else reply.get("result")
     return reply
@@ -120,7 +127,8 @@ def gateway(ref, token, since, until):
 def reason(reply):
     """Why a block is unavailable, from fixed words only."""
     if isinstance(reply, int) and not isinstance(reply, bool):
-        return {0: "no response", -1: "query error"}.get(reply, f"HTTP {reply}")
+        fixed = {0: "no response", -1: "query error", EDGE_BLOCK: "HTTP 403, edge blocked client"}
+        return fixed.get(reply, f"HTTP {reply}")
     return "unexpected rows"
 
 
