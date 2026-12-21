@@ -59,3 +59,12 @@ idea. Guardrails: new `design-relay` job holds `GH_AW_AGENT_TOKEN`
 (`workflow-invariants.rb` SECRET_JOBS). Copilot setup downloads ~220 MB per
 session (7 s on `ubuntu-24.04`, run 50769297528). A planned idea labeled later keeps its plan; the build reads the
 merged addendum. Guide: [`docs/design/designer.md`](../design/designer.md).
+
+Coordinator 2026-12-21 (design fidelity; #541 built #528's sparse and long-gap
+states off the mockups, #546): `design:approved` idea → plan JSON
+`design_shots` maps every approved image (receipt → round → manifest variant,
+final path on main) and any other mockup it implements to a PR screenshot
+stem; verifier rejects gaps (`design_shots`, bounded retries). PR closing such
+an idea: critic requested once this head's CI run completes; collect pairs each mockup with the
+screenshot (Chrome, Linux) for the critic to open; missing or diverged state
+= must-fix, one fix round. No Mac time; iOS shards may wait ≤10 min grace.

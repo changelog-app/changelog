@@ -117,6 +117,8 @@ class Hub:
             return [{"number": b} for b in self.blockers.get(int(m[1]), [])]
         if m := re.fullmatch(r"pulls/(\d+)/files\?per_page=100", path):
             return self.files[int(m[1])]
+        if m := re.fullmatch(r"git/trees/([a-f0-9]{40})\?recursive=1", path):
+            return {"truncated": False, "tree": [{"path": p} for p, sha in self.contents if sha == m[1]]}
         if m := re.fullmatch(r"contents/(.+)\?ref=([a-f0-9]{40})", path):
             text = self.contents[(m[1], m[2])]
             return {"encoding": "base64", "path": m[1], "content": base64.b64encode(text.encode()).decode()}
@@ -296,6 +298,17 @@ class DesignTests(unittest.TestCase):
         self.hub.comment(10, "Actually, one more round please")
         self.assertEqual(self.reconcile(), [])  # Approved: rounds end until the owner removes design:approved.
 
+    def test_approved_mockups_are_the_approved_variants_images_on_main(self):
+        # The planner must map each to a PR screenshot (coordinator 2026-12-21: #541 drifted from #528's mockups).
+        self.posted()
+        self.assertEqual(d.approved_mockups(REPO, 10), [])
+        self.assertEqual(d.mockups_text(REPO, 10, False), "No approved design: omit `design_shots`.")
+        self.hub.comment(10, "approved 2")
+        self.reconcile()
+        self.assertEqual(d.approved_mockups(REPO, 10), ["docs/design/mockups/next-feed/v2-light.png",
+                                                        "docs/design/mockups/next-feed/v2-night.png"])
+        self.assertIn("- `docs/design/mockups/next-feed/v2-night.png`", d.mockups_text(REPO, 10, True))
+
     def test_owner_label_approves_a_single_variant_round(self):
         found = self.posted(variants=1)
         self.hub.issues[10]["labels"].append({"name": d.APPROVED})
@@ -385,7 +398,7 @@ class RoutingTests(unittest.TestCase):
         stamp = "2026-12-21T10:00:00Z"
         comment = {"id": 42, "body": plan, "user": BOT, "created_at": stamp, "updated_at": stamp,
                    "issue_url": f"https://api.github.com/repos/{REPO}/issues/5"}
-        issue = {"number": 5, "title": "Synthetic idea", "body": FORM, "labels": []}
+        issue = {"number": 5, "title": "Synthetic idea", "body": FORM, "labels": [], "user": OWNER}
         writes = []
         with patch.dict(os.environ, GITHUB_REPOSITORY=REPO):
             planner_recovery.resume(REPO, issue, [comment], comment, lambda *w: writes.append(w))
@@ -393,10 +406,24 @@ class RoutingTests(unittest.TestCase):
                                                    (f"repos/{REPO}/issues/5/labels", "POST")])
         self.assertTrue(writes[0][2]["body"].endswith(planner_recovery.DESIGN_FIRST))
         writes.clear()
-        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO):  # Design merged: publish as usual.
+        mockup = "docs/design/mockups/feed-estimate/long-light.png"
+        comment["body"] = comment["body"].replace('"needs_design": true', f'"needs_design": true, "design_shots": '
+                                                  f'{{"{mockup}": "estimate-light-details-long"}}')
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO), \
+             patch.object(d, "approved_mockups", return_value=[mockup]):  # Design merged: publish as usual.
             planner_recovery.resume(REPO, issue | {"labels": [{"name": "design:approved"}]}, [comment], comment,
                                     lambda *w: writes.append(w))
         self.assertIn({"labels": ["plan:posted"]}, [w[2] for w in writes])
+        # Review: a plan published before `design_shots` on an approved idea failed every wake. Drop it, bounded retry.
+        writes.clear()
+        old = comment | {"body": comment["body"].replace(f', "design_shots": {{"{mockup}": "estimate-light-details-long"}}', "")}
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO), patch.object(d, "approved_mockups", return_value=[mockup]):
+            planner_recovery.resume(REPO, issue | {"labels": [{"name": "design:approved"}]}, [old], old,
+                                    lambda *w: writes.append(w))
+        self.assertEqual([w[:2] for w in writes], [(f"repos/{REPO}/issues/comments/42", "DELETE"),
+                                                   (f"repos/{REPO}/issues/5/comments", "POST"),
+                                                   (f"repos/{REPO}/{planner_recovery.WORKFLOW}/dispatches", "POST")])
+        self.assertEqual(writes[2][2]["inputs"]["reason"], "design_shots")
 
     def test_design_tasks_take_no_build_seat(self):
         task = {"number": 11, "state": "open", "user": BOT, "assignees": [{"id": 198982749}],

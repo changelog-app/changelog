@@ -515,6 +515,19 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   other closing lines → `design_scope`. Then normal session, critic and CI path (docs only: no iOS
   shards). Merge closes the task → idea unblocked → planner recovery plans it
   against the merged addendum.
+- Fidelity (coordinator 2026-12-21; #541 drifted from #528's sparse and
+  long-gap mockups): `deduplicate` supplies `design.approved_mockups`
+  (receipt → round → approved variant → final main paths); a
+  `design:approved` plan must map each in `design_shots` (mockup → PR
+  screenshot stem; `planner.check_design`, reason `design_shots`).
+  Admission: PR closing such a plan → critic requested once this head's PR
+  CI run completes, any conclusion; no run or lookup error → now
+  (`review.ci_running`). Collect downloads that head's
+  screenshot artifacts, composes mockup | screenshot pairs with Chrome,
+  uploads `design-fidelity`; the critic's agent job downloads it to
+  `/tmp/gh-aw/fidelity` and views each. Missing or diverged state →
+  must-fix → one repair round. iOS shards wait ≤10 min grace for a
+  request that now comes after them (Linux wait, no Mac).
 - Real chrome: setup runs `scripts/design/baseline.py` (newest green `main`
   CI screenshot artifacts → gitignored `docs/design/mockups/baseline/`,
   `actions: read`); `chrome.css` places them (backdrop, top and tab-bar

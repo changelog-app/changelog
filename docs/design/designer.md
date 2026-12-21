@@ -57,7 +57,11 @@ Every mockup sits in the real app, never a hand-drawn imitation.
    - `round` = N. `changes`: what changed since last round, one line.
    - `variants`: 1–6 alternatives the owner chooses between, numbered in
      order. Each: `title` (one line) and 1–4 PNG names from this folder,
-     light first, then night.
+     light first, then night. Name PNGs `<state>-<mode>.png`
+     (`sparse-light.png`). A state shared by several variants goes in
+     each one's list: only the picked variant's images count as approved,
+     get kept at finalize and bind the build (#528: shared `sparse` sat
+     only in variant 1 and was dropped).
    - Plain text only: no `@`, `<`, `>`, `[`, `]`, backticks or links.
      Max 400 characters per text.
    - `baseline`: copy `baseline/SOURCE.json` (or `"unavailable"` when it
@@ -86,7 +90,9 @@ code (`bad_json`, `bad_keys`, `bad_round`, `bad_text`, `bad_variants`,
 Request names round and variant. Then:
 
 - Keep only the approved variant's HTML and PNGs (move them to
-  `docs/design/mockups/<topic>/`); delete every `r<N>/` folder.
+  `docs/design/mockups/<topic>/`, same names); delete every `r<N>/` folder.
+  Keep every image in its list: the planner must map each to a PR
+  screenshot and the build critic compares them.
 - Addendum: picks as contract, images of the approved set, short
   `## Rejected` list (one line per dropped variant or round, why).
 - Keep `Fixes #<task>`. Controller merges after CI and build critic.

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -15,6 +16,11 @@ _SENSITIVE_OPTIONS = ("Data or privacy", "Money or billing", "Authentication or 
 PLAN_FAILED_LABEL = "factory:plan-failed"
 PLAN_FAILED_MARKER = "<!-- factory-plan-failed:v1:"
 ACTION_BOT_ID = 41898282
+ROOT = Path(__file__).resolve().parents[2]
+# Design fidelity (coordinator 2026-12-21, #541 drifted from #528's mockups): approved mockup → PR screenshot stem.
+MOCKUP = re.compile(r"docs/design/mockups/(?!baseline/)(?:[a-z0-9][a-z0-9-]*/)?[a-z0-9][a-z0-9-]*\.png")
+SHOT = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
+DESIGN_SHOTS_MAX = 16
 
 
 def repository():
@@ -44,6 +50,7 @@ class PlanReason(StrEnum):
     SENSITIVE_NO_DECISION = "sensitive_no_decision"
     RECOMMENDATION_LETTER = "recommendation_letter"
     PLANNER_DECIDES = "planner_decides"
+    DESIGN_SHOTS = "design_shots"
     VERIFICATION_ERROR = "verification_error"
 
 
@@ -144,6 +151,8 @@ class Plan:
     decision_class: str = ""
     # Owner 2026-12-21 (ADR 0020): UI change no merged docs/design section covers → designer rounds first.
     needs_design: bool = False
+    # ((approved mockup path, PR screenshot stem), ...): the build critic compares each pair.
+    design_shots: tuple[tuple[str, str], ...] = ()
 
 
 def recommendation_letter(plan):
@@ -190,9 +199,16 @@ def parse_plan(raw: str) -> Plan:
     except (ValueError, RecursionError):
         raise InvalidPlan(PlanReason.BAD_JSON) from None
     keys = {*_LENSES, "risk", "decision_needed", "question", "options", "recommendation"}
-    # `decision_class` and `needs_design` are optional so older plans still parse; check_plan requires the class.
-    if not isinstance(data, dict) or not keys <= set(data) <= keys | {"decision_class", "needs_design"}:
+    # `decision_class`, `needs_design` and `design_shots` are optional so older plans still parse; check_plan
+    # requires the class, check_design the shots.
+    if not isinstance(data, dict) or not keys <= set(data) <= keys | {"decision_class", "needs_design", "design_shots"}:
         raise InvalidPlan(PlanReason.BAD_KEYS)
+    shots = data.get("design_shots", {})
+    if (not isinstance(shots, dict) or len(shots) > DESIGN_SHOTS_MAX
+            or not all(isinstance(k, str) and MOCKUP.fullmatch(k) and isinstance(v, str) and SHOT.fullmatch(v)
+                       for k, v in shots.items())
+            or len(set(shots.values())) != len(shots)):
+        raise InvalidPlan(PlanReason.DESIGN_SHOTS)
     kind = data.get("decision_class", "")
     design = data.get("needs_design", False)
     if type(kind) is not str or len(kind) > 40 or type(design) is not bool:
@@ -228,7 +244,8 @@ def parse_plan(raw: str) -> Plan:
     elif question or options or recommendation or kind:
         raise InvalidPlan(PlanReason.BAD_DECISION)
     return Plan(**lenses, risk=risk, decision_needed=needed, question=question, options=options,
-                recommendation=recommendation, decision_class=kind, needs_design=design)
+                recommendation=recommendation, decision_class=kind, needs_design=design,
+                design_shots=tuple(sorted(shots.items())))
 
 
 def parse_comment(body: str) -> Plan:
@@ -251,3 +268,13 @@ def check_plan(plan, sensitive):
         raise InvalidPlan(PlanReason.RECOMMENDATION_LETTER)
     if plan.decision_needed and plan.decision_class not in OWNER_DECISIONS:
         raise InvalidPlan(PlanReason.PLANNER_DECIDES)
+
+
+def check_design(plan, approved, required=(), root=ROOT):
+    """An idea with `design:approved` maps every approved mockup (`required`, from the design receipt) and any other
+    mockup it implements to a named PR screenshot; every mockup exists on main."""
+    mapped = dict(plan.design_shots)
+    if approved and (not mapped or not set(required) <= set(mapped)):
+        raise InvalidPlan(PlanReason.DESIGN_SHOTS)
+    if any(not (root / path).is_file() for path in mapped):
+        raise InvalidPlan(PlanReason.DESIGN_SHOTS)

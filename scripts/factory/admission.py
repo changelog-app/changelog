@@ -399,6 +399,16 @@ def changed_since(reviewed, head):
     except errors:
         return True
 
+def design_deferred(n, head, p):
+    """Coordinator 2026-12-21 (#541 drifted from #528's mockups): a PR whose plan maps approved mockups to screenshots
+    gets its critic once this head's CI run has completed, so the critic sees the screenshots. No Mac time: shards
+    still run. Bounded: no run, a completed run (any conclusion) or a lookup error requests the critic now."""
+    try:
+        return bool(review.design_shots(repo, p.get("body"))) and review.ci_running(repo, n, head)
+    except (*errors, subprocess.SubprocessError):
+        print(f"::warning::Design fidelity check skipped on #{n}; requesting the critic now.")
+        return False
+
 def review_gate(n, head, p):
     """Build critic for managed and local idea PRs: request once, admit clean or fixed, hold must-fix for one round,
     fail open (label) when the run gave no usable verdict, or 30 min after the request. Never blocks forever."""
@@ -413,6 +423,8 @@ def review_gate(n, head, p):
         if head in asked:  # The one re-review: wait for its verdict; fail open like the first review.
             fresh = datetime.now(timezone.utc) - asked[head] < review.WAIT
             return "review_waiting" if fresh and not review.failed(comments, head) else None
+        if design_deferred(n, head, p):
+            return "review_waiting"
         try:
             review.request(repo, n, head, issue_write)
         except errors:
@@ -425,6 +437,8 @@ def review_gate(n, head, p):
             return None
         return "review_fix"
     if status == "none":
+        if design_deferred(n, head, p):
+            return "review_waiting"
         try:
             review.request(repo, n, head, issue_write)
         except errors:
