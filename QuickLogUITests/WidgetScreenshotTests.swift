@@ -15,7 +15,8 @@ final class WidgetScreenshotTests: XCTestCase {
     app.activate()
     let seedStart = Date()
     seedJournal(app)
-    app.buttons["stopNursing"].tap()
+    // The seed's last row shows before its save confirms and re-enables Today's controls.
+    tapWhenEnabled(app.buttons["stopNursing"])
     assertSaved("Feed saved", in: app)
     app.buttons["logBottle"].tap()
     app.buttons["amountChip120"].tap()

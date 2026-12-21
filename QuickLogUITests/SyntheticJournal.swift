@@ -46,6 +46,19 @@ extension XCTestCase {
     field.typeText(text)
   }
 
+  /// A tap on an enabled, settled menu button can still leave its menu shut (full run 50679067605:
+  /// `logPump`, then no "Start pumping" for 30 s; the button's hold recognizer runs first and may take
+  /// it). Tap again until the item shows, then tap the item.
+  @MainActor
+  func choose(_ item: XCUIElement, from trigger: XCUIElement) {
+    for _ in 0..<3 {
+      if item.exists { break }
+      tapWhenEnabled(trigger)
+      if item.waitForExistence(timeout: 5) { break }
+    }
+    tapWhenEnabled(item)
+  }
+
   /// Today disables its controls while a write or reload runs; a tap on a disabled control is dropped.
   @MainActor
   func tapWhenEnabled(
@@ -120,12 +133,14 @@ extension XCTestCase {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
     // A previous capture attempt might have stopped inside the concurrent-timer test.
+    // Each save shows its rows before it confirms; controls stay disabled until then
+    // (#499 run 50665782862: a plain logDiaper tap in that window was dropped, Wet never
+    // appeared). Every seed tap waits for enabled.
     if app.buttons["stopPumping"].exists {
-      app.buttons["stopPumping"].tap()
+      tapWhenEnabled(app.buttons["stopPumping"])
       app.buttons["skipPumpAmount"].tap()
     }
-    XCTAssertTrue(bottle.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    bottle.tap()
+    tapWhenEnabled(bottle)
     let formula = app.buttons["Formula"]
     XCTAssertTrue(formula.waitForExistence(timeout: 10), "Bottle sheet did not finish loading")
     if !formula.isSelected { formula.tap() }
@@ -138,11 +153,10 @@ extension XCTestCase {
 
     // Appearance runs and Xcode retries share the disposable synthetic journal.
     let stop = app.buttons["stopNursing"]
-    if stop.exists { stop.tap() }
+    if stop.exists { tapWhenEnabled(stop) }
     let start = app.buttons["logNursing"]
     XCTAssertTrue(start.waitForExistence(timeout: 10))
-    tapWhenEnabled(start)
-    tapWhenEnabled(app.buttons["Left"])
+    choose(app.buttons["Left"], from: start)
     XCTAssertTrue(stop.waitForExistence(timeout: Self.busyTimeout))
     let feed = element("runningFeed", in: app)
     waitForLabel(feed, "Nursing, left side", in: app)
@@ -150,8 +164,7 @@ extension XCTestCase {
     waitForLabel(feed, "Nursing, right side", in: app)
     assertSavedRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
 
-    tapWhenEnabled(app.buttons["logDiaper"])
-    tapWhenEnabled(app.buttons["Wet"])
+    choose(app.buttons["Wet"], from: app.buttons["logDiaper"])
     onSave?("wet-diaper", "Wet diaper saved")
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
