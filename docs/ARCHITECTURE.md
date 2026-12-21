@@ -213,8 +213,8 @@ under Allow Access When Locked and check for placeholders. StandBy shows only ti
 and redacts them when locked data is hidden.
 
 On two enrolled phones, log a synthetic bottle on one. Without opening the app on
-the other, check its “Practice” label and feed time. Only the Lock Screen shows
-“Updated”. Practice snapshots carry times only, never day line marks. Disconnect
+the other, check its “Practice” label and feed time. The Lock Screen has no
+“Updated” line. Practice snapshots carry times only, never day line marks. Disconnect
 the recipient and reload: only its practice snapshot may appear. A pump must
 not trigger a widget push or appear as a feed.
 
@@ -228,8 +228,11 @@ fresh synthetic data, idle and nursing, in system light and dark. The
 `widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
 The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
-Under privacy redaction, check `widget-face-lock-{idle,running}-{light,dark}.png`
-for readable times on synthetic wallpapers. Check `widget-face-small-redacted-light.png`
+Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
+for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
+and Practice instead of marks. On device, check vibrant contrast on both wallpapers,
+one VoiceOver stop, and the order in which ticks and head glyphs drop at large text sizes.
+Check `widget-face-small-redacted-light.png`
 for hidden Home Screen care data.
 Quick log adds 12 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.

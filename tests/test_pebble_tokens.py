@@ -50,6 +50,12 @@ class PebbleTokenTests(unittest.TestCase):
     def test_swift_palettes_match_design_tokens(self):
         self.assertEqual(swift_palettes(), TOKENS["color"])
 
+    def test_swift_lock_line_matches_design_tokens(self):
+        source = (ROOT / "App/Pebble/PebbleWidgetTokens.swift").read_text()
+        body = re.search(r"struct LockLine \{(.*?)\n  \}", source, re.S)[1]
+        fields = re.findall(r"let (\w+): (?:CGFloat|Double|\[CGFloat\]) = ([^\n]+)", body)
+        self.assertEqual({key: json.loads(value) for key, value in fields}, TOKENS["widget"]["lockLine"])
+
     def test_swift_settings_sizes_match_design_tokens(self):
         source = "\n".join((ROOT / "App/Pebble" / path).read_text()
                            for path in ("PebbleTokens.swift", "PebbleSettingsTokens.swift"))

@@ -58,6 +58,27 @@ extension Pebble {
     let number: CGFloat = 19
   }
 
+  struct LockLine {
+    let height: CGFloat = 36
+    let inset: CGFloat = 5
+    let nightRadius: CGFloat = 5
+    let nightOpacity: Double = 0.25
+    let pastWidth: CGFloat = 1.6
+    let futureWidth: CGFloat = 1.1
+    let futureDash: [CGFloat] = [2, 3]
+    let tickHeight: CGFloat = 5
+    let stemWidth: CGFloat = 1
+    let lift: CGFloat = 3.2
+    let feedRadius: CGFloat = 3.3
+    let diaperRadius: CGFloat = 2.9
+    let runningWidth: CGFloat = 4
+    let runningRadius: CGFloat = 4.4
+    let estimateRadius: CGFloat = 3.6
+    let estimateWidth: CGFloat = 1.1
+    let estimateDash: [CGFloat] = [2, 1.6]
+    let nowRadius: CGFloat = 2.7
+  }
+
   enum QuickLogWidget {
     static let smallTile: CGFloat = 62, smallRadius: CGFloat = 18, smallGlyph: CGFloat = 24
     static let mediumHeight: CGFloat = 40, mediumRadius: CGFloat = 20, mediumGlyph: CGFloat = 20
@@ -65,6 +86,7 @@ extension Pebble {
   }
 
   enum Widget {
+    static let lockLine = LockLine()
     static let tight: CGFloat = 3
     static let chipGap: CGFloat = 10
     static let flexMinSmallMedium: CGFloat = 8, flexMinLarge: CGFloat = 12

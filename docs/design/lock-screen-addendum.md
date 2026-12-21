@@ -175,14 +175,14 @@ One template glyph, then §14 detail-form text:
   - The hero fits the circular size at "26h 05m".
   - Next feed estimate states: around, none, nursing, practice.
   - Lock Screen families skip privacy redaction; Home and StandBy keep it.
-  - Lane split: feeds above, diapers below.
+  - Care times covers the shared lane split and estimate visibility in Core tests.
 - **Previews:** each kind × family. States: idle, running, not logged, practice, no estimate.
 - **Device** (Lock Screen capture is still blocked, #358):
   - Dark and light wallpapers; Always On; locked before Face ID.
   - The Allow Access When Locked switch off.
   - Each kind updates within seconds of a save.
-- **QATour:** add Lock Screen steps for the new kinds; replace the Care times Lock Screen probe.
-- **On implementation,** update [`ARCHITECTURE.md`](../ARCHITECTURE.md) Lock Screen checks: no "Updated" line; times visible while locked.
+- **QATour:** `widget-lock-care-times` covers idle, running, not logged and a feed older than 12 hours. The practice probe checks the capsule and times. Add steps for the new kinds with their implementation.
+- **Care times evidence:** see the synthetic face captures and device checks in [`ARCHITECTURE.md`](../ARCHITECTURE.md). No "Updated" line; times visible while locked.
 
 ## 12. Frames
 

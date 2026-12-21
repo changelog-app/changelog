@@ -228,9 +228,9 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   }
 
   public func visibleEstimate(now: Date, quickLog: Bool = false) -> Date? {
-    guard runningFeedStart == nil, let nextFeedAround else { return nil }
+    guard let nextFeedAround else { return nil }
     let window = DayLineWindow(now: now, quickLog: quickLog)
-    return (window.start...window.end).contains(nextFeedAround) ? nextFeedAround : nil
+    return window.showsEstimate(nextFeedAround, running: runningFeedStart) ? nextFeedAround : nil
   }
 
   public func today(on date: Date, calendar: Calendar = .current) -> Today? {

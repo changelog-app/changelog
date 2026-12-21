@@ -27,6 +27,13 @@
     "largeTray": { "radius": 20, "padding": [11, 12, 10, 12] },
     "counter": { "chip": 26, "gap": 7, "columnGap": 4, "number": 19 },
     "quickLog": { "smallTile": 62, "smallRadius": 18, "smallGlyph": 24, "mediumHeight": 40, "mediumRadius": 20, "mediumGlyph": 20, "statusHeight": 26 },
+    "lockLine": {
+      "height": 36, "inset": 5, "nightRadius": 5, "nightOpacity": 0.25,
+      "pastWidth": 1.6, "futureWidth": 1.1, "futureDash": [2, 3], "tickHeight": 5,
+      "stemWidth": 1, "lift": 3.2, "feedRadius": 3.3, "diaperRadius": 2.9,
+      "runningWidth": 4, "runningRadius": 4.4, "estimateRadius": 3.6,
+      "estimateWidth": 1.1, "estimateDash": [2, 1.6], "nowRadius": 2.7
+    },
     "dynamicTypeCap": "xxLarge"
   },
   "timelineDayHeader": { "padding": [14, 16, 10, 16], "titleToSummary": 2, "summaryToLine": 10, "selectedRing": 2, "highlightSeconds": 1.5 },

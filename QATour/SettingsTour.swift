@@ -19,20 +19,21 @@ extension ShippedFlowsTests {
           let fields =
             id == "smallWidgetFace"
             ? ["Practice", "Last feed", "5 minutes ago", "Last diaper", "16 minutes ago"]
-            : ["Practice", "Updated", "3:05", "Last feed", "5 min ago", "Diaper", "16 min ago"]
+            : ["Practice. Last feed 5 minutes ago. Last diaper 16 minutes ago."]
           for field in fields {
             try tour.check(widget.label.contains(field), "\(id) lacks \(field)")
           }
           for field in [
             "pump", "bottle", "nursing", "left", "right", "mL", "milliliters", "oz", "milk",
             "formula", "wet", "dirty", "mixed", "total", "feeds", "diapers", "note",
-            "Last 12 hours",
+            "Last 12 hours", "Updated",
           ] {
             try tour.check(!widget.label.localizedCaseInsensitiveContains(field), "\(id): \(field)")
           }
         }
         tour.note =
-          "Check Practice and both care times with VoiceOver. Only Lock Screen reads Updated."
+          "Lock Screen: check both heads above the Practice capsule, with only the axis and now dot."
+          + " VoiceOver reads both times and Practice in one stop."
       }
     }
   }
