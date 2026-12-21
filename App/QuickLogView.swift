@@ -138,7 +138,7 @@ struct QuickLogView: View {
             }
           }
           .disabled(store.phase != .ready)
-          EstimateBox(summary: summary, now: store.estimateNow) {
+          EstimateBox(summary: summary, now: store.estimateNow, store: store) {
             sheet = .settings(focusEstimate: true)
           }
         }

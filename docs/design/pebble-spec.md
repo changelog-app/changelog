@@ -156,7 +156,7 @@ SF Pro Rounded everywhere: apply `.fontDesign(.rounded)` once at the root. Use t
 | `sectionHeader` | 12/15 | Semibold | `.caption.weight(.semibold)`, `.textCase(.uppercase)`, `.tracking(0.6)` | "AFTERNOON" |
 | `meta` | 15/20 | Medium | `.subheadline.weight(.medium)` | Timeline day summary and sync line |
 | `estimate` | 16/21 | Medium, time Bold | `.callout.weight(.medium)`; time `.bold()` | Estimate box main line |
-| `estimateFootnote` | 13/17 | Regular | `.footnote` | "Every 2 h 30 min, from your setting" |
+| `estimateFootnote` | 13/17 | Regular | `.footnote` | "Every 2h 30min, from your setting." |
 | `logButtonLabel` | 17/20 | Semibold | `.headline` | "Bottle", "Diaper", "Nursing" |
 | `stopLabel` | 16/19 | Semibold | `.callout.weight(.semibold)` | "Stop nursing" on the big button, on two lines |
 | `pillLabel` | 15/18 | Semibold | `.subheadline.weight(.semibold)` | "Switch to right", "Retry", accessory buttons |
@@ -301,7 +301,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
   - Leading `clock` icon. Padding: 12 pt vertical, 16 pt horizontal. Icon gap: 12 pt.
   - "Next feed estimate: around **5:15 PM**".
   - `estimateFootnote`: show the fallback while learning, then the recent-feed
-    copy. Fixed intervals show "Every 2 h 30 min, from your setting".
+    copy. Fixed intervals show "Every 2h 30min, from your setting."
 
 ### Timeline, with a feed running
 
@@ -431,8 +431,8 @@ confirmation. Use the active Pebble palette throughout.
 - Dashed outline only. The off card is one button (`nextFeedEstimate`) at
   least 44 pt high. Tap anywhere on it to open Settings at Next feed estimate.
   Use the VoiceOver hint "Opens Settings" and move focus to the toggle.
-- Other states are not tappable. Never set an alarm or reminder.
-- Hide the box while nursing. When idle, show the off or no-feed copy below if needed.
+- Tap other states for [estimate details](feed-estimate-addendum.md). Never set an alarm or reminder.
+- Hide the box and dismiss details while nursing. When idle, show the off or no-feed copy below if needed.
 
 ### Bottom accessory (every tab except Today, only while a feed runs)
 - Attach `.tabViewBottomAccessory { ... }` to the `TabView`.
@@ -534,9 +534,9 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Estimate**
 - "Next feed estimate: around 5:15 PM"
-- "Using 3 h until there are enough feeds." (use the actual fallback)
+- "Using 3h as a fallback." (use the actual fallback)
 - "Based on recent feeds."
-- "Every 2 h 30 min, from your setting"
+- "Every 2h 30min, from your setting."
 - "Next feed estimate is off"
 - "Turn it on in Settings."
 - "Next feed estimate: after the first feed"

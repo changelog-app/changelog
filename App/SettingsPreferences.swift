@@ -22,16 +22,32 @@ struct SettingsPreferences: DynamicProperty {
     .decode(interval: intervalMinutes, mode: estimateMode, lastFixed: lastFixedMinutes)
   }
 
+  var estimateFallbackSource: EstimateDetailsCopy.FallbackSource {
+    if intervalMinutes == nil { return .defaultInterval }
+    if let lastFixedMinutes, lastFixedMinutes > 0 { return .lastFixed }
+    return .unknown
+  }
+
   var estimateEnabled: Bool {
     get { estimatePreference != .off }
     nonmutating set {
       guard newValue != estimateEnabled else { return }
       if newValue {
         estimateMode = "automatic"
-        intervalMinutes = lastFixedMinutes.flatMap { $0 > 0 ? $0 : nil } ?? 180
+        let previous = lastFixedMinutes.flatMap { $0 != 0 && $0 != Int.min ? abs($0) : nil }
+        intervalMinutes = previous ?? 180
       } else {
-        if let intervalMinutes, intervalMinutes > 0 { lastFixedMinutes = intervalMinutes }
-        intervalMinutes = 0
+        switch estimatePreference {
+        case .fixed(let minutes):
+          lastFixedMinutes = minutes
+          intervalMinutes = 0
+        case .automatic(let fallback):
+          // A negative value remembers the fallback, not a fixed choice.
+          if (lastFixedMinutes ?? 0) <= 0 { lastFixedMinutes = -fallback }
+          intervalMinutes = 0
+        case .off:
+          break
+        }
       }
     }
   }

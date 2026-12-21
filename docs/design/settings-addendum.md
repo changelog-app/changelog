@@ -168,6 +168,7 @@ Follow the "Preferences and migration" criteria in [#453](https://github.com/cha
 - `nextFeedIntervalMinutes` absent: on, Automatic, fallback 3 h.
 - A stored positive value: fixed, unchanged. A stored `0`: Off, unchanged.
 - Switching modes keeps the last positive fixed interval.
+- Off keeps an Automatic fallback without marking it as a fixed choice.
 - Turning the switch on from Off selects Automatic. This replaces the §10 rule "Turning it on from Off writes `180`".
 
 The automatic calculation is specified in #453, not here.

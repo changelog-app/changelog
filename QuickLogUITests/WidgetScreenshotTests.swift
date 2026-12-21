@@ -225,7 +225,7 @@ extension WidgetScreenshotTests {
     let estimate = element("nextFeedEstimate", in: app)
     XCTAssertTrue(estimate.waitForExistence(timeout: 10))
     let text = estimate.label
-    XCTAssertTrue(text.contains("Every 2 h, from your setting"), text)
+    XCTAssertTrue(text.contains("Every 2 hours, from your setting"), text)
     let time = try XCTUnwrap(
       text.range(of: #"around \d{1,2}:\d{2}(?:\s*[AP]M)?"#, options: .regularExpression))
     return String(text[time]).split(whereSeparator: \.isWhitespace).joined(separator: " ")

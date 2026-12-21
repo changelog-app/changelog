@@ -4,13 +4,14 @@ import Observation
 import Testing
 
 @MainActor
-struct SettingsTests {
+struct EstimatePreferenceTests {
   @Test func automaticStartsWithoutWritingAndKeepsFixedChoice() throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let preferences = SettingsPreferences(defaults: defaults)
     #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 180))
+    #expect(preferences.estimateFallbackSource == .defaultInterval)
     #expect(defaults.object(forKey: "nextFeedIntervalMinutes") == nil)
     preferences.estimateEnabled = false
     preferences.estimateEnabled = true
@@ -20,6 +21,7 @@ struct SettingsTests {
     #expect(defaults.integer(forKey: "nextFeedLastFixedMinutes") == 210)
     preferences.fixedInterval = nil
     #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 210))
+    #expect(preferences.estimateFallbackSource == .lastFixed)
     #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 210)
   }
 
@@ -37,6 +39,21 @@ struct SettingsTests {
     #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 150)
   }
 
+  @Test func switchingOffAutomaticDoesNotInventAFixedChoice() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(150, forKey: "nextFeedIntervalMinutes")
+    defaults.set("automatic", forKey: "nextFeedEstimateMode")
+    let preferences = SettingsPreferences(defaults: defaults)
+    preferences.estimateEnabled = false
+    #expect(preferences.estimatePreference == .off)
+    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 0)
+    preferences.estimateEnabled = true
+    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 150))
+    #expect(preferences.estimateFallbackSource == .unknown)
+  }
+
   @Test func automaticRetainsLegacyIntervalForDowngrade() throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -50,7 +67,10 @@ struct SettingsTests {
     let summary = Summary(events: [CareEvent(date: start, kind: .bottle(amount: nil))])
     #expect(summary.nextFeedEstimate(intervalMinutes: legacyMinutes) == .around(start + 9000))
   }
+}
 
+@MainActor
+struct SettingsTests {
   @Test func clockRefreshAdmitsFutureFeedWithoutChangingJournal() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

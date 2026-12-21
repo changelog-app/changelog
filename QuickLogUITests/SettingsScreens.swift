@@ -175,6 +175,7 @@ extension QuickLogScreenshotTests {
     if palette != .dark {
       try captureAutomatic(palette, state: "learning", time: "5:41 PM")
       try captureAutomatic(palette, state: "learned", time: "5:11 PM")
+      try captureEstimateDetails(palette)
     }
   }
 
@@ -217,7 +218,7 @@ extension QuickLogScreenshotTests {
     let spoken = card.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     XCTAssertTrue(spoken.contains("around \(time)"), spoken)
     let note =
-      state == "learned" ? "Based on recent feeds." : "Using 3 h until there are enough feeds."
+      state == "learned" ? "Based on recent feeds." : "Using 3 hours as a fallback."
     XCTAssertTrue(spoken.contains(note), spoken)
     let today = app.scrollViews.firstMatch
     for _ in 0..<4 where card.frame.maxY > dockTop(app) || !card.isHittable {

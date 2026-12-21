@@ -25,8 +25,7 @@ final class ShippedFlowsTests: XCTestCase {
     tour.step("empty-today") {
       try tour.require(tour.app.staticTexts["Nothing here yet. Your first entry starts the day."])
     }
-    tour.estimate(
-      "estimate-first-feed", prefix: "Next feed estimate: after the first feed")
+    firstFeedEstimateDetails(tour)
     tour.step("empty-timeline") {
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.app.staticTexts["No entries yet."])
@@ -39,6 +38,7 @@ final class ShippedFlowsTests: XCTestCase {
     quickLogWidget(tour)
     settings(tour)
     automaticEstimate(tour)
+    estimateDetailsFallbacks(tour)
     account(tour)
     practiceSync(tour)
     practiceStaleStop(tour)
@@ -374,24 +374,4 @@ extension ShippedFlowsTests {
     }
   }
 
-  @MainActor
-  private func privacy(_ tour: QATour) {
-    for id in ["privacy-today", "privacy-bottle"] {
-      tour.launch("light")
-      tour.step(id, capture: false) {
-        let bottle = tour.app.buttons["logBottle"]
-        try tour.press(bottle)
-        try tour.press(tour.app.buttons["Formula"])
-        try tour.press(tour.app.buttons["amountChip120"])
-        let save = tour.app.buttons["saveBottle"]
-        if id == "privacy-bottle" {
-          try tour.require(save)
-        } else {
-          try tour.press(save)
-          try tour.require(tour.banner("Bottle saved"))
-        }
-        try tour.checkInactiveCover()
-      }
-    }
-  }
 }

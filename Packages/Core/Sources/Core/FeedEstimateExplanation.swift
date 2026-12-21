@@ -21,6 +21,7 @@ public struct FeedEstimateExplanation: Equatable, Sendable {
   public internal(set) var mergedStartCount = 0
   public internal(set) var gaps: [Gap] = []
   public internal(set) var overallMedian: TimeInterval?
+  public internal(set) var longGapCutoff: TimeInterval?
   public internal(set) var band: Band?
   public internal(set) var bandGapCount = 0
   public internal(set) var bandMedian: TimeInterval?

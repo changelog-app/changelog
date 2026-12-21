@@ -1,13 +1,43 @@
 {
   "area": "Settings",
+  "tests": [
+    "QuickLogScreenshotTests/testSettingsLight",
+    "QuickLogScreenshotTests/testSettingsNight"
+  ],
+  "paths": [
+    "App/EstimateBox.swift",
+    "App/EstimateDetailsCopy.swift",
+    "App/EstimateDetailsSheet.swift",
+    "App/EstimateGapStrip.swift",
+    "App/QAEstimateFixture.swift",
+    "App/SettingsPreferences.swift",
+    "QuickLogUITests/EstimateScreens.swift"
+  ],
   "light": [
     "estimate-light-settings",
     "estimate-light-learning",
-    "estimate-light-learned"
+    "estimate-light-learned",
+    "estimate-light-details-band",
+    "estimate-light-details-learned",
+    "estimate-light-details-sparse",
+    "estimate-light-details-long",
+    "estimate-light-details-fixed",
+    "estimate-light-details-empty",
+    "estimate-light-details-off",
+    "estimate-light-details-running"
   ],
   "night": [
     "estimate-night-settings",
     "estimate-night-learning",
-    "estimate-night-learned"
+    "estimate-night-learned",
+    "estimate-night-details-band",
+    "estimate-night-details-learned",
+    "estimate-night-details-sparse",
+    "estimate-night-details-long",
+    "estimate-night-details-fixed",
+    "estimate-night-details-empty",
+    "estimate-night-details-off",
+    "estimate-night-details-running",
+    "estimate-night-details-ax5"
   ]
 }

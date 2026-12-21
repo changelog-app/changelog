@@ -144,6 +144,26 @@ struct PebbleButtonStyle: ButtonStyle {
   }
 }
 
+struct SheetPrimaryButton: View {
+  let title: String
+  let id: String
+  let enabled: Bool
+  let action: () -> Void
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    Button(action: action) {
+      Text(title).font(Pebble.TypeStyle.logButtonLabel)
+        .frame(maxWidth: .infinity, minHeight: Pebble.Size.SheetPrimary.height)
+        .foregroundStyle(palette.stopLabel)
+    }
+    .buttonStyle(PebbleButtonStyle(stop: true))
+    .disabled(!enabled)
+    .opacity(enabled ? 1 : Pebble.Size.SheetPrimary.disabledOpacity)
+    .accessibilityIdentifier(id)
+  }
+}
+
 struct PebbleDestructiveButtonStyle: ButtonStyle {
   @Environment(\.pebblePalette) private var palette
   @Environment(\.isEnabled) private var isEnabled

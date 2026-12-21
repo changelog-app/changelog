@@ -52,9 +52,9 @@ extension Summary {
       let estimate = nextFeedEstimate(intervalMinutes: minutes)
       var explanation = FeedEstimate.Explanation()
       explanation.fixedMinutes = minutes
-      if case .around = estimate {
-        explanation.latestStart = latestEstimateStart
-        explanation.anchor = latestEstimateStart
+      if case .around = estimate, let start = latestEstimateStart {
+        explanation.latestStart = start
+        explanation.anchor = start
       }
       return FeedEstimate(
         estimate: estimate, basis: estimate == .noFeed ? nil : .fixed, explanation: explanation)
@@ -103,10 +103,12 @@ private func explainAutomatic(
 ) -> FeedEstimate {
   var explanation = evidence
   let fallback = TimeInterval(fallbackMinutes) * 60
+  let cutoff = 1.5 * fallback
   func learning(_ reason: FeedEstimate.Explanation.LearningReason) -> FeedEstimate {
     var evidence = explanation
     evidence.anchor = latest
     evidence.fallbackMinutes = fallbackMinutes
+    if evidence.overallMedian != nil { evidence.longGapCutoff = cutoff }
     evidence.learningReason = reason
     return FeedEstimate(
       estimate: .around(latest + fallback), basis: .learning, explanation: evidence)
@@ -127,7 +129,6 @@ private func explainAutomatic(
   }
   let overall = median(gaps.map(\.duration))
   explanation.overallMedian = overall
-  let cutoff = 1.5 * fallback
   if overall > cutoff {
     // Discount long nights only with two days' worth of five feeds and a daytime sample.
     if count < 10 { return learning(.longGapsTooFewFeeds(count: count, need: 10)) }

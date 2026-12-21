@@ -33,8 +33,24 @@ struct FeedEstimateExplanationTests {
     #expect(evidence.fallbackMinutes == 180)
     #expect(evidence.learningReason == .tooFewFeeds(count: 3))
     #expect(evidence.overallMedian == nil)
+    #expect(evidence.longGapCutoff == nil)
     #expect(evidence.gaps.isEmpty)
     #expect(estimate([0, 2880]).explanation.countedStarts == [0, 2880].map(minute))
+  }
+
+  @Test func approvedExampleExplainsTheThreeDaytimeGaps() {
+    let start = 13 * 60 + 10
+    let offsets = [995, 825, 665, 515, 375, 255, 130, 0]
+    let result = estimate(offsets.map { start - $0 })
+    #expect(result.estimate == .around(minute(15 * 60 + 20)))
+    #expect(result.basis == .learned)
+    #expect(result.explanation.overallMedian == 8400.0)
+    #expect(result.explanation.bandMedian == 7500.0)
+    #expect(result.explanation.interval == 7800.0)
+    #expect(
+      result.explanation.gaps.map(\.countsForBand) == [
+        false, false, false, false, true, true, true,
+      ])
   }
 
   @Test(arguments: [
@@ -90,6 +106,7 @@ struct FeedEstimateExplanationTests {
     #expect(result.basis == .learning)
     #expect(result.explanation.learningReason == reason)
     #expect(try #require(result.explanation.overallMedian) > 270 * 60)
+    #expect(result.explanation.longGapCutoff == 16200.0)
     #expect(result.explanation.gaps.isEmpty)
     #expect(result.explanation.bandMedian == nil)
     #expect(result.explanation.interval == nil)

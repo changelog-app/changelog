@@ -178,23 +178,6 @@ final class QATourTests: TourCase {
     }
   }
 
-  @MainActor
-  private func estimate() {
-    step("estimate-off", flow: "estimate") {
-      launch(.light, arguments: ["-nextFeedIntervalMinutes", "0"])
-      let off = app.buttons["nextFeedEstimate"]
-      XCTAssertTrue(off.waitForExistence(timeout: 10), "Off card missing")
-      XCTAssertTrue(off.label.hasPrefix("Next feed estimate is off"))
-    }
-    step("estimate-on", flow: "estimate") {
-      launch(
-        .light, arguments: ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "180"])
-      let around = text(startingWith: "Next feed estimate: around")
-      XCTAssertTrue(around.waitForExistence(timeout: 15), "Estimate missing with a 3 h interval")
-    }
-    launch(.light)
-  }
-
   /// Last step of the light run: Siri on a CI simulator may not answer.
   @MainActor
   private func siri() {
