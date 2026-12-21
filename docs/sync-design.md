@@ -744,7 +744,8 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 - Remove the partner once. Check that neither their phone nor their iPad can
   read new entries or upload. Both keep their local copies.
 - Open **Caregivers > Practice journal** on both enrolled phones. Log a practice
-  wet diaper and find that new entry on the other phone. Earlier samples may differ.
+  wet diaper. “Saved on this iPhone” confirms only the local write. Find that
+  new entry on the other phone by type and time. Earlier samples and totals may differ.
   Tap **Start practice feed** on one and lock both. Check that each phone shows
   one advancing timer. Stop on the other phone, then tap **Undo practice feed stop**.
   Both phones should show one timer counting from the original start. A feed started
@@ -756,6 +757,10 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   feed on the other phone and inspect the recipient's widget before opening
   the app. Silent pushes are best-effort. Low Power Mode can throttle them;
   after a force quit, expect catch-up on next open rather than a wake.
+- Remove at launch: the Caregivers Practice tray, `PracticeJournalPage` and its
+  save controls, practice seeds and counts, the practice status prefix, the
+  journal and Sync status outage fixtures, and these trial steps. Keep sync
+  status, retry and diagnostics.
 
 ## 16. APNs self-test (spike, kept as a deploy check)
 

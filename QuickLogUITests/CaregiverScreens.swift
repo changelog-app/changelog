@@ -21,7 +21,9 @@ extension QuickLogScreenshotTests {
       ("failed", "Shared with Sage · Couldn’t sync"),
     ]
     for (state, expected) in cases {
-      let app = try openCaregivers(palette, role: "owner", extra: ["-qaSharingStatus", state])
+      let extra = state == "failed" ? ["-qaSyncOutage", "YES"] : []
+      let app = try openCaregivers(
+        palette, role: "owner", extra: ["-qaSharingStatus", state] + extra)
       tapWhenEnabled(app.buttons["caregiverCreate"])
       tapWhenEnabled(app.buttons["caregiverSubmit"])
       let status = app.buttons.matching(identifier: "caregiverSyncStatus")
@@ -37,6 +39,7 @@ extension QuickLogScreenshotTests {
       }
       let suffix = "\(palette.rawValue)-\(state)"
       add(try captureRow(status, in: app, name: "caregiver-status-\(suffix)", palette: palette))
+      if state == "failed" { try capturePracticeJournal(app, palette: palette, status: value) }
 
       tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
       let settings = app.buttons["settingsCaregivers"]
@@ -46,6 +49,28 @@ extension QuickLogScreenshotTests {
       add(try captureRow(settings, in: app, name: "settings-status-\(suffix)", palette: palette))
       app.terminate()
     }
+  }
+
+  @MainActor
+  private func capturePracticeJournal(
+    _ app: XCUIApplication, palette: Palette, status: String
+  ) throws {
+    let journal = app.buttons["caregiverPracticeJournal"]
+    add(
+      try captureRow(
+        journal, in: app, name: "caregiver-\(palette.rawValue)-practice-link", palette: palette))
+    tapWhenEnabled(journal)
+    let latest = element("practiceEntryCount", in: app)
+    XCTAssertTrue(latest.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertEqual(latest.value as? String, "2 practice entries")
+    XCTAssertEqual(element("practiceJournalSyncStatus", in: app).value as? String, status)
+    XCTAssertTrue(app.buttons["practiceAddEntry"].isHittable)
+    XCTAssertTrue(app.buttons["Start practice feed"].isHittable)
+    add(
+      try capture(
+        app, scroll: app.scrollViews.firstMatch,
+        named: "caregiver-\(palette.rawValue)-practice-journal", palette: palette))
+    tapWhenEnabled(app.navigationBars["Practice journal"].buttons.firstMatch)
   }
 
   @MainActor
@@ -74,7 +99,9 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(owner.buttons["caregiverCreate"].isHittable)
     let home = try capture(owner, scroll: scroll, named: "\(prefix)-home", palette: palette)
     for id in ["caregiverCreate", "caregiverSubmit", "caregiverInvite"] {
-      tapWhenEnabled(owner.buttons[id])
+      let button = owner.buttons[id]
+      for _ in 0..<4 where !button.isHittable { drag(scroll, from: 0.72, to: 0.38) }
+      tapWhenEnabled(button)
     }
     let code = element("caregiverQR", in: owner)
     XCTAssertTrue(code.waitForExistence(timeout: 10))

@@ -44,6 +44,7 @@ struct CaregiversScreen: View {
     let status = flow.displayStatus(live: live)
     SettingsPage(title: "Caregivers", spacing: Size.sectionGap) {
       SharingStatusRow(flow: flow, status: status)
+      practiceTray
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         switch flow.account.state {
         case .notConfigured:
@@ -108,6 +109,22 @@ struct CaregiversScreen: View {
 }
 
 extension CaregiversScreen {
+  // Launch: remove (sync-design §15).
+  @ViewBuilder private var practiceTray: some View {
+    if !SyncPolicy.realDataEnabled, !flow.sharingEnded, let member = flow.liveMembership {
+      SettingsTray(title: "Practice") {
+        settingsLink(
+          "Practice journal", subtitle: "Try a feed or log a wet diaper", symbol: "book"
+        ) {
+          PracticeJournalPage(flow: flow, member: member)
+        }
+        .accessibilityIdentifier("caregiverPracticeJournal")
+        .id(member.join)
+      }
+      .disabled(flow.busy)
+    }
+  }
+
   @ViewBuilder private var content: some View {
     switch flow.page {
     case .opening:

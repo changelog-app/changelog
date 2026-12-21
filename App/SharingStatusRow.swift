@@ -13,7 +13,7 @@ extension CaregiverFlow {
 extension SharingStatus {
   var aboutHealth: String { reportState == .off ? "Off" : health }
 
-  fileprivate var lines: [String] { ["Last synced: \(lastSuccess)"] + details }
+  private var lines: [String] { ["Last synced: \(lastSuccess)"] + details }
 
   var spokenValue: String { ([value] + lines).joined(separator: ". ") }
 
@@ -22,13 +22,29 @@ extension SharingStatus {
     return ([value] + details).joined(separator: ". ")
   }
 
-  fileprivate var symbol: String {
+  private var symbol: String {
     switch reportState {
     case .off: "icloud.slash"
     case .waiting: retry == nil ? SyncStatus.waiting.symbol : "exclamationmark.icloud"
     case .failed: SyncStatus.failed.symbol
     case .synced: details.isEmpty ? SyncStatus.synced.symbol : "exclamationmark.icloud"
     }
+  }
+
+  @MainActor func row<Trailing: View>(
+    @ViewBuilder trailing: @escaping () -> Trailing
+  ) -> some View {
+    SettingsRow(
+      title: "\(value)", symbol: symbol, subtitle: lines.joined(separator: "\n"),
+      trailing: trailing)
+  }
+
+  @MainActor func summaryRow(identifier: String) -> some View {
+    row { EmptyView() }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("Sync status")
+      .accessibilityValue(spokenValue)
+      .accessibilityIdentifier(identifier)
   }
 }
 
@@ -60,7 +76,7 @@ struct SharingStatusRow: View {
         NavigationLink {
           destination(for: member)
         } label: {
-          row { SettingsChevron() }
+          status.row { SettingsChevron() }
         }
         .buttonStyle(PebbleButtonStyle(drawsSurface: false))
         .accessibilityLabel("Sync status")
@@ -68,11 +84,7 @@ struct SharingStatusRow: View {
         .accessibilityIdentifier("caregiverSyncStatus")
         .id(member.join)
       } else {
-        row { EmptyView() }
-          .accessibilityElement(children: .ignore)
-          .accessibilityLabel("Sync status")
-          .accessibilityValue(status.spokenValue)
-          .accessibilityIdentifier("caregiverSharingStatus")
+        status.summaryRow(identifier: "caregiverSharingStatus")
       }
       if let retry = status.retry {
         settingsButton(retry == .pass ? "Retry now" : "Retry", symbol: "arrow.clockwise") {
@@ -89,16 +101,9 @@ struct SharingStatusRow: View {
     .modifier(SharingAnnouncement(status: status))
   }
 
-  private func row<Trailing: View>(@ViewBuilder trailing: @escaping () -> Trailing) -> some View {
-    SettingsRow(
-      title: "\(status.value)", symbol: status.symbol,
-      subtitle: status.lines.joined(separator: "\n"), trailing: trailing)
-  }
-
   @ViewBuilder private func destination(for member: CaregiverFlow.LiveMembership) -> some View {
     #if DEBUG && targetEnvironment(simulator)
-      let outage = QAHooks.enabled && UserDefaults.standard.bool(forKey: "qaSyncOutage")
-      if outage, let journal = try? flow.practiceJournal(for: member) {
+      if let journal = CaregiverQA.outageJournal(flow: flow, member: member) {
         CaregiverSyncStatusFixture(journal: journal)
       } else {
         CaregiverLiveStatus(flow: flow, member: member)
