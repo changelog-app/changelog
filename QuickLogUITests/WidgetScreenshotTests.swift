@@ -71,14 +71,16 @@ final class WidgetScreenshotTests: XCTestCase {
     let app = XCUIApplication()
     var mismatches: [String] = []
     for mode in ["light", "dark"] {
-      app.terminate()
-      app.launchArguments =
-        ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-        + lockWidgetArguments(mode: mode)
-      app.launch()
       for kind in LockWidgetKind.allCases {
+        if kind != .diaper {
+          app.terminate()
+          app.launchArguments =
+            ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+            + lockWidgetArguments(mode: mode, estimate: kind == .estimate)
+          app.launch()
+        }
         for family in ["circular", "inline"] {
-          for state in LockWidgetKind.states {
+          for state in kind.states {
             let id = kind.faceID(family: family, state: state)
             let face = element(id, in: app)
             XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout), id)
@@ -86,7 +88,7 @@ final class WidgetScreenshotTests: XCTestCase {
             if spoken != [kind.spokenLabel(state: state)] {
               mismatches.append("\(id)-\(mode): \(spoken)")
             }
-            guard state == "idle" || state == "running" else { continue }
+            guard kind.captureStates.contains(state) else { continue }
             let attachment = XCTAttachment(screenshot: face.screenshot())
             attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(state)-\(mode)"
             attachment.lifetime = .keepAlways

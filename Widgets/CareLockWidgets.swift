@@ -29,6 +29,21 @@ struct LastDiaperWidget: Widget {
   }
 }
 
+struct NextFeedWidget: Widget {
+  static let kind = CareWidgetFile.nextFeedKind
+
+  var body: some WidgetConfiguration {
+    let provider = CareWidgetProvider(previewEstimate: true)
+    return StaticConfiguration(kind: Self.kind, provider: provider) { entry in
+      CareLockWidgetView(kind: .estimate, entry: entry)
+    }
+    .pushHandler(CarePushHandler.self)
+    .configurationDisplayName("Next feed estimate")
+    .description("See the next feed estimate.")
+    .supportedFamilies([.accessoryCircular, .accessoryInline])
+  }
+}
+
 private struct CareLockWidgetView: View {
   @Environment(\.widgetFamily) private var family
   let kind: CareAccessoryFace.Kind

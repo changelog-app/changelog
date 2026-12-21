@@ -49,4 +49,24 @@
     CareWidgetEntry(date: .now, content: .empty)
     CareWidgetEntry(date: .now, content: .unavailable)
   }
+
+  #Preview(as: .accessoryCircular) {
+    NextFeedWidget()
+  } timeline: {
+    lockPreview(.idle)
+    lockPreview(.running)
+    CareWidgetEntry(date: .now, content: .emptyDemo)
+    CareWidgetEntry(date: .now, content: .empty)
+    CareWidgetEntry(date: .now, content: .unavailable)
+  }
+
+  #Preview(as: .accessoryInline) {
+    NextFeedWidget()
+  } timeline: {
+    lockPreview(.idle)
+    lockPreview(.running)
+    CareWidgetEntry(date: .now, content: .emptyDemo)
+    CareWidgetEntry(date: .now, content: .empty)
+    CareWidgetEntry(date: .now, content: .unavailable)
+  }
 #endif

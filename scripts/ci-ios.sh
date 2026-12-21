@@ -311,15 +311,16 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testLockWidgetFaces()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(feed|diaper)-(circular|inline)-(idle|running)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(feed|diaper|estimate)-(circular|inline)-(idle|running|around|no-estimate)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
-      | select(map(.name) == ([("feed", "diaper") as $kind | ("circular", "inline") as $family
-          | ("idle", "running") as $state | ("light", "dark") | "widget-face-lock-\($kind)-\($family)-\($state)-\(.)"]
+      | select(map(.name) == ([("feed", "diaper", "estimate") as $kind | ("circular", "inline") as $family
+          | (if $kind == "estimate" then "around", "no-estimate" else "idle", "running" end) as $state
+          | ("light", "dark") | "widget-face-lock-\($kind)-\($family)-\($state)-\(.)"]
           | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 16 Lock Screen face PNGs."
+      echo "::error::Widget evidence blocked: need 24 Lock Screen face PNGs."
       exit 1
     fi
     copy "$source" "$shots"

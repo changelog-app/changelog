@@ -64,7 +64,7 @@ struct CareAccessoryFaceTests {
 
     let forbidden: Set<String> = ["left", "right", "bottle", "wet", "dirty", "mixed", "ml", "oz"]
     for fixture in [idle, running] {
-      for kind: CareAccessoryFace.Kind in [.feed, .diaper] {
+      for kind: CareAccessoryFace.Kind in [.feed, .diaper, .estimate] {
         let face = CareAccessoryFace(kind: kind, content: fixture, now: now, family: family)
         let words = face.accessibilitySummary.lowercased().split { !$0.isLetter }.map(String.init)
         #expect(forbidden.isDisjoint(with: words))
@@ -72,8 +72,47 @@ struct CareAccessoryFaceTests {
     }
   }
 
+  @Test(arguments: [WidgetFamily.accessoryCircular, .accessoryInline])
+  func nextFeedEstimateStates(family: WidgetFamily) throws {
+    let feed = CareEvent(date: now - 125 * 60, kind: .bottle(amount: nil))
+    let recentFeed = CareEvent(date: now - 60, kind: .bottle(amount: nil))
+    let running = CareEvent(date: now - 720, kind: .nursingStart(side: .left))
+    func snapshot(_ events: [CareEvent], practice: Bool = false) -> CareWidgetContent {
+      .ready(
+        WidgetSnapshot(
+          summary: Summary(events: events), generatedAt: now, intervalMinutes: 180,
+          practice: practice))
+    }
+    func face(_ content: CareWidgetContent) -> CareAccessoryFace {
+      CareAccessoryFace(kind: .estimate, content: content, now: now, family: family)
+    }
+
+    let around = face(snapshot([feed]))
+    let date = try #require(around.estimate)
+    #expect(date == now + 55 * 60)
+    let time = date.formatted(.dateTime.hour().minute())
+    #expect(around.accessibilitySummary == "Next feed estimate: around \(time).")
+    let distant = face(snapshot([recentFeed]))
+    #expect(distant.estimate == now + 179 * 60)
+    #expect(distant.accessibilitySummary.hasPrefix("Next feed estimate: around "))
+    let nursing = face(snapshot([running]))
+    #expect(nursing.heroValue == "12m")
+    #expect(nursing.accessibilitySummary == "Feed in progress, 12 minutes.")
+    let practice = face(snapshot([running], practice: true))
+    #expect(practice.estimate == nil && practice.heroValue == nil)
+    #expect(practice.accessibilitySummary == "Practice.")
+    for none in [.empty, content([feed])] {
+      #expect(face(none).estimate == nil)
+      #expect(face(none).accessibilitySummary == "No next feed estimate.")
+    }
+    #expect(face(.unavailable).accessibilitySummary == "Next feed estimate, Unavailable.")
+  }
+
   @Test func pushAndReloadIncludeAllCareKinds() {
-    let care = [CareWidgetFile.kind, CareWidgetFile.lastFeedKind, CareWidgetFile.lastDiaperKind]
+    let care = [
+      CareWidgetFile.kind, CareWidgetFile.lastFeedKind, CareWidgetFile.lastDiaperKind,
+      CareWidgetFile.nextFeedKind,
+    ]
     let quickLog = CareWidgetFile.quickLogKind
     let token = Data([1, 2, 3])
     for kind in care {

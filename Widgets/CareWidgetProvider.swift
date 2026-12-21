@@ -51,12 +51,15 @@ struct CareWidgetProvider: TimelineProvider {
 
   let read: @Sendable () throws -> WidgetSnapshot?
   let sources: Sources
+  private let previewEstimate: Bool
 
   init(
     sources: Sources = Sources(),
+    previewEstimate: Bool = false,
     read: @escaping @Sendable () throws -> WidgetSnapshot? = CareWidgetFile.read
   ) {
     self.sources = sources
+    self.previewEstimate = previewEstimate
     self.read = read
   }
 
@@ -112,6 +115,12 @@ struct CareWidgetProvider: TimelineProvider {
 
   func entry(isPreview: Bool, now: Date = .now) -> CareWidgetEntry {
     if isPreview {
+      if previewEstimate {
+        let feed = CareEvent(date: now - 125 * 60, kind: .bottle(amount: nil))
+        let snapshot = WidgetSnapshot(
+          summary: Core.Summary(events: [feed]), generatedAt: now, intervalMinutes: 180)
+        return CareWidgetEntry(date: now, content: .ready(snapshot))
+      }
       let sample = Core.Summary(events: [
         CareEvent(date: now.addingTimeInterval(-8 * 60), kind: .nursingStart(side: .left)),
         CareEvent(date: now.addingTimeInterval(-45 * 60), kind: .diaper(.wet)),

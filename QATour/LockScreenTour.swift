@@ -6,8 +6,11 @@ extension ShippedFlowsTests {
     for mode in ["light", "dark"] {
       tour.launch(mode, extra: lockWidgetArguments(mode: mode))
       for kind in LockWidgetKind.allCases {
-        tour.step("widget-lock-last-\(kind.rawValue)", audit: true, flow: "widget") {
-          for state in LockWidgetKind.states {
+        if kind == .estimate {
+          tour.launch(mode, extra: lockWidgetArguments(mode: mode, estimate: true))
+        }
+        tour.step(kind.tourStep, audit: true, flow: "widget") {
+          for state in kind.states {
             for family in ["circular", "inline"] {
               let id = kind.faceID(family: family, state: state)
               let face = tour.element(id)

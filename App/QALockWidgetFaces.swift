@@ -13,11 +13,28 @@
       let practice = WidgetSnapshot(
         practiceRunningFeedStart: running.runningFeedStart, lastFeedStart: running.lastFeedStart,
         lastDiaper: running.lastDiaper, generatedAt: now)
-      VStack(spacing: 12) {
-        row(.ready(idle), state: "idle")
-        row(.ready(running), state: "running")
-        row(.ready(practice), state: "practice")
-        row(.unavailable, state: "unavailable")
+      if UserDefaults.standard.bool(forKey: "qaLockEstimate") {
+        VStack(spacing: 12) {
+          estimateRow(.ready(idle), state: "around")
+          estimateRow(.empty, state: "no-estimate")
+          estimateRow(.ready(running), state: "running")
+          estimateRow(.ready(practice), state: "practice")
+          estimateRow(.unavailable, state: "unavailable")
+        }
+      } else {
+        VStack(spacing: 12) {
+          row(.ready(idle), state: "idle")
+          row(.ready(running), state: "running")
+          row(.ready(practice), state: "practice")
+          row(.unavailable, state: "unavailable")
+        }
+      }
+    }
+
+    private func estimateRow(_ content: CareWidgetContent, state: String) -> some View {
+      HStack(spacing: 8) {
+        face(.estimate, content, .accessoryCircular, id: "estimate-circular-\(state)")
+        face(.estimate, content, .accessoryInline, id: "estimate-inline-\(state)")
       }
     }
 
