@@ -124,19 +124,27 @@ def finding(issue):
 
 
 # Owner test-time plan A (coordinator 2026-12-19): a red `main` CI run opens one top-priority fix idea.
-UNBLOCKER, JOBS = "factory:unblocker", ("ci-core", "ci-ios-test", "ci-ios-screens")
+# `build`: the nightly Swift CodeQL build on the Xcode 26.6 pin (coordinator 2026-12-21: red 2 nights unseen).
+UNBLOCKER, CODEQL = "factory:unblocker", "build"
+JOBS = ("ci-core", "ci-ios-test", "ci-ios-screens", CODEQL)
 RED = re.compile(r"<!-- factory-main-red:v1:([a-f0-9]{40}):([1-9]\d{0,15}):([a-z-]+(?:,[a-z-]+)*):([a-f0-9]{40}|none) -->\Z")
 
 
-def red_title(sha):
+def red_title(sha, jobs=()):
+    if list(jobs) == [CODEQL]:
+        return f"Fix red CodeQL build (Xcode 26.6) at {sha[:7]}"
     return f"Fix red main CI at {sha[:7]}"
 
 
 def red_body(sha, run, jobs, since=None):
     """Owner 2026-12-20: name the commits since the last run where these jobs passed."""
     span = f"Commits since the last green run: `{since}...{sha}`." if since else "No green run in the last 20."
+    codeql = (f"\n\n`{CODEQL}` is the nightly Swift CodeQL build (CodeQL build, Xcode 26.6 pin in `ci.yml`): fix "
+              "Xcode 26.6 compatibility only. Keep the app's behavior, the pin and the CodeQL steps."
+              if CODEQL in jobs else "")
     return "\n\n".join([
-        "### Problem", f"`main` CI at `{sha}` failed {', '.join(f'`{job}`' for job in jobs)} in CI run {run}. {span}",
+        "### Problem",
+        f"`main` CI at `{sha}` failed {', '.join(f'`{job}`' for job in jobs)} in CI run {run}. {span}{codeql}",
         "### Desired outcome", "`main` CI passes again.",
         "### Acceptance criteria",
         f"- Fix the cause of the failures in CI run {run}; never skip, disable or loosen a test.\n"
@@ -155,7 +163,7 @@ def main_red(issue):
             or (user.get("id"), user.get("login"), user.get("type")) != (APP_ID, APP_LOGIN, "Bot")
             or UNBLOCKER not in {label.get("name") for label in issue.get("labels") or []}
             or (issue.get("title"), issue.get("body")) != (
-                red_title(match[1]), red_body(match[1], match[2], jobs, None if match[4] == "none" else match[4]))):
+                red_title(match[1], jobs), red_body(match[1], match[2], jobs, None if match[4] == "none" else match[4]))):
         return None
     return match[1], int(match[2])
 

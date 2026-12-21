@@ -261,7 +261,7 @@ private struct RadialMenuSlot: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-  private var shortcuts = ShortcutSettings()
+  var shortcuts = ShortcutSettings()
 
   var body: some View {
     let times = shortcuts.value.ringMinutes(stopping: slot.isStop)

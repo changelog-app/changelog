@@ -13,7 +13,7 @@ struct QuickLogView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
   @State private var sheet: QuickLogSheet?
-  private var drawerSettings = LogDrawerSettings()
+  var drawerSettings = LogDrawerSettings()
 
   var body: some View {
     Group {
