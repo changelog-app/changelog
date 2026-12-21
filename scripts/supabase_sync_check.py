@@ -112,9 +112,16 @@ def gateway(ref, token, since, until):
                                     "iso_timestamp_end": until.strftime(STAMP)})
     reply = call(urllib.request.Request(f"{API}{ref}/analytics/endpoints/logs?{query}",
                                         headers={"Authorization": f"Bearer {token}"}))
-    if isinstance(reply, dict) and not reply.get("error"):
-        return reply.get("result")
-    return reply if isinstance(reply, int) else 0
+    if isinstance(reply, dict):
+        return -1 if reply.get("error") else reply.get("result")
+    return reply
+
+
+def reason(reply):
+    """Why a block is unavailable, from fixed words only."""
+    if isinstance(reply, int) and not isinstance(reply, bool):
+        return {0: "no response", -1: "query error"}.get(reply, f"HTTP {reply}")
+    return "unexpected rows"
 
 
 def report(since, until, db, logs):
@@ -125,7 +132,7 @@ def report(since, until, db, logs):
     lines += ["Practice logs only.", "", "| Practice log | Count |", "|---|---:|"]
     if found is None:
         ok = False
-        lines.append(f"| unavailable{f' (HTTP {db})' if isinstance(db, int) and db else ''} | - |")
+        lines.append(f"| unavailable ({reason(db)}) | - |")
     else:
         lines.append(f"| events written | {found.get(('events', 'written'), 0)} |")
         lines += [f"| push_jobs {state} | {found.get(('push_jobs', state), 0)} |"
@@ -134,7 +141,7 @@ def report(since, until, db, logs):
     lines += ["", "Gateway requests, all clients.", "", "| Route | ok | 4xx | 5xx |", "|---|---:|---:|---:|"]
     if found is None:
         ok = False
-        lines.append(f"| unavailable{f' (HTTP {logs})' if isinstance(logs, int) and logs else ''} | - | - | - |")
+        lines.append(f"| unavailable ({reason(logs)}) | - | - | - |")
     else:
         lines += [f"| {route} | " + " | ".join(str(found.get((route, r), 0)) for r in ("ok", "4xx", "5xx")) + " |"
                   for route in ("widget-summary", "push", "realtime")]

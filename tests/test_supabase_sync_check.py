@@ -57,7 +57,7 @@ class SupabaseSyncCheckTests(unittest.TestCase):
             with self.subTest(rows=rows):
                 code, text, _ = self.run_check(db=rows)
                 self.assertEqual(code, 1)
-                self.assertIn("| unavailable | - |", text)
+                self.assertIn("| unavailable (unexpected rows) | - |", text)
                 self.assertIn("| widget-summary | 30 | 0 | 2 |", text)
                 self.assertNotIn(UUID, text)
         for logs in ({"result": [{"route": "/functions/v1/push?x=" + UUID, "result": "ok", "requests": 1}]},
@@ -65,9 +65,19 @@ class SupabaseSyncCheckTests(unittest.TestCase):
             with self.subTest(logs=logs):
                 code, text, _ = self.run_check(logs=logs)
                 self.assertEqual(code, 1)
-                self.assertIn("| unavailable" + (" (HTTP 403)" if logs == 403 else "") + " | - | - | - |", text)
+                why = ("HTTP 403" if logs == 403 else "query error" if isinstance(logs, dict) and "error" in logs
+                       else "unexpected rows")
+                self.assertIn(f"| unavailable ({why}) | - | - | - |", text)
                 self.assertIn("| events written | 14 |", text)
                 self.assertNotIn(UUID, text)
+
+    def test_failed_calls_say_why_in_fixed_words(self):
+        # Run 50757884967 failed with nothing in the log: the reason must reach it, never a body.
+        for reply, why in ((401, "HTTP 401"), (0, "no response")):
+            code, text, _ = self.run_check(db=reply, logs=reply)
+            self.assertEqual(code, 1)
+            self.assertIn(f"| unavailable ({why}) | - |", text)
+            self.assertIn(f"| unavailable ({why}) | - | - | - |", text)
 
     def test_http_errors_report_only_the_status(self):
         leak = io.BytesIO(f"token {ENV['SUPABASE_ACCESS_TOKEN']} row {UUID}".encode())

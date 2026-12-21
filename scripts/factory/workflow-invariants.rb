@@ -8,11 +8,12 @@ module FactoryWorkflowInvariants
   SUPABASE = ".github/workflows/supabase-deploy.yml"
   SUPABASE_CHECK = ".github/workflows/supabase-sync-check.yml"
   # Coordinator 2026-12-21 (owner sync trial): public output. The only secret step prints the counting script's fixed
-  # aggregate table, redacted, to the job summary; any other step or command could echo raw rows.
+  # aggregate table, redacted, to the log and job summary (run 50757884967: summary-only hid the failure); any other
+  # step or command could echo raw rows.
   SUPABASE_CHECK_RUN = <<~SH
     echo "::add-mask::$SUPABASE_PROJECT_ID"
     set -o pipefail
-    python3 -I scripts/supabase_sync_check.py | python3 -I scripts/supabase_redact.py >> "$GITHUB_STEP_SUMMARY"
+    python3 -I scripts/supabase_sync_check.py | python3 -I scripts/supabase_redact.py | tee -a "$GITHUB_STEP_SUMMARY"
   SH
   SUPABASE_CHECK_ENV = {
     "SUPABASE_ACCESS_TOKEN" => "${{ secrets.SUPABASE_ACCESS_TOKEN }}", "SUPABASE_PROJECT_ID" => "${{ vars.SUPABASE_PROJECT_ID }}",

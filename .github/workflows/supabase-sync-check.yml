@@ -43,4 +43,4 @@ jobs:
         run: |
           echo "::add-mask::$SUPABASE_PROJECT_ID"
           set -o pipefail
-          python3 -I scripts/supabase_sync_check.py | python3 -I scripts/supabase_redact.py >> "$GITHUB_STEP_SUMMARY"
+          python3 -I scripts/supabase_sync_check.py | python3 -I scripts/supabase_redact.py | tee -a "$GITHUB_STEP_SUMMARY"
