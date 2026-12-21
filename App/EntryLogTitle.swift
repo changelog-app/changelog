@@ -104,9 +104,8 @@ extension Entry {
       var parts = ["Pump"]
       if let amount { parts.append(amount.description(in: unit, spoken: spoken)) }
       if let duration {
-        let minutes = (max(0, duration) / 60).rounded(.down)
-        let unit = spoken ? (minutes == 1 ? "minute" : "minutes") : "min"
-        parts.append("\(minutes.formatted()) \(unit)")
+        parts.append(
+          spoken ? DurationText.spoken(seconds: duration) : DurationText.compact(seconds: duration))
       }
       return parts.joined(separator: ", ")
     case .pumping: return "Pumping"
@@ -118,7 +117,8 @@ extension Entry {
         if end == nil { title += side == .both ? " sides" : " side" }
       }
       if let end {
-        title += ", \(FeedText.pastDuration(seconds: end.timeIntervalSince(start)))"
+        let duration = FeedText.pastDuration(seconds: end.timeIntervalSince(start), spoken: spoken)
+        title += ", \(duration)"
       }
       return title
     }

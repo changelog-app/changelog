@@ -19,10 +19,10 @@ struct LogTimeOffsetTests {
 
   @Test(arguments: [
     (0, "Now", "Now"),
-    (15, "15 min ago", "15 minutes ago"),
-    (61, "1 h 1 min ago", "1 hour 1 minute ago"),
-    (65, "1 h 5 min ago", "1 hour 5 minutes ago"),
-    (1440, "24 h ago", "24 hours ago"),
+    (15, "15min ago", "15 minutes ago"),
+    (61, "1h 1min ago", "1 hour 1 minute ago"),
+    (65, "1h 5min ago", "1 hour 5 minutes ago"),
+    (1440, "24h ago", "24 hours ago"),
   ])
   func offsetLabels(minutes: Int, visual: String, spoken: String) {
     let offset = LogTimeOffset(minutes: minutes)

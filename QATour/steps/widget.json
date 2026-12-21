@@ -14,6 +14,7 @@
   "light:widget-quick-log-unavailable",
   "light:widget-practice-times",
   "dark:widget-practice-times",
+  "light:widget-lock-inline-duration",
   "light:widget-lock-last-feed",
   "light:widget-lock-last-diaper",
   "light:widget-lock-next-feed",
@@ -21,6 +22,7 @@
   "dark:widget-lock-last-diaper",
   "dark:widget-lock-next-feed",
   "night:widget-practice-times",
+  "night:widget-lock-inline-duration",
   "night:widget-quick-log-pump-hidden",
   "ax5:widget-practice-times"
 ]

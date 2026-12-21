@@ -6,9 +6,17 @@
     "QuickLogScreenshotTests/testBottleSheetHidesWhileInactive"
   ],
   "paths": [
+    "App/ChangelogShortcuts.swift",
     "App/EstimateBox.swift",
+    "App/FeedText.swift",
     "App/QuickLogCards.swift",
+    "App/RadialQuickLog.swift",
+    "App/RadialSavedBanner.swift",
     "App/RunningFeedAccessory.swift",
-    "App/PumpStopSheet.swift"
+    "App/PumpStopSheet.swift",
+    "Packages/Core/Sources/Core/DurationText.swift",
+    "QuickLogUITests/AreaScreenshotTests.swift",
+    "QuickLogUITests/TodayLayoutEvidence.swift",
+    "Shared/MinuteText.swift"
   ]
 }
