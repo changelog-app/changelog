@@ -737,9 +737,10 @@ TestFlight proof
 with no `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed). `testflight` uploads only with it (one
 at a time, newest pending wins), beside the main full suite (coordinator 2026-12-19: a dark or AX5 glitch may reach
 one build). No proof (1 of 60 main pushes) → no upload; next proven push uploads. Gate `ci-ios` skips main.
-Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core` (push) and
-`ci-ios-test`/`ci-ios-screens` (full-suite dispatch); superseded never-started jobs and CI infra (`guardrail_report.infra`)
-don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
+Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core` (push),
+`ci-ios-test`/`ci-ios-screens` (full-suite dispatch) and nightly CodeQL `build` (coordinator 2026-12-21: red 2 nights
+unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode
+26.6 compat only); superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
 since the newest run where those jobs passed (owner 2026-12-20; exact shape verified like the canary; one open at a
 time, never twice per SHA) + one #147 line; assignment takes it first.
 Owner 2026-12-18 Mac budget:
