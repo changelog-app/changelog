@@ -6,11 +6,20 @@ Approved design, not shipped behavior. Keep the estimate math in [Pebble](pebble
 
 ## A. See each gap in order
 
-Tap anywhere on the estimate card to open details. Show “Details ›” beside
-the basis. For learned estimates, show gaps oldest first, with a duration
+On Today, show “Details ›” beside the basis. Tap anywhere on the card
+to open the sheet. The cue belongs only on the closed card:
+
+> Next feed estimate: around **3:20 PM**<br>
+> Based on recent feeds. **Details ›**
+
+For learned estimates, show gaps oldest first, with a duration
 above each bar. Underline and label each run matching the last start’s time
 of day when that band affects the estimate. Scroll long strips horizontally,
 with the newest gap initially visible.
+
+The open sheet shows seven gaps between eight feeds. The last three
+form one continuous run, so one “Daytime” underline spans all three.
+The two medians explain the weighting in words, not as a second chart.
 
 <img src="mockups/feed-estimate/history-light.png" width="190" alt="Seven gaps with three daytime starts marked, light"> <img src="mockups/feed-estimate/history-night.png" width="190" alt="Seven gaps with three daytime starts marked, night">
 
@@ -18,8 +27,8 @@ Open over the dimmed Last feed card. Keep the inline Today or Tonight
 title between Settings and Log. Match entry sheets: content-height detent,
 grabber, leading Close (×), centered inline title and night top edge.
 On Today, keep the dashed box, clock, position and line count (§10).
-If the cue would force a wrap,
-replace the clock with a chevron. Never truncate the basis. One button,
+If the cue would force a wrap, replace the clock with a chevron.
+Never truncate the basis. One button,
 44 pt minimum. No countdown, alert, color change or advice.
 
 ## B. Where do settings and running feeds go?
@@ -34,6 +43,9 @@ couldn't use recent gaps and where the interval came from. Never imply that
 six feeds guarantee a learned estimate. No progress target.
 
 <img src="mockups/feed-estimate/long-light.png" width="190" alt="Long gaps, default 3h, light"> <img src="mockups/feed-estimate/long-night.png" width="190" alt="Long gaps, default 3h, night">
+
+The approved [Pebble](mockups/pebble.css) light and night mockups show the
+learned and long-gap sheets. The table specifies all other states in text.
 
 | State | Today and sheet content |
 |---|---|
@@ -77,7 +89,9 @@ Keep number and unit together. Speak hours and minutes in full.
   Or “Even outside overnight hours, the typical gap was above 4h 30min.”
   Passing leaves all gaps in the calculation.
 
-Synthetic example, gaps in minutes: 170, 160, 150, 140, 120, 125, 130.
+Synthetic example, oldest first. Labels above the bars read `2:50`, `2:40`,
+`2:30`, `2:20`, `2:00`, `2:05`, `2:10` (hours:minutes).
+In minutes: 170, 160, 150, 140, 120, 125, 130.
 Last three start at 6:55 AM, 8:55 AM and 11:00 AM.
 Overall 140, daytime 125. `(140 + 2 × 125) / 3 = 130`.
 1:10 PM plus 130 minutes gives around 3:20 PM.
