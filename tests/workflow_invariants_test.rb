@@ -60,6 +60,32 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty policy(workflow(reader).merge("env" => { "ALL" => "${{ toJSON(secrets) }}" }))
   end
 
+  def test_supabase_check_prints_only_redacted_counts_to_the_summary
+    path = File.expand_path("../#{I::SUPABASE_CHECK}", __dir__)
+    text = File.read(path)
+    workflow = I.parse(text).transform_keys { |key| key == true ? "on" : key }
+    job = workflow["jobs"].fetch("check")
+    check = ->(change) { policy(workflow.merge(change), I::SUPABASE_CHECK) }
+    assert_empty check.call({})
+    refute_empty policy(workflow, I::SUPABASE_CHECK, VERIFIED - ["supabase"])
+    count = job["steps"].last
+    raw = 'cat "$RUNNER_TEMP/rows.json" >> "$GITHUB_STEP_SUMMARY"'
+    [count["run"].sub(" | python3 -I scripts/supabase_redact.py", ""), count["run"].sub("set -o pipefail\n", ""),
+     "#{count['run']}#{raw}\n", count["run"].sub("supabase_sync_check.py", "supabase_sync_check.py --raw")].each do |run|
+      refute_empty check.call("jobs" => { "check" => job.merge("steps" => [job["steps"].first, count.merge("run" => run)]) })
+    end
+    refute_empty check.call("jobs" => { "check" => job.merge("steps" => [*job["steps"], { "run" => raw }]) })
+    refute_empty check.call("jobs" => { "check" => job.merge(
+      "steps" => [job["steps"].first, count.merge("env" => count["env"].merge("DEBUG" => "1"))]) })
+    refute_empty check.call("jobs" => { "check" => job.merge(
+      "steps" => [job["steps"].first, count.merge("env" => count["env"].merge("P" => "${{ secrets.SUPABASE_DB_PASSWORD }}"))]) })
+    [job.except("if"), job.merge("environment" => "factory"), job.merge("permissions" => { "contents" => "write" })].each do |bad|
+      refute_empty check.call("jobs" => { "check" => bad })
+    end
+    refute_empty check.call("on" => { "workflow_dispatch" => workflow["on"]["workflow_dispatch"], "push" => nil })
+    refute_empty check.call("jobs" => { "check" => job, "extra" => { "steps" => [{ "run" => "true" }] } })
+  end
+
   def test_supabase_deploy_is_one_main_only_train
     deploy = I.parse(File.read(File.expand_path("../#{I::SUPABASE}", __dir__)))
       .transform_keys { |key| key == true ? "on" : key }
