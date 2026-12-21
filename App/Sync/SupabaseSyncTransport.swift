@@ -139,8 +139,8 @@ struct SupabaseSyncTransport: LiveSyncTransport {
       throw CancellationError()
     } catch let error as SyncFailure {
       throw error
-    } catch is URLError {
-      throw SyncFailure.unavailable
+    } catch let error as URLError {
+      throw SyncFailure.classify(error)
     } catch let error as PostgrestError where error.code == "42501" {
       throw SyncFailure.authentication
     } catch AuthError.api(_, _, _, let response) where response.statusCode >= 500 {
