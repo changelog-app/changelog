@@ -90,14 +90,15 @@ jobs:
           issue="$(gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER")"
           comments="$(gh api --paginate --slurp "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100")"
           # Just-in-time planning: wait while a native blocked_by is open; recovery plans it once the last closes.
-          open="$(jq 'all(.labels[]; .name != "factory:plan-failed") and
-            ((.issue_dependencies_summary.blocked_by // 0) == 0)' <<< "$issue")"
+          # Design rounds first (owner 2026-12-21, ADR 0020): no plan while design:needed or design:iterating.
+          open="$(jq 'all(.labels[]; .name != "factory:plan-failed" and .name != "design:needed" and
+            .name != "design:iterating") and ((.issue_dependencies_summary.blocked_by // 0) == 0)' <<< "$issue")"
           fresh="$(jq '[.[][] | select(.user.id == 41898282 and
             ((.body | contains("Factory plan (v1)")) or
              (.body | contains("<!-- factory-decision:v")) or
              (.body | contains("<!-- factory-inbox:v1:"))))] | length == 0' <<< "$comments")"
           reason=""
-          [[ "$open" == true ]] || reason="plan failed or blocked"
+          [[ "$open" == true ]] || reason="plan failed, design open or blocked"
           [[ "$fresh" == true ]] || reason="plan, decision brief or inbox link exists"
           # A refusal skips activation quietly: duplicate open/label events turned planner runs red (#358, #360).
           if [[ -n "$reason" ]]; then
@@ -250,7 +251,7 @@ Use one object with these exact keys, no duplicates:
 the checklist); `risk` (string: `low`, `medium`, or `high`);
 `decision_needed` (JSON boolean); `question` and `recommendation`
 (strings); `options` (array of nonblank strings, at most three);
-`decision_class` (string).
+`decision_class` (string); `needs_design` (JSON boolean).
 Each text field and each option: at most 4,000 characters before trimming.
 
 Owner decides only these classes (`decision_class`): `product` (product
@@ -265,6 +266,11 @@ consistent with them, and write `Decided by factory: <choice> (<why>, <cites>)`
 in the matching checklist line and lens. Never ask the owner those; validation
 code `planner_decides` means you did.
 
+- `needs_design`: `true` when the idea changes what people see (screen,
+  layout, states, controls, visible copy) and no merged `docs/design/` spec
+  or addendum section covers it. Designer rounds then run first and planning
+  repeats after the design merges: keep the plan short and name the screens
+  and states to mock up in the design lens. Otherwise `false`.
 - Routine plan: set `decision_needed` to `false`, `question`,
   `recommendation` and `decision_class` to `""`, `options` to `[]`.
 - `high` risk or any checked sensitive-area box: set `decision_needed` to `true`

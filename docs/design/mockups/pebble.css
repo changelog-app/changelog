@@ -1,0 +1,134 @@
+/* Generated from pebble-tokens.json by scripts/design/pebble_css.py. Do not edit. */
+
+:root {
+  --font-rounded: "SF Pro Rounded", ui-rounded, "Inter", system-ui, sans-serif;
+  --font-text: "SF Pro Text", "SF Pro", -apple-system, "Inter", system-ui, sans-serif;
+  --font-display: "SF Pro Display", "SF Pro", -apple-system, "Inter", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "DejaVu Sans Mono", monospace;
+  --radius-card: 34px;
+  --radius-tray: 34px;
+  --radius-log-button: 999px;
+  --radius-running-row-timeline: 30px;
+  --radius-estimate-box: 22px;
+  --radius-banner: 22px;
+  --radius-pill: 999px;
+  --radius-chip: 50%;
+  --radius-bottom-accessory: 999px;
+  --radius-accessory-button: 999px;
+  --spacing-screen-margin: 16px;
+  --spacing-section-gap-today: 12px;
+  --spacing-section-gap-timeline: 10px;
+  --spacing-card-padding-top: 16px;
+  --spacing-card-padding-horizontal: 18px;
+  --spacing-card-padding-bottom: 14px;
+  --spacing-card-header-gap: 12px;
+  --spacing-timer-top-gap: 6px;
+  --spacing-card-footer-top-gap: 8px;
+  --spacing-tray-padding-vertical: 6px;
+  --spacing-row-padding-horizontal: 16px;
+  --spacing-row-chip-to-text: 14px;
+  --spacing-separator-leading-inset: 70px;
+  --spacing-estimate-padding-vertical: 12px;
+  --spacing-estimate-padding-horizontal: 16px;
+  --spacing-estimate-icon-gap: 12px;
+  --spacing-log-button-gap: 12px;
+  --spacing-log-buttons-above-tab-bar: 24px;
+  --spacing-banner-padding-leading: 16px;
+  --spacing-banner-padding-trailing: 10px;
+  --spacing-banner-padding-vertical: 8px;
+  --spacing-banner-above-buttons: 16px;
+  --spacing-accessory-inner-padding: 7px;
+  --spacing-accessory-button-gap: 8px;
+  --spacing-section-header-top: 10px;
+  --spacing-section-header-leading: 18px;
+  --spacing-section-header-bottom: 2px;
+}
+
+:root, .light {
+  --background: #F6EBD9;
+  --sheet-background: #F6EBD9;
+  --surface-raised: #FFF8EC;
+  --surface-recessed: #EEDFC6;
+  --text-primary: #2E2418;
+  --text-secondary: #62513C;
+  --separator: #E0CEAF;
+  --timer: #643B0D;
+  --run-bar: #9A4C1C;
+  --day-line-estimate: #887358;
+  --chip-fill: #F2DAB0;
+  --chip-glyph: #6B3F0E;
+  --log-button-fill: #FFF8EC;
+  --log-button-label: #2E2418;
+  --log-button-glyph: #8E5212;
+  --stop-fill: #9A4C1C;
+  --stop-label: #FFFFFF;
+  --destructive-text: #9A4C1C;
+  --estimate-outline: #957F62;
+  --radial-scrim: rgba(246, 235, 217, 0.902);
+  --radial-chip-outline: #8A7457;
+  --tab-inactive: #62513C;
+  --tab-selected: #2E2418;
+  --tab-selected-fill: rgba(46, 36, 24, 0.08);
+  --mock-glass-bar: rgba(255, 253, 249, 0.72);
+}
+
+.dark {
+  --background: #1A150F;
+  --sheet-background: #211B14;
+  --surface-raised: #272018;
+  --surface-recessed: #120E09;
+  --text-primary: #F5EADB;
+  --text-secondary: #C2B29C;
+  --separator: #362D22;
+  --timer: #F2B565;
+  --run-bar: #F2B565;
+  --day-line-estimate: #897860;
+  --chip-fill: #3A2C18;
+  --chip-glyph: #F2B565;
+  --log-button-fill: #272018;
+  --log-button-label: #F5EADB;
+  --log-button-glyph: #F2B565;
+  --stop-fill: #F2B565;
+  --stop-label: #2A1A06;
+  --destructive-text: #F2B565;
+  --estimate-outline: #756650;
+  --radial-scrim: rgba(26, 21, 15, 0.902);
+  --radial-chip-outline: #857560;
+  --tab-inactive: #C2B29C;
+  --tab-selected: #F5EADB;
+  --tab-selected-fill: rgba(255, 240, 220, 0.1);
+  --mock-glass-bar: rgba(44, 40, 46, 0.62);
+}
+
+.night {
+  --background: #000000;
+  --sheet-background: #000000;
+  --sheet-top-edge: #7F5227;
+  --night-stop-outline: #F0AC68;
+  --surface-raised: #000000;
+  --surface-recessed: #140D06;
+  --text-primary: #E8A15E;
+  --text-secondary: #B47C45;
+  --separator: #26190C;
+  --timer: #F0AC68;
+  --run-bar: #F0AC68;
+  --day-line-estimate: #8A6A48;
+  --chip-fill: #1F1409;
+  --chip-glyph: #E8A15E;
+  --log-button-fill: #000000;
+  --log-button-label: #E8A15E;
+  --log-button-glyph: #E8A15E;
+  --stop-fill: #2C1B0B;
+  --stop-label: #F0AC68;
+  --destructive-text: #F0AC68;
+  --estimate-outline: #7C5634;
+  --radial-scrim: rgba(0, 0, 0, 0.941);
+  --radial-chip-outline: #7F5227;
+  --tab-inactive: #A87244;
+  --tab-selected: #E8A15E;
+  --tab-selected-fill: rgba(232, 161, 94, 0.1);
+  --mock-glass-bar: rgba(16, 10, 5, 0.92);
+  --control-outline: #7F5227;
+}
+
+html, body { margin: 0; background: var(--background); color: var(--text-primary); font-family: var(--font-rounded); -webkit-font-smoothing: antialiased; }

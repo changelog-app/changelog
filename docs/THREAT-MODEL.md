@@ -110,6 +110,14 @@ proof of enforcement.
   CLI output reaches the log only on a failed step: last 20 lines through
   `scripts/supabase_redact.py` (token, DB password raw and URL-encoded,
   project ref, key and JWT shapes, URL credentials → `***`).
+- `supabase-sync-check.yml` (coordinator 2026-12-21, owner sync trial):
+  dispatch on `main` only, `supabase` environment, access token only. Fixed
+  read-only SQL returns counts in the window: practice-log events written,
+  practice push jobs by state, gateway requests (widget-summary, push,
+  realtime) by ok/4xx/5xx; gateway totals span every client. Rows outside the
+  allowlisted labels and whole counts print `unavailable`; never rows, IDs,
+  payloads or HTTP bodies. Output goes through `supabase_redact.py` to the log
+  and job summary. `workflow-invariants.rb` pins the workflow shape, single step command and env.
 - Gateway JWT verification is off for `apns-selftest`. The function checks
   the project secret key before signing or sending requests
   ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).
@@ -196,8 +204,11 @@ proof of enforcement.
 
 ## Credentials and admission
 
-Controller separates credentials by job. `assign` and `repair` run on
-`main` and resolve `GH_AW_AGENT_TOKEN` in `factory-assign`. Only `enable`,
+Controller separates credentials by job. `assign`, `repair` and
+`design-relay` run on `main` and resolve `GH_AW_AGENT_TOKEN` in
+`factory-assign`; none checks out code. `design-relay` re-reads each input
+(bot design task, Copilot PR, owner comment, approval receipt) before it
+assigns the designer or posts `@copilot` (ADR 0020). Only `enable`,
 `autonomy` and `privacy-revert` mint App tokens using
 `FACTORY_APP_PRIVATE_KEY` in `factory-write`. None executes PR-head code.
 Merger gets no assignment token and skips PR writes if minting fails.

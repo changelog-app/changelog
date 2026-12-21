@@ -95,7 +95,9 @@ def report(repo, now):
                 flight[kind] += 1
             holds = {label["name"] for label in item["labels"]} & {label for label, _ in HOLDS}
             managed = item["user"]["login"] in allowed or item["user"]["id"] in {198982749, 49699333}
-            if managed and not holds and (pull or item["assignees"] or any(l["name"] == "plan:posted" for l in item["labels"])):
+            # Design rounds wait on the owner between rounds; the #79 round ping is their signal (ADR 0020).
+            design = any(l["name"] == "factory:design" for l in item["labels"])
+            if managed and not holds and not design and (pull or item["assignees"] or any(l["name"] == "plan:posted" for l in item["labels"])):
                 candidates.append((timestamp(stamp), item["number"], "pull request" if pull else "issue"))
             if not pull:
                 if any(a["id"] == COPILOT for a in item["assignees"]):

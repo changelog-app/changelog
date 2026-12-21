@@ -1,6 +1,7 @@
 # Two-caregiver sync: design
 
-Status: decided 2026-12-15 (owner), amended 2026-12-20 for invites. Implementer-facing and self-contained.
+Status: decided 2026-12-15 (owner), amended 2026-12-20 for invites and
+[2026-12-21 for sharing setup](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900).
 Synthetic examples only ("Partner", "Caregiver 1"). Bundle ID
 `com.kivarsha.changelog`. iOS 27 deployment target. Facts marked (doc) were
 checked against official docs on 2026-12-15; sources at the end.
@@ -32,8 +33,8 @@ iPhone B  journal (source of truth) ◀─ Realtime ─┘                      
 - Every phone keeps the full journal. The server is a relay and a replica, never
   the source of truth. "Saved" means saved on this iPhone (unchanged rule).
 - Core stays framework-free. Supabase SDK lives in the App target only.
-- Sync is off by default. Real-data sharing is compiled off until the owner
-  reports the practice trial passed (section 15).
+- Sync is off by default. Keep real-data sharing compiled off until the redesign
+  ships and the owner passes the practice trial again (section 15).
 
 ## 2. Event format v2
 
@@ -236,8 +237,10 @@ legacy `null` shows no attribution. "By" means who logged it.
 - Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
   membership. This deletes all their recovery nonces and `devices` for that
   log, including each device's `activity_tokens`. Each iPhone keeps its local entries. The owner
-  keeps the shared log. Owners delete the log instead of leaving
-  ([owner choice A](https://github.com/changelog-app/changelog/issues/286#issuecomment-7751063411)).
+  keeps the shared log.
+- Owner Off ([S4 B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900)):
+  confirm End sharing. Stop future sync for everyone. Keep the server log
+  and all local copies. Requires a new server route (§7). Never invoke Delete.
 - Delete shared log (owner): deletes the log row (cascades). Other phones show
   "Sharing ended. Entries stay on this iPhone." Any caregiver can start a new log
   from their copy.
@@ -402,7 +405,10 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 
 Leave, removal and log deletion use table DELETE policies, not RPCs
 ([owner choice A](https://github.com/changelog-app/changelog/issues/282#issuecomment-7751066215)).
-An owner cannot leave without deleting the log.
+Current server supports only [explicit owner deletion](https://github.com/changelog-app/changelog/issues/286#issuecomment-7751063411).
+Before enabling owner Off, add a separate owner-only operation that ends
+sharing without deleting the log. Old devices and outstanding invites must
+not restore access. Verify the outcome after a lost reply. See [S4](design/sharing-addendum.md#turning-off).
 
 ## 8. Realtime and transport
 
@@ -697,12 +703,16 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 
 ## 15. Practice trial gate
 
-- `SyncPolicy.realDataEnabled = false` (compile-time) until the owner reports the
-  trial passed; then a one-line follow-up PR flips it.
-- Practice mode: Settings > Caregivers > "Try sharing with practice entries" creates
-  a `practice = true` log and a separate local practice journal seeded with
-  made-up entries. Real journal never uploads while the flag is false (unit
-  test).
+- Keep `SyncPolicy.realDataEnabled = false` until the [redesign](design/sharing-addendum.md)
+  ships and the owner reports a fresh pass. Earlier trial results don’t qualify.
+- Settings > Caregivers > Start a practice log creates a `practice = true`
+  log and a separate local journal seeded with made-up entries. Real entries
+  never upload during practice. Sign in with Apple, show a one-use code,
+  then scan, sign in and join on the second phone. Choose Add or Archive.
+- Check both Settings rows against Caregivers: “Practice · Shared with Sage · Synced”
+  on Robin’s phone, Robin’s name on Sage’s. Verify pending and failed states.
+  Check “Sync practice entries” Off for both roles on separate setups.
+  Owner Off must stop sync for everyone without deleting the server log.
 - Two-phone checklist (owner): partner starts nursing while this phone is open,
   locked, swiped closed, in Low Power Mode, in Sleep Focus, offline; switch side;
   stop on either phone; both stop offline; start nursing and pumping together;
@@ -716,7 +726,8 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   then owner controls with no Leave.
 - Remove the partner once. Check that neither their phone nor their iPad can
   read new entries or upload. Both keep their local copies.
-- To test the timer, open **Caregivers > Sync status** on both enrolled phones.
+- Open **Caregivers > Practice journal** on both enrolled phones. Log a practice
+  wet diaper and find that new entry on the other phone. Earlier samples may differ.
   Tap **Start practice feed** on one and lock both. Check that each phone shows
   one advancing timer. Stop on the other phone, then tap **Undo practice feed stop**.
   Both phones should show one timer counting from the original start. A feed started

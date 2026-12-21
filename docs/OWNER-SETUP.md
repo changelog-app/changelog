@@ -85,14 +85,29 @@ Copilot gets one round to fix it; small suggestions never hold the merge. If
 a review fails or takes longer than 30 minutes, the work goes ahead and gets
 the `factory:critic-skipped` label, which Factory status shows.
 
+## Shape a design
+
+When an idea changes what people see and no merged design covers it, the
+planner labels it `design:needed`. You or the coordinator can add that label
+too. A designer then posts rounds on the idea: pictures of each variant in
+light and night, numbered, with what changed. Decisions gets a short ping per
+round; answer on the idea, not on Decisions.
+
+Reply in your own words, for example "I like 2, make three more with a blue
+gradient". There's no limit on rounds. When one is right, reply `approved 2`
+(just `approved` if the round has one variant), or add the `design:approved`
+label. Only your own comment or label counts. The designer then finishes the
+design document, the docs PR merges, and planning starts.
+
 ## Check factory status
 
 [Factory status](https://github.com/changelog-app/changelog/issues/147)
 lists only what needs your attention, plus a count of work that's moving
 normally. Canary results and the weekly digest arrive there as comments.
 The canary runs every day until the autonomy gate on #84 first passes, then
-only on Mondays (UTC). **Decisions** holds your questions, privacy alerts and
-Agent QA redesign calls, and only those mention you. Since 2026-12-18, stall
+only on Mondays (UTC). **Decisions** holds your questions, privacy alerts,
+Agent QA redesign calls and "design round ready" pings, and only those mention
+you. Since 2026-12-18, stall
 alerts go to Factory status as one line without a mention: after four hours
 without progress, the factory notes the oldest eligible item, when progress
 stopped and what it checked.
@@ -400,24 +415,27 @@ tracking. Adding the signing capabilities alone doesn't send journal entries.
 4. Open Email on the same page and turn it off, so nobody can sign up with an
    email address.
 
-### The practice trial (after ideas 13 and 14)
+### The practice trial (after the sharing redesign ships)
 
-Real entries stay on the phones until you finish this.
+Real entries stay on the phones. Repeat the trial on the redesigned build
+even if both phones synced on an earlier build.
 
 1. Install the latest TestFlight build on both phones.
-2. On one phone tap the gear on Today, then Caregivers > Try sharing with practice entries,
+2. On one phone tap the gear on Today, then Caregivers > Start a practice log,
    then show the code only to your partner. Anyone who sees the code can
    sign in with Apple and read the log. On the other phone, scan the code,
    sign in, enter or confirm your name, then choose Add or Archive.
-3. Work through the checklist with practice entries only: start nursing while
+3. Check that Settings and Caregivers show the other person’s name and sync status.
+   On both phones, open Caregivers > Practice journal. Start a practice feed there.
+   A feed on Today stays private. Follow the [trial checklist](sync-design.md#15-practice-trial-gate): start nursing while
    the other phone is open, locked, swiped closed, in Low Power Mode, in Sleep
    Focus and offline; switch sides; stop on either phone; stop on both while
    one is offline; run nursing and pumping together; undo a stop; delete an entry
    and undo; leave; remove; delete the shared log; delete an account.
 4. Note roughly how long the Lock Screen timer took to appear each time, and
    anything that never showed up.
-5. Tell the factory "trial passed" with your notes. That unlocks the small
-   change that turns on sharing for real entries.
+5. If the trial passes, tell the factory "trial passed" with your notes.
+   Sharing real entries needs a separate release.
 
 ### If sync stops after a quiet week
 

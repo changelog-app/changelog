@@ -6,6 +6,19 @@ require "yaml"
 module FactoryWorkflowInvariants
   CI = ".github/workflows/ci.yml"
   SUPABASE = ".github/workflows/supabase-deploy.yml"
+  SUPABASE_CHECK = ".github/workflows/supabase-sync-check.yml"
+  # Coordinator 2026-12-21 (owner sync trial): public output. The only secret step prints the counting script's fixed
+  # aggregate table, redacted, to the log and job summary (run 50757884967: summary-only hid the failure); any other
+  # step or command could echo raw rows.
+  SUPABASE_CHECK_RUN = <<~SH
+    echo "::add-mask::$SUPABASE_PROJECT_ID"
+    set -o pipefail
+    python3 -I scripts/supabase_sync_check.py | python3 -I scripts/supabase_redact.py | tee -a "$GITHUB_STEP_SUMMARY"
+  SH
+  SUPABASE_CHECK_ENV = {
+    "SUPABASE_ACCESS_TOKEN" => "${{ secrets.SUPABASE_ACCESS_TOKEN }}", "SUPABASE_PROJECT_ID" => "${{ vars.SUPABASE_PROJECT_ID }}",
+    "HOURS" => "${{ inputs.hours }}", "SINCE" => "${{ inputs.since }}", "UNTIL" => "${{ inputs.until }}"
+  }.freeze
   CONTROLLER = ".github/workflows/factory-controller.yml"
   PLANNER = ".github/workflows/factory-planner.lock.yml"
   REVIEW = ".github/workflows/factory-review.lock.yml"
@@ -34,6 +47,7 @@ module FactoryWorkflowInvariants
   # Names only. A matching environment does not grant another job access.
   SECRET_JOBS = {
     "supabase-deploy.yml" => { "deploy" => %w[supabase SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD] },
+    "supabase-sync-check.yml" => { "check" => %w[supabase SUPABASE_ACCESS_TOKEN] },
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "agent-qa.yml" => { "qa" => %w[factory COPILOT_GITHUB_TOKEN] },
     # Owner 2026-12-17: always latest. Copilot token lists and probes models; the App opens the bump PR.
@@ -42,6 +56,8 @@ module FactoryWorkflowInvariants
     },
     "factory-controller.yml" => {
       "assign" => %w[factory-assign GH_AW_AGENT_TOKEN], "repair" => %w[factory-assign GH_AW_AGENT_TOKEN],
+      # Owner 2026-12-21 (ADR 0020): checkout-free relay assigns the designer and posts its `@copilot` rounds.
+      "design-relay" => %w[factory-assign GH_AW_AGENT_TOKEN],
       "enable" => %w[factory-write FACTORY_APP_PRIVATE_KEY], "autonomy" => %w[factory-write FACTORY_APP_PRIVATE_KEY],
       "privacy" => %w[factory FACTORY_PRIVACY_DENYLIST], "privacy-revert" => %w[factory-write FACTORY_APP_PRIVATE_KEY],
     },
@@ -167,6 +183,17 @@ module FactoryWorkflowInvariants
         jobs.keys == ["deploy"] && jobs.dig("deploy", "if") == "github.ref == 'refs/heads/main'" &&
         jobs.dig("deploy", "runs-on") == "ubuntu-24.04" &&
         jobs.dig("deploy", "permissions") == { "contents" => "read" } && jobs.dig("deploy", "environment") == "supabase"
+    end
+    if path == SUPABASE_CHECK
+      steps = Array(jobs.dig("check", "steps"))
+      raise ArgumentError, "untrusted Supabase check" unless
+        events.keys == ["workflow_dispatch"] && jobs.keys == ["check"] &&
+        workflow["concurrency"] == { "group" => "supabase-sync-check", "cancel-in-progress" => false } &&
+        jobs.dig("check", "if") == MAIN && jobs.dig("check", "runs-on") == "ubuntu-24.04" &&
+        jobs.dig("check", "permissions") == { "contents" => "read" } && jobs.dig("check", "environment") == "supabase" &&
+        steps.size == 2 && steps[0].is_a?(Hash) && steps[0]["uses"].to_s.start_with?("actions/checkout@") &&
+        steps[1].is_a?(Hash) && steps[1].keys.sort == %w[env name run] && steps[1]["run"] == SUPABASE_CHECK_RUN &&
+        steps[1]["env"] == SUPABASE_CHECK_ENV
     end
     if path == CI
       raise ArgumentError, "TestFlight variables outside release steps" if testflight_vars?(workflow.except("jobs"))

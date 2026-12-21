@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- Render check for scripts/design/render.py (ADR 0020). Synthetic data only. -->
+<html class="light">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../docs/design/mockups/pebble.css">
+<style>
+  body { width: 402px; height: 874px; box-sizing: border-box; padding: 62px var(--spacing-screen-margin) 0; }
+  h1 { font: 700 34px/41px var(--font-rounded); margin: 0 0 4px; }
+  .sub { font: 500 17px/22px var(--font-rounded); color: var(--text-secondary); margin: 0 0 22px; }
+  .card { background: var(--surface-raised); border-radius: var(--radius-card); padding: 16px 18px 14px;
+          box-shadow: 0 6px 14px rgba(90, 60, 40, 0.14), 0 1px 2px rgba(90, 60, 40, 0.1); margin-bottom: 12px; }
+  .title { font: 600 17px/22px var(--font-rounded); margin: 0 0 6px; }
+  .timer { font: 700 54px/60px var(--font-rounded); color: var(--timer); font-variant-numeric: tabular-nums; }
+  .estimate { margin-top: 10px; border: 1.5px dashed var(--estimate-outline); border-radius: var(--radius-estimate-box);
+              padding: 12px 16px; font: 500 17px/22px var(--font-rounded); color: var(--day-line-estimate); }
+  .row { display: flex; justify-content: space-between; font: 400 17px/22px var(--font-text); padding: 10px 0;
+         border-top: 1px solid var(--separator); }
+  .row:first-child { border-top: 0; }
+  .mono { font: 400 15px/20px var(--font-mono); color: var(--text-secondary); }
+  .fonts { font: 400 13px/18px var(--font-text); color: var(--text-secondary); margin-top: 18px; }
+  .fonts b { display: block; font-weight: 600; color: var(--text-primary); }
+</style>
+</head>
+<body>
+  <h1>Today</h1>
+  <p class="sub">Render check · synthetic data</p>
+  <div class="card">
+    <p class="title">Last feed</p>
+    <div class="timer">1:42</div>
+    <div class="estimate">Next feed around 2:40 PM</div>
+  </div>
+  <div class="card">
+    <div class="row"><span>Wet diaper</span><span>12:05 PM</span></div>
+    <div class="row"><span>Bottle · 90 ml</span><span>11:20 AM</span></div>
+    <div class="row"><span>Nursing · 18 min</span><span>9:58 AM</span></div>
+  </div>
+  <div class="fonts">
+    <b style="font-family: var(--font-rounded)">SF Pro Rounded 0123456789</b>
+    <b style="font-family: var(--font-text)">SF Pro Text 0123456789</b>
+    <span class="mono">SF Mono 0123456789</span>
+  </div>
+</body>
+</html>
