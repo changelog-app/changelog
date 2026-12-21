@@ -162,10 +162,15 @@ private struct RadialMenuControl: UIViewRepresentable {
       scheduleFocus()
     }
 
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      scheduleFocus()
+    }
+
     func scheduleFocus() {
-      guard window != nil, focus != nil else { return }
+      guard window != nil, !bounds.isEmpty, focus != nil else { return }
       Task { @MainActor [weak self] in
-        guard let self, window != nil, isEnabled else { return }
+        guard let self, window != nil, !bounds.isEmpty, isEnabled else { return }
         var view: UIView? = self
         while let ancestor = view {
           guard !ancestor.isHidden else { return }

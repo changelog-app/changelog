@@ -8,14 +8,9 @@ struct RadialOverlay: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  #if DEBUG && targetEnvironment(simulator)
-    @State private var preview: RadialInteraction.Presentation?
-    private let previews = QAHooks.enabled && UserDefaults.standard.bool(forKey: "qaRadialPreview")
-  #endif
-
   private var presentation: RadialInteraction.Presentation? {
     #if DEBUG && targetEnvironment(simulator)
-      radial.presentation ?? preview
+      radial.presentation ?? radial.qaPreview
     #else
       radial.presentation
     #endif
@@ -31,12 +26,8 @@ struct RadialOverlay: View {
     .sensoryFeedback(.impact(weight: .medium), trigger: radial.openings)
     .sensoryFeedback(.selection, trigger: radial.ticks)
     #if DEBUG && targetEnvironment(simulator)
-      .onChange(of: radial.openings) {
-        // XCTest returns after release. Keep a render copy without changing the gesture state.
-        if previews { preview = radial.presentation }
-      }
       .overlay(alignment: .topLeading) {
-        if radial.presentation == nil, let state = preview {
+        if radial.presentation == nil, let state = radial.qaPreview {
           Text(state.slot.name).font(.system(size: 1)).foregroundStyle(.clear)
           .accessibilityIdentifier("qaRadialRing")
         }

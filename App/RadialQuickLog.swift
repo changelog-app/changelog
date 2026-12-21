@@ -163,6 +163,10 @@ final class RadialInteraction {
   private(set) var presentation: Presentation?
   private(set) var openings = 0
   private(set) var ticks = 0
+  #if DEBUG && targetEnvironment(simulator)
+    private(set) var qaPreview: Presentation?
+    private let previews = QAHooks.enabled && UserDefaults.standard.bool(forKey: "qaRadialPreview")
+  #endif
 
   func place(in frame: CGRect) {
     if self.frame != frame { cancel() }
@@ -174,7 +178,12 @@ final class RadialInteraction {
     location: (origin: CGPoint, current: CGPoint), store: QuickLogStore
   ) {
     switch state {
-    case .began: begin(anchor, choices: choices, origin: location.origin, store: store)
+    case .began:
+      begin(anchor, choices: choices, origin: location.origin, store: store)
+      #if DEBUG && targetEnvironment(simulator)
+        // XCTest returns after release. Preview keeps a render copy, not a live gesture.
+        if previews { qaPreview = presentation }
+      #endif
     case .changed: move(to: location.current)
     case .ended: end(at: location.current, store: store)
     case .cancelled, .failed: cancel()
