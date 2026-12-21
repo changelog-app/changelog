@@ -264,6 +264,9 @@ def main_ci(event, payload):
 
 # Owner B (#79 comment 7894196291): every 6 h during drain mode (~123 Mac-min a run held one of five runners all day).
 FULL_GAP, DRAIN_FULL_GAP, FULL_TITLE = timedelta(hours=2), timedelta(hours=6), "CI full suite"
+# Coordinator 2026-12-21 (Mac queue): the full suite held 0.6-0.7 of 5 Macs while PR shards queued (24 h to 12-21
+# 17Z). A due run waits while a PR or merge-group shard waits for a Mac, at most FULL_YIELD past its gap.
+FULL_YIELD = timedelta(hours=6)
 
 
 def dispatch_full(repo, now):
@@ -275,6 +278,7 @@ def dispatch_full(repo, now):
     runs = [run for run in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=30")[
         "workflow_runs"] if run.get("display_title") == FULL_TITLE]
     head = api(f"{root}/commits/main")["sha"]
+    late = True
     if runs:
         last = runs[0]
         if last["status"] != "completed" or now - timestamp(last["created_at"]) < gap or last["head_sha"] == head:
@@ -283,6 +287,14 @@ def dispatch_full(repo, now):
         if diff.get("status") == "ahead" and len(diff["files"]) < ci_paths.COMPARE_CAP and not ci_paths.touches(
                 ci_paths.names(diff["files"])):
             return None
+        late = now - timestamp(last["created_at"]) >= gap + FULL_YIELD
+    try:
+        busy = not late and ci_paths.mac_waiting(lambda path: api(f"{root}/{path}"), ("pull_request", "merge_group"))
+    except ERRORS:
+        busy = False
+    if busy:
+        print("Full suite due; it waits while PR or merge-group shards wait for a Mac.")
+        return None
     write_json(f"{root}/actions/workflows/ci.yml/dispatches", "POST", {"ref": "main", "inputs": {"suite": "full"}})
     return head
 

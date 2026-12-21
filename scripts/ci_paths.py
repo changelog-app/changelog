@@ -13,6 +13,8 @@ areas, widgets: owner test-time plan A (coordinator 2026-12-19). PR rounds captu
        NO_AREA paths select none. `shares` splits them: SCREENS_AREAS on ci-ios-screens, the rest on ci-ios-test.
        ci-ios-screens runs for those areas or WIDGETS paths (widgets last; night-AX, dark, contrast warm the simulator
        when no area ran). Untouched areas run in the main full suite (owner 2026-12-20).
+merge first: pull_request → after the hold, PR shards wait (≤ MERGE_FIRST_CAP) while a merge group's shard is
+       queued for a Mac, so the group takes the next free Mac (coordinator 2026-12-21, Mac queue).
 tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
        and nothing in TRIGGERS changed from that head to the group commit (owner drain 2026-12-19; owner 2026-12-20:
        merge groups compile only, and that head's test shard compiled the same tree). main push `proof` accepts it.
@@ -149,6 +151,10 @@ QUIET, SESSION_CAP, POLL, CORE_CAP = 240, 3600, 30, 1200
 # Owner 2026-12-18 (Mac contention: a must-fix push cost a full Mac round on most PRs): wait for this head's pending
 # build critic (review.WAIT), then hold a must-fix head for its fix push, which cancels this run before any Mac.
 CRITIC_CAP, HOLD_CAP = 1800, 4500
+# Coordinator 2026-12-21 (Mac queue): merge groups gate every merge and compile in ~5 Mac-min, yet waited p90 16 min
+# (24 h to 12-21 17Z) while PR shards held 4.4 of the 5 Macs. Fresh PR shards let a queued group go first.
+MERGE_FIRST_CAP = 900
+SHARDS = ("ci-ios-test", "ci-ios-screens")
 # Coordinator 2026-12-18 (option A): the review request trails Copilot's session end (median 3.9 min, p75 8.2, max 17.5
 # over 19); with no request yet, wait up to GRACE after that end for one. Fallback to admission.settle (#419).
 GRACE = 600
@@ -192,6 +198,30 @@ def debounce(sleep=time.sleep, clock=time.monotonic):
             print("core=failed", file=output)
         return
     hold(number, os.environ.get("PR_HEAD", ""), sleep, clock)
+    merge_first(sleep, clock)
+
+
+def mac_waiting(get, events):
+    """A CI run of `events` has an iOS shard waiting for a runner. `get(path)` returns one API page."""
+    for status in ("queued", "in_progress"):
+        for run in get(f"actions/workflows/ci.yml/runs?status={status}&per_page=50")["workflow_runs"]:
+            if run["event"] in events and any(
+                    j["status"] == "queued" and j["name"] in SHARDS
+                    for j in get(f"actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]):
+                return True
+    return False
+
+
+def merge_first(sleep=time.sleep, clock=time.monotonic):
+    start = clock()
+    while clock() - start < MERGE_FIRST_CAP:
+        try:
+            if not mac_waiting(lambda path: gh(path)[0], ("merge_group",)):
+                return
+        except (KeyError, IndexError, OSError, TypeError, ValueError, subprocess.SubprocessError):
+            return
+        print("A merge group waits for a Mac; this PR's iOS shards start after it.")
+        sleep(POLL)
 
 
 def critic(number, head):

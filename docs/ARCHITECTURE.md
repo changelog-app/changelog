@@ -767,6 +767,8 @@ pending build critic (≤30 min, `review.WAIT`); must-fix → hold for the fix p
 all, then start); no request yet → wait ≤10 min after Copilot's session end for one (coordinator 2026-12-18: request
 trails the end, median 3.9 min, p75 8.2), except after the owner's one fix round (`factory-review-fix` on an earlier
 head: admission admits unreviewed, throughput review 2026-12-21 item 2); critic failed, timed out or never asked → start. Same checks on the final head and merge group.
+Then merge first (coordinator 2026-12-21, Mac queue; 24 h to 17Z: merge-group shard wait p90 16 min, PR shards held
+4.4 of 5 Macs meanwhile): while a merge group's iOS shard is queued, PR shards wait ≤15 min more (`MERGE_FIRST_CAP`).
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
 Owner test-time plan A (coordinator 2026-12-19, owner-authorized rigor change; UI tests 73 of ~94 Mac-min per round,
 run 50553359416; 24 h: PR screens 1,497 Mac-min, half not green): PR rounds always run unit and app tests; light +
@@ -786,7 +788,9 @@ Main pushes run `ci-core` + `testflight` only. Full suite (every area and mode, 
 `suite: full` (title "CI full suite") from the controller's autonomy wake (`autonomy.dispatch_full`, sweep or main CI
 wake; Actions cron is unreliable): ≥2 h after the last full run (≥6 h while `.github/factory/drain.json` exists: owner
 B, [#79 comment 7894196291](https://github.com/changelog-app/changelog/issues/79#issuecomment-7894196291)), only when main changed TRIGGERS since it, never while
-one runs; per-shard concurrency keeps one. Red full run → fix idea naming the commits since the last green run;
+one runs; per-shard concurrency keeps one. A due run waits while a PR or merge-group shard waits for a Mac, at most
+6 h past its gap (`FULL_YIELD`; it held 0.6–0.7 of 5 Macs while PR shards queued). Red full run → fix idea naming
+the commits since the last green run;
 `testflight` never waits for it.
 Light and night captures run one test per area (coordinator 2026-12-19, step 3; `AreaScreenshotTests.swift`):
 Today (with its AX5 pass), Timeline (corrections, entries, AX entries), Timers, Practice, FailedSave, Settings
