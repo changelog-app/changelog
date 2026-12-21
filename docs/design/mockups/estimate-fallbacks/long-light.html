@@ -1,0 +1,31 @@
+<!doctype html>
+<html class="light" lang="en">
+<meta charset="utf-8">
+<title>Long gaps, default interval</title>
+<link rel="stylesheet" href="../pebble.css">
+<link rel="stylesheet" href="../chrome.css">
+<link rel="stylesheet" href="sheet.css">
+<body>
+<div class="phone" style="--real: url(baseline/estimate-light-learning.png); --sheet-top: 190px">
+  <div class="real-full"></div>
+  <div class="dim"></div>
+  <main class="sheet">
+    <div class="sheet-grabber"></div>
+    <div class="sheet-close" role="button" aria-label="Close"></div>
+    <div class="sheet-title">Next feed estimate</div>
+    <div class="sheet-body">
+      <section><strong>Around 5:41 PM</strong>2:41 PM start + 3h</section>
+      <h2>Why the default 3h?</h2>
+      <article>
+        <div class="row">Feeds in 48 hours <b>8</b></div>
+        <div class="row">Typical gap <b>5h</b></div>
+        <div class="row">Extra checks above <b>4h 30min</b></div>
+      </article>
+      <p>The typical gap of 5h exceeds 4h&nbsp;30min. We counted 8 feeds. Long gaps need 10 for an estimate from recent feeds.</p>
+      <p>With fewer than 10 feeds, Automatic adds the default 3h to the latest feed start.</p>
+      <button>Estimate settings</button>
+    </div>
+  </main>
+</div>
+</body>
+</html>
