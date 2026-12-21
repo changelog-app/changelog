@@ -109,6 +109,7 @@ private struct RadialMenuControl: UIViewRepresentable {
     hold.minimumPressDuration = 0.35
     hold.allowableMovement = 10
     hold.cancelsTouchesInView = true
+    if case .action = primary { hold.delaysTouchesBegan = true }
     hold.delegate = coordinator
     hold.addTarget(coordinator, action: #selector(Coordinator.held))
     button.addGestureRecognizer(hold)
@@ -117,20 +118,14 @@ private struct RadialMenuControl: UIViewRepresentable {
 
   func updateUIView(_ button: Button, context: Context) {
     context.coordinator.update = update
-    let hold = context.coordinator.hold
-    if hold.isEnabled != canHold {
-      hold.isEnabled = canHold
-      if canHold { hold.recognizedCurrentTouch = false }
-    }
+    context.coordinator.canHold = canHold
     switch primary {
     case .menu(let menu):
       context.coordinator.primary = nil
-      hold.delaysTouchesBegan = false
       button.menu = menu
       button.showsMenuAsPrimaryAction = true
     case .action(let action):
       context.coordinator.primary = action
-      if !hold.delaysTouchesBegan { hold.delaysTouchesBegan = true }
       if button.showsMenuAsPrimaryAction { button.showsMenuAsPrimaryAction = false }
       if button.menu != nil { button.menu = nil }
     }
@@ -188,12 +183,13 @@ private struct RadialMenuControl: UIViewRepresentable {
   }
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     let hold = RadialHoldRecognizer(target: nil, action: nil)
+    var canHold = false
     var update: ((UIGestureRecognizer.State, CGPoint, CGPoint, CGRect) -> Void)?
     var primary: (() -> Void)?
 
     func activate() {
       // UIKit can deliver the primary action after the hold's release callback.
-      guard !hold.isEnabled || !hold.recognizedCurrentTouch else { return }
+      guard !hold.recognizedCurrentTouch else { return }
       primary?()
     }
 
@@ -208,6 +204,10 @@ private struct RadialMenuControl: UIViewRepresentable {
       if button.menu != nil, hold.state == .ended || hold.state == .cancelled {
         button.isContextMenuInteractionEnabled = true
       }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+      canHold
     }
 
     func gestureRecognizer(
