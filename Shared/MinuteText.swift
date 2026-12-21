@@ -16,7 +16,7 @@ enum MinuteText {
     "\(Int(max(0, now.timeIntervalSince(start)) / 60)) min"
   }
 
-  static func spokenAge(_ date: Date, now: Date) -> String {
+  static func spoken(_ date: Date, now: Date) -> String {
     let interval = now.timeIntervalSince(date)
     guard abs(interval) >= 60 else { return "just now" }
     let age = spokenDuration(Int(abs(interval) / 60))

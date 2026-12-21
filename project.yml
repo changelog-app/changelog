@@ -200,6 +200,7 @@ targets:
       - App/QuickLogStore+Loading.swift
       - App/SettingsPreferences.swift
       - App/SheetVolume.swift
+      - App/SyntheticWidget.swift
       - App/SyncConfig.swift
       - App/SyncClient.swift
       - App/Sync

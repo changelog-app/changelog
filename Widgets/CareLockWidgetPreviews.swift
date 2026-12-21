@@ -8,23 +8,12 @@
     return CareWidgetEntry(date: now, content: .ready(state.snapshot(now: now)))
   }
 
-  private func longLockPreview() -> CareWidgetEntry {
-    let now = Date.now
-    let date = now.addingTimeInterval(-1565 * 60)
-    let summary = Summary(events: [
-      CareEvent(date: date, kind: .diaper(.wet)),
-      CareEvent(date: date, kind: .bottle(amount: Volume(value: 90, unit: .milliliters))),
-    ])
-    return CareWidgetEntry(
-      date: now, content: .ready(WidgetSnapshot(summary: summary, generatedAt: now)))
-  }
-
   #Preview(as: .accessoryCircular) {
     LastFeedWidget()
   } timeline: {
     lockPreview(.idle)
     lockPreview(.running)
-    longLockPreview()
+    lockPreview(.long)
     CareWidgetEntry(date: .now, content: .emptyDemo)
     CareWidgetEntry(date: .now, content: .empty)
     CareWidgetEntry(date: .now, content: .unavailable)
@@ -35,6 +24,7 @@
   } timeline: {
     lockPreview(.idle)
     lockPreview(.running)
+    lockPreview(.long)
     CareWidgetEntry(date: .now, content: .emptyDemo)
     CareWidgetEntry(date: .now, content: .empty)
     CareWidgetEntry(date: .now, content: .unavailable)
@@ -44,7 +34,7 @@
     LastDiaperWidget()
   } timeline: {
     lockPreview(.idle)
-    longLockPreview()
+    lockPreview(.long)
     CareWidgetEntry(date: .now, content: .emptyDemo)
     CareWidgetEntry(date: .now, content: .empty)
     CareWidgetEntry(date: .now, content: .unavailable)
@@ -54,6 +44,7 @@
     LastDiaperWidget()
   } timeline: {
     lockPreview(.idle)
+    lockPreview(.long)
     CareWidgetEntry(date: .now, content: .emptyDemo)
     CareWidgetEntry(date: .now, content: .empty)
     CareWidgetEntry(date: .now, content: .unavailable)

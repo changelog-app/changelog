@@ -10,7 +10,6 @@ struct CareAccessoryFace: View {
     var glyph: String { self == .feed ? "glyph-nurse" : "glyph-diaper" }
   }
 
-  @ScaledMetric(relativeTo: .title3) private var heroScale = 1.0
   let kind: Kind
   let content: CareWidgetContent
   let now: Date
@@ -21,12 +20,19 @@ struct CareAccessoryFace: View {
     kind == .feed ? (running ?? content.snapshot?.lastFeedStart) : content.snapshot?.lastDiaper
   }
 
+  var heroValue: String? {
+    guard let date, running != nil || now.timeIntervalSince(date) >= 60 else { return nil }
+    return DayLineWindow.hero(since: date, now: now, running: running != nil)
+  }
+
+  var heroBaseSize: CGFloat { heroValue?.contains("h") == true ? 17 : 19 }
+
   var accessibilitySummary: String {
     let summary: String
     if let running {
       summary = "Feed in progress, \(MinuteText.spokenElapsed(running, now: now))."
     } else {
-      let age = date.map { MinuteText.spokenAge($0, now: now) } ?? status
+      let age = date.map { MinuteText.spoken($0, now: now) } ?? status
       summary = "\(kind.title), \(age)."
     }
     return content.practice ? "Practice. \(summary)" : summary
@@ -42,11 +48,10 @@ struct CareAccessoryFace: View {
         ZStack {
           AccessoryWidgetBackground()
           ViewThatFits {
-            stack(showGlyph: true, showCaption: true)
-            stack(showGlyph: content.practice == false, showCaption: content.practice)
-            stack(showGlyph: false, showCaption: content.practice)
+            circularContent()
+            circularContent(showGlyph: !content.practice, showCaption: content.practice)
+            circularContent(showGlyph: false, showCaption: content.practice)
           }
-          .padding(4)
         }
       }
     }
@@ -74,7 +79,9 @@ struct CareAccessoryFace: View {
     return nil
   }
 
-  private func stack(showGlyph: Bool, showCaption: Bool) -> some View {
+  func circularContent(
+    showGlyph: Bool = true, showCaption: Bool = true, heroBaseSize: CGFloat? = nil
+  ) -> some View {
     VStack(spacing: 0) {
       if showGlyph {
         Group {
@@ -92,29 +99,40 @@ struct CareAccessoryFace: View {
         }
         .frame(height: 22)
       }
-      if let date, running != nil || now.timeIntervalSince(date) >= 60 {
-        let value = DayLineWindow.hero(since: date, now: now, running: running != nil)
-        CareAccessoryHero(value: value)
+      if let value = heroValue {
+        CareAccessoryHero(value: value, baseSize: heroBaseSize ?? self.heroBaseSize)
       } else {
         Text(date.map { MinuteText.ago($0, now: now) } ?? status)
           .font(.system(.caption2, design: .rounded, weight: .bold))
           .lineLimit(1).minimumScaleFactor(0.65)
       }
+      .padding(4)
       if showCaption, let caption {
-        Text(caption)
-          .font(.system(size: 9.5 * heroScale, weight: .semibold, design: .rounded))
-          .foregroundStyle(.secondary)
+        CareAccessoryCaption(text: caption)
       }
     }
   }
 }
 
-struct CareAccessoryHero: View {
-  @ScaledMetric(relativeTo: .title3) private var scale = 1.0
-  let value: String
+private struct CareAccessoryCaption: View {
+  @ScaledMetric(relativeTo: .title3) private var size = 9.5
+  let text: String
 
   var body: some View {
-    let size = (value.contains("h") ? 17.0 : 19.0) * scale
+    Text(text)
+      .font(.system(size: size, weight: .semibold, design: .rounded))
+      .foregroundStyle(.secondary)
+  }
+}
+
+private struct CareAccessoryHero: View {
+  @ScaledMetric(relativeTo: .title3) private var scale = 1.0
+  let value: String
+  let baseSize: CGFloat
+
+  var body: some View {
+    // Keep both digit groups at full width in the circular slot as Dynamic Type grows.
+    let size = value.contains("h") ? min(baseSize * scale, 19) : baseSize * scale
     HStack(alignment: .firstTextBaseline, spacing: size * 0.14) {
       ForEach(value.split(separator: " "), id: \.self) { part in
         HStack(alignment: .firstTextBaseline, spacing: 0) {
