@@ -13,12 +13,14 @@
     "caregiver-light-home",
     "caregiver-light-invite",
     "caregiver-light-members",
-    "caregiver-light-choice"
+    "caregiver-light-choice",
+    "caregiver-light-partner-members"
   ],
   "night": [
     "caregiver-night-home",
     "caregiver-night-invite",
     "caregiver-night-members",
-    "caregiver-night-choice"
+    "caregiver-night-choice",
+    "caregiver-night-partner-members"
   ]
 }

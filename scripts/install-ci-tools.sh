@@ -7,7 +7,7 @@ work="$destination"
 
 fetch() {
   local url="$1" digest="$2" name="$3"
-  curl --fail --silent --show-error --location --retry 3 "$url" -o "$work/$name"
+  curl --fail --silent --show-error --location --retry 3 --retry-all-errors "$url" -o "$work/$name"
   printf '%s  %s\n' "$digest" "$work/$name" | sha256sum --check --status
 }
 

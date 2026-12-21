@@ -26,6 +26,8 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(refresh)
     let remove = owner.buttons["caregiverRemove"]
     waitForLabel(remove, "Remove Partner", in: owner)
+    waitForLabel(element("caregiverMemberSelf", in: owner), "Caregiver (You), Owner", in: owner)
+    waitForLabel(element("caregiverMemberPeer", in: owner), "Partner, Partner", in: owner)
     for _ in 0..<4 where !remove.isHittable { drag(scroll, from: 0.38, to: 0.72) }
     XCTAssertTrue(remove.isHittable)
     XCTAssertFalse(code.exists)
@@ -40,7 +42,16 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(guest.buttons["caregiverArchive"].isHittable)
     let choice = try capture(
       guest, scroll: guest.scrollViews.firstMatch, named: "\(prefix)-choice", palette: palette)
-    return [home, invite, members, choice]
+    tapWhenEnabled(guest.buttons["caregiverAdd"])
+    let partner = element("caregiverMemberSelf", in: guest)
+    waitForLabel(partner, "Partner (You), Partner", in: guest)
+    waitForLabel(element("caregiverMemberPeer", in: guest), "Owner, Owner", in: guest)
+    XCTAssertTrue(settled(partner))
+    XCTAssertFalse(guest.buttons["caregiverRemove"].exists)
+    let partnerMembers = try capture(
+      guest, scroll: guest.scrollViews.firstMatch, named: "\(prefix)-partner-members",
+      palette: palette)
+    return [home, invite, members, choice, partnerMembers]
   }
 
   @MainActor
