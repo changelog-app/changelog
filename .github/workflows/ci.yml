@@ -529,7 +529,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     # 45 min cut every main build since #338 (supabase-swift under CodeQL tracing): simulator 29-35 min,
     # then the device build hit the limit (runs 49952526769, 49973716778, 49987385145, 49994919553).
-    timeout-minutes: 60
+    # 75: the traced build runs 2 compiles at a time since 2026-12-21 (step below).
+    timeout-minutes: 75
     permissions:
       contents: read
       security-events: read
@@ -601,12 +602,28 @@ jobs:
           languages: swift
           build-mode: manual
       - name: Build unsigned simulator app
+        # Runs 50740704693, 50755060764: the runner stopped answering in this step (job timeout; a cancel went
+        # unacknowledged 5 min; whole log lost), ~10k app LoC after the last green traced build (17.9 min, 50419238343).
+        # Each compile pairs with a CodeQL extractor on a 3-core runner: 2 at a time. The watchdog logs disk and swap
+        # and stops the build under 3 GB free, so the runner and its log survive. Step limit < job limit: same reason.
+        timeout-minutes: 55
         run: |
           set -o pipefail
+          ( while sleep 60; do
+              free="$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 { print int($4 / 1048576) }')"
+              free="${free:-99}"
+              echo "watchdog $(date -u +%H:%M) disk_free_gb=$free swap: $(sysctl -n vm.swapusage)"
+              if (( free < 3 )); then
+                echo "::error::Under 3 GB disk free; stopping the traced build."
+                pgrep -x xcodebuild | xargs kill -INT 2>/dev/null || true
+              fi
+            done ) &
+          watchdog=$!
+          trap 'kill "$watchdog" 2>/dev/null || true' EXIT
           # Packages resolved by the device build; the traced build must not re-resolve them.
           xcodebuild -project Changelog.xcodeproj -scheme Changelog \
             -onlyUsePackageVersionsFromResolvedFile -disableAutomaticPackageResolution \
-            -sdk iphonesimulator -configuration Debug -derivedDataPath "$RUNNER_TEMP/derived" \
+            -sdk iphonesimulator -configuration Debug -derivedDataPath "$RUNNER_TEMP/derived" -jobs 2 \
             CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/simulator-build.log"
           # Tripwire: a cache that skipped a repo target would silently drop it from CodeQL.
           for target in Changelog ChangelogWidgets ChangelogControls Core; do

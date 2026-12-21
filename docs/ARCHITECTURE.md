@@ -16,7 +16,10 @@ default-setup autobuild saw only `Packages/Core` (#97). Package outputs come fro
 `actions/cache` entry (key: `Package.resolved` hash + Xcode 26.6, ~0.75–1.5 GB) saved by the
 first traced build; repo targets are purged before `codeql init` and a tripwire fails the job
 if any of Changelog, ChangelogWidgets, ChangelogControls, Core compiled no Swift file (invariant
-pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline LoC. Findings → controller
+pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline LoC; 17.9 min on 12-19 (50419238343).
+~10k LoC later the runner stopped answering mid traced build twice (50740704693, 50755060764: cancel unacknowledged
+5 min, log lost): since 2026-12-21 2 compiles at a time (`-jobs 2`), a watchdog logs disk/swap each minute and stops
+the build under 3 GB free; step 55 min < job 75. Findings → controller
 (`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
 (rule, file:line, short message; exact text verified like the canary) →
 planner → Copilot. Old Swift shadow never uploaded
