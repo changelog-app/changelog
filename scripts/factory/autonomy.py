@@ -262,15 +262,16 @@ def main_ci(event, payload):
             and done.get("event") in ("push", "workflow_dispatch"))
 
 
-# Owner B (#79 comment 7894196291): every 6 h during drain mode (~123 Mac-min a run held one of five runners all day).
-FULL_GAP, DRAIN_FULL_GAP, FULL_TITLE = timedelta(hours=2), timedelta(hours=6), "CI full suite"
+# Owner B (#79 comment 7925401172, superseding 6 h in 7894196291): every 12 h during drain mode (about -270 Mac-min/day;
+# a cross-area regression on main may go unseen up to 12 h, 18 h with FULL_YIELD).
+FULL_GAP, DRAIN_FULL_GAP, FULL_TITLE = timedelta(hours=2), timedelta(hours=12), "CI full suite"
 # Coordinator 2026-12-21 (Mac queue): the full suite held 0.6-0.7 of 5 Macs while PR shards queued (24 h to 12-21
 # 17Z). A due run waits while a PR or merge-group shard waits for a Mac, at most FULL_YIELD past its gap.
 FULL_YIELD = timedelta(hours=6)
 
 
 def dispatch_full(repo, now):
-    """Owner 2026-12-20: the full iOS suite (every area and mode, widgets) runs on main tip every 2 h (6 h while
+    """Owner 2026-12-20: the full iOS suite (every area and mode, widgets) runs on main tip every 2 h (12 h while
     `DRAIN` exists), not per merge (merge groups compile only), and only when a TRIGGERS path changed since the last
     full run. Doubt → dispatch."""
     gap = DRAIN_FULL_GAP if drain() else FULL_GAP
