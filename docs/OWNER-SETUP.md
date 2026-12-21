@@ -400,24 +400,27 @@ tracking. Adding the signing capabilities alone doesn't send journal entries.
 4. Open Email on the same page and turn it off, so nobody can sign up with an
    email address.
 
-### The practice trial (after ideas 13 and 14)
+### The practice trial (after the sharing redesign ships)
 
-Real entries stay on the phones until you finish this.
+Real entries stay on the phones. Repeat the trial on the redesigned build
+even if both phones synced on an earlier build.
 
 1. Install the latest TestFlight build on both phones.
-2. On one phone tap the gear on Today, then Caregivers > Try sharing with practice entries,
+2. On one phone tap the gear on Today, then Caregivers > Start a practice log,
    then show the code only to your partner. Anyone who sees the code can
    sign in with Apple and read the log. On the other phone, scan the code,
    sign in, enter or confirm your name, then choose Add or Archive.
-3. Work through the checklist with practice entries only: start nursing while
+3. Check that Settings and Caregivers show the other person’s name and sync status.
+   On both phones, open Caregivers > Practice journal. Start a practice feed there.
+   A feed on Today stays private. Follow the [trial checklist](sync-design.md#15-practice-trial-gate): start nursing while
    the other phone is open, locked, swiped closed, in Low Power Mode, in Sleep
    Focus and offline; switch sides; stop on either phone; stop on both while
    one is offline; run nursing and pumping together; undo a stop; delete an entry
    and undo; leave; remove; delete the shared log; delete an account.
 4. Note roughly how long the Lock Screen timer took to appear each time, and
    anything that never showed up.
-5. Tell the factory "trial passed" with your notes. That unlocks the small
-   change that turns on sharing for real entries.
+5. If the trial passes, tell the factory "trial passed" with your notes.
+   Sharing real entries needs a separate release.
 
 ### If sync stops after a quiet week
 

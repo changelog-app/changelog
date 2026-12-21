@@ -32,9 +32,9 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 | Row | ID | Chip | Subtitle | VoiceOver |
 |---|---|---|---|---|
 | Account | `settingsAccount` | `person.crop.circle` | The state's status text (section 4). While the account service loads: "Checking" | Label "Account", value = subtitle, hint "Opens account settings" |
-| Caregivers | `settingsCaregivers` | `person.2` | "Only you". With `store.syncEnabled`: "Shared with Partner (practice)" | Label "Caregivers", value = subtitle |
+| Caregivers | `settingsCaregivers` | `person.2` | [Journal, relationship and sync health](sharing-addendum.md#what-this-iphone-shares) | Label "Caregivers", value = subtitle |
 
-- **Caregivers page:** content unchanged from #380.
+- **Caregivers page:** [Sharing](sharing-addendum.md) supersedes earlier frame copy.
 - **Loading:** the app root creates the account service once so enrolled members can resume practice sync without opening Settings. Disable the Account row and Copy diagnostics until the service exists.
 
 ### About section
@@ -84,7 +84,7 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 |---|---|---|---|---|---|
 | `notConfigured` | Sync isn't set up in this build | `info.circle` | This build can't sign in. You can keep logging. Your journal is saved on this iPhone. | Nothing. No Apple button | 3 |
 | `signedOut` | Not signed in | `person.crop.circle` | You can log without an account. Signing in doesn't upload entries or turn on sharing yet. | "What an account does" info tray, then the Apple button and its caption | 4 |
-| `signedIn` | Signed in with Apple | `person.crop.circle.badge.checkmark` | Sharing with a partner comes in a later update. Until then, your entries stay on this iPhone. | The Sign out row and its caption, then the Delete account row and its caption | 7 |
+| `signedIn` | Signed in with Apple | `person.crop.circle.badge.checkmark` | Signing in doesn’t start sharing. Check Caregivers to see who shares your log. | The Sign out row and its caption, then the Delete account row and its caption | 7 |
 | `deletionRecovery(confirmed: false, canRetryRemote: true)` | Deletion not confirmed | `exclamationmark.circle` | Changelog didn't hear back from the server. You can try again or sign out on this iPhone. | Retry account deletion, Sign out on this iPhone, and (if `eraseRequested`) Erase the journal | 13 |
 | `deletionRecovery(confirmed: true, …)` | **Account deleted** (was "Local cleanup pending") | `checkmark.circle` | Finish clearing account data from this iPhone. | Clear account data, and (if `eraseRequested`) Erase the journal | 14 |
 | `deletionRecovery(confirmed: false, canRetryRemote: false)` | Deletion not confirmed | `exclamationmark.circle` | Changelog can't tell whether your account was deleted. These choices only affect this iPhone. | Clear account data, and (if `eraseRequested`) Erase the journal | 15 |
@@ -96,7 +96,7 @@ Rows in this order:
 
 | Chip | Title | Subtitle |
 |---|---|---|
-| `person.2` | Needed for sharing, later | Sharing the log with a partner comes in a later update. |
+| `person.2` | Needed for sharing | Sign in to create or join a log in Caregivers. |
 | `iphone` | Your journal stays on this iPhone | Signing out or deleting your account keeps it, unless you choose to erase it. |
 | `eye.slash` | No name or email | Changelog doesn't ask Apple for them. |
 
