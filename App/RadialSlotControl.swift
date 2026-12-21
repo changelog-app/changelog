@@ -195,12 +195,16 @@ private struct RadialMenuControl: UIViewRepresentable {
 
     @objc func held() {
       guard let button = hold.view as? UIButton else { return }
-      if hold.state == .began {
+      let frame = button.convert(button.bounds, to: nil)
+      let opening: [UIGestureRecognizer.State] = [.began, .changed, .ended]
+      if !hold.recognizedCurrentTouch, opening.contains(hold.state) {
+        // A hold judged from late, batched touches can change state twice in one delivery.
         hold.recognizedCurrentTouch = true
         if button.menu != nil { button.isContextMenuInteractionEnabled = false }
+        update?(.began, hold.origin, hold.origin, frame)
+        if hold.state == .began { return }
       }
-      update?(
-        hold.state, hold.origin, hold.location(in: nil), button.convert(button.bounds, to: nil))
+      update?(hold.state, hold.origin, hold.current, frame)
       if button.menu != nil, hold.state == .ended || hold.state == .cancelled {
         button.isContextMenuInteractionEnabled = true
       }

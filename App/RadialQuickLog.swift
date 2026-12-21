@@ -1,8 +1,6 @@
 import Core
 import SwiftUI
 import UIKit
-// swiftlint:disable:next duplicate_imports
-import UIKit.UIGestureRecognizerSubclass
 
 enum RadialSlot {
   case bottle, diaper, nursing, pump
@@ -243,19 +241,6 @@ final class RadialInteraction {
 
 extension EnvironmentValues {
   @Entry var radialInteraction: RadialInteraction?
-}
-
-final class RadialHoldRecognizer: UILongPressGestureRecognizer {
-  private(set) var origin = CGPoint.zero
-  var recognizedCurrentTouch = false
-
-  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    if state == .possible, let touch = touches.first {
-      recognizedCurrentTouch = false
-      origin = touch.location(in: nil)
-    }
-    super.touchesBegan(touches, with: event)
-  }
 }
 
 extension View {
