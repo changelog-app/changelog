@@ -170,13 +170,25 @@ def binding(entries):
     return found.pop() if len(found) == 1 else "ambiguous" if found else None
 
 
+def copilot(item):
+    """Copilot coding agent's work: Copilot authored, or the owner PAT started it (owner author, Copilot assigned; #534)."""
+    return ((item.get("user") or {}).get("id") == COPILOT_ID
+            or any((a or {}).get("id") == COPILOT_ID for a in item.get("assignees") or []))
+
+
+def copilot_pr(p, repo):
+    head = p.get("head") or {}
+    return copilot(p) and head.get("ref", "").startswith("copilot/") and \
+        (head.get("repo") or {}).get("full_name", "").lower() == repo.lower()
+
+
 def task_refs(timeline, repo):
     """Copilot PRs that referenced the task when opened. Timeline events are GitHub's and immutable; PR bodies aren't."""
     found = set()
     for e in timeline:
         src = (e.get("source") or {}).get("issue") or {}
         if (e.get("event") in ("cross-referenced", "connected") and "pull_request" in src
-                and (src.get("user") or {}).get("id") == COPILOT_ID
+                and copilot(src)
                 and (src.get("repository") or {}).get("full_name", "").lower() == repo.lower()):
             found.add(src["number"])
     return found
@@ -187,8 +199,7 @@ def task_pull(repo, task, n, pulls):
     refs = task_refs(api(f"repos/{repo}/issues/{task['number']}/timeline?per_page=100", paginate=True), repo)
     found = []
     for p in pulls:
-        if (p["user"]["id"] != COPILOT_ID or p["base"]["ref"] != "main"
-                or (p["head"]["repo"] or {}).get("full_name") != repo):
+        if not copilot_pr(p, repo) or p["base"]["ref"] != "main":
             continue
         targets = {int(m) for m in FIXES.findall(p.get("body") or "")}
         mine = p["number"] in refs or targets == {task["number"]}
@@ -376,11 +387,11 @@ def gate(read, p):
     tasks = {t for t, i in issues.items() if task_idea(i)}
     files = None
     if not bound and not tasks and not any(labels(i) & HOLD for i in issues.values()):
-        if (p.get("user") or {}).get("id") != COPILOT_ID:
+        repo = ((p.get("head") or {}).get("repo") or {}).get("full_name", "")
+        if not copilot_pr(p, repo):
             return None
         # Deny by default, whatever the body says now: a Copilot PR that referenced an open design task when it opened
         # (task timeline), or that carries a round manifest, is a design PR.
-        repo = (p["head"]["repo"] or {}).get("full_name", "")
         files = read(f"pulls/{p['number']}/files?per_page=100", pages=True)
         if not any(MANIFEST.fullmatch(f["filename"]) for f in files) and not any(
                 p["number"] in task_refs(read(f"issues/{i['number']}/timeline?per_page=100", pages=True), repo)

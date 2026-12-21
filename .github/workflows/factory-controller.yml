@@ -1088,8 +1088,10 @@ jobs:
               bound = {(int(m[1]), int(m[2])) for c in rows(f"issues/{p['number']}/comments?per_page=100")
                        if c["user"]["id"] == BOT and c["created_at"] == c["updated_at"]
                        and (m := re.search(r"<!-- factory-design-pr:v1:([1-9]\d*):([1-9]\d*) -->\Z", c["body"] or ""))}
-              if (p["state"] != "open" or p["user"]["id"] != COPILOT or p["base"]["ref"] != "main" or len(bound) != 1
-                      or idea is not None and next(iter(bound))[1] != idea):
+              # Copilot's work: Copilot authored, or the owner PAT started it (owner author, Copilot assigned; #534).
+              agent = p["user"]["id"] == COPILOT or any(a["id"] == COPILOT for a in p["assignees"])
+              if (p["state"] != "open" or not agent or not p["head"]["ref"].startswith("copilot/") or p["base"]["ref"] != "main"
+                      or len(bound) != 1 or idea is not None and next(iter(bound))[1] != idea):
                   raise ValueError("unverified design PR")
               d, n = bound.pop()
               task(d, n)

@@ -66,10 +66,12 @@ class Hub:
         self.comments.setdefault(n, []).append(row)
         return row
 
-    def pull(self, n, task, sha=SHA, rounds=None):
-        self.pulls[n] = {"number": n, "state": "open", "user": COPILOT, "body": f"Design round.\n\nFixes #{task}",
-                         "labels": [], "base": {"ref": "main"}, "head": {"sha": sha, "repo": {"full_name": REPO}},
-                         "assignees": [], "draft": True}
+    def pull(self, n, task, sha=SHA, rounds=None, user=OWNER):
+        # Real shape (#534): the owner PAT starts the session, so the owner authors the PR and Copilot is assigned.
+        self.pulls[n] = {"number": n, "state": "open", "user": user, "body": f"Design round.\n\n- Fixes #{task}",
+                         "labels": [], "base": {"ref": "main"},
+                         "head": {"sha": sha, "ref": f"copilot/fix-{n}", "repo": {"full_name": REPO}},
+                         "assignees": [OWNER, COPILOT], "draft": True}
         self.comments.setdefault(n, [])
         self.timelines[n] = [{"event": e, "performed_via_github_app": {"id": 1143301}}
                              for e in ("copilot_work_started", "copilot_work_finished")]
@@ -184,6 +186,14 @@ class DesignTests(unittest.TestCase):
         self.assertEqual([a["idea"] for a in self.reconcile()], [12, 13])
         self.assertEqual([a["idea"] for a in self.reconcile() if a["kind"] == "assign"], [12, 13])  # Retried, not new.
 
+    def test_copilot_authored_design_pr_binds_too(self):
+        self.started()
+        self.hub.pull(12, 11, rounds={1: manifest()}, user=COPILOT)
+        self.hub.pulls[12]["assignees"] = []
+        self.reconcile()
+        self.assertEqual(d.binding(self.hub.comments[12]), (11, 10))
+        self.assertTrue(any("factory-design-round:v1:10:1:12" in c["body"] for c in self.hub.comments[10]))
+
     def test_round_posts_on_the_idea_with_thumbnails_and_pings_79_once(self):
         found = self.posted()
         body = found["body"]
@@ -284,6 +294,9 @@ class DesignTests(unittest.TestCase):
         self.hub.issue(30)
         self.assertEqual(d.gate(read, pull | {"body": "Fixes #30"}), "design_scope")  # Bound PR can't retarget.
         self.assertIsNone(d.gate(read, self.hub.pulls[13] | {"body": "Fixes #30"}))  # Ordinary idea PR.
+        mine = self.hub.pulls[13] | {"assignees": [OWNER], "head": {"sha": SHA, "ref": "docs/x", "repo": {"full_name": REPO}}}
+        self.hub.files[13] = [{"filename": f"{FOLDER}/round.json", "status": "added"}]
+        self.assertIsNone(d.gate(read, mine | {"body": "Docs only."}))  # Owner's own PR, no Copilot: not a design PR.
 
     def test_task_timeline_binds_a_design_pr_whose_body_dropped_the_task(self):
         # Review: before binding, a designer PR retargeted to an ordinary issue with an App change and no manifest
@@ -300,7 +313,8 @@ class DesignTests(unittest.TestCase):
 
         self.assertIsNone(d.gate(read, pull))  # Without provenance it looks ordinary...
         self.hub.timelines[11] = [{"event": "cross-referenced", "source": {"issue": {
-            "number": 12, "pull_request": {}, "user": COPILOT, "repository": {"full_name": REPO}}}}]
+            "number": 12, "pull_request": {}, "user": OWNER, "assignees": [OWNER, COPILOT],
+            "repository": {"full_name": REPO}}}}]
         self.assertEqual(d.gate(read, pull), "design_open")  # ...the task timeline says otherwise.
         self.reconcile()
         self.assertEqual(d.binding(self.hub.comments[12]), (11, 10))
