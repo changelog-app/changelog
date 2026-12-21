@@ -99,6 +99,9 @@ fi
 if [ "$TEST_RUNNER_FRESH_WIDGET_SIMULATOR" = 1 ]; then
     echo "capture widgets" >> build-args
 fi
+if [ "$TEST_RUNNER_WIDGET_FACES" = 1 ]; then
+    echo "capture faces" >> build-args
+fi
 case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
 """,
@@ -210,19 +213,25 @@ printf '%s\\n' "$@" >> build-args
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
                 ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
-        # Night-AX first: its retry absorbs a fresh-simulator launch timeout (#214). Widgets last and once, never
-        # retried (a retry finds them placed); their SpringBoard appearance switch left later launches light.
+        # Lock Screen face labels first (review 2026-12-21 item 1; #509), retried for a fresh-simulator launch
+        # timeout (#214). Widgets last and once, never retried (a retry finds them placed); their SpringBoard
+        # appearance switch left later launches light.
         self.assertEqual(args, [
-            "appearance light", *common, f"-only-testing:{night_ax}",
+            "appearance light", *self.faces(common), *common, f"-only-testing:{night_ax}",
             "-resultBundlePath", "/runner-temp/QuickLogNightAX.xcresult", "test-without-building",
             "appearance dark", *common, *(f"-only-testing:{t}" for t in dark),
             "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
             "increase_contrast enabled", "capture increased contrast", *common, f"-only-testing:{contrast}",
             "-resultBundlePath", "/runner-temp/QuickLogContrast.xcresult", "test-without-building",
             "increase_contrast disabled", "appearance light",
-            "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests",
+            "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests/testSyntheticWidgets",
             "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
         ])
+
+    @staticmethod
+    def faces(common):
+        return ["capture faces", *common, "-only-testing:QuickLogUITests/WidgetScreenshotTests/testLockWidgetFaces",
+                "-resultBundlePath", "/runner-temp/WidgetFaces.xcresult", "test-without-building"]
 
     def test_pull_request_screens_shard_runs_its_area_share_then_widgets(self):
         # Balance (#491 round 4: 54 min of UI tests on ci-ios-test): its areas first, which also warm the simulator.
@@ -232,8 +241,8 @@ printf '%s\\n' "$@" >> build-args
         self.assertIn("QuickLogScreenshotTests/testSettingsNight", mine)
         areas = [*common, *(f"-only-testing:QuickLogUITests/{t}" for t in mine),
                  "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building"]
-        self.assertEqual(args, ["appearance light", *areas, "appearance light", "capture widgets", *common[:-3],
-                                "-only-testing:QuickLogUITests/WidgetScreenshotTests",
+        self.assertEqual(args, ["appearance light", *self.faces(common), *areas, "appearance light", "capture widgets",
+                                *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests/testSyntheticWidgets",
                                 "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building"])
         self.assertEqual(self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false"),
                          (common, ["appearance light", *areas]))
@@ -392,6 +401,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             mode = self.registry[name]
             return {"dark": "-QuickLogDark", "night-ax": "-QuickLogNightAX"}.get(
                 mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
+        if re.fullmatch(r"widget-face-lock-(feed|diaper)-.+", name):
+            return "-WidgetFaces"
         if name.startswith("widget-"):
             return "-Widget"
         if name.startswith(("quick-log-contrast-", "timeline-contrast-", "account-contrast-")):
@@ -416,7 +427,8 @@ case "$5:$7" in
 "$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogDark"|\
 "$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogContrast"|\
 "$RUNNER_TEMP/QuickLogNightAX.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogNightAX"|\
-"$RUNNER_TEMP/Widget.xcresult:$RUNNER_TEMP/quick-log-attachments-Widget") exit 0 ;;
+"$RUNNER_TEMP/Widget.xcresult:$RUNNER_TEMP/quick-log-attachments-Widget"|\
+"$RUNNER_TEMP/WidgetFaces.xcresult:$RUNNER_TEMP/quick-log-attachments-WidgetFaces") exit 0 ;;
     *) exit 1 ;;
 esac
 """)
@@ -426,7 +438,8 @@ esac
                 "ScLbtAAAAABJRU5ErkJggg=="
             )
             bundle = self.bundle
-            for suffix in ("-QuickLog", "-QuickLogNightAX", "-QuickLogDark", "-QuickLogContrast", "-Widget"):
+            for suffix in ("-QuickLog", "-QuickLogNightAX", "-QuickLogDark", "-QuickLogContrast", "-Widget",
+                           "-WidgetFaces"):
                 attachments = root / f"quick-log-attachments{suffix}"
                 attachments.mkdir()
                 by_test = {}
@@ -441,6 +454,7 @@ esac
                         "-QuickLog": f"test{self.area(name)}Light",
                         "-QuickLogNightAX": "testSyntheticQuickLogNightAX",
                         "-Widget": "testSyntheticWidgets",
+                        "-WidgetFaces": "testLockWidgetFaces",
                     }[suffix]
                     if suffix == "-QuickLog" and ("-night-" in name + "-" or self.registry.get(name) == "night"):
                         test = f"test{self.area(name)}Night"
@@ -458,7 +472,7 @@ esac
                             (attachments / e["exportedFileName"]).write_bytes(png)
                         entries[:] = stale + [{**e, "repetitionNumber": 2} for e in entries]
                 (attachments / "manifest.json").write_text(json.dumps([
-                    {"testIdentifier": f"{'WidgetScreenshotTests' if test == 'testSyntheticWidgets' else 'QuickLogScreenshotTests'}/{test}()",
+                    {"testIdentifier": f"{'WidgetScreenshotTests' if 'Widget' in test else 'QuickLogScreenshotTests'}/{test}()",
                      "attachments": entries}
                     for test, entries in by_test.items()
                 ]))
@@ -537,7 +551,7 @@ esac
                     and ("Backup" if n.startswith("backup-") else self.area(n)) in areas]
         mine, today = light_night("Settings", "Backup"), light_night("Today")
         widgets = [n for n in self.shots if n.startswith("widget-")]
-        warm = [n for n in self.shots if self.bundle(n) not in ("-QuickLog", "-Widget")]
+        warm = [n for n in self.shots if self.bundle(n) not in ("-QuickLog", "-Widget", "-WidgetFaces")]
         self.assertTrue(any(n.startswith("account-ax-") for n in mine) and any("-night" in n for n in mine))
         self.assertTrue(today and warm and widgets)
         pr = {"FULL": "", "AREAS": "Today", "screens": {"AREAS": "Backup,Settings", "WIDGETS": "true"}}

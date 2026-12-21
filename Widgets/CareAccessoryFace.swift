@@ -43,8 +43,12 @@ struct CareAccessoryFace: View {
   var body: some View {
     ZStack {
       if family == .accessoryInline {
-        Label(inlineText, image: "\(kind.glyph)-lock")
-          .accessibilityHidden(true)
+        // XCUITest still lists leaves under the root's ignored children; hide each leaf (#509).
+        Label {
+          Text(inlineText).visualOnly()
+        } icon: {
+          Image("\(kind.glyph)-lock").visualOnly()
+        }
       } else {
         ZStack {
           AccessoryWidgetBackground()
@@ -106,7 +110,7 @@ struct CareAccessoryFace: View {
         Text(date.map { MinuteText.ago($0, now: now) } ?? status)
           .font(.system(.caption2, design: .rounded, weight: .bold))
           .lineLimit(1).minimumScaleFactor(0.65)
-          .visualWidgetText()
+          .visualOnly()
       }
       if showCaption, let caption {
         CareAccessoryCaption(text: caption)
@@ -142,9 +146,9 @@ private struct CareAccessoryHero: View {
       ForEach(value.split(separator: " "), id: \.self) { part in
         HStack(alignment: .firstTextBaseline, spacing: 0) {
           Text(part.dropLast()).font(.system(size: size, weight: .bold, design: .rounded))
-            .visualWidgetText()
+            .visualOnly()
           Text(part.suffix(1)).font(.system(size: size * 0.5, weight: .bold, design: .rounded))
-            .visualWidgetText()
+            .visualOnly()
         }
       }
     }
@@ -156,7 +160,7 @@ private struct CareAccessoryHero: View {
 }
 
 extension View {
-  fileprivate func visualWidgetText() -> some View {
+  fileprivate func visualOnly() -> some View {
     accessibilityRepresentation { EmptyView() }
       .accessibilityHidden(true)
   }

@@ -221,7 +221,13 @@ the other, check its “Practice” label and feed time. Practice snapshots carr
 only, never day line marks. Disconnect the recipient and reload: only its practice
 snapshot may appear. A pump must not trigger a widget push or appear as a feed.
 
-PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
+PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
+in-app Last feed and Last diaper faces, one VoiceOver label each, every mismatch in
+one failure, 16 `widget-face-lock-{feed,diaper}-{circular,inline}-{idle,running}-{light,dark}.png`
+(throughput review 2026-12-21 item 1: #509 hit it 53–61 min in, after placement).
+Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
+SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
+hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`
 once and without retry, after night-AX (whose retry absorbs the #214 first
 launch timeout). Widgets are never placed before it. The shard signs
 the app and widget ad hoc and checks both App Group entitlements before any
@@ -666,8 +672,8 @@ completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture: PR rounds their share of touched areas, the main full suite every area; merge groups compile only) and
-`ci-ios-screens` (PR: its share of touched areas, then widgets for widget paths; `main` full suite: night-AX, dark,
-Increase Contrast, then widgets last, since its appearance switch left later launches light; never merge groups).
+`ci-ios-screens` (PR: Lock Screen face labels for widget paths, its share of touched areas, then widgets; `main` full
+suite: faces, night-AX, dark, Increase Contrast, then widgets last, since its appearance switch left later launches light; never merge groups).
 PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, DayLine, Practice, Backup on screens (~28 min),
 the rest on test with unlisted tests (~37 min); one shard held all of them in 54 min (#491 run 50627281217), and 19
 of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
