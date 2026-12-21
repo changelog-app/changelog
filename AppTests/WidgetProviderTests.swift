@@ -113,15 +113,33 @@ struct WidgetProviderTests {
     }
   }
 
+  @MainActor
+  @Test func nextFeedEstimateSurvivesTimelineBeforeAndAfterItsTime() throws {
+    let feed = CareEvent(date: now - 10 * 60, kind: .bottle(amount: nil))
+    let snapshot = WidgetSnapshot(
+      summary: Summary(events: [feed]), generatedAt: now, intervalMinutes: 180)
+    let provider = CareWidgetProvider { snapshot }
+    let entry = provider.entry(isPreview: false, now: now)
+    let estimate = now + 170 * 60
+    let later = try #require(entry.timeline.entries.first { $0.date > estimate })
+    for item in [entry, later] {
+      let face = NextFeedAccessoryFace(
+        content: item.content, now: item.date, family: .accessoryCircular)
+      #expect(face.state == .around(estimate))
+      let time = estimate.formatted(.dateTime.hour().minute())
+      #expect(face.accessibilitySummary == "Next feed estimate: around \(time).")
+    }
+  }
+
   @Test(arguments: [
-    (0.0, "just now"), (59, "just now"), (60, "1 min ago"), (8101, "2 h 15 min ago"),
-    (93_600, "26 h ago"), (93_900, "26 h 5 min ago"), (-120, "in 2 min"),
+    (0.0, "just now", "0min"), (59.0, "just now", "0min"), (60.0, "1min ago", "1min"),
+    (8101.0, "2h 15min ago", "2h 15min"), (93_600.0, "26h ago", "26h"),
+    (93_900.0, "26h 5min ago", "26h 5min"), (-120.0, "in 2min", "0min"),
   ])
-  func minuteCopy(seconds: Double, expected: String) {
-    #expect(MinuteText.ago(now.addingTimeInterval(-seconds), now: now) == expected)
-    #expect(
-      MinuteText.elapsed(now.addingTimeInterval(-seconds), now: now)
-        == "\(Int(max(0, seconds) / 60)) min")
+  func minuteCopy(seconds: Double, age: String, elapsed: String) {
+    let date = now.addingTimeInterval(-seconds)
+    #expect(MinuteText.ago(date, now: now) == age)
+    #expect(MinuteText.elapsed(date, now: now) == elapsed)
   }
 
   @Test func emptyPracticeSnapshotKeepsPracticeLabel() {

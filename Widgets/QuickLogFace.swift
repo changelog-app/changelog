@@ -120,7 +120,7 @@ struct QuickLogFace: View {
     }
     .widgetAccentable()
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(name), \(minutes(start)) elapsed")
+    .accessibilityLabel("\(name), \(MinuteText.spokenElapsed(start, now: now)) elapsed")
   }
 
   private var nursingButton: some View {
@@ -185,7 +185,7 @@ struct QuickLogFace: View {
     }
     if opensApp { return "Open Changelog, \(title)" }
     guard let start else { return speech }
-    return "\(speech), \(minutes(start))"
+    return "\(speech), \(MinuteText.spokenElapsed(start, now: now))"
   }
 
   private func buttonLabel(_ title: String, glyph: String, start: Date?) -> some View {
@@ -234,11 +234,6 @@ struct QuickLogFace: View {
         }
       }
       .widgetAccentable(stop)
-  }
-
-  private func minutes(_ date: Date) -> String {
-    let count = Int(max(0, now.timeIntervalSince(date)) / 60)
-    return count == 1 ? "1 minute" : "\(count) minutes"
   }
 
   private func summary(_ marks: [WidgetSnapshot.Mark]) -> String {

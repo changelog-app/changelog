@@ -218,7 +218,7 @@ private struct PumpStopNote: View {
     let layout =
       typeSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-    let duration = Int(max(0, end.timeIntervalSince(start)) / 60)
+    let seconds = end.timeIntervalSince(start)
     layout {
       Image(systemName: "checkmark")
         .foregroundStyle(palette.chipGlyph)
@@ -226,7 +226,9 @@ private struct PumpStopNote: View {
         .background(palette.chipFill, in: Circle())
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 4) {
-        Text("Pump saved, \(duration) min").font(Pebble.TypeStyle.rowTitle)
+        Text("Pump saved, \(DurationText.compact(seconds: seconds))")
+          .font(Pebble.TypeStyle.rowTitle)
+          .accessibilityLabel("Pump saved, \(DurationText.spoken(seconds: seconds))")
         Text("\(interval). Add the amount now or later.")
           .font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
       }

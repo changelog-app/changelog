@@ -29,12 +29,17 @@ struct EstimateDetailsCopy {
     case .learned:
       Text("Based on recent feeds.")
     case .learning:
-      Text("Using \(duration(evidence.fallbackMinutes, spoken: spoken)) as a fallback.")
+      Text("Using \(intervalText(evidence.fallbackMinutes, spoken: spoken)) as a fallback.")
     case .fixed:
-      Text("Every \(duration(evidence.fixedMinutes, spoken: spoken)), from your setting.")
+      Text("Every \(intervalText(evidence.fixedMinutes, spoken: spoken)), from your setting.")
     case nil:
       nil
     }
+  }
+
+  private func intervalText(_ minutes: Int?, spoken: Bool) -> String {
+    let minutes = minutes ?? 0
+    return spoken ? DurationText.spoken(minutes: minutes) : DurationText.compact(minutes: minutes)
   }
 
   var heading: Text {

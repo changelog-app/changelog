@@ -246,7 +246,7 @@ extension QuickLogStoreTests {
       let staleFeed = store.summary?.openNursing
       if transition != .alreadyRunning {
         let stopped = await StopNursingIntent().reply(env: env)
-        try #require(stopped == "Nursing stopped. 0 min.")
+        try #require(stopped == "Nursing stopped. 0 minutes.")
       }
       if transition != .notRunning {
         let started = await StartNursingIntent().reply(env: env)

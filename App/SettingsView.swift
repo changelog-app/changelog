@@ -135,14 +135,16 @@ struct SettingsView: View {
             title: "Feed interval", symbol: "timer",
             value: (
               intervalText(minutes),
-              minutes.map(spokenInterval)
+              minutes.map(DurationText.spoken(minutes:))
                 ?? "Automatic. \(Self.estimateExplanation)"
             ),
             selection: fixedInterval
           ) {
             Text("Automatic").tag(nil as Int?)
             ForEach(Self.intervals, id: \.self) { minutes in
-              intervalText(minutes).tag(Optional(minutes))
+              intervalText(minutes)
+                .accessibilityLabel(DurationText.spoken(minutes: minutes))
+                .tag(Optional(minutes))
             }
           }
           .accessibilityIdentifier("feedInterval")
@@ -158,18 +160,7 @@ struct SettingsView: View {
 
   private func intervalText(_ minutes: Int?) -> Text {
     guard let minutes else { return Text("Automatic") }
-    let hours = minutes / 60
-    let remainder = minutes % 60
-    if hours == 0 { return Text("\(remainder) min") }
-    if remainder == 0 { return Text("\(hours) h") }
-    return Text("\(hours) h \(remainder) min")
-  }
-
-  private func spokenInterval(_ minutes: Int) -> String {
-    let format = DateComponentsFormatter()
-    format.allowedUnits = [.hour, .minute]
-    format.unitsStyle = .full
-    return format.string(from: DateComponents(hour: minutes / 60, minute: minutes % 60)) ?? ""
+    return Text(DurationText.compact(minutes: minutes))
   }
 
   private var display: some View {

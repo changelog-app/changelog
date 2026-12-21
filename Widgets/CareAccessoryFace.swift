@@ -63,7 +63,7 @@ struct CareAccessoryFace: View {
     .foregroundStyle(.primary)
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .carePrivacy(family)
-    .accessibilityElement()
+    .accessibilityElement(children: .ignore)
     .accessibilityLabel(accessibilitySummary)
   }
 
@@ -121,13 +121,14 @@ struct CareAccessoryFace: View {
   }
 }
 
-private struct CareAccessoryCaption: View {
+struct CareAccessoryCaption: View {
   @ScaledMetric(relativeTo: .title3) private var size = 9.5
   let text: String
+  var maximumSize: CGFloat = .infinity
 
   var body: some View {
     Text(text)
-      .font(.system(size: size, weight: .semibold, design: .rounded))
+      .font(.system(size: min(size, maximumSize), weight: .semibold, design: .rounded))
       .foregroundStyle(.secondary)
       .accessibilityRepresentation { EmptyView() }
       .accessibilityHidden(true)
@@ -160,7 +161,7 @@ private struct CareAccessoryHero: View {
 }
 
 extension View {
-  fileprivate func visualOnly() -> some View {
+  func visualOnly() -> some View {
     accessibilityRepresentation { EmptyView() }
       .accessibilityHidden(true)
   }

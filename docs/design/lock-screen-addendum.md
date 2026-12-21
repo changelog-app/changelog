@@ -50,9 +50,8 @@ Extends [`pebble-spec.md`](pebble-spec.md) and [`widgets-addendum.md`](widgets-a
 - **Configuration:** `StaticConfiguration` for all four. No App Intent parameters.
 - **Tap:** opens Today (`widgetURL(CareWidgetFile.todayURL)`).
 - **Shared:** one `CareWidgetProvider`, one snapshot, one entry per minute.
-- **Every kind** adds `.pushHandler(CarePushHandler.self)`. Then:
-  - The handler stages the token when any Changelog care kind is placed. Today it checks Care times only (`Widgets/ChangelogWidget.swift`).
-  - `CareLog` reloads every care kind (`App/CareLog.swift`).
+- **Every kind** uses `.pushHandler(CarePushHandler.self)`. The handler stages the token when any care kind is placed.
+  `SnapshotPublisher` reloads every care kind (`App/CareLog.swift`).
 
 ## 3. Rendering
 
@@ -117,9 +116,11 @@ One template glyph, then §14 detail-form text:
 
 | Widget | Idle | Running |
 |---|---|---|
-| Last feed | `glyph-nurse` "2 h 5 min ago" | `glyph-nurse` "12 min feed" |
-| Last diaper | `glyph-diaper` "45 min ago" | unchanged |
-| Next feed estimate | `glyph-estimate` "around 3:36 PM" | `glyph-nurse` "12 min feed" |
+| Last feed | `glyph-nurse` "2h 5min ago" | `glyph-nurse` "12min feed" |
+| Last diaper | `glyph-diaper` "45min ago" | unchanged |
+| Next feed estimate | `glyph-estimate` "around 3:36 PM" | `glyph-nurse` "12min feed" |
+
+Inline durations use compact units (owner chat, 2026-12-21). Circular hero glyphs stay unchanged.
 
 ## 7. States
 
@@ -181,7 +182,9 @@ One template glyph, then §14 detail-form text:
   - Dark and light wallpapers; Always On; locked before Face ID.
   - The Allow Access When Locked switch off.
   - Each kind updates within seconds of a save.
-- **QATour:** `widget-lock-care-times` covers idle, running, not logged and a feed older than 12 hours. The practice probe checks the capsule and times. Add steps for the new kinds with their implementation.
+- **QATour:** `widget-lock-care-times` covers idle, running, not logged and a feed older than 12 hours. The practice probe checks the capsule and times.
+  `widget-lock-next-feed` checks both families in light and dark: around (including 170 min ahead),
+  no estimate, running, practice and unavailable.
 - **Care times evidence:** see the synthetic face captures and device checks in [`ARCHITECTURE.md`](../ARCHITECTURE.md). No "Updated" line; times visible while locked.
 
 ## 12. Frames

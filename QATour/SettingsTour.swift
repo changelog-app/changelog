@@ -189,7 +189,7 @@ extension ShippedFlowsTests {
         "Automatic explanation missing from the interval value")
       try tour.pressSettingsAction("feedInterval")
       try tour.require(app.buttons["Automatic"])
-      try tour.press(app.buttons["2 h 30 min"])
+      try tour.press(app.buttons["2 hours 30 minutes"])
       try tour.check(
         (interval.value as? String)?.contains("Estimates the next feed") == false,
         "Automatic explanation still spoken after fixed override")
@@ -206,8 +206,7 @@ extension ShippedFlowsTests {
       try tour.reveal([around])
       try tour.check(around.label.hasPrefix("Next feed estimate: around "), "Estimate is not on")
       try tour.check(
-        around.label.contains("Every 2 hours")
-          && around.label.contains("30 minutes, from your setting"),
+        around.label.contains("Every 2 hours 30 minutes, from your setting"),
         "Feed interval did not persist")
     }
   }

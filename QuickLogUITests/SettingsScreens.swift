@@ -187,7 +187,7 @@ extension QuickLogScreenshotTests {
       drag(settings, from: 0.65, to: 0.45)
     }
     XCTAssertTrue(app.buttons["settingsLogButtons"].isHittable)
-    XCTAssertEqual(shortcuts.value as? String, "5, 15, 30 min ago. Ring on.")
+    XCTAssertEqual(shortcuts.value as? String, "5 minutes, 15 minutes, 30 minutes ago. Ring on.")
     let mode = palette.rawValue
     let overview = try capture(
       app, scroll: settings, named: "settings-customize-\(mode)", palette: palette)

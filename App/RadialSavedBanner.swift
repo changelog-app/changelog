@@ -26,9 +26,11 @@ struct RadialReceipt {
     }
   }
 
-  func detail(entry: TimelineEntry?) -> String {
+  func detail(entry: TimelineEntry?, spoken: Bool = false) -> String {
     let time = event.date.formatted(date: .omitted, time: .shortened)
-    let ago = minutes == 0 ? "" : ", \(minutes) min ago"
+    let age =
+      spoken ? DurationText.spoken(minutes: minutes) : DurationText.compact(minutes: minutes)
+    let ago = minutes == 0 ? "" : ", \(age) ago"
     switch event.kind {
     case .bottle(let amount, _): return amount.map { "\(volume($0)) at \(time)" } ?? "At \(time)"
     case .nursingStart(let side):
@@ -37,8 +39,10 @@ struct RadialReceipt {
     case .pump: return "Ended \(time)"
     case .nursingStop, .pumpStop:
       if let entry {
-        let duration = max(0, Int(event.date.timeIntervalSince(entry.value.date) / 60))
-        return "Ended \(time), \(duration) min"
+        let seconds = event.date.timeIntervalSince(entry.value.date)
+        let duration =
+          spoken ? DurationText.spoken(seconds: seconds) : DurationText.compact(seconds: seconds)
+        return "Ended \(time), \(duration)"
       }
       return "Ended \(time)"
     default: return "At \(time)\(ago)"
@@ -46,7 +50,7 @@ struct RadialReceipt {
   }
 
   var announcement: String {
-    minutes == 0 ? "\(title)." : "\(title), \(minutes) minutes ago."
+    minutes == 0 ? "\(title)." : "\(title), \(DurationText.spoken(minutes: minutes)) ago."
   }
 
   var entryID: UUID {
@@ -82,6 +86,7 @@ struct RadialSavedBanner: View {
         Text(receipt.detail(entry: entry))
           .font(Pebble.TypeStyle.bannerSubtitle)
           .foregroundStyle(palette.textSecondary)
+          .accessibilityLabel(receipt.detail(entry: entry, spoken: true))
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       if let entry {

@@ -150,7 +150,7 @@ SF Pro Rounded everywhere: apply `.fontDesign(.rounded)` once at the root. Use t
 | `timelineElapsed` | 22/28 | Bold | `.title2.bold().monospacedDigit()` | "8m 42s elapsed" in the Timeline running row |
 | `cardTitle` / `rowTitle` | 17/22 | Semibold | `.headline` | "Nursing, left side", "Bottle, 120 mL" |
 | `rowTitleTimeline` | 16/20 | Semibold | `.callout.weight(.semibold)` | Timeline row titles |
-| `rowSubtitle` | 15/20 | Medium | `.subheadline.weight(.medium)` | "2 h 5 min ago, by Partner", card status line. The mockup uses 14; use the text style |
+| `rowSubtitle` | 15/20 | Medium | `.subheadline.weight(.medium)` | "2h 5min ago, by Partner", card status line. The mockup uses 14; use the text style |
 | `rowSubtitleTimeline` | 13/16 | Medium | `.footnote.weight(.medium)` | "by Partner", running-row status |
 | `rowTrailingTime` | 15/20 | Semibold | `.subheadline.weight(.semibold).monospacedDigit()` | "1:56 PM" on Timeline rows |
 | `sectionHeader` | 12/15 | Semibold | `.caption.weight(.semibold)`, `.textCase(.uppercase)`, `.tracking(0.6)` | "AFTERNOON" |
@@ -275,8 +275,8 @@ Top to bottom inside a `ScrollView`, 16 pt side margins:
      - Leading, filling the space: the status line "Started 2:32 PM by you. Synced." (`rowSubtitle`, `textSecondary`, up to 2 lines).
      - Trailing: "Switch to right" (raised capsule, 44 tall), or "Set side" if no side is set.
 3. **Record tray** (recessed, radius 34). Two rows:
-   - Bottle: chip with the bottle glyph, "Bottle, 120 mL" (`rowTitle`), "2 h 5 min ago, by Partner" (`rowSubtitle`), and a trailing `chevron.right` in `textSecondary`.
-   - Diaper: the same layout, "Diaper, wet", "45 min ago, by Partner".
+   - Bottle: chip with the bottle glyph, "Bottle, 120 mL" (`rowTitle`), "2h 5min ago, by Partner" (`rowSubtitle`), and a trailing `chevron.right` in `textSecondary`.
+   - Diaper: the same layout, "Diaper, wet", "45min ago, by Partner".
    - Tapping a row opens that entry for editing.
 4. **Log buttons**, pinned with `.safeAreaInset(edge: .bottom)` so they stay 24 pt above the tab bar. Three equal raised buttons, 106 tall, 12 apart, each a glyph above a label:
    - **Bottle** (bottle glyph).
@@ -290,10 +290,10 @@ The content scrolls under the log buttons. There are no other bottom controls on
 - At AX1–AX5, put log buttons before Last feed. Keep at least one button tappable without scrolling.
 - The running card becomes a **Last feed** card (recessed, same size):
   - Header: chip and "Last feed".
-  - Time since the feed ended: "Ended 12 min ago".
-  - Duration and side: "3 min, nursing, right side". For feeds shorter than a minute, use "under 1 min".
+  - Time since the feed ended: "Ended 12min ago".
+  - Duration and side: "3min, nursing, right side". Below 60 seconds, show "under 1min" and speak "under 1 minute".
   - Status line: "At 3:20 AM."
-  - For a bottle, show "Logged 12 min ago" before the amount and bottle type.
+  - For a bottle, show "Logged 12min ago" before the amount and bottle type.
   - VoiceOver reads the time ago before the duration or amount.
 - The **Nursing** button offers Left, Right, Both, and No side before starting the timer.
 - **Estimate box**, after the record tray:
@@ -325,10 +325,10 @@ Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
 3. **Estimate box.** The same as Today, without the footnote line.
 4. **Day summary** (`meta`, `textSecondary`):
    - Line 1: "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress." At night: "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
-   - Line 2: a sync icon and "All entries synced, 1 min ago", or "1 entry waiting to sync: the feed in progress".
+   - Line 2: a sync icon and "All entries synced, 1min ago", or "1 entry waiting to sync: the feed in progress".
 5. **One record tray** (recessed, radius 34) holding:
    - Section headers ("AFTERNOON", "MORNING", or at night "AFTER MIDNIGHT", "SUNDAY EVENING").
-   - Rows, newest first: a 34 pt chip, title (`rowTitleTimeline`, for example "Diaper, wet" or "Nursing, right, 14 min"), "by Partner" or "by you" (`rowSubtitleTimeline`), and a trailing time "1:56 PM" (`rowTrailingTime`, `textSecondary`). Rows open the editor on tap.
+   - Rows, newest first: a 34 pt chip, title (`rowTitleTimeline`, for example "Diaper, wet" or "Nursing, right, 14min"), "by Partner" or "by you" (`rowSubtitleTimeline`), and a trailing time "1:56 PM" (`rowTrailingTime`, `textSecondary`). Rows open the editor on tap.
 6. **Bottom accessory** (see section 11).
 
 Section rules:
@@ -528,8 +528,8 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
   - "Started 3:06 AM by you. Couldn't sync. Tap to retry."
 - Side pill: "Set side" when no side is set; "Switch to right" / "Switch to left" otherwise.
 - Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
-- Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2 h 5 min ago, by Partner"; "45 min ago, by you".
-- Idle card: "Last feed"; "Ended 12 min ago"; "3 min, nursing, right side"; "At 3:20 AM." Use "under 1 min" for a duration below 60 seconds.
+- Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2h 5min ago, by Partner"; "45min ago, by you".
+- Idle card: "Last feed"; "Ended 12min ago"; "3min, nursing, right side"; "At 3:20 AM." Show "under 1min" below 60 seconds.
 - Log buttons: "Bottle", "Nursing", "Diaper".
 
 **Estimate**
@@ -547,10 +547,10 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Show the validation message beside the fields before saving: future time, end before start, or overlapping feeds.
 - "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
 - "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
-- "All entries synced, 1 min ago"
+- "All entries synced, 1min ago"
 - "1 entry waiting to sync: the feed in progress"
 - "2 entries couldn't sync. Tap to retry."
-- Rows: "Diaper, wet" + "by Partner"; "Nursing, right, 14 min" + "by you"; "Bottle, 90 mL" + "by Partner".
+- Rows: "Diaper, wet" + "by Partner"; "Nursing, right, 14min" + "by you"; "Bottle, 90 mL" + "by Partner".
 
 **Banners**
 - Saved: "Feed saved" / "Waiting to sync with Partner". Other entries: "Wet diaper saved", "Bottle saved". After sync confirms: "Synced with Partner".
@@ -562,8 +562,9 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Growth: "No measurements yet."
 
 **Formatting rules**
-- Running durations: "8m 42s". Past durations: "14 min", "2 h 5 min".
-- "Ago" values: "45 min ago", "2 h 5 min ago", "just now" under 1 minute.
+- Timer styles stay unchanged: "8m 42s" on Today and Timeline; system clock in Live Activities.
+- Duration text uses whole minutes: "14min", "2h 5min" (owner chat, 2026-12-21).
+- "Ago" values: "45min ago", "2h 5min ago", "just now" under 1 minute. VoiceOver speaks full units.
 - Clock times use the user's locale (`Date.FormatStyle`), for example "2:32 PM".
 - Attribution: "by you" for this phone's caregiver, and the partner's display name for the other. The mockups use the placeholder "Partner". "By" means who logged the entry, not who fed or changed the baby.
 
@@ -632,7 +633,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 
 - **Saving:** the app, Siri, Action button, Control Center and Quick log widget use the same save function. Care times is read-only. Quick log refreshes after verification without a banner. In the app, the banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
 - **Sync states,** always in words:
-  - "Synced" (or "All entries synced, 1 min ago").
+  - "Synced" (or "All entries synced, 1min ago").
   - "Waiting to sync".
   - "Couldn't sync. Tap to retry."
   - Never say the partner has seen something.
