@@ -101,6 +101,7 @@ if [ "$TEST_RUNNER_FRESH_WIDGET_SIMULATOR" = 1 ]; then
 fi
 case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
+case " $* " in *QuickLogUnit.xcresult*) [ -z "$UNIT_FAILS" ] || exit 65 ;; esac
 """,
                 "codesign": '#!/bin/sh\n[ "$1" = --verify ] && printf "verify %s\\n" "${2##*/}" >> build-args\n',
             }.items():
@@ -181,11 +182,20 @@ printf '%s\\n' "$@" >> build-args
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
                 ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
+        units = ["CoreAppTests", "ControlIntentTests", "ControlIntentAppTests"]
+        # Unit tests alone first (review 2026-12-21 item 3): a Swift Testing failure ends the shard before UI tests.
+        unit = [*common, *(f"-only-testing:{t}" for t in units),
+                "-resultBundlePath", "/runner-temp/QuickLogUnit.xcresult", "test-without-building"]
         self.assertEqual(args, [
-            "appearance light", *common, f"-skip-testing:{night_ax}",
+            "appearance light", *unit, *common, *(f"-skip-testing:{t}" for t in units), f"-skip-testing:{night_ax}",
             *(f"-skip-testing:{t}" for t in dark), f"-skip-testing:{contrast}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
         ])
+        image = phone("iPhone 17", 1)
+        result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
+                                              UNIT_FAILS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(failed[-len(unit) - 1:], ["appearance light", *unit])
 
     def test_pull_request_round_skips_the_tests_of_areas_its_paths_leave_out(self):
         # Owner test-time plan A (coordinator 2026-12-19): unit and app tests always; only changed areas capture.

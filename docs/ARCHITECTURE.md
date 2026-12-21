@@ -726,6 +726,9 @@ mode's shots from all its area tests; dark, night-AX and contrast stay one test 
 Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
 stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
 shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair.
+`ci-ios-test` runs unit targets (CoreAppTests, ControlIntentTests, ControlIntentAppTests) alone first, same build,
+boot and retry: a red unit pass, Swift Testing included, ends the shard in minutes (throughput review 2026-12-21 item 3;
+run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.
 Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed its iOS round
 (`ci-ios-test` + gate) and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`;
 that head's test shard compiled the same tree). Main-push `proof` accepts the same. 12-18/19: ~12 Mac-min per group,

@@ -18,6 +18,7 @@ night_ax_test=$suite/testSyntheticQuickLogNightAX
 dark_tests=("$suite/testSyntheticQuickLogDark" "$suite/testBackupExportDark" "$suite/testBackupRestoreDark"
             "$suite/testBackupHuckleberryDark")
 contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
+unit_tests=(CoreAppTests ControlIntentTests ControlIntentAppTests)
 sets_dir="${BASH_SOURCE[0]%/*}/screenshot-sets"
 
 bundles() {
@@ -124,7 +125,12 @@ run_shard() {
   # Night runs here: with both night tests in screens, #333 run 49835436960 took test 15.5 min, screens 27.9;
   # widgets add ~1.5 min (#313 run 49762571216).
   if [[ "$shard" == test ]]; then
-    local skips=("$night_ax_test" "${dark_tests[@]}" "$contrast_test") name
+    # Unit tests alone first (throughput review 2026-12-21, item 3): a failure ends the shard in minutes. Run
+    # 50705471833: CoreAppTests' Swift Testing failure printed at 01:31, UI tests ran on to 02:03 (xcfail reads XCTest
+    # lines only). Unit tests already ran first in the one call, so the UI tests' simulator state is unchanged.
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${unit_tests[@]/#/-only-testing:}" \
+      -resultBundlePath "$RUNNER_TEMP/QuickLogUnit.xcresult" test-without-building
+    local skips=("${unit_tests[@]}" "$night_ax_test" "${dark_tests[@]}" "$contrast_test") name
     while IFS= read -r name; do skips+=("QuickLogUITests/$name"); done < <(unselected_tests)
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${skips[@]/#/-skip-testing:}" \
       -skip-testing:QATour -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
@@ -317,7 +323,9 @@ copy() {
 }
 
 failures() {
-  for bundle in $(bundles "$1"); do
+  local unit=""
+  [[ "$1" != test ]] || unit=QuickLogUnit
+  for bundle in $unit $(bundles "$1"); do
     if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
       xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
         --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures
