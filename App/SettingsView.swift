@@ -25,6 +25,7 @@ struct SettingsView: View {
   let focusEstimate: Bool
 
   @Environment(\.dismiss) private var dismiss
+  @Environment(PracticeLiveSync.self) private var live
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
   @AccessibilityFocusState private var estimateFocused: Bool
@@ -254,7 +255,7 @@ struct SettingsView: View {
           .accessibilityIdentifier("versionFooter")
         infoRow("Account", symbol: "person.crop.circle", value: accountStatus)
           .accessibilityIdentifier("diagnosticsAccount")
-        infoRow("Sync", symbol: "arrow.triangle.2.circlepath", value: syncStatus)
+        infoRow("Sync", symbol: "arrow.triangle.2.circlepath", value: sharingStatus.aboutHealth)
           .accessibilityIdentifier("diagnosticsSync")
         if let date = lastBackupSharedAt {
           infoRow(
@@ -283,8 +284,14 @@ struct SettingsView: View {
 extension SettingsView {
   private var accountStatus: String { account.service?.state.statusText ?? "Checking" }
 
+  private var sharingStatus: SharingStatus {
+    account.caregiverFlow?.displayStatus(live: live)
+      ?? SharingStatus(phase: .opening, roster: nil, diagnostics: nil)
+  }
+
   private var accountAndSharing: some View {
-    SettingsTray(title: "Account and sharing") {
+    let status = sharingStatus
+    return SettingsTray(title: "Account and sharing") {
       settingsLink("Account", subtitle: accountStatus, symbol: "person.crop.circle") {
         if let service = account.service {
           AccountScreen(account: service, busy: $accountBusy)
@@ -294,23 +301,14 @@ extension SettingsView {
       .accessibilityHint("Opens account settings")
       .accessibilityIdentifier("settingsAccount")
 
-      settingsLink(
-        "Caregivers",
-        subtitle: store.syncEnabled ? "Shared with Partner (practice)" : "Only you",
-        symbol: "person.2"
-      ) {
+      settingsLink("Caregivers", subtitle: status.value, symbol: "person.2") {
         if let flow = account.caregiverFlow {
           CaregiversScreen(flow: flow)
-        } else {
-          SettingsPage(title: "Caregivers") {
-            if store.syncEnabled {
-              Text("You and Partner share this practice journal. Your own journal stays separate.")
-            } else {
-              Text("Sharing isn't available for this journal.")
-            }
-          }
         }
       }
+      .disabled(account.caregiverFlow == nil)
+      .accessibilityValue(status.spokenValue)
+      .modifier(SharingAnnouncement(status: status))
       .accessibilityIdentifier("settingsCaregivers")
     }
   }
@@ -323,31 +321,11 @@ extension SettingsView {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
   }
 
-  private var syncStatus: String {
-    guard store.syncEnabled else { return "Off" }
-    return switch store.aggregateSyncStatus {
-    case .synced: "Synced"
-    case .waiting: "Waiting to sync"
-    case .failed: "Couldn’t sync"
-    case nil: "Status unavailable"
-    }
-  }
-
   private func copyDiagnostics() {
     guard let state = account.service?.state else { return }
-    let sync: DiagnosticsReport.SyncState =
-      if store.syncEnabled {
-        switch store.aggregateSyncStatus {
-        case .synced: .synced
-        case .failed: .failed
-        case .waiting, nil: .waiting
-        }
-      } else {
-        .off
-      }
     let report = DiagnosticsReport(
       version: version, build: build, iOSVersion: UIDevice.current.systemVersion,
-      syncState: sync, backupShared: lastBackupSharedAt != nil, account: state)
+      syncState: sharingStatus.reportState, backupShared: lastBackupSharedAt != nil, account: state)
     UIPasteboard.general.setItems(
       [["public.utf8-plain-text": report.text]],
       options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(600)])

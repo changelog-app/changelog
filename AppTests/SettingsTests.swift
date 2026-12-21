@@ -4,6 +4,32 @@ import Observation
 import Testing
 
 @MainActor
+struct SharingDiagnosticsTests {
+  @Test func exportIncludesOnlyTheSharedHealthWord() {
+    let roster = [
+      SharingStatus.Member(displayName: "Robin", isSelf: true, isOwner: true),
+      SharingStatus.Member(displayName: "Sage", isSelf: false, isOwner: false),
+    ]
+    let status = SharingStatus(
+      phase: .active, roster: roster,
+      diagnostics: SyncDiagnostics(lastSync: .now, status: .synced))
+    #expect(status.value.contains("Sage"))
+    let report = DiagnosticsReport(
+      version: "1", build: "2", iOSVersion: "27", syncState: status.reportState,
+      backupShared: false, account: .signedIn)
+    #expect(
+      report.text == """
+        App version: 1
+        Build: 2
+        iOS version: 27
+        Sync state: synced
+        Last backup shared: no
+        account: signedIn
+        """)
+  }
+}
+
+@MainActor
 struct SettingsTests {
   @Test func automaticStartsWithoutWritingAndKeepsFixedChoice() throws {
     let suite = UUID().uuidString

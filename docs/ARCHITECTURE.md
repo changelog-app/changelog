@@ -121,7 +121,10 @@ show who logged each entry and whether its upload was confirmed.
 Each phone keeps its journal. In a configured build the owner or active
 caregiver who finishes joining can log a synthetic practice entry. Foreground
 sync subscribes to inserts, catches up missed pages and uploads pending lines.
-Caregivers shows sync status and diagnostics. Practice event inserts enqueue
+`CaregiverFlow` combines membership and in-memory roster with `PracticeLiveSync`
+diagnostics for the same account, log and enrollment. Core `SharingStatus` feeds
+Settings, Caregivers and About. Copy diagnostics exports only the sync word.
+Today's journal session supplies none of this status. Practice event inserts enqueue
 silent pushes for the other caregiver's devices. A wake runs catch-up before
 writing a separate, times-only practice snapshot in the App Group and reloading the widget.
 Widget pushes also ask WidgetKit to reload Care times without opening the app.
