@@ -6,7 +6,7 @@ require "yaml"
 # Roles pin a model family; `families` holds each family's pinned version (owner 2026-12-17: always latest; the
 # daily resolver bumps it). Workflows must match the resolved models.
 module FactoryModels
-  ROLES = %w[planner plan_critic threat_detection implementer implementer_sensitive build_critic dependabot qa_agent qa_judge].freeze
+  ROLES = %w[planner plan_critic threat_detection implementer implementer_sensitive build_critic dependabot qa_agent qa_judge designer].freeze
   # Cross-family pairs: Opus plans, Astra attacks the plan; GPT builds, Sonnet critiques the build. No cheap tiers.
   FAMILIES = {
     "opus" => /\Aclaude-opus-\d+(?:\.\d+)*\z/, "sonnet" => /\Aclaude-sonnet-\d+(?:\.\d+)*\z/,

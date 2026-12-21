@@ -10,7 +10,7 @@ from scripts.factory.planner import (
     ACTION_BOT_ID, InvalidPlan, PlanReason, admitted_issue, check_plan, form_requires_decision, parse_comment,
     repository, retry_actor, retry_context, revision, verify_comment,
 )
-from scripts.factory.planner_recovery import retry
+from scripts.factory.planner_recovery import DESIGN_FIRST, defer_to_design, deferred, retry
 from scripts.factory.watchdog import api, run, write_json
 
 
@@ -98,9 +98,18 @@ def main():
             comments = api(f"repos/{repository()}/issues/{issue_number}/comments?per_page=100", paginate=True)
             retry(repository(), issue, comments, error.reason.value, write_json)
         return 1
+    critic = "ok" if critic_ran(comment["body"]) else "skipped"
+    if deferred(issue, plan):
+        # No input marker, no plan:posted: the route publishes nothing and the planner runs again after the design.
+        verify_comment(api(comment_path), issue_number)
+        defer_to_design(comment_path, f"repos/{repository()}/issues/{issue_number}/labels", plan, write_json)
+        output(decision_needed="false", critic=critic)
+        return 0
     output(decision_needed=str(plan.decision_needed).lower(), title_hash=expected[0], input_hash=expected[1],
-           critic="ok" if critic_ran(comment["body"]) else "skipped")
+           critic=critic)
     return 0
+
+
 
 
 def critic_ran(body):

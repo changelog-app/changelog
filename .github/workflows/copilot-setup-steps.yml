@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/copilot-setup-steps.yml, scripts/install-ci-tools.sh]
+    paths: [.github/workflows/copilot-setup-steps.yml, scripts/install-ci-tools.sh, scripts/design/**]
   pull_request:
-    paths: [.github/workflows/copilot-setup-steps.yml, scripts/install-ci-tools.sh]
+    paths: [.github/workflows/copilot-setup-steps.yml, scripts/install-ci-tools.sh, scripts/design/**]
 
 permissions: {}
 
@@ -31,6 +31,31 @@ jobs:
           echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
           runtime_lib="$(swiftc -print-target-info | jq -r '.paths.runtimeLibraryPaths[0]')"
           echo "LINUX_SOURCEKIT_LIB_PATH=$runtime_lib/../.." >> "$GITHUB_ENV"
+      # Designer role (owner 2026-12-21, ADR 0020): HTML mockups render on Linux with headless Chrome. Apple's SF
+      # fonts install outside the checkout; their license covers mockups only: never commit, cache or upload them.
+      # Setup runs before the agent firewall, so the download happens here. Failure → fallback font, never red.
+      - name: Install SF fonts for design mockups
+        timeout-minutes: 8
+        run: bash scripts/design/fonts.sh
+      - name: Check headless Chrome
+        run: |
+          if ! { command -v google-chrome || command -v chromium || command -v chromium-browser; }; then
+            sudo apt-get install -y -qq chromium-browser
+          fi
+      - name: Render the sample mockup
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 scripts/design/render.py scripts/design/sample.html
+          mkdir -p "$RUNNER_TEMP/design-proof"
+          mv scripts/design/sample.png "$RUNNER_TEMP/design-proof/sample-linux.png"
+      # The rendered PNG only (synthetic page); no font file leaves the runner.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: design-render-proof
+          path: ${{ runner.temp }}/design-proof/sample-linux.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify agent checks
         if: github.event_name == 'pull_request'
         env:
