@@ -341,9 +341,16 @@ class RedMainTests(unittest.TestCase):
         self.assertFalse(a.main_ci("workflow_run", {"workflow_run": done | {"event": "pull_request"}}))
         self.assertFalse(a.main_ci("issues", {"workflow_run": done}))
 
-    def dispatch(self, runs, files=(), status="ahead", held=None):
+    def dispatch(self, runs, files=(), status="ahead", held=None, waiting=None):
         sent = []
         def api(path, **_):
+            if "/workflows/ci.yml/runs?status=" in path:
+                if isinstance(waiting, Exception):
+                    raise waiting
+                busy = "status=in_progress" in path and waiting
+                return {"workflow_runs": [{"id": 5, "event": waiting}] if busy else []}
+            if path.endswith("/actions/runs/5/jobs?per_page=100"):
+                return {"jobs": [{"name": "ci-ios-screens", "status": "queued"}]}
             if "/workflows/ci.yml/runs?" in path:
                 self.assertIn("branch=main&event=workflow_dispatch", path)
                 return {"workflow_runs": list(runs)}
@@ -375,6 +382,15 @@ class RedMainTests(unittest.TestCase):
         self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at="2026-12-16T05:59:00Z")], *changed), dispatched)
         nightly = ci_run(2, SHA_C, display_title="CI")
         self.assertEqual(self.dispatch([nightly, ci_run(1, SHA_A, created_at=old)], ["App/A.swift"]), dispatched)
+        # Coordinator 2026-12-21 (Mac queue): a due run yields while PR or merge-group shards wait for a Mac, ≤ 6 h.
+        app = ["App/QuickLogView.swift"]
+        for event in ("pull_request", "merge_group"):
+            self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], app, waiting=event), (None, []))
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], app, waiting="push"), dispatched)
+        late = "2026-12-16T03:59:00Z"  # 8 h before NOW: gap 2 h + FULL_YIELD 6 h.
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=late)], app, waiting="pull_request"), dispatched)
+        self.assertEqual(self.dispatch([], waiting="pull_request"), dispatched)  # Never ran.
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], app, waiting=OSError("api")), dispatched)
         workflow = load_workflow(WORKFLOWS / "ci.yml")
         self.assertEqual(workflow["true"]["workflow_dispatch"]["inputs"]["suite"]["options"], ["nightly", "full"])
         self.assertEqual(workflow["run-name"], f"${{{{ inputs.suite == 'full' && '{a.FULL_TITLE}' || '' }}}}")

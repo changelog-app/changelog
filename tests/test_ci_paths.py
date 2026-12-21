@@ -227,6 +227,8 @@ class DebounceTests(unittest.TestCase):
             clock[0] += seconds
         pages = iter(timelines)
         def gh(path):
+            if path.startswith("actions/workflows/ci.yml/runs?status="):
+                return [{"workflow_runs": []}]  # No merge group waits for a Mac.
             self.assertEqual(path, "issues/7/timeline?per_page=100")
             page = next(pages)
             if isinstance(page, Exception):
@@ -254,8 +256,44 @@ class DebounceTests(unittest.TestCase):
         self.assertEqual(step["run"], "python3 -I scripts/ci_paths.py debounce")
         self.assertEqual(step["if"], "github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'")
         self.assertEqual(step["id"], "debounce")
-        self.assertGreater(job["timeout-minutes"] * 60,
-                           ci_paths.QUIET + ci_paths.SESSION_CAP + ci_paths.CORE_CAP + ci_paths.HOLD_CAP + 60)
+        self.assertGreater(job["timeout-minutes"] * 60, ci_paths.QUIET + ci_paths.SESSION_CAP + ci_paths.CORE_CAP
+                           + ci_paths.HOLD_CAP + ci_paths.MERGE_FIRST_CAP + 60)
+
+    def test_pr_shards_let_a_queued_merge_group_take_the_next_mac(self):
+        # Coordinator 2026-12-21 (Mac queue): merge groups waited p90 16 min while PR shards held 4.4 of 5 Macs.
+        def get(jobs):
+            def page(path):
+                if "runs?status=in_progress" in path:
+                    return {"workflow_runs": [{"id": 8, "event": "pull_request"}, {"id": 9, "event": "merge_group"}]}
+                if "runs?status=queued" in path:
+                    return {"workflow_runs": []}
+                return {"jobs": jobs[path.split("/")[2]]}
+            return page
+        queued = {"8": [{"name": "ci-ios-test", "status": "queued"}],
+                  "9": [{"name": "ci-ios-test", "status": "queued"}, {"name": "paths", "status": "completed"}]}
+        self.assertTrue(ci_paths.mac_waiting(get(queued), ("merge_group",)))
+        started = queued | {"9": [{"name": "ci-ios-test", "status": "in_progress"}]}
+        self.assertFalse(ci_paths.mac_waiting(get(started), ("merge_group",)))  # A PR shard queued doesn't count.
+        self.assertTrue(ci_paths.mac_waiting(get(started), ("pull_request", "merge_group")))
+        other = {"8": [{"name": "testflight", "status": "queued"}], "9": []}
+        self.assertFalse(ci_paths.mac_waiting(get(other), ("pull_request", "merge_group")))
+        def run(states):
+            clock, sleeps, states, state = [0.0], [], iter(states), ["started"]
+            def sleep(seconds):
+                sleeps.append(seconds)
+                clock[0] += seconds
+            def gh(path):
+                if "runs?status=queued" in path:  # Each poll starts here.
+                    state[0] = next(states, "started")
+                if isinstance(state[0], Exception):
+                    raise state[0]
+                return [get(queued if state[0] == "queued" else started)(path)]
+            with patch.object(ci_paths, "gh", gh):
+                ci_paths.merge_first(sleep, lambda: clock[0])
+            return sleeps
+        self.assertEqual(run(["queued", "queued", "started"]), [ci_paths.POLL, ci_paths.POLL])
+        self.assertEqual(sum(run(["queued"] * 10_000)), ci_paths.MERGE_FIRST_CAP)  # Never past the cap.
+        self.assertEqual(run([ValueError("api")]), [])  # Doubt: start the shards.
 
     def test_must_fix_head_holds_the_shards_for_its_fix_push(self):
         # Owner 2026-12-18: on most PRs the critic's must-fix push cost a full Mac round; now it is the first one.
@@ -315,6 +353,8 @@ class DebounceTests(unittest.TestCase):
             def gh(path):
                 if path.startswith("issues/7/timeline"):
                     return [list(timeline)]
+                if path.startswith("actions/workflows/ci.yml/runs?status="):
+                    return [{"workflow_runs": []}]
                 self.assertEqual(path, "actions/runs/9/attempts/2/jobs?per_page=100")
                 state = states.pop(0) if len(states) > 1 else states[0]
                 if isinstance(state, Exception):
