@@ -69,14 +69,16 @@ extension WidgetScreenshotTests {
         ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
         + widgetFaceArguments("idle", mode: mode) + ["-qaWidgetPrivacy", "YES"]
       app.launch()
-      for state in ["idle", "running"] {
+      for state in ["idle", "running", "practice"] {
         let face = element("widget-lock-\(state)", in: app)
         XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
-        let feed = state == "idle" ? "Last feed 2 h 5 min ago" : "Feed started 12 min ago"
-        let expected = "Updated 2:41 PM \(feed) Diaper 45 min ago"
-        XCTAssertEqual(
-          face.label.components(separatedBy: .alphanumerics.inverted).filter { !$0.isEmpty },
-          expected.components(separatedBy: .alphanumerics.inverted).filter { !$0.isEmpty })
+        let feed =
+          state == "running" ? "Feed in progress, 12 minutes" : "Last feed 2 hours 5 minutes ago"
+        let times = "\(feed). Last diaper 45 minutes ago."
+        let feeds = state == "running" ? 6 : 5
+        let history = "Last 12 hours: \(feeds) feeds and 5 diapers."
+        let expected = state == "practice" ? "Practice. \(times)" : "\(times) \(history)"
+        XCTAssertEqual(face.label, expected)
         let attachment = XCTAttachment(screenshot: face.screenshot())
         attachment.name = "widget-face-lock-\(state)-\(mode)"
         attachment.lifetime = .keepAlways

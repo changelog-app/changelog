@@ -14,6 +14,18 @@ struct DayLineWindowTests {
     #expect(window.fraction(for: now - 86_400) == 0)
   }
 
+  @Test(arguments: [
+    (WidgetSnapshot.Mark.Kind.nursing, 11.5),
+    (WidgetSnapshot.Mark.Kind.bottle, 11.5),
+    (WidgetSnapshot.Mark.Kind.diaper, 24.5),
+  ])
+  func lockScreenPlacesFeedAndDiaperOnOppositeLanes(
+    kind: WidgetSnapshot.Mark.Kind, expectedY: Double
+  ) {
+    let lane = DayLineWindow.Lane(kind: kind)
+    #expect(lane.center(axis: 18, radius: 3.3, lift: 3.2) == expectedY)
+  }
+
   @Test func quickLogFiltersHistoryAndEstimateBeforeProjection() {
     let window = DayLineWindow(now: now, quickLog: true)
     #expect(window.fraction(for: now) == 6.0 / 7)

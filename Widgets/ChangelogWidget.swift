@@ -50,9 +50,9 @@ private struct CareWidgetView: View {
 }
 
 #if DEBUG
-  private func previewEntry(_ state: SyntheticWidget) -> CareWidgetEntry {
+  private func previewEntry(_ state: SyntheticWidget, practice: Bool = false) -> CareWidgetEntry {
     let now = Calendar.current.date(bySettingHour: 14, minute: 41, second: 0, of: .now) ?? .now
-    return CareWidgetEntry(date: now, content: .ready(state.snapshot(now: now)))
+    return CareWidgetEntry(date: now, content: .ready(state.snapshot(now: now, practice: practice)))
   }
 
   #Preview(as: .systemSmall) {
@@ -77,6 +77,15 @@ private struct CareWidgetView: View {
     previewEntry(.idle)
     previewEntry(.running)
     previewEntry(.dense)
+  }
+
+  #Preview(as: .accessoryRectangular) {
+    ChangelogWidget()
+  } timeline: {
+    previewEntry(.idle)
+    previewEntry(.running)
+    CareWidgetEntry(date: .now, content: .empty)
+    previewEntry(.idle, practice: true)
   }
 
   #Preview("Quick log", as: .systemSmall) {

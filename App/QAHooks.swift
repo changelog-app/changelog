@@ -25,9 +25,11 @@
       Group {
         if UserDefaults.standard.bool(forKey: "qaWidgetPrivacy") {
           VStack(spacing: 24) {
-            lockFace(.idle, updated, "idle")
-            lockFace(.both, updated, "running")
             let idle = SyntheticWidget.idle.snapshot(now: updated)
+            let practice = SyntheticWidget.idle.snapshot(now: updated, practice: true)
+            lockFace(idle, updated, "idle")
+            lockFace(SyntheticWidget.both.snapshot(now: updated), updated, "running")
+            lockFace(practice, updated, "practice")
             face(.ready(idle), updated, .systemSmall, "small")
           }
           .redacted(reason: .privacy)
@@ -44,10 +46,9 @@
       .preferredColorScheme(appearance == "light" ? .light : .dark)
     }
 
-    private func lockFace(_ fixture: SyntheticWidget, _ now: Date, _ state: String) -> some View {
+    private func lockFace(_ snapshot: WidgetSnapshot, _ now: Date, _ state: String) -> some View {
       CareWidgetFace(
-        content: .ready(fixture.snapshot(now: now)), now: now, family: .accessoryRectangular,
-        palette: palette
+        content: .ready(snapshot), now: now, family: .accessoryRectangular, palette: palette
       )
       .frame(width: 160, height: 68)
       .padding()

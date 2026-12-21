@@ -13,6 +13,19 @@ public struct DayLineWindow: Sendable {
     min(1, max(0, date.timeIntervalSince(start) / end.timeIntervalSince(start)))
   }
 
+  public enum Lane: Double, CaseIterable, Sendable {
+    case feed = -1
+    case diaper = 1
+
+    public init(kind: WidgetSnapshot.Mark.Kind) {
+      self = kind == .diaper ? .diaper : .feed
+    }
+
+    public func center(axis: Double, radius: Double, lift: Double) -> Double {
+      axis + rawValue * (radius + lift)
+    }
+  }
+
   /// Reserve the full “now” label first. Place hours from left to right without scaling them.
   public static func hourLabelLeft(
     center: Double, width: Double, plotWidth: Double, nowFrame: ClosedRange<Double>,
