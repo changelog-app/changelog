@@ -80,7 +80,7 @@ struct CareAccessoryFace: View {
   }
 
   func circularContent(
-    showGlyph: Bool = true, showCaption: Bool = true, heroBaseSize: CGFloat? = nil
+    showGlyph: Bool = true, showCaption: Bool = true
   ) -> some View {
     VStack(spacing: 0) {
       if showGlyph {
@@ -100,7 +100,7 @@ struct CareAccessoryFace: View {
         .frame(height: 22)
       }
       if let value = heroValue {
-        CareAccessoryHero(value: value, baseSize: heroBaseSize ?? self.heroBaseSize)
+        CareAccessoryHero(value: value, baseSize: heroBaseSize)
       } else {
         Text(date.map { MinuteText.ago($0, now: now) } ?? status)
           .font(.system(.caption2, design: .rounded, weight: .bold))
@@ -132,7 +132,7 @@ private struct CareAccessoryHero: View {
 
   var body: some View {
     // Keep both digit groups at full width in the circular slot as Dynamic Type grows.
-    let size = value.contains("h") ? min(baseSize * scale, 19) : baseSize * scale
+    let size = value.contains("h") ? min(baseSize * scale, baseSize) : baseSize * scale
     HStack(alignment: .firstTextBaseline, spacing: size * 0.14) {
       ForEach(value.split(separator: " "), id: \.self) { part in
         HStack(alignment: .firstTextBaseline, spacing: 0) {

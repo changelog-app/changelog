@@ -220,6 +220,8 @@ targets:
       - Widgets/CarePushHandler.swift
       - Widgets/CareWidgetPrivacy.swift
       - Shared/CareDayLine.swift
+      - App/Assets.xcassets
+      - Shared/LockGlyphs.xcassets
       - AppTests
     dependencies:
       - package: Core

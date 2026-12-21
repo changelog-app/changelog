@@ -18,14 +18,11 @@ struct CareAccessoryFaceTests {
           kind: kind, content: content, now: now, family: .accessoryCircular)
         #expect(face.heroValue == "26h 05m")
         #expect(face.heroBaseSize == 17)
-        for baseSize: CGFloat? in [nil, 19] {
-          let host = UIHostingController(
-            rootView: face.circularContent(heroBaseSize: baseSize)
-              .fixedSize().dynamicTypeSize(typeSize))
-          let size = host.sizeThatFits(in: circle)
-          #expect(size.width > 0 && size.width <= circle.width)
-          #expect(size.height > 0 && size.height <= circle.height)
-        }
+        let host = UIHostingController(
+          rootView: face.circularContent().fixedSize().dynamicTypeSize(typeSize))
+        let size = host.sizeThatFits(in: circle)
+        #expect(size.width > 0 && size.width <= circle.width, "\(kind): \(size)")
+        #expect(size.height > 0 && size.height <= circle.height, "\(kind): \(size)")
       }
     }
 
