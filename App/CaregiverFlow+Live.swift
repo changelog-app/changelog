@@ -41,6 +41,8 @@ extension CaregiverFlow {
     // Hide the ended enrollment even if another operation must finish before cleanup.
     endedMembership = member
     eligibleMembership = nil
+    roster = nil
+    invite = nil
     if busy {
       await refresh()
       return

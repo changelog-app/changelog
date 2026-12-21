@@ -76,12 +76,12 @@ extension CaregiverFlow {
       try self.check(scope)
       if status == .owner {
         self.page = .owner
-        try await self.updateRoster(scope, record)
       } else {
         let summary = try await journal.joinSummary()
         try self.check(scope)
         self.page = .joined(count: summary.count, conflicts: conflicts)
       }
+      try await self.refreshRoster(scope, record)
     }
   }
 
@@ -97,11 +97,12 @@ extension CaregiverFlow {
         try await scope.client.leave(logID: record.logID, joinID: enrollment)
       case (.delete, .owner):
         try await scope.client.deleteLog(logID: record.logID)
-      case (.remove(let target), .owner) where self.members.contains(target):
+      case (.remove(let target), .owner)
+      where self.roster?.contains(where: { $0.removalTarget == target }) == true:
         try await scope.client.removeMember(
           logID: record.logID, userID: target.id, joinID: target.joinID)
         try self.check(scope)
-        try await self.updateRoster(scope, record)
+        try await self.refreshRoster(scope, record)
         return
       default: throw MembershipError.forbidden
       }
@@ -114,6 +115,8 @@ extension CaregiverFlow {
   }
 
   func endSharing(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
+    roster = nil
+    invite = nil
     endedMembership = binding(scope, old)
     eligibleMembership = nil
     // A cold push must not restore this enrollment while teardown is suspended.
@@ -131,18 +134,60 @@ extension CaregiverFlow {
     page = .ended
   }
 
-  func updateRoster(_ scope: Scope, _ record: CaregiverMembershipRecord) async throws {
-    let active = try await scope.client.activeMembers(logID: record.logID)
+  func showStatus(_ scope: Scope, _ record: CaregiverMembershipRecord) async throws {
+    let status = try await scope.client.membership(logID: record.logID)
     try check(scope)
-    showMembers(active)
+    isOwner = status == .owner
+    switch status {
+    case .owner where record.wasOwner == true:
+      enableSync(scope, record)
+      page = .owner
+      try await refreshRoster(scope, record)
+    case .pending:
+      roster = nil
+      eligibleMembership = nil
+      page = .opening
+    case .active, .owner: try await showActive(scope, record)
+    case .none:
+      try await endSharing(scope, record)
+    }
   }
 
-  private func showMembers(_ active: [PendingCaregiver]) {
-    if active.contains(where: { !members.contains($0) }) { invite = nil }
-    members = active
+  func refreshRoster(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
+    let start = revision
+    let active: [RosterEntry]
+    do {
+      active = try await scope.client.roster(logID: old.logID)
+    } catch {
+      try check(scope)
+      guard revision == start, record == old, endedMembership != binding(scope, old) else { return }
+      roster = nil
+      if case MembershipError.forbidden = error {
+        if busy {
+          try await endSharing(scope, old)
+        } else {
+          await run("Couldn’t finish ending sharing. Refresh to try again.") {
+            try await self.endSharing(scope, old)
+          }
+        }
+      }
+      return
+    }
+    try check(scope)
+    guard revision == start, record == old, endedMembership != binding(scope, old) else { return }
+    guard active.contains(where: { $0.id == scope.user && $0.joinID == old.joinID }) else {
+      roster = nil
+      invite = nil
+      eligibleMembership = nil
+      page = .opening
+      return
+    }
+    if active.contains(where: { !$0.isSelf && roster?.contains($0) != true }) { invite = nil }
+    roster = active
   }
 
   func checkMembership() async {
+    if accountChanged { reset() }
     guard !busy, !checkingMembership, let user = currentUser else { return }
     if case .opening = page {
       await refresh()
@@ -165,12 +210,11 @@ extension CaregiverFlow {
           try await self.endSharing(scope, old)
         }
       } else if status == .pending {
+        roster = nil
         eligibleMembership = nil
         page = .opening
-      } else if status == .owner {
-        let active = try await scope.client.activeMembers(logID: old.logID)
-        guard unchanged() else { return }
-        showMembers(active)
+      } else if old.completed || old.wasOwner == true {
+        try await refreshRoster(scope, old)
       }
       if unchanged(), message == failure { message = nil }
     } catch {

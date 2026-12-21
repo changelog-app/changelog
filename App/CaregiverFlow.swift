@@ -23,7 +23,14 @@ final class CaregiverFlow {
   private let prepareSharing: PrepareSharing
   private let client: (any MembershipClient)?
   private var journal: Journal?
-  var record: CaregiverMembershipRecord?
+  var record: CaregiverMembershipRecord? {
+    didSet {
+      if oldValue?.logID != record?.logID || oldValue?.joinID != record?.joinID {
+        roster = nil
+        invite = nil
+      }
+    }
+  }
   var recordedUser: UUID?
   private var scannedCode: String?
   private var needsRefresh = false
@@ -35,8 +42,8 @@ final class CaregiverFlow {
   var disconnectingUser: UUID?
   var endedMembership: LiveMembership?
   var invite: MembershipInvite?
-  private(set) var isOwner = false
-  var members: [PendingCaregiver] = []
+  var isOwner = false
+  var roster: [RosterEntry]?
   var sharingEnded = false
   var enrollment: UUID? { record?.joinID }
   var page = Page.opening
@@ -211,7 +218,7 @@ final class CaregiverFlow {
       value = cached
     } else {
       eligibleMembership = nil
-      members = []
+      roster = nil
       invite = nil
       // Only the creating device can skip the local history choice.
       value = CaregiverMembershipRecord(
@@ -245,25 +252,7 @@ extension CaregiverFlow {
     return lines
   }
 
-  func showStatus(_ scope: Scope, _ record: CaregiverMembershipRecord) async throws {
-    let status = try await scope.client.membership(logID: record.logID)
-    try check(scope)
-    isOwner = status == .owner
-    switch status {
-    case .owner where record.wasOwner == true:
-      enableSync(scope, record)
-      try await updateRoster(scope, record)
-      page = .owner
-    case .pending:
-      eligibleMembership = nil
-      page = .opening
-    case .active, .owner: try await showActive(scope, record)
-    case .none:
-      try await endSharing(scope, record)
-    }
-  }
-
-  private func showActive(_ scope: Scope, _ saved: CaregiverMembershipRecord) async throws {
+  func showActive(_ scope: Scope, _ saved: CaregiverMembershipRecord) async throws {
     var value = saved
     let journal = try selectedJournal()
     let receipt = try await journal.joinReceipt(logID: value.logID, joinID: value.joinID)
@@ -281,7 +270,7 @@ extension CaregiverFlow {
       enableSync(scope, value)
       if isOwner {
         page = .owner
-        try await updateRoster(scope, value)
+        try await refreshRoster(scope, value)
         return
       }
     } else {
@@ -295,6 +284,7 @@ extension CaregiverFlow {
       page =
         value.completed
         ? .joined(count: summary.count, conflicts: receipt?.conflictCount) : .choice(summary)
+      if value.completed { try await refreshRoster(scope, value) }
     }
   }
 
@@ -321,7 +311,7 @@ extension CaregiverFlow {
     record = nil
     recordedUser = nil
     isOwner = false
-    members = []
+    roster = nil
     sharingEnded = false
     invite = nil
     scannedCode = nil
