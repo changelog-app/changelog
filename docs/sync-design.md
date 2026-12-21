@@ -397,8 +397,12 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
   for this nonce and practice flag. A new enrollment gets a new join receipt.
 - Migration activates existing `pending` rows. Keep `approve_member` for old
   clients; already active memberships return `22023`. Unexpected `pending`
-  allows refresh only, never Add/Archive or uploads. Owners refresh the
-  active roster to see new members. Remove matches the displayed enrollment.
+  allows refresh only, never Add/Archive or uploads.
+- `log_roster(log_id, practice)` requires active membership in the matching log.
+  Return active accounts with display name and role, owner first. Only the owner
+  gets other members’ join IDs from this RPC. Remove matches the displayed enrollment.
+  Keep names in memory only. Direct table reads stay unchanged
+  ([choice B](https://github.com/changelog-app/changelog/issues/517#issuecomment-7906722967)).
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
   `(hlc_w, hlc_c)` is greater than stored.
 - `register_widget_key(device_id, key_hash)`: own device.
