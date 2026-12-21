@@ -228,7 +228,7 @@ struct CareShortcutsTests {
       #expect(summary.openPump != nil)
       let single = try await StopTimerIntent().reply(env: env) { throw CancellationError() }
       #expect(single.hasPrefix("Pumping stopped."))
-      #expect(single.hasSuffix(" min. Add the amount in Changelog."))
+      #expect(single.hasSuffix(" minutes. Add the amount in Changelog."))
       #expect(!single.contains("this iPhone"))
     }
   }
