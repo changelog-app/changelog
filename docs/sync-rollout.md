@@ -9,9 +9,9 @@
 - Every idea: synthetic data only; "Saved" only after the verified local write;
   no new third-party SDK except `supabase-swift` (idea 6); Core stays
   framework-free.
-- After ideas 13 and 14: the owner runs the two-phone practice trial (§15). Then
-  a one-line follow-up idea, "Turn on sharing for real entries", flips
-  `SyncPolicy.realDataEnabled`. It is blocked by the owner's "trial passed" note.
+- After ideas 13 and 14 and the [sharing redesign](design/sharing-addendum.md):
+  owner repeats the two-phone practice trial (§15). Keep `SyncPolicy.realDataEnabled`
+  false until a fresh pass. Launch separately with real transport and no trial controls.
 
 ## 1. Prove Supabase can send Apple pushes
 

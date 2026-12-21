@@ -8,8 +8,9 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 **Status: confirmed by the owner 2026-12-19.** Variant B "Grouped trays". Decisions are in section 1.
 
 **Rollout:** Grouped trays shipped in #459. Customize uses radial quick log.
-Sync with caregivers waits for the
-[two-phone trial and real-entry sharing](../sync-rollout.md).
+[Sharing](sharing-addendum.md) supersedes earlier mockup copy for Account and sharing.
+[Owner picks S1–S4](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900)
+put the practice switch in the redesign, before real-entry sharing.
 
 **Mockups:** in `mockups/settings/`. iPhone 17 Pro, 402 × 874 pt at 3x. "Whole page" frames are scroll captures, taller than the screen. Synthetic data only: 9:41 AM (light, dark), 3:12 AM (night); not signed in; sync off; estimate on, automatic; night palette automatic; mL and kg, cm; version 1.0 (1423).
 
@@ -43,7 +44,7 @@ Settings stays a sheet opened by Today's gear: inline title "Settings", Done (`s
 
 | Section header | Rows | Footnote |
 |---|---|---|
-| ACCOUNT AND SHARING | Account, Caregivers, Sync with caregivers | none |
+| ACCOUNT AND SHARING | Account, Caregivers, Sync practice entries (Sync with caregivers at launch) | none |
 | NEXT FEED ESTIMATE (`settingsEstimate`) | Show next feed estimate; Feed interval (only while on) | Only while Feed interval is Automatic |
 | CUSTOMIZE | Log buttons, Time shortcuts | none |
 | DISPLAY | Night palette | none |
@@ -133,8 +134,8 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Row | ID | Trailing | Subtitle or value | Behavior |
 |---|---|---|---|---|
 | Account | `settingsAccount` | Disclosure | Account status text | Unchanged |
-| Caregivers | `settingsCaregivers` | Disclosure | Sync off: "Only you" (was "Only you, on this iPhone"). Sync on: "Shared with Partner (practice)" | Unchanged page |
-| Sync with caregivers | `syncEnabled` (new) | Switch | Off: "This iPhone only". On: the §16 sync word: "Synced", "Waiting to sync", "Couldn't sync" | See below |
+| Caregivers | `settingsCaregivers` | Disclosure | “Practice · Shared with Sage · Synced” during trial. “Shared with Sage · Synced” at launch. | Mirror [Caregivers status](sharing-addendum.md#what-this-iphone-shares), including pending and ended states |
+| Sync practice entries / Sync with caregivers | `syncEnabled` (new) | Switch | Trial: “Today stays private”. Launch: “This iPhone only” when off, “Turning off ends sharing” when on | See below |
 | Show next feed estimate | `estimateEnabled` | Switch | none | Today's "Turn it on in Settings" still scrolls to `settingsEstimate` and focuses this switch |
 | Feed interval | `feedInterval` | Value menu | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h | Default Automatic (#453). Shown only while the estimate is on. Footnote only while Automatic |
 | Log buttons | `settingsLogButtons` (new) | Disclosure | Shown buttons in order: "Bottle, Diaper, Nursing, Pump" | Section 7 |
@@ -156,7 +157,8 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 
 - **Off** (default, [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md)): entries stay on this iPhone. No account needed.
 - **On:** entries sync through Supabase. If not signed in, push the Account page instead of turning on. The switch turns on only after sign-in and sync setup succeed.
-- **Off while sharing** (owner choice A): works like Leave. Show a confirmation first. After it, both phones keep everything logged so far, and nothing new syncs. Reuse the Leave flow from #408. #408 defines Leave for a non-owner; give the log's owner the same outcome.
+- **Trial:** “Sync practice entries” controls the separate practice journal only. Never reuse its opt-in at launch.
+- **Off while sharing:** confirm first. Partner leaves on all their devices (#408). Owner ends sharing for everyone without deleting the log (S4 B). Requires server support before enabling owner Off. Each device keeps its entries. Wait for confirmation before showing Off.
 - **Store:** `store.syncEnabled` is derived today. A user switch needs a stored preference; the implementation PR picks the key. Check ADR 0002 before adding it.
 
 ### Feed interval storage
@@ -250,7 +252,7 @@ Test at AX5 on the smallest supported iPhone.
 |---|---|---|---|
 | Section header | Header text | | `.isHeader` |
 | Disclosure row | Title | Subtitle | Button. Account keeps hint "Opens account settings" |
-| Sync | "Sync with caregivers" | System on/off | Hint while off: "This iPhone only" |
+| Sync | Visible switch label for this journal | System on/off | Trial: “Today stays private”. Launch while off: “This iPhone only” |
 | Show next feed estimate | Title | System on/off | |
 | Feed interval | "Feed interval" | "Automatic. Estimates the next feed from the last 48 hours of feed logs." or "3 hours" | Hide the footnote element so it isn't read twice |
 | Night palette | "Night palette" | "Automatic, 10 PM to 6 AM", "On" or "Off" | |
@@ -308,15 +310,15 @@ No new colors. The switch reuses existing tokens (section 5). The implementation
 | Where | String |
 |---|---|
 | Headers | "Account and sharing", "Next feed estimate", "Customize", "Display", "Units", "Data", "About" (rendered uppercase) |
-| Sync | "Sync with caregivers"; "This iPhone only" |
-| Caregivers, sync off | "Only you" |
+| Sync | Trial: “Sync practice entries”. Launch: “Sync with caregivers” |
+| Caregivers, no enrollment | “Practice · Not sharing · Not started” or “This iPhone only · Sync off” |
 | Estimate | "Show next feed estimate", "Feed interval", "Automatic", "Estimates the next feed from the last 48 hours of feed logs." |
 | Customize | "Log buttons", "Time shortcuts", "5, 15, 30 min ago. Ring on." |
 | Log buttons page | "Preview", "Shown on Today", "Hidden", "Hidden buttons also leave the Quick log widget. Timeline and Siri can still log them." |
 | Time shortcuts page | "Shortcuts", "Shortcut 1", "5 min ago", "Used by the time ring. Sorted shortest first.", "Long-press", "Time ring", "Hold a log button to pick a time" |
 | About | "Version", "Account", "Sync", "Off", "Last backup", "Copy diagnostics", "Copied" |
 
-The Sync off-while-sharing confirmation reuses the #408 Leave copy.
+Partner Off reuses #408 Leave copy. Owner Off uses [End sharing](sharing-addendum.md#turning-off).
 
 ## 12. Tests and QA tour
 
