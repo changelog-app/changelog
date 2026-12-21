@@ -33,6 +33,9 @@ public actor InMemorySyncHub {
     func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
       try await hub.remove(logID, phone, userID, joinID)
     }
+    func endSharing(logID: UUID) async throws {
+      try await hub.endSharing(logID, phone)
+    }
     func deleteLog(logID: UUID) async throws {
       try await hub.delete(logID, phone)
     }
@@ -41,6 +44,7 @@ public actor InMemorySyncHub {
   public nonisolated let logID: UUID
   private let owner: UUID
   private var members: [UUID: UUID]
+  private var ended = false
   private enum Fault: Error { case unavailable, invalidLine, invalidCursor }
   private var lines: [String] = []
   private var ids: Set<UUID> = []
@@ -64,7 +68,7 @@ public actor InMemorySyncHub {
   public func failNextCatchUp() { catchUpFault = true }
 
   private func status(_ log: UUID, _ phone: UUID) -> MembershipStatus {
-    guard log == logID, members[phone] != nil else { return .none }
+    guard !ended, log == logID, members[phone] != nil else { return .none }
     return phone == owner ? .owner : .active
   }
 
@@ -82,15 +86,22 @@ public actor InMemorySyncHub {
     members[target] = nil
   }
 
+  private func endSharing(_ log: UUID, _ caller: UUID) throws {
+    guard log == logID, caller == owner, members[owner] != nil else {
+      throw SyncFailure.unauthorized
+    }
+    ended = true
+  }
+
   private func delete(_ log: UUID, _ caller: UUID) throws {
-    guard status(log, caller) == .owner else { throw SyncFailure.unauthorized }
+    try endSharing(log, caller)
     members.removeAll()
     lines.removeAll()
     ids.removeAll()
   }
 
   private func upload(_ incoming: [String], _ caller: UUID) throws -> Set<UUID> {
-    guard members[caller] != nil else { throw SyncFailure.unauthorized }
+    guard !ended, members[caller] != nil else { throw SyncFailure.unauthorized }
     if uploadFault {
       uploadFault = false
       throw Fault.unavailable
@@ -104,7 +115,7 @@ public actor InMemorySyncHub {
   }
 
   private func catchUp(after cursor: SyncCursor?, _ caller: UUID) throws -> SyncBatch {
-    guard members[caller] != nil else { throw SyncFailure.unauthorized }
+    guard !ended, members[caller] != nil else { throw SyncFailure.unauthorized }
     if catchUpFault {
       catchUpFault = false
       throw Fault.unavailable

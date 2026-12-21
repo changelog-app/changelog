@@ -86,6 +86,7 @@ public protocol LiveSyncTransport: SyncTransport {
 }
 
 extension LiveSyncTransport {
+  public func endSharing(logID: UUID) async throws { throw SyncFailure.unauthorized }
   public func upload(_ lines: [String]) async throws -> Set<UUID> { throw SyncFailure.unauthorized }
   public func catchUp(after cursor: SyncCursor?) async throws -> SyncBatch {
     throw SyncFailure.unauthorized

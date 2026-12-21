@@ -28,9 +28,14 @@ extension SupabaseSyncTransport {
     }
   }
 
+  func endSharing(logID: UUID) async throws {
+    guard logID == scope.logID else { throw SyncFailure.unauthorized }
+    try await authenticated(scope: scope) { try await endpoint($0).endSharing(logID: logID) }
+  }
+
   func deleteLog(logID: UUID) async throws {
     guard logID == scope.logID else { throw SyncFailure.unauthorized }
-    try await request(scope: scope) { try await endpoint($0).deleteLog(logID: logID) }
+    try await authenticated(scope: scope) { try await endpoint($0).deleteLog(logID: logID) }
   }
 }
 

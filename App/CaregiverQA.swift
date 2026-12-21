@@ -188,6 +188,10 @@
       try await phone.removeMember(logID: logID, userID: userID, joinID: joinID)
     }
 
+    func endSharing(logID: UUID) async throws {
+      try await phone.endSharing(logID: logID)
+    }
+
     func deleteLog(logID: UUID) async throws {
       try await phone.deleteLog(logID: logID)
     }

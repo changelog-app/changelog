@@ -240,7 +240,7 @@ legacy `null` shows no attribution. "By" means who logged it.
   keeps the shared log.
 - Owner Off ([S4 B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900)):
   confirm End sharing. Stop future sync for everyone. Keep the server log
-  and all local copies. Requires a new server route (§7). Never invoke Delete.
+  and all local copies. Call `end_sharing` (§7), never Delete.
 - Delete shared log (owner): deletes the log row (cascades). Other phones show
   "Sharing ended. Entries stay on this iPhone." Any caregiver can start a new log
   from their copy.
@@ -261,6 +261,7 @@ create table logs (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users on delete cascade,
   practice boolean not null default false,
+  ended_at timestamptz,
   created_at timestamptz not null default now()
 );
 create table members (
@@ -358,7 +359,7 @@ RLS enabled on every table. Helper `is_member(log uuid) returns boolean`
 
 | Table | Select | Insert | Update | Delete |
 |---|---|---|---|---|
-| `logs` | `is_member(id)` | via RPC only | none | owner |
+| `logs` | `is_member(id)` or owner | via RPC only | `end_sharing` only | owner |
 | `members` | `is_member(log_id)` or own row | via RPC only | own `display_name` (column grant) | non-owner row: self or log owner |
 | `invites` | none | via RPC only | none | none |
 | `events` | `is_member(log_id)` | `is_member(log_id)` and `created_by = auth.uid()` | none | none |
@@ -405,10 +406,22 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 
 Leave, removal and log deletion use table DELETE policies, not RPCs
 ([owner choice A](https://github.com/changelog-app/changelog/issues/282#issuecomment-7751066215)).
-Current server supports only [explicit owner deletion](https://github.com/changelog-app/changelog/issues/286#issuecomment-7751063411).
-Before enabling owner Off, add a separate owner-only operation that ends
-sharing without deleting the log. Old devices and outstanding invites must
-not restore access. Verify the outcome after a lost reply. See [S4](design/sharing-addendum.md#turning-off).
+Keep [explicit owner deletion](https://github.com/changelog-app/changelog/issues/286#issuecomment-7751063411)
+separate from [Owner Off (#79 S4 B)](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900).
+
+`end_sharing(log_id, practice)` locks the matching owner's log or fails with `42501`.
+It sets `ended_at`, expires unused invites and marks every membership `pending`,
+including the owner's. The status constraint allows only `active` and `pending`.
+On ended logs, `membership_status` returns `removed` for everyone. No event or
+summary access, widget reads or push eligibility. Retry after a lost reply:
+the RPC returns the original `ended_at`. `removed` alone cannot confirm end.
+
+End is final. Invite creation, preview, redemption and legacy approval lock
+the log and reject ended logs. Retire both recovery bindings so the same
+journal can start or join a new log without restoring the old membership.
+The owner can still select the log row for `DELETE ... RETURNING`.
+Keep the log and events until the owner deletes the log or their account
+([#518 choice A](https://github.com/changelog-app/changelog/issues/518#issuecomment-7906721756)).
 
 ## 8. Realtime and transport
 
