@@ -1,0 +1,432 @@
+"""Designer rounds (owner 2026-12-21, ADR 0020): routing, role assignment, round posting, owner-only approval."""
+
+import base64
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import unittest
+from unittest.mock import patch
+
+from scripts.design import pebble_css
+from scripts.factory import assignment, design as d, planner_recovery
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "example/changelog"
+BOT = {"id": 41898282, "login": "github-actions[bot]"}
+OWNER = {"id": 123, "login": "fixture-owner"}
+OTHER = {"id": 456, "login": "someone"}
+COPILOT = {"id": 198982749, "login": "Copilot"}
+SHA = "c" * 40
+FORM = ("### Problem\nx\n### Desired outcome\nx\n### Acceptance criteria\nx\n### Sensitive areas\n"
+        "- [ ] Data or privacy\n- [ ] Money or billing\n- [ ] Authentication or authorization\n")
+FOLDER = "docs/design/mockups/next-feed/r1"
+FONT_EXT = re.compile(r"\.(?:ttf|otf|ttc|woff2?|dmg|pkg)\Z", re.I)
+FONT_MAGIC = (b"OTTO", b"ttcf", b"wOFF", b"wOF2", b"true", b"\x00\x01\x00\x00", b"xar!")
+
+
+def font_binary(name, head, tail=b""):
+    """Apple SF fonts may only render mockups; this public repo must never carry a font or its installer."""
+    return bool(FONT_EXT.search(name)) or head[:4] in FONT_MAGIC or tail[:4] == b"koly"
+
+
+def manifest(k=1, variants=2):
+    return json.dumps({"round": k, "changes": "First round.", "variants": [
+        {"title": f"Variant {i}", "images": [f"v{i}-light.png", f"v{i}-night.png"]} for i in range(1, variants + 1)]})
+
+
+class Hub:
+    """Just enough GitHub for scripts/factory/design.py."""
+
+    def __init__(self):
+        self.stamp, self.next_id = 0, 9000
+        self.issues, self.comments, self.pulls, self.files, self.timelines, self.contents = {}, {}, {}, {}, {}, {}
+        self.blockers, self.writes = {}, []
+        self.issue(79, user=BOT, title="Decisions")
+
+    def now(self):
+        self.stamp += 1
+        return f"2026-12-21T10:{self.stamp // 60:02d}:{self.stamp % 60:02d}Z"
+
+    def issue(self, n, *labels, user=OWNER, title="Synthetic idea", body=FORM):
+        self.issues[n] = {"number": n, "id": 50000 + n, "state": "open", "title": title, "body": body, "user": user,
+                          "labels": [{"name": x} for x in labels], "assignees": [], "created_at": self.now()}
+        self.comments.setdefault(n, [])
+        return self.issues[n]
+
+    def comment(self, n, body, user=OWNER):
+        self.next_id += 1
+        when = self.now()
+        row = {"id": self.next_id, "body": body, "user": user, "created_at": when, "updated_at": when,
+               "issue_url": f"https://api.github.com/repos/{REPO}/issues/{n}"}
+        self.comments.setdefault(n, []).append(row)
+        return row
+
+    def pull(self, n, task, sha=SHA, rounds=None):
+        self.pulls[n] = {"number": n, "state": "open", "user": COPILOT, "body": f"Design round.\n\nFixes #{task}",
+                         "labels": [], "base": {"ref": "main"}, "head": {"sha": sha, "repo": {"full_name": REPO}},
+                         "assignees": [], "draft": True}
+        self.comments.setdefault(n, [])
+        self.timelines[n] = [{"event": e, "performed_via_github_app": {"id": 1143301}}
+                             for e in ("copilot_work_started", "copilot_work_finished")]
+        self.files[n] = []
+        for k, text in (rounds or {}).items():
+            self.add_round(n, k, text, sha)
+
+    def add_round(self, pr, k, text, sha=SHA):
+        folder = FOLDER.replace("/r1", f"/r{k}")
+        names = re.findall(r'"(v\d+-(?:light|night)\.png)"', text)
+        self.files[pr] += [{"filename": f"{folder}/{x}", "status": "added"} for x in ["round.json", *names]]
+        self.contents[(f"{folder}/round.json", sha)] = text
+
+    def labels(self, n):
+        return {x["name"] for x in (self.issues.get(n) or self.pulls[n])["labels"]}
+
+    def api(self, path, paginate=False):
+        path = path.removeprefix(f"repos/{REPO}/")
+        if path == "issues?state=open&per_page=100":
+            return [i for i in self.issues.values() if i["state"] == "open"]
+        if path == "pulls?state=open&per_page=100":
+            return [p for p in self.pulls.values() if p["state"] == "open"]
+        if m := re.fullmatch(r"issues/(\d+)", path):
+            return self.issues[int(m[1])]
+        if m := re.fullmatch(r"issues/(\d+)/comments\?per_page=100", path):
+            return list(self.comments.get(int(m[1]), []))
+        if m := re.fullmatch(r"issues/(\d+)/timeline\?per_page=100", path):
+            return self.timelines.get(int(m[1]), [])
+        if m := re.fullmatch(r"issues/(\d+)/dependencies/blocked_by\?per_page=100", path):
+            return [{"number": b} for b in self.blockers.get(int(m[1]), [])]
+        if m := re.fullmatch(r"pulls/(\d+)/files\?per_page=100", path):
+            return self.files[int(m[1])]
+        if m := re.fullmatch(r"contents/(.+)\?ref=([a-f0-9]{40})", path):
+            text = self.contents[(m[1], m[2])]
+            return {"encoding": "base64", "path": m[1], "content": base64.b64encode(text.encode()).decode()}
+        raise AssertionError(path)
+
+    def write(self, path, method, body):
+        path = path.removeprefix(f"repos/{REPO}/")
+        self.writes.append((method, path, body))
+        if path == "issues" and method == "POST":
+            n = max(k for k in self.issues if k != 79) + 1
+            task = self.issue(n, *body["labels"], user=BOT, title=body["title"], body=body["body"])
+            return json.dumps(task)
+        if m := re.fullmatch(r"issues/(\d+)/comments", path):
+            return json.dumps(self.comment(int(m[1]), body["body"], user=BOT))
+        if m := re.fullmatch(r"issues/(\d+)/labels", path):
+            row = self.issues.get(int(m[1])) or self.pulls[int(m[1])]
+            row["labels"] += [{"name": x} for x in body["labels"] if x not in self.labels(int(m[1]))]
+            return "[]"
+        if m := re.fullmatch(r"issues/(\d+)/dependencies/blocked_by", path):
+            task = next(i for i in self.issues.values() if i["id"] == body["issue_id"])
+            self.blockers.setdefault(int(m[1]), []).append(task["number"])
+            return "{}"
+        raise AssertionError(path)
+
+    def run(self, *args, allowed=(0,)):
+        method, path = args[2], args[3].removeprefix(f"repos/{REPO}/")
+        self.writes.append((method, path, None))
+        m = re.fullmatch(r"issues/(\d+)/labels/(.+)", path)
+        row = self.issues[int(m[1])]
+        row["labels"] = [x for x in row["labels"] if x["name"] != m[2].replace("%3A", ":")]
+        return ""
+
+
+class DesignTests(unittest.TestCase):
+    def setUp(self):
+        self.hub = Hub()
+        self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="fixture-owner"))
+        for name, fn in (("api", self.hub.api), ("write_json", self.hub.write), ("run", self.hub.run)):
+            self.enterContext(patch.object(d, name, fn))
+
+    def reconcile(self):
+        with redirect_stdout(StringIO()) as out:
+            actions = d.reconcile(REPO, frozenset({"fixture-owner"}), "gpt-6.3-astra")
+        self.assertNotIn("::warning::", out.getvalue())
+        return actions
+
+    def started(self):
+        """Idea #10 with its design task #11, Copilot assigned, and its docs PR #12."""
+        self.hub.issue(10, d.NEEDED)
+        self.assertEqual(self.reconcile(), [{"kind": "assign", "issue": 11, "idea": 10, "model": "gpt-6.3-astra"}])
+        self.hub.issues[11]["assignees"] = [COPILOT]
+        return self.hub.issues[11]
+
+    def posted(self, variants=2):
+        self.started()
+        self.hub.pull(12, 11, rounds={1: manifest(variants=variants)})
+        self.assertEqual(self.reconcile(), [])
+        return next(c for c in self.hub.comments[10] if "factory-design-round:v1" in c["body"])
+
+    def test_needed_idea_gets_a_blocking_task_and_the_designer_model(self):
+        task = self.started()
+        self.assertEqual(d.task_idea(task), 10)
+        self.assertEqual(self.hub.labels(11), {d.TASK})
+        self.assertEqual(self.hub.blockers[10], [11])  # Native blocker: planner and builder wait for the merge.
+        self.assertEqual(self.hub.labels(10), {d.ITERATING})
+        self.assertEqual(self.reconcile(), [])  # Assigned: nothing to redo.
+        self.assertEqual(subprocess.check_output(["ruby", "scripts/factory/models.rb", ".github/factory/models.yml",
+                                                  "designer"], cwd=ROOT, text=True).strip(), "gpt-6.3-astra")
+
+    def test_only_admitted_unheld_ideas_start_and_at_most_two_at_once(self):
+        self.hub.issue(10, d.NEEDED, user=OTHER)
+        self.hub.issue(11, d.NEEDED, "factory:parked")
+        for n in (12, 13, 14):
+            self.hub.issue(n, d.NEEDED)
+        self.assertEqual([a["idea"] for a in self.reconcile()], [12, 13])
+        self.assertEqual([a["idea"] for a in self.reconcile() if a["kind"] == "assign"], [12, 13])  # Retried, not new.
+
+    def test_round_posts_on_the_idea_with_thumbnails_and_pings_79_once(self):
+        found = self.posted()
+        body = found["body"]
+        self.assertIn("Design round 1 is ready. What changed: First round.", body)
+        self.assertIn(f'<img src="https://raw.githubusercontent.com/{REPO}/{SHA}/{FOLDER}/v2-night.png" width="180"', body)
+        self.assertIn("reply `approved 2` with its number", body)
+        pings = [c["body"] for c in self.hub.comments[79]]
+        self.assertEqual(pings, ["@fixture-owner Design round 1 is ready on #10. Reply there, not here.\n\n"
+                                 "<!-- factory-design-ping:v1:10:1 -->"])
+        self.assertEqual(self.hub.labels(12), {d.TASK})
+        self.reconcile()
+        self.assertEqual(len(self.hub.comments[79]), 1)
+
+    def test_round_waits_for_the_session_and_a_bad_manifest_asks_for_one_fix_per_head(self):
+        self.started()
+        self.hub.pull(12, 11, rounds={1: manifest()})
+        self.hub.timelines[12] = self.hub.timelines[12][:1]  # Still working.
+        self.assertEqual(self.reconcile(), [])
+        self.assertFalse(any("factory-design-round" in c["body"] for c in self.hub.comments[10]))
+        self.hub.pull(12, 11, rounds={1: manifest().replace("First round.", "See @someone")})
+        self.assertEqual(self.reconcile(), [{"kind": "fix", "pr": 12, "sha": SHA, "code": "bad_text"}])
+        self.hub.comment(12, f"@copilot fix\n\n<!-- factory-design-fix:v1:12:{SHA} -->")
+        self.assertEqual(self.reconcile(), [])
+        for text, code in ((manifest().replace('"v2-night.png"', '"v3-night.png"'), "missing_image"),
+                           (manifest(k=2), "bad_round"), ("{", "bad_json"),
+                           (manifest().replace('"v1-light.png"', '"../x.png"'), "bad_images")):
+            with self.subTest(code=code):
+                with self.assertRaises(d.Invalid) as error:
+                    d.manifest(text, 1, FOLDER, {f"{FOLDER}/v{i}-{m}.png" for i in (1, 2) for m in ("light", "night")})
+                self.assertEqual(str(error.exception), code)
+
+    def test_owner_feedback_relays_and_others_are_ignored(self):
+        self.posted()
+        self.hub.comment(10, "Nice, but can you try a blue gradient?", user=OTHER)
+        first = self.hub.comment(10, "I like variant 2, make three more with a blue gradient")
+        second = self.hub.comment(10, "go with 2 but warmer")  # Not an approval: feedback.
+        self.assertEqual(self.reconcile(), [{"kind": "feedback", "pr": 12, "idea": 10, "round": 1,
+                                             "comments": [first["id"], second["id"]]}])
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-feedback:v1:10:{second['id']} -->", user=OWNER)
+        self.assertEqual(self.reconcile(), [])
+
+    def test_only_an_exact_owner_approval_finishes_and_names_the_variant(self):
+        self.posted()
+        self.hub.comment(10, "approved", user=OTHER)
+        vague = self.hub.comment(10, "approved")  # Two variants: which one?
+        self.assertEqual(self.reconcile(), [])
+        self.assertTrue(self.hub.comments[10][-1]["body"].endswith(f"<!-- factory-design-note:v1:{vague['id']} -->"))
+        self.assertNotIn(d.APPROVED, self.hub.labels(10))
+        exact = self.hub.comment(10, "Approved 2.")
+        self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2,
+                                             "source": f"c{exact['id']}"}])
+        self.assertEqual(self.hub.labels(10), {d.APPROVED})
+        self.assertTrue(self.hub.comments[10][-1]["body"].endswith(
+            f"<!-- factory-design-approved:v1:10:1:2:c{exact['id']} -->"))
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-final:v1:10:1:2:c{exact['id']} -->", user=OWNER)
+        self.hub.comment(10, "Actually, one more round please")
+        self.assertEqual(self.reconcile(), [])  # Approved: rounds end until the owner removes design:approved.
+
+    def test_owner_label_approves_a_single_variant_round(self):
+        found = self.posted(variants=1)
+        self.hub.issues[10]["labels"].append({"name": d.APPROVED})
+        self.hub.timelines[10] = [{"id": 77, "event": "labeled", "label": {"name": d.APPROVED}, "actor": BOT,
+                                   "created_at": "2026-12-21T11:00:00Z"}]
+        self.assertEqual(self.reconcile(), [])  # A bot's label is never an approval.
+        self.hub.timelines[10][0]["actor"] = OWNER
+        self.assertGreater(self.hub.timelines[10][0]["created_at"], found["created_at"])
+        self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 1,
+                                             "source": "l77"}])
+
+    def test_admission_holds_the_design_pr_until_the_owner_finalize_request(self):
+        self.posted()
+        pull = self.hub.pulls[12]
+        self.hub.files[12].append({"filename": "docs/design/next-feed-addendum.md", "status": "added"})
+
+        def read(path, pages=False):
+            return self.hub.api(path)
+
+        self.assertEqual(d.gate(read, pull), "design_open")
+        self.assertEqual(d.gate(read, pull | {"body": "Fixes #10"}), "design_scope")  # Must close the task, not the idea.
+        exact = self.hub.comment(10, "approved 1")
+        self.reconcile()
+        self.assertEqual(d.gate(read, pull), "design_open")  # Approved, finalize not yet requested.
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-final:v1:10:1:1:c{exact['id']} -->", user=OWNER)
+        self.assertIsNone(d.gate(read, pull))
+        self.hub.files[12].append({"filename": "App/TodayView.swift", "status": "modified"})
+        self.assertEqual(d.gate(read, pull), "design_scope")
+        self.hub.files[12].pop()
+        self.assertEqual(d.gate(read, pull | {"body": "Fixes #11\nFixes #10"}), "design_scope")
+        self.hub.issue(30)
+        self.assertIsNone(d.gate(read, pull | {"body": "Fixes #30"}))  # Ordinary idea PR.
+
+
+class RoutingTests(unittest.TestCase):
+    def test_planner_recovery_and_builder_skip_open_designs(self):
+        for label in ("design:needed", "design:iterating"):
+            with self.subTest(label=label):
+                issue = {"number": 5, "state": "open", "assignees": [], "labels": [{"name": label}],
+                         "user": {"login": "fixture-owner"}, "body": FORM}
+                self.assertFalse(planner_recovery.eligible(issue, frozenset({"fixture-owner"})))
+                self.assertIsNone(assignment.eligible(None, issue | {"labels": issue["labels"] + [{"name": "plan:posted"}]},
+                                                      frozenset({"fixture-owner"})))
+        planner = (WORKFLOWS / "factory-planner.md").read_text()
+        self.assertIn('.name != "design:needed" and\n            .name != "design:iterating"', planner)
+        self.assertIn('.name != "design:needed" and\n            .name != "design:iterating"',
+                      (WORKFLOWS / "factory-planner.lock.yml").read_text())  # ci-core recompiles the lock from the .md.
+
+    def test_design_tasks_take_no_build_seat(self):
+        task = {"number": 11, "state": "open", "user": BOT, "assignees": [{"id": 198982749}],
+                "labels": [{"name": "factory:design"}]}
+        pull = {"number": 12, "user": {"id": 198982749}, "head": {"repo": {"full_name": REPO}, "ref": "copilot/x"},
+                "assignees": [], "labels": [], "body": "Fixes #11", "created_at": "t"}
+        reads = []
+
+        class Read:
+            repo = REPO
+
+            def __call__(self, path):
+                reads.append(path)
+                return {"timelineItems": {"nodes": []}, "closedByPullRequestsReferences": {"totalCount": 0, "nodes": []}}
+
+        self.assertEqual(assignment.occupied([task], [pull], set(), Read()), {})
+        self.assertEqual(reads, ["graph:11"])  # Still read: the assign verifier replays every Copilot issue.
+        forged = task | {"user": OWNER}  # Label alone frees nothing: only the controller's own task issue.
+        self.assertIn(12, assignment.occupied([forged], [pull], set(), Read()))
+
+
+class RelayTests(unittest.TestCase):
+    """The checkout-free design-relay job: re-reads its inputs, then writes as the owner."""
+
+    def setUp(self):
+        self.script = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["design-relay"]["steps"][0]["run"]
+        self.hub = Hub()
+        self.hub.issue(10, d.ITERATING)
+        self.hub.issue(11, d.TASK, user=BOT, body=d.task_body(10))
+        self.hub.pull(12, 11)
+        self.posts = []
+
+    def gh(self, args, input=None, env=None, timeout=None):
+        args = list(args[2:])
+        write = env is not None and env.get("GH_TOKEN") == "pat"
+        if args == ["user"]:
+            return json.dumps({"type": "User", "login": "Fixture-Owner"}).encode()
+        if args[:2] == ["--method", "POST"]:
+            self.assertTrue(write)
+            path, body = args[2].removeprefix(f"repos/{REPO}/"), json.loads(input)
+            self.posts.append((path, body))
+            if path.endswith("/assignees"):
+                return json.dumps({"assignees": [{"id": 198982749}]}).encode()
+            return b"{}"
+        self.assertFalse(write)  # Reads use the workflow token.
+        if args[:2] == ["--paginate", "--slurp"]:
+            return json.dumps([self.hub.api(args[2])]).encode()
+        path = args[0].removeprefix(f"repos/{REPO}/")
+        if m := re.fullmatch(r"pulls/(\d+)", path):
+            return json.dumps(self.hub.pulls[int(m[1])]).encode()
+        if m := re.fullmatch(r"issues/comments/(\d+)", path):
+            return json.dumps(next(c for rows in self.hub.comments.values() for c in rows if c["id"] == int(m[1]))).encode()
+        return json.dumps(self.hub.api(args[0])).encode()
+
+    def relay(self, actions):
+        env = {"GITHUB_REPOSITORY": REPO, "OWNER": "fixture-owner", "GH_TOKEN": "workflow", "AGENT_TOKEN": "pat",
+               "ACTIONS_JSON": json.dumps(actions)}
+        with patch.dict(os.environ, env), patch("subprocess.check_output", side_effect=self.gh), \
+             redirect_stdout(StringIO()) as out:
+            try:
+                exec(self.script, {"__name__": "relay"})
+            except SystemExit as stop:
+                return str(stop), out.getvalue()
+        return None, out.getvalue()
+
+    def test_assigns_the_designer_with_its_model_and_brief(self):
+        self.hub.timelines[11] = []
+        self.assertEqual(self.relay([{"kind": "assign", "issue": 11, "idea": 10, "model": "gpt-6.3-astra"}])[0], None)
+        [(path, body)] = self.posts
+        self.assertEqual(path, "issues/11/assignees")
+        self.assertEqual(body["agent_assignment"]["model"], "gpt-6.3-astra")
+        self.assertIn("Read #10", body["agent_assignment"]["custom_instructions"])
+        self.assertIn("`Fixes #11`", body["agent_assignment"]["custom_instructions"])
+        self.posts.clear()
+        self.hub.issues[11]["body"] = d.task_body(99)  # Task for another idea: refused.
+        self.assertIn("failed", self.relay([{"kind": "assign", "issue": 11, "idea": 10, "model": "gpt-6.3-astra"}])[0])
+        self.assertEqual(self.posts, [])
+
+    def test_feedback_quotes_only_verified_owner_comments_once(self):
+        mine = self.hub.comment(10, "Make three more\nwith a blue gradient")
+        action = {"kind": "feedback", "pr": 12, "idea": 10, "round": 1, "comments": [mine["id"]]}
+        self.assertEqual(self.relay([action])[0], None)
+        [(path, body)] = self.posts
+        self.assertEqual(path, "issues/12/comments")
+        self.assertTrue(body["body"].startswith("@copilot The owner replied to design round 1 on #10"))
+        self.assertIn("> Make three more\n> with a blue gradient\n", body["body"])
+        self.assertTrue(body["body"].endswith(f"<!-- factory-design-feedback:v1:10:{mine['id']} -->"))
+        self.hub.comment(12, body["body"], user=OWNER)
+        self.posts.clear()
+        self.assertEqual(self.relay([action])[0], None)  # Marker present: no second post.
+        theirs = self.hub.comment(10, "ship it", user=OTHER)
+        self.assertIn("failed", self.relay([action | {"comments": [theirs["id"]]}])[0])
+        self.assertEqual(self.posts, [])
+
+    def test_finalize_needs_the_controller_receipt_and_the_approved_label(self):
+        exact = self.hub.comment(10, "approved 2")
+        action = {"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2, "source": f"c{exact['id']}"}
+        self.assertIn("failed", self.relay([action])[0])
+        self.hub.issues[10]["labels"] = [{"name": d.APPROVED}]
+        self.hub.comment(10, f"Approved.\n\n<!-- factory-design-approved:v1:10:1:2:c{exact['id']} -->", user=BOT)
+        self.assertEqual(self.relay([action])[0], None)
+        [(_, body)] = self.posts
+        self.assertIn("approved design round 1, variant 2", body["body"])
+        self.assertIn("`Fixes #11` as the only closing line", body["body"])
+        self.assertTrue(body["body"].endswith(f"<!-- factory-design-final:v1:10:1:2:c{exact['id']} -->"))
+
+
+class RenderTests(unittest.TestCase):
+    def test_pebble_css_matches_the_tokens(self):
+        tokens = json.loads((ROOT / "docs/design/pebble-tokens.json").read_text())
+        self.assertEqual((ROOT / "docs/design/mockups/pebble.css").read_text(), pebble_css.css(tokens))
+
+    def test_no_font_binary_is_tracked(self):
+        # Owner 2026-12-21: Apple's SF fonts are licensed for mockups only; never commit or redistribute them.
+        for name, head, tail in (("a.ttf", b"", b""), ("SF.OTF", b"", b""), ("x.bin", b"OTTO", b""),
+                                 ("x.woff2", b"", b""), ("SF-Pro.dmg", b"", b""), ("blob", b"xar!", b""),
+                                 ("image", b"\x00\x00", b"koly")):
+            with self.subTest(name=name):
+                self.assertTrue(font_binary(name, head, tail))
+        self.assertFalse(font_binary("mock.png", b"\x89PNG", b""))
+        tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
+        found = []
+        for name in filter(None, tracked):
+            path = ROOT / name
+            if not path.is_file():
+                continue
+            with open(path, "rb") as f:
+                head = f.read(4)
+                f.seek(max(path.stat().st_size - 512, 0))
+                tail = f.read(4)
+            if font_binary(name, head, tail):
+                found.append(name)
+        self.assertEqual(found, [], "Font binaries must not be committed (ADR 0020).")
+
+    def test_renderer_refuses_network_loads_and_stamps_the_fallback(self):
+        from scripts.design import render
+        self.assertTrue(render.REMOTE.search('<link href="https://fonts.example/x.css">'))
+        self.assertTrue(render.REMOTE.search("background: url(//cdn.example/x.png)"))
+        self.assertFalse(render.REMOTE.search('<link rel="stylesheet" href="../../pebble.css">'))
+        self.assertIn("fallback font</div></body>", render.page("<body></body>", real=False))
+        with patch.object(render.sys, "platform", "linux"):
+            self.assertEqual(render.page("<body></body>", real=True), "<body></body>")
+
+
+if __name__ == "__main__":
+    unittest.main()

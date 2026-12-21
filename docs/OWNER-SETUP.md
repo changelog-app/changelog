@@ -85,14 +85,29 @@ Copilot gets one round to fix it; small suggestions never hold the merge. If
 a review fails or takes longer than 30 minutes, the work goes ahead and gets
 the `factory:critic-skipped` label, which Factory status shows.
 
+## Shape a design
+
+When an idea changes what people see and no merged design covers it, the
+planner labels it `design:needed`. You or the coordinator can add that label
+too. A designer then posts rounds on the idea: pictures of each variant in
+light and night, numbered, with what changed. Decisions gets a short ping per
+round; answer on the idea, not on Decisions.
+
+Reply in your own words, for example "I like 2, make three more with a blue
+gradient". There's no limit on rounds. When one is right, reply `approved 2`
+(just `approved` if the round has one variant), or add the `design:approved`
+label. Only your own comment or label counts. The designer then finishes the
+design document, the docs PR merges, and planning starts.
+
 ## Check factory status
 
 [Factory status](https://github.com/changelog-app/changelog/issues/147)
 lists only what needs your attention, plus a count of work that's moving
 normally. Canary results and the weekly digest arrive there as comments.
 The canary runs every day until the autonomy gate on #84 first passes, then
-only on Mondays (UTC). **Decisions** holds your questions, privacy alerts and
-Agent QA redesign calls, and only those mention you. Since 2026-12-18, stall
+only on Mondays (UTC). **Decisions** holds your questions, privacy alerts,
+Agent QA redesign calls and "design round ready" pings, and only those mention
+you. Since 2026-12-18, stall
 alerts go to Factory status as one line without a mention: after four hours
 without progress, the factory notes the oldest eligible item, when progress
 stopped and what it checked.

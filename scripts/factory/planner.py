@@ -142,6 +142,8 @@ class Plan:
     options: tuple[str, ...]
     recommendation: str
     decision_class: str = ""
+    # Owner 2026-12-21 (ADR 0020): UI change no merged docs/design section covers → designer rounds first.
+    needs_design: bool = False
 
 
 def recommendation_letter(plan):
@@ -188,11 +190,12 @@ def parse_plan(raw: str) -> Plan:
     except (ValueError, RecursionError):
         raise InvalidPlan(PlanReason.BAD_JSON) from None
     keys = {*_LENSES, "risk", "decision_needed", "question", "options", "recommendation"}
-    # `decision_class` is optional so plans published before it still parse; check_plan requires it for new plans.
-    if not isinstance(data, dict) or not keys <= set(data) <= keys | {"decision_class"}:
+    # `decision_class` and `needs_design` are optional so older plans still parse; check_plan requires the class.
+    if not isinstance(data, dict) or not keys <= set(data) <= keys | {"decision_class", "needs_design"}:
         raise InvalidPlan(PlanReason.BAD_KEYS)
     kind = data.get("decision_class", "")
-    if type(kind) is not str or len(kind) > 40:
+    design = data.get("needs_design", False)
+    if type(kind) is not str or len(kind) > 40 or type(design) is not bool:
         raise InvalidPlan(PlanReason.BAD_FIELD)
     lenses = {name: _text(data[name]) for name in _LENSES}
     risk = data["risk"]
@@ -225,7 +228,7 @@ def parse_plan(raw: str) -> Plan:
     elif question or options or recommendation or kind:
         raise InvalidPlan(PlanReason.BAD_DECISION)
     return Plan(**lenses, risk=risk, decision_needed=needed, question=question, options=options,
-                recommendation=recommendation, decision_class=kind)
+                recommendation=recommendation, decision_class=kind, needs_design=design)
 
 
 def parse_comment(body: str) -> Plan:

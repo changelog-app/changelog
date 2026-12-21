@@ -333,6 +333,8 @@ A pass elsewhere does not clear the failure
 ```mermaid
 flowchart LR
     Idea --> Plan
+    Idea -. UI change .-> Design[Design rounds]
+    Design --> Plan
     Plan --> Assign
     Plan --> Inbox[Decision]
     Inbox --> Assign
@@ -346,9 +348,9 @@ flowchart LR
 | Workflow | Responsibility |
 | --- | --- |
 | `ci.yml` | Required `ci-core` + `ci-ios` (gate over macOS shards `ci-ios-test`, `ci-ios-screens`); Dependabot metadata hint; unsigned simulator and device artifacts from `main`. |
-| `copilot-setup-steps.yml` | Coding agent build environment. |
+| `copilot-setup-steps.yml` | Coding agent build environment; Chrome + SF fonts for HTML mockups (outside the checkout). |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
-| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, Dependabot triage, plan retry, repair, status, digest, canary. |
+| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, status, digest, canary. |
 
 Owner decides consequential options, not routine PRs
 ([ADR 0004](decisions/0004-factory.md)). Actions has planned $50 monthly
@@ -440,7 +442,7 @@ choice: X` (or quoted `Recorded your answer`) receipt on the source issue and
 flips `needs:decision` → `decision:made`. A reply answers any still-waiting card older
 than it; a `#N` reply that answers nothing gets a note unless #N is decided.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run.
-#79 also gets privacy-revert and Agent QA redesign cards (owner classes). Owner 2026-12-18: stall and
+#79 also gets privacy-revert and Agent QA redesign cards (owner classes) and design round pings (ADR 0020; answered on the idea). Owner 2026-12-18: stall and
 autonomy-gate notes go to #147 as one line, no @mention (coordinator watches #147). Labels show status, never
 authorization ([receipt checks](THREAT-MODEL.md#credentials-and-admission));
 kickoff names choice + receipt link. High risk and checked sensitive areas
@@ -453,6 +455,41 @@ recorded owner answers (supplied by `deduplicate`), writes `Decided by
 factory: X (why, cites)`; plan-critic checks each; disagreement shows both
 cases, pick stands unless owner class. Other question → `planner_decides`
 retry. Parking rules: `AGENTS.md`.
+
+### Design rounds
+
+Owner 2026-12-21 ([ADR 0020](decisions/0020-factory-designer.md)): designer
+role (Astra) shapes UI before plan and build; Linux only, no Mac minutes.
+Guide: [`docs/design/designer.md`](design/designer.md).
+
+- Trigger: planner sets `needs_design` (UI change, no merged `docs/design/`
+  section) → `planner_followup` strips the plan marker, publishes no
+  readiness, labels `design:needed`; owner or coordinator may label too.
+  Planner dedupe, recovery and assignment skip `design:needed` and
+  `design:iterating`; `design:approved` ignores `needs_design`.
+- `design` job (no secret, `scripts/factory/design.py`): `design:needed` →
+  bot task issue `factory:design` + native `blocked_by` on the idea →
+  `design:iterating`; at most 2 open; no build seat (assignment `occupied`
+  skips the bot task and the Copilot PR closing it). Copilot session over and
+  a new `r<N>/round.json` at head → round comment on the idea (thumbnails at
+  head SHA, numbered variants, changes) + one #79 ping. Bad manifest → fix
+  code, once per head. Owner comments after a round → feedback relay; exact
+  approval (`approved 2`; one variant: `approved`) or owner-labeled
+  `design:approved` → labels, receipt, finalize relay. Ambiguous approval →
+  one note asking which. Non-owner comments ignored.
+- `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
+  every input, then assigns Copilot (designer model, brief) or posts
+  `@copilot` feedback/finalize/fix with a dedupe marker.
+- Admission `design.gate`: PR closing a task (or an idea with an open
+  design) holds `design_open` until owner finalize request on an approved
+  idea; files outside `docs/design/` or other closing lines →
+  `design_scope`. Then normal session, critic and CI path (docs only: no iOS
+  shards). Merge closes the task → idea unblocked → planner recovery plans it
+  against the merged addendum.
+- Rendering: `scripts/design/render.py` (headless Chrome, 402×874 pt @3x),
+  `fonts.sh` (Apple SF in setup steps, never in git; fallback Inter +
+  "fallback font" stamp), `pebble.css` from tokens. `tests/test_design.py`
+  fails on any tracked font binary.
 
 ### Assign and merge
 

@@ -16,7 +16,7 @@ RETRY = re.compile(re.escape(PREFIX) + r"([12]):([a-f0-9]{64}):([a-f0-9]{64}) --
 LIMIT = 2
 WAIT = timedelta(minutes=30)
 STOPS = {"factory:halt", "factory:parked", "factory:rejected", PLAN_FAILED_LABEL, "factory:blocked",
-         "blocked", "factory:major-pending", "plan:posted"}
+         "blocked", "factory:major-pending", "plan:posted", "design:needed", "design:iterating"}
 
 
 def bot(comment):

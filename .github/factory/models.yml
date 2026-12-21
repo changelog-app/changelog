@@ -15,3 +15,5 @@ roles:
   dependabot: sol
   qa_agent: sonnet
   qa_judge: astra
+  # Owner 2026-12-21: HTML design rounds on Linux before the builder (ADR 0020).
+  designer: astra

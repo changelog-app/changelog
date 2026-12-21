@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from scripts import ci_paths
 
-from . import review
+from . import design, review
 from .owner_identity import is_owner
 
 
@@ -564,6 +564,9 @@ def reconcile(n):
                 reason = f"closing_mismatch:{head}:{base}"
             elif verify(batch_gap, n, p):
                 reason = f"batch_incomplete:{head}:{base}"
+            elif held := verify(design.gate, api, p):
+                # Owner 2026-12-21 (ADR 0020): a designer docs PR waits for the owner's approval and the finalize push.
+                reason = f"{held}:{head}:{base}"
             elif draft and not managed(p) or managed(p) and not verify(finished, n, p):
                 reason = f"session_waiting:{head}:{base}"
             else:
@@ -637,7 +640,7 @@ def public_reason(row, reason):
         return reason
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
                                                   "review_waiting", "review_fix", "closing_mismatch",
-                                                  "batch_incomplete")]
+                                                  "batch_incomplete", "design_open", "design_scope")]
     return reason if reason in codes else "stale_revision"
 
 

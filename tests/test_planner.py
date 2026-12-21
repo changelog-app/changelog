@@ -217,6 +217,14 @@ class PlanTests(unittest.TestCase):
             issue.write_text("not json")
             self.assertNotEqual(admit()[0], 0)
 
+    def test_needs_design_is_an_optional_boolean(self):
+        self.assertIs(parse_plan(json.dumps(example())).needs_design, False)  # Published before the flag existed.
+        self.assertIs(parse_plan(json.dumps(example() | {"needs_design": True})).needs_design, True)
+        for value in ("true", 1, None):
+            with self.subTest(value=value), self.assertRaises(InvalidPlan) as error:
+                parse_plan(json.dumps(example() | {"needs_design": value}))
+            self.assertEqual(error.exception.reason, PlanReason.BAD_FIELD)
+
     def test_rejects_duplicate_keys_and_large_or_malformed_output(self):
         for raw, reason in (('{"risk":"low","risk":"high"}', "bad_keys"),
                             ("not json", "bad_json"), ("é" * 8193, "plan_too_large")):
@@ -316,6 +324,24 @@ class FollowupTests(unittest.TestCase):
         result, output, summary, writes = self.invoke(retry, self.valid_body)
         self.assertEqual((result, summary, writes), (0, "", []))
         self.assertIn("decision_needed=false\n", output)
+        self.assertIn("input_hash=", output)
+
+    def test_ui_change_without_design_defers_to_the_designer(self):
+        # Owner 2026-12-21 (ADR 0020): design rounds first; no input marker or plan:posted, so it plans again later.
+        body = comment_body(json.dumps(example() | {"needs_design": True}))
+        result, output, summary, writes = self.invoke(self.original_event, body)
+        self.assertEqual((result, summary), (0, ""))
+        self.assertIn("decision_needed=false\n", output)
+        self.assertNotIn("input_hash=", output)
+        self.assertEqual([path for path, _ in writes], [f"repos/{REPO}/issues/comments/42", f"repos/{REPO}/issues/7/labels"])
+        self.assertTrue(writes[0][1]["body"].startswith("Design first."))
+        self.assertTrue(writes[0][1]["body"].endswith(followup.DESIGN_FIRST))
+        self.assertNotIn("Factory plan (v1)", writes[0][1]["body"])
+        self.assertIn("Support keyboard navigation.", writes[0][1]["body"])
+        self.assertEqual(writes[1][1], {"labels": ["design:needed"]})
+        approved = self.issue | {"labels": [{"name": "design:approved"}]}  # After the design merged: plan normally.
+        result, output, _, writes = self.invoke(self.original_event, body, issue=approved)
+        self.assertEqual((result, writes), (0, []))
         self.assertIn("input_hash=", output)
 
     def test_spent_budget_marks_plan_failed_and_never_dispatches(self):

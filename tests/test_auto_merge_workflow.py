@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -22,7 +23,7 @@ class AdmissionTests(unittest.TestCase):
                       head=dict(sha=self.head, ref="feat/sample", repo={"full_name": self.repo}),
                       base=dict(sha=self.base, ref="main"), user=dict(id=1, type="User", login="maintainer"))
         self.comments, self.writes, self.files, self.closes = [], [], [], []
-        self.timelines, self.issue_comments = {}, {}
+        self.timelines, self.issue_comments, self.issues = {}, {}, {}
         self.enterContext(patch.dict(os.environ, FACTORY_APP_ID="123"))
         for key, value in dict(queue=lambda _: self.q, api=self.api, check_runs=lambda _: [],
                                gh=self.gh, required=lambda _: [{"state": "SUCCESS", "name": "ci-core"}],
@@ -41,6 +42,9 @@ class AdmissionTests(unittest.TestCase):
         if path.startswith("issues/") and "/comments?" in path:
             self.assertNotEqual(path.split("/")[1], "147")
             return self.issue_comments.get(int(path.split("/")[1]), [])
+        if re.fullmatch(r"issues/[1-9]\d*", path):  # Design gate reads each Fixes target (ADR 0020).
+            n = int(path.split("/")[1])
+            return self.issues.get(n, {"number": n, "state": "open", "labels": [], "user": {"id": 1}, "body": ""})
         self.fail(path)
 
     def gh(self, *args):
@@ -92,6 +96,26 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(self.writes, [] if reason else ["enqueue"])
                 if reason:
                     self.assertEqual(a.public_reason(self.p, reason), reason)
+
+    def test_design_pr_holds_until_the_owner_approves_and_asks_to_finalize(self):
+        # Owner 2026-12-21 (ADR 0020): a designer docs PR never merges on green alone.
+        bot = {"id": 41898282, "login": "github-actions[bot]"}
+        self.issues[11] = {"number": 11, "state": "open", "user": bot, "labels": [{"name": "factory:design"}],
+                           "body": "Designer task.\n\n<!-- factory-design:v1:10 -->"}
+        self.issues[10] = {"number": 10, "state": "open", "user": {"id": 1}, "labels": [{"name": "design:iterating"}],
+                           "body": ""}
+        self.files = [{"filename": "docs/design/mockups/next-feed/r1/round.json", "status": "added"}]
+        self.p["body"], self.closes = "Design round 1.\n\nFixes #11", [(11, None)]
+        hold = f"design_open:{self.head}:{self.base}"
+        self.assertEqual(a.reconcile(7), hold)
+        self.assertEqual(a.public_reason(self.p, hold), hold)
+        self.assertEqual(self.writes, [])
+        self.issues[10]["labels"] = [{"name": "design:approved"}]
+        self.issue_comments[7] = self.comments = [{"user": {"login": "kivarsha"}, "created_at": "t", "updated_at": "t",
+                                                    "body": "@copilot Finalize.\n\n<!-- factory-design-final:v1:10:1:2:c5 -->"}]
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"), patch.object(a, "local_idea", return_value=False):
+            self.assertIsNone(a.reconcile(7))
+        self.assertEqual(self.writes, ["enqueue"])
 
     def test_batch_pr_names_every_open_partner_on_its_own_line(self):
         # #352 (host #299 + partner #346) merged with `Fixes #299` only; #346 would have re-entered FIFO.

@@ -98,9 +98,31 @@ def main():
             comments = api(f"repos/{repository()}/issues/{issue_number}/comments?per_page=100", paginate=True)
             retry(repository(), issue, comments, error.reason.value, write_json)
         return 1
+    critic = "ok" if critic_ran(comment["body"]) else "skipped"
+    if plan.needs_design and DESIGN_APPROVED not in {label["name"] for label in issue.get("labels", [])}:
+        # No input marker, no plan:posted: the route publishes nothing and the planner runs again after the design.
+        defer_to_design(comment_path, issue_number, plan)
+        output(decision_needed="false", critic=critic)
+        return 0
     output(decision_needed=str(plan.decision_needed).lower(), title_hash=expected[0], input_hash=expected[1],
-           critic="ok" if critic_ran(comment["body"]) else "skipped")
+           critic=critic)
     return 0
+
+
+DESIGN_APPROVED = "design:approved"
+DESIGN_FIRST = "<!-- factory-design-first:v1 -->"
+
+
+def defer_to_design(comment_path, issue_number, plan):
+    """Owner 2026-12-21 (ADR 0020): a UI change no merged design covers gets designer rounds first. The plan comment
+    loses its marker so planning can run again once the design merges; `design:needed` starts the designer."""
+    verify_comment(api(comment_path), issue_number)
+    notes = " ".join(plan.design.split())
+    write_json(comment_path, "PATCH", {"body": (
+        "Design first. This idea changes what people see, and no merged design covers it yet. The designer will post "
+        "rounds here; planning starts after the design merges.\n\n"
+        f"Planner's design notes: {notes}\n\n{DESIGN_FIRST}")})
+    write_json(f"repos/{repository()}/issues/{issue_number}/labels", "POST", {"labels": ["design:needed"]})
 
 
 def critic_ran(body):
