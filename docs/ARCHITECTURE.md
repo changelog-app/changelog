@@ -209,17 +209,17 @@ the estimate stays in the footer without a marker. Check bottle units and today'
 totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
 The Lock Screen starts without a Changelog widget. Add **Last feed** and **Last diaper**
 above the clock (inline) and below it (circular), plus **Care times** below the clock.
-Check the glyphs and times on light and dark wallpapers, while locked and before Face ID.
+Check the glyphs, times, and Care times day line on light and dark wallpapers,
+while locked and before Face ID.
 Start nursing. Last feed shows elapsed minutes; Last diaper stays unchanged apart from
-aging by the minute. No “Updated” line on either new widget. Tap each to open Today.
+aging by the minute. No “Updated” line on the Lock Screen widgets. Tap each to open Today.
 Turn off Lock Screen Widgets under Allow Access When Locked and check for placeholders.
 StandBy shows only times and redacts them when locked data is hidden.
 
 On two enrolled phones, log a synthetic bottle on one. Without opening the app on
 the other, check its “Practice” label and feed time. Practice snapshots carry times
 only, never day line marks. Disconnect the recipient and reload: only its practice
-snapshot may appear. A pump must
-not trigger a widget push or appear as a feed.
+snapshot may appear. A pump must not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` runs `WidgetScreenshotTests/testSyntheticWidgets`
 once and without retry, after night-AX (whose retry absorbs the #214 first
@@ -231,8 +231,11 @@ fresh synthetic data, idle and nursing, in system light and dark. The
 `widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
 The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
-Under privacy redaction, check `widget-face-lock-{idle,running}-{light,dark}.png`
-for readable times on synthetic wallpapers. Check `widget-face-small-redacted-light.png`
+Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
+for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
+and Practice instead of marks. On device, check vibrant contrast on both wallpapers,
+one VoiceOver stop, and the order in which ticks and head glyphs drop at large text sizes.
+Check `widget-face-small-redacted-light.png`
 for hidden Home Screen care data.
 Quick log adds 12 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
@@ -670,15 +673,16 @@ the rest on test with unlisted tests (~37 min); one shard held all of them in 54
 of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
-(`ci-ios-test` 90 min, `ci-ios-screens` 85: #398 test hit 60:00 and #397 screens 50:03, each in a passing retry;
-the full suite's every-area test shard took 63 min and timed out at 75, run 50644016586).
+(PR `ci-ios-test` 75 min, `ci-ios-screens` 80: #398 test hit 60:00 and #397 screens 50:03, each in a passing retry.
+Full suite 110 and 100: every area on the test shard, 67–75 min clean; run 50679067605 hit 90 with three retries.)
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
-32 s of 492 s). Factory failure handling (nudges, diagnosis, timeouts,
+32 s of 492 s). UI tests 6–10 min after the build can freeze 90–400 s after a save (4 of 4 snapshot timeouts,
+e.g. run 50679067605; none later); retries absorb them, and the failure artifact keeps the app log to name the cause. Factory failure handling (nudges, diagnosis, timeouts,
 starvation, re-queue) reads the shards; the gate only mirrors them.
 Invariant: a shard the gate needs has no `continue-on-error` or `strategy`.
-Red PR shard uploads XCTest failure screenshots and UI hierarchy text as `ci-ios-failure` /
+Red PR shard uploads XCTest failure screenshots, UI hierarchy text and the app's log as `ci-ios-failure` /
 `ci-ios-screens-failure` (7 days). PR capture uses the image phone (never ran
 this app), builds, then boots and tests while migration finishes. Migration beside the build slows the build: a
 `bootstatus` wait took it 1.2 → 5.9 min (run 49777291030); booting during it (step 2) 2.6 → 11.6 min, first test

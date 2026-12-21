@@ -112,6 +112,13 @@ run_shard() {
     check_app_group "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app"
   fi
   xcrun simctl boot "$sim_udid"
+  # Snapshot stalls: the app's accessibility server went silent ~2 min right after the restore and Huckleberry
+  # previews and a failed save (#502 run 50679164223, #491 run 50627281217); its log rides the failure artifact.
+  mkdir -p "$RUNNER_TEMP/ci-ios-failure/app-log"
+  xcrun simctl spawn "$sim_udid" log stream --style compact --predicate 'process == "Changelog"' \
+    > "$RUNNER_TEMP/ci-ios-failure/app-log/$shard.txt" 2>&1 &
+  app_log=$!
+  trap 'kill "$app_log" 2>/dev/null || true' EXIT
   xcrun simctl ui "$sim_udid" appearance light
   # Night runs here: with both night tests in screens, #333 run 49835436960 took test 15.5 min, screens 27.9;
   # widgets add ~1.5 min (#313 run 49762571216).
@@ -271,7 +278,7 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testSyntheticWidgets()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-((home|face|quick-log)-(small|medium|large|lock)|face-lock-(feed|diaper)-(circular|inline))-(idle|running|dense|both|redacted)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-((home|face|quick-log)-(small|medium|large|lock)|face-lock-(feed|diaper)-(circular|inline))-(idle|running|dense|both|redacted|practice)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
       | select(map(.name) == ([
@@ -279,7 +286,7 @@ extract() {
           | ("idle", "running") as $state | ("light", "dark")
           | "widget-\($source)-\($size)-\($state)-\(.)"
         ] + ["widget-face-medium-dense-light", "widget-face-large-dense-dark", "widget-face-small-redacted-light"] + [
-          ("idle", "running") as $state | ("light", "dark") | "widget-face-lock-\($state)-\(.)"
+          ("idle", "running", "practice") as $state | ("light", "dark") | "widget-face-lock-\($state)-\(.)"
         ] + [
           ("feed", "diaper") as $kind | ("circular", "inline") as $family
           | ("idle", "running") as $state | ("light", "dark") | "widget-face-lock-\($kind)-\($family)-\($state)-\(.)"
@@ -289,7 +296,7 @@ extract() {
         ] | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 12 Home Screen, 12 fixed-clock, 2 dense, 5 privacy, 16 Lock Screen and 12 Quick log PNGs."
+      echo "::error::Widget evidence blocked: need 12 Home Screen, 12 fixed-clock, 2 dense, 7 privacy, 16 Lock Screen and 12 Quick log PNGs."
       exit 1
     fi
     copy "$source" "$shots"

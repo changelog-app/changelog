@@ -12,6 +12,7 @@ struct CareWidgetFace: View {
   var body: some View {
     if family == .accessoryRectangular {
       CareWidgetLockScreen(content: content, now: now)
+        .dynamicTypeSize(...Pebble.Widget.dynamicTypeCap)
         .carePrivacy(family)
     } else {
       CareHomeFace(

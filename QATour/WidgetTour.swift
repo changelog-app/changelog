@@ -3,6 +3,31 @@ import XCTest
 
 extension ShippedFlowsTests {
   @MainActor
+  private func lockCareTimes(_ tour: QATour) {
+    let arguments = widgetFaceArguments("idle", mode: "light") + ["-qaLockCareTimes", "YES"]
+    tour.launch("light", extra: arguments)
+    tour.step("widget-lock-care-times", audit: true, flow: "widget") {
+      let cases = [
+        ("idle", "Last feed 2 hours 5 minutes ago", "45 minutes ago", "5 feeds and 5 diapers"),
+        ("running", "Feed in progress, 12 minutes", "45 minutes ago", "6 feeds and 5 diapers"),
+        ("not-logged", "Last feed 2 hours 5 minutes ago", "not logged", "1 feed and 0 diapers"),
+        ("old", "Last feed 14 hours 20 minutes ago", "45 minutes ago", "0 feeds and 1 diaper"),
+      ]
+      for (state, feed, diaper, counts) in cases {
+        let faces = tour.app.descendants(matching: .any)
+          .matching(identifier: "widget-lock-\(state)")
+        let face = faces.firstMatch
+        try tour.require(face)
+        try tour.check(faces.count == 1, "Expected one \(state) widget")
+        try tour.check(face.children(matching: .any).count == 0, "Expected one VoiceOver stop")
+        let expected = "\(feed). Last diaper \(diaper). Last 12 hours: \(counts)."
+        try tour.check(face.label == expected, "\(state): \(face.label)")
+      }
+      tour.note = "Check glyph heads, the running bar, Not logged, and the 12-hour cutoff."
+    }
+  }
+
+  @MainActor
   func quickLogWidget(_ tour: QATour) {
     for fixture in QuickLogFixture.allCases {
       tour.launch("light", extra: quickLogFaceArguments(fixture, mode: "light"))
@@ -28,6 +53,7 @@ extension ShippedFlowsTests {
 
   @MainActor
   func widgetDayLine(_ tour: QATour) {
+    lockCareTimes(tour)
     for (state, kind) in [("idle", "bottle"), ("running", "left"), ("right", "right")] {
       tour.launch("light", extra: widgetFaceArguments(state, mode: "light"))
       tour.step("widget-day-line-\(kind)", audit: true, flow: "widget") {

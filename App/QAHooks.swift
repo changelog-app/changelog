@@ -25,11 +25,15 @@
       Group {
         if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
+        } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
+          lockTour(updated)
         } else if UserDefaults.standard.bool(forKey: "qaWidgetPrivacy") {
           VStack(spacing: 24) {
-            lockFace(.idle, updated, "idle")
-            lockFace(.both, updated, "running")
             let idle = SyntheticWidget.idle.snapshot(now: updated)
+            let practice = SyntheticWidget.idle.snapshot(now: updated, practice: true)
+            lockFace(idle, updated, "idle")
+            lockFace(SyntheticWidget.both.snapshot(now: updated), updated, "running")
+            lockFace(practice, updated, "practice")
             face(.ready(idle), updated, .systemSmall, "small")
           }
           .redacted(reason: .privacy)
@@ -46,18 +50,34 @@
       .preferredColorScheme(appearance == "light" ? .light : .dark)
     }
 
-    private func lockFace(_ fixture: SyntheticWidget, _ now: Date, _ state: String) -> some View {
-      CareWidgetFace(
-        content: .ready(fixture.snapshot(now: now)), now: now, family: .accessoryRectangular,
-        palette: palette
+    private func lockTour(_ now: Date) -> some View {
+      let bottle = CareEvent(date: now - 125 * 60, kind: .bottle(amount: nil))
+      let oldBottle = CareEvent(date: now - 860 * 60, kind: .bottle(amount: nil))
+      let diaper = CareEvent(date: now - 45 * 60, kind: .diaper(.wet))
+      let noDiaper = WidgetSnapshot(summary: Summary(events: [bottle]), generatedAt: now)
+      let oldFeed = WidgetSnapshot(summary: Summary(events: [oldBottle, diaper]), generatedAt: now)
+      return VStack(spacing: 12) {
+        lockFace(SyntheticWidget.idle.snapshot(now: now), now, "idle")
+        lockFace(SyntheticWidget.running.snapshot(now: now), now, "running")
+        lockFace(noDiaper, now, "not-logged")
+        lockFace(oldFeed, now, "old")
+      }
+    }
+
+    private func lockFace(_ snapshot: WidgetSnapshot, _ now: Date, _ state: String) -> some View {
+      let dark = appearance != "light"
+      let wallpaper: [Color] =
+        dark
+        ? [Color(red: 0.39, green: 0.12, blue: 0.21), Color(red: 0.14, green: 0.05, blue: 0.10)]
+        : [Color(red: 0.98, green: 0.89, blue: 0.86), Color(red: 0.84, green: 0.74, blue: 0.76)]
+      return CareWidgetFace(
+        content: .ready(snapshot), now: now, family: .accessoryRectangular, palette: palette
       )
+      .foregroundStyle(dark ? Color.white : Color.black)
       .frame(width: 160, height: 68)
       .padding()
       .background(
-        LinearGradient(
-          colors: [palette.background, palette.dayLineEstimate.opacity(0.3)],
-          startPoint: .topLeading, endPoint: .bottomTrailing
-        ).background(palette.background)
+        LinearGradient(colors: wallpaper, startPoint: .topLeading, endPoint: .bottomTrailing)
       )
       .accessibilityIdentifier("widget-lock-\(state)")
     }

@@ -29,6 +29,7 @@ targets:
       - Widgets/CareWidgetLockScreen.swift
       - Widgets/CareAccessoryFace.swift
       - Shared/LockGlyphs.xcassets
+      - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
       - Shared/CareDayLine.swift
       - Shared/NursingRunningFlag.swift
@@ -218,6 +219,7 @@ targets:
       - Widgets/CareWidgetLockScreen.swift
       - Widgets/CareAccessoryFace.swift
       - Widgets/CarePushHandler.swift
+      - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
       - Shared/CareDayLine.swift
       - App/Assets.xcassets

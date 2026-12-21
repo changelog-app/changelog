@@ -48,11 +48,9 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func checkJournalSheetsAcrossDynamicType(in app: XCUIApplication) throws {
-    tapWhenEnabled(app.buttons["logDiaper"])
-    tapWhenEnabled(app.buttons["Wet"])
+    choose(app.buttons["Wet"], from: app.buttons["logDiaper"])
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
-    tapWhenEnabled(app.buttons["logNursing"])
-    tapWhenEnabled(app.buttons["Left"])
+    choose(app.buttons["Left"], from: app.buttons["logNursing"])
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
     tapWhenEnabled(app.tabBars.buttons["Timeline"])
     let diaper = app.buttons.matching(identifier: "timelineRow")

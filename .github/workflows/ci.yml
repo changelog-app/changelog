@@ -191,7 +191,9 @@ jobs:
     # Room for one retry of the longest capture (testSyntheticQuickLog 1105 s): #398 run 50202990888 hit 60:00 in a
     # passing Night retry, so the whole round was lost (a timeout costs the full job plus a re-run). Per-area tests:
     # every area took 63 min (#491 run 50627281217) and timed out at 75 (run 50644016586); the full suite runs them all.
-    timeout-minutes: 90
+    # Full suite: every area on this shard, 67–75 min clean; run 50679067605 hit 90 with three retries (one a 414 s
+    # post-boot stall). PR rounds carry a share, ~49 min.
+    timeout-minutes: ${{ inputs.suite == 'full' && 110 || 75 }}
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read
@@ -260,7 +262,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # Room for one retry of the longest capture: #397 run 50199251944 hit 50:03 after a passing Dark retry (731 s).
     # Night-AX, dark, contrast and widgets took 59 and 67 min (#491 runs 50627281217, 50644016586).
-    timeout-minutes: 85
+    # Full suite ~66 min (run 50665314529); PR rounds ~52–60 min with widgets.
+    timeout-minutes: ${{ inputs.suite == 'full' && 100 || 80 }}
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read

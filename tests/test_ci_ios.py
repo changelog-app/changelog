@@ -75,6 +75,8 @@ elif sys.argv[1:3] == ["simctl", "boot"]:
     if os.environ.get("BOOT_FAILS"):
         sys.exit(1)
     open("booted", "w").close()
+elif sys.argv[1:3] == ["simctl", "spawn"] and sys.argv[4:6] == ["log", "stream"]:
+    pass  # Background app log for the failure artifact.
 elif os.environ.get("QA_TOUR_DIR") and sys.argv[1] == "simctl" and sys.argv[2] in (
         "create", "bootstatus", "spawn", "delete"):
     if sys.argv[2] == "create":
@@ -364,7 +366,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
               for state in ("idle", "running") for mode in ("light", "dark")]
     shots += ["widget-face-medium-dense-light", "widget-face-large-dense-dark"]
     shots += ["widget-face-small-redacted-light"]
-    shots += [f"widget-face-lock-{state}-{mode}" for state in ("idle", "running") for mode in ("light", "dark")]
+    shots += [f"widget-face-lock-{state}-{mode}"
+              for state in ("idle", "running", "practice") for mode in ("light", "dark")]
     shots += [f"widget-face-lock-{kind}-{family}-{state}-{mode}" for kind in ("feed", "diaper")
               for family in ("circular", "inline") for state in ("idle", "running") for mode in ("light", "dark")]
     shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
