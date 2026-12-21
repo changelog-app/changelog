@@ -91,7 +91,10 @@ struct CareControlIntentTests {
     SnapshotPublisher.reloadWidgets { kinds.append($0) }
     #expect(
       kinds.sorted()
-        == ["ChangelogCareTimes", "ChangelogLastDiaper", "ChangelogLastFeed", "ChangelogQuickLog"])
+        == [
+          "ChangelogCareTimes", "ChangelogLastDiaper", "ChangelogLastFeed", "ChangelogNextFeed",
+          "ChangelogQuickLog",
+        ])
   }
 
   @Test func repeatedToggleSavesOneStartAndMatchingStop() async throws {

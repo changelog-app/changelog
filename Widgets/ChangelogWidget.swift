@@ -8,6 +8,7 @@ struct ChangelogWidgets: WidgetBundle {
     ChangelogWidget()
     LastFeedWidget()
     LastDiaperWidget()
+    NextFeedWidget()
     QuickLogWidget()
     FeedTimerLiveActivity()
   }

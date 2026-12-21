@@ -210,12 +210,14 @@ Check medium and large with the estimate on, off and during nursing. Only the id
 enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
 the estimate stays in the footer without a marker. Check bottle units and today's
 totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
-The Lock Screen starts without a Changelog widget. Add **Last feed** and **Last diaper**
-above the clock (inline) and below it (circular), plus **Care times** below the clock.
+The Lock Screen starts without a Changelog widget. Add **Last feed**, **Last diaper**,
+and **Next feed estimate** above the clock (inline) and below it (circular).
+Add **Care times** below the clock.
 Check the glyphs, times, and Care times day line on light and dark wallpapers,
 while locked and before Face ID.
-Start nursing. Last feed shows elapsed minutes; Last diaper stays unchanged apart from
-aging by the minute. No “Updated” line on the Lock Screen widgets. Tap each to open Today.
+Start nursing. Last feed and Next feed estimate show elapsed minutes. Last diaper keeps aging.
+Stop nursing and check that the estimate returns. Turn the estimate off and check “No estimate”.
+No “Updated” line. Tap each widget to open Today.
 Turn off Lock Screen Widgets under Allow Access When Locked and check for placeholders.
 StandBy shows only times and redacts them when locked data is hidden.
 
@@ -225,8 +227,9 @@ only, never day line marks. Disconnect the recipient and reload: only its practi
 snapshot may appear. A pump must not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
-in-app Last feed and Last diaper faces, one VoiceOver label each, every mismatch in
-one failure, 16 `widget-face-lock-{feed,diaper}-{circular,inline}-{idle,running}-{light,dark}.png`
+in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
+in one failure. It exports 16 `widget-face-lock-{feed,diaper}-{circular,inline}-{idle,running}-{light,dark}.png`
+and eight `widget-face-lock-estimate-{circular,inline}-{around,no-estimate}-{light,dark}.png`
 (throughput review 2026-12-21 item 1: #509 hit it 53–61 min in, after placement).
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:

@@ -391,6 +391,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
               for state in ("idle", "running", "practice") for mode in ("light", "dark")]
     shots += [f"widget-face-lock-{kind}-{family}-{state}-{mode}" for kind in ("feed", "diaper")
               for family in ("circular", "inline") for state in ("idle", "running") for mode in ("light", "dark")]
+    shots += [f"widget-face-lock-estimate-{family}-{state}-{mode}"
+              for family in ("circular", "inline") for state in ("around", "no-estimate") for mode in ("light", "dark")]
     shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
               for state in ("idle", "running", "both") for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
@@ -413,7 +415,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             mode = self.registry[name]
             return {"dark": "-QuickLogDark", "night-ax": "-QuickLogNightAX"}.get(
                 mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
-        if re.fullmatch(r"widget-face-lock-(feed|diaper)-.+", name):
+        if re.fullmatch(r"widget-face-lock-(feed|diaper|estimate)-.+", name):
             return "-WidgetFaces"
         if name.startswith("widget-"):
             return "-Widget"

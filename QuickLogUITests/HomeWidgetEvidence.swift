@@ -13,36 +13,58 @@ extension XCTestCase {
     ]
   }
 
-  func lockWidgetArguments(mode: String) -> [String] {
-    widgetFaceArguments("idle", mode: mode) + ["-qaLockWidgets", "YES"]
+  func lockWidgetArguments(mode: String, estimate: Bool = false) -> [String] {
+    widgetFaceArguments("idle", mode: mode)
+      + ["-qaLockWidgets", "YES", "-qaLockEstimate", estimate ? "YES" : "NO"]
   }
 
   enum LockWidgetKind: String, CaseIterable {
-    case feed, diaper
+    case feed, diaper, estimate
 
-    static let states = ["idle", "running", "practice", "unavailable"]
+    var states: [String] {
+      switch self {
+      case .estimate: ["around", "late", "none", "running", "practice", "unavailable"]
+      case .feed, .diaper: ["idle", "running", "practice", "unavailable"]
+      }
+    }
+    var captureStates: [String] {
+      self == .estimate ? ["around", "none"] : ["idle", "running"]
+    }
+    var tourStep: String {
+      self == .estimate ? "widget-lock-next-feed" : "widget-lock-last-\(rawValue)"
+    }
 
     func faceID(family: String, state: String) -> String {
       "widget-lock-\(rawValue)-\(family)-\(state)"
     }
 
     func spokenLabel(state: String) -> String {
-      if state == "unavailable" {
-        return self == .feed ? "Last feed, Unavailable." : "Last diaper, Unavailable."
-      }
-      let label =
-        switch self {
-        case .feed:
-          state == "idle" ? "Last feed, 2 hours 5 minutes ago." : "Feed in progress, 12 minutes."
-        case .diaper:
-          "Last diaper, 45 minutes ago."
+      let label: String
+      switch self {
+      case .estimate:
+        switch state {
+        case "around": return "Next feed estimate: around 3:36 PM."
+        case "late": return "Next feed estimate: around 5:31 PM."
+        case "running": return "Feed in progress, 12 minutes."
+        case "practice": return "Practice. No next feed estimate."
+        case "unavailable": return "Next feed estimate, Unavailable."
+        default: return "No next feed estimate."
         }
+      case .feed:
+        if state == "unavailable" { return "Last feed, Unavailable." }
+        label =
+          state == "idle" ? "Last feed, 2 hours 5 minutes ago." : "Feed in progress, 12 minutes."
+      case .diaper:
+        if state == "unavailable" { return "Last diaper, Unavailable." }
+        label = "Last diaper, 45 minutes ago."
+      }
       return state == "practice" ? "Practice. \(label)" : label
     }
 
     @MainActor
     func spokenLabels(in face: XCUIElement) -> [String] {
       face.descendants(matching: .any).allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }
+        .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
     }
   }
 

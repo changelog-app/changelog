@@ -28,6 +28,7 @@ targets:
       - Widgets/CareWidgetContent.swift
       - Widgets/CareWidgetLockScreen.swift
       - Widgets/CareAccessoryFace.swift
+      - Widgets/NextFeedAccessoryFace.swift
       - Shared/LockGlyphs.xcassets
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
@@ -218,6 +219,7 @@ targets:
       - Widgets/CareWidgetContent.swift
       - Widgets/CareWidgetLockScreen.swift
       - Widgets/CareAccessoryFace.swift
+      - Widgets/NextFeedAccessoryFace.swift
       - Widgets/CarePushHandler.swift
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift

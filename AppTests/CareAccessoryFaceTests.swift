@@ -64,16 +64,77 @@ struct CareAccessoryFaceTests {
 
     let forbidden: Set<String> = ["left", "right", "bottle", "wet", "dirty", "mixed", "ml", "oz"]
     for fixture in [idle, running] {
-      for kind: CareAccessoryFace.Kind in [.feed, .diaper] {
-        let face = CareAccessoryFace(kind: kind, content: fixture, now: now, family: family)
-        let words = face.accessibilitySummary.lowercased().split { !$0.isLetter }.map(String.init)
+      let feed = CareAccessoryFace(kind: .feed, content: fixture, now: now, family: family)
+      let diaper = CareAccessoryFace(kind: .diaper, content: fixture, now: now, family: family)
+      let estimate = NextFeedAccessoryFace(content: fixture, now: now, family: family)
+      let labels = [
+        feed.accessibilitySummary, diaper.accessibilitySummary, estimate.accessibilitySummary,
+      ]
+      for label in labels {
+        let words = label.lowercased().split { !$0.isLetter }.map(String.init)
         #expect(forbidden.isDisjoint(with: words))
       }
     }
   }
 
+  @Test(arguments: [WidgetFamily.accessoryCircular, .accessoryInline])
+  func nextFeedEstimateStates(family: WidgetFamily) {
+    let feed = CareEvent(date: now - 125 * 60, kind: .bottle(amount: nil))
+    let running = CareEvent(date: now - 720, kind: .nursingStart(side: .left))
+    func snapshot(_ events: [CareEvent], practice: Bool = false) -> CareWidgetContent {
+      .ready(
+        WidgetSnapshot(
+          summary: Summary(events: events), generatedAt: now, intervalMinutes: 180,
+          practice: practice))
+    }
+    func face(_ content: CareWidgetContent) -> NextFeedAccessoryFace {
+      NextFeedAccessoryFace(content: content, now: now, family: family)
+    }
+
+    let date = now + 55 * 60
+    let around = face(snapshot([feed]))
+    #expect(around.state == .around(date))
+    let time = date.formatted(.dateTime.hour().minute())
+    #expect(around.accessibilitySummary == "Next feed estimate: around \(time).")
+    let nursing = face(snapshot([running]))
+    #expect(nursing.state == .running(running.date))
+    #expect(nursing.accessibilitySummary == "Feed in progress, 12 minutes.")
+    let practice = face(snapshot([running], practice: true))
+    #expect(practice.state == .practice)
+    #expect(practice.state.inlineText == "Practice · no estimate")
+    #expect(practice.accessibilitySummary == "Practice. No next feed estimate.")
+    for none in [.empty, content([feed])] {
+      #expect(face(none).state == .none)
+      #expect(face(none).accessibilitySummary == "No next feed estimate.")
+    }
+    #expect(face(.unavailable).accessibilitySummary == "Next feed estimate, Unavailable.")
+  }
+
+  @Test func nextFeedStatePrecedence() {
+    typealias State = NextFeedAccessoryFace.State
+    let start = now - 720
+    let estimate = now + 55 * 60
+    #expect(State(running: start, estimate: estimate) == .running(start))
+    #expect(State(practice: true, running: start, estimate: estimate) == .practice)
+    let unreadable = State(unavailable: true, practice: true, running: start, estimate: estimate)
+    #expect(unreadable == .unavailable)
+  }
+
+  @Test func nextFeedClockWithMeridiemFitsCircleAtXXLarge() {
+    let face = NextFeedAccessoryFace(content: .empty, now: now, family: .accessoryCircular)
+    let circle = CGSize(width: 72, height: 72)
+    let clock = face.clockStack(time: "11:58", period: "PM", compact: true)
+      .padding(6).fixedSize().dynamicTypeSize(.xxLarge)
+    let size = UIHostingController(rootView: clock).sizeThatFits(in: circle)
+    #expect(size.width > 0 && size.width <= circle.width)
+    #expect(size.height > 0 && size.height <= circle.height)
+  }
+
   @Test func pushAndReloadIncludeAllCareKinds() {
-    let care = [CareWidgetFile.kind, CareWidgetFile.lastFeedKind, CareWidgetFile.lastDiaperKind]
+    let care = [
+      CareWidgetFile.kind, CareWidgetFile.lastFeedKind, CareWidgetFile.lastDiaperKind,
+      CareWidgetFile.nextFeedKind,
+    ]
     let quickLog = CareWidgetFile.quickLogKind
     let token = Data([1, 2, 3])
     for kind in care {

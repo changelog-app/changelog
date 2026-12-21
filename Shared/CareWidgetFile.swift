@@ -22,7 +22,8 @@ enum CareWidgetFile {
   static let kind = "ChangelogCareTimes"
   static let lastFeedKind = "ChangelogLastFeed"
   static let lastDiaperKind = "ChangelogLastDiaper"
-  static let careKinds: Set<String> = [kind, lastFeedKind, lastDiaperKind]
+  static let nextFeedKind = "ChangelogNextFeed"
+  static let careKinds: Set<String> = [kind, lastFeedKind, lastDiaperKind, nextFeedKind]
   static let quickLogKind = "ChangelogQuickLog"
   static let todayURL = URL(string: "changelog://today")!
   private static var container: URL? {
