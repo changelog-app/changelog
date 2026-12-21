@@ -57,7 +57,8 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.segmentedControls["measurementUnits"].buttons["Imperial"].tap()
     // 10^308 inches is finite, but its centimeter conversion overflows. Tap until focused (#504 run:
     // "Neither element nor any descendant has keyboard focus").
-    typeFocused("1" + String(repeating: "0", count: 308), into: app.textFields["measurementHead"])
+    let head = app.textFields["measurementHead"]
+    typeFocused("1" + String(repeating: "0", count: 308), into: head)
     let warning = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label == %@", "Measurement is out of range.")).firstMatch
     XCTAssertTrue(warning.waitForExistence(timeout: 10))
