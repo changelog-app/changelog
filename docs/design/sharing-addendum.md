@@ -10,7 +10,7 @@ Real entries stay local until the redesign ships and the owner passes the [trial
 | S1 A | Same status atop Caregivers and in Settings. People and actions in grouped trays below. |
 | S2 A | Practice journal opens directly from Caregivers. Switch reads “Sync practice entries” until launch. |
 | S3 A | Today unchanged. No sharing badge or failure shortcut. |
-| S4 B | Owner Off ends sharing for everyone without deleting the log. Requires a server change first. |
+| S4 B | Owner Off ends sharing for everyone without deleting the log. |
 
 <img src="mockups/sharing/09-settings-on-practice-light.png" width="190" alt="Settings during practice"> <img src="mockups/sharing/08-owner-practice-night.png" width="190" alt="Practice status and journal at night"> <img src="mockups/sharing/08-owner-real-light.png" width="190" alt="Caregivers after launch"> <img src="mockups/sharing/12-off-owner-real-night.png" width="190" alt="Owner ends sharing without deleting the log">
 
@@ -81,7 +81,7 @@ Verify real transport and status separately: `CaregiverFlow.liveMembership` curr
 - **Partner:** confirm Leave. All devices for that membership stop. Owner keeps the log.
 - **Owner:** “End sharing for everyone?” Confirm with “End sharing” or Cancel.
   All devices stop. Keep the server log. Never call Delete shared log. Keep that separate, explicit action in Manage sharing.
-  Don’t enable owner Off until the server supports this outcome.
+  Use `end_sharing` once deployed. To share again, start a new log from local entries.
 - **Remove:** name the partner and explain all-device scope. Owner returns to solo. Removed devices show “Sharing ended” on detection.
 
 Each device keeps its local entries. Unsent entries won’t sync. Keep the switch on until confirmation succeeds.

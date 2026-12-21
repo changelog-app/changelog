@@ -21,6 +21,12 @@ begin
   update public.logs set ended_at = ended where id = $1;
   -- The status constraint admits only active and pending. ended_at makes this final.
   update public.members m set status = 'pending' where m.log_id = $1;
+  -- Journals reuse their nonce on restart. Retire both unique bindings with
+  -- 16-byte markers that can never match a 32-byte recovery digest.
+  update membership_private.recovery r set nonce_hash = uuid_send(gen_random_uuid())
+    where r.log_id = $1;
+  update membership_private.device_recovery r set nonce_hash = uuid_send(gen_random_uuid())
+    where r.log_id = $1;
   update public.invites i set expires_at = ended
     where i.log_id = $1 and i.consumed_by is null and i.expires_at > ended;
   return ended;

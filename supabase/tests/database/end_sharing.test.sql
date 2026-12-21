@@ -4,7 +4,7 @@ set local search_path = public, extensions;
 select no_plan();
 
 select gen_random_uuid() as owner, gen_random_uuid() as guest, gen_random_uuid() as stranger,
-       gen_random_uuid() as phone \gset
+       gen_random_uuid() as phone, gen_random_uuid() as owner_key, gen_random_uuid() as guest_key \gset
 insert into auth.users(id) values (:'owner'), (:'guest'), (:'stranger');
 insert into auth.identities(user_id, provider_id, provider, identity_data)
 select id, id::text, 'apple', jsonb_build_object('sub', id)
@@ -16,13 +16,13 @@ select json_build_object('sub', :'owner', 'role', 'authenticated')::text as owne
 select ok(not has_function_privilege('anon', 'end_sharing(uuid,boolean)', 'execute'), 'no anonymous end');
 set local role authenticated;
 set local request.jwt.claims to :'owner_claims';
-select create_log('Owner', gen_random_uuid(), true) as log \gset
+select create_log('Owner', :'owner_key', true) as log \gset
 select create_invite(:'log', true)->>'code' as first, create_invite(:'log', true)->>'code' as spare \gset
 select throws_ok(format('select end_sharing(%L,false)', :'log'), '42501', null, 'wrong practice scope');
 set local request.jwt.claims to :'stranger_claims';
 select throws_ok(format('select end_sharing(%L,true)', :'log'), '42501', null, 'stranger cannot end');
 set local request.jwt.claims to :'guest_claims';
-select accept_invite(:'first', 'Guest', gen_random_uuid(), true);
+select accept_invite(:'first', 'Guest', :'guest_key', true);
 select throws_ok(format('select end_sharing(%L,true)', :'log'), '42501', null, 'member cannot end');
 select caregiver_id as guest_id from members where log_id = :'log' and user_id = :'guest' \gset
 select register_push_device(:'phone', :'log', 'ab', :'guest_id');
@@ -40,6 +40,7 @@ set local request.jwt.claims to :'owner_claims';
 select end_sharing(:'log', true) as ended \gset
 select is(end_sharing(:'log', true), :'ended'::timestamptz, 'retry returns original end time');
 select is(membership_status(:'log', true), 'removed', 'owner stops syncing');
+select is_empty(format('select * from membership_for_caregiver(%L,true)', :'owner_key'), 'owner binding retired');
 select is_empty(format('select from events where log_id = %L', :'log'), 'no owner event reads');
 select throws_ok(format('select put_summary(%L,''{}'',102,1)', :'log'), '42501', null, 'no owner summary writes');
 select throws_ok(format('select create_invite(%L,true)', :'log'), '22023', null, 'no new invites');
@@ -47,6 +48,7 @@ select throws_ok(format('select approve_member(%L,%L)', :'log', :'guest'), '2202
 select is(invite_member_name(:'spare', true), null, 'no name preview');
 set local request.jwt.claims to :'guest_claims';
 select is(membership_status(:'log', true), 'removed', 'member stops syncing');
+select is_empty(format('select * from membership_for_caregiver(%L,true)', :'guest_key'), 'guest binding retired');
 select is_empty(format('select from logs where id = %L', :'log'), 'member cannot read log');
 select is_empty(format('select from events where log_id = %L', :'log'), 'no member event reads');
 select is_empty(format('select from summary where log_id = %L', :'log'), 'no member summary reads');
@@ -67,6 +69,12 @@ select ok(not exists(select from push_private.dirty_slots where id = :'phone'), 
 select ok(not exists(select from read_widget_summary(sha256('guest'::bytea))), 'no widget reads');
 
 set local role authenticated;
+set local request.jwt.claims to :'owner_claims';
+select create_log('Owner', :'owner_key', true) as fresh \gset
+select isnt(:'fresh'::uuid, :'log'::uuid, 'owner can restart from the same journal');
+select create_invite(:'fresh', true)->>'code' as fresh_code \gset
+set local request.jwt.claims to :'guest_claims';
+select is(accept_invite(:'fresh_code', 'Guest', :'guest_key', true), :'fresh'::uuid, 'guest can join fresh log');
 set local request.jwt.claims to :'owner_claims';
 select results_eq(format('delete from logs where id = %L and owner_id = %L and practice returning id',
                          :'log', :'owner'), format('select %L::uuid', :'log'), 'owner can still delete');
