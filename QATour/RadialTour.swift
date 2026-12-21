@@ -82,7 +82,9 @@ extension ShippedFlowsTests {
       try tour.require(hub)
       try tour.check(
         preview.label == "Diaper" && label.label == "Diaper", "Expected full Diaper label")
-      try tour.check(!label.frame.intersects(hub.frame), "Held label intersects the hub")
+      let button = tour.app.buttons["logDiaper"]
+      let (text, bounds) = try renderedRadialLabel(in: button, title: "Diaper")
+      try tour.check(text == "Diaper" && !bounds.intersects(hub.frame), "Held Diaper label clipped")
       if mode == "night" { try tour.requireNightPixels() }
     }
     if mode != "light" { return }

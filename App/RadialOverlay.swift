@@ -38,10 +38,21 @@ struct RadialOverlay: View {
         if radial.presentation == nil, let state = radial.qaPreview {
           Text(state.slot.name).font(.system(size: 1)).foregroundStyle(.clear)
           .accessibilityIdentifier("qaRadialRing")
+          .accessibilityValue(previewGeometry(state))
         }
       }
     #endif
   }
+
+  #if DEBUG && targetEnvironment(simulator)
+    private func previewGeometry(_ state: RadialInteraction.Presentation) -> String {
+      let frame = state.faceFrame
+      let origin = state.layout.origin
+      let lanes = heldLanes(state)
+      return "hub=\(origin); face=\(frame); label=\(String(describing: lanes.label)); "
+        + "glyph=\(String(describing: lanes.glyph))"
+    }
+  #endif
 
   private func surface(in frame: CGRect) -> some View {
     let offset = CGPoint(x: -frame.minX, y: -frame.minY)
@@ -80,19 +91,24 @@ struct RadialOverlay: View {
 
   private func heldButton(_ state: RadialInteraction.Presentation, offset: CGPoint) -> some View {
     let frame = state.faceFrame
-    let touchX = state.layout.origin.x - frame.minX
     var face = state.face
-    face.held = SlotFace.HeldLanes(
-      label: RadialLayout.heldLabelLane(
-        faceWidth: frame.width, hubX: touchX, hubRadius: state.layout.hubRadius, inset: 8),
-      glyph: RadialLayout.heldLabelLane(
-        faceWidth: frame.width, hubX: touchX, hubRadius: state.layout.hubRadius, inset: 2,
-        minimumWidth: 0))
+    face.held = heldLanes(state)
     return
       face
       .frame(width: frame.width, height: frame.height)
       .modifier(PebblePressSurface(stop: state.slot.isStop, pressed: true))
       .position(x: frame.midX + offset.x, y: frame.midY + offset.y)
+  }
+
+  private func heldLanes(_ state: RadialInteraction.Presentation) -> SlotFace.HeldLanes {
+    let width = state.faceFrame.width
+    let touchX = state.layout.origin.x - state.faceFrame.minX
+    let radius = state.layout.hubRadius
+    return SlotFace.HeldLanes(
+      label: RadialLayout.heldLabelLane(
+        faceWidth: width, hubX: touchX, hubRadius: radius, inset: 8),
+      glyph: RadialLayout.heldLabelLane(
+        faceWidth: width, hubX: touchX, hubRadius: radius, inset: 2, minimumWidth: 0))
   }
 }
 

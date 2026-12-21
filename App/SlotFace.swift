@@ -123,6 +123,20 @@ struct SlotFace: View {
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(title)
       .accessibilityIdentifier("radialHeldGlyphOnly")
+      #if DEBUG && targetEnvironment(simulator)
+        .overlay {
+          if QAHooks.enabled {
+            GeometryReader { geometry in
+              let frame = geometry.frame(in: .global)
+              let bounds = [frame.minX, frame.minY, frame.width, frame.height]
+              Text("Held glyph bounds")
+              .font(.system(size: 1)).foregroundStyle(.clear)
+              .accessibilityIdentifier("qaRadialGlyphBounds")
+              .accessibilityValue(bounds.map { String(Double($0)) }.joined(separator: ","))
+            }
+          }
+        }
+      #endif
   }
 
   private var labeledFace: some View {

@@ -186,10 +186,12 @@ extension QuickLogScreenshotTests {
     let label = button.label
     let frame = button.frame
     pressAndDragRadial(button, in: app, radius: 16, degrees: 0, touchX: touchX)
-    waitForLabel(element("qaRadialRing", in: app), slot, in: app)
+    let preview = element("qaRadialRing", in: app)
+    waitForLabel(preview, slot, in: app)
     let hub = element("radialCancelHub", in: app)
     XCTAssertTrue(hub.exists)
-    XCTAssertEqual(hub.frame.midX, touchX, accuracy: 2)
+    let hubX = hub.frame.midX
+    XCTAssertEqual(hubX, touchX, accuracy: 2)
     XCTAssertEqual(hub.frame.midY, frame.midY, accuracy: 2)
     let heldLabel = element("radialHeldLabel", in: app)
     let glyph = element("radialHeldGlyphOnly", in: app)
@@ -200,19 +202,33 @@ extension QuickLogScreenshotTests {
     if let expectLabel { XCTAssertEqual(hasLabel, expectLabel, "Unexpected held face for \(slot)") }
     XCTAssertNotEqual(hasLabel, glyph.exists, "Expected exactly one held label or fallback glyph")
     let content = hasLabel ? heldLabel : glyph
-    let contentFrame = content.frame
-    XCTAssertTrue(frame.insetBy(dx: -1, dy: -1).contains(contentFrame))
+    XCTAssertEqual(content.label, slot)
+    let contentFrame: CGRect
+    if hasLabel {
+      let (rendered, bounds) = try renderedRadialLabel(in: button, title: slot)
+      XCTAssertEqual(rendered, slot)
+      contentFrame = bounds
+    } else {
+      let probe = element("qaRadialGlyphBounds", in: app)
+      XCTAssertTrue(probe.exists)
+      let value = try XCTUnwrap(probe.value as? String)
+      let parts = value.split(separator: ",").compactMap { Double($0) }
+      guard parts.count == 4 else {
+        XCTFail("Invalid glyph bounds: \(value)")
+        return
+      }
+      contentFrame = CGRect(x: parts[0], y: parts[1], width: parts[2], height: parts[3])
+    }
+    let context =
+      "\(slot): touchX=\(touchX), hubX=\(hubX), \(preview.value ?? ""), "
+      + "rendered=\(contentFrame), accessibility=\(content.frame)"
+    XCTAssertFalse(contentFrame.isEmpty, context)
+    XCTAssertTrue(frame.insetBy(dx: -1, dy: -1).contains(contentFrame), context)
     let clearance =
       contentFrame.midX < touchX
       ? touchX - contentFrame.maxX
       : contentFrame.minX - touchX
-    XCTAssertGreaterThanOrEqual(
-      clearance, 33, "\(slot) at \(contentFrame) crosses the hub lane at x=\(touchX)")
-    XCTAssertEqual(content.label, slot)
-    if hasLabel {
-      let rendered = try renderedText(in: heldLabel)
-      XCTAssertEqual(rendered.split(whereSeparator: \.isWhitespace).joined(separator: " "), slot)
-    }
+    XCTAssertGreaterThanOrEqual(clearance, 33, context)
     XCTAssertEqual(button.label, label)
     XCTAssertEqual(button.frame, frame)
     XCTAssertFalse(app.staticTexts["radialSavedBanner"].exists)
