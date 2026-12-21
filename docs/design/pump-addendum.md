@@ -64,7 +64,7 @@ Behavior:
   - 3 rows with one session running or idle.
   - 2 rows (Bottle, Diaper) with both running.
   - Fewer if a kind has no entries yet.
-  - Pump row title: "Pump, 110 mL, 15 min". Subtitle: "1 h 6 min ago, by you", measured from the end time.
+  - Pump row title: "Pump, 110 mL, 15min". Subtitle: "1h 6min ago, by you", measured from the end time (owner chat, 2026-12-21).
 - **With both running,** the record rows can start below the fold. Scroll to read them above the dock. Don't shrink the timer cards to fit.
 - **Estimate:** hidden while nursing runs. Pumping alone leaves it visible. Scroll to read the full estimate above the dock.
 
@@ -186,7 +186,7 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 | Pump menu | "Start pumping", "Log a past pump" |
 | Running card | "Pumping"; "14m 10s" + "elapsed"; "Started 2:58 AM by you. Synced." |
 | Bottle title | "Bottle, 120 mL formula" / "Bottle, 90 mL breast milk" / "Bottle, formula" (no amount) / "Bottle, 120 mL" (no type) / "Bottle" |
-| Pump title | "Pump, 110 mL, 15 min" / "Pump, 110 mL" / "Pump, 15 min" / "Pump" |
+| Pump title | "Pump, 110 mL, 15min" / "Pump, 110 mL" / "Pump, 15min" / "Pump" |
 | Timeline row time | Start time, as for nursing |
 | Summary and sync | "Sunday, 14 December. 3 feeds, 2 pumps, 2 diapers, 1 in progress." / "Since 8 PM: 3 feeds, 1 pump, 3 diapers, 2 in progress." / "1 entry waiting to sync: the pump in progress" / "2 entries waiting to sync: the feed and the pump in progress" |
 | Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "Same as the last bottle", "Clear", "WHEN", "Log bottle" |

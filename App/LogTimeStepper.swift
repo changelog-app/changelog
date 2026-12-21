@@ -22,7 +22,9 @@ struct LogTimeStepper: View {
         layout {
           Text("Duration").font(Pebble.TypeStyle.rowTitle)
           if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-          Text(minutes.map { "\($0) min" } ?? "Not set").foregroundStyle(palette.textSecondary)
+          Text(minutes.map(DurationText.compact(minutes:)) ?? "Not set")
+            .foregroundStyle(palette.textSecondary)
+            .accessibilityLabel(minutes.map(DurationText.spoken(minutes:)) ?? "Not set")
           HStack {
             SheetStepButton(
               symbol: "minus", label: "Decrease duration", size: Pebble.Size.SheetRow.stepButton,

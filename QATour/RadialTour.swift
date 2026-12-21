@@ -27,7 +27,7 @@ extension ShippedFlowsTests {
     }
     tour.step("radial-diaper-undo", flow: "radial") {
       try dragRadial("logDiaper", in: tour, radius: 120)
-      try requireRadialBanner("Dirty diaper saved", detail: "15 min ago", in: tour)
+      try requireRadialBanner("Dirty diaper saved", detail: "15 minutes ago", in: tour)
       tour.note = "Post-release evidence. XCTest returns after the finger lifts."
       tour.preserveEvidence(audit: false)
       try tour.press(app.buttons["bannerUndo"])
@@ -109,12 +109,23 @@ extension ShippedFlowsTests {
       try dragRadial("stopNursing", in: tour, radius: 16)
       try tour.require(app.buttons["stopNursing"])
       try dragRadial("stopNursing", in: tour)
-      try requireRadialBanner("Feed saved", in: tour)
+      try requireRadialBanner("Feed saved", detail: "15 minutes", in: tour)
       try tour.check(!tour.banner("Feed saved").exists, "Radial release also fired a plain stop")
       tour.preserveEvidence(audit: false)
+      let detail = app.staticTexts
+        .matching(NSPredicate(format: "label BEGINSWITH 'Ended' AND label ENDSWITH '15 minutes'"))
+        .firstMatch
+      let text = try renderedText(in: detail)
+      try tour.check(text.filter { !$0.isWhitespace }.contains("15min"), text)
       try tour.require(app.buttons["logNursing"])
+    }
+    tour.step("timeline-radial-nursing-duration", flow: "timeline") {
       try tour.press(tour.tab("Timeline"))
-      try tour.require(tour.row("Nursing, both, 15 min"))
+      let row = tour.row("Nursing, both, 15 minutes")
+      try tour.require(row)
+      try tour.reveal([row])
+      let text = try renderedText(in: row)
+      try tour.check(text.filter { !$0.isWhitespace }.contains("15min"), text)
       try tour.check(tour.rows("Nursing").count == 1, "Expected one completed nursing entry")
     }
   }
@@ -142,7 +153,7 @@ extension ShippedFlowsTests {
       try dragRadial("stopPumping", in: tour)
       let skip = app.buttons["skipPumpAmount"]
       try tour.require(skip)
-      try tour.require(tour.labeled("Pump saved, 45 min"))
+      try tour.require(tour.labeled("Pump saved, 45 minutes"))
       tour.preserveEvidence(audit: false)
       try tour.press(skip)
       try tour.require(app.buttons["logPump"])

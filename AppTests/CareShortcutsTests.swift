@@ -93,7 +93,7 @@ struct CareShortcutsTests {
       let first = try #require(running.first)
       #expect(running.map(\.kind) == [.nursingStart(side: .right)])
       let stopped = await stop.reply(env: env)
-      #expect(stopped == "Nursing stopped. 0 min.")
+      #expect(stopped == "Nursing stopped. 0 minutes.")
       let kinds = try await env.journal.load().map(\.kind)
       #expect(kinds == [first.kind, .nursingStop(startID: first.id)])
     }
@@ -228,7 +228,7 @@ struct CareShortcutsTests {
       #expect(summary.openPump != nil)
       let single = try await StopTimerIntent().reply(env: env) { throw CancellationError() }
       #expect(single.hasPrefix("Pumping stopped."))
-      #expect(single.hasSuffix(" min. Add the amount in Changelog."))
+      #expect(single.hasSuffix(" minutes. Add the amount in Changelog."))
       #expect(!single.contains("this iPhone"))
     }
   }

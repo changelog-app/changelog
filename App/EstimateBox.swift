@@ -76,20 +76,16 @@ struct EstimateBox: View {
     case (.learned, _):
       Text("Based on recent feeds.")
     case (.learning, .automatic(let minutes)):
-      Text("Using \(interval(minutes)) until there are enough feeds.")
+      Text("Using \(DurationText.compact(minutes: minutes)) until there are enough feeds.")
+        .accessibilityLabel(
+          Text("Using \(DurationText.spoken(minutes: minutes)) until there are enough feeds."))
     case (.fixed, .fixed(let minutes)):
-      Text("Every \(interval(minutes)), from your setting")
+      Text("Every \(DurationText.compact(minutes: minutes)), from your setting")
+        .accessibilityLabel(
+          Text("Every \(DurationText.spoken(minutes: minutes)), from your setting"))
     default:
       nil
     }
-  }
-
-  private func interval(_ intervalMinutes: Int) -> Text {
-    let hours = intervalMinutes / 60
-    let minutes = intervalMinutes % 60
-    if hours == 0 { return Text("\(minutes) min") }
-    if minutes == 0 { return Text("\(hours) h") }
-    return Text("\(hours) h \(minutes) min")
   }
 
   private func card(_ title: Text, detail: Text? = nil) -> some View {

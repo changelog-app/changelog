@@ -17,21 +17,11 @@ public struct LogTimeOffset: Equatable, Sendable {
     base.addingTimeInterval(-TimeInterval(minutes) * 60)
   }
 
-  public var label: String { label(spoken: false) }
-  public var spokenLabel: String { label(spoken: true) }
+  public var label: String {
+    minutes == 0 ? "Now" : "\(DurationText.compact(minutes: minutes)) ago"
+  }
 
-  private func label(spoken: Bool) -> String {
-    guard minutes > 0 else { return "Now" }
-    let (hours, remaining) = minutes.quotientAndRemainder(dividingBy: 60)
-    var parts: [String] = []
-    if hours > 0 {
-      let unit = spoken ? (hours == 1 ? "hour" : "hours") : "h"
-      parts.append("\(hours) \(unit)")
-    }
-    if remaining > 0 {
-      let unit = spoken ? (remaining == 1 ? "minute" : "minutes") : "min"
-      parts.append("\(remaining) \(unit)")
-    }
-    return parts.joined(separator: " ") + " ago"
+  public var spokenLabel: String {
+    minutes == 0 ? "Now" : "\(DurationText.spoken(minutes: minutes)) ago"
   }
 }

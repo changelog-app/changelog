@@ -70,13 +70,19 @@ final class WidgetScreenshotTests: XCTestCase {
     continueAfterFailure = false
     let app = XCUIApplication()
     var mismatches: [String] = []
-    for mode in ["light", "dark"] {
-      for kind in LockWidgetKind.allCases {
+    for mode in ["light", "dark", "night", "ax5"] {
+      let allCaptures = mode == "light" || mode == "dark"
+      for kind in LockWidgetKind.allCases where allCaptures || kind != .estimate {
         if kind != .diaper {
           app.terminate()
           app.launchArguments =
             ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
             + lockWidgetArguments(mode: mode, estimate: kind == .estimate)
+          if mode == "ax5" {
+            app.launchArguments += [
+              "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            ]
+          }
           app.launch()
         }
         for family in ["circular", "inline"] {
@@ -89,6 +95,13 @@ final class WidgetScreenshotTests: XCTestCase {
               mismatches.append("\(id)-\(mode): \(spoken)")
             }
             guard kind.captureStates.contains(state) else { continue }
+            let inlineFeed = kind == .feed && family == "inline" && state == "idle"
+            guard allCaptures || inlineFeed else { continue }
+            if inlineFeed {
+              let text = try renderedText(in: face)
+              XCTAssertTrue(
+                text.filter { !$0.isWhitespace }.contains("2h5minago"), "\(mode): \(text)")
+            }
             let attachment = XCTAttachment(screenshot: face.screenshot())
             let captureState = state == "none" ? "no-estimate" : state
             attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(captureState)-\(mode)"
@@ -217,7 +230,7 @@ extension WidgetScreenshotTests {
     if !interval.exists { enabled.tap() }
     interval.tap()
     // A fresh save plus two hours lands inside the day line's estimate window.
-    app.buttons["2 h"].tap()
+    app.buttons["2 hours"].tap()
     app.buttons["settingsDone"].tap()
     app.terminate()
     app.launch()
@@ -228,7 +241,7 @@ extension WidgetScreenshotTests {
     let estimate = element("nextFeedEstimate", in: app)
     XCTAssertTrue(estimate.waitForExistence(timeout: 10))
     let text = estimate.label
-    XCTAssertTrue(text.contains("Every 2 h, from your setting"), text)
+    XCTAssertTrue(text.contains("Every 2 hours, from your setting"), text)
     let time = try XCTUnwrap(
       text.range(of: #"around \d{1,2}:\d{2}(?:\s*[AP]M)?"#, options: .regularExpression))
     return String(text[time]).split(whereSeparator: \.isWhitespace).joined(separator: " ")
