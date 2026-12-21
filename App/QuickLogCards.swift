@@ -114,10 +114,13 @@ struct FeedCard: View {
     if let nursing = summary.lastNursing, let end, end >= bottleDate {
       let lines = FeedText.lastFeedLines(
         start: nursing.date, end: end, now: now, side: summary.lastNursingSide?.rawValue)
+      let spoken = FeedText.lastFeedLines(
+        start: nursing.date, end: end, now: now, side: summary.lastNursingSide?.rawValue,
+        spoken: true)
       let detail = "\(lines.duration), \(lines.side)"
       completedFeed(
         image: nursingGlyph(summary.lastNursingSide),
-        headline: lines.ended, spoken: detail,
+        headline: lines.ended, spoken: "\(spoken.ended), \(spoken.duration), \(spoken.side)",
         status: savedStatus(at: end, sync: RowSync(nursing.id, in: store, ended: true))
       ) {
         Text(detail)
@@ -128,7 +131,8 @@ struct FeedCard: View {
       let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
       completedFeed(
         image: Image("glyph-bottle"), headline: "Logged \(FeedText.ago(bottle.date, now: now))",
-        spoken: entry.logTitle(in: unit, spoken: true),
+        spoken: "Logged \(FeedText.ago(bottle.date, now: now, spoken: true)), "
+          + entry.logTitle(in: unit, spoken: true),
         status: savedStatus(at: bottle.date, sync: RowSync(bottle.id, in: store))
       ) {
         if let amount {
@@ -173,7 +177,7 @@ struct FeedCard: View {
         .foregroundStyle(palette.textSecondary)
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Last feed, \(headline), \(spoken). \(status)")
+    .accessibilityLabel("Last feed, \(spoken). \(status)")
     .accessibilityIdentifier("lastFeed")
   }
 
@@ -315,7 +319,10 @@ struct RecordTray: View {
 
   private func row(_ record: Record) -> some View {
     let age = FeedText.ago(record.date, now: now)
-    let subtitle = RowSync(record.entryID, in: store)?.subtitle(after: age, separator: ", ") ?? age
+    let spokenAge = FeedText.ago(record.date, now: now, spoken: true)
+    let sync = RowSync(record.entryID, in: store)
+    let subtitle = sync?.subtitle(after: age, separator: ", ") ?? age
+    let spokenSubtitle = sync?.subtitle(after: spokenAge, separator: ", ") ?? spokenAge
     return HStack(spacing: Pebble.Spacing.rowChipToText) {
       GlyphChip(image: Image(record.glyph))
       VStack(alignment: .leading, spacing: 2) {
@@ -330,6 +337,6 @@ struct RecordTray: View {
     .frame(maxWidth: .infinity, minHeight: Pebble.Size.rowMinHeightToday, alignment: .leading)
     .padding(.horizontal, Pebble.Spacing.rowPaddingHorizontal)
     .accessibilityElement(children: .combine)
-    .accessibilityLabel("\(record.entry.logTitle(in: unit, spoken: true)), \(subtitle)")
+    .accessibilityLabel("\(record.entry.logTitle(in: unit, spoken: true)), \(spokenSubtitle)")
   }
 }

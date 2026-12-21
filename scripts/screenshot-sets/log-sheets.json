@@ -5,6 +5,10 @@
     "QuickLogScreenshotTests/testLogSheetsNight"
   ],
   "paths": [
+    "App/LogEntrySheets.swift",
+    "App/LogTimeStepper.swift",
+    "Packages/Core/Sources/Core/DurationText.swift",
+    "Packages/Core/Sources/Core/LogTimeOffset.swift",
     "QuickLogUITests/LogSheetEvidence.swift"
   ],
   "light": [

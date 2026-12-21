@@ -133,7 +133,7 @@ extension QATourTests {
       launch(mode, arguments: arguments)
       try tapLogControl(app.tabBars.buttons["Timeline"])
       let rows = app.buttons.matching(identifier: "timelineRow")
-        .matching(NSPredicate(format: "label == %@", "Nursing, 10 min"))
+        .matching(NSPredicate(format: "label == %@", "Nursing, 10 minutes"))
       try expect(rows.firstMatch.waitForExistence(timeout: 10), "Past feed did not persist")
       XCTAssertEqual(rows.count, 1, "Past feed produced more than one Timeline row")
       XCTAssertFalse(app.buttons["stopNursing"].exists, "Past feed left a running timer")

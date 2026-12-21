@@ -14,20 +14,22 @@ struct QuickLogCustomize: View {
         symbol: "rectangle.grid.2x2"
       ) { LogButtonsSettings() }
       .accessibilityIdentifier("settingsLogButtons")
-      settingsLink("Time shortcuts", subtitle: timeSubtitle, symbol: "clock.arrow.circlepath") {
+      settingsLink(
+        "Time shortcuts", subtitle: timeSubtitle(spoken: false), symbol: "clock.arrow.circlepath"
+      ) {
         TimeShortcutsSettings()
       }
+      .accessibilityValue(timeSubtitle(spoken: true))
       .accessibilityIdentifier("settingsTimeShortcuts")
     }
   }
 
-  private var timeSubtitle: String {
+  private func timeSubtitle(spoken: Bool) -> String {
     guard shortcuts.ringEnabled else { return "Ring off." }
     let values = shortcuts.value.minutes
-    let text =
-      values.allSatisfy { $0 < 60 }
-      ? "\(values.map(String.init).joined(separator: ", ")) min"
-      : values.map { shortcutDuration($0) }.joined(separator: ", ")
+    let text = values.map {
+      spoken ? DurationText.spoken(minutes: $0) : DurationText.compact(minutes: $0)
+    }.joined(separator: ", ")
     return "\(text) ago. Ring on."
   }
 }
@@ -190,16 +192,17 @@ private struct TimeShortcutsSettings: View {
             shortcuts.replace(at: index, with: value)
           } label: {
             if value == current {
-              Label(shortcutDuration(value), systemImage: "checkmark")
+              Label(DurationText.compact(minutes: value), systemImage: "checkmark")
             } else {
-              Text(shortcutDuration(value))
+              Text(DurationText.compact(minutes: value))
             }
           }
+          .accessibilityLabel(DurationText.spoken(minutes: value))
           .disabled(value != current && shortcuts.value.minutes.contains(value))
         }
       } label: {
         HStack(spacing: 6) {
-          Text("\(shortcutDuration(current)) ago")
+          Text("\(DurationText.compact(minutes: current)) ago")
             .font(Pebble.TypeStyle.pillLabel)
             .foregroundStyle(palette.textPrimary)
           SettingsChevron(menu: true)
@@ -210,7 +213,7 @@ private struct TimeShortcutsSettings: View {
         .pebbleRaised(radius: 22)
       }
       .accessibilityLabel(Text(title))
-      .accessibilityValue("\(current) \(current == 1 ? "minute" : "minutes") ago")
+      .accessibilityValue("\(DurationText.spoken(minutes: current)) ago")
       .accessibilityIdentifier("timeShortcut\(index + 1)")
     }
   }
@@ -230,15 +233,6 @@ private struct CustomizePage<Content: View>: View {
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
     .pebbleInlineTitleColor()
-  }
-}
-
-private func shortcutDuration(_ minutes: Int) -> String {
-  switch minutes {
-  case 60: "1 h"
-  case 90: "1 h 30 min"
-  case 120: "2 h"
-  default: "\(minutes) min"
   }
 }
 

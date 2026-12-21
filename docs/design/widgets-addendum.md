@@ -149,7 +149,7 @@ The 2 h after now holds the next-feed estimate.
 Three blocks with two equal flexible gaps:
 1. **Top row:**
    - Leading: the feed chip, 28. Idle: the last feed's glyph (bottle, or nursing side). Running: the side glyph on `stopFill`.
-   - Trailing: the diaper glyph (13, `textSecondary`) and "45 min" (`widgetCaption`, `textSecondary`).
+   - Trailing: the diaper glyph (13, `textSecondary`) and "45min" (`widgetCaption`, `textSecondary`).
 2. **Hero:**
    - Idle: "2h 05m" (`widgetHero` 28, `textPrimary`) + "ago" (`widgetDetail`).
    - Running: "12m" (`timer`) + "nursing".
@@ -201,12 +201,12 @@ Three blocks with two equal flexible gaps:
 | Medium | **Top row,** 26 tall: the Quick log day line (150 × 26) leading, the status trailing. **Then two rows of capsules,** 40 tall, radius 20, 8 apart: Bottle, Wet, Dirty (thirds); Nursing, Pump (halves; the session slots from the pump addendum §2). Leading glyph 20, 8 gap, label `widgetValue` at 15. Hidden log buttons drop out: [quick-log addendum](quick-log-addendum.md) §5.4 |
 
 - **Stop:** a running session's button becomes `stopFill` with the session glyph and label in `stopLabel`. Never `stop.fill` (pump addendum §12).
-  - Small: the glyph (20) above "Stop" and "12 min".
+  - Small: the glyph (20) above "Stop" and "12min".
   - Medium: "Stop nursing" / "Stop pumping".
 - **Medium status:**
-  - Idle: "Last feed **2 h 5 min ago**".
-  - Running: the side glyph (`runBar`) and "**12 min**" (`timer`).
-  - Both running: the nursing part, then the pump glyph and "**6 min**".
+  - Idle: "Last feed **2h 5min ago**".
+  - Running: the side glyph (`runBar`) and "**12min**" (`timer`).
+  - Both running: the nursing part, then the pump glyph and "**6min**".
 - **Wet and Dirty glyphs:** the diaper glyph with a badge at 0.5 × the glyph, filled with the surface behind it. Wet uses `drop.fill`; Dirty uses `circle.fill`.
 
 **Actions:** `Button(intent:)`.
@@ -307,13 +307,13 @@ SF Pro Rounded; `.monospacedDigit()` on numbers.
 | `widgetHeroUnit` | 0.5 × hero | Bold | Same font; 0.5 em space after "h" | "h", "m" |
 | `widgetValue` | 17/20 | Semibold | `.headline` | "Not logged", "No entries yet.", Quick log medium labels at 15 |
 | `widgetDetail` | 13/16 | Medium | `.footnote.weight(.medium)` | "ago", "Bottle, 120 mL", foot line |
-| `widgetCaption` | 12/15 | Semibold | `.caption.weight(.semibold)` | "45 min" (small), tray title, Quick log small labels |
+| `widgetCaption` | 12/15 | Semibold | `.caption.weight(.semibold)` | "45min" (small), tray title, Quick log small labels |
 | `widgetMicro` | 11/13 | Medium | `.caption2.weight(.medium)` | Day line labels, counter units. The medium mockup uses 10; use the text style |
 | `widgetCounter` | 19/21 | Bold | `@ScaledMetric(relativeTo: .title3) var counter = 19` | Counter numbers |
 
 **Copy** (additions to §14):
 - **Hero:** "2h 05m" from one hour, "45m" below, "0m" for a feed running under a minute. "just now" (`widgetValue`) for an idle event under a minute.
-- **Detail lines:** keep the §14 forms ("2 h 5 min ago", "45 min").
+- **Detail lines:** keep the §14 forms ("2h 5min ago", "45min").
 - **Labels:** "Last 12 hours", "now", "Started 2:29 PM", "Next feed estimate: around 3:36 PM".
 
 ### Colour per appearance

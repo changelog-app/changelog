@@ -27,6 +27,7 @@
     "App/SettingsView.swift",
     "App/SettingsView+Sharing.swift",
     "App/SharingStatusRow.swift",
+    "Packages/Core/Sources/Core/DurationText.swift",
     "QuickLogUITests/AccountScreens.swift",
     "QuickLogUITests/SettingsScreens.swift"
   ],
