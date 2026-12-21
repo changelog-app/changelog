@@ -25,8 +25,14 @@ def canary_day(issue):
 
 
 COPILOT = 198982749
+BOT = 41898282
+FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
 STOP = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked"}
 UNBLOCKER = "factory:unblocker"
+# Owner 2026-12-21 (ADR 0020): no build while the design is open. Design tasks (bot issue + its Copilot PR) take no
+# build seat: they use no Mac and wait on the owner between rounds; scripts/factory/design.py caps them.
+DESIGN_HOLD = {"design:needed", "design:iterating"}
+DESIGN_TASK = "factory:design"
 # Coordinator decision 2026-12-16 (owner asked): small related ideas share one Copilot task. Measured: an app PR
 # costs 1-2 Mac-hours; the Today-screen ideas (#296, #300, #301) conflicted with each other and with main.
 BATCH_MAX = 3
@@ -100,7 +106,7 @@ def approved(issue, entries, published):
 def eligible(read, issue, allowed):
     number = issue["number"]
     if ("pull_request" in issue or issue["state"] != "open" or "plan:posted" not in labels(issue)
-            or labels(issue) & STOP
+            or labels(issue) & (STOP | DESIGN_HOLD)
             or not admitted_issue(issue["user"]["login"], issue, allowed, lambda run: read(f"actions/runs/{int(run)}"))
             or any(not is_owner(a) for a in issue["assignees"])):
         return
@@ -189,23 +195,29 @@ def occupied(issues, pulls, launches, read):
     seats = {}
     closing = {}
     stopped = set()
+    design = {i["number"] for i in issues if DESIGN_TASK in labels(i) and i["user"]["id"] == BOT}
     for p in pulls:
         managed = p["user"]["id"] == COPILOT or (p["head"]["repo"] or {}).get("full_name") == read.repo and \
             p["head"]["ref"].startswith("copilot/")
         if not (managed or p["number"] in launches or any(a["id"] == COPILOT for a in p["assignees"])):
+            continue
+        targets = {int(m) for m in FIXES.findall(p["body"] or "")}
+        if managed and targets and targets <= design:
             continue
         if labels(p) & STOP:
             stopped.add(p["number"])
         else:
             seats[p["number"]] = True
         if managed:
-            matches = re.findall(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$", p["body"] or "")
+            matches = FIXES.findall(p["body"] or "")
             if len(matches) == 1:
                 closing.setdefault(int(matches[0]), []).append((p["number"], p["created_at"]))
     for i in issues:
         if ("pull_request" in i or labels(i) & STOP or waiting(i) or not any(a["id"] == COPILOT for a in i["assignees"])):
             continue
         refs = read(f"graph:{i['number']}")
+        if i["number"] in design:
+            continue
         bots = ("copilot-swe-agent", "copilot-swe-agent[bot]")
         since = max((a["createdAt"] for a in refs["timelineItems"]["nodes"]
                      if (a["assignee"] or {}).get("login") in bots), default=None)

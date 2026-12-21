@@ -144,6 +144,10 @@ struct LiveMembershipClient: MembershipClient {
     try await request { try await endpoint($0).leave(logID: logID, joinID: joinID) }
   }
 
+  func endSharing(logID: UUID) async throws {
+    try await request { try await endpoint($0).endSharing(logID: logID) }
+  }
+
   func deleteLog(logID: UUID) async throws {
     try await request { try await endpoint($0).deleteLog(logID: logID) }
   }

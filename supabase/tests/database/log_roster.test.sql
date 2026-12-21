@@ -21,6 +21,7 @@ insert into invites(log_id, code_hash, expires_at)
   values (:'log', sha256(convert_to('expired', 'UTF8')), now());
 select json_build_object('sub', :'owner', 'role', 'authenticated')::text as owner_claims,
        json_build_object('sub', :'partner', 'role', 'authenticated')::text as partner_claims,
+       json_build_object('sub', :'peer', 'role', 'authenticated')::text as peer_claims,
        json_build_object('sub', :'pending', 'role', 'authenticated')::text as pending_claims,
        json_build_object('sub', :'outsider', 'role', 'authenticated')::text as outsider_claims,
        format('select * from log_roster(%L, true)', :'log') as roster,
@@ -77,6 +78,12 @@ delete from members where log_id = :'log' and user_id = :'partner';
 set local request.jwt.claims to :'partner_claims';
 select throws_ok(:'roster', '42501', null, 'removed caller denied');
 select is_empty(:'names', 'removed caller loses direct access');
+
+set local request.jwt.claims to :'owner_claims';
+select end_sharing(:'log', true);
+select throws_ok(:'roster', '42501', null, 'owner loses roster access after ending sharing');
+set local request.jwt.claims to :'peer_claims';
+select throws_ok(:'roster', '42501', null, 'remaining partner loses roster access after end');
 
 select * from finish();
 rollback;

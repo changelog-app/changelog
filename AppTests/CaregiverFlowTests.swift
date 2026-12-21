@@ -58,7 +58,7 @@ import Testing
       #expect(!(FileManager.default.fileExists(atPath: directory.appending(path: "private").path)))
     }
 
-    @Test(arguments: [ExitPath.leave, .remove, .delete])
+    @Test(arguments: [ExitPath.leave, .remove, .end, .delete])
     func confirmedExitKeepsEntriesAndCanRestart(_ path: ExitPath) async throws {
       let directory = try FileManager.default.url(
         for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
@@ -91,15 +91,18 @@ import Testing
       case .remove:
         let target = try #require(owner.roster?.last?.removalTarget)
         await owner.confirm(.remove(target), enrollment: ownerJoin)
+      case .end:
+        try await owner.scope().client.endSharing(logID: binding.log)
       case .delete: await owner.confirm(.delete, enrollment: ownerJoin)
       }
       await guest.checkMembership()
       #expect(guest.sharingEnded && guest.liveMembership == nil)
-      #expect(stops == (path == .delete ? 2 : 1))
       await owner.checkMembership()
+      let bothEnded = path == .end || path == .delete
+      #expect(stops == (bothEnded ? 2 : 1))
       #expect(guest.roster == nil)
-      #expect(owner.roster?.count == (path == .delete ? nil : 1))
-      #expect(owner.sharingEnded == (path == .delete))
+      #expect(owner.roster?.count == (bothEnded ? nil : 1))
+      #expect(owner.sharingEnded == bothEnded)
       let relaunched = launch(user)
       try await expectEndedAfterRelaunch(relaunched)
       relaunched.startCreate()
@@ -108,7 +111,7 @@ import Testing
       #expect(try Data(contentsOf: file) == bytes)
     }
 
-    enum ExitPath { case leave, remove, delete }
+    enum ExitPath { case leave, remove, end, delete }
 
     private func exitFlow(
       _ id: UUID, directory: URL, hub: InMemoryMembershipHub, onStop: @escaping () -> Void

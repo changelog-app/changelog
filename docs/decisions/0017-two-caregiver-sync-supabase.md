@@ -54,6 +54,17 @@ with a ten-minute expiry
 ([#483 recorded choice A](https://github.com/changelog-app/changelog/issues/483#issuecomment-7885128676)).
 Owner Remove revokes future access across the member's devices, not copies already read.
 
+## Amendment: end sharing, 2026-12-21
+
+[#79 S4 B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900):
+only the owner can end sharing. Stop sync for everyone, including the owner.
+Keep each device's local entries. End is final: invalidate unused invites and
+start a new log from a local copy to share again.
+
+[#518 recorded choice A](https://github.com/changelog-app/changelog/issues/518#issuecomment-7906721756):
+keep the server log and events until the owner deletes the log or their account.
+Delete shared log remains a separate, explicit action.
+
 ## Consequences
 - Supabase and its cloud host can read entries. A wrong access rule or a takeover
   of the owner's Supabase or GitHub account exposes the log. RLS tests run in CI.

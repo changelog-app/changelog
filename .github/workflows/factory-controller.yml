@@ -999,6 +999,189 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: python3 -m scripts.factory.decisions reconcile
 
+  design:
+    # Owner 2026-12-21 (ADR 0020): designer rounds on the idea issue. No secret: writes that must come from the owner
+    # (assigning Copilot, `@copilot` on the design PR) leave as actions for design-relay, which re-reads them.
+    needs: wake
+    if: >-
+      needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' &&
+      vars.FACTORY_ASSIGN_ENABLED == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: {group: factory-design, cancel-in-progress: false}
+    # pull-requests: write = label the design PR `factory:design` (issues API on a PR).
+    permissions: {contents: read, issues: write, pull-requests: write}
+    outputs:
+      actions: ${{ steps.design.outputs.actions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - id: design
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+          FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+        run: |
+          DESIGNER_MODEL="$(ruby scripts/factory/models.rb .github/factory/models.yml designer)"
+          export DESIGNER_MODEL
+          python3 -m scripts.factory.design
+
+  design-relay:
+    # Checkout-free, like assign: re-read every input, then write as the owner. Assign the designer, relay the owner's
+    # feedback or approval to the design PR, or ask for a manifest fix. Each write carries a marker; markers dedupe.
+    needs: design
+    if: >-
+      github.ref == 'refs/heads/main' && !cancelled() && github.event_name != 'pull_request' &&
+      vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.design.result == 'success' &&
+      needs.design.outputs.actions != '' && needs.design.outputs.actions != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: factory-assign
+    concurrency: {group: factory-design-relay, cancel-in-progress: false}
+    permissions: {issues: read, pull-requests: read}
+    steps:
+      - shell: python3 -I {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+          ACTIONS_JSON: ${{ needs.design.outputs.actions }}
+          OWNER: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+        run: |
+          import json, os, re, subprocess
+
+          REPO, OWNER = os.environ["GITHUB_REPOSITORY"], os.environ["OWNER"].lower()
+          COPILOT, BOT = 198982749, 41898282
+          CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics")
+          QUOTE_MAX = 6000
+
+
+          def gh(*args, body=None, write=False):
+              env = os.environ | {"GH_TOKEN": os.environ["AGENT_TOKEN"]} if write else os.environ
+              out = subprocess.check_output(["gh", "api", *args, *(["--input", "-"] if body is not None else [])],
+                                            input=None if body is None else json.dumps(body).encode(), env=env, timeout=60)
+              return json.loads(out) if out.strip() else None
+
+
+          def rows(path):
+              return [r for page in gh("--paginate", "--slurp", f"repos/{REPO}/{path}") for r in page]
+
+
+          def num(value):
+              if type(value) is not int or value < 1:
+                  raise ValueError("invalid number")
+              return value
+
+
+          def task(number, idea):
+              """Open or closed bot design task for this idea."""
+              t = gh(f"repos/{REPO}/issues/{num(number)}")
+              if (t["user"]["id"] != BOT or "pull_request" in t or "factory:design" not in {l["name"] for l in t["labels"]}
+                      or not (t["body"] or "").endswith(f"<!-- factory-design:v1:{num(idea)} -->")):
+                  raise ValueError("unverified design task")
+              return t
+
+
+          def design_pr(number, idea=None):
+              """Open Copilot PR the design job bound to a verified task (bot binding comment, not the PR body)."""
+              p = gh(f"repos/{REPO}/pulls/{num(number)}")
+              bound = {(int(m[1]), int(m[2])) for c in rows(f"issues/{p['number']}/comments?per_page=100")
+                       if c["user"]["id"] == BOT and c["created_at"] == c["updated_at"]
+                       and (m := re.search(r"<!-- factory-design-pr:v1:([1-9]\d*):([1-9]\d*) -->\Z", c["body"] or ""))}
+              # Copilot's work: Copilot authored, or the owner PAT started it (owner author, Copilot assigned; #534).
+              agent = p["user"]["id"] == COPILOT or any(a["id"] == COPILOT for a in p["assignees"])
+              if (p["state"] != "open" or not agent or not p["head"]["ref"].startswith("copilot/") or p["base"]["ref"] != "main"
+                      or len(bound) != 1 or idea is not None and next(iter(bound))[1] != idea):
+                  raise ValueError("unverified design PR")
+              d, n = bound.pop()
+              task(d, n)
+              return p, d
+
+
+          def once(number, mark, body):
+              if any(mark in (c["body"] or "") for c in rows(f"issues/{number}/comments?per_page=100")):
+                  return
+              gh("--method", "POST", f"repos/{REPO}/issues/{number}/comments", body={"body": f"{body}\n\n{mark}"}, write=True)
+
+
+          me = gh("user", write=True)
+          if me["type"] != "User" or me["login"].lower() != OWNER:
+              raise ValueError("unverified relay identity")
+          actions = json.loads(os.environ["ACTIONS_JSON"])
+          if not isinstance(actions, list) or len(actions) > 20:
+              raise ValueError("invalid actions")
+          failed = 0
+          for a in actions:
+              try:
+                  kind = a["kind"]
+                  if kind == "assign" and set(a) == {"kind", "issue", "idea", "model"}:
+                      n, d, model = num(a["idea"]), num(a["issue"]), a["model"]
+                      t = task(d, n)
+                      history = rows(f"issues/{d}/timeline?per_page=100")
+                      if (not isinstance(model, str) or not re.fullmatch(r"[a-z0-9.-]{1,64}", model) or t["state"] != "open"
+                              or t["assignees"] or any(e.get("event") in ("assigned", "unassigned")
+                                                       and (e.get("assignee") or {}).get("id") == COPILOT for e in history)):
+                          raise ValueError("design task not assignable")
+                      text = (f"Designer role (ADR 0020). Read #{n}, every comment the owner wrote there, and "
+                              "`docs/design/designer.md`, then deliver round 1 as a docs-only PR. Put "
+                              f"`Fixes #{d}` in the PR body and no other closing line. Never edit app, test or workflow files.")
+                      body = {"assignees": ["copilot-swe-agent[bot]"],
+                              "agent_assignment": {"base_branch": "main", "model": model, "custom_instructions": text}}
+                      response = gh("--method", "POST", f"repos/{REPO}/issues/{d}/assignees", body=body, write=True)
+                      if not any(u["id"] == COPILOT for u in response["assignees"]):
+                          raise ValueError("assignment not confirmed")
+                      print(f"Assigned design task #{d}")
+                  elif kind == "feedback" and set(a) == {"kind", "pr", "idea", "round", "comments"}:
+                      n, k, ids = num(a["idea"]), num(a["round"]), a["comments"]
+                      design_pr(a["pr"], n)
+                      if not isinstance(ids, list) or not 0 < len(ids) <= 10 or len(set(ids)) != len(ids):
+                          raise ValueError("invalid feedback")
+                      quotes = []
+                      for cid in sorted(num(i) for i in ids):
+                          c = gh(f"repos/{REPO}/issues/comments/{cid}")
+                          if (c["user"]["login"].lower() != OWNER
+                                  or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{n}"):
+                              raise ValueError("unverified feedback")
+                          quotes.append("".join(f"> {line}\n" for line in c["body"].replace("\r\n", "\n").split("\n")))
+                      quoted = "\n".join(quotes)
+                      if len(quoted) > QUOTE_MAX:
+                          quoted = quoted[-QUOTE_MAX:].split("\n", 1)[-1]
+                      once(a["pr"], f"<!-- factory-design-feedback:v1:{n}:{max(ids)} -->",
+                           f"@copilot The owner replied to design round {k} on #{n} (newest last; read #{n} for anything "
+                           f"older). Render round {k + 1} from it per `docs/design/designer.md`. If something is unclear, "
+                           f"make your best call and say so in `changes`.\n\n{quoted}")
+                  elif kind == "final" and set(a) == {"kind", "pr", "idea", "round", "variant", "source"}:
+                      n, k, v, source = num(a["idea"]), num(a["round"]), num(a["variant"]), a["source"]
+                      _, d = design_pr(a["pr"], n)
+                      idea = gh(f"repos/{REPO}/issues/{n}")
+                      receipt = f"<!-- factory-design-approved:v1:{n}:{k}:{v}:{source} -->"
+                      if (not isinstance(source, str) or not re.fullmatch(r"[cl][1-9]\d*", source) or v > 9
+                              or "design:approved" not in {l["name"] for l in idea["labels"]}
+                              or not any(c["user"]["id"] == BOT and c["created_at"] == c["updated_at"]
+                                         and c["body"].endswith(receipt) for c in rows(f"issues/{n}/comments?per_page=100"))):
+                          raise ValueError("unverified approval")
+                      link = (f"https://github.com/{REPO}/issues/{n}#issuecomment-{source[1:]}" if source[0] == "c"
+                              else f"https://github.com/{REPO}/issues/{n}")
+                      once(a["pr"], f"<!-- factory-design-final:v1:{n}:{k}:{v}:{source} -->",
+                           f"@copilot The owner approved design round {k}, variant {v} on #{n}: {link}. Finalize per "
+                           "`docs/design/designer.md`: keep only the approved images, delete the other rounds and "
+                           "variants, finish the addendum with its Rejected list, and keep "
+                           f"`Fixes #{d}` as the only closing line.")
+                  elif kind == "fix" and set(a) == {"kind", "pr", "sha", "code"}:
+                      p, _ = design_pr(a["pr"])
+                      if a["code"] not in CODES or p["head"]["sha"] != a["sha"]:
+                          raise ValueError("stale fix")
+                      once(a["pr"], f"<!-- factory-design-fix:v1:{a['pr']}:{a['sha']} -->",
+                           f"@copilot The round manifest at {a['sha']} failed the factory check: `{a['code']}`. Fix "
+                           "`round.json` per `docs/design/designer.md` and push again.")
+                  else:
+                      raise ValueError("unknown design action")
+              except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
+                  failed += 1
+                  print("::warning::Design relay skipped one action.")
+          if failed:
+              raise SystemExit(f"{failed} design relay action(s) failed; next wake retries.")
+
   report:
     needs: [wake, enable]
     if: >-

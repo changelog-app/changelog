@@ -7,7 +7,8 @@ declare
 begin
   select m.role = 'owner' into caller_is_owner
     from public.members m join public.logs l on l.id = m.log_id
-    where m.log_id = $1 and m.user_id = caller and m.status = 'active' and l.practice = $2;
+    where m.log_id = $1 and m.user_id = caller and m.status = 'active'
+      and l.practice = $2 and l.ended_at is null;
   if not found then
     raise exception 'Active membership required' using errcode = '42501';
   end if;

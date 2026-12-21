@@ -21,7 +21,7 @@
     {"area": "Siri shortcuts", "product": "Siri App Shortcuts",
      "check": "Siri can't be spoken here. Shortcuts app: run the Changelog log-bottle shortcut and the last-feed question; check the entry in Changelog and the reply."},
     {"area": "Widgets", "product": "Care times widgets",
-     "check": "Add each Care times Home Screen size. Check idle and running feeds in light and dark. Small shows times only. Medium adds feed details and the enabled estimate when idle. Large adds today's totals and up to five recent kinds and times. No seconds or notes. Leave Changelog on Timeline, tap the widget and check Today opens."},
+     "check": "Add each Care times Home Screen size. Check idle and running feeds in light and dark. Small shows times only. Medium adds feed details and the enabled estimate when idle. Large adds today's totals and up to five recent kinds and times. Add circular and inline Last feed and Last diaper widgets. Check only times show before Face ID, without seconds or care details. Turn off Allow Access When Locked for widgets and check placeholders. Leave Changelog on Timeline, tap each widget and check Today opens."},
     {"area": "Backup and restore", "product": "JSON backup and restore",
      "check": "Today > Settings (gear) > Data > Export backup: the entry count and date range match what you logged, and the privacy notice shows. Open Share, then cancel. Restore backup opens Files for JSON; cancel and check nothing changed."},
     {"area": "Huckleberry import", "product": "Huckleberry CSV import",

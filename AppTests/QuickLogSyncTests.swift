@@ -37,6 +37,7 @@ private actor PracticeSpy: SyncTransport {
   func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
     try await endpoint.removeMember(logID: logID, userID: userID, joinID: joinID)
   }
+  func endSharing(logID: UUID) async throws { try await endpoint.endSharing(logID: logID) }
   func deleteLog(logID: UUID) async throws { try await endpoint.deleteLog(logID: logID) }
 }
 
