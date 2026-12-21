@@ -124,6 +124,8 @@ sync subscribes to inserts, catches up missed pages and uploads pending lines.
 `CaregiverFlow` pairs membership and in-memory roster with `PracticeLiveSync`
 diagnostics. Account, log and enrollment must match.
 Settings, Caregivers and About read `SharingStatus`, never Today’s session.
+`PracticeJournalPage` opens from Caregivers and logs only to the enrolled
+practice journal. Sync status holds retry and diagnostics, not logging controls.
 Copy diagnostics exports only the sync word for sharing.
 After offline checks, successful catch-up triggers a membership recheck.
 Practice event inserts enqueue

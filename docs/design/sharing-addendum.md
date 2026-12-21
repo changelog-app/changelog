@@ -1,7 +1,7 @@
 # Pebble addendum: sharing a log
 
 [Owner decision, 2026-12-21](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900).
-Practice status table shipped. Remaining redesign approved, not shipped.
+Practice status table and direct Practice journal entry shipped. Remaining redesign approved, not shipped.
 Extends [Settings](settings-addendum.md) and [Account](account-addendum.md).
 Keep [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md).
 Real entries stay local until the redesign ships and the owner passes the [trial](../sync-design.md#15-practice-trial-gate) again.

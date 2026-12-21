@@ -34,6 +34,17 @@
       return SharingFixture(rawValue: name)
     }
 
+    // Launch: remove (sync-design §15).
+    static func outageJournal(
+      flow: CaregiverFlow, member: CaregiverFlow.LiveMembership
+    ) -> Journal? {
+      guard QAHooks.enabled, !SyncPolicy.realDataEnabled, let scenario,
+        defaults.bool(forKey: "qaSyncOutage"), let journal = try? flow.practiceJournal(for: member)
+      else { return nil }
+      return defaults.bool(forKey: "qaEmptyPracticeJournal")
+        ? scenario.emptyPracticeJournal : journal
+    }
+
     static var fakeScanner: Bool { QAHooks.enabled && scenario?.joining == true }
     static var pollForRemoval: Bool { fakeScanner && defaults.bool(forKey: "qaMemberRemoved") }
     static var failUpgrade: Bool {
@@ -123,6 +134,10 @@
       guard !SyncPolicy.realDataEnabled else { throw MembershipError.unavailable }
       return try SharingJournal.select(
         directory: directory, realJournal: Journal(url: directory.appending(path: "unused.jsonl")))
+    }
+
+    var emptyPracticeJournal: Journal {
+      Journal(url: directory.appending(path: "empty-practice.jsonl"))
     }
 
     private func seedPartnerLog() throws {

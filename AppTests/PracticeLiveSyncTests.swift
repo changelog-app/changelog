@@ -89,8 +89,8 @@ import Testing
       let flow = try await launch(
         live, scope: SyncScope(accountID: UUID(), logID: UUID()), directory: directory,
         probe: transport)
-      await live.addPracticeEntry()
-      #expect(live.ready && sawPending && live.saveMessage == "Wet diaper saved on this iPhone.")
+      let message = await live.addPracticeEntry()
+      #expect(live.ready && sawPending && message == "Wet diaper saved on this iPhone.")
       #expect(try await !flow.selectedJournal().load().isEmpty)
       await live.stop()
     }

@@ -11,11 +11,8 @@ protocol PracticeListeningTransport: LiveSyncTransport {
 
 @MainActor @Observable
 final class PracticeLiveSync {
-  static let practiceSaveConfirmation = "Wet diaper saved on this iPhone."
-
   private(set) var diagnostics: SyncDiagnostics?
   private(set) var entries: [CareEvent] = []
-  private(set) var saveMessage: String?
   private var session: SyncSession?
   private var membership: CaregiverFlow.LiveMembership?
   private weak var flow: CaregiverFlow?
@@ -48,7 +45,11 @@ final class PracticeLiveSync {
   }
 
   func diagnostics(for flow: CaregiverFlow) -> SyncDiagnostics? {
-    self.flow === flow && ready ? diagnostics : nil
+    isReady(for: flow) ? diagnostics : nil
+  }
+
+  func isReady(for flow: CaregiverFlow) -> Bool {
+    self.flow === flow && ready
   }
 
   func start(flow: CaregiverFlow, member: CaregiverFlow.LiveMembership) async {
@@ -113,7 +114,6 @@ final class PracticeLiveSync {
     transport = nil
     suspend()
     entries = []
-    saveMessage = nil
     diagnostics = nil
     // Scene, account and erase can all stop the same pass. Every caller needs its disk barrier.
     if let old {
@@ -144,30 +144,43 @@ final class PracticeLiveSync {
 }
 
 extension PracticeLiveSync {
-  func addPracticeEntry() async {
-    await appendPractice(.diaper(.wet), message: Self.practiceSaveConfirmation)
+  @discardableResult
+  func addPracticeEntry() async -> String? {
+    await appendPractice(.diaper(.wet))
   }
 
-  func addPracticeTimer(_ kind: CareEvent.Kind) async {
+  @discardableResult
+  func addPracticeTimer(_ kind: CareEvent.Kind) async -> String? {
     switch kind {
-    case .nursingStart: await appendPractice(kind, message: "Practice feed started.")
-    case .nursingStop: await appendPractice(kind, message: "Practice feed stopped.")
-    case .stopUndone: await appendPractice(kind, message: "Practice feed resumed.")
-    default: return
+    case .nursingStart, .nursingStop, .stopUndone: await appendPractice(kind)
+    default: nil
     }
   }
 
-  private func appendPractice(_ kind: CareEvent.Kind, message: String) async {
-    guard let session, current(session), !SyncPolicy.realDataEnabled else { return }
+  static func practiceSaveMessage(for kind: CareEvent.Kind) -> String? {
+    switch kind {
+    case .diaper(.wet): "Wet diaper saved on this iPhone."
+    case .nursingStart: "Practice feed started."
+    case .nursingStop: "Practice feed stopped."
+    case .stopUndone: "Practice feed resumed."
+    default: nil
+    }
+  }
+
+  private func appendPractice(_ kind: CareEvent.Kind) async -> String? {
+    guard let session, current(session), !SyncPolicy.realDataEnabled else { return nil }
     let event = CareEvent(kind: kind, by: session.caregiverID)
     do {
-      guard case .saved = try await session.appendPractice(event), current(session) else { return }
-      saveMessage = message
+      guard case .saved = try await session.appendPractice(event), current(session) else {
+        return nil
+      }
       _ = try? await publishWidget(session)
       await reload(session, localWrite: event)
-      if current(session) { wake?.yield(()) }
+      guard current(session) else { return nil }
+      wake?.yield(())
+      return Self.practiceSaveMessage(for: kind)
     } catch {
-      if current(session) { saveMessage = "Couldn’t verify the practice entry on this iPhone." }
+      return current(session) ? "Couldn’t verify the practice entry on this iPhone." : nil
     }
   }
 
