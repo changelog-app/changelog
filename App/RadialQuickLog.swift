@@ -107,8 +107,9 @@ enum RadialSlot {
   private func stops(_ kind: CareEvent.Kind, times: [Int]) -> [Choice] {
     times.map { minutes in
       Choice(
-        id: "time.\(minutes)", label: "\(minutes)m", title: name,
-        action: "Stop, ended \(minutes) minutes ago", kind: kind, minutes: minutes)
+        id: "time.\(minutes)", label: DurationText.compact(minutes: minutes), title: name,
+        action: "Stop, ended \(DurationText.spoken(minutes: minutes)) ago", kind: kind,
+        minutes: minutes)
     }
   }
 }
@@ -150,7 +151,7 @@ final class RadialInteraction {
     }
 
     var timeText: String {
-      let time = minutes == 0 ? "now" : "\(minutes) min ago"
+      let time = minutes == 0 ? "now" : "\(DurationText.compact(minutes: minutes)) ago"
       return switch slot {
       case .nursing: "started \(time)"
       case .pump, .stopNursing, .stopPump: "ended \(time)"
@@ -357,7 +358,7 @@ extension RadialSlot {
         else { return nil }
         let title =
           isStop || minutes == 0
-          ? choice.action : "\(choice.action), \(minutes) minutes ago"
+          ? choice.action : "\(choice.action), \(DurationText.spoken(minutes: minutes)) ago"
         return AccessibleChoice(title: title, choice: choice, minutes: minutes)
       }
     }

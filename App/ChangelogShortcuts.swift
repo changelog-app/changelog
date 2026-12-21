@@ -199,11 +199,11 @@ struct TimerStops {
       if let stop = stops.first {
         switch (stop.kind, observedNursing, observedPump) {
         case (.nursingStop, let start?, _):
-          let minutes = Int(stop.date.timeIntervalSince(start.date) / 60)
-          return "Nursing stopped. \(max(0, minutes)) min."
+          let duration = DurationText.compact(seconds: stop.date.timeIntervalSince(start.date))
+          return "Nursing stopped. \(duration)."
         case (.pumpStop, _, let start?):
-          let minutes = Int(stop.date.timeIntervalSince(start.date) / 60)
-          return "Pumping stopped. \(max(0, minutes)) min. Add the amount in Changelog."
+          let duration = DurationText.compact(seconds: stop.date.timeIntervalSince(start.date))
+          return "Pumping stopped. \(duration). Add the amount in Changelog."
         default: return ShortcutEnvironment.saveFailed
         }
       }

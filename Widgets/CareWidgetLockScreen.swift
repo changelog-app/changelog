@@ -116,16 +116,7 @@ struct CareWidgetLockScreen: View {
   private func elapsed(_ date: Date?, active: Bool = false) -> String {
     guard let date else { return "not logged" }
     if date > now { return date.formatted(.dateTime.hour().minute()) }
-    let minutes = Int(now.timeIntervalSince(date) / 60)
-    if minutes == 0 && !active { return "just now" }
-    let hours = minutes / 60
-    let remainder = minutes % 60
-    let parts = [
-      hours > 0 ? quantity(hours, "hour") : nil,
-      hours == 0 || remainder > 0 ? quantity(remainder, "minute") : nil,
-    ]
-    let duration = parts.compactMap { $0 }.joined(separator: " ")
-    return active ? duration : "\(duration) ago"
+    return active ? MinuteText.spokenElapsed(date, now: now) : MinuteText.spoken(date, now: now)
   }
 
   private func quantity(_ count: Int, _ unit: String) -> String {

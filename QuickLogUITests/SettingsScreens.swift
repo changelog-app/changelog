@@ -186,7 +186,7 @@ extension QuickLogScreenshotTests {
       drag(settings, from: 0.65, to: 0.45)
     }
     XCTAssertTrue(app.buttons["settingsLogButtons"].isHittable)
-    XCTAssertEqual(shortcuts.value as? String, "5, 15, 30 min ago. Ring on.")
+    XCTAssertEqual(shortcuts.value as? String, "5 minutes, 15 minutes, 30 minutes ago. Ring on.")
     let mode = palette.rawValue
     let overview = try capture(
       app, scroll: settings, named: "settings-customize-\(mode)", palette: palette)
@@ -217,7 +217,7 @@ extension QuickLogScreenshotTests {
     let spoken = card.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     XCTAssertTrue(spoken.contains("around \(time)"), spoken)
     let note =
-      state == "learned" ? "Based on recent feeds." : "Using 3 h until there are enough feeds."
+      state == "learned" ? "Based on recent feeds." : "Using 3 hours until there are enough feeds."
     XCTAssertTrue(spoken.contains(note), spoken)
     let today = app.scrollViews.firstMatch
     for _ in 0..<4 where card.frame.maxY > dockTop(app) || !card.isHittable {

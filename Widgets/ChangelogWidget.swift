@@ -20,7 +20,7 @@ struct ChangelogWidget: Widget {
     }
     .pushHandler(CarePushHandler.self)
     .configurationDisplayName("Care times")
-    .description("See the last 12 hours of feeds and diapers.")
+    .description("See the last \(DurationText.compact(minutes: 12 * 60)) of feeds and diapers.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
   }
 }

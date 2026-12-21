@@ -280,14 +280,15 @@ struct TimelineRow: View {
           let clock = context.date
         #endif
         let seconds = max(0, Int(clock.timeIntervalSince(entry.date)))
+        let duration = DurationText.compact(seconds: Double(seconds))
         let still = mode.isStill(reduceMotion: reduceMotion)
         HStack(spacing: Pebble.Spacing.rowChipToText) {
           chip
           VStack(alignment: .leading, spacing: 2) {
             Text(title()).font(Pebble.TypeStyle.cardTitle)
-            Text("\(elapsed(seconds)) elapsed").font(Pebble.TypeStyle.timelineElapsed)
+            Text("\(duration) elapsed").font(Pebble.TypeStyle.timelineElapsed)
               .contentTransition(still ? .identity : .numericText(countsDown: false))
-              .animation(still ? nil : .default, value: seconds)
+              .animation(still ? nil : .default, value: duration)
             Text(started).font(Pebble.TypeStyle.rowSubtitleTimeline)
               .foregroundStyle(palette.textSecondary)
           }
@@ -333,11 +334,6 @@ struct TimelineRow: View {
       .accessibilityLabel(title(spoken: true))
       .accessibilityValue(sync.map { "\(time). \($0.subtitle())" } ?? time)
     }
-  }
-
-  private func elapsed(_ seconds: Int) -> String {
-    if seconds < 3600 { return "\(seconds / 60)m \(seconds % 60)s" }
-    return "\(seconds / 3600)h \(String(format: "%02d", seconds / 60 % 60))m"
   }
 
   private func title(spoken: Bool = false) -> String {

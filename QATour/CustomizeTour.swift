@@ -78,7 +78,8 @@ extension ShippedFlowsTests {
       let scroll = app.scrollViews["settingsScroll"]
       for _ in 0..<4 where !shortcuts.isHittable { scroll.swipeUp() }
       try tour.check(
-        shortcuts.value as? String == "5, 15, 30 min ago. Ring on.", "Wrong shortcut summary")
+        shortcuts.value as? String == "5 minutes, 15 minutes, 30 minutes ago. Ring on.",
+        "Wrong shortcut summary")
       try tour.check(
         app.buttons["settingsLogButtons"].value as? String == "Bottle, Diaper, Nursing, Pump",
         "Wrong log button order")

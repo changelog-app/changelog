@@ -1,3 +1,4 @@
+import Core
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
@@ -9,17 +10,17 @@ struct CaregiverInviteCode: View {
     let image = Self.image(code: invite.code)
     TimelineView(.periodic(from: .now, by: 1)) { context in
       let seconds = max(0, Int(ceil(invite.expiresAt.timeIntervalSince(context.date))))
+      let minutes = (seconds + 59) / 60
       VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.footnoteGap) {
         SettingsTray(title: "Invite partner") {
           if seconds == 0 {
             SettingsRow(title: "Code expired", symbol: "clock") {}
               .accessibilityIdentifier("caregiverExpired")
           } else if let image {
-            let minutes = (seconds + 59) / 60
-            let unit = minutes == 1 ? "minute" : "minutes"
             Image(
               image, scale: 1,
-              label: Text("Invite code for your partner, expires in \(minutes) \(unit)")
+              label: Text(
+                "Invite code for your partner, expires in \(DurationText.spoken(minutes: minutes))")
             )
             .interpolation(.none)
             .resizable()
@@ -37,7 +38,7 @@ struct CaregiverInviteCode: View {
         }
         if seconds > 0, image != nil {
           SettingsFootnote {
-            Text(String(format: "Expires in %d:%02d", seconds / 60, seconds % 60))
+            Text("Expires in \(DurationText.compact(minutes: minutes))")
               .monospacedDigit()
               .accessibilityHidden(true)
           }

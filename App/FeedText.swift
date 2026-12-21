@@ -1,3 +1,4 @@
+import Core
 import Foundation
 
 enum FeedText {
@@ -16,28 +17,23 @@ enum FeedText {
     return current == "left" ? .switchRight : .switchLeft
   }
 
-  static func pastDuration(seconds: TimeInterval) -> String {
-    guard seconds >= 60 else { return "under 1 min" }
-    let minutes = Int(seconds / 60)
-    if minutes < 60 { return "\(minutes.formatted()) min" }
-    return "\((minutes / 60).formatted()) h \((minutes % 60).formatted()) min"
+  static func pastDuration(seconds: TimeInterval, spoken: Bool = false) -> String {
+    if spoken && seconds < 60 { return "under 1 minute" }
+    return spoken ? DurationText.spoken(seconds: seconds) : DurationText.compact(seconds: seconds)
   }
 
-  static func ago(_ date: Date, now: Date) -> String {
+  static func ago(_ date: Date, now: Date, spoken: Bool = false) -> String {
     let interval = now.timeIntervalSince(date)
     if (-60...0).contains(interval) { return "just now" }
-    if abs(interval) >= 24 * 60 * 60 {
-      return Date.AnchoredRelativeFormatStyle(anchor: date).format(now)
-    }
-    return MinuteText.ago(date, now: now)
+    return MinuteText.ago(date, now: now, spoken: spoken)
   }
 
   static func lastFeedLines(
-    start: Date, end: Date, now: Date, side: String?
+    start: Date, end: Date, now: Date, side: String?, spoken: Bool = false
   ) -> LastFeedLines {
     let nursing = side.map { "nursing, \($0) \($0 == "both" ? "sides" : "side")" } ?? "nursing"
     return LastFeedLines(
-      ended: "Ended \(ago(end, now: now))",
-      duration: pastDuration(seconds: end.timeIntervalSince(start)), side: nursing)
+      ended: "Ended \(ago(end, now: now, spoken: spoken))",
+      duration: pastDuration(seconds: end.timeIntervalSince(start), spoken: spoken), side: nursing)
   }
 }

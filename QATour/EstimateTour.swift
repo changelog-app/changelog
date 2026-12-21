@@ -53,7 +53,7 @@ extension ShippedFlowsTests {
       }
       tour.step("estimate-learning", flow: "estimate") {
         try checkToday(
-          time: "3:36 PM", footnote: "Using 3 h until there are enough feeds.", tour: tour)
+          time: "3:36 PM", footnote: "Using 3 hours until there are enough feeds.", tour: tour)
       }
     }
   }

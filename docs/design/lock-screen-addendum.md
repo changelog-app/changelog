@@ -117,9 +117,9 @@ One template glyph, then §14 detail-form text:
 
 | Widget | Idle | Running |
 |---|---|---|
-| Last feed | `glyph-nurse` "2 h 5 min ago" | `glyph-nurse` "12 min feed" |
-| Last diaper | `glyph-diaper` "45 min ago" | unchanged |
-| Next feed estimate | `glyph-estimate` "around 3:36 PM" | `glyph-nurse` "12 min feed" |
+| Last feed | `glyph-nurse` "2h 5min ago" | `glyph-nurse` "12min feed" |
+| Last diaper | `glyph-diaper` "45min ago" | unchanged |
+| Next feed estimate | `glyph-estimate` "around 3:36 PM" | `glyph-nurse` "12min feed" |
 
 ## 7. States
 

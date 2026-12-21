@@ -100,7 +100,7 @@ extension ShippedFlowsTests {
     let estimate = tour.element("nextFeedEstimate")
     try tour.require(estimate)
     let spoken = estimate.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    try tour.check(spoken.contains("Using 3 h until there are enough feeds."), spoken)
+    try tour.check(spoken.contains("Using 3 hours until there are enough feeds."), spoken)
     let time = try XCTUnwrap(spoken.firstMatch(of: /around \d{1,2}:\d{2} [AP]M/))
     return String(time.output)
   }
@@ -189,7 +189,7 @@ extension ShippedFlowsTests {
         "Automatic explanation missing from the interval value")
       try tour.pressSettingsAction("feedInterval")
       try tour.require(app.buttons["Automatic"])
-      try tour.press(app.buttons["2 h 30 min"])
+      try tour.press(app.buttons["2 hours 30 minutes"])
       try tour.check(
         (interval.value as? String)?.contains("Estimates the next feed") == false,
         "Automatic explanation still spoken after fixed override")
@@ -206,7 +206,7 @@ extension ShippedFlowsTests {
       try tour.reveal([around])
       try tour.check(around.label.hasPrefix("Next feed estimate: around "), "Estimate is not on")
       try tour.check(
-        around.label.contains("Every 2 h 30 min, from your setting"),
+        around.label.contains("Every 2 hours 30 minutes, from your setting"),
         "Feed interval did not persist")
     }
   }

@@ -34,7 +34,9 @@ extension QATourTests {
       XCTAssertTrue(lastFeed.waitForExistence(timeout: 10))
       let label = lastFeed.label
       XCTAssertNotNil(
-        label.range(of: #"^Last feed.*Ended (just now|\d+ min ago).*under 1 min"#, options: .regularExpression),
+        label.range(
+          of: #"^Last feed.*Ended (just now|\d+ minutes? ago).*under 1 minute"#,
+          options: .regularExpression),
         label)
     }
   }
@@ -65,7 +67,7 @@ extension QATourTests {
       XCTAssertTrue(lastFeed.waitForExistence(timeout: 10))
       let label = lastFeed.label
       XCTAssertNotNil(
-        label.range(of: #"^Last feed.*Ended (just now|\d+ min ago), 3 min, nursing, right side"#,
+        label.range(of: #"^Last feed.*Ended (just now|\d+ minutes? ago), 3 minutes, nursing, right side"#,
                     options: .regularExpression), label)
     }
   }

@@ -111,7 +111,7 @@ private struct RadialFan: View {
   private func secondarySegment(at index: Int) -> some View {
     let time = state.times[index]
     return segment(
-      secondary[index], id: "time.\(time)", label: "\(time)m", outer: true,
+      secondary[index], id: "time.\(time)", label: DurationText.compact(minutes: time), outer: true,
       appearance: secondaryAppearance(index))
   }
 
@@ -156,7 +156,10 @@ private struct RadialFan: View {
         .font(.system(size: labelSize + (appearance == .active ? 2 : 0), weight: appearance.weight))
         .strikethrough(appearance == .disabled)
         .foregroundStyle(labelColor(appearance))
-        .fixedSize()
+        .lineLimit(1)
+        .minimumScaleFactor(0.65)
+        .frame(width: id.hasPrefix("time.") ? 62 * scale : nil)
+        .fixedSize(horizontal: !id.hasPrefix("time."), vertical: true)
         .accessibilityIdentifier("radialSegment.\(id)")
         .position(point)
       if lastUsed {
