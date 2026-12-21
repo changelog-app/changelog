@@ -95,8 +95,9 @@ def pull(repo, n, head):
     return pr
 
 
-def screenshot_status(repo, n, head):
-    """Artifact URLs from both ci-ios shards (space-joined: a GITHUB_OUTPUT line), "pending" or None."""
+def screenshot_status(repo, n, head, success=True):
+    """Artifact URLs from both ci-ios shards (space-joined: a GITHUB_OUTPUT line), "pending" or None. `success=False`
+    (design fidelity) also reads a completed run whose optional job failed: its screenshots still exist."""
     names = ("quick-log-screenshots", "quick-log-screenshots-screens")
     runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}")
     pending = False
@@ -108,7 +109,7 @@ def screenshot_status(repo, n, head):
         if row["status"] != "completed":
             pending = True
             continue
-        if row["conclusion"] != "success":
+        if success and row["conclusion"] != "success":
             continue
         urls = []
         for name in names:
@@ -143,13 +144,12 @@ def design_shots(repo, body):
     return pairs
 
 
-def ci_state(repo, n, head):
-    """This head's PR CI: success, failure or pending (not started or still running)."""
+def ci_running(repo, n, head):
+    """True while this head's PR CI run exists and has not completed. Completed with any conclusion (an optional job
+    may fail beside green required checks), or no run at all: False, so the critic is never held forever."""
     runs = [r for r in api(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}")["workflow_runs"]
             if r["head_sha"] == head and any(pr["number"] == n for pr in r["pull_requests"])]
-    if not runs or any(r["status"] != "completed" for r in runs):
-        return "pending"
-    return "success" if any(r["conclusion"] == "success" for r in runs) else "failure"
+    return any(r["status"] != "completed" for r in runs)
 
 
 # Design fidelity pairs for the critic: written by collect, uploaded as `design-fidelity`, opened by the agent here.
@@ -307,7 +307,9 @@ def collect():
     out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "design-fidelity"
     out.mkdir(parents=True, exist_ok=True)
     try:
-        design = fidelity(design_shots(repo, pr["body"]), evidence, out, Path(__file__).resolve().parents[2])
+        pairs = design_shots(repo, pr["body"])
+        design = fidelity(pairs, screenshot_status(repo, n, head, success=False) if pairs else None, out,
+                          Path(__file__).resolve().parents[2])
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SystemExit,
             subprocess.SubprocessError, zipfile.BadZipFile) as error:  # Fail open like every critic input.
         print(f"::warning::Design fidelity pairs unavailable ({type(error).__name__}).")

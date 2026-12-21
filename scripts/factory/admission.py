@@ -401,8 +401,13 @@ def changed_since(reviewed, head):
 
 def design_deferred(n, head, p):
     """Coordinator 2026-12-21 (#541 drifted from #528's mockups): a PR whose plan maps approved mockups to screenshots
-    gets its critic once this head's CI is green, so the critic sees the screenshots. No Mac time: shards still run."""
-    return bool(review.design_shots(repo, p.get("body"))) and review.ci_state(repo, n, head) != "success"
+    gets its critic once this head's CI run has completed, so the critic sees the screenshots. No Mac time: shards
+    still run. Bounded: no run, a completed run (any conclusion) or a lookup error requests the critic now."""
+    try:
+        return bool(review.design_shots(repo, p.get("body"))) and review.ci_running(repo, n, head)
+    except (*errors, subprocess.SubprocessError):
+        print(f"::warning::Design fidelity check skipped on #{n}; requesting the critic now.")
+        return False
 
 def review_gate(n, head, p):
     """Build critic for managed and local idea PRs: request once, admit clean or fixed, hold must-fix for one round,

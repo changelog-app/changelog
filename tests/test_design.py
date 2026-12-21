@@ -398,7 +398,7 @@ class RoutingTests(unittest.TestCase):
         stamp = "2026-12-21T10:00:00Z"
         comment = {"id": 42, "body": plan, "user": BOT, "created_at": stamp, "updated_at": stamp,
                    "issue_url": f"https://api.github.com/repos/{REPO}/issues/5"}
-        issue = {"number": 5, "title": "Synthetic idea", "body": FORM, "labels": []}
+        issue = {"number": 5, "title": "Synthetic idea", "body": FORM, "labels": [], "user": OWNER}
         writes = []
         with patch.dict(os.environ, GITHUB_REPOSITORY=REPO):
             planner_recovery.resume(REPO, issue, [comment], comment, lambda *w: writes.append(w))
@@ -414,6 +414,16 @@ class RoutingTests(unittest.TestCase):
             planner_recovery.resume(REPO, issue | {"labels": [{"name": "design:approved"}]}, [comment], comment,
                                     lambda *w: writes.append(w))
         self.assertIn({"labels": ["plan:posted"]}, [w[2] for w in writes])
+        # Review: a plan published before `design_shots` on an approved idea failed every wake. Drop it, bounded retry.
+        writes.clear()
+        old = comment | {"body": comment["body"].replace(f', "design_shots": {{"{mockup}": "estimate-light-details-long"}}', "")}
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO), patch.object(d, "approved_mockups", return_value=[mockup]):
+            planner_recovery.resume(REPO, issue | {"labels": [{"name": "design:approved"}]}, [old], old,
+                                    lambda *w: writes.append(w))
+        self.assertEqual([w[:2] for w in writes], [(f"repos/{REPO}/issues/comments/42", "DELETE"),
+                                                   (f"repos/{REPO}/issues/5/comments", "POST"),
+                                                   (f"repos/{REPO}/{planner_recovery.WORKFLOW}/dispatches", "POST")])
+        self.assertEqual(writes[2][2]["inputs"]["reason"], "design_shots")
 
     def test_design_tasks_take_no_build_seat(self):
         task = {"number": 11, "state": "open", "user": BOT, "assignees": [{"id": 198982749}],

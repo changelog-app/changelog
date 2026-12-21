@@ -520,8 +520,9 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   (receipt → round → approved variant → final main paths); a
   `design:approved` plan must map each in `design_shots` (mockup → PR
   screenshot stem; `planner.check_design`, reason `design_shots`).
-  Admission: PR closing such a plan → critic requested only when this
-  head's PR CI is green (`review.ci_state`); collect downloads that head's
+  Admission: PR closing such a plan → critic requested once this head's PR
+  CI run completes, any conclusion; no run or lookup error → now
+  (`review.ci_running`). Collect downloads that head's
   screenshot artifacts, composes mockup | screenshot pairs with Chrome,
   uploads `design-fidelity`; the critic's agent job downloads it to
   `/tmp/gh-aw/fidelity` and views each. Missing or diverged state →

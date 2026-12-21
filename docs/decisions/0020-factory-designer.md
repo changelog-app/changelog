@@ -64,7 +64,7 @@ Coordinator 2026-12-21 (design fidelity; #541 built #528's sparse and long-gap
 states off the mockups, #546): `design:approved` idea → plan JSON
 `design_shots` maps every approved image (receipt → round → manifest variant,
 final path on main) and any other mockup it implements to a PR screenshot
-stem; verifier rejects gaps (`design_shots`). PR closing such an idea: critic
-requested once this head's CI is green; collect pairs each mockup with the
+stem; verifier rejects gaps (`design_shots`, bounded retries). PR closing such
+an idea: critic requested once this head's CI run completes; collect pairs each mockup with the
 screenshot (Chrome, Linux) for the critic to open; missing or diverged state
 = must-fix, one fix round. No Mac time; iOS shards may wait ≤10 min grace.

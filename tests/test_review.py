@@ -208,22 +208,27 @@ class ReviewTests(unittest.TestCase):
         def runs(*rows):
             return {"workflow_runs": [{"head_sha": HEAD, "pull_requests": [{"number": 7}], "status": s, "conclusion": c}
                                       for s, c in rows]}
-        for rows, state in (((), "pending"), ((("in_progress", None),), "pending"), ((("completed", "failure"),), "failure"),
-                            ((("completed", "success"),), "success")):
+        # Review: an optional job failing beside green required checks held the critic forever. Only a running run waits.
+        for rows, running in (((), False), ((("in_progress", None),), True), ((("completed", "failure"),), False),
+                              ((("completed", "success"),), False)):
             with self.subTest(rows=rows), patch.object(review, "api", return_value=runs(*rows)):
-                self.assertEqual(review.ci_state("o/r", 7, HEAD), state)
+                self.assertIs(review.ci_running("o/r", 7, HEAD), running)
 
     def test_design_bound_pr_gets_its_critic_once_this_heads_ci_is_green(self):
         from scripts.factory import admission
         admission.repo = "example/factory"
         shots = [("docs/design/mockups/feed-estimate/long-light.png", "estimate-light-details-long")]
         pull = {"body": "Fixes #9"}
-        for mapped, ci, deferred in ((shots, "pending", True), (shots, "failure", True), (shots, "success", False),
-                                     ([], "pending", False)):
-            with self.subTest(mapped=bool(mapped), ci=ci), \
+        for mapped, running, deferred in ((shots, True, True), (shots, False, False), ([], True, False)):
+            with self.subTest(mapped=bool(mapped), running=running), \
                  patch.object(review, "design_shots", return_value=mapped), \
-                 patch.object(review, "ci_state", return_value=ci):
+                 patch.object(review, "ci_running", return_value=running):
                 self.assertIs(admission.design_deferred(7, HEAD, pull), deferred)
+        import subprocess
+        for error in (RuntimeError("api"), subprocess.TimeoutExpired("gh", 60)):
+            with self.subTest(error=type(error).__name__), patch.object(review, "design_shots", side_effect=error), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                self.assertIs(admission.design_deferred(7, HEAD, pull), False)  # Lookup error: request the critic now.
 
     def test_diff_keeps_app_code_first_within_two_chunks_and_names_the_rest(self):
         def f(path, size, patch="+"):
