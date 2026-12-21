@@ -16,7 +16,8 @@
       if UserDefaults.standard.bool(forKey: "qaLockEstimate") {
         VStack(spacing: 12) {
           estimateRow(.ready(idle), state: "around")
-          estimateRow(.empty, state: "no-estimate")
+          estimateRow(.ready(SyntheticWidget.lateEstimate.snapshot(now: now)), state: "late")
+          estimateRow(.empty, state: "none")
           estimateRow(.ready(running), state: "running")
           estimateRow(.ready(practice), state: "practice")
           estimateRow(.unavailable, state: "unavailable")
@@ -33,9 +34,15 @@
 
     private func estimateRow(_ content: CareWidgetContent, state: String) -> some View {
       HStack(spacing: 8) {
-        face(.estimate, content, .accessoryCircular, id: "estimate-circular-\(state)")
-        face(.estimate, content, .accessoryInline, id: "estimate-inline-\(state)")
+        estimateFace(content, .accessoryCircular, id: "estimate-circular-\(state)")
+        estimateFace(content, .accessoryInline, id: "estimate-inline-\(state)")
       }
+    }
+
+    private func estimateFace(
+      _ content: CareWidgetContent, _ family: WidgetFamily, id: String
+    ) -> some View {
+      wallpaper(NextFeedAccessoryFace(content: content, now: now, family: family), family, id: id)
     }
 
     private func row(_ content: CareWidgetContent, state: String) -> some View {
@@ -53,8 +60,16 @@
       _ kind: CareAccessoryFace.Kind, _ content: CareWidgetContent, _ family: WidgetFamily,
       id: String
     ) -> some View {
+      wallpaper(
+        CareAccessoryFace(kind: kind, content: content, now: now, family: family), family, id: id)
+    }
+
+    private func wallpaper<Face: View>(
+      _ face: Face, _ family: WidgetFamily, id: String
+    ) -> some View {
       let circular = family == .accessoryCircular
-      return CareAccessoryFace(kind: kind, content: content, now: now, family: family)
+      return
+        face
         .labelStyle(.titleAndIcon)
         .frame(width: circular ? 72 : 234, height: circular ? 72 : 26)
         .padding(8)

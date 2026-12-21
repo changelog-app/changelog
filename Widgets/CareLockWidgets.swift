@@ -35,12 +35,23 @@ struct NextFeedWidget: Widget {
   var body: some WidgetConfiguration {
     let provider = CareWidgetProvider(previewEstimate: true)
     return StaticConfiguration(kind: Self.kind, provider: provider) { entry in
-      CareLockWidgetView(kind: .estimate, entry: entry)
+      NextFeedWidgetView(entry: entry)
     }
     .pushHandler(CarePushHandler.self)
     .configurationDisplayName("Next feed estimate")
     .description("See the next feed estimate.")
     .supportedFamilies([.accessoryCircular, .accessoryInline])
+  }
+}
+
+private struct NextFeedWidgetView: View {
+  @Environment(\.widgetFamily) private var family
+  let entry: CareWidgetEntry
+
+  var body: some View {
+    NextFeedAccessoryFace(content: entry.content, now: entry.date, family: family)
+      .widgetURL(CareWidgetFile.todayURL)
+      .containerBackground(.clear, for: .widget)
   }
 }
 

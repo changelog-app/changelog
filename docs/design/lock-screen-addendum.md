@@ -181,7 +181,8 @@ One template glyph, then §14 detail-form text:
   - The Allow Access When Locked switch off.
   - Each kind updates within seconds of a save.
 - **QATour:** `widget-lock-care-times` covers idle, running, not logged and a feed older than 12 hours. The practice probe checks the capsule and times.
-  `widget-lock-next-feed` checks both families in light and dark: around, no estimate, running, practice and unavailable.
+  `widget-lock-next-feed` checks both families in light and dark: around (including 170 min ahead),
+  no estimate, running, practice and unavailable.
 - **Care times evidence:** see the synthetic face captures and device checks in [`ARCHITECTURE.md`](../ARCHITECTURE.md). No "Updated" line; times visible while locked.
 
 ## 12. Frames

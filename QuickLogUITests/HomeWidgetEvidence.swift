@@ -22,10 +22,13 @@ extension XCTestCase {
     case feed, diaper, estimate
 
     var states: [String] {
-      captureStates + (self == .estimate ? ["running"] : []) + ["practice", "unavailable"]
+      switch self {
+      case .estimate: ["around", "late", "none", "running", "practice", "unavailable"]
+      case .feed, .diaper: ["idle", "running", "practice", "unavailable"]
+      }
     }
     var captureStates: [String] {
-      self == .estimate ? ["around", "no-estimate"] : ["idle", "running"]
+      self == .estimate ? ["around", "none"] : ["idle", "running"]
     }
     var tourStep: String {
       self == .estimate ? "widget-lock-next-feed" : "widget-lock-last-\(rawValue)"
@@ -41,8 +44,9 @@ extension XCTestCase {
       case .estimate:
         switch state {
         case "around": return "Next feed estimate: around 3:36 PM."
+        case "late": return "Next feed estimate: around 5:31 PM."
         case "running": return "Feed in progress, 12 minutes."
-        case "practice": return "Practice."
+        case "practice": return "Practice. No next feed estimate."
         case "unavailable": return "Next feed estimate, Unavailable."
         default: return "No next feed estimate."
         }

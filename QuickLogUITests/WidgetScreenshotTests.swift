@@ -90,7 +90,8 @@ final class WidgetScreenshotTests: XCTestCase {
             }
             guard kind.captureStates.contains(state) else { continue }
             let attachment = XCTAttachment(screenshot: face.screenshot())
-            attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(state)-\(mode)"
+            let captureState = state == "none" ? "no-estimate" : state
+            attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(captureState)-\(mode)"
             attachment.lifetime = .keepAlways
             add(attachment)
           }
