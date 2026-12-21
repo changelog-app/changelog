@@ -1174,7 +1174,8 @@ jobs:
                           raise ValueError("stale fix")
                       once(a["pr"], f"<!-- factory-design-fix:v1:{a['pr']}:{a['sha']} -->",
                            f"@copilot The round manifest at {a['sha']} failed the factory check: `{a['code']}`. Fix "
-                           "`round.json` per `docs/design/designer.md` and push again.")
+                           "`round.json` per `docs/design/designer.md` and push again. Every round sits on the real "
+                           "app baseline (`docs/design/mockups/baseline/`, section Real app chrome).")
                   else:
                       raise ValueError("unknown design action")
               except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
