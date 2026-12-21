@@ -41,8 +41,8 @@ Account reports sign-in only. Never copy caregiver names into diagnostics export
 Show “Never” before first success. Include date for earlier days. Surface clock skew, held entries and conflicts.
 Show conflict count and “This iPhone kept its copy.” Don’t mask unresolved work with a checkmark.
 
-Both phones need authorized display names and roles after redemption. Today `LiveMembershipClient.activeMembers`
-returns only non-owners to the owner. Don’t expose names before join. Clear stale identity on account or log change.
+Both phones show active caregivers after redemption and history choice. Mark the current account “You”.
+Show Owner or Partner once per account. Clear names on account, log or enrollment change.
 
 ## Setup
 
