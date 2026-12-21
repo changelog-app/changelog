@@ -106,11 +106,11 @@ struct CareAccessoryFace: View {
           .font(.system(.caption2, design: .rounded, weight: .bold))
           .lineLimit(1).minimumScaleFactor(0.65)
       }
-      .padding(4)
       if showCaption, let caption {
         CareAccessoryCaption(text: caption)
       }
     }
+    .padding(4)
   }
 }
 
