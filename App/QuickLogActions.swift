@@ -62,16 +62,12 @@ struct QuickLogActions: View {
   }
 
   private var bottle: some View {
-    let face = SlotFace(title: "Bottle", glyph: "glyph-bottle")
-    return Button {
+    RadialMenuSlot(
+      slot: .bottle, store: store, face: SlotFace(title: "Bottle", glyph: "glyph-bottle"),
+      label: "Log bottle", id: "logBottle"
+    ) {
       showEntry(.bottle)
-    } label: {
-      face
     }
-    .buttonStyle(PebbleButtonStyle())
-    .modifier(RadialTrigger(slot: .bottle, store: store, face: face))
-    .accessibilityLabel("Log bottle")
-    .accessibilityIdentifier("logBottle")
   }
 
   private var diaper: some View {
@@ -169,21 +165,13 @@ struct SessionSlot: View {
     Group {
       if let open {
         let face = SlotFace(title: stopTitle, glyph: glyph, stop: true, accessory: accessory)
-        Button {
+        RadialMenuSlot(
+          slot: kind == .nursing ? .stopNursing(open.id) : .stopPump(open.id), store: store,
+          face: face, label: stopTitle, id: kind == .nursing ? "stopNursing" : "stopPumping",
+          hint: stopHint, focus: $stopFocused
+        ) {
           save(kind == .nursing ? .nursingStop(startID: open.id) : .pumpStop(startID: open.id))
-        } label: {
-          face
         }
-        .buttonStyle(PebbleButtonStyle(stop: true))
-        .modifier(
-          RadialTrigger(
-            slot: kind == .nursing ? .stopNursing(open.id) : .stopPump(open.id), store: store,
-            face: face)
-        )
-        .accessibilityLabel(stopTitle)
-        .accessibilityHint(stopHint)
-        .accessibilityIdentifier(kind == .nursing ? "stopNursing" : "stopPumping")
-        .accessibilityFocused($stopFocused)
         .task(id: open.id) { focusStop(for: open.id) }
         .transition(.opacity)
       } else {
@@ -191,7 +179,8 @@ struct SessionSlot: View {
         RadialMenuSlot(
           slot: kind == .nursing ? .nursing : .pump, store: store, face: face,
           label: kind == .nursing ? "Start nursing" : "Pump",
-          id: kind == .nursing ? "logNursing" : "logPump", menu: nativeMenu
+          id: kind == .nursing ? "logNursing" : "logPump", menu: nativeMenu,
+          hint: kind == .pump ? "Start pumping or log a past pump" : nil
         )
         .transition(.opacity)
       }
@@ -253,7 +242,10 @@ private struct RadialMenuSlot: View {
   let face: SlotFace
   let label: String
   let id: String
-  let menu: UIMenu
+  var menu: UIMenu?
+  var hint: String?
+  var focus: AccessibilityFocusState<Bool>.Binding?
+  var tap: (() -> Void)?
   @Environment(\.radialInteraction) private var radial
   @Environment(\.pebblePalette) private var palette
   @Environment(\.isEnabled) private var enabled
@@ -261,26 +253,28 @@ private struct RadialMenuSlot: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
+  @State private var pressed = false
   var shortcuts = ShortcutSettings()
 
   var body: some View {
     let times = shortcuts.value.ringMinutes(stopping: slot.isStop)
     let choices = slot.choices(store: store, unit: unit, times: times)
     let canHold = enabled && store.phase == .ready && radial != nil && !voiceOver && !switchControl
-    Group {
-      if face.accessory {
+    let actions =
+      radial != nil && enabled && store.phase == .ready
+      ? slot.accessibleChoices(choices, store: store, times: times) : []
+    let surface = Group {
+      if face.accessory && !face.stop {
         face.overlay { Capsule().strokeBorder(palette.estimateOutline, lineWidth: 1.5) }
       } else {
-        face.modifier(PebblePressSurface(pressed: false))
+        face.modifier(PebblePressSurface(stop: face.stop, pressed: pressed))
       }
     }
     .accessibilityHidden(true)
     .overlay {
       RadialMenuControl(
-        menu: menu, label: label, id: id, enabled: enabled, canHold: canHold,
-        actions: radial != nil && enabled && store.phase == .ready
-          ? slot.accessibleChoices(choices, store: store, times: times) : [],
-        store: store
+        menu: menu, label: label, id: id, hint: hint, enabled: enabled, canHold: canHold,
+        actions: actions, store: store, pressed: $pressed, tap: tap
       ) { state, origin, point, frame in
         let anchor = RadialInteraction.Anchor(
           slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize,
@@ -289,74 +283,25 @@ private struct RadialMenuSlot: View {
           state, anchor: anchor, choices: choices, location: (origin, point), store: store)
       }
     }
+    Group {
+      if let focus, let tap, voiceOver || switchControl {
+        surface.accessibilityRepresentation {
+          Button(action: tap) { Text(label) }
+            .accessibilityIdentifier(id)
+            .accessibilityHint(hint ?? "")
+            .accessibilityFocused(focus)
+            .accessibilityActions {
+              ForEach(actions, id: \.title) { option in
+                Button(option.title) { option.save(to: store) }
+              }
+            }
+        }
+      } else {
+        surface
+      }
+    }
     .onChange(of: canHold) { _, current in
       if !current { radial?.cancel() }
-    }
-  }
-
-}
-
-private struct RadialMenuControl: UIViewRepresentable {
-  let menu: UIMenu
-  let label: String
-  let id: String
-  let enabled: Bool
-  let canHold: Bool
-  let actions: [RadialSlot.AccessibleChoice]
-  let store: QuickLogStore
-  var update: (UIGestureRecognizer.State, CGPoint, CGPoint, CGRect) -> Void
-
-  func makeCoordinator() -> Coordinator { Coordinator() }
-
-  func makeUIView(context: Context) -> UIButton {
-    let button = UIButton(type: .system)
-    button.showsMenuAsPrimaryAction = true
-    button.isAccessibilityElement = true
-    let hold = context.coordinator.hold
-    hold.minimumPressDuration = 0.35
-    hold.allowableMovement = 10
-    hold.delegate = context.coordinator
-    hold.addTarget(context.coordinator, action: #selector(Coordinator.held))
-    button.addGestureRecognizer(hold)
-    return button
-  }
-
-  func updateUIView(_ button: UIButton, context: Context) {
-    context.coordinator.update = update
-    context.coordinator.hold.isEnabled = canHold
-    button.menu = menu
-    button.isEnabled = enabled
-    button.accessibilityLabel = label
-    button.accessibilityHint = id == "logPump" ? "Start pumping or log a past pump" : nil
-    button.accessibilityIdentifier = id
-    button.accessibilityCustomActions = actions.map { option in
-      UIAccessibilityCustomAction(name: option.title) { (_: UIAccessibilityCustomAction) -> Bool in
-        option.save(to: store)
-        return true
-      }
-    }
-  }
-
-  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-    let hold = RadialHold.Recognizer(target: nil, action: nil)
-    var update: ((UIGestureRecognizer.State, CGPoint, CGPoint, CGRect) -> Void)?
-
-    @objc func held() {
-      guard let button = hold.view as? UIButton else { return }
-      if hold.state == .began { button.isContextMenuInteractionEnabled = false }
-      update?(
-        hold.state, hold.origin, hold.location(in: nil), button.convert(button.bounds, to: nil))
-      if hold.state == .ended || hold.state == .cancelled {
-        button.isContextMenuInteractionEnabled = true
-      }
-    }
-
-    func gestureRecognizer(
-      _ gestureRecognizer: UIGestureRecognizer,
-      shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-      // Wait for the hold before opening UIButton's menu, not before scrolling.
-      otherGestureRecognizer.view === gestureRecognizer.view
     }
   }
 }

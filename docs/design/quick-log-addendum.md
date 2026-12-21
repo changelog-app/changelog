@@ -52,7 +52,7 @@ One motion: press a log button on Today, hold, drag onto a segment of ring 1, op
 
 | Value | Spec |
 |---|---|
-| Hold | 0.35 s. `LongPressGesture(minimumDuration: 0.35, maximumDistance: 10)`, sequenced before a `DragGesture(minimumDistance: 0, coordinateSpace: .global)` |
+| Hold | `UILongPressGestureRecognizer` on each `UIButton`: 0.35 s, 10 pt allowable movement before recognition |
 | Tap | Under 0.35 s: unchanged tap behaviour |
 | Origin | The touch-down point, not the button centre |
 | Cancel (hub) | `d` < 34 |
@@ -66,6 +66,8 @@ One motion: press a log button on Today, hold, drag onto a segment of ring 1, op
 **Tap vs menu (Q9).** Diaper, Nursing and Pump use `UIButton` with
 `showsMenuAsPrimaryAction`. The menu gesture waits for the radial hold to fail.
 Tap keeps the existing items and identifiers (`logDiaper`, `logNursing`, `logPump`).
+Bottle and Stop buttons use the same hold recognizer. A recognized hold cancels
+the tap; otherwise a tap opens the Bottle sheet or stops the timer.
 
 ### 3.2 Rings per kind
 
@@ -431,7 +433,9 @@ Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15 min ago
 
 - **QA tour:** `QATour/steps/radial.json` registers ring flows, hub cancel and Undo
   for backdated entries and open starts. XCUITest drives the ring with
-  `XCUICoordinate.press(forDuration: 0.5, thenDragTo:)`. Sheets are a separate phase.
+  `XCUICoordinate.press(forDuration: 0.5, thenDragTo:)`. Today PR tests also
+  cover Bottle and Stop nursing release and capture their first rings in light
+  and night. Sheets are a separate phase.
 - **Tests:** placement is pure geometry. Unit-test 3.3 with the four default origins, one full-width origin and an AX origin. Hit testing: hub, each zone, the 106/114 hysteresis, the end slop. Layout: 5.1 for every hidden set and a custom order.
 - **Identifiers:** `radialSegment.<kind>.<value>` (`radialSegment.diaper.wet`, `radialSegment.time.15`), `radialReadout`, `whenStepper`, `whenEarlier`, `whenLater`, `menuEarlier`, `logAnything`, `logPicker.<kind>`, `bannerUndo`, `bannerEdit`.
 - **ADR:** none for the UI. D15 keeps ADR 0002 unchanged.

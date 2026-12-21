@@ -18,6 +18,14 @@ struct RadialOverlay: View {
     .accessibilityHidden(true)
     .sensoryFeedback(.impact(weight: .medium), trigger: radial.openings)
     .sensoryFeedback(.selection, trigger: radial.ticks)
+    #if DEBUG && targetEnvironment(simulator)
+      .overlay(alignment: .topLeading) {
+        if radial.captureRing, let state = radial.presentation, state.hit.hub {
+          Text(state.slot.name).font(.system(size: 1)).foregroundStyle(.clear)
+          .accessibilityIdentifier("qaRadialRing")
+        }
+      }
+    #endif
   }
 
   private func surface(in frame: CGRect) -> some View {

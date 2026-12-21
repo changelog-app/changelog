@@ -24,8 +24,8 @@ extension ShippedFlowsTests {
     tour.launch(mode, extra: ["-bottleVolumeUnit", "milliliters"])
     if mode == "light" {
       tour.step("radial-hub-cancel", flow: "radial") {
-        try dragRadial("logDiaper", in: tour, radius: 16)
-        try tour.check(!tour.element("radialSavedBanner").exists, "Hub release saved an entry")
+        try dragRadial("logBottle", in: tour, radius: 16)
+        try tour.check(!app.buttons["saveBottle"].exists, "Hub release opened the Bottle sheet")
         try tour.press(tour.tab("Timeline"))
         try tour.require(app.staticTexts["No entries yet."])
         try tour.press(tour.tab("Today"))
