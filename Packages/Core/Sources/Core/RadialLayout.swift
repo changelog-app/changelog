@@ -24,6 +24,9 @@ public struct RadialLayout: Sendable {
   public let primary: [Segment]
   public let secondary: [[Segment]]
   public let opensDown: Bool
+  public var hubRadius: CGFloat { Self.cancelRadius * scale }
+
+  private static let cancelRadius: CGFloat = 34
 
   public init?(
     origin: CGPoint, safeFrame: CGRect, count: Int, accessibility: Bool, stop: Bool,
@@ -80,13 +83,24 @@ public struct RadialLayout: Sendable {
     return CGPoint(x: origin.x + radius * cos(radians), y: origin.y - radius * sin(radians))
   }
 
+  public static func heldLabelLane(
+    faceWidth: CGFloat, hubX: CGFloat, hubRadius: CGFloat, inset: CGFloat,
+    minimumWidth: CGFloat = 32
+  ) -> ClosedRange<CGFloat>? {
+    let left = hubX >= faceWidth / 2
+    let start = left ? inset : max(inset, hubX + hubRadius + inset)
+    let end = left ? min(faceWidth - inset, hubX - hubRadius - inset) : faceWidth - inset
+    guard end > start, end - start >= minimumWidth else { return nil }
+    return start...end
+  }
+
   public func hit(_ location: CGPoint, previous: Hit) -> Hit {
     let horizontal = location.x - origin.x
     let vertical = origin.y - location.y
     let distance = hypot(horizontal, vertical) / scale
     var hit = Hit()
     guard distance.isFinite else { return hit }
-    if distance < 34 - Self.tolerance {
+    if distance < Self.cancelRadius - Self.tolerance {
       hit.hub = true
       return hit
     }

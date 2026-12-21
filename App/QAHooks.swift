@@ -154,7 +154,7 @@
       AsyncStream { continuation in
         var tokens: [Int32] = []
         let sizes: [(String, DynamicTypeSize)] = [
-          ("large", .large), ("accessibility1", .accessibility1),
+          ("large", .large), ("xxxLarge", .xxxLarge), ("accessibility1", .accessibility1),
         ]
         for (name, size) in sizes {
           var token: Int32 = 0

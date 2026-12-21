@@ -4,6 +4,7 @@ extension ShippedFlowsTests {
   @MainActor
   func radialQuickLog(_ tour: QATour) {
     for mode in ["light", "night"] {
+      radialHeldLabel(tour, mode: mode)
       radialEntries(tour, mode: mode)
       radialNursing(tour, mode: mode)
     }
@@ -21,9 +22,6 @@ extension ShippedFlowsTests {
   @MainActor
   private func radialEntries(_ tour: QATour, mode: String) {
     let app = tour.app
-    if mode == "light" {
-      radialDiaperCancel(tour)
-    }
     tour.launch(mode, extra: ["-bottleVolumeUnit", "milliliters"])
     tour.step("radial-diaper-undo", flow: "radial") {
       try dragRadial("logDiaper", in: tour, radius: 120)
@@ -72,14 +70,23 @@ extension ShippedFlowsTests {
   }
 
   @MainActor
-  private func radialDiaperCancel(_ tour: QATour) {
-    tour.launch("light", extra: ["-qaRadialPreview", "YES"])
-    tour.step("radial-hub-cancel", flow: "radial") {
+  private func radialHeldLabel(_ tour: QATour, mode: String) {
+    tour.launch(mode, extra: ["-qaRadialPreview", "YES"])
+    tour.step("radial-held-label", flow: "radial") {
       try dragRadial("logDiaper", in: tour, radius: 16)
       let preview = tour.element("qaRadialRing")
+      let label = tour.element("radialHeldLabel")
+      let hub = tour.element("radialCancelHub")
       try tour.require(preview)
-      try tour.check(preview.label == "Diaper", "Expected the held Diaper face")
-      tour.preserveEvidence(audit: false)
+      try tour.require(label)
+      try tour.require(hub)
+      try tour.check(
+        preview.label == "Diaper" && label.label == "Diaper", "Expected full Diaper label")
+      try tour.check(!label.frame.intersects(hub.frame), "Held label intersects the hub")
+      if mode == "night" { try tour.requireNightPixels() }
+    }
+    if mode != "light" { return }
+    tour.step("radial-hub-cancel", flow: "radial") {
       try tour.check(!tour.element("radialSavedBanner").exists, "Hub release saved an entry")
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.app.staticTexts["No entries yet."])

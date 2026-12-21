@@ -1,5 +1,5 @@
-import UIKit
 import XCTest
+import notify
 
 extension QuickLogScreenshotTests {
   @MainActor
@@ -97,70 +97,120 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func launchRadialFixture(
-    _ palette: Palette, clock: Bool, preview: Bool = false, journal: UUID = UUID(),
-    now: String = "2026-12-15T12:00"
+    _ palette: Palette, clock: Bool, preview: Bool = false
   ) throws -> XCUIApplication {
     try launchOnFreshSimulator(
       palette,
       arguments: [
-        "-qaJournal", journal.uuidString, "-qaCustomizeSuite", UUID().uuidString,
+        "-qaJournal", UUID().uuidString, "-qaCustomizeSuite", UUID().uuidString,
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-bottleVolumeUnit", "milliliters",
-      ] + (clock ? ["-qaNow", now, "-qaRadialClock", "YES"] : [])
-        + (preview
-          ? [
-            "-qaRadialPreview", "YES",
-            "-UIPreferredContentSizeCategoryName",
-            UIContentSizeCategory.extraExtraExtraLarge.rawValue,
-          ] : []))
+      ] + (clock ? ["-qaNow", "2026-12-15T12:00", "-qaRadialClock", "YES"] : [])
+        + (preview ? ["-qaRadialPreview", "YES", "-qaTestDynamicType", "YES"] : []))
   }
 
   @MainActor
   private func captureRadialRings(_ palette: Palette) throws {
-    let journal = UUID()
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.calendar = Calendar(identifier: .gregorian)
-    formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
-    let start = formatter.string(from: Date.now - 35 * 60)
-    let app = try launchRadialFixture(
-      palette, clock: true, preview: true, journal: journal, now: start)
-    for (id, slot) in [
-      ("logBottle", "Bottle"), ("logDiaper", "Diaper"),
-      ("logNursing", "Nursing"), ("logPump", "Pump"),
-    ] {
-      captureRadialRing(id, slot: slot, palette: palette, in: app)
-    }
-    choose(app.buttons["Left"], from: app.buttons["logNursing"])
-    choose(app.buttons["Start pumping"], from: app.buttons["logPump"])
-    XCTAssertTrue(
-      app.buttons["stopPumping"].wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout))
+    let app = try launchRadialFixture(palette, clock: false, preview: true)
+    try captureRadialSlots(
+      [
+        ("logBottle", "Bottle"), ("logDiaper", "Diaper"),
+        ("logNursing", "Nursing"), ("logPump", "Pump"),
+      ], palette: palette, in: app)
 
-    // Resume on the real clock so elapsed digits and the stop ring agree.
-    app.terminate()
-    let running = try launchRadialFixture(palette, clock: false, preview: true, journal: journal)
-    captureRadialRing("stopNursing", slot: "Stop nursing", palette: palette, in: running)
-    captureRadialRing("stopPumping", slot: "Stop pumping", palette: palette, in: running)
+    setRadialTextSize("large", in: app)
+    dragRadial(app.buttons["logNursing"], in: app, radius: 120)
+    try assertBackdatedTimer("runningFeed", in: app)
+    // The Pump ring logs a finished pump. Use the start sheet for an open timer.
+    tapWhenEnabled(app.buttons["logAnything"])
+    tapWhenEnabled(app.buttons["logPicker.pump"])
+    for _ in 0..<3 { tapWhenEnabled(app.buttons["whenEarlier"]) }
+    tapWhenEnabled(app.buttons["startPump"])
+    try assertBackdatedTimer("runningPump", in: app)
+    try captureRadialSlots(
+      [
+        ("stopNursing", "Stop nursing"), ("stopPumping", "Stop pumping"),
+      ], palette: palette, in: app)
   }
 
   @MainActor
-  private func captureRadialRing(
-    _ id: String, slot: String, palette: Palette, in app: XCUIApplication
-  ) {
-    let button = app.buttons[id]
-    XCTAssertTrue(button.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertTrue(settled(button))
+  private func assertBackdatedTimer(_ id: String, in app: XCUIApplication) throws {
+    let timer = element(id, in: app)
+    XCTAssertTrue(timer.waitForExistence(timeout: Self.busyTimeout))
+    let value = try XCTUnwrap(timer.value as? String)
+    XCTAssertTrue(value.hasPrefix("15 minutes") || value.hasPrefix("16 minutes"), value)
+  }
+
+  @MainActor
+  private func setRadialTextSize(_ size: String, in app: XCUIApplication) {
+    let probe = app.descendants(matching: .any).matching(identifier: "qaProbe")
+      .matching(NSPredicate(format: "value CONTAINS %@", "size=\(size);")).firstMatch
+    for _ in 0..<3 {
+      notify_post("com.kivarsha.changelog.qa-text-size.\(size)")
+      if probe.waitForExistence(timeout: 5) { return }
+    }
+    XCTFail("Expected Dynamic Type size \(size)")
+  }
+
+  @MainActor
+  private func captureRadialSlots(
+    _ slots: [(String, String)], palette: Palette, in app: XCUIApplication
+  ) throws {
+    for size in ["large", "xxxLarge"] {
+      setRadialTextSize(size, in: app)
+      for (id, slot) in slots {
+        let button = app.buttons[id]
+        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout))
+        XCTAssertTrue(settled(button))
+        let frame = button.frame
+        let edge = frame.midX <= app.frame.midX + 1 ? frame.maxX - 24 : frame.minX + 24
+        try checkHeldFace(button, slot: slot, touchX: edge, expectLabel: true, in: app)
+        let slug = slot.lowercased().replacingOccurrences(of: " ", with: "-")
+        let suffix = size == "large" ? "-large" : ""
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "radial-\(slug)\(suffix)-\(palette.rawValue)"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let expectFallback = size == "xxxLarge" && id == "stopPumping" && frame.width <= 190
+        try checkHeldFace(
+          button, slot: slot, touchX: frame.midX, expectLabel: expectFallback ? false : nil,
+          in: app)
+      }
+    }
+  }
+
+  @MainActor
+  private func checkHeldFace(
+    _ button: XCUIElement, slot: String, touchX: CGFloat, expectLabel: Bool?,
+    in app: XCUIApplication
+  ) throws {
     let label = button.label
     let frame = button.frame
-    dragRadial(button, in: app, radius: 16)
+    pressAndDragRadial(button, in: app, radius: 16, degrees: 0, touchX: touchX)
     waitForLabel(element("qaRadialRing", in: app), slot, in: app)
+    let hub = element("radialCancelHub", in: app)
+    XCTAssertTrue(hub.exists)
+    XCTAssertEqual(hub.frame.midX, touchX, accuracy: 2)
+    XCTAssertEqual(hub.frame.midY, frame.midY, accuracy: 2)
+    let heldLabel = element("radialHeldLabel", in: app)
+    let glyph = element("radialHeldGlyphOnly", in: app)
+    let hasLabel = heldLabel.exists
+    if let expectLabel { XCTAssertEqual(hasLabel, expectLabel, "Unexpected held face for \(slot)") }
+    XCTAssertNotEqual(hasLabel, glyph.exists, "Expected exactly one held label or fallback glyph")
+    let content = hasLabel ? heldLabel : glyph
+    XCTAssertTrue(frame.insetBy(dx: -1, dy: -1).contains(content.frame))
+    let clearance =
+      content.frame.midX < touchX
+      ? touchX - content.frame.maxX
+      : content.frame.minX - touchX
+    XCTAssertGreaterThanOrEqual(clearance, 33, "Held content crosses the hub lane")
+    XCTAssertEqual(content.label, slot)
+    if hasLabel {
+      let rendered = try renderedText(in: heldLabel)
+      XCTAssertEqual(rendered.split(whereSeparator: \.isWhitespace).joined(separator: " "), slot)
+    }
     XCTAssertEqual(button.label, label)
     XCTAssertEqual(button.frame, frame)
     XCTAssertFalse(app.staticTexts["radialSavedBanner"].exists)
-    let slug = slot.lowercased().replacingOccurrences(of: " ", with: "-")
-    let shot = XCTAttachment(screenshot: app.screenshot())
-    shot.name = "radial-\(slug)-\(palette.rawValue)"
-    shot.lifetime = .keepAlways
-    add(shot)
   }
 
   @MainActor

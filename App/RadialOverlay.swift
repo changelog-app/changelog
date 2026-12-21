@@ -16,13 +16,21 @@ struct RadialOverlay: View {
     #endif
   }
 
+  private var exposesPreview: Bool {
+    #if DEBUG && targetEnvironment(simulator)
+      radial.presentation == nil && radial.qaPreview != nil
+    #else
+      false
+    #endif
+  }
+
   var body: some View {
     GeometryReader { geometry in
       surface(in: geometry.frame(in: .global))
     }
     .animation(openCloseAnimation, value: presentation != nil)
     .allowsHitTesting(false)
-    .accessibilityHidden(true)
+    .accessibilityHidden(!exposesPreview)
     .sensoryFeedback(.impact(weight: .medium), trigger: radial.openings)
     .sensoryFeedback(.selection, trigger: radial.ticks)
     #if DEBUG && targetEnvironment(simulator)
@@ -73,16 +81,13 @@ struct RadialOverlay: View {
   private func heldButton(_ state: RadialInteraction.Presentation, offset: CGPoint) -> some View {
     let frame = state.faceFrame
     let touchX = state.layout.origin.x - frame.minX
-    let placeOnLeft = touchX >= frame.width / 2
-    let space = max(
-      0,
-      (placeOnLeft ? touchX : frame.width - touchX)
-        - RadialFan.hubOutlineRadius * state.layout.scale)
     var face = state.face
-    face.heldGlyphFrame = CGRect(
-      x: placeOnLeft ? 8 : frame.width - space + 8,
-      y: 4,
-      width: max(0, space - 16), height: max(0, frame.height - 8))
+    face.held = SlotFace.HeldLanes(
+      label: RadialLayout.heldLabelLane(
+        faceWidth: frame.width, hubX: touchX, hubRadius: state.layout.hubRadius, inset: 8),
+      glyph: RadialLayout.heldLabelLane(
+        faceWidth: frame.width, hubX: touchX, hubRadius: state.layout.hubRadius, inset: 2,
+        minimumWidth: 0))
     return
       face
       .frame(width: frame.width, height: frame.height)
@@ -228,6 +233,8 @@ private struct RadialFan: View {
           .foregroundStyle(palette.textPrimary)
           .frame(width: 44, height: 44)
           .pebbleRaised(radius: 22)
+          .accessibilityLabel("Cancel")
+          .accessibilityIdentifier("radialCancelHub")
       } else {
         Circle()
           .stroke(
