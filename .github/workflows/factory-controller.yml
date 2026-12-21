@@ -1052,7 +1052,8 @@ jobs:
 
           REPO, OWNER = os.environ["GITHUB_REPOSITORY"], os.environ["OWNER"].lower()
           COPILOT, BOT = 198982749, 41898282
-          CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics")
+          CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics",
+                   "bad_baseline")
           QUOTE_MAX = 6000
 
 

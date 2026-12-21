@@ -46,6 +46,12 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   `tests/test_design.py` rejects font binaries. Download fails → Inter, PNGs
   stamped "fallback font". Mockup colors from `docs/design/mockups/pebble.css`
   (generated from `pebble-tokens.json`).
+- Real app chrome (owner 2026-12-21 on #528, coordinator relay): setup also
+  fetches the newest green `main` CI screenshots (`scripts/design/baseline.py`,
+  gitignored); mockups draw on them via `docs/design/mockups/chrome.css`
+  (backdrop, top/tab-bar crops, title patch, sheet frame measured from the
+  screenshots). `round.json` names its baseline run; controller verifies it
+  and flags newer screens. No hand-kept chrome to go stale.
 
 ## Consequences
 #79 gains design round pings (design class, ADR 0014); replies go on the

@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
+      # actions: read = download main's CI screenshots as the designer's real-app baseline (ADR 0020).
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +39,11 @@ jobs:
       - name: Install SF fonts for design mockups
         timeout-minutes: 8
         run: bash scripts/design/fonts.sh
+      - name: Fetch the real-app baseline for design mockups
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/design/baseline.py
       - name: Check headless Chrome
         run: |
           if ! { command -v google-chrome || command -v chromium || command -v chromium-browser; }; then
@@ -45,15 +52,16 @@ jobs:
       - name: Render the sample mockup
         if: github.event_name == 'pull_request'
         run: |
-          python3 scripts/design/render.py scripts/design/sample.html
+          python3 scripts/design/render.py scripts/design/sample.html docs/design/mockups/chrome-example.html
           mkdir -p "$RUNNER_TEMP/design-proof"
           mv scripts/design/sample.png "$RUNNER_TEMP/design-proof/sample-linux.png"
+          mv docs/design/mockups/chrome-example.png "$RUNNER_TEMP/design-proof/chrome-example-linux.png"
       # The rendered PNG only (synthetic page); no font file leaves the runner.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request'
         with:
           name: design-render-proof
-          path: ${{ runner.temp }}/design-proof/sample-linux.png
+          path: ${{ runner.temp }}/design-proof/*.png
           if-no-files-found: error
           retention-days: 7
       - name: Verify agent checks
