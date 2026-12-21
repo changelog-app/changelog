@@ -114,12 +114,23 @@ struct LiveMembershipClient: MembershipClient {
     try await request { try await status($0, logID) }
   }
 
-  func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
+  func roster(logID: UUID) async throws -> [RosterEntry] {
     try await request { database in
-      guard try await status(database, logID) == .owner else { throw MembershipError.forbidden }
-      return try await database.from("members").select("user_id,display_name,caregiver_id")
-        .eq("log_id", value: logID).eq("status", value: "active").eq("role", value: "member")
-        .order("user_id").execute().value
+      guard let caller = userID else { throw MembershipError.unavailable }
+      let initial = try await status(database, logID)
+      guard initial == .active || initial == .owner else { throw MembershipError.forbidden }
+      let rows: [RosterRow]
+      do {
+        rows = try await database.rpc("log_roster", params: scope(logID)).execute().value
+      } catch let error as PostgrestError where error.code == "42501" {
+        throw MembershipError.forbidden
+      }
+      guard try await status(database, logID) == initial else { throw MembershipError.forbidden }
+      return rows.map {
+        RosterEntry(
+          id: $0.id, displayName: $0.displayName, role: $0.role, isSelf: $0.id == caller,
+          joinID: initial == .owner || $0.id == caller ? $0.joinID : nil)
+      }
     }
   }
 
@@ -131,6 +142,10 @@ struct LiveMembershipClient: MembershipClient {
 
   func leave(logID: UUID, joinID: UUID) async throws {
     try await request { try await endpoint($0).leave(logID: logID, joinID: joinID) }
+  }
+
+  func endSharing(logID: UUID) async throws {
+    try await request { try await endpoint($0).endSharing(logID: logID) }
   }
 
   func deleteLog(logID: UUID) async throws {
@@ -162,5 +177,19 @@ struct LiveMembershipClient: MembershipClient {
     }
     guard try await status(database, logID) == initial else { throw MembershipError.forbidden }
     return lines
+  }
+}
+
+private struct RosterRow: Decodable {
+  let id: UUID
+  let displayName: String
+  let role: RosterEntry.Role
+  let joinID: UUID?
+
+  enum CodingKeys: String, CodingKey {
+    case id = "user_id"
+    case displayName = "display_name"
+    case role
+    case joinID = "join_id"
   }
 }

@@ -20,6 +20,7 @@ Cross-family critic at plan and build stage. Owner decision 2026-12-17
 | build_critic | Sonnet (also `factory-diagnose`, coordinator 2026-12-16) |
 | threat_detection, qa_judge, rest | Astra |
 | qa_agent | Sonnet |
+| designer | Astra ([ADR 0020](0020-factory-designer.md), owner 2026-12-21) |
 
 Resolver (`factory-models.yml`, daily + after a failed agent run): lists the
 factory token's Copilot models; per family, newest GA (no preview, internal,

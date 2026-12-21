@@ -1,0 +1,61 @@
+# Factory designer
+
+Status: Accepted (owner request 2026-12-21, coordinator relay)
+
+## Context
+Design rounds ran on owner's laptop: local session wrote HTML mockups,
+rendered PNGs with Chrome, drafted `docs/design/<topic>-addendum.md`; owner
+picked; docs PR merged; ideas filed after. Owner 2026-12-21: "a separate
+design special agent … html should be ok … we should be able to do it somehow
+on linux". Follow-up same day (coordinator relay): conversation on the idea
+issue, any number of rounds, owner says when it's good; labels show the state.
+SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
+
+## Decision
+- Role `designer` in `.github/factory/models.yml` (Astra, latest GA). Runs
+  before planner and builder when an idea needs a design.
+- Labels: `design:needed` (planner `needs_design` or owner/coordinator),
+  `design:iterating` (rounds open), `design:approved` (owner said good).
+  Planner and builder skip `design:needed` and `design:iterating`.
+- Controller job `design` (no secret) opens one bot task issue
+  `factory:design` per idea, native blocker of the idea; `design-relay`
+  (checkout-free, owner PAT, re-reads inputs) assigns Copilot with the
+  designer model. Design work takes no build seat; at most 2 open at once.
+- Round = docs PR push of `docs/design/mockups/<topic>/r<N>/`: HTML, PNGs
+  (light + night, synthetic data), `round.json`. Session over → controller
+  posts the round on the idea (thumbnails, numbered variants, what changed)
+  and one short #79 ping that @mentions the owner. Owner replies on the idea
+  in his own words; relay posts it to the PR as `@copilot` feedback.
+  Non-owner comments ignored. No round limit.
+- Approval: owner comment that is exactly `approved`, `this is good`,
+  `looks good`, `lgtm`, `go` or `ship it`, plus the variant number when a
+  round has several; or owner adds `design:approved`. Never inferred; bots
+  never approve. Then receipt on the idea, `@copilot` finalize: keep the
+  approved set, delete other rounds, addendum with Rejected list.
+- Controller binds the design PR to its task with one bot comment, found via
+  the task timeline's cross-reference (PR body is Copilot's; edits can't
+  unbind). Admission holds design PRs
+  (`design_open`, `design_scope`) until bound and the finalize request on an
+  approved idea; `docs/design/` only; closes only its task. Unbound Copilot
+  PR with a `round.json` holds too. Build critic then reviews like any managed PR. Merge closes the task
+  → idea unblocked → planner plans against the merged addendum.
+- Rendering: `scripts/design/render.py` (headless Chrome, 1206×2622),
+  `scripts/design/fonts.sh` fetches Apple SF Pro / SF Pro Rounded / SF Mono
+  in Copilot setup steps, outside the checkout. Apple license: mockups of
+  Apple-platform apps only → never commit, cache or upload font files;
+  `tests/test_design.py` rejects font binaries. Download fails → Inter, PNGs
+  stamped "fallback font". Mockup colors from `docs/design/mockups/pebble.css`
+  (generated from `pebble-tokens.json`).
+- Real app chrome (owner 2026-12-21 on #528, coordinator relay): setup also
+  fetches the newest green `main` CI screenshots (`scripts/design/baseline.py`,
+  gitignored); mockups draw on them via `docs/design/mockups/chrome.css`
+  (backdrop, top/tab-bar crops, title patch, sheet frame measured from the
+  screenshots). `round.json` names its baseline run; controller verifies it
+  and flags newer screens. No hand-kept chrome to go stale.
+
+## Consequences
+#79 gains design round pings (design class, ADR 0014); replies go on the
+idea. Guardrails: new `design-relay` job holds `GH_AW_AGENT_TOKEN`
+(`workflow-invariants.rb` SECRET_JOBS). Copilot setup downloads ~220 MB per
+session (7 s on `ubuntu-24.04`, run 50769297528). A planned idea labeled later keeps its plan; the build reads the
+merged addendum. Guide: [`docs/design/designer.md`](../design/designer.md).

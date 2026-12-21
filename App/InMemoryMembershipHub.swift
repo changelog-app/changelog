@@ -13,6 +13,7 @@
 
     private struct Log {
       let practice: Bool
+      var ended = false
       var members: [UUID: Member]
       let lines: [String]
     }
@@ -20,16 +21,19 @@
     private let now: () -> Date
     private let makeJoinID: () -> UUID
     private let checkStatus: () throws -> Void
+    private let checkRoster: @MainActor () async throws -> Void
     private var logs: [UUID: Log] = [:]
     private var invites: [String: (logID: UUID, expiresAt: Date)] = [:]
 
     init(
       now: @escaping () -> Date = { .now }, makeJoinID: @escaping () -> UUID = { UUID() },
-      checkStatus: @escaping () throws -> Void = {}
+      checkStatus: @escaping () throws -> Void = {},
+      checkRoster: @escaping @MainActor () async throws -> Void = {}
     ) {
       self.now = now
       self.makeJoinID = makeJoinID
       self.checkStatus = checkStatus
+      self.checkRoster = checkRoster
     }
 
     func endpoint(userID: UUID?, practice: Bool = true) -> any MembershipClient {
@@ -72,7 +76,7 @@
       func recoverLog(caregiverID: UUID) throws -> RecoveredMembership? {
         let id = try caller()
         let matches = hub.logs.compactMap { logID, log -> RecoveredMembership? in
-          guard log.practice == practice, let member = log.members[id],
+          guard !log.ended, log.practice == practice, let member = log.members[id],
             member.recoveryNonces.contains(caregiverID)
           else { return nil }
           return RecoveredMembership(logID: logID, joinID: member.joinID)
@@ -104,7 +108,8 @@
 
       private func invitedLog(code: String) -> UUID? {
         guard MembershipInvite.validCode(code), let invite = hub.invites[code],
-          hub.now() < invite.expiresAt, hub.logs[invite.logID]?.practice == practice
+          hub.now() < invite.expiresAt, let log = hub.logs[invite.logID],
+          !log.ended, log.practice == practice
         else { return nil }
         return invite.logID
       }
@@ -133,12 +138,25 @@
         return logID
       }
 
-      func activeMembers(logID: UUID) throws -> [PendingCaregiver] {
-        try requireOwner(logID)
-        return hub.logs[logID]!.members.compactMap { id, member in
-          guard member.status == .active else { return nil }
-          return PendingCaregiver(id: id, displayName: member.displayName, joinID: member.joinID)
-        }.sorted { $0.id.uuidString < $1.id.uuidString }
+      func roster(logID: UUID) async throws -> [RosterEntry] {
+        let callerID = try caller()
+        let initial = try membership(logID: logID)
+        guard initial == .owner || initial == .active, let log = hub.logs[logID] else {
+          throw MembershipError.forbidden
+        }
+        try await hub.checkRoster()
+        guard try membership(logID: logID) == initial else { throw MembershipError.forbidden }
+        return log.members.compactMap { id, member -> RosterEntry? in
+          guard member.status == .owner || member.status == .active else { return nil }
+          return RosterEntry(
+            id: id, displayName: member.displayName,
+            role: member.status == .owner ? .owner : .partner, isSelf: id == callerID,
+            joinID: initial == .owner || id == callerID ? member.joinID : nil)
+        }.sorted {
+          if $0.role != $1.role { return $0.role == .owner }
+          if $0.displayName != $1.displayName { return $0.displayName < $1.displayName }
+          return $0.id.uuidString < $1.id.uuidString
+        }
       }
 
       func leave(logID: UUID, joinID: UUID) throws {
@@ -158,16 +176,23 @@
         hub.logs[logID]?.members.removeValue(forKey: userID)
       }
 
-      func deleteLog(logID: UUID) throws {
-        try requireOwner(logID)
-        hub.logs.removeValue(forKey: logID)
+      func endSharing(logID: UUID) throws {
+        let id = try caller()
+        guard let log = hub.logs[logID], log.practice == practice, log.members[id]?.status == .owner
+        else { throw MembershipError.forbidden }
+        hub.logs[logID]?.ended = true
         hub.invites = hub.invites.filter { $0.value.logID != logID }
+      }
+
+      func deleteLog(logID: UUID) throws {
+        try endSharing(logID: logID)
+        hub.logs.removeValue(forKey: logID)
       }
 
       func membership(logID: UUID) throws -> MembershipStatus {
         let id = try caller()
         try hub.checkStatus()
-        guard let log = hub.logs[logID], log.practice == practice else { return .none }
+        guard let log = hub.logs[logID], !log.ended, log.practice == practice else { return .none }
         return log.members[id]?.status ?? .none
       }
 

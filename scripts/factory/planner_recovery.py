@@ -16,7 +16,7 @@ RETRY = re.compile(re.escape(PREFIX) + r"([12]):([a-f0-9]{64}):([a-f0-9]{64}) --
 LIMIT = 2
 WAIT = timedelta(minutes=30)
 STOPS = {"factory:halt", "factory:parked", "factory:rejected", PLAN_FAILED_LABEL, "factory:blocked",
-         "blocked", "factory:major-pending", "plan:posted"}
+         "blocked", "factory:major-pending", "plan:posted", "design:needed", "design:iterating"}
 
 
 def bot(comment):
@@ -61,6 +61,24 @@ def retry(repo, issue, comments, reason, write_json):
     return True
 
 
+DESIGN_FIRST = "<!-- factory-design-first:v1 -->"
+
+
+def deferred(issue, plan):
+    """Owner 2026-12-21 (ADR 0020): UI change no merged design covers → designer rounds before any build plan."""
+    return plan.needs_design and "design:approved" not in {label["name"] for label in issue.get("labels", [])}
+
+
+def defer_to_design(comment_path, labels_path, plan, write_json):
+    """Strip the plan marker (planning runs again after the design merges) and start the designer."""
+    notes = " ".join(plan.design.split())
+    write_json(comment_path, "PATCH", {"body": (
+        "Design first. This idea changes what people see, and no merged design covers it yet. The designer will post "
+        "rounds here; planning starts after the design merges.\n\n"
+        f"Planner's design notes: {notes}\n\n{DESIGN_FIRST}")})
+    write_json(labels_path, "POST", {"labels": ["design:needed"]})
+
+
 def resume(repo, issue, comments, plan_comment, write_json):
     """Finish a publish the planner route started: input marker, decision label, plan:posted."""
     number = issue["number"]
@@ -68,6 +86,9 @@ def resume(repo, issue, comments, plan_comment, write_json):
     plan = parse_comment(plan_comment["body"])
     check_plan(plan, form_requires_decision(issue["body"]))
     path = f"repos/{repo}/issues/{number}"
+    if deferred(issue, plan):  # Route died before its deferral: never publish a plan that needs a design first.
+        return defer_to_design(f"repos/{repo}/issues/comments/{int(plan_comment['id'])}", f"{path}/labels", plan,
+                               write_json)
     marker = "<!-- factory-input:v2:%s:%s -->" % revision(issue)
     if not any(bot(c) and c["body"] == marker for c in comments):
         write_json(f"{path}/comments", "POST", {"body": marker})

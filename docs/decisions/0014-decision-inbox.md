@@ -61,3 +61,6 @@ Owner 2026-12-18 (coordinator relay; "No progress" pings did not help): factory-
 stall and autonomy-gate failures become one #147 line, same `factory-health` marker and dedupe, no @mention; the
 coordinator watches #147. #79 and its @mention stay for owner classes: decisions, privacy revert, Agent QA redesign
 (design, [ADR 0018](0018-agent-qa.md)), anything the factory can't fix itself.
+
+Owner 2026-12-21 (coordinator relay, [ADR 0020](0020-factory-designer.md)): design round pings join #79 (design
+class), one per round with @mention; owner answers on the idea, not #79. Not a card: no receipt, no `#N` parse.

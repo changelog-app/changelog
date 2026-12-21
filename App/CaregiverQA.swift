@@ -170,13 +170,13 @@
       return accepted
     }
 
-    func activeMembers(logID: UUID) async throws -> [PendingCaregiver] {
+    func roster(logID: UUID) async throws -> [RosterEntry] {
       if let invite = outstanding, invite.expiresAt > .now {
         _ = try await peer.acceptInvite(
           code: invite.code, displayName: "Partner", caregiverID: peerID)
         outstanding = nil
       }
-      return try await phone.activeMembers(logID: logID)
+      return try await phone.roster(logID: logID)
     }
 
     func leave(logID: UUID, joinID: UUID) async throws {
@@ -186,6 +186,10 @@
 
     func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
       try await phone.removeMember(logID: logID, userID: userID, joinID: joinID)
+    }
+
+    func endSharing(logID: UUID) async throws {
+      try await phone.endSharing(logID: logID)
     }
 
     func deleteLog(logID: UUID) async throws {

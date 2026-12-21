@@ -86,10 +86,15 @@ struct CareControlIntentTests {
     #expect(fixture.flags.writes.isEmpty)
   }
 
-  @Test func publicationReloadsBothWidgets() {
+  @Test func publicationReloadsAllJournalWidgets() {
     var kinds: [String] = []
     SnapshotPublisher.reloadWidgets { kinds.append($0) }
-    #expect(kinds == ["ChangelogCareTimes", "ChangelogQuickLog"])
+    #expect(
+      kinds.sorted()
+        == [
+          "ChangelogCareTimes", "ChangelogLastDiaper", "ChangelogLastFeed", "ChangelogNextFeed",
+          "ChangelogQuickLog",
+        ])
   }
 
   @Test func repeatedToggleSavesOneStartAndMatchingStop() async throws {

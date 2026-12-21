@@ -22,6 +22,16 @@ struct SyncTransportTests {
     await #expect(throws: SyncFailure.unauthorized) { try await owner.deleteLog(logID: UUID()) }
     #expect(try await owner.membership(logID: log) == .owner)
     #expect(try await guest.membership(logID: log) == .active)
+    await #expect(throws: SyncFailure.unauthorized) { try await guest.endSharing(logID: log) }
+    try await owner.endSharing(logID: log)
+    try await owner.endSharing(logID: log)
+    for phone in [owner, guest] {
+      #expect(try await phone.membership(logID: log) == .none)
+      await #expect(throws: SyncFailure.unauthorized) { try await phone.upload([]) }
+      await #expect(throws: SyncFailure.unauthorized) { try await phone.catchUp(after: nil) }
+    }
+    try await owner.deleteLog(logID: log)
+    await #expect(throws: SyncFailure.unauthorized) { try await owner.endSharing(logID: log) }
   }
 
   @Test func phonesConvergeWithoutEchoingOrDuplicatingRecords() async throws {

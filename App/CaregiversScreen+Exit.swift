@@ -1,11 +1,20 @@
 import SwiftUI
 
 extension CaregiversScreen {
-  @ViewBuilder func memberRow(_ member: PendingCaregiver) -> some View {
-    SettingsRow(
-      title: "\(member.displayName)", symbol: "person", subtitle: "Partner", stackTrailing: true
-    ) {
-      if let enrollment = flow.enrollment {
+  @ViewBuilder func memberRow(_ entry: RosterEntry) -> some View {
+    let role = entry.role == .owner ? "Owner" : "Partner"
+    let name = entry.isSelf ? "\(entry.displayName) (You)" : entry.displayName
+    let stacked = typeSize.isAccessibilitySize
+    let layout =
+      stacked
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: 0))
+    layout {
+      SettingsRow(title: "\(name)", symbol: "person", subtitle: role) {}
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(role)")
+        .accessibilityIdentifier(entry.isSelf ? "caregiverMemberSelf" : "caregiverMemberPeer")
+      if flow.isOwner, let member = entry.removalTarget, let enrollment = flow.enrollment {
         let item = ExitConfirmation(action: .remove(member), enrollment: enrollment)
         Button(role: .destructive) {
           confirmation = item
@@ -19,6 +28,9 @@ extension CaregiversScreen {
         .accessibilityLabel(item.label)
         .accessibilityHint("Asks before removing")
         .accessibilityIdentifier(item.identifier)
+        .padding(.leading, stacked ? Size.rowPadding.leading : 0)
+        .padding(.bottom, stacked ? Size.rowPadding.bottom : 0)
+        .padding(.trailing, Size.rowPadding.trailing)
       }
     }
   }

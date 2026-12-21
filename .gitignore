@@ -22,3 +22,15 @@ __pycache__/
 .env
 .env.*
 !.env.example
+# Apple SF fonts: mockup use only, never in this public repo (ADR 0020). tests/test_design.py enforces it.
+*.ttf
+*.otf
+*.ttc
+*.woff
+*.woff2
+*.dmg
+*.pkg
+/scripts/design/*.png
+.render-*.html
+# Real-app screenshots fetched per session by scripts/design/baseline.py (ADR 0020).
+/docs/design/mockups/baseline/

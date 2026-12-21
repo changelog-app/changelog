@@ -6,6 +6,9 @@ import WidgetKit
 struct ChangelogWidgets: WidgetBundle {
   var body: some Widget {
     ChangelogWidget()
+    LastFeedWidget()
+    LastDiaperWidget()
+    NextFeedWidget()
     QuickLogWidget()
     FeedTimerLiveActivity()
   }
@@ -20,13 +23,6 @@ struct ChangelogWidget: Widget {
     .configurationDisplayName("Care times")
     .description("See the last 12 hours of feeds and diapers.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
-  }
-}
-
-private struct CarePushHandler: WidgetPushHandler {
-  func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {
-    try? WidgetCredentials.stage(
-      token: widgets.contains { $0.kind == CareWidgetFile.kind } ? pushInfo.token : nil)
   }
 }
 

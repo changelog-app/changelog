@@ -168,6 +168,10 @@ extension QATourTests {
       name.typeText("\n")
       press(app.buttons["caregiverSubmit"])
       XCTAssertTrue(element("caregiverOwner").waitForExistence(timeout: 5))
+      let owner = element("caregiverMemberSelf")
+      XCTAssertTrue(owner.waitForExistence(timeout: 5))
+      XCTAssertEqual(owner.label, "Sample (You), Owner")
+      XCTAssertFalse(app.buttons["caregiverRemove"].exists)
     }
     if quickExpiry {
       step("caregiver-expired", flow: "caregivers") {
@@ -220,6 +224,7 @@ extension QATourTests {
       XCTAssertTrue(app.textFields["caregiverName"].waitForExistence(timeout: 5))
       let submit = app.buttons["caregiverSubmit"]
       XCTAssertEqual(submit.label, "Join log")
+      XCTAssertFalse(element("caregiverMemberPeer").exists)
       press(submit)
       let summary = element("caregiverSummary")
       XCTAssertTrue(summary.waitForExistence(timeout: 5))
@@ -266,6 +271,14 @@ extension QATourTests {
           "1 conflict. This iPhone kept the entry it already had.")
       }
       XCTAssertFalse(app.buttons["caregiverAdd"].exists)
+    }
+    step("caregiver-partner-members", flow: "caregivers") {
+      let partner = element("caregiverMemberSelf")
+      XCTAssertTrue(partner.waitForExistence(timeout: 5))
+      XCTAssertEqual(partner.label, "Partner (You), Partner")
+      XCTAssertEqual(element("caregiverMemberPeer").label, "Owner, Owner")
+      XCTAssertFalse(app.buttons["caregiverRemove"].exists)
+      XCTAssertTrue(app.buttons["caregiverLeave"].exists)
     }
     if archive { archivePreview() }
   }
