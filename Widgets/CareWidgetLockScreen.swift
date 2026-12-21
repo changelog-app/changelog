@@ -7,6 +7,7 @@ struct CareWidgetLockScreen: View {
 
   @ScaledMetric(relativeTo: .title3) private var heroSize = 19.0
   @ScaledMetric(relativeTo: .caption) private var statusSize = 12.0
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   private var running: Date? { content.snapshot?.runningFeedStart }
   private var feed: Date? { running ?? content.snapshot?.lastFeedStart }
@@ -23,10 +24,14 @@ struct CareWidgetLockScreen: View {
           Text("Unavailable").font(.caption.weight(.bold))
         }
       } else {
-        ViewThatFits {
-          layout(ticks: true, glyphs: true)
-          layout(ticks: false, glyphs: true)
-          layout(ticks: false, glyphs: false)
+        VStack(spacing: 2) {
+          ViewThatFits(in: .horizontal) {
+            heads(glyphs: true)
+            heads(glyphs: false)
+          }
+          .frame(minHeight: 22)
+          Spacer(minLength: 0)
+          dayLine
         }
       }
     }
@@ -37,27 +42,34 @@ struct CareWidgetLockScreen: View {
     .accessibilityLabel(speech)
   }
 
-  private func layout(ticks: Bool, glyphs: Bool) -> some View {
-    VStack(spacing: 2) {
-      HStack(spacing: 0) {
-        HStack(spacing: 5) {
-          if glyphs { feedGlyph }
-          hero(feed, active: running != nil)
-        }
-        .fixedSize(horizontal: glyphs, vertical: false)
-        Spacer(minLength: 6)
-        HStack(spacing: 5) {
-          if glyphs { CareGlyph(name: "glyph-diaper", size: 16) }
-          hero(diaper, active: false)
-        }
-        .fixedSize(horizontal: glyphs, vertical: false)
+  private func heads(glyphs: Bool) -> some View {
+    HStack(spacing: 0) {
+      HStack(spacing: 5) {
+        if glyphs { feedGlyph }
+        hero(feed, active: running != nil)
       }
-      .frame(minHeight: 22)
-      Spacer(minLength: 0)
-      LockScreenDayLine(
+      .fixedSize(horizontal: glyphs, vertical: false)
+      Spacer(minLength: 6)
+      HStack(spacing: 5) {
+        if glyphs { CareGlyph(name: "glyph-diaper", size: 16) }
+        hero(diaper, active: false)
+      }
+      .fixedSize(horizontal: glyphs, vertical: false)
+    }
+  }
+
+  private var dayLine: some View {
+    HStack(spacing: 6) {
+      if content.practice {
+        Text("Practice").font(.caption2.weight(.semibold))
+          .lineLimit(1)
+          .padding(.horizontal, 6).padding(.vertical, 1)
+          .background { Capsule().fill(.primary).opacity(0.16) }
+      }
+      CareLockDayLine(
         now: now, marks: marks, running: content.practice ? nil : running,
-        estimate: content.practice ? nil : content.snapshot?.visibleEstimate(now: now),
-        practice: content.practice, ticks: ticks)
+        estimate: content.practice ? nil : content.snapshot?.nextFeedAround,
+        axisOnly: content.practice, ticks: dynamicTypeSize < .xLarge)
     }
   }
 
@@ -131,144 +143,10 @@ struct CareWidgetLockScreen: View {
       }
     let times = "\(feedSpeech). Last diaper \(elapsed(diaper))."
     guard !content.practice else { return prefix + times }
-    let diapers = marks.count { $0.kind == .diaper }
+    let lanes = DayLineWindow.lanes(marks)
     let past = DayLineWindow(now: now).start...now
-    let feeds = marks.count - diapers + (running.map(past.contains) == true ? 1 : 0)
-    let counts = "\(quantity(feeds, "feed")) and \(quantity(diapers, "diaper"))"
+    let feeds = lanes.feeds.count + (running.map(past.contains) == true ? 1 : 0)
+    let counts = "\(quantity(feeds, "feed")) and \(quantity(lanes.diapers.count, "diaper"))"
     return "\(times) Last 12 hours: \(counts)."
-  }
-}
-
-private struct LockScreenDayLine: View {
-  let now: Date
-  let marks: [WidgetSnapshot.Mark]
-  let running: Date?
-  let estimate: Date?
-  let practice: Bool
-  let ticks: Bool
-
-  @Environment(\.calendar) private var calendar
-  private var window: DayLineWindow { DayLineWindow(now: now) }
-  private let lift = 3.2
-
-  var body: some View {
-    GeometryReader { proxy in
-      let width = proxy.size.width
-      let middle = practice ? proxy.size.height - 4 : proxy.size.height / 2
-      let current = width * window.fraction(for: now)
-      ZStack(alignment: .topLeading) {
-        axis(width: width, y: middle, current: current)
-        if practice {
-          Text("Practice").font(.caption2.weight(.semibold))
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Color.primary.opacity(0.16), in: Capsule())
-        } else {
-          ForEach(DayLineWindow.Lane.allCases, id: \.self) { lane in
-            dots(lane, width: width, axis: middle)
-          }
-          if let running, running <= now {
-            let start = width * window.fraction(for: running)
-            segment(from: start, to: current, at: middle)
-              .stroke(.primary, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-            if running >= window.start {
-              dot(x: start, axis: middle, y: middle - lift - 4.4, radius: 4.4, ink: .primary)
-            }
-          } else if let estimate {
-            estimateMarker(x: width * window.fraction(for: estimate), axis: middle)
-          }
-        }
-        Circle().fill(.primary).frame(width: 5.4, height: 5.4)
-          .position(x: current, y: middle)
-      }
-    }
-    .padding(.horizontal, 5)
-    .frame(height: ticks ? 36 : 27)
-  }
-
-  private func axis(width: CGFloat, y middle: CGFloat, current: CGFloat) -> some View {
-    Canvas { context, size in
-      if !practice {
-        let hours =
-          calendar.dateInterval(of: .hour, for: window.start).map {
-            Array(stride(from: $0.end, through: window.end, by: 3600))
-          } ?? []
-        let edges = hours.filter { [6, 20].contains(calendar.component(.hour, from: $0)) }
-        var start = window.start
-        var night = context
-        night.opacity = 0.25
-        for end in edges + [window.end] {
-          let hour = calendar.component(.hour, from: start)
-          if hour < 6 || hour >= 20 {
-            let left = width * window.fraction(for: start)
-            let right = width * window.fraction(for: end)
-            let rect = CGRect(x: left, y: 0, width: right - left, height: size.height)
-            night.fill(Path(roundedRect: rect, cornerRadius: 5), with: .foreground)
-          }
-          start = end
-        }
-        if ticks {
-          for date in hours {
-            let tick = width * window.fraction(for: date)
-            context.stroke(
-              stem(at: tick, from: middle - 2.5, to: middle + 2.5),
-              with: .foreground, lineWidth: 1)
-          }
-        }
-      }
-      context.stroke(
-        segment(from: 0, to: current, at: middle), with: .foreground,
-        style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-      context.stroke(
-        segment(from: current, to: width, at: middle), with: .foreground,
-        style: StrokeStyle(lineWidth: 1.1, dash: [2, 3]))
-    }
-    .foregroundStyle(.tertiary)
-  }
-
-  private func dots(_ lane: DayLineWindow.Lane, width: CGFloat, axis: CGFloat) -> some View {
-    let radius = lane == .feed ? 3.3 : 2.9
-    let center = lane.center(axis: axis, radius: radius, lift: lift)
-    let clusters = window.clusters(
-      marks.filter { DayLineWindow.Lane(kind: $0.kind) == lane }, width: width, chip: 6.6)
-    return ForEach(clusters.indices, id: \.self) { index in
-      dot(
-        x: width * clusters[index].fraction, axis: axis, y: center, radius: radius,
-        ink: lane == .feed ? .primary : .secondary)
-    }
-  }
-
-  private func dot(
-    x position: CGFloat, axis: CGFloat, y center: CGFloat, radius: CGFloat,
-    ink: HierarchicalShapeStyle
-  ) -> some View {
-    ZStack {
-      stem(at: position, from: axis, to: center).stroke(ink, lineWidth: 1)
-      Circle().fill(ink).frame(width: radius * 2, height: radius * 2)
-        .position(x: position, y: center)
-    }
-  }
-
-  private func estimateMarker(x position: CGFloat, axis: CGFloat) -> some View {
-    let center = axis - lift - 3.6
-    let dash = StrokeStyle(lineWidth: 1.1, dash: [2, 1.6])
-    return ZStack {
-      stem(at: position, from: axis, to: center + 3.6).stroke(.secondary, style: dash)
-      Circle().strokeBorder(.secondary, style: dash)
-        .frame(width: 7.2, height: 7.2).position(x: position, y: center)
-    }
-  }
-
-  private func segment(from start: CGFloat, to end: CGFloat, at middle: CGFloat) -> Path {
-    Path { path in
-      path.move(to: CGPoint(x: start, y: middle))
-      path.addLine(to: CGPoint(x: end, y: middle))
-    }
-  }
-
-  private func stem(at position: CGFloat, from start: CGFloat, to end: CGFloat) -> Path {
-    Path { path in
-      path.move(to: CGPoint(x: position, y: start))
-      path.addLine(to: CGPoint(x: position, y: end))
-    }
   }
 }

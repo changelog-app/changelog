@@ -14,16 +14,23 @@ struct DayLineWindowTests {
     #expect(window.fraction(for: now - 86_400) == 0)
   }
 
-  @Test(arguments: [
-    (WidgetSnapshot.Mark.Kind.nursing, 11.5),
-    (WidgetSnapshot.Mark.Kind.bottle, 11.5),
-    (WidgetSnapshot.Mark.Kind.diaper, 24.5),
-  ])
-  func lockScreenPlacesFeedAndDiaperOnOppositeLanes(
-    kind: WidgetSnapshot.Mark.Kind, expectedY: Double
-  ) {
-    let lane = DayLineWindow.Lane(kind: kind)
-    #expect(lane.center(axis: 18, radius: 3.3, lift: 3.2) == expectedY)
+  @Test func laneSplitPreservesInputOrder() {
+    let kinds: [WidgetSnapshot.Mark.Kind] = [.diaper, .nursing, .diaper, .bottle]
+    let marks = kinds.enumerated().map { index, kind in
+      WidgetSnapshot.Mark(date: now - Double(index) * 60, kind: kind, side: nil)
+    }
+    let lanes = DayLineWindow.lanes(marks)
+    #expect(lanes.feeds == [marks[1], marks[3]])
+    #expect(lanes.diapers == [marks[0], marks[2]])
+  }
+
+  @Test func estimateRequiresAnIdleWindow() {
+    let window = DayLineWindow(now: now)
+    #expect(window.showsEstimate(window.start, running: nil))
+    #expect(window.showsEstimate(window.end, running: nil))
+    #expect(!window.showsEstimate(window.start - 1, running: nil))
+    #expect(!window.showsEstimate(window.end + 1, running: nil))
+    #expect(!window.showsEstimate(window.end, running: now - 60))
   }
 
   @Test func quickLogFiltersHistoryAndEstimateBeforeProjection() {

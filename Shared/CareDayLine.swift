@@ -232,7 +232,8 @@ extension CareDayLine {
   private func lane(above: Bool, width: CGFloat) -> some View {
     let size = above ? feed : line.diaperChip
     let offset = (size / 2 + line.lift) * (above ? -1 : 1)
-    let events = marks.filter { ($0.kind != .diaper) == above }
+    let lanes = DayLineWindow.lanes(marks)
+    let events = above ? lanes.feeds : lanes.diapers
     let clusters = window.clusters(events, width: width, chip: size)
     return ForEach(clusters.indices, id: \.self) { index in
       let cluster = clusters[index]

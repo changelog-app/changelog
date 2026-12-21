@@ -13,17 +13,19 @@ public struct DayLineWindow: Sendable {
     min(1, max(0, date.timeIntervalSince(start) / end.timeIntervalSince(start)))
   }
 
-  public enum Lane: Double, CaseIterable, Sendable {
-    case feed = -1
-    case diaper = 1
-
-    public init(kind: WidgetSnapshot.Mark.Kind) {
-      self = kind == .diaper ? .diaper : .feed
+  public static func lanes(
+    _ marks: [WidgetSnapshot.Mark]
+  ) -> (feeds: [WidgetSnapshot.Mark], diapers: [WidgetSnapshot.Mark]) {
+    var feeds: [WidgetSnapshot.Mark] = []
+    var diapers: [WidgetSnapshot.Mark] = []
+    for mark in marks {
+      if mark.kind == .diaper { diapers.append(mark) } else { feeds.append(mark) }
     }
+    return (feeds, diapers)
+  }
 
-    public func center(axis: Double, radius: Double, lift: Double) -> Double {
-      axis + rawValue * (radius + lift)
-    }
+  public func showsEstimate(_ date: Date, running: Date?) -> Bool {
+    running == nil && (start...end).contains(date)
   }
 
   /// Reserve the full “now” label first. Place hours from left to right without scaling them.
