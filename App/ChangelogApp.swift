@@ -82,6 +82,7 @@ struct PebbleRoot: View {
   private var preferences = SettingsPreferences()
   @State private var page: Page = .today
   @State private var radial = RadialInteraction()
+  @State private var stopAccessibilityFocus = StopAccessibilityFocus()
   @State private var account = AccountHolder()
   @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
@@ -132,15 +133,18 @@ struct PebbleRoot: View {
           navigation(palette) {
             QuickLogView(store: store, account: account, now: now, radial: radial)
           }
+          .environment(\.ownsStopFocus, page == .today)
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
             TimelineScreen(store: store, now: now)
           }
+          .environment(\.ownsStopFocus, page == .timeline)
           .id(store.eraseGeneration)
         }
         Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
           journalNavigation(palette) { GrowthScreen(store: store) }
+            .environment(\.ownsStopFocus, page == .growth)
             .id(store.eraseGeneration)
         }
       }
@@ -149,6 +153,7 @@ struct PebbleRoot: View {
       // Switch the accessory, not the tab hierarchy that owns the sheets.
       .tabViewBottomAccessory(isEnabled: nativeAccessoryEnabled) {
         RunningFeedAccessory(store: store)
+          .environment(\.ownsStopFocus, nativeAccessoryEnabled)
       }
       .overlay { RadialOverlay(radial: radial) }
       .pumpStopSheet(store: store)
@@ -158,6 +163,7 @@ struct PebbleRoot: View {
       .fontDesign(.rounded)
       .tint(palette.tabSelected)
       .environment(\.pebbleMode, mode)
+      .environment(\.stopAccessibilityFocus, stopAccessibilityFocus)
       .environment(\.pebblePalette, palette)
       .environment(\.erasePhone, erasePhoneAction)
       .preferredColorScheme(mode == .night ? .dark : nil)

@@ -1,6 +1,8 @@
 import Core
 import SwiftUI
 import UIKit
+// swiftlint:disable:next duplicate_imports
+import UIKit.UIGestureRecognizerSubclass
 
 enum RadialSlot {
   case bottle, diaper, nursing, pump
@@ -161,10 +163,6 @@ final class RadialInteraction {
   private(set) var presentation: Presentation?
   private(set) var openings = 0
   private(set) var ticks = 0
-  #if DEBUG && targetEnvironment(simulator)
-    let captureRing =
-      QAHooks.enabled && UserDefaults.standard.bool(forKey: "qaCaptureRadialRing")
-  #endif
 
   func place(in frame: CGRect) {
     if self.frame != frame { cancel() }
@@ -187,9 +185,6 @@ final class RadialInteraction {
   func begin(
     _ anchor: Anchor, choices: [RadialSlot.Choice], origin: CGPoint, store: QuickLogStore
   ) {
-    #if DEBUG && targetEnvironment(simulator)
-      if captureRing, presentation?.hit.hub == true { cancel() }
-    #endif
     let slot = anchor.slot
     guard presentation == nil, store.phase == .ready,
       let layout = RadialLayout(
@@ -224,10 +219,6 @@ final class RadialInteraction {
   func end(at point: CGPoint, store: QuickLogStore) {
     move(to: point)
     let result = presentation
-    #if DEBUG && targetEnvironment(simulator)
-      // XCTest returns after release. Keep the canceled ring for the screenshot only.
-      if captureRing, result?.hit.hub == true { return }
-    #endif
     cancel()
     guard let result, !result.hit.hub, result.rejection == nil, let choice = result.choice,
       store.phase == .ready
@@ -243,6 +234,15 @@ final class RadialInteraction {
 
 extension EnvironmentValues {
   @Entry var radialInteraction: RadialInteraction?
+}
+
+final class RadialHoldRecognizer: UILongPressGestureRecognizer {
+  private(set) var origin = CGPoint.zero
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    if state == .possible, let touch = touches.first { origin = touch.location(in: nil) }
+    super.touchesBegan(touches, with: event)
+  }
 }
 
 extension View {

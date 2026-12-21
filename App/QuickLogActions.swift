@@ -62,12 +62,9 @@ struct QuickLogActions: View {
   }
 
   private var bottle: some View {
-    RadialMenuSlot(
+    RadialSlotControl(
       slot: .bottle, store: store, face: SlotFace(title: "Bottle", glyph: "glyph-bottle"),
-      label: "Log bottle", id: "logBottle"
-    ) {
-      showEntry(.bottle)
-    }
+      label: "Log bottle", id: "logBottle", primary: .action { showEntry(.bottle) })
   }
 
   private var diaper: some View {
@@ -77,9 +74,9 @@ struct QuickLogActions: View {
         Task { _ = await store.save(.diaper(kind)) }
       }
     }
-    return RadialMenuSlot(
+    return RadialSlotControl(
       slot: .diaper, store: store, face: face, label: "Log diaper", id: "logDiaper",
-      menu: UIMenu(children: actions + [earlierMenu { showEntry(.diaper) }]))
+      primary: .menu(UIMenu(children: actions + [earlierMenu { showEntry(.diaper) }])))
   }
 
   private var nursing: some View {
@@ -151,7 +148,7 @@ struct SessionSlot: View {
 
   @Environment(\.pebbleMode) private var mode
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @AccessibilityFocusState private var stopFocused: Bool
+  @Environment(\.ownsStopFocus) private var ownsStopFocus
 
   private var open: CareEvent? {
     kind == .nursing ? store.summary?.openNursing : store.summary?.openPump
@@ -165,21 +162,20 @@ struct SessionSlot: View {
     Group {
       if let open {
         let face = SlotFace(title: stopTitle, glyph: glyph, stop: true, accessory: accessory)
-        RadialMenuSlot(
+        RadialSlotControl(
           slot: kind == .nursing ? .stopNursing(open.id) : .stopPump(open.id), store: store,
           face: face, label: stopTitle, id: kind == .nursing ? "stopNursing" : "stopPumping",
-          hint: stopHint, focus: $stopFocused
-        ) {
-          save(kind == .nursing ? .nursingStop(startID: open.id) : .pumpStop(startID: open.id))
-        }
-        .task(id: open.id) { focusStop(for: open.id) }
+          primary: .action {
+            save(kind == .nursing ? .nursingStop(startID: open.id) : .pumpStop(startID: open.id))
+          }, hint: stopHint, focusStop: focusStop(for: open.id) ? open.id : nil
+        )
         .transition(.opacity)
       } else {
         let face = SlotFace(title: title, glyph: glyph, accessory: accessory)
-        RadialMenuSlot(
+        RadialSlotControl(
           slot: kind == .nursing ? .nursing : .pump, store: store, face: face,
           label: kind == .nursing ? "Start nursing" : "Pump",
-          id: kind == .nursing ? "logNursing" : "logPump", menu: nativeMenu,
+          id: kind == .nursing ? "logNursing" : "logPump", primary: .menu(nativeMenu),
           hint: kind == .pump ? "Start pumping or log a past pump" : nil
         )
         .transition(.opacity)
@@ -188,11 +184,9 @@ struct SessionSlot: View {
     .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: open?.id)
   }
 
-  private func focusStop(for id: UUID) {
-    let isRadial = store.radialMinutes(for: id) != nil
-    if case .saved(let confirmed) = store.banner, confirmed.id == id, !isRadial {
-      stopFocused = true
-    }
+  private func focusStop(for id: UUID) -> Bool {
+    guard ownsStopFocus, case .saved(let confirmed) = store.banner else { return false }
+    return confirmed.id == id && store.radialMinutes(for: id) == nil
   }
 
   private var nativeMenu: UIMenu {
@@ -234,74 +228,4 @@ struct SessionSlot: View {
         identifier: UIAction.Identifier(rawValue: "menuEarlier")
       ) { _ in action() }
     ])
-}
-
-private struct RadialMenuSlot: View {
-  let slot: RadialSlot
-  let store: QuickLogStore
-  let face: SlotFace
-  let label: String
-  let id: String
-  var menu: UIMenu?
-  var hint: String?
-  var focus: AccessibilityFocusState<Bool>.Binding?
-  var tap: (() -> Void)?
-  @Environment(\.radialInteraction) private var radial
-  @Environment(\.pebblePalette) private var palette
-  @Environment(\.isEnabled) private var enabled
-  @Environment(\.dynamicTypeSize) private var typeSize
-  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-  @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
-  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-  @State private var pressed = false
-  var shortcuts = ShortcutSettings()
-
-  var body: some View {
-    let times = shortcuts.value.ringMinutes(stopping: slot.isStop)
-    let choices = slot.choices(store: store, unit: unit, times: times)
-    let canHold = enabled && store.phase == .ready && radial != nil && !voiceOver && !switchControl
-    let actions =
-      radial != nil && enabled && store.phase == .ready
-      ? slot.accessibleChoices(choices, store: store, times: times) : []
-    let surface = Group {
-      if face.accessory && !face.stop {
-        face.overlay { Capsule().strokeBorder(palette.estimateOutline, lineWidth: 1.5) }
-      } else {
-        face.modifier(PebblePressSurface(stop: face.stop, pressed: pressed))
-      }
-    }
-    .accessibilityHidden(true)
-    .overlay {
-      RadialMenuControl(
-        menu: menu, label: label, id: id, hint: hint, enabled: enabled, canHold: canHold,
-        actions: actions, store: store, pressed: $pressed, tap: tap
-      ) { state, origin, point, frame in
-        let anchor = RadialInteraction.Anchor(
-          slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize,
-          times: times)
-        radial?.update(
-          state, anchor: anchor, choices: choices, location: (origin, point), store: store)
-      }
-    }
-    Group {
-      if let focus, let tap, voiceOver || switchControl {
-        surface.accessibilityRepresentation {
-          Button(action: tap) { Text(label) }
-            .accessibilityIdentifier(id)
-            .accessibilityHint(hint ?? "")
-            .accessibilityFocused(focus)
-            .accessibilityActions {
-              ForEach(actions, id: \.title) { option in
-                Button(option.title) { option.save(to: store) }
-              }
-            }
-        }
-      } else {
-        surface
-      }
-    }
-    .onChange(of: canHold) { _, current in
-      if !current { radial?.cancel() }
-    }
-  }
 }

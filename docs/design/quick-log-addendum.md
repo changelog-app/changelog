@@ -63,11 +63,10 @@ One motion: press a log button on Today, hold, drag onto a segment of ring 1, op
 | Commit | On release. The readout (section 3.7) says exactly what release does |
 | Off when | VoiceOver or Switch Control runs; the journal isn't `.ready`; the button is disabled |
 
-**Tap vs menu (Q9).** Diaper, Nursing and Pump use `UIButton` with
-`showsMenuAsPrimaryAction`. The menu gesture waits for the radial hold to fail.
-Tap keeps the existing items and identifiers (`logDiaper`, `logNursing`, `logPump`).
-Bottle and Stop buttons use the same hold recognizer. A recognized hold cancels
-the tap; otherwise a tap opens the Bottle sheet or stops the timer.
+**Tap vs menu (Q9).** All slots use the shared `UIButton` hold control.
+Diaper, Nursing and Pump use `showsMenuAsPrimaryAction`; their menus wait for the
+hold to fail. Bottle and Stop use a primary action to open the Bottle sheet or
+stop the timer. A recognized hold cancels the tap. Button identifiers stay unchanged.
 
 ### 3.2 Rings per kind
 
