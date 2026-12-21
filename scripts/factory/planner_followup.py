@@ -10,7 +10,7 @@ from scripts.factory.planner import (
     ACTION_BOT_ID, InvalidPlan, PlanReason, admitted_issue, check_plan, form_requires_decision, parse_comment,
     repository, retry_actor, retry_context, revision, verify_comment,
 )
-from scripts.factory.planner_recovery import DESIGN_FIRST, defer_to_design, deferred, retry
+from scripts.factory.planner_recovery import DESIGN_FIRST, defer_to_design, deferred, retry, verify_design
 from scripts.factory.watchdog import api, run, write_json
 
 
@@ -88,6 +88,7 @@ def main():
             raise InvalidPlan(PlanReason.BAD_COMMENT)
         plan = parse_comment(comment.get("body"))
         check_plan(plan, sensitive)
+        verify_design(repository(), issue, plan)
     except InvalidPlan as error:
         record_failure(error.reason)
         if comment_path:

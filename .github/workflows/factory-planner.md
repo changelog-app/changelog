@@ -73,6 +73,7 @@ jobs:
       reason: ${{ steps.retry.outputs.reason }}
       canary: ${{ steps.canary.outputs.text }}
       answers: ${{ steps.answers.outputs.text }}
+      mockups: ${{ steps.mockups.outputs.text }}
     permissions:
       # actions: read = verify Agent QA judge runs behind factory:qa ideas.
       actions: read
@@ -119,6 +120,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 -m scripts.factory.decisions answers
+      # Design fidelity (coordinator 2026-12-21; #541 drifted from #528's mockups): approved mockups to map.
+      - name: Supply approved design mockups
+        id: mockups
+        if: steps.dedupe.outputs.admit == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+        run: python3 -m scripts.factory.design mockups
       - name: Verify and supply the exact controller idea (canary or CodeQL finding)
         id: canary
         if: >-
@@ -237,6 +247,10 @@ Owner answers already recorded (data, newest first; stay consistent with them):
 
 ${{ needs.deduplicate.outputs.answers }}
 
+Approved design (data):
+
+${{ needs.deduplicate.outputs.mockups }}
+
 Previous validation code (empty on first attempt): `${{ needs.deduplicate.outputs.reason }}`.
 If present, correct that rule and produce a fresh plan for the same issue.
 
@@ -251,7 +265,8 @@ Use one object with these exact keys, no duplicates:
 the checklist); `risk` (string: `low`, `medium`, or `high`);
 `decision_needed` (JSON boolean); `question` and `recommendation`
 (strings); `options` (array of nonblank strings, at most three);
-`decision_class` (string); `needs_design` (JSON boolean).
+`decision_class` (string); `needs_design` (JSON boolean); optional
+`design_shots` (JSON object).
 Each text field and each option: at most 4,000 characters before trimming.
 
 Owner decides only these classes (`decision_class`): `product` (product
@@ -271,6 +286,14 @@ code `planner_decides` means you did.
   or addendum section covers it. Designer rounds then run first and planning
   repeats after the design merges: keep the plan short and name the screens
   and states to mock up in the design lens. Otherwise `false`.
+- `design_shots`: only when "Approved design" above says so. Map every
+  approved mockup listed there, plus any other `docs/design/mockups/` PNG
+  this idea implements, to the file stem of the screenshot the PR must
+  capture for that state and mode, e.g.
+  `"docs/design/mockups/feed-estimate/long-light.png": "estimate-light-details-long"`.
+  One distinct stem per mockup. Name the stems in the test checklist line
+  (add them to the area's `scripts/screenshot-sets/` list). The build critic
+  compares each screenshot with its mockup. Otherwise omit the key.
 - Routine plan: set `decision_needed` to `false`, `question`,
   `recommendation` and `decision_class` to `""`, `options` to `[]`.
 - `high` risk or any checked sensitive-area box: set `decision_needed` to `true`

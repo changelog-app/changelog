@@ -5,7 +5,7 @@ import json
 import re
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, admitted_issue, check_plan,
+    ACTION_BOT_ID, check_design, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, admitted_issue, check_plan,
     form_requires_decision, parse_comment, retry_actor, retry_context, revision, verify_comment,
 )
 
@@ -64,6 +64,14 @@ def retry(repo, issue, comments, reason, write_json):
 DESIGN_FIRST = "<!-- factory-design-first:v1 -->"
 
 
+def verify_design(repo, issue, plan):
+    """Coordinator 2026-12-21 (#541 drifted from #528's mockups): `design:approved` → map every approved mockup."""
+    from scripts.factory.design import approved_mockups
+
+    labelled = "design:approved" in {label["name"] for label in issue.get("labels", [])}
+    check_design(plan, labelled, approved_mockups(repo, issue["number"]) if labelled else ())
+
+
 def deferred(issue, plan):
     """Owner 2026-12-21 (ADR 0020): UI change no merged design covers → designer rounds before any build plan."""
     return plan.needs_design and "design:approved" not in {label["name"] for label in issue.get("labels", [])}
@@ -85,6 +93,7 @@ def resume(repo, issue, comments, plan_comment, write_json):
     verify_comment(plan_comment, number)
     plan = parse_comment(plan_comment["body"])
     check_plan(plan, form_requires_decision(issue["body"]))
+    verify_design(repo, issue, plan)
     path = f"repos/{repo}/issues/{number}"
     if deferred(issue, plan):  # Route died before its deferral: never publish a plan that needs a design first.
         return defer_to_design(f"repos/{repo}/issues/comments/{int(plan_comment['id'])}", f"{path}/labels", plan,

@@ -14,6 +14,7 @@ import base64
 import json
 import os
 import re
+import secrets
 import sys
 
 from scripts.ci_paths import working
@@ -179,6 +180,43 @@ def approval(entries, n):
     """Latest approval receipt on idea n as (k, variant, source), else None."""
     found = receipts(entries, n)
     return found[-1][1:] if found else None
+
+
+def approved_mockups(repo, n):
+    """Final main paths of every image in the variant the owner approved on idea n (receipt → round → manifest at the
+    round's head), else []. The planner must map each to a PR screenshot (coordinator 2026-12-21: #541 drifted)."""
+    entries = comments(repo, n)
+    done = approval(entries, n)
+    if not done:
+        return []
+    k, variant, _ = done
+    heads = [(pr, sha) for k_, pr, sha, _, _ in rounds(entries, n) if k_ == k]
+    if not heads:
+        raise ValueError("approved round not found")
+    _, sha = heads[-1]
+    tree = api(f"repos/{repo}/git/trees/{sha}?recursive=1")
+    found = [e["path"] for e in tree["tree"] if (m := MANIFEST.fullmatch(e["path"])) and int(m[2]) == k]
+    if len(found) != 1 or tree.get("truncated"):
+        raise ValueError("approved round manifest not found")
+    blob = api(f"repos/{repo}/contents/{found[0]}?ref={sha}")
+    data = json.loads(base64.b64decode(blob["content"]))
+    images = data["variants"][variant - 1]["images"]
+    if not images or not all(isinstance(i, str) and IMAGE.fullmatch(i) for i in images):
+        raise ValueError("approved images unreadable")
+    topic = MANIFEST.fullmatch(found[0])[1]
+    return sorted(f"docs/design/mockups/{topic}/{i}" for i in images)
+
+
+def mockups_text(repo, n, labelled):
+    """Planner input: what `design_shots` must cover for this idea."""
+    if not labelled:
+        return "No approved design: omit `design_shots`."
+    try:
+        required = approved_mockups(repo, n)
+    except (KeyError, IndexError, TypeError, ValueError, OSError, RuntimeError):
+        return "This idea has an approved design, but the factory could not read its mockups this run."
+    listed = "\n".join(f"- `{p}`" for p in required) or "- none recorded: use the merged addendum's mockups"
+    return f"This idea has an approved design. `design_shots` must map at least these mockups:\n{listed}"
 
 
 def approve_text(body):
@@ -506,6 +544,13 @@ def reconcile(repo, allowed, model):
 
 def main():
     repo = os.environ["GH_REPO"]
+    if sys.argv[1:] == ["mockups"]:
+        n = int(os.environ["ISSUE_NUMBER"])
+        labelled = APPROVED in labels(api(f"repos/{repo}/issues/{n}"))
+        fence = "EOF_" + secrets.token_hex(16)
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"text<<{fence}\n{mockups_text(repo, n, labelled)}\n{fence}\n")
+        return
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if not isinstance(allowed, list) or not allowed or not all(isinstance(a, str) and a for a in allowed):
         raise ValueError("invalid allowlist")

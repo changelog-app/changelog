@@ -164,6 +164,67 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("Published plan:\n\nPlan for #4:\n\nFactory plan (v1)\nGrowth steps.\n\n"
                       "Plan for #6:\n\nFactory plan (v1)\nFailed-save screenshot.", text)
 
+    def test_fidelity_pairs_each_approved_mockup_with_this_heads_screenshot(self):
+        # Coordinator 2026-12-21: #541 built #528's sparse and long-gap states off the approved mockups.
+        pairs = [("docs/design/mockups/feed-estimate/long-light.png", "estimate-light-details-long"),
+                 ("docs/design/mockups/feed-estimate/sparse-light.png", "estimate-light-details-sparse"),
+                 ("docs/design/mockups/feed-estimate/gone-light.png", "estimate-light-details-gone")]
+        composed, asked = [], []
+
+        def shots(urls, wanted):
+            asked.append((urls, wanted))
+            return {"estimate-light-details-long": b"png"}
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, out = Path(folder), Path(folder) / "out"
+            for name in ("long-light.png", "sparse-light.png"):
+                (root / "docs/design/mockups/feed-estimate").mkdir(parents=True, exist_ok=True)
+                (root / "docs/design/mockups/feed-estimate" / name).write_bytes(b"mock")
+            text = review.fidelity(pairs, "U1 U2", out, root, shots=shots, pair=lambda a, b, c: composed.append((a.name, b, c.name)))
+        self.assertEqual(asked, [("U1 U2", {s for _, s in pairs})])
+        self.assertEqual(composed, [("long-light.png", b"png", "01-estimate-light-details-long.png")])
+        self.assertIn("1. `docs/design/mockups/feed-estimate/long-light.png` vs `estimate-light-details-long.png`: open "
+                      "`/tmp/gh-aw/fidelity/01-estimate-light-details-long.png`.", text)
+        self.assertIn("2. `docs/design/mockups/feed-estimate/sparse-light.png` vs `estimate-light-details-sparse.png`: "
+                      "MISSING from this head's screenshots.", text)
+        self.assertIn("mockup no longer on main; skip.", text)
+        self.assertEqual(review.fidelity([], "U1", out, root), "")
+        pending = review.fidelity(pairs, "pending", out, root, shots=None, pair=None)
+        self.assertIn("Screenshots unavailable (CI still running)", pending)
+        self.assertIn("`estimate-light-details-sparse`", pending)
+
+    def test_design_shots_come_from_the_closed_ideas_plans_and_ci_state_from_this_head(self):
+        mockup = "docs/design/mockups/feed-estimate/long-light.png"
+        plan = ("Factory plan (v1)\n- [ ] Architecture/simplicity: a\n- [ ] Design/accessibility: b\n"
+                "- [ ] Security/privacy: c\n- [ ] Test: d\n```json\n" + json.dumps({
+                    "architecture": "a", "design": "b", "security": "c", "test": "d", "risk": "low",
+                    "decision_needed": False, "question": "", "options": [], "recommendation": "", "decision_class": "",
+                    "design_shots": {mockup: "estimate-light-details-long"}}) + "\n```")
+        bot = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t"}
+        comments = {"9": [bot | {"body": plan}], "8": [bot | {"body": "Factory plan (v1)\nbroken"}]}
+        with patch.object(review, "api", side_effect=lambda path, **_: comments[path.split("/")[-2]]):
+            self.assertEqual(review.design_shots("o/r", "Fixes #9\nFixes #8"), [(mockup, "estimate-light-details-long")])
+            self.assertEqual(review.design_shots("o/r", "\n".join(f"Fixes #{n}" for n in range(1, 5))), [])
+        def runs(*rows):
+            return {"workflow_runs": [{"head_sha": HEAD, "pull_requests": [{"number": 7}], "status": s, "conclusion": c}
+                                      for s, c in rows]}
+        for rows, state in (((), "pending"), ((("in_progress", None),), "pending"), ((("completed", "failure"),), "failure"),
+                            ((("completed", "success"),), "success")):
+            with self.subTest(rows=rows), patch.object(review, "api", return_value=runs(*rows)):
+                self.assertEqual(review.ci_state("o/r", 7, HEAD), state)
+
+    def test_design_bound_pr_gets_its_critic_once_this_heads_ci_is_green(self):
+        from scripts.factory import admission
+        admission.repo = "example/factory"
+        shots = [("docs/design/mockups/feed-estimate/long-light.png", "estimate-light-details-long")]
+        pull = {"body": "Fixes #9"}
+        for mapped, ci, deferred in ((shots, "pending", True), (shots, "failure", True), (shots, "success", False),
+                                     ([], "pending", False)):
+            with self.subTest(mapped=bool(mapped), ci=ci), \
+                 patch.object(review, "design_shots", return_value=mapped), \
+                 patch.object(review, "ci_state", return_value=ci):
+                self.assertIs(admission.design_deferred(7, HEAD, pull), deferred)
+
     def test_diff_keeps_app_code_first_within_two_chunks_and_names_the_rest(self):
         def f(path, size, patch="+"):
             return {"filename": path, "patch": patch * size if patch else None}
