@@ -104,7 +104,7 @@ extension QATourTests {
   private func openPracticeJournal(at mode: Mode) {
     step("caregiver-practice-journal", flow: "caregivers") {
       press(app.navigationBars["Sync status"].buttons.firstMatch)
-      press(app.buttons["caregiverPracticeJournal"])
+      openPracticeJournal()
       let latest = element("practiceEntryCount")
       XCTAssertTrue(latest.waitForExistence(timeout: 5))
       XCTAssertEqual(latest.value as? String, "2 practice entries")
@@ -159,7 +159,7 @@ extension QATourTests {
     let undo = app.buttons["Undo practice feed stop"]
     step("caregiver-practice-feed-start", flow: "caregivers") {
       press(app.navigationBars["Sync status"].buttons.firstMatch)
-      press(app.buttons["caregiverPracticeJournal"])
+      openPracticeJournal()
       press(start)
       XCTAssertTrue(stop.waitForExistence(timeout: 10))
       XCTAssertFalse(start.exists)
@@ -185,12 +185,19 @@ extension QATourTests {
       XCTAssertFalse(app.buttons["caregiverPracticeJournal"].exists)
       press(app.buttons["caregiverCreate"])
       press(app.buttons["caregiverSubmit"])
-      press(app.buttons["caregiverPracticeJournal"])
+      openPracticeJournal()
       let latest = element("practiceEntryCount")
       XCTAssertTrue(latest.waitForExistence(timeout: 5))
       XCTAssertEqual(latest.label, "No practice entries yet")
       XCTAssertEqual(latest.value as? String, "0 practice entries")
     }
+  }
+
+  @MainActor
+  private func openPracticeJournal() {
+    let link = app.buttons["caregiverPracticeJournal"]
+    XCTAssertTrue(link.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    press(link)
   }
 
   @MainActor
