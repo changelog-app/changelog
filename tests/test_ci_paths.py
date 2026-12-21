@@ -104,8 +104,9 @@ class CiPathsTests(unittest.TestCase):
                 (["Packages/Core/Sources/Core/WidgetSnapshot.swift"], "all", True),
                 (["Packages/Core/Sources/Core/Journal.swift"], "all", False),
                 (["scripts/screenshot-sets/today.json"], "all", False),
-                (["QuickLogUITests/BackupScreens.swift", "App/EstimateBox.swift"], "Backup,FailedSave,Practice,Timers,Today",
-                 False), (None, "all", True)):
+                (["App/EstimateDetailsSheet.swift"], "Settings", False),
+                (["QuickLogUITests/BackupScreens.swift", "App/EstimateBox.swift"],
+                 "Backup,FailedSave,Practice,Settings,Timers,Today", False), (None, "all", True)):
             with self.subTest(paths=paths):
                 self.assertEqual(ci_paths.areas(paths), areas)
                 self.assertIs(ci_paths.widgets(paths), widgets)

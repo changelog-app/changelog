@@ -89,7 +89,11 @@ struct EstimateDetailsCopy {
   func learningReason(spoken: Bool) -> Text {
     switch evidence.learningReason {
     case .tooFewFeeds:
-      Text("Automatic needs at least 6 feeds in 48 hours to estimate a gap from recent feeds.")
+      Text(
+        """
+        Automatic needs at least \(FeedEstimate.minimumFeedCount) feeds in \(FeedEstimate.windowHours) hours \
+        to estimate a gap from recent feeds.
+        """)
     case .longGapsTooFewFeeds(let count, let need):
       if spoken {
         Text("Long gaps need \(need) for an estimate from recent feeds.")

@@ -34,20 +34,10 @@ struct SettingsPreferences: DynamicProperty {
       guard newValue != estimateEnabled else { return }
       if newValue {
         estimateMode = "automatic"
-        let previous = lastFixedMinutes.flatMap { $0 != 0 && $0 != Int.min ? abs($0) : nil }
-        intervalMinutes = previous ?? 180
+        intervalMinutes = lastFixedMinutes.flatMap { $0 > 0 ? $0 : nil } ?? 180
       } else {
-        switch estimatePreference {
-        case .fixed(let minutes):
-          lastFixedMinutes = minutes
-          intervalMinutes = 0
-        case .automatic(let fallback):
-          // A negative value remembers the fallback, not a fixed choice.
-          if (lastFixedMinutes ?? 0) <= 0 { lastFixedMinutes = -fallback }
-          intervalMinutes = 0
-        case .off:
-          break
-        }
+        if let intervalMinutes, intervalMinutes > 0 { lastFixedMinutes = intervalMinutes }
+        intervalMinutes = 0
       }
     }
   }

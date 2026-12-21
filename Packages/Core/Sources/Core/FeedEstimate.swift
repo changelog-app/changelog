@@ -15,6 +15,8 @@ public enum EstimatePreference: Equatable, Sendable {
 
 public struct FeedEstimate: Equatable, Sendable {
   public typealias Explanation = FeedEstimateExplanation
+  public static let windowHours = 48
+  public static let minimumFeedCount = 6
 
   public enum Basis: Sendable { case learning, learned, fixed }
   public let estimate: NextFeedEstimate
@@ -86,7 +88,9 @@ private func automaticEstimate(
   }
 
   // A group straddling the cutoff belongs to its first start.
-  let window = groups.drop { anchor.timeIntervalSince($0.start) > 48 * 3600 }
+  let window = groups.drop {
+    anchor.timeIntervalSince($0.start) > TimeInterval(FeedEstimate.windowHours * 3600)
+  }
   var explanation = FeedEstimate.Explanation()
   explanation.countedStarts = window.map(\.start)
   explanation.mergedStartCount = window.reduce(0) { $0 + $1.count - 1 }
@@ -114,7 +118,7 @@ private func explainAutomatic(
       estimate: .around(latest + fallback), basis: .learning, explanation: evidence)
   }
   let count = evidence.countedStarts.count
-  guard count >= 6 else { return learning(.tooFewFeeds(count: count)) }
+  guard count >= FeedEstimate.minimumFeedCount else { return learning(.tooFewFeeds(count: count)) }
 
   let target = band(anchor, calendar: calendar)
   var gaps: [FeedEstimate.Explanation.Gap] = []

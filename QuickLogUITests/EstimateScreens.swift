@@ -113,16 +113,6 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func assertEstimateContent(_ estimate: XCUIElement, in scroll: XCUIElement) {
-    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-    XCTAssertTrue(estimate.label.contains("Every 2 hours"))
-    XCTAssertTrue(estimate.label.contains("30 minutes, from your setting"))
-    let version = scroll.staticTexts.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "Version "))
-    XCTAssertFalse(version.firstMatch.exists, "Today must not show the app version.")
-  }
-
-  @MainActor
   func captureIncreasedContrastEstimate(
     _ palette: Palette, named name: String, rgb: UInt32
   ) throws -> XCTAttachment {

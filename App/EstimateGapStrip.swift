@@ -3,6 +3,7 @@ import SwiftUI
 
 struct EstimateGapStrip: View {
   let gaps: [FeedEstimateExplanation.Gap]
+  // Core flags matching gaps even when the band has too few to affect the estimate.
   let band: FeedEstimateExplanation.Band?
 
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -47,8 +48,8 @@ struct EstimateGapStrip: View {
         .accessibilityIdentifier("estimateGapStrip")
       }
       (typeSize.isAccessibilitySize
-        ? Text("Oldest to newest · 48 hours")
-        : Text("Oldest to newest · hours:minutes · 48 hours"))
+        ? Text("Oldest to newest · \(FeedEstimate.windowHours) hours")
+        : Text("Oldest to newest · hours:minutes · \(FeedEstimate.windowHours) hours"))
         .font(.caption)
         .foregroundStyle(palette.textSecondary)
     }

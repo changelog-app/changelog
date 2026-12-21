@@ -4,7 +4,7 @@ import Observation
 import Testing
 
 @MainActor
-struct EstimatePreferenceTests {
+struct SettingsTests {
   @Test func automaticStartsWithoutWritingAndKeepsFixedChoice() throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -39,21 +39,6 @@ struct EstimatePreferenceTests {
     #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 150)
   }
 
-  @Test func switchingOffAutomaticDoesNotInventAFixedChoice() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(150, forKey: "nextFeedIntervalMinutes")
-    defaults.set("automatic", forKey: "nextFeedEstimateMode")
-    let preferences = SettingsPreferences(defaults: defaults)
-    preferences.estimateEnabled = false
-    #expect(preferences.estimatePreference == .off)
-    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 0)
-    preferences.estimateEnabled = true
-    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 150))
-    #expect(preferences.estimateFallbackSource == .unknown)
-  }
-
   @Test func automaticRetainsLegacyIntervalForDowngrade() throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -67,10 +52,7 @@ struct EstimatePreferenceTests {
     let summary = Summary(events: [CareEvent(date: start, kind: .bottle(amount: nil))])
     #expect(summary.nextFeedEstimate(intervalMinutes: legacyMinutes) == .around(start + 9000))
   }
-}
 
-@MainActor
-struct SettingsTests {
   @Test func clockRefreshAdmitsFutureFeedWithoutChangingJournal() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

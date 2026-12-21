@@ -101,9 +101,11 @@ struct EstimateDetailsSheet: View {
         longGapStats(overall: overall, cutoff: cutoff)
       } else {
         if evidence.countedStarts.count == 1 {
-          Text("We counted one feed in 48 hours.")
+          Text("We counted one feed in \(FeedEstimate.windowHours) hours.")
         } else {
-          Text("We counted \(evidence.countedStarts.count) feeds in 48 hours.")
+          Text(
+            "We counted \(evidence.countedStarts.count) feeds in \(FeedEstimate.windowHours) hours."
+          )
         }
         countedStarts
       }
@@ -116,8 +118,10 @@ struct EstimateDetailsSheet: View {
   private func longGapStats(overall: TimeInterval, cutoff: TimeInterval) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       stat(
-        Text("Feeds in 48 hours"), value: Text("\(evidence.countedStarts.count)"),
-        spoken: Text("We counted \(evidence.countedStarts.count) feeds in 48 hours."))
+        Text("Feeds in \(FeedEstimate.windowHours) hours"),
+        value: Text("\(evidence.countedStarts.count)"),
+        spoken: Text(
+          "We counted \(evidence.countedStarts.count) feeds in \(FeedEstimate.windowHours) hours."))
       Divider()
       stat(
         Text("Typical gap"), value: EstimateDuration.text(overall),
