@@ -154,6 +154,7 @@ COPILOT_APP, BOT = 1143301, 41898282
 RED = ("failure", "timed_out")
 SESSION_ENDS = ("copilot_work_finished", "copilot_work_finished_failure")
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
+FIX = "<!-- factory-review-fix:v1:"  # scripts/factory/review.py FIX
 
 
 def working(timeline):
@@ -192,15 +193,23 @@ def debounce(sleep=time.sleep, clock=time.monotonic):
 
 
 def critic(number, head):
-    """This head's build critic: None (never asked), pending, failed, clean or must-fix (bot comments only)."""
-    ours = [c for page in gh(f"issues/{number}/comments?per_page=100") for c in page if c["user"]["id"] == BOT]
+    """This head's build critic: None (never asked), pending, failed, clean or must-fix (bot comments only); `fixed`
+    when the owner's fix round for an earlier must-fix head was posted. Admission (review.state) then admits without
+    another review (one per PR), so no request is coming: no grace (throughput review 2026-12-21, item 2)."""
+    comments = [c for page in gh(f"issues/{number}/comments?per_page=100") for c in page]
+    ours = [c for c in comments if c["user"]["id"] == BOT]
     verdicts = [v for c in ours if c["body"].startswith(f"Factory review (v1) {head}\n")
                 and len(v := VERDICT.findall(c["body"])) == 1]
     if verdicts:
         return verdicts[-1][0]
     if any(c["body"].endswith(f"<!-- factory-review-failed:v1:{head} -->") for c in ours):
         return "failed"
-    return "pending" if any(c["body"] == f"<!-- factory-review-requested:v1:{head} -->" for c in ours) else None
+    if any(c["body"] == f"<!-- factory-review-requested:v1:{head} -->" for c in ours):
+        return "pending"
+    owner = os.environ.get("FACTORY_OWNER_LOGIN") or "kivarsha"  # scripts/factory/owner_identity.py (-I: no import)
+    fixed = any(str(c["user"].get("login", "")).casefold() == owner.casefold() and FIX in c["body"]
+                and f"{FIX}{head} -->" not in c["body"] for c in comments)
+    return "fixed" if fixed else None
 
 
 def ended(number):

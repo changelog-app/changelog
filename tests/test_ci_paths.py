@@ -292,6 +292,13 @@ class DebounceTests(unittest.TestCase):
         self.assertEqual(run([[], [], [asked], [asked, verdict("clean")]], [end]), 3)
         self.assertEqual(run([[]] * 300, [end]), polls(ci_paths.GRACE - 120))  # Never asked: start ci-ios at GRACE.
         self.assertEqual(run([[]], [end | {"performed_via_github_app": {"id": 1}}]), 0)  # Not Copilot's session.
+        # Review item 2 (2026-12-21): after the owner's one fix round admission admits unreviewed; no request comes.
+        fix = {"user": {"id": 49215128, "login": "kivarsha"}, "body": "@copilot Fix\n\n<!-- factory-review-fix:v1:" + "b" * 40 + " -->"}
+        self.assertEqual(run([[fix]], [end]), 0)
+        self.assertEqual(run([[fix | {"user": {"id": 5, "login": "someone"}}]] * 300, [end]), polls(ci_paths.GRACE - 120))
+        self.assertEqual(run([[fix | {"body": f"<!-- factory-review-fix:v1:{head} -->"}]] * 300, [end]),
+                         polls(ci_paths.GRACE - 120))  # The must-fix head itself waits for its fix push as before.
+        self.assertEqual(run([[fix, asked]] * 300), polls(ci_paths.CRITIC_CAP))  # A pending request still waits.
         step = next(s for s in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]["steps"] if s.get("id") == "debounce")
         self.assertEqual(step["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}")
 
