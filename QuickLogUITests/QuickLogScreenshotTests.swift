@@ -55,10 +55,10 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.tabBars.buttons["Growth"].tap()
     app.buttons["addMeasurement"].tap()
     app.segmentedControls["measurementUnits"].buttons["Imperial"].tap()
+    // 10^308 inches is finite, but its centimeter conversion overflows. Tap until focused (#504 run:
+    // "Neither element nor any descendant has keyboard focus").
     let head = app.textFields["measurementHead"]
-    head.tap()
-    // 10^308 inches is finite, but its centimeter conversion overflows.
-    head.typeText("1" + String(repeating: "0", count: 308))
+    typeFocused("1" + String(repeating: "0", count: 308), into: head)
     let warning = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label == %@", "Measurement is out of range.")).firstMatch
     XCTAssertTrue(warning.waitForExistence(timeout: 10))
@@ -99,8 +99,7 @@ final class QuickLogScreenshotTests: XCTestCase {
     if clear.exists { clear.tap() }
     element("amountValue", in: app).tap()
     let amount = app.textFields["bottleAmount"]
-    amount.tap()
-    amount.typeText("75")
+    typeFocused("75", into: amount)
     let save = app.buttons["saveBottle"]
     let title = app.navigationBars["Bottle"]
     XCTAssertEqual(amount.value as? String, "75")
