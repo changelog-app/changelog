@@ -89,8 +89,8 @@ struct CaregiversScreen: View {
         scanner = false
         confirmation = nil
       }
-      .onChange(of: flow.enrollment) { confirmation = nil }
     }
+    .onChange(of: flow.enrollment) { confirmation = nil }
     .alert(
       confirmation?.title ?? "",
       isPresented: Binding(
