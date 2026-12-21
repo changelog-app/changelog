@@ -1,47 +1,39 @@
 # Pebble addendum: next feed estimate
 
-Approved design: **pending**. Round 2 draft for [#528](https://github.com/changelog-app/changelog/issues/528#issuecomment-7908928980).
-No change to shipped behavior or estimate math. References: [Pebble](pebble-spec.md)
+[Owner approval, 2026-12-21: round 2, variant 2](https://github.com/changelog-app/changelog/issues/528#issuecomment-7910063179).
+Approved design, not shipped behavior. Keep the estimate math in [Pebble](pebble-spec.md)
 §§1, 10–11, 14–16 and [FeedEstimate.swift](../../Packages/Core/Sources/Core/FeedEstimate.swift).
 
-## A. How much detail?
+## A. See each gap in order
 
-**Recommend 1.** Compare two typical gaps. The 15-minute difference explains
-why the estimate moved earlier. No need to scan individual feeds.
+Tap anywhere on the estimate card to open details. Show “Details ›” beside
+the basis. For learned estimates, show gaps oldest first, with a duration
+above each bar. Underline and label each run matching the last start’s time
+of day when that band affects the estimate. Scroll long strips horizontally,
+with the newest gap initially visible.
 
-<img src="mockups/feed-estimate/r2/compare-light.png" width="190" alt="Overall and daytime gaps, light"> <img src="mockups/feed-estimate/r2/compare-night.png" width="190" alt="Overall and daytime gaps, night">
+<img src="mockups/feed-estimate/history-light.png" width="190" alt="Seven gaps with three daytime starts marked, light"> <img src="mockups/feed-estimate/history-night.png" width="190" alt="Seven gaps with three daytime starts marked, night">
 
-1. Whole card opens the sheet. Trailing chevron in spare space. Two bars
-   share a zero baseline and scale to the longer median. Label both with
-   count and duration. Say shorter, longer or the same, as measured.
-2. Whole card opens the sheet with “Details ›” beside the basis.
-   Show each gap oldest first, with a duration above each bar. Underline
-   and label each run matching the last start’s time of day. Scroll long
-   strips horizontally, newest visible first. More evidence, more scanning.
-
-<img src="mockups/feed-estimate/r2/history-light.png" width="190" alt="Seven gaps with three daytime starts marked, light"> <img src="mockups/feed-estimate/r2/history-night.png" width="190" alt="Seven gaps with three daytime starts marked, night">
-
-Both open over the dimmed Last feed card. Keep the inline Today or Tonight
+Open over the dimmed Last feed card. Keep the inline Today or Tonight
 title between Settings and Log. Match entry sheets: content-height detent,
 grabber, leading Close (×), centered inline title and night top edge.
-On Today, keep the dashed
-box, clock, position and line count (§10). If the cue would force a wrap,
+On Today, keep the dashed box, clock, position and line count (§10).
+If the cue would force a wrap,
 replace the clock with a chevron. Never truncate the basis. One button,
 44 pt minimum. No countdown, alert, color change or advice.
 
 ## B. Where do settings and running feeds go?
 
-**Recommend keeping Off direct and nursing hidden** (§11). A detour adds
-a tap to turn estimates on. A running feed has no estimate to explain.
+Keep Off linked directly to Settings and hide the card during nursing (§11).
 For other states, replace §11’s noninteractive box with the sheet above.
 “Estimate settings” dismisses it and opens Settings at Next feed estimate.
 Close or swipe down returns to the card. Keep Today’s Settings gear.
 
-Both charts share these fallback screens. Show what counted, why Automatic
+For fallback estimates, show what counted, why Automatic
 couldn't use recent gaps and where the interval came from. Never imply that
 six feeds guarantee a learned estimate. No progress target.
 
-<img src="mockups/feed-estimate/r2/sparse-light.png" width="190" alt="Four feeds, last fixed interval of 2h 30min"> <img src="mockups/feed-estimate/r2/sparse-night.png" width="190" alt="Four feeds at night"> <img src="mockups/feed-estimate/r2/long-light.png" width="190" alt="Long gaps, default 3h"> <img src="mockups/feed-estimate/r2/long-night.png" width="190" alt="Long gaps at night">
+<img src="mockups/feed-estimate/long-light.png" width="190" alt="Long gaps, default 3h, light"> <img src="mockups/feed-estimate/long-night.png" width="190" alt="Long gaps, default 3h, night">
 
 | State | Today and sheet content |
 |---|---|
@@ -56,7 +48,7 @@ six feeds guarantee a learned estimate. No progress target.
 
 ## C. Which numbers?
 
-**Recommend one shared result** (§16). Refresh card and sheet together on
+Use one shared result (§16). Refresh card and sheet together on
 edits, sync, settings or clock changes. Use local times and actual durations.
 Keep full precision for calculation. Round only for display. Use “around”
 even when the time has passed. Show the day when the date changes.
@@ -92,13 +84,13 @@ Overall 140, daytime 125. `(140 + 2 × 125) / 3 = 130`.
 
 ## D. Reading and verification
 
-**Recommend sentences instead of chart navigation** (§15). SwiftUI on iOS 27:
-combine Today’s lines, hide decorative marks, hint “Shows estimate details”.
+Use sentences for VoiceOver (§15). Combine Today’s lines and hide decorative
+marks. Hint “Shows estimate details” for the sheet and “Opens Settings” for Off.
 Focus the sheet heading, then read the result and reason once:
 “Next feed estimate: around 3:20 PM. The last feed started at 1:10 PM.
 Across 8 feeds the typical gap was 2 hours 20 minutes. For 3 daytime gaps
 it was 2 hours 5 minutes. Daytime counts twice, giving 2 hours 10 minutes.”
-For 2, offer the individual durations in order after the summary.
+Offer individual durations in order after the learned summary.
 For learning, read the reason instead: “We counted 4 feeds in 48 hours.
 Automatic needs at least 6. We used your last fixed interval of 2 hours
 30 minutes.” Keep Close and Estimate settings separate. Restore focus on dismissal.
@@ -107,3 +99,8 @@ At accessibility sizes expand to a scrolling full sheet. Stack labels and
 values; replace the strip with a list. Keep text independent of color.
 Before shipping, check each state in light and night with synthetic data,
 including VoiceOver order, AX5, Increase Contrast and a nursing start during review.
+
+## Rejected
+
+- Round 1: the toolbar and sheet differed from Today, durations used spaced units and neither preview explained fallback.
+- Round 2, variant 1: two median bars hid the individual gaps and their order.

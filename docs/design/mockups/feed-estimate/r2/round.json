@@ -1,8 +1,0 @@
-{
-  "round": 2,
-  "changes": "Both options now open over Today with the inline title, gear, plus and Last feed card. Durations read 2h 30min. I kept both charts and gave them the same fallback screens. Option 1 previews too few feeds and the last fixed interval. Option 2 previews long gaps and the default 3h. The choice is between charts.",
-  "variants": [
-    {"title": "Compare typical gaps", "images": ["compare-light.png", "sparse-light.png", "compare-night.png", "sparse-night.png"]},
-    {"title": "See each gap in order", "images": ["history-light.png", "long-light.png", "history-night.png", "long-night.png"]}
-  ]
-}

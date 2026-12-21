@@ -1,8 +1,0 @@
-{
-  "round": 1,
-  "changes": "Both sheets explain the same 3:20 PM estimate. I recommend 1: the two bars show why daytime shortens the gap without making you read every feed. In 2 you can check each gap. Both keep the card the same size and hide it while nursing.",
-  "variants": [
-    {"title": "Tap the card to compare typical gaps", "images": ["compare-light.png", "compare-night.png"]},
-    {"title": "Details shows gaps in order", "images": ["history-light.png", "history-night.png"]}
-  ]
-}

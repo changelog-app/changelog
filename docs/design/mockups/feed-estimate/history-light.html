@@ -1,8 +1,8 @@
 <!doctype html>
-<html class="night" lang="en">
+<html class="light" lang="en">
 <meta charset="utf-8">
 <title>Next feed estimate</title>
-<link rel="stylesheet" href="../../pebble.css">
+<link rel="stylesheet" href="../pebble.css">
 <style>
 * { box-sizing: border-box }
 body { width: 402px; height: 874px; font: 17px/22px var(--font-text); letter-spacing: -.35px; background: var(--sheet-background) }
@@ -26,10 +26,11 @@ h2 { font: 700 21px/26px var(--font-rounded); margin: 24px 16px 0 }
 p { margin: 16px 16px 0; color: var(--text-secondary); line-height: 23px }
 footer button { width: 100%; font-weight: 600; height: 58px; margin-top: 26px; color: var(--log-button-glyph) }
 footer::after { content: ""; position: absolute; bottom: 8px; left: 134px; width: 134px; height: 5px; border-radius: 5px; background: currentColor }
-article b { float: right; font-variant-numeric: tabular-nums }
-article i { display: block; height: 10px; margin-top: 9px; border-radius: 10px; background: var(--text-secondary) }
-article i:first-of-type { margin-bottom: 20px }
-article i:last-child { background: var(--text-primary); width: 89.286% }
+figure { display: flex; align-items: end; margin: 0; text-align: center; font: 500 13px/24px var(--font-text); font-variant-numeric: tabular-nums }
+figure div { flex: 1 }
+figure i { display: block; width: 18px; margin: auto; height: calc(var(--minutes) * .36px); border-radius: 7px 7px 0 0; background: var(--text-secondary) }
+figure div:nth-last-child(-n+3) i { background: var(--text-primary) }
+article b { display: block; width: 42.857%; margin: 5px 0 0 auto; border-top: 2px solid; text-align: center; padding-top: 4px; font-size: 15px }
 </style>
 <body>
 <header>
@@ -48,12 +49,21 @@ article i:last-child { background: var(--text-primary); width: 89.286% }
   <hr>
   <nav><button aria-label="Close">×</button>Next feed estimate</nav>
   <section><strong>Around 3:20 PM</strong>1:10 PM start + 2h 10min</section>
-  <h2>Typical time between feeds</h2>
+  <h2>Gaps between 8 feeds</h2>
   <article>
-    <b>2h 20min</b>All 7 gaps<i></i>
-    <b>2h 5min</b>3 daytime gaps<i></i>
+    <figure>
+      <div>2:50<i style="--minutes:170"></i></div>
+      <div>2:40<i style="--minutes:160"></i></div>
+      <div>2:30<i style="--minutes:150"></i></div>
+      <div>2:20<i style="--minutes:140"></i></div>
+      <div>2:00<i style="--minutes:120"></i></div>
+      <div>2:05<i style="--minutes:125"></i></div>
+      <div>2:10<i style="--minutes:130"></i></div>
+    </figure>
+    <b>Daytime</b>
+    <small>Oldest to newest · hours:minutes · 48 hours</small>
   </article>
-  <p>We counted 8 feeds in 48 hours. Daytime gaps were typically 15 minutes shorter.</p>
+  <p>The typical gap was 2h 20min overall and 2h 5min for daytime starts.</p>
   <p>The last feed started in the daytime, so we count the daytime median twice and the overall median once.</p>
   <footer><button>Estimate settings</button></footer>
 </main>
