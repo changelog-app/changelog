@@ -110,6 +110,14 @@ proof of enforcement.
   CLI output reaches the log only on a failed step: last 20 lines through
   `scripts/supabase_redact.py` (token, DB password raw and URL-encoded,
   project ref, key and JWT shapes, URL credentials → `***`).
+- `supabase-sync-check.yml` (coordinator 2026-12-21, owner sync trial):
+  dispatch on `main` only, `supabase` environment, access token only. Fixed
+  read-only SQL returns counts in the window: practice-log events written,
+  practice push jobs by state, gateway requests (widget-summary, push,
+  realtime) by ok/4xx/5xx; gateway totals span every client. Rows outside the
+  allowlisted labels and whole counts print `unavailable`; never rows, IDs,
+  payloads or HTTP bodies. Output goes through `supabase_redact.py` to the job
+  summary. `workflow-invariants.rb` pins the workflow shape, single step command and env.
 - Gateway JWT verification is off for `apns-selftest`. The function checks
   the project secret key before signing or sending requests
   ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).
