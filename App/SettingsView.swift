@@ -25,7 +25,7 @@ struct SettingsView: View {
   let focusEstimate: Bool
 
   @Environment(\.dismiss) private var dismiss
-  @Environment(PracticeLiveSync.self) private var live
+  @Environment(PracticeLiveSync.self) var live
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
   @AccessibilityFocusState private var estimateFocused: Bool
@@ -33,7 +33,7 @@ struct SettingsView: View {
   @State private var lastBackupSharedAt: Date?
   @State private var copied = false
   @State private var didFocusEstimate = false
-  @State private var accountBusy = false
+  @State var accountBusy = false
 
   init(store: QuickLogStore, account: AccountHolder, focusEstimate: Bool) {
     self.store = store
@@ -282,37 +282,6 @@ struct SettingsView: View {
 }
 
 extension SettingsView {
-  private var accountStatus: String { account.service?.state.statusText ?? "Checking" }
-
-  private var sharingStatus: SharingStatus {
-    account.caregiverFlow?.displayStatus(live: live)
-      ?? SharingStatus(phase: .opening, roster: nil, diagnostics: nil)
-  }
-
-  private var accountAndSharing: some View {
-    let status = sharingStatus
-    return SettingsTray(title: "Account and sharing") {
-      settingsLink("Account", subtitle: accountStatus, symbol: "person.crop.circle") {
-        if let service = account.service {
-          AccountScreen(account: service, busy: $accountBusy)
-        }
-      }
-      .disabled(account.service == nil)
-      .accessibilityHint("Opens account settings")
-      .accessibilityIdentifier("settingsAccount")
-
-      settingsLink("Caregivers", subtitle: status.value, symbol: "person.2") {
-        if let flow = account.caregiverFlow {
-          CaregiversScreen(flow: flow)
-        }
-      }
-      .disabled(account.caregiverFlow == nil)
-      .accessibilityValue(status.spokenValue)
-      .modifier(SharingAnnouncement(status: status))
-      .accessibilityIdentifier("settingsCaregivers")
-    }
-  }
-
   private var version: String {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
   }

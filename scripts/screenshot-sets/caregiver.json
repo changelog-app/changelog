@@ -11,6 +11,7 @@
     "App/CaregiverSyncStatus.swift",
     "App/CaregiversScreen+Exit.swift",
     "App/CaregiversScreen.swift",
+    "App/SettingsView+Sharing.swift",
     "App/SharingStatusRow.swift",
     "QuickLogUITests/CaregiverScreens.swift"
   ],

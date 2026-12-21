@@ -110,7 +110,10 @@ struct CaregiversScreen: View {
 extension CaregiversScreen {
   @ViewBuilder private var content: some View {
     switch flow.page {
-    case .opening: EmptyView()
+    case .opening:
+      if !flow.busy, flow.membershipFailure == nil {
+        SettingsTray(title: "Shared log") { refreshButton }
+      }
     case .home: share(ended: false)
     case .ended: share(ended: true)
     case .create: profile(joining: false)
@@ -171,19 +174,21 @@ extension CaregiversScreen {
     return SettingsTray(title: "Share") {
       if ended {
         heading("Sharing ended. Entries stay on this iPhone.", "iphone", "caregiverSharingEnded")
-        settingsButton("Scan a new invite", symbol: "qrcode.viewfinder") { scanner = true }
-          .accessibilityIdentifier("caregiverJoin")
+        joinButton
       }
       settingsButton(ended ? "Start a new shared log" : create, symbol: "person.2.badge.plus") {
         name = "Caregiver"
         flow.startCreate()
       }
       .accessibilityIdentifier(ended ? "caregiverRestart" : "caregiverCreate")
-      if !ended {
-        settingsButton("Join a partner’s log", symbol: "qrcode.viewfinder") { scanner = true }
-          .accessibilityIdentifier("caregiverJoin")
-      }
+      if !ended { joinButton }
     }
+  }
+
+  private var joinButton: some View {
+    settingsButton("Join a partner’s log", symbol: "qrcode.viewfinder") { scanner = true }
+      .accessibilityHint("Scan a new invite")
+      .accessibilityIdentifier("caregiverJoin")
   }
 
   @ViewBuilder private func profile(joining: Bool) -> some View {

@@ -76,7 +76,11 @@ extension QATourTests {
     let ended = element("caregiverSharingEnded")
     XCTAssertTrue(ended.waitForExistence(timeout: 15))
     XCTAssertEqual(ended.label, "Sharing ended. Entries stay on this iPhone.")
-    XCTAssertTrue(app.buttons["caregiverRestart"].exists)
+    let join = app.buttons["caregiverJoin"]
+    XCTAssertEqual(join.label, "Join a partner’s log")
+    let restart = app.buttons["caregiverRestart"]
+    XCTAssertTrue(restart.exists)
+    XCTAssertLessThan(join.frame.minY, restart.frame.minY)
     XCTAssertFalse(app.buttons["caregiverSyncStatus"].exists)
   }
 
