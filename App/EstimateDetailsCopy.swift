@@ -12,7 +12,7 @@ struct EstimateDetailsCopy {
 
   var evidence: FeedEstimateExplanation { result.explanation }
 
-  var estimatedTime: String? {
+  private var estimatedTime: String? {
     guard case .around(let date) = result.estimate else { return nil }
     return clock(date, dateStyle: .omitted)
   }
@@ -148,7 +148,8 @@ struct EstimateDetailsCopy {
   }
 
   private func clock(_ date: Date, dateStyle: Date.FormatStyle.DateStyle) -> String {
-    var style = Date.FormatStyle(date: dateStyle, time: .shortened)
+    var style = Date.FormatStyle(
+      date: dateStyle, time: .shortened, locale: calendar.locale ?? .autoupdatingCurrent)
     style.calendar = calendar
     style.timeZone = timeZone
     return date.formatted(style)

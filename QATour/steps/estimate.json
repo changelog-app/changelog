@@ -1,6 +1,7 @@
 [
   "ax5:estimate-around",
   "ax5:estimate-off-tap",
+  "light:estimate-after-midnight",
   "light:estimate-details-fixed",
   "light:estimate-details-learned",
   "light:estimate-details-midnight",
@@ -10,14 +11,13 @@
   "light:estimate-first-feed",
   "light:estimate-learned",
   "light:estimate-learning",
-  "light:estimate-midnight",
   "light:estimate-off-tap",
+  "night:estimate-after-midnight",
   "night:estimate-details-learned",
   "night:estimate-details-long",
   "night:estimate-details-midnight",
   "night:estimate-details-overall",
   "night:estimate-details-sparse",
   "night:estimate-learned",
-  "night:estimate-learning",
-  "night:estimate-midnight"
+  "night:estimate-learning"
 ]

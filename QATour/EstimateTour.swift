@@ -61,9 +61,9 @@ extension ShippedFlowsTests {
   private func midnightEstimate(_ tour: QATour) {
     for mode in ["light", "night"] {
       tour.launch(
-        mode, interval: 150,
-        extra: ["-qaEstimateFixture", "fixed", "-qaNow", "2026-12-15T23:30"])
-      tour.step("estimate-midnight", flow: "estimate") {
+        mode, interval: 180,
+        extra: ["-qaEstimateFixture", "midnight", "-qaNow", "2026-12-15T23:30"])
+      tour.step("estimate-after-midnight", flow: "estimate") {
         try checkToday(time: "2:00 AM", footnote: "from your setting.", tour: tour)
       }
       tour.step("estimate-details-midnight", flow: "estimate") {

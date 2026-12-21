@@ -8,7 +8,7 @@ extension QuickLogScreenshotTests {
     let states = [
       ("band", "Across 8 feeds"), ("learned", "Only 2 gaps"),
       ("sparse", "Automatic needs at least 6"), ("long", "Long gaps need 10"),
-      ("fixed", "Your setting adds 2 hours"), ("midnight", "Your setting adds 2 hours"),
+      ("fixed", "Your setting adds 2 hours"), ("midnight", "Your setting adds 3 hours"),
       ("empty", "There’s no feed start"),
     ]
     for (state, reason) in states {
@@ -44,8 +44,11 @@ extension QuickLogScreenshotTests {
       "-qaEstimateFixture", state, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       "-qaEstimateNursing", state == "band" ? "YES" : "NO", "-qaInAppTimersOnly",
       "-nextFeedEstimateMode", automatic ? "automatic" : "fixed",
-      "-nextFeedIntervalMinutes", state == "off" ? "0" : (automatic ? "180" : "150"),
+      "-nextFeedIntervalMinutes", state == "off" ? "0" : (state == "fixed" ? "150" : "180"),
     ]
+    if state == "midnight" {
+      arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue]
+    }
     arguments += ["-nextFeedLastFixedMinutes", state == "sparse" ? "150" : "0"]
     if ax5 {
       arguments += [
@@ -65,6 +68,9 @@ extension QuickLogScreenshotTests {
     if state == "midnight" {
       let label = card.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
       XCTAssertTrue(label.hasPrefix("Next feed estimate: around 2:00 AM."), label)
+      XCTAssertFalse(label.contains("Dec"), label)
+      let rendered = try renderedText(in: card)
+      XCTAssertTrue(rendered.contains("Details"), rendered)
       addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-midnight")
     }
     tapWhenEnabled(card)
