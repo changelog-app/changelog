@@ -208,6 +208,11 @@ private struct RadialMenuControl: UIViewRepresentable {
       if button.menu != nil, hold.state == .ended || hold.state == .cancelled {
         button.isContextMenuInteractionEnabled = true
       }
+      if hold.state == .cancelled, hold.lateTap {
+        // The hold timer ran while a tap's release was held back: perform the tap (action or menu).
+        hold.recognizedCurrentTouch = false
+        button.performPrimaryAction()
+      }
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
