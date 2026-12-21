@@ -23,13 +23,7 @@ extension ShippedFlowsTests {
     let app = tour.app
     tour.launch(mode, extra: ["-bottleVolumeUnit", "milliliters"])
     if mode == "light" {
-      tour.step("radial-hub-cancel", flow: "radial") {
-        try dragRadial("logDiaper", in: tour, radius: 16)
-        try tour.check(!tour.element("radialSavedBanner").exists, "Hub release saved an entry")
-        try tour.press(tour.tab("Timeline"))
-        try tour.require(app.staticTexts["No entries yet."])
-        try tour.press(tour.tab("Today"))
-      }
+      radialDiaperCancel(tour)
     }
     tour.step("radial-diaper-undo", flow: "radial") {
       try dragRadial("logDiaper", in: tour, radius: 120)
@@ -52,6 +46,7 @@ extension ShippedFlowsTests {
       // Aim through the 90 mL wedge to its middle time wedge.
       let before = Date()
       try dragRadial("logBottle", in: tour, fromLeft: -19, radius: 120)
+      try tour.check(!app.buttons["saveBottle"].exists, "Radial release opened the Bottle sheet")
       let times = [before, Date()].map {
         $0.addingTimeInterval(-900).formatted(
           .dateTime.hour().minute().locale(Locale(identifier: "en_US")))
@@ -70,7 +65,20 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["Cancel"])
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.row("Bottle, 90 milliliters, formula"))
+      try tour.check(
+        tour.rows("Bottle, 90 milliliters, formula").count == 1, "Duplicate radial bottle")
       try tour.check(tour.rows("Bottle").count == 2, "Expected one bottle from each gesture")
+    }
+  }
+
+  @MainActor
+  private func radialDiaperCancel(_ tour: QATour) {
+    tour.step("radial-hub-cancel", flow: "radial") {
+      try dragRadial("logDiaper", in: tour, radius: 16)
+      try tour.check(!tour.element("radialSavedBanner").exists, "Hub release saved an entry")
+      try tour.press(tour.tab("Timeline"))
+      try tour.require(tour.app.staticTexts["No entries yet."])
+      try tour.press(tour.tab("Today"))
     }
   }
 
@@ -98,8 +106,11 @@ extension ShippedFlowsTests {
       try tour.require(app.buttons["stopNursing"])
     }
     tour.step("radial-nursing-stop", flow: "radial") {
+      try dragRadial("stopNursing", in: tour, radius: 16)
+      try tour.require(app.buttons["stopNursing"])
       try dragRadial("stopNursing", in: tour)
       try requireRadialBanner("Feed saved", detail: "15 minutes", in: tour)
+      try tour.check(!tour.banner("Feed saved").exists, "Radial release also fired a plain stop")
       tour.preserveEvidence(audit: false)
       let detail = app.staticTexts
         .matching(NSPredicate(format: "label BEGINSWITH 'Ended' AND label ENDSWITH '15 minutes'"))
@@ -183,19 +194,7 @@ extension ShippedFlowsTests {
     if tour.mode == "ax5" { try tour.reveal([button]) }
     try tour.check(button.isHittable && button.isEnabled, "Cannot hold \(id)")
 
-    // §3.3: aim from the actual touch-down point. Move inward within the
-    // button so the preferred vertical fan fits, even for a docked half-row.
-    let screen = app.frame
-    let frame = button.frame
-    let touchX = min(max(screen.midX, frame.minX + 24), frame.maxX - 24)
-    let down = frame.midY < screen.midY
-    let scale: CGFloat = tour.mode == "ax5" ? 1.42 : 1
-    let angle = degrees * .pi / 180
-    let offset = CGVector(
-      dx: radius * scale * sin(angle),
-      dy: radius * scale * cos(angle) * (down ? 1 : -1))
-    let start = button.coordinate(
-      withNormalizedOffset: CGVector(dx: (touchX - frame.minX) / frame.width, dy: 0.5))
-    start.press(forDuration: 0.5, thenDragTo: start.withOffset(offset))
+    pressAndDragRadial(
+      button, in: app, radius: radius, degrees: degrees, scale: tour.mode == "ax5" ? 1.42 : 1)
   }
 }

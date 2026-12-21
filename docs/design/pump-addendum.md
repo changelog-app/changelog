@@ -43,8 +43,8 @@ Behavior:
   - "Start pumping" (`play.fill`): saves a pump start at the tap time.
   - "Log a past pump" (`plus`): opens the Pump sheet in log mode (section 7).
 - **Each Stop** ends only its own session at the tap time (§16 rule, unchanged). There is no "stop both" button in the app.
-- **Slot swap:** in light and dark, `.animation(.spring(response: 0.35, dampingFraction: 0.9), value: runningSet)` with an opacity transition per slot. At night or with Reduce Motion, swap without animation.
-- **VoiceOver order:** slot order, row by row (Bottle, Diaper, then the left and right slots by default). After a start is saved, move focus to that session's Stop with `@AccessibilityFocusState`. The Stops are labelled "Stop nursing" and "Stop pumping", never just "Stop".
+- **Slot swap:** in light and dark, use a spring (0.35 s, damping 0.9) with an opacity transition per slot. Swap without animation at night or with Reduce Motion, VoiceOver or Switch Control.
+- **VoiceOver order:** slot order, row by row (Bottle, Diaper, then the left and right slots by default). After a non-radial start saves, post `.layoutChanged` for the visible Stop once it joins a window. Pinning chooses the tray over the grid. Labels: "Stop nursing" and "Stop pumping", never just "Stop".
 - **AX sizes** (§15): pin running Stops in slot order and the nursing Switch above the tab bar. Stack them when they do not fit side by side. The other shown buttons and available starts stay in the scroll view, in slot order.
 - **Glyphs:** the table gives base sizes. Scale Today glyphs up to the caps in Pebble spec §8.
 - **Large non-AX sizes** (xLarge to xxxLarge): labels may wrap to 2 lines. The height grows from 60 to fit, and both slots in a row share the height.

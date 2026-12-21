@@ -1,8 +1,6 @@
 import Core
 import SwiftUI
 import UIKit
-// swiftlint:disable:next duplicate_imports
-import UIKit.UIGestureRecognizerSubclass
 
 enum RadialSlot {
   case bottle, diaper, nursing, pump
@@ -164,6 +162,10 @@ final class RadialInteraction {
   private(set) var presentation: Presentation?
   private(set) var openings = 0
   private(set) var ticks = 0
+  #if DEBUG && targetEnvironment(simulator)
+    private(set) var qaPreview: Presentation?
+    private let previews = QAHooks.enabled && UserDefaults.standard.bool(forKey: "qaRadialPreview")
+  #endif
 
   func place(in frame: CGRect) {
     if self.frame != frame { cancel() }
@@ -175,7 +177,12 @@ final class RadialInteraction {
     location: (origin: CGPoint, current: CGPoint), store: QuickLogStore
   ) {
     switch state {
-    case .began: begin(anchor, choices: choices, origin: location.origin, store: store)
+    case .began:
+      begin(anchor, choices: choices, origin: location.origin, store: store)
+      #if DEBUG && targetEnvironment(simulator)
+        // XCTest returns after release. Preview keeps a render copy, not a live gesture.
+        if previews { qaPreview = presentation }
+      #endif
     case .changed: move(to: location.current)
     case .ended: end(at: location.current, store: store)
     case .cancelled, .failed: cancel()
@@ -246,90 +253,6 @@ extension View {
         radial.place(in: $0)
       }
       .onDisappear { radial.cancel() }
-  }
-}
-
-struct RadialTrigger: ViewModifier {
-  let slot: RadialSlot
-  let store: QuickLogStore
-  let face: SlotFace
-  @Environment(\.radialInteraction) private var interaction
-  @Environment(\.isEnabled) private var enabled
-  @Environment(\.dynamicTypeSize) private var typeSize
-  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-  @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
-  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-  var shortcuts = ShortcutSettings()
-  @State private var frame = CGRect.zero
-
-  func body(content: Content) -> some View {
-    if let interaction {
-      let times = shortcuts.value.ringMinutes(stopping: slot.isStop)
-      let choices = slot.choices(store: store, unit: unit, times: times)
-      let canHold = enabled && store.phase == .ready && !voiceOver && !switchControl
-      let anchor = RadialInteraction.Anchor(
-        slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize,
-        times: times)
-      content
-        .onGeometryChange(for: CGRect.self) {
-          $0.frame(in: .global)
-        } action: {
-          frame = $0
-        }
-        .gesture(
-          RadialHold(enabled: canHold) { state, origin, point in
-            if canHold {
-              interaction.update(
-                state, anchor: anchor, choices: choices, location: (origin, point), store: store)
-            }
-          }
-        )
-        .onChange(of: canHold) { _, current in
-          if !current { interaction.cancel() }
-        }
-        .accessibilityActions {
-          if enabled && store.phase == .ready {
-            let options = slot.accessibleChoices(choices, store: store, times: times)
-            ForEach(options, id: \.title) { option in
-              Button(option.title) {
-                option.save(to: store)
-              }
-            }
-          }
-        }
-    } else {
-      content
-    }
-  }
-}
-
-struct RadialHold: UIGestureRecognizerRepresentable {
-  let enabled: Bool
-  let update: @MainActor (UIGestureRecognizer.State, CGPoint, CGPoint) -> Void
-
-  final class Recognizer: UILongPressGestureRecognizer {
-    private(set) var origin = CGPoint.zero
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-      if state == .possible, let touch = touches.first { origin = touch.location(in: nil) }
-      super.touchesBegan(touches, with: event)
-    }
-  }
-
-  func makeUIGestureRecognizer(context: Context) -> Recognizer {
-    let recognizer = Recognizer(target: nil, action: nil)
-    recognizer.minimumPressDuration = 0.35
-    recognizer.allowableMovement = 10
-    recognizer.isEnabled = enabled
-    return recognizer
-  }
-
-  func updateUIGestureRecognizer(_ recognizer: Recognizer, context: Context) {
-    recognizer.isEnabled = enabled
-  }
-
-  func handleUIGestureRecognizerAction(_ recognizer: Recognizer, context: Context) {
-    update(recognizer.state, recognizer.origin, context.converter.location(in: .global))
   }
 }
 

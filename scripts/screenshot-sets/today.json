@@ -3,6 +3,10 @@
   "tests": [
     "QuickLogScreenshotTests/testTodayLight",
     "QuickLogScreenshotTests/testTodayNight",
+    "QuickLogScreenshotTests/testRadialQuickLogLight",
+    "QuickLogScreenshotTests/testRadialQuickLogNight",
+    "QuickLogScreenshotTests/testRadialBottleTapAndDrag",
+    "QuickLogScreenshotTests/testStopNursingTapAfterRadialCancel",
     "QuickLogScreenshotTests/testBottleSheetHidesWhileInactive"
   ],
   "paths": [
@@ -14,9 +18,14 @@
     "App/RadialSavedBanner.swift",
     "App/RunningFeedAccessory.swift",
     "App/PumpStopSheet.swift",
+    "App/RadialSlotControl.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
     "QuickLogUITests/AreaScreenshotTests.swift",
+    "QuickLogUITests/RadialDrag.swift",
+    "QuickLogUITests/RadialTodayTests.swift",
     "QuickLogUITests/TodayLayoutEvidence.swift",
     "Shared/MinuteText.swift"
-  ]
+  ],
+  "light": ["radial-bottle-light", "radial-stop-nursing-light"],
+  "night": ["radial-bottle-night", "radial-stop-nursing-night"]
 }

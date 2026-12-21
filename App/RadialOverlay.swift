@@ -8,22 +8,37 @@ struct RadialOverlay: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private var presentation: RadialInteraction.Presentation? {
+    #if DEBUG && targetEnvironment(simulator)
+      radial.presentation ?? radial.qaPreview
+    #else
+      radial.presentation
+    #endif
+  }
 
   var body: some View {
     GeometryReader { geometry in
       surface(in: geometry.frame(in: .global))
     }
-    .animation(openCloseAnimation, value: radial.presentation != nil)
+    .animation(openCloseAnimation, value: presentation != nil)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
     .sensoryFeedback(.impact(weight: .medium), trigger: radial.openings)
     .sensoryFeedback(.selection, trigger: radial.ticks)
+    #if DEBUG && targetEnvironment(simulator)
+      .overlay(alignment: .topLeading) {
+        if radial.presentation == nil, let state = radial.qaPreview {
+          Text(state.slot.name).font(.system(size: 1)).foregroundStyle(.clear)
+          .accessibilityIdentifier("qaRadialRing")
+        }
+      }
+    #endif
   }
 
   private func surface(in frame: CGRect) -> some View {
     let offset = CGPoint(x: -frame.minX, y: -frame.minY)
     return ZStack(alignment: .topLeading) {
-      if scenePhase == .active, let state = radial.presentation {
+      if scenePhase == .active, let state = presentation {
         palette.radialScrim.ignoresSafeArea()
         if contrast == .increased {
           palette.background.opacity(mode == .night ? 0.68 : 0.408).ignoresSafeArea()
@@ -51,7 +66,7 @@ struct RadialOverlay: View {
   private var openCloseAnimation: Animation? {
     if mode == .night { return nil }
     if reduceMotion { return .easeOut(duration: 0.12) }
-    return radial.presentation != nil
+    return presentation != nil
       ? .spring(response: 0.28, dampingFraction: 0.82) : .easeOut(duration: 0.18)
   }
 
