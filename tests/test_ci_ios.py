@@ -104,6 +104,7 @@ if [ "$TEST_RUNNER_WIDGET_FACES" = 1 ]; then
 fi
 case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
+case " $* " in *QuickLogUnit.xcresult*) [ -z "$UNIT_FAILS" ] || exit 65 ;; esac
 """,
                 "codesign": '#!/bin/sh\n[ "$1" = --verify ] && printf "verify %s\\n" "${2##*/}" >> build-args\n',
             }.items():
@@ -184,11 +185,20 @@ printf '%s\\n' "$@" >> build-args
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
                 ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
+        units = ["CoreAppTests", "ControlIntentTests", "ControlIntentAppTests"]
+        # Unit tests alone first (review 2026-12-21 item 3): a Swift Testing failure ends the shard before UI tests.
+        unit = [*common, *(f"-only-testing:{t}" for t in units),
+                "-resultBundlePath", "/runner-temp/QuickLogUnit.xcresult", "test-without-building"]
         self.assertEqual(args, [
-            "appearance light", *common, f"-skip-testing:{night_ax}",
+            "appearance light", *unit, *common, *(f"-skip-testing:{t}" for t in units), f"-skip-testing:{night_ax}",
             *(f"-skip-testing:{t}" for t in dark), f"-skip-testing:{contrast}", "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
         ])
+        image = phone("iPhone 17", 1)
+        result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
+                                              UNIT_FAILS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(failed[-len(unit) - 1:], ["appearance light", *unit])
 
     def test_pull_request_round_skips_the_tests_of_areas_its_paths_leave_out(self):
         # Owner test-time plan A (coordinator 2026-12-19): unit and app tests always; only changed areas capture.
@@ -205,10 +215,9 @@ printf '%s\\n' "$@" >> build-args
         self.assertEqual(self.capture_args("test", AREAS="Settings", FULL="true"), self.capture_args("test"))
 
     def test_screens_shard_captures_night_ax_then_dark_then_increased_contrast_then_widgets(self):
-        # PR rounds too when widget paths changed and no screens area ran: widgets first on a fresh simulator went red
-        # 3/3 on #491.
-        self.assertEqual(self.capture_args("screens", AREAS="none"), self.capture_args("screens", FULL="true"))
-        common, args = self.capture_args("screens", FULL="true")
+        # PR rounds when widget paths changed and no screens area ran: widgets first on a fresh simulator went red 3/3
+        # on #491. Main full suite: the same without contrast (owner, #79 comment 7904776029).
+        common, args = self.capture_args("screens", AREAS="none")
         night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
                 ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
@@ -227,6 +236,9 @@ printf '%s\\n' "$@" >> build-args
             "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests/testSyntheticWidgets",
             "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
         ])
+        start = args.index("increase_contrast enabled")
+        contrast_pass = args[start:args.index("increase_contrast disabled") + 1]
+        self.assertEqual(self.capture_args("screens", FULL="true"), (common, args[:start] + args[start + len(contrast_pass):]))
 
     @staticmethod
     def faces(common):
@@ -486,11 +498,24 @@ esac
             result = next((r for r in results if r.returncode), results[0])
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
+    # Screens as a PR widget round with no area: night-AX, dark, contrast, widgets. With FULL on the test shard every
+    # set is expected, contrast included (the main full suite drops contrast: test_full_suite_skips_contrast).
+    WARM = {"FULL": "", "AREAS": "none", "WIDGETS": "true"}
+
+    def test_full_suite_skips_contrast(self):
+        # Owner, #79 comment 7904776029: no contrast captures in the main full suite; stray ones are ignored.
+        contrast = [n for n in self.shots if self.bundle(n) == "-QuickLogContrast"]
+        self.assertEqual(len(contrast), 5)
+        rest = [n for n in self.shots if n not in contrast]
+        for names in (rest, self.shots):
+            result, exported = self.export(names)
+            self.assertEqual((result.returncode, exported), (0, sorted(f"{n}.png" for n in rest)))
+
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
         names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-3"]
         result, exported = self.export([
             *reversed(names), "Screenshot", "quick-log-dark-10", "timeline-night-19", "growth-light-idle",
-        ])
+        ], screens=self.WARM)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(exported, sorted(f"{name}.png" for name in names))
 
@@ -505,7 +530,8 @@ esac
             new.write_text(json.dumps({"area": "Settings", "light": ["caregiver-invite"], "night": ["caregiver-invite-night"]}))
             self.registry = {**type(self).registry, "caregiver-invite": "light", "caregiver-invite-night": "night"}
             self.areas = {**type(self).areas, "caregiver-invite": "Settings", "caregiver-invite-night": "Settings"}
-            result, exported = self.export([*self.shots, "caregiver-invite", "caregiver-invite-night"], script=root / "ci-ios.sh")
+            result, exported = self.export([*self.shots, "caregiver-invite", "caregiver-invite-night"], script=root / "ci-ios.sh",
+                                           screens=self.WARM)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("caregiver-invite-night.png", exported)
             result, _ = self.export([*self.shots, "caregiver-invite"], script=root / "ci-ios.sh")  # Night capture missing.
@@ -523,14 +549,14 @@ esac
                     self.assertIn("scripts/screenshot-sets", result.stdout)
 
     def test_retried_test_ships_only_its_passing_iteration(self):
-        result, exported = self.export(self.shots, retry=True)
+        result, exported = self.export(self.shots, retry=True, screens=self.WARM)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(exported, sorted(f"{name}.png" for name in self.shots))
 
     def test_rejects_missing_or_duplicate_pages(self):
         for missing in self.shots:
             with self.subTest(missing=missing):
-                result, _ = self.export([name for name in self.shots if name != missing])
+                result, _ = self.export([name for name in self.shots if name != missing], screens=self.WARM)
                 self.assertNotEqual(result.returncode, 0)
         for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
                         "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
@@ -540,7 +566,7 @@ esac
                         "widget-face-medium-dense-dark", "widget-quick-log-medium-both-dark",
                         "widget-quick-log-large-idle-light"):
             with self.subTest(invalid=invalid):
-                result, _ = self.export([*self.shots, invalid])
+                result, _ = self.export([*self.shots, invalid], screens=self.WARM)
                 self.assertNotEqual(result.returncode, 0)
 
     def test_pull_request_round_expects_each_shards_area_share_and_widgets(self):

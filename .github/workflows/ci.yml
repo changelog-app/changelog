@@ -73,6 +73,11 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
           echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
+          # SwiftLint's sourcekitd before any step can fail. Set in "Format and lint", the always() complexity report
+          # died "Loading libsourcekitdInProc.so failed" after a red test step and hid the cause (merge groups
+          # 50643102061, 50668662770: tests hit KeyError 'area', a screenshot set without its area).
+          runtime_lib="$(swiftc -print-target-info | jq -r '.paths.runtimeLibraryPaths[0]')"
+          echo "LINUX_SOURCEKIT_LIB_PATH=$runtime_lib/../.." >> "$GITHUB_ENV"
       - name: Check migrations and Edge Functions
         env:
           # First push, schedule, or dispatch: no base. Scan the full head tree.
@@ -136,10 +141,7 @@ jobs:
           python3 -m unittest discover -s tests -v
           ruby tests/workflow_invariants_test.rb
       - name: Format and lint
-        run: |
-          runtime_lib="$(swiftc -print-target-info | jq -r '.paths.runtimeLibraryPaths[0]')"
-          echo "LINUX_SOURCEKIT_LIB_PATH=$runtime_lib/../.." >> "$GITHUB_ENV"
-          swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests
+        run: swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests
       - name: Check Core boundary and lint
         run: |
           mkdir -p "$RUNNER_TEMP/Packages/Core/Sources"
@@ -251,7 +253,8 @@ jobs:
     name: ci-ios-screens
     # Owner test-time plan A (coordinator 2026-12-19): PR rounds run this shard for its area share (scripts/ci_paths.py
     # `shares`) or a WIDGETS path: areas first, then widgets (night-AX, dark, Increase Contrast warm the simulator when no
-    # area ran). Main full suite: those three, then widgets. Never on merge groups.
+    # area ran). Main full suite: night-AX, dark, then widgets; no contrast (owner, #79 comment 7904776029). Never on
+    # merge groups.
     needs: [paths]
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.screens != 'false') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite == 'full')) }}
     concurrency:
@@ -390,6 +393,7 @@ jobs:
       contents: read
     outputs:
       tested: ${{ steps.proof.outputs.tested }}
+      app: ${{ steps.proof.outputs.app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -400,6 +404,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: python3 -I scripts/ci_paths.py proof | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
 
   paths:
@@ -526,7 +531,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     # 45 min cut every main build since #338 (supabase-swift under CodeQL tracing): simulator 29-35 min,
     # then the device build hit the limit (runs 49952526769, 49973716778, 49987385145, 49994919553).
-    timeout-minutes: 60
+    # 75: the traced build runs 2 compiles at a time since 2026-12-21 (step below).
+    timeout-minutes: 75
     permissions:
       contents: read
       security-events: read
@@ -598,12 +604,28 @@ jobs:
           languages: swift
           build-mode: manual
       - name: Build unsigned simulator app
+        # Runs 50740704693, 50755060764: the runner stopped answering in this step (job timeout; a cancel went
+        # unacknowledged 5 min; whole log lost), ~10k app LoC after the last green traced build (17.9 min, 50419238343).
+        # Each compile pairs with a CodeQL extractor on a 3-core runner: 2 at a time. The watchdog logs disk and swap
+        # and stops the build under 3 GB free, so the runner and its log survive. Step limit < job limit: same reason.
+        timeout-minutes: 55
         run: |
           set -o pipefail
+          ( while sleep 60; do
+              free="$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 { print int($4 / 1048576) }')"
+              free="${free:-99}"
+              echo "watchdog $(date -u +%H:%M) disk_free_gb=$free swap: $(sysctl -n vm.swapusage)"
+              if (( free < 3 )); then
+                echo "::error::Under 3 GB disk free; stopping the traced build."
+                pgrep -x xcodebuild | xargs kill -INT 2>/dev/null || true
+              fi
+            done ) &
+          watchdog=$!
+          trap 'kill "$watchdog" 2>/dev/null || true' EXIT
           # Packages resolved by the device build; the traced build must not re-resolve them.
           xcodebuild -project Changelog.xcodeproj -scheme Changelog \
             -onlyUsePackageVersionsFromResolvedFile -disableAutomaticPackageResolution \
-            -sdk iphonesimulator -configuration Debug -derivedDataPath "$RUNNER_TEMP/derived" \
+            -sdk iphonesimulator -configuration Debug -derivedDataPath "$RUNNER_TEMP/derived" -jobs 2 \
             CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/simulator-build.log"
           # Tripwire: a cache that skipped a repo target would silently drop it from CodeQL.
           for target in Changelog ChangelogWidgets ChangelogControls Core; do
@@ -858,10 +880,12 @@ jobs:
     # Owner decision 2026-12-14: TestFlight install path. Missing settings fail the job; never a silent skip (#338 outage).
     # Upload only a tested tree: merge-group ci-ios (compile) passed on this SHA. Owner 2026-12-19/20: never waits for
     # the main full suite (a glitch may reach a build; a red full run opens a fix idea). No proof → no upload (1 of 60).
+    # Owner, #79 comment 7904776029: skip a push that changed nothing in ci_paths.APP (same binary as the last build;
+    # 34 of the last 60 pushes). Doubt or a missing output → upload.
     needs: [proof]
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() &&
-      needs.proof.outputs.tested == 'true'
+      needs.proof.outputs.tested == 'true' && needs.proof.outputs.app != 'false'
     environment: testflight
     # One upload at a time; a newer pending upload replaces an older pending one (newest main SHA wins).
     concurrency: {group: testflight-upload, cancel-in-progress: false}

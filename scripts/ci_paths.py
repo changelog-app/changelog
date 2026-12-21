@@ -2,7 +2,8 @@
 
 skip:  pull_request / merge_group → `skip=true` only when no changed path is in TRIGGERS.
 proof: main push → `tested=true` (TestFlight may upload) when the merge group for this SHA passed ci-ios, or skipped it
-       and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed.
+       and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed. `app=false` when this push
+       changed nothing in APP: TestFlight skips (owner, #79 comment 7904776029: same binary as the last build).
 debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-12-17: 878 Mac-min in 2 days went
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
@@ -34,6 +35,10 @@ TRIGGERS = (
     "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
     "scripts/app-group.sh", "scripts/screenshot-sets/", "scripts/capture-feed-timer.sh", "scripts/ocr-lines.swift",
 )
+# What the shipped build compiles, bundles or signs: target sources, Info.plist, entitlements, privacy manifests, assets,
+# xcconfig, Core, pinned packages, project generation and the archive script. May grow, never shrink.
+APP = ("App/", "Widgets/", "Controls/", "Shared/", "Packages/", "Config/", "project.yml", "Package.resolved",
+       "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths no light/night screen area renders: unit tests run on every round; widget code has its own shard.
 NO_AREA = ("AppTests/", "ControlIntentTests/", "Packages/Core/Tests/", "Controls/", "QATour/", "Widgets/",
@@ -151,6 +156,7 @@ COPILOT_APP, BOT = 1143301, 41898282
 RED = ("failure", "timed_out")
 SESSION_ENDS = ("copilot_work_finished", "copilot_work_finished_failure")
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
+FIX = "<!-- factory-review-fix:v1:"  # scripts/factory/review.py FIX
 
 
 def working(timeline):
@@ -189,15 +195,23 @@ def debounce(sleep=time.sleep, clock=time.monotonic):
 
 
 def critic(number, head):
-    """This head's build critic: None (never asked), pending, failed, clean or must-fix (bot comments only)."""
-    ours = [c for page in gh(f"issues/{number}/comments?per_page=100") for c in page if c["user"]["id"] == BOT]
+    """This head's build critic: None (never asked), pending, failed, clean or must-fix (bot comments only); `fixed`
+    when the owner's fix round for an earlier must-fix head was posted. Admission (review.state) then admits without
+    another review (one per PR), so no request is coming: no grace (throughput review 2026-12-21, item 2)."""
+    comments = [c for page in gh(f"issues/{number}/comments?per_page=100") for c in page]
+    ours = [c for c in comments if c["user"]["id"] == BOT]
     verdicts = [v for c in ours if c["body"].startswith(f"Factory review (v1) {head}\n")
                 and len(v := VERDICT.findall(c["body"])) == 1]
     if verdicts:
         return verdicts[-1][0]
     if any(c["body"].endswith(f"<!-- factory-review-failed:v1:{head} -->") for c in ours):
         return "failed"
-    return "pending" if any(c["body"] == f"<!-- factory-review-requested:v1:{head} -->" for c in ours) else None
+    if any(c["body"] == f"<!-- factory-review-requested:v1:{head} -->" for c in ours):
+        return "pending"
+    owner = os.environ.get("FACTORY_OWNER_LOGIN") or "kivarsha"  # scripts/factory/owner_identity.py (-I: no import)
+    fixed = any(str(c["user"].get("login", "")).casefold() == owner.casefold() and FIX in c["body"]
+                and f"{FIX}{head} -->" not in c["body"] for c in comments)
+    return "fixed" if fixed else None
 
 
 def ended(number):
@@ -309,12 +323,21 @@ def proof():
     return tested_head(sha)
 
 
+def shipped():
+    """Main push: BEFORE_SHA...HEAD_SHA changed a path in APP. Doubt → True (upload)."""
+    before = os.environ.get("BEFORE_SHA", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", before) or not before.strip("0"):
+        return True
+    paths = changed(before, os.environ["HEAD_SHA"])
+    return paths is None or any(hit(path, APP) for path in paths)
+
+
 def main(mode):
     if mode == "debounce":
         debounce()
         return
-    checks = {"tested": proof} if mode == "proof" else {"paths": changed_paths}
-    doubt = {"tested": False, "paths": None}
+    checks = {"tested": proof, "app": shipped} if mode == "proof" else {"paths": changed_paths}
+    doubt = {"tested": False, "app": True, "paths": None}
     values = {}
     for key, check in checks.items():
         try:

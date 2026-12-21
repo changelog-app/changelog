@@ -33,6 +33,24 @@ class CiPathsTests(unittest.TestCase):
         self.assertTrue(scripts)
         self.assertLessEqual(scripts, set(ci_paths.TRIGGERS))
 
+    def test_app_covers_every_shipped_target_input_and_the_testflight_build_scripts(self):
+        # Owner #79 comment 7904776029: TestFlight skips only merges that change nothing it ships. May grow, never shrink.
+        project = load_workflow(ROOT / "project.yml")
+        inputs = {package["path"] for package in project["packages"].values() if "path" in package}
+        for target in project["targets"].values():
+            if target["type"] not in ("application", "app-extension"):
+                continue
+            inputs.update(target.get("configFiles", {}).values())
+            inputs.update(v for k, v in target["settings"]["base"].items()
+                          if k in ("INFOPLIST_FILE", "CODE_SIGN_ENTITLEMENTS"))
+            inputs.update(source["path"] if isinstance(source, dict) else source for source in target["sources"])
+        self.assertIn("App/Changelog.entitlements", inputs)
+        for path in inputs:
+            self.assertTrue(ci_paths.hit(path.rstrip("/") + "/x", ci_paths.APP) or ci_paths.hit(path, ci_paths.APP), path)
+        steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["testflight"]["steps"]
+        scripts = {m for s in steps for m in re.findall(r"scripts/[\w./-]+", s.get("run", ""))}
+        self.assertEqual(scripts - set(ci_paths.APP), {"scripts/require-xcode.sh"})  # Checks the version only.
+
     def test_touches(self):
         for paths, hit in ((["docs/PRODUCT.md", "scripts/factory/admission.py", ".github/workflows/factory-controller.yml"], False),
                            (["App/QuickLogView.swift"], True), (["Packages/Core/Package.resolved"], True),
@@ -127,7 +145,7 @@ class CiPathsTests(unittest.TestCase):
             return {"actions/workflows/ci.yml/runs": runs, "actions/runs/1/": jobs(group), "actions/runs/2/": jobs("failure"),
                     "actions/runs/3/": jobs("success"), f"compare/{tested}...{sha}": [{"status": "ahead", "files": files}]}
         env = {"HEAD_SHA": sha}
-        tested = lambda group, files: self.run_mode("proof", responses(group, files), **env)  # noqa: E731
+        tested = lambda group, files: self.run_mode("proof", responses(group, files), **env)[0]  # noqa: E731
         self.assertEqual(tested("success", []), "tested=true")
         self.assertEqual(tested("skipped", [{"filename": "docs/a.md"}]), "tested=true")
         self.assertEqual(tested("skipped", [{"filename": "App/a.swift"}]), "tested=false")
@@ -161,8 +179,33 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip([], green | {"ci-ios-test": "failure"}), "skip=false")
         self.assertEqual(skip([], green, parents=(base,)), "skip=false")
         # Main push of that group: proof accepts it, so the skip does not move the Mac run to main.
-        self.assertEqual(self.run_mode("proof", responses([], green), HEAD_SHA=group), "tested=true")
-        self.assertEqual(self.run_mode("proof", responses(["App/b.swift"], green), HEAD_SHA=group), "tested=false")
+        self.assertEqual(self.run_mode("proof", responses([], green), HEAD_SHA=group)[0], "tested=true")
+        self.assertEqual(self.run_mode("proof", responses(["App/b.swift"], green), HEAD_SHA=group)[0], "tested=false")
+
+    def test_main_push_uploads_only_when_it_changed_the_shipped_app_and_on_any_doubt(self):
+        # Owner #79 comment 7904776029: docs and factory merges ship the same binary; never guess, upload when unsure.
+        before, sha = "b" * 40, "c" * 40
+        def app(files, status="ahead", **env):
+            responses = {f"compare/{before}...{sha}": [{"status": status, "files": files}]}
+            return self.run_mode("proof", responses, HEAD_SHA=sha, **({"BEFORE_SHA": before} | env))[1]
+        factory = [{"filename": f} for f in ("docs/ARCHITECTURE.md", ".github/workflows/ci.yml", "scripts/ci-ios.sh",
+                                              "scripts/factory/admission.py", "QuickLogUITests/SyntheticJournal.swift",
+                                              "AppTests/QuickLogStoreTests.swift", "QATour/steps/today.json")]
+        self.assertEqual(app(factory), "app=false")
+        for path in ("App/Info.plist", "App/Assets.xcassets/AppIcon.appiconset/Contents.json",
+                     "Widgets/ChangelogWidgets.entitlements", "Controls/PrivacyInfo.xcprivacy", "Shared/MinuteText.swift",
+                     "Packages/Core/Sources/Core/Journal.swift", "Config/Base.xcconfig", "project.yml",
+                     "Changelog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
+                     "scripts/testflight-upload.sh"):
+            with self.subTest(path=path):
+                self.assertEqual(app([*factory, {"filename": path}]), "app=true")
+        self.assertEqual(app([{"filename": "docs/a.md", "previous_filename": "App/a.swift"}]), "app=true")
+        self.assertEqual(app(factory, status="diverged"), "app=true")
+        self.assertEqual(app([{"filename": f"docs/{n}.md"} for n in range(ci_paths.COMPARE_CAP)]), "app=true")
+        for unsure in ("0" * 40, "", "HEAD~1"):
+            with self.subTest(before=unsure):
+                self.assertEqual(app(factory, BEFORE_SHA=unsure), "app=true")
+        self.assertEqual(self.run_mode("proof", {}, HEAD_SHA=sha, BEFORE_SHA=before)[1], "app=true")  # API error.
 
 
 if __name__ == "__main__":
@@ -250,6 +293,13 @@ class DebounceTests(unittest.TestCase):
         self.assertEqual(run([[], [], [asked], [asked, verdict("clean")]], [end]), 3)
         self.assertEqual(run([[]] * 300, [end]), polls(ci_paths.GRACE - 120))  # Never asked: start ci-ios at GRACE.
         self.assertEqual(run([[]], [end | {"performed_via_github_app": {"id": 1}}]), 0)  # Not Copilot's session.
+        # Review item 2 (2026-12-21): after the owner's one fix round admission admits unreviewed; no request comes.
+        fix = {"user": {"id": 49215128, "login": "kivarsha"}, "body": "@copilot Fix\n\n<!-- factory-review-fix:v1:" + "b" * 40 + " -->"}
+        self.assertEqual(run([[fix]], [end]), 0)
+        self.assertEqual(run([[fix | {"user": {"id": 5, "login": "someone"}}]] * 300, [end]), polls(ci_paths.GRACE - 120))
+        self.assertEqual(run([[fix | {"body": f"<!-- factory-review-fix:v1:{head} -->"}]] * 300, [end]),
+                         polls(ci_paths.GRACE - 120))  # The must-fix head itself waits for its fix push as before.
+        self.assertEqual(run([[fix, asked]] * 300), polls(ci_paths.CRITIC_CAP))  # A pending request still waits.
         step = next(s for s in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]["steps"] if s.get("id") == "debounce")
         self.assertEqual(step["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}")
 
