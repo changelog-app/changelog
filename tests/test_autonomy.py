@@ -375,11 +375,12 @@ class RedMainTests(unittest.TestCase):
         self.assertEqual(self.dispatch([ci_run(1, SHA_A)], ["App/QuickLogView.swift"]), (None, []))  # 1 h ago.
         self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old, status="in_progress")]), (None, []))
         self.assertEqual(self.dispatch([ci_run(1, SHA_C, created_at=old, conclusion="failure")]), (None, []))
-        # Owner B (#79 comment 7894196291): every 6 h during drain mode.
+        # Owner B (#79 comment 7925401172): every 12 h during drain mode.
         held = {"since": "2026-12-20", "why": "owner drain"}
         changed = (["App/QuickLogView.swift"], "ahead", held)
         self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], *changed), (None, []))
-        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at="2026-12-16T05:59:00Z")], *changed), dispatched)
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at="2026-12-16T05:59:00Z")], *changed), (None, []))
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at="2026-12-15T23:59:00Z")], *changed), dispatched)
         nightly = ci_run(2, SHA_C, display_title="CI")
         self.assertEqual(self.dispatch([nightly, ci_run(1, SHA_A, created_at=old)], ["App/A.swift"]), dispatched)
         # Coordinator 2026-12-21 (Mac queue): a due run yields while PR or merge-group shards wait for a Mac, ≤ 6 h.
