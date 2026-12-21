@@ -116,8 +116,8 @@ proof of enforcement.
   practice push jobs by state, gateway requests (widget-summary, push,
   realtime) by ok/4xx/5xx; gateway totals span every client. Rows outside the
   allowlisted labels and whole counts print `unavailable`; never rows, IDs,
-  payloads or HTTP bodies. Output goes through `supabase_redact.py` to the job
-  summary. `workflow-invariants.rb` pins the workflow shape, single step command and env.
+  payloads or HTTP bodies. Output goes through `supabase_redact.py` to the log
+  and job summary. `workflow-invariants.rb` pins the workflow shape, single step command and env.
 - Gateway JWT verification is off for `apns-selftest`. The function checks
   the project secret key before signing or sending requests
   ([owner choice A](https://github.com/changelog-app/changelog/issues/276#issuecomment-7751074506)).
