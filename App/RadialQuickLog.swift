@@ -258,7 +258,7 @@ struct RadialTrigger: ViewModifier {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-  private var shortcuts = ShortcutSettings()
+  var shortcuts = ShortcutSettings()
   @State private var frame = CGRect.zero
 
   func body(content: Content) -> some View {

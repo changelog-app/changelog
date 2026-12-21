@@ -24,7 +24,7 @@ struct TimelineScreen: View {
   @Environment(\.pebbleMode) private var mode
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorSchemeContrast) private var contrast
-  private var preferences = SettingsPreferences()
+  var preferences = SettingsPreferences()
   @AccessibilityFocusState private var focusedEntry: UUID?
   @State private var focusRequest: UUID?
   @State private var highlight: (entryID: UUID, stamp: UUID)?
