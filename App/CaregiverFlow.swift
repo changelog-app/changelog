@@ -41,7 +41,7 @@ final class CaregiverFlow {
   private var needsRefresh = false
   @ObservationIgnored private var currentOperation: Task<Void, any Error>?
   var checkingMembership = false
-  var membershipFailure: SyncFailure?
+  var membershipFailure: MembershipFailure?
   private(set) var revision: UInt = 0
   var eligibleMembership: LiveMembership?
   var unreadableWidgetUser: UUID?
@@ -314,7 +314,6 @@ extension CaregiverFlow {
   }
 
   func reset() {
-    revision &+= 1
     membershipFailure = nil
     eligibleMembership = nil
     record = nil

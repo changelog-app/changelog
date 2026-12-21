@@ -21,7 +21,6 @@
     private let now: () -> Date
     private let makeJoinID: () -> UUID
     private let checkStatus: () throws -> Void
-    private let checkRecovery: (RecoveredMembership?) throws -> Void
     private let checkRoster: @MainActor () async throws -> Void
     private var logs: [UUID: Log] = [:]
     private var invites: [String: (logID: UUID, expiresAt: Date)] = [:]
@@ -29,13 +28,11 @@
     init(
       now: @escaping () -> Date = { .now }, makeJoinID: @escaping () -> UUID = { UUID() },
       checkStatus: @escaping () throws -> Void = {},
-      checkRecovery: @escaping (RecoveredMembership?) throws -> Void = { _ in },
       checkRoster: @escaping @MainActor () async throws -> Void = {}
     ) {
       self.now = now
       self.makeJoinID = makeJoinID
       self.checkStatus = checkStatus
-      self.checkRecovery = checkRecovery
       self.checkRoster = checkRoster
     }
 
@@ -85,7 +82,6 @@
           return RecoveredMembership(logID: logID, joinID: member.joinID)
         }
         guard matches.count <= 1 else { throw MembershipError.unavailable }
-        try hub.checkRecovery(matches.first)
         return matches.first
       }
 

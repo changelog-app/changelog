@@ -8,19 +8,22 @@
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
       var failure: URLError.Code?
-      let hub = InMemoryMembershipHub(checkRecovery: { _ in
-        if let failure { throw URLError(failure) }
-      })
+      var staleRoster = false
+      let hub = InMemoryMembershipHub(
+        checkStatus: { if let failure { throw URLError(failure) } },
+        checkRoster: { if staleRoster { throw URLError(.notConnectedToInternet) } })
       let user = UUID()
       let owner = exitFlow(UUID(), directory: directory, hub: hub) {}
       let guest = exitFlow(user, directory: directory, hub: hub) {}
       let live = PracticeLiveSync { _, _ in nil }
       try await join(owner, guest)
-      failure = .notConnectedToInternet
-      await guest.refresh()
+      staleRoster = true
+      await guest.checkMembership()
       let stale = guest.sharingStatus(live: live)
       #expect(stale.value == "Practice · Last shared with Owner · Offline")
 
+      staleRoster = false
+      failure = .notConnectedToInternet
       let relaunched = exitFlow(user, directory: directory, hub: hub) {}
       await relaunched.refresh()
       #expect(relaunched.liveMembership == guest.liveMembership)
@@ -38,12 +41,12 @@
       #expect(relaunched.message == nil)
     }
 
-    @Test func failedRecoveryAfterCreateRetriesInsteadOfReportingOff() async throws {
+    @Test func failedCheckAfterCreateRetriesInsteadOfReportingOff() async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
       var loseReply = true
-      let hub = InMemoryMembershipHub(checkRecovery: { membership in
-        if loseReply, membership != nil { throw URLError(.networkConnectionLost) }
+      let hub = InMemoryMembershipHub(checkStatus: {
+        if loseReply { throw URLError(.networkConnectionLost) }
       })
       let owner = exitFlow(UUID(), directory: directory, hub: hub) {}
       let live = PracticeLiveSync { _, _ in nil }
@@ -56,7 +59,32 @@
       loseReply = false
       await owner.retrySharing(live: live)
       #expect(owner.message == nil)
-      #expect(owner.sharingStatus(live: live).health == "Finish setup")
+      #expect(owner.sharingStatus(live: live).health == "Waiting to sync")
+    }
+
+    @Test func offlineMembershipCheckOverridesAnActiveEnrollmentUntilRetry() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      var offline = false
+      let hub = InMemoryMembershipHub(checkStatus: {
+        if offline { throw URLError(.notConnectedToInternet) }
+      })
+      let owner = exitFlow(UUID(), directory: directory, hub: hub) {}
+      let live = PracticeLiveSync { _, _ in nil }
+      owner.startCreate()
+      await owner.submit(name: "Robin")
+      let member = try #require(owner.liveMembership)
+      offline = true
+      await owner.checkMembership()
+      let status = owner.sharingStatus(live: live)
+      #expect(owner.liveMembership == member)
+      #expect(status.value == "Practice · Checking sharing…")
+      #expect(status.retry == .membership && status.reportState == .waiting)
+      await owner.retrySharing(live: live)
+      #expect(owner.sharingStatus(live: live) == status)
+      offline = false
+      await owner.retrySharing(live: live)
+      #expect(owner.sharingStatus(live: live).value == "Practice · Just you · Waiting to sync")
     }
 
     @Test func signingOutDuringRosterLookupHidesPreviousMembership() async throws {
@@ -76,6 +104,30 @@
       await owner.checkMembership()
       #expect(owner.roster == nil && owner.liveMembership == nil)
       #expect(owner.sharingStatus(live: live).value == "Practice · Not sharing · Not started")
+    }
+  }
+
+  extension PracticeLiveSyncTests {
+    @Test func successfulCatchUpRechecksOfflineMembership() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let probe = ListenerProbe()
+      let live = PracticeLiveSync { _, _ in probe }
+      let owner = makeFlow(live, directory: directory, user: UUID())
+      owner.startCreate()
+      await owner.submit(name: "Robin")
+      let member = try #require(owner.liveMembership)
+      owner.membershipFailure = .check(.offline)
+      probe.status = .failure(.offline)
+      await live.start(flow: owner, member: member)
+      try await wait { live.diagnostics?.lastErrorCode == "offline" && probe.callbacks != nil }
+      #expect(owner.sharingStatus(live: live).retry == .membership)
+      probe.status = .success(.owner)
+      let callbacks = try #require(probe.callbacks)
+      try await callbacks.subscribed(SyncScope(accountID: member.user, logID: member.log))
+      try await wait { owner.sharingStatus(live: live).reportState == .synced }
+      #expect(owner.membershipFailure == nil && owner.liveMembership == member)
+      await live.stop()
     }
   }
 #endif

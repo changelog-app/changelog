@@ -78,16 +78,14 @@ public struct SharingStatus: Equatable, Sendable {
       return SyncPolicy.realDataEnabled
         ? Summary("This iPhone only", "Sync off", .off)
         : Summary("Not sharing", "Not started", .off)
-    case .redeemedUnresolved, .active: break
+    case .redeemedUnresolved:
+      return Summary(relationship(roster, offline: false) ?? "Shared log", "Finish setup")
+    case .active: break
     }
 
-    let errorCode = phase == .active ? (failure?.rawValue ?? report?.lastErrorCode) : nil
+    let errorCode = failure?.rawValue ?? report?.lastErrorCode
     let offline = errorCode == SyncFailure.offline.rawValue
-    let relationship = relationship(roster, offline: offline)
-    if phase == .redeemedUnresolved {
-      return Summary(relationship ?? "Shared log", "Finish setup")
-    }
-    guard let relationship else {
+    guard let relationship = relationship(roster, offline: offline) else {
       return Summary("Shared log", offline ? "Offline" : "Checking caregivers…", retry: .roster)
     }
     if offline { return Summary(relationship, "Offline", retry: .pass) }

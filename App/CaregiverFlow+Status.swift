@@ -2,6 +2,13 @@ import Core
 import Foundation
 
 extension CaregiverFlow {
+  enum MembershipFailure: Equatable {
+    case check(SyncFailure)
+    case offlineRoster
+
+    var offline: Bool { self == .offlineRoster || self == .check(.offline) }
+  }
+
   var sharingRoster: [SharingStatus.Member]? {
     guard !accountChanged else { return nil }
     return roster?.map {
@@ -12,7 +19,7 @@ extension CaregiverFlow {
   func sharingStatus(live: PracticeLiveSync) -> SharingStatus {
     SharingStatus(
       phase: sharingPhase, roster: sharingRoster, diagnostics: live.diagnostics(for: self),
-      failure: membershipFailure)
+      failure: membershipFailure == .offlineRoster ? .offline : nil)
   }
 
   var sharingPhase: SharingStatus.Phase {
@@ -26,8 +33,7 @@ extension CaregiverFlow {
     }
     if sharingEnded { return .ended }
     if let membershipFailure {
-      // A verified local enrollment can open offline before recovery reaches the server.
-      if membershipFailure == .offline, liveMembership != nil { return .active }
+      if membershipFailure == .offlineRoster, liveMembership != nil { return .active }
       return .checkFailed
     }
     if case .opening = page { return .opening }
@@ -62,7 +68,13 @@ extension CaregiverFlow {
         throw MembershipError.invalidName
       } catch {
         if self.currentUser == user {
-          self.membershipFailure = SyncFailure.classify(error)
+          let failure = SyncFailure.classify(error)
+          // A cached enrollment can open offline before the first server reply.
+          if failure == .offline, case .opening = self.page, self.liveMembership != nil {
+            self.membershipFailure = .offlineRoster
+          } else {
+            self.membershipFailure = .check(failure)
+          }
         }
         throw error
       }

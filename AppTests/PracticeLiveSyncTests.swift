@@ -298,7 +298,7 @@ import Testing
       return flow
     }
 
-    private func makeFlow(_ live: PracticeLiveSync, directory: URL, user: UUID) -> CaregiverFlow {
+    func makeFlow(_ live: PracticeLiveSync, directory: URL, user: UUID) -> CaregiverFlow {
       let account = SessionAccountService(
         state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
         cleanup: { _ in await live.stop() })
@@ -317,7 +317,7 @@ import Testing
         line: #require(String(data: bytes, encoding: .utf8)))
     }
 
-    private func wait(until ready: () -> Bool) async throws {
+    func wait(until ready: () -> Bool) async throws {
       let end = ContinuousClock.now.advanced(by: .seconds(5))
       while !ready() && ContinuousClock.now < end {
         try await Task.sleep(for: .milliseconds(5))
@@ -327,7 +327,7 @@ import Testing
   }
 
   @MainActor
-  private final class ListenerProbe: PracticeListeningTransport {
+  final class ListenerProbe: PracticeListeningTransport {
     struct Callbacks {
       let subscribed: @Sendable (SyncScope) async throws -> Void
       let insert: @Sendable (SyncScope, SyncRow) async throws -> Void

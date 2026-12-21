@@ -203,7 +203,7 @@ extension PracticeLiveSync {
         await reload(session)
         if current(session), !Task.isCancelled, !result.catchUpFailed {
           _ = try? await publishWidget(session)
-          if current(session), flow?.membershipFailure == .offline {
+          if current(session), flow?.membershipFailure?.offline == true {
             await Task { if current(session) { await flow?.checkMembership() } }.value
           }
         }

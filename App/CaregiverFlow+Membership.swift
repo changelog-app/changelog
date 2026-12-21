@@ -165,7 +165,7 @@ extension CaregiverFlow {
       try check(scope)
       guard revision == start, record == old, endedMembership != binding(scope, old) else { return }
       if eligibleMembership != nil, SyncFailure.classify(error) == .offline {
-        membershipFailure = .offline
+        membershipFailure = .offlineRoster
         return
       }
       roster = nil
@@ -228,7 +228,7 @@ extension CaregiverFlow {
       if unchanged(), message == failure { message = nil }
     } catch {
       if unchanged() {
-        membershipFailure = SyncFailure.classify(error)
+        membershipFailure = .check(SyncFailure.classify(error))
         message = failure
       }
     }
