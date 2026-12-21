@@ -5,52 +5,103 @@ import VisionKit
 struct CaregiverScanner: View {
   let scanned: (String) -> Void
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.openURL) private var openURL
+  @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
-  @State private var ready = false
-  @State private var error: String?
+  @State private var camera = CaregiverCamera.checking
   @State private var finished = false
 
   var body: some View {
     NavigationStack {
       VStack(spacing: Pebble.Spacing.cardPaddingHorizontal) {
-        if let error {
-          ContentUnavailableView(error, systemImage: "qrcode.viewfinder")
-        } else if fakeScanner {
-          #if DEBUG && targetEnvironment(simulator)
-            Button("Scan practice invite") {
-              Task {
-                do { receive(try await CaregiverQA.scan()) } catch { unavailable() }
-              }
-            }
-            .accessibilityIdentifier("caregiverFakeScan")
-          #endif
-        } else if ready && scenePhase == .active {
-          Text("Point your camera at the invite code on your partner’s iPhone.")
-            .padding(.horizontal)
-          QRReader(receive: receive, unavailable: unavailable)
-        } else {
+        switch camera {
+        case .checking:
           ProgressView("Opening camera")
+        case .explain:
+          ContentUnavailableView {
+            Label("Scan your partner’s invite", systemImage: "qrcode.viewfinder")
+          } description: {
+            Text("Changelog uses the camera to read the invite code on your partner’s iPhone.")
+          } actions: {
+            Button("Continue", action: requestCamera)
+              .buttonStyle(.borderedProminent)
+              .accessibilityIdentifier("caregiverCameraContinue")
+          }
+        case .settings:
+          ContentUnavailableView {
+            Label("Camera access is off", systemImage: "camera")
+          } description: {
+            Text("Allow camera access in Settings to scan an invite.")
+          } actions: {
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+              Button("Open Settings") { openURL(url) }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("caregiverCameraSettings")
+            }
+          }
+        case .unavailable:
+          ContentUnavailableView(
+            "This iPhone can’t scan an invite right now.", systemImage: "qrcode.viewfinder")
+        case .ready:
+          reader
         }
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(palette.background.ignoresSafeArea())
       .navigationTitle("Scan invite")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
       }
-      .task {
-        guard !fakeScanner, DataScannerViewController.isSupported else {
-          if !fakeScanner { unavailable() }
-          return
+      .onChange(of: scenePhase, initial: true) { refreshCamera() }
+    }
+    .presentationBackground(palette.background)
+  }
+
+  @ViewBuilder private var reader: some View {
+    if fakeScanner {
+      #if DEBUG && targetEnvironment(simulator)
+        Button("Scan practice invite") {
+          Task {
+            do { receive(try await CaregiverQA.scan()) } catch { unavailable() }
+          }
         }
-        let allowed = await AVCaptureDevice.requestAccess(for: .video)
-        guard !Task.isCancelled else { return }
-        if allowed, DataScannerViewController.isAvailable {
-          ready = true
-        } else {
-          error =
-            allowed ? "Camera unavailable" : "Allow camera access in Settings to scan an invite."
+        .accessibilityIdentifier("caregiverFakeScan")
+      #endif
+    } else if scenePhase == .active {
+      Text("Point your camera at the invite code on your partner’s iPhone.")
+        .padding(.horizontal)
+      QRReader(receive: receive, unavailable: unavailable)
+    }
+  }
+
+  private func refreshCamera() {
+    #if DEBUG && targetEnvironment(simulator)
+      if fakeScanner {
+        guard camera == .checking else { return }
+        switch CaregiverQA.camera {
+        case "explain": camera = .explain
+        case "denied": camera = .settings
+        default: camera = .ready
         }
+        return
       }
+    #endif
+    camera.refresh(
+      active: scenePhase == .active, supported: DataScannerViewController.isSupported,
+      status: AVCaptureDevice.authorizationStatus(for: .video),
+      available: DataScannerViewController.isAvailable)
+  }
+
+  private func requestCamera() {
+    if fakeScanner {
+      camera = .ready
+      return
+    }
+    camera = .checking
+    Task {
+      _ = await AVCaptureDevice.requestAccess(for: .video)
+      refreshCamera()
     }
   }
 
@@ -69,7 +120,10 @@ struct CaregiverScanner: View {
     dismiss()
   }
 
-  private func unavailable() { error = "This iPhone can’t scan an invite right now." }
+  private func unavailable() {
+    guard camera == .ready else { return }
+    camera = .unavailable
+  }
 }
 
 private struct QRReader: UIViewControllerRepresentable {

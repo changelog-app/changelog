@@ -22,6 +22,8 @@
     private let makeJoinID: () -> UUID
     private let checkStatus: () throws -> Void
     private let checkRoster: @MainActor () async throws -> Void
+    var checkRecovery: () throws -> Void = {}
+    var didAccept: () throws -> Void = {}
     private var logs: [UUID: Log] = [:]
     private var invites: [String: (logID: UUID, expiresAt: Date)] = [:]
 
@@ -74,6 +76,7 @@
       }
 
       func recoverLog(caregiverID: UUID) throws -> RecoveredMembership? {
+        try hub.checkRecovery()
         let id = try caller()
         let matches = hub.logs.compactMap { logID, log -> RecoveredMembership? in
           guard !log.ended, log.practice == practice, let member = log.members[id],
@@ -135,6 +138,7 @@
         member.recoveryNonces.insert(caregiverID)
         hub.logs[logID]?.members[id] = member
         hub.invites.removeValue(forKey: code)
+        try hub.didAccept()
         return logID
       }
 

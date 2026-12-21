@@ -46,6 +46,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(settings.waitForExistence(timeout: Self.busyTimeout))
       XCTAssertEqual(settings.label, "Caregivers")
       XCTAssertEqual(settings.value as? String, value)
+      XCTAssertEqual(app.switches["settingsSyncSwitch"].value as? String, "1")
       add(try captureRow(settings, in: app, name: "settings-status-\(suffix)", palette: palette))
       app.terminate()
     }
@@ -89,42 +90,160 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func captureCaregivers(_ palette: Palette) throws -> [XCTAttachment] {
+    var shots = try ownerSetup(palette)
+    shots += try cameraDenied(palette)
+    shots += try confirmIdentity(palette)
+    shots += try guestSetup(palette)
+    return shots
+  }
+}
+
+extension QuickLogScreenshotTests {
+  @MainActor
+  private func ownerSetup(_ palette: Palette) throws -> [XCTAttachment] {
     let prefix = "caregiver-\(palette.rawValue)"
-    let owner = try openCaregivers(palette, role: "owner")
+    let owner = try openCaregivers(
+      palette, role: "owner", signedOut: true,
+      extra: ["-qaInviteExpires", "YES", "-qaDelayPeer", "YES"])
     let scroll = owner.scrollViews.firstMatch
     let join = owner.buttons["caregiverJoin"]
     XCTAssertTrue(join.waitForExistence(timeout: 10))
     XCTAssertTrue(settled(join))
     XCTAssertTrue(join.isHittable)
-    XCTAssertTrue(owner.buttons["caregiverCreate"].isHittable)
+    XCTAssertEqual(join.label, "Scan an invite")
+    XCTAssertEqual(join.value as? String, "I have a code")
+    let create = owner.buttons["caregiverCreate"]
+    XCTAssertTrue(create.isHittable)
+    XCTAssertEqual(create.label, "Start a practice log")
+    XCTAssertEqual(create.value as? String, "I’ll show the code")
     let home = try capture(owner, scroll: scroll, named: "\(prefix)-home", palette: palette)
-    for id in ["caregiverCreate", "caregiverSubmit", "caregiverInvite"] {
-      let button = owner.buttons[id]
-      for _ in 0..<4 where !button.isHittable { drag(scroll, from: 0.72, to: 0.38) }
-      tapWhenEnabled(button)
-    }
+    tapWhenEnabled(create)
+    let signIn = element("accountSignIn", in: owner)
+    XCTAssertTrue(signIn.waitForExistence(timeout: 10))
+    let login = try captureRow(signIn, in: owner, name: "\(prefix)-signin", palette: palette)
+    tapWhenEnabled(signIn)
+    let upload = element("caregiverUpload", in: owner)
+    waitForLabel(
+      upload, "Only new practice entries upload. Entries already on this iPhone stay here.",
+      in: owner)
+    let submit = owner.buttons["caregiverSubmit"]
+    XCTAssertLessThanOrEqual(upload.frame.maxY, submit.frame.minY)
+    let profile = try captureRow(submit, in: owner, name: "\(prefix)-create", palette: palette)
+    tapWhenEnabled(submit)
+    return try [home, login, profile] + captureInvite(owner, palette: palette)
+  }
+
+  @MainActor
+  private func captureInvite(_ owner: XCUIApplication, palette: Palette) throws -> [XCTAttachment] {
+    let prefix = "caregiver-\(palette.rawValue)"
+    let scroll = owner.scrollViews.firstMatch
+    let start = owner.buttons["caregiverInvite"]
+    XCTAssertTrue(start.waitForExistence(timeout: Self.busyTimeout))
+    for _ in 0..<4 where !start.isHittable { drag(scroll, from: 0.72, to: 0.38) }
+    tapWhenEnabled(start)
+    let show = owner.buttons["caregiverShowCode"]
+    XCTAssertTrue(show.waitForExistence(timeout: 10))
+    let warning = element("caregiverDisclosure", in: owner)
+    XCTAssertTrue(warning.label.contains("read this log immediately"))
+    XCTAssertLessThanOrEqual(warning.frame.maxY, show.frame.minY)
     let code = element("caregiverQR", in: owner)
+    XCTAssertFalse(code.exists)
+    let disclosure = try captureRow(show, in: owner, name: "\(prefix)-disclosure", palette: palette)
+    tapWhenEnabled(show)
+    XCTAssertTrue(element("caregiverExpired", in: owner).waitForExistence(timeout: 10))
+    XCTAssertFalse(code.exists)
+    let renew = owner.buttons["caregiverNewCode"]
+    XCTAssertEqual(renew.label, "Show a new code")
+    let expired = try captureRow(renew, in: owner, name: "\(prefix)-expired", palette: palette)
+    tapWhenEnabled(renew)
     XCTAssertTrue(code.waitForExistence(timeout: 10))
     let invite = try captureRow(code, in: owner, name: "\(prefix)-invite", palette: palette)
     XCTAssertTrue(owner.frame.contains(code.frame))
 
-    let refresh = owner.buttons["caregiverRefresh"]
-    for _ in 0..<4 where !refresh.isHittable { drag(scroll, from: 0.72, to: 0.38) }
-    tapWhenEnabled(refresh)
     let remove = owner.buttons["caregiverRemove"]
     waitForLabel(remove, "Remove Partner", in: owner)
     waitForLabel(element("caregiverMemberSelf", in: owner), "Caregiver (You), Owner", in: owner)
     waitForLabel(element("caregiverMemberPeer", in: owner), "Partner, Partner", in: owner)
-    for _ in 0..<4 where !remove.isHittable { drag(scroll, from: 0.38, to: 0.72) }
-    XCTAssertTrue(remove.isHittable)
     XCTAssertFalse(code.exists)
-    let members = try capture(owner, scroll: scroll, named: "\(prefix)-members", palette: palette)
+    XCTAssertTrue(start.exists)
+    let members = try captureRow(remove, in: owner, name: "\(prefix)-members", palette: palette)
     owner.terminate()
+    return [disclosure, expired, invite, members]
+  }
 
-    let guest = try openCaregivers(palette, role: "join")
-    for id in ["caregiverJoin", "caregiverFakeScan", "caregiverSubmit"] {
-      tapWhenEnabled(guest.buttons[id])
-    }
+  @MainActor
+  private func cameraDenied(_ palette: Palette) throws -> [XCTAttachment] {
+    let app = try openCaregivers(palette, role: "join", extra: ["-qaCamera", "denied"])
+    tapWhenEnabled(app.buttons["caregiverJoin"])
+    let settings = app.buttons["caregiverCameraSettings"]
+    waitForLabel(settings, "Open Settings", in: app)
+    XCTAssertTrue(settled(settings))
+    XCTAssertTrue(settings.isHittable)
+    let shot = try capture(
+      app, scroll: app, named: "caregiver-\(palette.rawValue)-denied", palette: palette)
+    app.terminate()
+    return [shot]
+  }
+
+  @MainActor
+  private func confirmIdentity(_ palette: Palette) throws -> [XCTAttachment] {
+    let prefix = "caregiver-\(palette.rawValue)"
+    let app = try openCaregivers(
+      palette, role: "join", extra: ["-qaInvalidScan", "YES", "-qaSameAccount", "YES"])
+    tapWhenEnabled(app.buttons["caregiverJoin"])
+    tapWhenEnabled(app.buttons["caregiverFakeScan"])
+    let retry = app.buttons["caregiverScanAgain"]
+    waitForLabel(retry, "Scan again", in: app)
+    XCTAssertTrue(element("caregiverError", in: app).label.contains("Ask your partner"))
+    XCTAssertFalse(app.buttons["caregiverSubmit"].exists)
+    let invalid = try captureRow(retry, in: app, name: "\(prefix)-invalid", palette: palette)
+    tapWhenEnabled(retry)
+    tapWhenEnabled(app.buttons["caregiverFakeScan"])
+    let submit = app.buttons["caregiverSubmit"]
+    waitForLabel(submit, "Join as Sage", in: app)
+    XCTAssertFalse(app.textFields["caregiverName"].exists)
+    let confirm = try captureRow(submit, in: app, name: "\(prefix)-confirm", palette: palette)
+    app.terminate()
+    return [invalid, confirm]
+  }
+
+  @MainActor
+  private func guestSetup(_ palette: Palette) throws -> [XCTAttachment] {
+    let prefix = "caregiver-\(palette.rawValue)"
+    let guest = try caregiverSettings(
+      palette, role: "join", signedOut: true, extra: ["-qaCamera", "explain"])
+    let toggle = guest.switches["settingsSyncSwitch"]
+    waitForLabel(toggle, "Sync practice entries", in: guest)
+    XCTAssertEqual(toggle.value as? String, "0")
+    let settings = try captureRow(toggle, in: guest, name: "\(prefix)-switch", palette: palette)
+    tapWhenEnabled(toggle)
+    XCTAssertTrue(guest.navigationBars["Account"].waitForExistence(timeout: 10))
+    let signIn = element("accountSignIn", in: guest)
+    XCTAssertTrue(signIn.waitForExistence(timeout: 10))
+    for _ in 0..<4 where !signIn.isHittable { guest.scrollViews.firstMatch.swipeUp() }
+    tapWhenEnabled(signIn)
+    XCTAssertTrue(guest.navigationBars["Caregivers"].waitForExistence(timeout: 10))
+    tapWhenEnabled(guest.buttons["caregiverJoin"])
+    let request = guest.buttons["caregiverCameraContinue"]
+    XCTAssertTrue(request.waitForExistence(timeout: 10))
+    XCTAssertTrue(settled(request))
+    let camera = try capture(guest, scroll: guest, named: "\(prefix)-camera", palette: palette)
+    tapWhenEnabled(request)
+    let scan = guest.buttons["caregiverFakeScan"]
+    XCTAssertTrue(scan.waitForExistence(timeout: 10))
+    XCTAssertTrue(settled(scan))
+    let scanner = try capture(guest, scroll: guest, named: "\(prefix)-scan", palette: palette)
+    tapWhenEnabled(scan)
+    XCTAssertTrue(guest.textFields["caregiverName"].waitForExistence(timeout: 10))
+    let submit = guest.buttons["caregiverSubmit"]
+    let join = try captureRow(submit, in: guest, name: "\(prefix)-join", palette: palette)
+    tapWhenEnabled(submit)
+    return try [settings, camera, scanner, join] + finishGuest(guest, palette: palette)
+  }
+
+  @MainActor
+  private func finishGuest(_ guest: XCUIApplication, palette: Palette) throws -> [XCTAttachment] {
+    let prefix = "caregiver-\(palette.rawValue)"
     XCTAssertTrue(guest.buttons["caregiverAdd"].waitForExistence(timeout: 10))
     XCTAssertTrue(guest.buttons["caregiverArchive"].isHittable)
     let choice = try capture(
@@ -138,23 +257,32 @@ extension QuickLogScreenshotTests {
     let partnerMembers = try capture(
       guest, scroll: guest.scrollViews.firstMatch, named: "\(prefix)-partner-members",
       palette: palette)
-    return [home, invite, members, choice, partnerMembers]
+    return [choice, partnerMembers]
   }
 
   @MainActor
   private func openCaregivers(
-    _ palette: Palette, role: String, extra: [String] = []
+    _ palette: Palette, role: String, signedOut: Bool = false, extra: [String] = []
+  ) throws -> XCUIApplication {
+    let app = try caregiverSettings(palette, role: role, signedOut: signedOut, extra: extra)
+    let link = app.buttons["settingsCaregivers"]
+    for _ in 0..<4 where !link.isHittable { app.scrollViews["settingsScroll"].swipeUp() }
+    tapWhenEnabled(link)
+    return app
+  }
+
+  @MainActor
+  private func caregiverSettings(
+    _ palette: Palette, role: String, signedOut: Bool, extra: [String]
   ) throws -> XCUIApplication {
     let app = try launchOnFreshSimulator(
       palette,
       arguments: [
-        "-qaJournal", UUID().uuidString, "-qaCaregivers", role, "--fake-account-signed-in",
+        "-qaJournal", UUID().uuidString, "-qaCaregivers", role,
+        signedOut ? "--fake-account-signed-out" : "--fake-account-signed-in",
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       ] + extra)
     tapWhenEnabled(app.buttons["settings"])
-    let link = app.buttons["settingsCaregivers"]
-    for _ in 0..<4 where !link.isHittable { app.scrollViews["settingsScroll"].swipeUp() }
-    tapWhenEnabled(link)
     return app
   }
 }

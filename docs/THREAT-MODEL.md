@@ -191,7 +191,8 @@ proof of enforcement.
 - Invites: the camera reads a code in person. The QR contains no link, journal
   data or account identifier. Keep the code in memory and out of diagnostics.
   Anyone who sees an unused, unexpired QR can sign in with Apple, join
-  immediately and read the log without owner approval. Redemption checks the
+  immediately and read the log without owner approval. Explain this before
+  the owner taps Show code. Redemption checks the
   practice flag. Codes expire after ten minutes and work once. Owner Remove
   stops future access on every device for that member. It cannot undo a read.
   Migration activates existing requests. A `pending` status grants no access.

@@ -135,8 +135,16 @@ extension CaregiversScreen {
     case .ended: share(ended: true)
     case .create: profile(joining: false)
     case .checkingInvite, .join: profile(joining: true)
+    case .unusableInvite:
+      SettingsTray(title: "Invite") {
+        settingsButton("Scan again", symbol: "qrcode.viewfinder") { scanner = true }
+          .accessibilityIdentifier("caregiverScanAgain")
+        settingsButton("Cancel", symbol: "xmark") { flow.cancelProfile() }
+      }
     case .owner:
-      owner
+      CaregiverOwnerInvite(flow: flow)
+        .id(flow.enrollment)
+      membersTray
     case .choice(let summary):
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         SettingsTray(title: "Entries on this iPhone") {
@@ -187,13 +195,16 @@ extension CaregiversScreen {
 
   private func share(ended: Bool) -> some View {
     let create =
-      SyncPolicy.realDataEnabled ? "Create a shared log" : "Try sharing with practice entries"
+      SyncPolicy.realDataEnabled ? "Create a shared log" : "Start a practice log"
     return SettingsTray(title: "Share") {
       if ended {
         heading("Sharing ended. Entries stay on this iPhone.", "iphone", "caregiverSharingEnded")
         joinButton
       }
-      settingsButton(ended ? "Start a new shared log" : create, symbol: "person.2.badge.plus") {
+      settingsButton(
+        ended ? "Start a new shared log" : create, symbol: "person.2.badge.plus",
+        subtitle: "I’ll show the code"
+      ) {
         name = "Caregiver"
         flow.startCreate()
       }
@@ -203,9 +214,12 @@ extension CaregiversScreen {
   }
 
   private var joinButton: some View {
-    settingsButton("Join a partner’s log", symbol: "qrcode.viewfinder") { scanner = true }
-      .accessibilityHint("Scan a new invite")
-      .accessibilityIdentifier("caregiverJoin")
+    settingsButton(
+      SyncPolicy.realDataEnabled || flow.sharingEnded ? "Join a partner’s log" : "Scan an invite",
+      symbol: "qrcode.viewfinder", subtitle: "I have a code"
+    ) { scanner = true }
+    .accessibilityHint("Scan a new invite")
+    .accessibilityIdentifier("caregiverJoin")
   }
 
   @ViewBuilder private func profile(joining: Bool) -> some View {
@@ -233,11 +247,14 @@ extension CaregiversScreen {
             .onSubmit { editingName = false }
         }
         SettingsFootnote { Text("Use 1 to 40 characters. A nickname is fine.") }
+        if !joining { uploadNotice }
       }
     }
     SettingsTray(title: "Shared log") {
       if flow.account.state == .signedIn {
-        if case .checkingInvite = flow.page {
+        if flow.membershipFailure != nil {
+          SettingsRow(title: "Retry the sharing check above to continue.", symbol: "arrow.up") {}
+        } else if case .checkingInvite = flow.page {
           if !flow.busy { refreshButton }
         } else if case .join(let existing?) = flow.page {
           action("Join as \(existing)", "person.badge.plus", "caregiverSubmit") {
@@ -266,17 +283,15 @@ extension CaregiversScreen {
     (1...40).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count)
   }
 
-  @ViewBuilder private var owner: some View {
-    SettingsTray(title: "Shared log") {
-      heading("You own this log.", "person.crop.circle", "caregiverOwner")
-      if flow.invite == nil {
-        action("Invite partner", "qrcode", "caregiverInvite") { await flow.makeInvite() }
-      }
+  private var uploadNotice: some View {
+    SettingsFootnote {
+      Text(
+        SyncPolicy.realDataEnabled
+          ? "Your existing and new journal entries will upload to the shared log."
+          : "Only new practice entries upload. Entries already on this iPhone stay here."
+      )
+      .accessibilityIdentifier("caregiverUpload")
     }
-    if let invite = flow.invite {
-      CaregiverInviteCode(invite: invite) { Task { await flow.makeInvite() } }
-    }
-    membersTray
   }
 
   @ViewBuilder private var membersTray: some View {

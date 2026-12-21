@@ -1,4 +1,5 @@
 import AuthenticationServices
+import Core
 import SwiftUI
 
 struct SettingsPage<Content: View>: View {
@@ -29,6 +30,7 @@ struct SettingsPage<Content: View>: View {
 struct AccountScreen: View {
   let account: any AccountService
   @Binding var busy: Bool
+  var onSignIn: ((Bool) async -> Void)?
   @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
   private typealias Size = Pebble.Size.SettingsGroup
@@ -94,8 +96,10 @@ struct AccountScreen: View {
   private var accountInfo: some View {
     SettingsTray(title: "What an account does") {
       SettingsRow(
-        title: "Needed for sharing, later", symbol: "person.2",
-        subtitle: "Sharing the log with a partner comes in a later update."
+        title: "Share with a partner", symbol: "person.2",
+        subtitle: SyncPolicy.realDataEnabled
+          ? "Sign in to create or join a shared log."
+          : "Sign in to create or join a practice log. Today stays private."
       ) {}
       .accessibilityElement(children: .combine)
       SettingsRow(
@@ -208,6 +212,7 @@ struct AccountScreen: View {
         notice = action.failure
       }
       if notice?.kind == .failure { failureCount += 1 }
+      if case .signIn = action { await onSignIn?(notice == nil && account.state == .signedIn) }
       busy = false
       busyLabel = nil
       withAnimation(mode.isStill(reduceMotion: reduceMotion) ? nil : .easeOut(duration: 0.2)) {
@@ -237,9 +242,11 @@ private struct AccountStatusSection: View {
     case .notConfigured:
       "This build can't sign in. You can keep logging. Your journal is saved on this iPhone."
     case .signedOut:
-      "You can log without an account. Signing in doesn't upload entries or turn on sharing yet."
+      "You can log without an account. Signing in lets you set up sharing or resume a shared log."
     case .signedIn:
-      "Sharing with a partner comes in a later update. Until then, your entries stay on this iPhone."
+      SyncPolicy.realDataEnabled
+        ? "Open Caregivers in Settings to manage sharing."
+        : "Open Caregivers in Settings to manage your practice log. Today stays private."
     case .deletionRecovery(true, _, _): "Finish clearing account data from this iPhone."
     case .deletionRecovery(false, _, true):
       "Changelog didn't hear back from the server. You can try again or sign out on this iPhone."

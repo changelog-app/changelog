@@ -172,13 +172,15 @@ private struct SettingsActionStyle: ButtonStyle {
 }
 
 @MainActor func settingsButton(
-  _ title: String, symbol: String, destructive: Bool = false, action: @escaping () -> Void
+  _ title: String, symbol: String, subtitle: String? = nil, destructive: Bool = false,
+  action: @escaping () -> Void
 ) -> some View {
   Button(role: destructive ? .destructive : nil, action: action) {
-    SettingsRow(title: "\(title)", symbol: symbol, destructive: destructive) {}
+    SettingsRow(title: "\(title)", symbol: symbol, subtitle: subtitle, destructive: destructive) {}
   }
   .buttonStyle(SettingsActionStyle())
   .accessibilityLabel(title)
+  .accessibilityValue(subtitle ?? "")
 }
 
 struct SettingsFootnote<Content: View>: View {

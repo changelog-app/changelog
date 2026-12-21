@@ -171,10 +171,13 @@ targets:
       - App/AccountJournalFiles.swift
       - App/AccountService.swift
       - App/BackupFiles.swift
+      - App/CaregiverCamera.swift
       - App/CaregiverFlow.swift
+      - App/CaregiverFlow+Invite.swift
       - App/CaregiverFlow+Membership.swift
       - App/CaregiverFlow+Live.swift
       - App/CaregiverFlow+Push.swift
+      - App/CaregiverFlow+Setup.swift
       - App/CaregiverFlow+Status.swift
       - App/CaregiverIdentity.swift
       - App/CaregiverMembershipRecord.swift
@@ -203,6 +206,7 @@ targets:
       - App/QuickLogStore+Estimate.swift
       - App/QuickLogStore+Loading.swift
       - App/SettingsPreferences.swift
+      - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
       - App/SyntheticWidget.swift
       - App/SyncConfig.swift
