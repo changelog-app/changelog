@@ -1,0 +1,53 @@
+/* Real app chrome for HTML mockups (owner 2026-12-21, ADR 0020).
+   Geometry measured from main CI screenshots (402×874 pt, 1206×2622 px); docs/design/designer.md explains use.
+   Backdrops come from docs/design/mockups/baseline/ (scripts/design/baseline.py, gitignored, refreshed per session).
+   Set the screenshot on .phone, relative to THIS file (CSS resolves var() urls here), same from every round folder:
+   <div class="phone" style="--real: url(baseline/quick-log-light-idle.png)"> */
+
+.phone { position: relative; width: 402px; height: 874px; overflow: hidden; background: var(--background); }
+
+/* Real pixels: whole screen, or just its top chrome (status bar + nav row) and glass tab bar. */
+.real-full, .real-top, .real-tabs {
+  position: absolute; left: 0; width: 402px; z-index: 1;
+  background: var(--real) 0 0 / 402px 874px no-repeat;
+}
+.real-full { top: 0; height: 874px; z-index: 0; }
+.real-top { top: 0; height: 116px; }
+.real-tabs { top: 778px; height: 96px; background-position: 0 -778px; }
+
+/* New screen: your content between the real top chrome and the real tab bar. */
+.content { position: absolute; top: 116px; left: 0; width: 402px; height: 662px; overflow: hidden; z-index: 0; }
+
+/* Replace the nav title ("Today") between the real gear and + buttons. */
+.nav-title {
+  position: absolute; top: 64px; left: 66px; width: 270px; height: 40px; z-index: 2;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--background); color: var(--text-primary); font: 600 17px/22px var(--font-text);
+}
+
+/* Sheet over a real screen: dim, then an inset sheet. Set --sheet-top to fit the content (Bottle sheet: 264px). */
+.dim { position: absolute; inset: 0; z-index: 3; background: rgba(0, 0, 0, 0.2); }
+.light { --sheet-title: #000000; }
+.dark, .night { --sheet-title: #FFFFFF; }
+.sheet {
+  position: absolute; left: 8px; right: 8px; bottom: 8px; top: var(--sheet-top, 264px); z-index: 4;
+  overflow: hidden; border-radius: 40px 40px 48px 48px; background: var(--sheet-background);
+}
+.sheet-grabber {
+  position: absolute; top: 6px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px;
+  background: var(--text-secondary); opacity: 0.35;
+}
+.sheet-close {
+  position: absolute; top: 14px; left: 20px; width: 44px; height: 44px; border-radius: 50%;
+  background: var(--surface-raised); box-shadow: 0 1px 3px rgba(90, 60, 40, 0.18);
+}
+.sheet-close::before, .sheet-close::after {
+  content: ""; position: absolute; top: 21px; left: 13px; width: 18px; height: 2px; border-radius: 1px;
+  background: var(--sheet-title); transform: rotate(45deg);
+}
+.sheet-close::after { transform: rotate(-45deg); }
+.sheet-title {
+  position: absolute; top: 25px; left: 72px; right: 72px; text-align: center;
+  color: var(--sheet-title); font: 600 17px/22px var(--font-text);
+}
+.sheet-body { position: absolute; top: 72px; left: 0; right: 0; bottom: 0; padding: 0 16px; overflow: hidden; }

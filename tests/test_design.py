@@ -34,9 +34,13 @@ def font_binary(name, head, tail=b""):
     return bool(FONT_EXT.search(name)) or head[:4] in FONT_MAGIC or tail[:4] == b"koly"
 
 
-def manifest(k=1, variants=2):
+MAIN_SHA, RUN = "e" * 40, 700
+
+
+def manifest(k=1, variants=2, baseline=None):
     return json.dumps({"round": k, "changes": "First round.", "variants": [
-        {"title": f"Variant {i}", "images": [f"v{i}-light.png", f"v{i}-night.png"]} for i in range(1, variants + 1)]})
+        {"title": f"Variant {i}", "images": [f"v{i}-light.png", f"v{i}-night.png"]} for i in range(1, variants + 1)],
+        "baseline": baseline or {"run": RUN, "sha": MAIN_SHA, "created_at": "2026-12-21T08:11:45Z", "images": 203}})
 
 
 class Hub:
@@ -46,6 +50,9 @@ class Hub:
         self.stamp, self.next_id = 0, 9000
         self.issues, self.comments, self.pulls, self.files, self.timelines, self.contents = {}, {}, {}, {}, {}, {}
         self.blockers, self.writes = {}, []
+        self.runs = {RUN: {"id": RUN, "head_branch": "main", "path": ".github/workflows/ci.yml", "conclusion": "success",
+                           "head_sha": MAIN_SHA, "created_at": "2026-12-21T08:11:45Z"}}
+        self.newest_run = RUN
         self.issue(79, user=BOT, title="Decisions")
 
     def now(self):
@@ -96,6 +103,10 @@ class Hub:
             return [p for p in self.pulls.values() if p["state"] == "open"]
         if path == "issues?state=open&labels=factory%3Adesign&per_page=100":
             return [i for i in self.issues.values() if i["state"] == "open" and d.TASK in self.labels(i["number"])]
+        if m := re.fullmatch(r"actions/runs/(\d+)", path):
+            return self.runs[int(m[1])]
+        if path == "actions/artifacts?name=quick-log-screenshots&per_page=20":
+            return {"artifacts": [{"expired": False, "workflow_run": {"id": self.newest_run, "head_branch": "main"}}]}
         if m := re.fullmatch(r"issues/(\d+)", path):
             return self.issues[int(m[1])]
         if m := re.fullmatch(r"issues/(\d+)/comments\?per_page=100", path):
@@ -198,6 +209,8 @@ class DesignTests(unittest.TestCase):
         found = self.posted()
         body = found["body"]
         self.assertIn("Design round 1 is ready. What changed: First round.", body)
+        self.assertIn("Drawn on the real app from main eeeeeee (2026-12-21).", body)
+        self.assertNotIn("changed since", body)
         self.assertIn(f'<img src="https://raw.githubusercontent.com/{REPO}/{SHA}/{FOLDER}/v2-night.png" width="180"', body)
         self.assertIn("reply `approved 2` with its number", body)
         pings = [c["body"] for c in self.hub.comments[79]]
@@ -208,6 +221,34 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(len(self.hub.comments[79]), 1)
         self.assertEqual(d.binding(self.hub.comments[12]), (11, 10))
         self.assertEqual(sum("factory-design-pr:v1" in c["body"] for c in self.hub.comments[12]), 1)
+
+    def test_round_names_its_real_app_baseline_and_flags_a_stale_one(self):
+        # Owner on #528: "the title/chrome does not resemble the real app". Rounds are drawn on main CI screenshots.
+        self.started()
+        self.hub.newest_run = RUN + 5
+        self.hub.pull(12, 11, rounds={1: manifest()})
+        self.reconcile()
+        body = next(c["body"] for c in self.hub.comments[10] if "factory-design-round:v1" in c["body"])
+        self.assertIn("The app's screens changed since; the next round redraws on the newest ones.", body)
+        self.hub.add_round(12, 2, manifest(k=2, baseline="unavailable"))
+        self.reconcile()
+        body = [c["body"] for c in self.hub.comments[10] if "factory-design-round:v1" in c["body"]][-1]
+        self.assertIn("Not drawn on real app screens: none were available this round.", body)
+
+    def test_a_baseline_that_is_not_a_green_main_run_asks_for_a_fix(self):
+        self.started()
+        self.hub.runs[RUN + 1] = self.hub.runs[RUN] | {"id": RUN + 1, "head_branch": "feat/x"}
+        for source in ({"run": RUN + 1, "sha": MAIN_SHA}, {"run": RUN, "sha": "f" * 40}, {"run": "700", "sha": MAIN_SHA},
+                       {"sha": MAIN_SHA}, "none"):
+            with self.subTest(source=source):
+                self.hub.comments[12] = []
+                self.hub.pull(12, 11, rounds={1: manifest(baseline=source)})
+                self.assertEqual([a for a in self.reconcile() if a["kind"] == "fix"],
+                                 [{"kind": "fix", "pr": 12, "sha": SHA, "code": "bad_baseline"}])
+        self.assertFalse(any("factory-design-round:v1" in c["body"] for c in self.hub.comments[10]))
+        with self.assertRaises(d.Invalid) as error:
+            d.manifest(json.dumps({k: v for k, v in json.loads(manifest()).items() if k != "baseline"}), 1, FOLDER, set())
+        self.assertEqual(str(error.exception), "bad_keys")
 
     def test_round_waits_for_the_session_and_a_bad_manifest_asks_for_one_fix_per_head(self):
         self.started()
@@ -490,6 +531,40 @@ class RenderTests(unittest.TestCase):
             if font_binary(name, head, tail):
                 found.append(name)
         self.assertEqual(found, [], "Font binaries must not be committed (ADR 0020).")
+
+    def test_baseline_takes_the_newest_green_main_run_with_every_screenshot_artifact(self):
+        from scripts.design import baseline
+
+        def artifact(n, run, branch="main", expired=False):
+            return {"id": n, "expired": expired, "workflow_run": {"id": run, "head_branch": branch}}
+        lists = {"quick-log-screenshots": [artifact(1, 905, "feat/x"), artifact(2, 904), artifact(3, 903), artifact(4, 902)],
+                 "quick-log-screenshots-screens": [artifact(5, 904), artifact(6, 903, expired=True), artifact(7, 902),
+                                                   artifact(8, 905, "feat/x")]}
+        runs = {904: "failure", 902: "success"}
+
+        def gh(path, raw=False):
+            if m := re.fullmatch(r"repos/x/y/actions/artifacts\?name=([a-z-]+)&per_page=50", path):
+                return {"artifacts": lists[m[1]]}
+            run = int(path.rsplit("/", 1)[1])
+            return {"id": run, "conclusion": runs[run], "head_branch": "main", "path": ".github/workflows/ci.yml",
+                    "head_sha": "e" * 40, "created_at": "t"}
+
+        with patch.object(baseline, "gh", side_effect=gh):
+            run, ids = baseline.newest("x/y")
+        self.assertEqual((run["id"], ids), (902, {"quick-log-screenshots": 4, "quick-log-screenshots-screens": 7}))
+        self.assertIn("/docs/design/mockups/baseline/", subprocess.run(
+            ["git", "check-ignore", "-v", "docs/design/mockups/baseline/SOURCE.json"], cwd=ROOT,
+            capture_output=True, text=True).stdout)
+
+    def test_renderer_refuses_a_missing_real_app_screenshot(self):
+        from scripts.design import render
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "x.html"
+            page.write_text('<div class="phone" style="--real: url(baseline/no-such-screen.png)"></div>')
+            with self.assertRaises(SystemExit) as stop:
+                render.render(page, (402, 874), "chrome-not-needed", True)
+        self.assertIn("no-such-screen.png", str(stop.exception))
 
     def test_renderer_refuses_network_loads_and_stamps_the_fallback(self):
         from scripts.design import render

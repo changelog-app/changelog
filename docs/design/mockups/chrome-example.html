@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Real app chrome kit example (ADR 0020): a sheet over the real Today screen. Synthetic content only.
+     Needs scripts/design/baseline.py; render: python3 scripts/design/render.py docs/design/mockups/chrome-example.html -->
+<html class="light" lang="en">
+<meta charset="utf-8">
+<link rel="stylesheet" href="pebble.css">
+<link rel="stylesheet" href="chrome.css">
+<style>
+  .tray { background: var(--surface-recessed); border-radius: var(--radius-tray); padding: 16px 18px; }
+  .row { display: flex; justify-content: space-between; font: 400 17px/22px var(--font-text); padding: 10px 0; }
+  .row + .row { border-top: 1px solid var(--separator); }
+  .note { margin: 14px 4px 0; font: 400 15px/20px var(--font-text); color: var(--text-secondary); }
+</style>
+<body>
+<div class="phone" style="--real: url(baseline/quick-log-light-idle.png); --sheet-top: 470px">
+  <div class="real-full"></div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="sheet-grabber"></div>
+    <div class="sheet-close"></div>
+    <div class="sheet-title">Example sheet</div>
+    <div class="sheet-body">
+      <div class="tray">
+        <div class="row"><span>Typical gap</span><b>2h 30min</b></div>
+        <div class="row"><span>Feeds counted</span><b>8</b></div>
+      </div>
+      <p class="note">Only the sheet is new. Everything behind it is the real app from main.</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

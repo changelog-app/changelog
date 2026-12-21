@@ -500,6 +500,12 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   other closing lines → `design_scope`. Then normal session, critic and CI path (docs only: no iOS
   shards). Merge closes the task → idea unblocked → planner recovery plans it
   against the merged addendum.
+- Real chrome: setup runs `scripts/design/baseline.py` (newest green `main`
+  CI screenshot artifacts → gitignored `docs/design/mockups/baseline/`,
+  `actions: read`); `chrome.css` places them (backdrop, top and tab-bar
+  crops, title patch, sheet). `round.json` `baseline` must name a green
+  `main` CI run (`bad_baseline` otherwise); round comment names it and flags
+  newer screens.
 - Rendering: `scripts/design/render.py` (headless Chrome, 402×874 pt @3x),
   `fonts.sh` (Apple SF in setup steps, never in git; fallback Inter +
   "fallback font" stamp), `pebble.css` from tokens. `tests/test_design.py`
