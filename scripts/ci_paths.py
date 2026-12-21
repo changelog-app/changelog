@@ -2,7 +2,8 @@
 
 skip:  pull_request / merge_group → `skip=true` only when no changed path is in TRIGGERS.
 proof: main push → `tested=true` (TestFlight may upload) when the merge group for this SHA passed ci-ios, or skipped it
-       and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed.
+       and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed. `app=false` when this push
+       changed nothing in APP: TestFlight skips (owner, #79 comment 7904776029: same binary as the last build).
 debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-12-17: 878 Mac-min in 2 days went
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
@@ -34,6 +35,10 @@ TRIGGERS = (
     "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
     "scripts/app-group.sh", "scripts/screenshot-sets/", "scripts/capture-feed-timer.sh", "scripts/ocr-lines.swift",
 )
+# What the shipped build compiles, bundles or signs: target sources, Info.plist, entitlements, privacy manifests, assets,
+# xcconfig, Core, pinned packages, project generation and the archive script. May grow, never shrink.
+APP = ("App/", "Widgets/", "Controls/", "Shared/", "Packages/", "Config/", "project.yml", "Package.resolved",
+       "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths no light/night screen area renders: unit tests run on every round; widget code has its own shard.
 NO_AREA = ("AppTests/", "ControlIntentTests/", "Packages/Core/Tests/", "Controls/", "QATour/", "Widgets/",
@@ -307,12 +312,21 @@ def proof():
     return tested_head(sha)
 
 
+def shipped():
+    """Main push: BEFORE_SHA...HEAD_SHA changed a path in APP. Doubt → True (upload)."""
+    before = os.environ.get("BEFORE_SHA", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", before) or not before.strip("0"):
+        return True
+    paths = changed(before, os.environ["HEAD_SHA"])
+    return paths is None or any(hit(path, APP) for path in paths)
+
+
 def main(mode):
     if mode == "debounce":
         debounce()
         return
-    checks = {"tested": proof} if mode == "proof" else {"paths": changed_paths}
-    doubt = {"tested": False, "paths": None}
+    checks = {"tested": proof, "app": shipped} if mode == "proof" else {"paths": changed_paths}
+    doubt = {"tested": False, "app": True, "paths": None}
     values = {}
     for key, check in checks.items():
         try:

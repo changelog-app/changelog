@@ -664,7 +664,7 @@ shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture: PR rounds their share of touched areas, the main full suite every area; merge groups compile only) and
 `ci-ios-screens` (PR: its share of touched areas, then widgets for widget paths; `main` full suite: night-AX, dark,
-Increase Contrast, then widgets last, since its appearance switch left later launches light; never merge groups).
+then widgets last, since its appearance switch left later launches light; never merge groups).
 PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, DayLine, Practice, Backup on screens (~28 min),
 the rest on test with unlisted tests (~37 min); one shard held all of them in 54 min (#491 run 50627281217), and 19
 of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
@@ -704,8 +704,10 @@ night capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.j
 `ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
 area; `NO_AREA` (unit and Core tests, Controls, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
-capture plumbing). Dark, Increase Contrast, night
-AX5 and untouched areas: main full suite. Widgets need a warm simulator (first on a fresh one: 3/3 red on #491, stale
+capture plumbing). Dark, night
+AX5 and untouched areas: main full suite. Increase Contrast: PR widget warm-up only (owner,
+[#79 comment 7904776029](https://github.com/changelog-app/changelog/issues/79#issuecomment-7904776029): ~7 Mac-min a
+full run, no catch in 3 runs). Widgets need a warm simulator (first on a fresh one: 3/3 red on #491, stale
 medium timeline or missed banner; after ~30 min of other UI tests ~1/96): on PRs they follow screens' area share, or
 night-AX, dark and contrast when that share is empty. Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
 2 real `ci-ios-test` failures, 0 in 48 h): merge groups compile only (`ci-ios-test` = unsigned `build-for-testing` of
@@ -737,6 +739,12 @@ TestFlight proof
 with no `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed). `testflight` uploads only with it (one
 at a time, newest pending wins), beside the main full suite (coordinator 2026-12-19: a dark or AX5 glitch may reach
 one build). No proof (1 of 60 main pushes) → no upload; next proven push uploads. Gate `ci-ios` skips main.
+`proof` also prints `app` (owner, [#79 comment 7904776029](https://github.com/changelog-app/changelog/issues/79#issuecomment-7904776029)):
+`false` only when GitHub's compare of the push (`github.event.before`...SHA) lists no `ci_paths.APP` path (target
+sources, Info.plist, entitlements, privacy manifests, assets, xcconfig, Core, `project.yml`, `Package.resolved`,
+XcodeGen pin, `testflight-upload.sh`) → `testflight` skips: same binary as the last build (34 of the last 60 pushes).
+Missing or zero `before`, a non-ahead compare, ≥300 files, an API error or no output → upload. A `ci.yml`-only toolchain
+change uploads with the next app merge.
 Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core` (push),
 `ci-ios-test`/`ci-ios-screens` (full-suite dispatch) and nightly CodeQL `build` (coordinator 2026-12-21: red 2 nights
 unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode

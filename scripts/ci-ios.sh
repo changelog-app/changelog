@@ -3,7 +3,8 @@
 #   ci-ios.sh test      unit tests + light/AX/night capture of $AREAS (PR) or every area (main full suite, FULL=true);
 #                       merge group: unsigned build-for-testing only, no simulator (owner 2026-12-20)
 #   ci-ios.sh screens   PR: light/AX/night capture of its $AREAS share, then Home Screen widgets if $WIDGETS (night-AX,
-#                       dark, Increase Contrast first when no area ran); main full suite (FULL=true): those three, widgets
+#                       dark, Increase Contrast first when no area ran); main full suite (FULL=true): night-AX, dark,
+#                       widgets (no contrast: owner, #79 comment 7904776029)
 # Owner test-time plan A (coordinator 2026-12-19): $AREAS = `all`, `none` or comma-separated areas from
 # scripts/ci_paths.py; unset → all. Areas, their tests and paths: scripts/screenshot-sets/*.json.
 #   ci-ios.sh extract test|screens    copy each shard's validated screenshots to $RUNNER_TEMP/quick-log-shots
@@ -23,7 +24,7 @@ bundles() {
   case "$1" in
     test) echo QuickLog ;;
     screens)
-      if [[ "${FULL:-}" == true ]]; then echo QuickLogNightAX QuickLogDark QuickLogContrast Widget; return; fi
+      if [[ "${FULL:-}" == true ]]; then echo QuickLogNightAX QuickLogDark Widget; return; fi
       if [[ -n "$(selected_tests)" ]]; then echo QuickLog
       elif [[ "${WIDGETS:-true}" != false ]]; then echo QuickLogNightAX QuickLogDark QuickLogContrast; fi
       if [[ "${WIDGETS:-true}" != false ]]; then echo Widget; fi ;;
@@ -149,11 +150,15 @@ run_shard() {
     xcrun simctl ui "$sim_udid" appearance dark
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${dark_tests[@]/#/-only-testing:}" \
       -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
-    xcrun simctl ui "$sim_udid" increase_contrast enabled
-    TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
-      python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
-        -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
-    xcrun simctl ui "$sim_udid" increase_contrast disabled
+    # Owner, #79 comment 7904776029: the full suite drops contrast (~7 Mac-min a run, no catch in 3 runs). PR
+    # widget rounds keep it to warm the simulator.
+    if [[ "${FULL:-}" != true ]]; then
+      xcrun simctl ui "$sim_udid" increase_contrast enabled
+      TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
+        python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
+          -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
+      xcrun simctl ui "$sim_udid" increase_contrast disabled
+    fi
   fi
   # Widgets last: after the widget test switched appearance on SpringBoard, every later app launch stayed light
   # (dark background red 241-243; runs 49981680020, 49992068582). Once: each extra fresh simulator costs a
@@ -203,10 +208,11 @@ extract() {
   ran=" $(bundles "$shard" | tr '\n' ' ') "
   modes=""
   [[ "$ran" != *" QuickLog "* ]] || modes="light ax night"
-  [[ "$ran" != *" QuickLogDark "* ]] || modes="$modes night-ax dark contrast-light contrast-dark contrast-night"
+  [[ "$ran" != *" QuickLogDark "* ]] || modes="$modes night-ax dark"
+  [[ "$ran" != *" QuickLogContrast "* ]] || modes="$modes contrast-light contrast-dark contrast-night"
   # Light (with its AX5 passes) and night come from one test per area (coordinator 2026-12-19, step 3); a PR round
-  # expects only its shard's share of its areas (step 4). Dark, night-AX and contrast run every area: main, and the
-  # widget warm-up.
+  # expects only its shard's share of its areas (step 4). Dark and night-AX run every area: main, and the widget
+  # warm-up; contrast the warm-up only.
   local on="${AREAS:-all}"
   [[ "${FULL:-}" != true ]] || on=all
   for mode in $modes; do

@@ -40,8 +40,9 @@ claim unrun checks passed. UI feature or flow change → add or extend its
 `QATour/` steps (replace the flow's probe); missing steps = review must-fix.
 New UI test or area-only screen file → list it in its area's
 `scripts/screenshot-sets/<area>.json` (`tests`, `paths`). PR rounds capture
-touched areas, light + night; merge queue compiles only; dark, contrast, night
-AX5 and every area run in the main full suite: every 2 h, 6 h in drain mode (owner 2026-12-19/20, #79 comment 7894196291).
+touched areas, light + night; merge queue compiles only; dark, night
+AX5 and every area run in the main full suite: every 2 h, 6 h in drain mode (owner 2026-12-19/20, #79 comment 7894196291);
+contrast only as PR widget warm-up (#79 comment 7904776029).
 PR areas split over both shards (`ci_paths.shares`); widgets run last on a warm simulator.
 Volume preset changes: set units in Settings. Check the visible unit and
 spoken chip labels; see [pump spec §9](docs/design/pump-addendum.md#9-amount-control-bottle-and-pump).

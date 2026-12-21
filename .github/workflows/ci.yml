@@ -251,7 +251,8 @@ jobs:
     name: ci-ios-screens
     # Owner test-time plan A (coordinator 2026-12-19): PR rounds run this shard for its area share (scripts/ci_paths.py
     # `shares`) or a WIDGETS path: areas first, then widgets (night-AX, dark, Increase Contrast warm the simulator when no
-    # area ran). Main full suite: those three, then widgets. Never on merge groups.
+    # area ran). Main full suite: night-AX, dark, then widgets; no contrast (owner, #79 comment 7904776029). Never on
+    # merge groups.
     needs: [paths]
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.screens != 'false') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite == 'full')) }}
     concurrency:
@@ -390,6 +391,7 @@ jobs:
       contents: read
     outputs:
       tested: ${{ steps.proof.outputs.tested }}
+      app: ${{ steps.proof.outputs.app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -400,6 +402,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: python3 -I scripts/ci_paths.py proof | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
 
   paths:
@@ -858,10 +861,12 @@ jobs:
     # Owner decision 2026-12-14: TestFlight install path. Missing settings fail the job; never a silent skip (#338 outage).
     # Upload only a tested tree: merge-group ci-ios (compile) passed on this SHA. Owner 2026-12-19/20: never waits for
     # the main full suite (a glitch may reach a build; a red full run opens a fix idea). No proof → no upload (1 of 60).
+    # Owner, #79 comment 7904776029: skip a push that changed nothing in ci_paths.APP (same binary as the last build;
+    # 34 of the last 60 pushes). Doubt or a missing output → upload.
     needs: [proof]
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() &&
-      needs.proof.outputs.tested == 'true'
+      needs.proof.outputs.tested == 'true' && needs.proof.outputs.app != 'false'
     environment: testflight
     # One upload at a time; a newer pending upload replaces an older pending one (newest main SHA wins).
     concurrency: {group: testflight-upload, cancel-in-progress: false}
