@@ -466,7 +466,8 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   section) → `planner_followup` strips the plan marker, publishes no
   readiness, labels `design:needed`; owner or coordinator may label too.
   Planner dedupe, recovery and assignment skip `design:needed` and
-  `design:iterating`; `design:approved` ignores `needs_design`.
+  `design:iterating`; `design:approved` ignores `needs_design`. Recovery
+  `resume` defers the same way (route died mid-publish).
 - `design` job (no secret, `scripts/factory/design.py`): `design:needed` →
   bot task issue `factory:design` + native `blocked_by` on the idea →
   `design:iterating`; at most 2 open; no build seat (assignment `occupied`
@@ -480,10 +481,14 @@ Guide: [`docs/design/designer.md`](design/designer.md).
 - `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
   every input, then assigns Copilot (designer model, brief) or posts
   `@copilot` feedback/finalize/fix with a dedupe marker.
-- Admission `design.gate`: PR closing a task (or an idea with an open
-  design) holds `design_open` until owner finalize request on an approved
-  idea; files outside `docs/design/` or other closing lines →
-  `design_scope`. Then normal session, critic and CI path (docs only: no iOS
+- Admission `design.gate`: `design` job binds the Copilot PR to its task
+  with one bot comment (`factory-design-pr:v1`), found via the task
+  timeline's cross-reference (immutable) or `Fixes #<task>`; body edits
+  can't unbind. Design PR = bound, closing a task or open-design idea, or an
+  unbound Copilot PR an open task's timeline references or carrying a
+  `round.json`. Unbound → `design_open`. Bound: holds `design_open` until the
+  owner finalize request on an approved idea; files outside `docs/design/` or
+  other closing lines → `design_scope`. Then normal session, critic and CI path (docs only: no iOS
   shards). Merge closes the task → idea unblocked → planner recovery plans it
   against the merged addendum.
 - Rendering: `scripts/design/render.py` (headless Chrome, 402×874 pt @3x),

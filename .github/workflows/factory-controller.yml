@@ -1052,7 +1052,6 @@ jobs:
 
           REPO, OWNER = os.environ["GITHUB_REPOSITORY"], os.environ["OWNER"].lower()
           COPILOT, BOT = 198982749, 41898282
-          FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
           CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics")
           QUOTE_MAX = 6000
 
@@ -1084,16 +1083,17 @@ jobs:
 
 
           def design_pr(number, idea=None):
+              """Open Copilot PR the design job bound to a verified task (bot binding comment, not the PR body)."""
               p = gh(f"repos/{REPO}/pulls/{num(number)}")
-              lines = FIXES.findall(p["body"] or "")
-              if p["state"] != "open" or p["user"]["id"] != COPILOT or p["base"]["ref"] != "main" or len(lines) != 1:
+              bound = {(int(m[1]), int(m[2])) for c in rows(f"issues/{p['number']}/comments?per_page=100")
+                       if c["user"]["id"] == BOT and c["created_at"] == c["updated_at"]
+                       and (m := re.search(r"<!-- factory-design-pr:v1:([1-9]\d*):([1-9]\d*) -->\Z", c["body"] or ""))}
+              if (p["state"] != "open" or p["user"]["id"] != COPILOT or p["base"]["ref"] != "main" or len(bound) != 1
+                      or idea is not None and next(iter(bound))[1] != idea):
                   raise ValueError("unverified design PR")
-              t = gh(f"repos/{REPO}/issues/{int(lines[0])}")
-              found = re.search(r"<!-- factory-design:v1:([1-9]\d*) -->\Z", t["body"] or "")
-              if not found or (idea is not None and int(found[1]) != idea):
-                  raise ValueError("unverified design PR")
-              task(t["number"], int(found[1]))
-              return p, t["number"]
+              d, n = bound.pop()
+              task(d, n)
+              return p, d
 
 
           def once(number, mark, body):

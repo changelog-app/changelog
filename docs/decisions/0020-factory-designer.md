@@ -32,9 +32,12 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   round has several; or owner adds `design:approved`. Never inferred; bots
   never approve. Then receipt on the idea, `@copilot` finalize: keep the
   approved set, delete other rounds, addendum with Rejected list.
-- Admission holds the design PR (`design_open`, `design_scope`) until the
-  finalize request on an approved idea; `docs/design/` only; closes only its
-  task. Build critic then reviews like any managed PR. Merge closes the task
+- Controller binds the design PR to its task with one bot comment, found via
+  the task timeline's cross-reference (PR body is Copilot's; edits can't
+  unbind). Admission holds design PRs
+  (`design_open`, `design_scope`) until bound and the finalize request on an
+  approved idea; `docs/design/` only; closes only its task. Unbound Copilot
+  PR with a `round.json` holds too. Build critic then reviews like any managed PR. Merge closes the task
   → idea unblocked → planner plans against the merged addendum.
 - Rendering: `scripts/design/render.py` (headless Chrome, 1206×2622),
   `scripts/design/fonts.sh` fetches Apple SF Pro / SF Pro Rounded / SF Mono
@@ -48,5 +51,5 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
 #79 gains design round pings (design class, ADR 0014); replies go on the
 idea. Guardrails: new `design-relay` job holds `GH_AW_AGENT_TOKEN`
 (`workflow-invariants.rb` SECRET_JOBS). Copilot setup downloads ~220 MB per
-session. A planned idea labeled later keeps its plan; the build reads the
+session (7 s on `ubuntu-24.04`, run 50769297528). A planned idea labeled later keeps its plan; the build reads the
 merged addendum. Guide: [`docs/design/designer.md`](../design/designer.md).

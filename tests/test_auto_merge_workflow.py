@@ -42,6 +42,8 @@ class AdmissionTests(unittest.TestCase):
         if path.startswith("issues/") and "/comments?" in path:
             self.assertNotEqual(path.split("/")[1], "147")
             return self.issue_comments.get(int(path.split("/")[1]), [])
+        if path.startswith("issues?state=open&labels=factory%3Adesign&"):  # Open design tasks (ADR 0020).
+            return []
         if re.fullmatch(r"issues/[1-9]\d*", path):  # Design gate reads each Fixes target (ADR 0020).
             n = int(path.split("/")[1])
             return self.issues.get(n, {"number": n, "state": "open", "labels": [], "user": {"id": 1}, "body": ""})
@@ -111,8 +113,12 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(a.public_reason(self.p, hold), hold)
         self.assertEqual(self.writes, [])
         self.issues[10]["labels"] = [{"name": "design:approved"}]
-        self.issue_comments[7] = self.comments = [{"user": {"login": "kivarsha"}, "created_at": "t", "updated_at": "t",
-                                                    "body": "@copilot Finalize.\n\n<!-- factory-design-final:v1:10:1:2:c5 -->"}]
+        self.comments = [{"user": {"login": "kivarsha"}, "created_at": "t", "updated_at": "t",
+                          "body": "@copilot Finalize.\n\n<!-- factory-design-final:v1:10:1:2:c5 -->"}]
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+            self.assertEqual(a.reconcile(7), hold)  # Not yet bound by the design job.
+        self.comments.append({"user": bot, "created_at": "t", "updated_at": "t",
+                              "body": "Designer PR for #10.\n\n<!-- factory-design-pr:v1:11:10 -->"})
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"), patch.object(a, "local_idea", return_value=False):
             self.assertIsNone(a.reconcile(7))
         self.assertEqual(self.writes, ["enqueue"])

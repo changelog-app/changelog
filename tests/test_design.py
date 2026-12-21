@@ -92,6 +92,8 @@ class Hub:
             return [i for i in self.issues.values() if i["state"] == "open"]
         if path == "pulls?state=open&per_page=100":
             return [p for p in self.pulls.values() if p["state"] == "open"]
+        if path == "issues?state=open&labels=factory%3Adesign&per_page=100":
+            return [i for i in self.issues.values() if i["state"] == "open" and d.TASK in self.labels(i["number"])]
         if m := re.fullmatch(r"issues/(\d+)", path):
             return self.issues[int(m[1])]
         if m := re.fullmatch(r"issues/(\d+)/comments\?per_page=100", path):
@@ -129,6 +131,9 @@ class Hub:
     def run(self, *args, allowed=(0,)):
         method, path = args[2], args[3].removeprefix(f"repos/{REPO}/")
         self.writes.append((method, path, None))
+        if path == "labels":
+            assert allowed == (0, 1)  # Existing label (422) is fine.
+            return "{}"
         m = re.fullmatch(r"issues/(\d+)/labels/(.+)", path)
         row = self.issues[int(m[1])]
         row["labels"] = [x for x in row["labels"] if x["name"] != m[2].replace("%3A", ":")]
@@ -191,6 +196,8 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(self.hub.labels(12), {d.TASK})
         self.reconcile()
         self.assertEqual(len(self.hub.comments[79]), 1)
+        self.assertEqual(d.binding(self.hub.comments[12]), (11, 10))
+        self.assertEqual(sum("factory-design-pr:v1" in c["body"] for c in self.hub.comments[12]), 1)
 
     def test_round_waits_for_the_session_and_a_bad_manifest_asks_for_one_fix_per_head(self):
         self.started()
@@ -204,7 +211,8 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(self.reconcile(), [])
         for text, code in ((manifest().replace('"v2-night.png"', '"v3-night.png"'), "missing_image"),
                            (manifest(k=2), "bad_round"), ("{", "bad_json"),
-                           (manifest().replace('"v1-light.png"', '"../x.png"'), "bad_images")):
+                           (manifest().replace('"v1-light.png"', '"../x.png"'), "bad_images"),
+                           (manifest().replace('"v1-light.png"', '{}'), "bad_images")):
             with self.subTest(code=code):
                 with self.assertRaises(d.Invalid) as error:
                     d.manifest(text, 1, FOLDER, {f"{FOLDER}/v{i}-{m}.png" for i in (1, 2) for m in ("light", "night")})
@@ -267,8 +275,36 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(d.gate(read, pull), "design_scope")
         self.hub.files[12].pop()
         self.assertEqual(d.gate(read, pull | {"body": "Fixes #11\nFixes #10"}), "design_scope")
+        self.assertEqual(d.gate(read, pull | {"body": "Docs only."}), "design_scope")  # Bound: body can't unbind.
+        self.hub.pull(13, 99)  # Copilot PR with a round manifest, no task line, never bound: held.
+        self.hub.files[13] = [{"filename": f"{FOLDER}/round.json", "status": "added"}]
+        self.assertEqual(d.gate(read, self.hub.pulls[13] | {"body": "Docs only."}), "design_open")
+        self.hub.files[13] = [{"filename": "docs/design/pebble-spec.md", "status": "modified"}]
+        self.assertIsNone(d.gate(read, self.hub.pulls[13] | {"body": "Docs only."}))
         self.hub.issue(30)
-        self.assertIsNone(d.gate(read, pull | {"body": "Fixes #30"}))  # Ordinary idea PR.
+        self.assertEqual(d.gate(read, pull | {"body": "Fixes #30"}), "design_scope")  # Bound PR can't retarget.
+        self.assertIsNone(d.gate(read, self.hub.pulls[13] | {"body": "Fixes #30"}))  # Ordinary idea PR.
+
+    def test_task_timeline_binds_a_design_pr_whose_body_dropped_the_task(self):
+        # Review: before binding, a designer PR retargeted to an ordinary issue with an App change and no manifest
+        # passed the gate. The task's timeline keeps the reference the PR made when it opened.
+        self.started()
+        self.hub.issue(30)
+        self.hub.pull(12, 11)
+        pull = self.hub.pulls[12] | {"body": "Fixes #30"}
+        self.hub.pulls[12] = pull
+        self.hub.files[12] = [{"filename": "App/TodayView.swift", "status": "modified"}]
+
+        def read(path, pages=False):
+            return self.hub.api(path)
+
+        self.assertIsNone(d.gate(read, pull))  # Without provenance it looks ordinary...
+        self.hub.timelines[11] = [{"event": "cross-referenced", "source": {"issue": {
+            "number": 12, "pull_request": {}, "user": COPILOT, "repository": {"full_name": REPO}}}}]
+        self.assertEqual(d.gate(read, pull), "design_open")  # ...the task timeline says otherwise.
+        self.reconcile()
+        self.assertEqual(d.binding(self.hub.comments[12]), (11, 10))
+        self.assertEqual(d.gate(read, pull), "design_scope")  # Bound: must close its task, docs/design only.
 
 
 class RoutingTests(unittest.TestCase):
@@ -284,6 +320,28 @@ class RoutingTests(unittest.TestCase):
         self.assertIn('.name != "design:needed" and\n            .name != "design:iterating"', planner)
         self.assertIn('.name != "design:needed" and\n            .name != "design:iterating"',
                       (WORKFLOWS / "factory-planner.lock.yml").read_text())  # ci-core recompiles the lock from the .md.
+
+    def test_recovery_never_publishes_a_plan_that_needs_design(self):
+        plan = ("Factory plan (v1)\n- [ ] Architecture/simplicity: a\n- [ ] Design/accessibility: b\n"
+                "- [ ] Security/privacy: c\n- [ ] Test: d\n```json\n" + json.dumps({
+                    "architecture": "a", "design": "Mock the details sheet.", "security": "c", "test": "d", "risk": "low",
+                    "decision_needed": False, "question": "", "options": [], "recommendation": "", "decision_class": "",
+                    "needs_design": True}) + "\n```")
+        stamp = "2026-12-21T10:00:00Z"
+        comment = {"id": 42, "body": plan, "user": BOT, "created_at": stamp, "updated_at": stamp,
+                   "issue_url": f"https://api.github.com/repos/{REPO}/issues/5"}
+        issue = {"number": 5, "title": "Synthetic idea", "body": FORM, "labels": []}
+        writes = []
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO):
+            planner_recovery.resume(REPO, issue, [comment], comment, lambda *w: writes.append(w))
+        self.assertEqual([w[:2] for w in writes], [(f"repos/{REPO}/issues/comments/42", "PATCH"),
+                                                   (f"repos/{REPO}/issues/5/labels", "POST")])
+        self.assertTrue(writes[0][2]["body"].endswith(planner_recovery.DESIGN_FIRST))
+        writes.clear()
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO):  # Design merged: publish as usual.
+            planner_recovery.resume(REPO, issue | {"labels": [{"name": "design:approved"}]}, [comment], comment,
+                                    lambda *w: writes.append(w))
+        self.assertIn({"labels": ["plan:posted"]}, [w[2] for w in writes])
 
     def test_design_tasks_take_no_build_seat(self):
         task = {"number": 11, "state": "open", "user": BOT, "assignees": [{"id": 198982749}],
@@ -314,6 +372,7 @@ class RelayTests(unittest.TestCase):
         self.hub.issue(10, d.ITERATING)
         self.hub.issue(11, d.TASK, user=BOT, body=d.task_body(10))
         self.hub.pull(12, 11)
+        self.hub.comment(12, "Designer PR.\n\n<!-- factory-design-pr:v1:11:10 -->", user=BOT)
         self.posts = []
 
     def gh(self, args, input=None, env=None, timeout=None):

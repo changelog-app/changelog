@@ -10,7 +10,7 @@ from scripts.factory.planner import (
     ACTION_BOT_ID, InvalidPlan, PlanReason, admitted_issue, check_plan, form_requires_decision, parse_comment,
     repository, retry_actor, retry_context, revision, verify_comment,
 )
-from scripts.factory.planner_recovery import retry
+from scripts.factory.planner_recovery import DESIGN_FIRST, defer_to_design, deferred, retry
 from scripts.factory.watchdog import api, run, write_json
 
 
@@ -99,9 +99,10 @@ def main():
             retry(repository(), issue, comments, error.reason.value, write_json)
         return 1
     critic = "ok" if critic_ran(comment["body"]) else "skipped"
-    if plan.needs_design and DESIGN_APPROVED not in {label["name"] for label in issue.get("labels", [])}:
+    if deferred(issue, plan):
         # No input marker, no plan:posted: the route publishes nothing and the planner runs again after the design.
-        defer_to_design(comment_path, issue_number, plan)
+        verify_comment(api(comment_path), issue_number)
+        defer_to_design(comment_path, f"repos/{repository()}/issues/{issue_number}/labels", plan, write_json)
         output(decision_needed="false", critic=critic)
         return 0
     output(decision_needed=str(plan.decision_needed).lower(), title_hash=expected[0], input_hash=expected[1],
@@ -109,20 +110,6 @@ def main():
     return 0
 
 
-DESIGN_APPROVED = "design:approved"
-DESIGN_FIRST = "<!-- factory-design-first:v1 -->"
-
-
-def defer_to_design(comment_path, issue_number, plan):
-    """Owner 2026-12-21 (ADR 0020): a UI change no merged design covers gets designer rounds first. The plan comment
-    loses its marker so planning can run again once the design merges; `design:needed` starts the designer."""
-    verify_comment(api(comment_path), issue_number)
-    notes = " ".join(plan.design.split())
-    write_json(comment_path, "PATCH", {"body": (
-        "Design first. This idea changes what people see, and no merged design covers it yet. The designer will post "
-        "rounds here; planning starts after the design merges.\n\n"
-        f"Planner's design notes: {notes}\n\n{DESIGN_FIRST}")})
-    write_json(f"repos/{repository()}/issues/{issue_number}/labels", "POST", {"labels": ["design:needed"]})
 
 
 def critic_ran(body):

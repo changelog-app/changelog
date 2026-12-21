@@ -39,6 +39,8 @@ APPROVE = re.compile(r"(?:approved?|this is good|looks good|lgtm|go|ship it)"
                      r"(?:[\s,:]+(?:variant|option|number|no\.?|v|#)?\s*([1-9]))?[\s.!]*", re.I)
 TASK_MARK = re.compile(r"<!-- factory-design:v1:([1-9]\d*) -->\Z")
 ROUND_MARK = re.compile(r"<!-- factory-design-round:v1:([1-9]\d*):([1-9]\d*):([1-9]\d*):([a-f0-9]{40}):([1-9]) -->\Z")
+# Controller's own PR ↔ task binding: survives any later PR body edit (the body is Copilot's to rewrite).
+BIND = re.compile(r"<!-- factory-design-pr:v1:([1-9]\d*):([1-9]\d*) -->\Z")
 APPROVED_MARK = re.compile(r"<!-- factory-design-approved:v1:([1-9]\d*):([1-9]\d*):([1-9]):([cl][1-9]\d*) -->\Z")
 CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics")
 
@@ -107,8 +109,8 @@ def manifest(raw, k, folder, present):
         if not isinstance(v, dict) or set(v) != {"title", "images"}:
             raise Invalid("bad_keys")
         images = v["images"]
-        if (not isinstance(images, list) or not 1 <= len(images) <= IMAGES_MAX or len(set(images)) != len(images)
-                or not all(isinstance(i, str) and IMAGE.fullmatch(i) for i in images)):
+        if (not isinstance(images, list) or not 1 <= len(images) <= IMAGES_MAX
+                or not all(isinstance(i, str) and IMAGE.fullmatch(i) for i in images) or len(set(images)) != len(images)):
             raise Invalid("bad_images")
         paths = [f"{folder}/{i}" for i in images]
         if not set(paths) <= present:
@@ -162,12 +164,40 @@ def marked(entries, mark):
     return any(mark in c["body"] for c in entries if bot(c) or is_owner(c.get("user") or {}))
 
 
-def task_pull(repo, task, pulls):
-    """The one open Copilot PR closing exactly this task, else None."""
-    found = [p for p in pulls if p["user"]["id"] == COPILOT_ID and p["base"]["ref"] == "main"
-             and (p["head"]["repo"] or {}).get("full_name") == repo
-             and {int(m) for m in FIXES.findall(p.get("body") or "")} == {task["number"]}]
-    return found[0] if len(found) == 1 else None
+def binding(entries):
+    """(task, idea) the controller bound this PR to, None if unbound, "ambiguous" if bound twice differently."""
+    found = {(int(m[1]), int(m[2])) for c in entries if bot(c) and immutable(c) and (m := BIND.search(c["body"]))}
+    return found.pop() if len(found) == 1 else "ambiguous" if found else None
+
+
+def task_refs(timeline, repo):
+    """Copilot PRs that referenced the task when opened. Timeline events are GitHub's and immutable; PR bodies aren't."""
+    found = set()
+    for e in timeline:
+        src = (e.get("source") or {}).get("issue") or {}
+        if (e.get("event") in ("cross-referenced", "connected") and "pull_request" in src
+                and (src.get("user") or {}).get("id") == COPILOT_ID
+                and (src.get("repository") or {}).get("full_name", "").lower() == repo.lower()):
+            found.add(src["number"])
+    return found
+
+
+def task_pull(repo, task, n, pulls):
+    """(PR, bound) for the one open Copilot PR of this task: bound to it, referenced by it, or closing exactly it."""
+    refs = task_refs(api(f"repos/{repo}/issues/{task['number']}/timeline?per_page=100", paginate=True), repo)
+    found = []
+    for p in pulls:
+        if (p["user"]["id"] != COPILOT_ID or p["base"]["ref"] != "main"
+                or (p["head"]["repo"] or {}).get("full_name") != repo):
+            continue
+        targets = {int(m) for m in FIXES.findall(p.get("body") or "")}
+        mine = p["number"] in refs or targets == {task["number"]}
+        if not mine and TASK not in labels(p):
+            continue
+        bound = binding(comments(repo, p["number"]))
+        if bound == (task["number"], n) or bound is None and mine:
+            found.append((p, bound is not None))
+    return found[0] if len(found) == 1 else (None, None)
 
 
 def files(repo, pr):
@@ -301,9 +331,19 @@ def publish(repo, idea, pr, entries, inbox, actions):
                           f"<!-- factory-design-ping:v1:{n}:{k} -->")
 
 
+COLORS = {NEEDED: "d4c5f9", ITERATING: "c5def5", APPROVED: "0e8a16", TASK: "5319e7"}
+
+
+def ensure_labels(repo):
+    for name, color in COLORS.items():
+        run("api", "--method", "POST", f"repos/{repo}/labels", "-f", f"name={name}", "-f", f"color={color}",
+            allowed=(0, 1))  # 422 = exists.
+
+
 def start(repo, idea, model):
     """Open the bot task for a `design:needed` idea, block the idea on it, hand the assignment to the relay."""
     n = idea["number"]
+    ensure_labels(repo)
     task = json.loads(write_json(f"repos/{repo}/issues", "POST", {
         "title": f"Design: {idea['title']}"[:200], "body": task_body(n), "labels": [TASK]}))
     if task_idea(task) != n:
@@ -329,25 +369,40 @@ def gate(read, p):
     """Admission reason for a designer docs PR, None for every other PR (`read` = admission's repo-relative api).
     A PR closing a design task, or an idea whose design is open, holds until the owner-PAT finalize request on an
     approved idea; docs/design/ only. The build critic then reviews the finalized head like any managed PR."""
+    entries = read(f"issues/{p['number']}/comments?per_page=100", pages=True)
+    bound = binding(entries)
     targets = {int(m) for m in FIXES.findall(p.get("body") or "")}
-    if not targets:
-        return None
     issues = {t: read(f"issues/{t}") for t in targets}
     tasks = {t for t, i in issues.items() if task_idea(i)}
-    if not tasks and not any(labels(i) & HOLD for i in issues.values()):
-        return None
-    if len(targets) != 1 or len(tasks) != 1:
+    files = None
+    if not bound and not tasks and not any(labels(i) & HOLD for i in issues.values()):
+        if (p.get("user") or {}).get("id") != COPILOT_ID:
+            return None
+        # Deny by default, whatever the body says now: a Copilot PR that referenced an open design task when it opened
+        # (task timeline), or that carries a round manifest, is a design PR.
+        repo = (p["head"]["repo"] or {}).get("full_name", "")
+        files = read(f"pulls/{p['number']}/files?per_page=100", pages=True)
+        if not any(MANIFEST.fullmatch(f["filename"]) for f in files) and not any(
+                p["number"] in task_refs(read(f"issues/{i['number']}/timeline?per_page=100", pages=True), repo)
+                for i in read(f"issues?state=open&labels={TASK.replace(':', '%3A')}&per_page=100", pages=True)
+                if task_idea(i)):
+            return None
+    if bound is None:
+        return "design_open"  # The design job binds it on its next wake, or it stays held.
+    if bound == "ambiguous" or targets != {bound[0]} or bound[0] not in tasks:
         return "design_scope"
-    if any(not f["filename"].startswith("docs/design/") or not (f.get("previous_filename") or "docs/design/")
-           .startswith("docs/design/") for f in read(f"pulls/{p['number']}/files?per_page=100", pages=True)):
+    task, n = bound
+    if task_idea(issues[task]) != n:
         return "design_scope"
-    n = task_idea(issues[tasks.pop()])
+    files = files if files is not None else read(f"pulls/{p['number']}/files?per_page=100", pages=True)
+    if any(not f["filename"].startswith("docs/design/")
+           or not (f.get("previous_filename") or "docs/design/").startswith("docs/design/") for f in files):
+        return "design_scope"
     idea = read(f"issues/{n}")
     if APPROVED not in labels(idea) or labels(idea) & HOLD:
         return "design_open"
     final = f"<!-- factory-design-final:v1:{n}:"
-    if not any(is_owner(c["user"]) and immutable(c) and final in c["body"]
-               for c in read(f"issues/{p['number']}/comments?per_page=100", pages=True)):
+    if not any(is_owner(c["user"]) and immutable(c) and final in c["body"] for c in entries):
         return "design_open"
     return None
 
@@ -374,9 +429,13 @@ def reconcile(repo, allowed, model):
             block(repo, n, task)
             if not task["assignees"] and not assigned_before(repo, task["number"]):
                 actions.append({"kind": "assign", "issue": task["number"], "idea": n, "model": model})
-            pr = task_pull(repo, task, pulls)
+            pr, bound = task_pull(repo, task, n, pulls)
             if not pr:
                 continue
+            if not bound:
+                post(repo, pr["number"], f"Designer PR for #{n} (task #{task['number']}). It merges only after the "
+                                         f"owner approves a round on #{n}.\n\n"
+                                         f"<!-- factory-design-pr:v1:{task['number']}:{n} -->")
             if TASK not in labels(pr):
                 write_json(f"repos/{repo}/issues/{pr['number']}/labels", "POST", {"labels": [TASK]})
             entries = comments(repo, n)
