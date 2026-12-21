@@ -1,0 +1,31 @@
+<!doctype html>
+<html class="night" lang="en">
+<meta charset="utf-8">
+<title>Too few feeds across midnight, default interval</title>
+<link rel="stylesheet" href="../../pebble.css">
+<link rel="stylesheet" href="../../chrome.css">
+<link rel="stylesheet" href="sheet.css">
+<body>
+<div class="phone" style="--real: url(baseline/estimate-night-learning.png); --sheet-top: 214px">
+  <div class="real-full"></div>
+  <div class="dim"></div>
+  <main class="sheet">
+    <div class="sheet-grabber"></div>
+    <div class="sheet-close" role="button" aria-label="Close"></div>
+    <div class="sheet-title">Next feed estimate</div>
+    <div class="sheet-body">
+      <section><strong>Around 5:41 PM</strong>2:41 PM start + 3h</section>
+      <h2>Why 3h?</h2>
+      <article>
+        <b>4 feeds in 48 hours</b>
+        <ol><li>Dec 14<br>11:30 PM</li><li><br>2:00 AM</li><li><br>8:15 AM</li><li><br>2:41 PM</li></ol>
+        <small>Feed starts</small>
+      </article>
+      <p>Automatic needs at least 6 feeds in 48 hours to estimate a gap from recent feeds.</p>
+      <p>For now, it adds the default 3h to the latest feed start.</p>
+      <button>Estimate settings</button>
+    </div>
+  </main>
+</div>
+</body>
+</html>

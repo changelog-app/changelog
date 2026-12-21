@@ -1,0 +1,40 @@
+<!doctype html>
+<html class="light" lang="en">
+<meta charset="utf-8">
+<title>Too few feeds, accessibility text size, unknown source</title>
+<link rel="stylesheet" href="../../pebble.css">
+<link rel="stylesheet" href="../../chrome.css">
+<link rel="stylesheet" href="sheet.css">
+<style>
+.sheet-body { font: 28px/35px var(--font-text) }
+strong { font-size: 36px; line-height: 44px }
+h2 { font-size: 30px; line-height: 38px }
+ol { display: block; font: inherit }
+li { display: flex; align-items: center; gap: 14px; padding: 8px 0 }
+li::before { margin: 0 }
+small { font-size: 23px; line-height: 29px }
+</style>
+<body>
+<div class="phone" style="--real: url(baseline/estimate-light-learning.png); --sheet-top: 62px">
+  <div class="real-full"></div>
+  <div class="dim"></div>
+  <main class="sheet">
+    <div class="sheet-grabber"></div>
+    <div class="sheet-close" role="button" aria-label="Close"></div>
+    <div class="sheet-title">Next feed estimate</div>
+    <div class="sheet-body">
+      <section><strong>Around 5:41 PM</strong>2:41 PM start + 3h</section>
+      <h2>Why 3h?</h2>
+      <article>
+        <b>4 feeds in 48 hours</b>
+        <ol><li>Dec 14, 11:30 PM</li><li>2:00 AM</li><li>8:15 AM</li><li>2:41 PM</li></ol>
+        <small>Feed starts</small>
+      </article>
+      <p>Automatic needs at least 6 feeds in 48 hours to estimate a gap from recent feeds.</p>
+      <p>For now, it adds the fallback interval of 3h to the latest feed start.</p>
+      <button>Estimate settings</button>
+    </div>
+  </main>
+</div>
+</body>
+</html>

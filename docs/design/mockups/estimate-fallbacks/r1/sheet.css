@@ -1,0 +1,16 @@
+* { box-sizing: border-box }
+body { width: 402px; height: 874px; font: 17px/22px var(--font-text); letter-spacing: -.35px }
+.sheet { border-top: 1px solid var(--sheet-top-edge, transparent) }
+.sheet-body { overflow-y: auto; padding-bottom: 32px; scrollbar-width: none }
+section { text-align: center; border: 1.5px dashed var(--estimate-outline); border-radius: var(--radius-estimate-box); padding: 18px 0; font-variant-numeric: tabular-nums }
+strong { display: block; font: 700 32px/40px var(--font-rounded); margin-bottom: 6px }
+h2 { font: 700 21px/26px var(--font-rounded); margin: 24px 16px 0 }
+article { margin-top: 12px; padding: 16px 18px; border-radius: var(--radius-tray); background: var(--surface-recessed); box-shadow: inset 0 2px 5px rgb(0 0 0 / 8%); font-variant-numeric: tabular-nums }
+ol { display: flex; justify-content: space-between; padding: 0; margin: 12px 0; list-style: none; font: 500 15px/22px var(--font-text) }
+li { text-align: center }
+li::before { content: ""; display: block; width: 12px; height: 12px; border-radius: 50%; background: currentColor; margin: 0 auto 6px }
+small { display: block; color: var(--text-secondary); font: 14px/19px var(--font-text) }
+.row { display: flex; justify-content: space-between }
+.row + .row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--separator) }
+p { margin: 16px 16px 0; color: var(--text-secondary); line-height: 1.35 }
+button { width: 100%; margin-top: 26px; padding: 17px; font: inherit; font-weight: 600; color: var(--log-button-glyph); background: var(--surface-raised); border: 1px solid var(--control-outline, transparent); border-radius: var(--radius-pill); box-shadow: 0 3px 12px rgb(0 0 0 / 10%) }
