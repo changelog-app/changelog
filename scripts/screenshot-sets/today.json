@@ -14,11 +14,13 @@
     "App/EstimateBox.swift",
     "App/FeedText.swift",
     "App/QuickLogCards.swift",
+    "App/RadialOverlay.swift",
     "App/RadialQuickLog.swift",
     "App/RadialSavedBanner.swift",
     "App/RunningFeedAccessory.swift",
     "App/PumpStopSheet.swift",
     "App/RadialSlotControl.swift",
+    "App/SlotFace.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
     "QuickLogUITests/AreaScreenshotTests.swift",
     "QuickLogUITests/RadialDrag.swift",
@@ -26,6 +28,12 @@
     "QuickLogUITests/TodayLayoutEvidence.swift",
     "Shared/MinuteText.swift"
   ],
-  "light": ["radial-bottle-light", "radial-stop-nursing-light"],
-  "night": ["radial-bottle-night", "radial-stop-nursing-night"]
+  "light": [
+    "radial-bottle-light", "radial-diaper-light", "radial-nursing-light", "radial-pump-light",
+    "radial-stop-nursing-light", "radial-stop-pumping-light"
+  ],
+  "night": [
+    "radial-bottle-night", "radial-diaper-night", "radial-nursing-night", "radial-pump-night",
+    "radial-stop-nursing-night", "radial-stop-pumping-night"
+  ]
 }

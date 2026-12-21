@@ -21,10 +21,10 @@ extension ShippedFlowsTests {
   @MainActor
   private func radialEntries(_ tour: QATour, mode: String) {
     let app = tour.app
-    tour.launch(mode, extra: ["-bottleVolumeUnit", "milliliters"])
     if mode == "light" {
       radialDiaperCancel(tour)
     }
+    tour.launch(mode, extra: ["-bottleVolumeUnit", "milliliters"])
     tour.step("radial-diaper-undo", flow: "radial") {
       try dragRadial("logDiaper", in: tour, radius: 120)
       try requireRadialBanner("Dirty diaper saved", detail: "15 minutes ago", in: tour)
@@ -73,8 +73,13 @@ extension ShippedFlowsTests {
 
   @MainActor
   private func radialDiaperCancel(_ tour: QATour) {
+    tour.launch("light", extra: ["-qaRadialPreview", "YES"])
     tour.step("radial-hub-cancel", flow: "radial") {
       try dragRadial("logDiaper", in: tour, radius: 16)
+      let preview = tour.element("qaRadialRing")
+      try tour.require(preview)
+      try tour.check(preview.label == "Diaper", "Expected the held Diaper face")
+      tour.preserveEvidence(audit: false)
       try tour.check(!tour.element("radialSavedBanner").exists, "Hub release saved an entry")
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.app.staticTexts["No entries yet."])

@@ -71,14 +71,29 @@ struct RadialOverlay: View {
   }
 
   private func heldButton(_ state: RadialInteraction.Presentation, offset: CGPoint) -> some View {
-    state.face
+    let frame = state.faceFrame
+    let touchX = state.layout.origin.x - frame.minX
+    let placeOnLeft = touchX >= frame.width / 2
+    let space = max(
+      0,
+      (placeOnLeft ? touchX : frame.width - touchX)
+        - RadialFan.hubOutlineRadius * state.layout.scale)
+    var face = state.face
+    face.heldGlyphFrame = CGRect(
+      x: placeOnLeft ? 8 : frame.width - space + 8,
+      y: 4,
+      width: max(0, space - 16), height: max(0, frame.height - 8))
+    return
+      face
+      .frame(width: frame.width, height: frame.height)
       .modifier(PebblePressSurface(stop: state.slot.isStop, pressed: true))
-      .frame(width: state.faceFrame.width, height: state.faceFrame.height)
-      .position(x: state.faceFrame.midX + offset.x, y: state.faceFrame.midY + offset.y)
+      .position(x: frame.midX + offset.x, y: frame.midY + offset.y)
   }
 }
 
 private struct RadialFan: View {
+  static let hubOutlineRadius: CGFloat = 28
+
   let state: RadialInteraction.Presentation
   let offset: CGPoint
   let frame: CGRect
@@ -218,7 +233,8 @@ private struct RadialFan: View {
           .stroke(
             palette.textSecondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 4])
           )
-          .frame(width: 56 * scale, height: 56 * scale)
+          .frame(
+            width: 2 * Self.hubOutlineRadius * scale, height: 2 * Self.hubOutlineRadius * scale)
       }
     }
     .position(origin)
