@@ -44,7 +44,7 @@ struct CareAccessoryFace: View {
     ZStack {
       if family == .accessoryInline {
         Label(inlineText, image: "\(kind.glyph)-lock")
-          .visualWidgetText()
+          .accessibilityHidden(true)
       } else {
         ZStack {
           AccessoryWidgetBackground()
@@ -53,7 +53,6 @@ struct CareAccessoryFace: View {
             circularContent(showGlyph: !content.practice, showCaption: content.practice)
             circularContent(showGlyph: false, showCaption: content.practice)
           }
-          .accessibilityHidden(true)
         }
       }
     }
@@ -114,6 +113,7 @@ struct CareAccessoryFace: View {
       }
     }
     .padding(4)
+    .accessibilityHidden(true)
   }
 }
 
@@ -125,7 +125,8 @@ private struct CareAccessoryCaption: View {
     Text(text)
       .font(.system(size: size, weight: .semibold, design: .rounded))
       .foregroundStyle(.secondary)
-      .visualWidgetText()
+      .accessibilityRepresentation { EmptyView() }
+      .accessibilityHidden(true)
   }
 }
 
@@ -150,6 +151,7 @@ private struct CareAccessoryHero: View {
     .monospacedDigit()
     .lineLimit(1)
     .minimumScaleFactor(0.65)
+    .accessibilityHidden(true)
   }
 }
 
