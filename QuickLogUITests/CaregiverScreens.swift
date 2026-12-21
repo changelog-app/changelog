@@ -2,6 +2,67 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
+  func testSharingStatusLight() throws {
+    try captureSharingStatus(.light)
+  }
+
+  @MainActor
+  func testSharingStatusNight() throws {
+    try captureSharingStatus(.night)
+  }
+
+  @MainActor
+  private func captureSharingStatus(_ palette: Palette) throws {
+    let cases = [
+      ("alone", "Just you · Synced"),
+      ("synced", "Shared with Sage · Synced"),
+      ("waiting", "Shared with Sage · Waiting to sync"),
+      ("offline", "Last shared with Sage · Offline"),
+      ("failed", "Shared with Sage · Couldn’t sync"),
+    ]
+    for (state, expected) in cases {
+      let app = try openCaregivers(palette, role: "owner", extra: ["-qaSharingStatus", state])
+      tapWhenEnabled(app.buttons["caregiverCreate"])
+      tapWhenEnabled(app.buttons["caregiverSubmit"])
+      let status = app.buttons.matching(identifier: "caregiverSyncStatus")
+        .matching(NSPredicate(format: "value CONTAINS %@", "Practice · \(expected)")).firstMatch
+      XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout), expected)
+      XCTAssertEqual(status.label, "Sync status")
+      let value = try XCTUnwrap(status.value as? String)
+      XCTAssertTrue(value.contains("Last synced"))
+      XCTAssertTrue(value.contains(state == "waiting" ? "Never" : "2026"))
+      if state == "offline" { XCTAssertTrue(value.contains("2 entries waiting")) }
+      if state == "offline" || state == "failed" {
+        XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
+      }
+      let suffix = "\(palette.rawValue)-\(state)"
+      add(try captureRow(status, in: app, name: "caregiver-status-\(suffix)", palette: palette))
+
+      tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
+      let settings = app.buttons["settingsCaregivers"]
+      XCTAssertTrue(settings.waitForExistence(timeout: Self.busyTimeout))
+      XCTAssertEqual(settings.label, "Caregivers")
+      XCTAssertEqual(settings.value as? String, value)
+      add(try captureRow(settings, in: app, name: "settings-status-\(suffix)", palette: palette))
+      app.terminate()
+    }
+  }
+
+  @MainActor
+  private func captureRow(
+    _ row: XCUIElement, in app: XCUIApplication, name: String, palette: Palette
+  ) throws -> XCTAttachment {
+    let scroll = app.scrollViews.firstMatch
+    XCTAssertTrue(settled(row))
+    let bottom = min(app.frame.maxY, scroll.frame.maxY)
+    for _ in 0..<4 where row.frame.maxY > bottom { drag(scroll, from: 0.7, to: 0.45) }
+    if row.elementType == .button { XCTAssertTrue(row.isHittable) }
+    XCTAssertGreaterThanOrEqual(row.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+    XCTAssertLessThanOrEqual(row.frame.maxY, bottom)
+    return try capture(app, scroll: scroll, named: name, palette: palette)
+  }
+
+  @MainActor
   func captureCaregivers(_ palette: Palette) throws -> [XCTAttachment] {
     let prefix = "caregiver-\(palette.rawValue)"
     let owner = try openCaregivers(palette, role: "owner")
@@ -17,9 +78,8 @@ extension QuickLogScreenshotTests {
     }
     let code = element("caregiverQR", in: owner)
     XCTAssertTrue(code.waitForExistence(timeout: 10))
-    XCTAssertTrue(settled(code))
+    let invite = try captureRow(code, in: owner, name: "\(prefix)-invite", palette: palette)
     XCTAssertTrue(owner.frame.contains(code.frame))
-    let invite = try capture(owner, scroll: scroll, named: "\(prefix)-invite", palette: palette)
 
     let refresh = owner.buttons["caregiverRefresh"]
     for _ in 0..<4 where !refresh.isHittable { drag(scroll, from: 0.72, to: 0.38) }
@@ -55,13 +115,15 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func openCaregivers(_ palette: Palette, role: String) throws -> XCUIApplication {
+  private func openCaregivers(
+    _ palette: Palette, role: String, extra: [String] = []
+  ) throws -> XCUIApplication {
     let app = try launchOnFreshSimulator(
       palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaCaregivers", role, "--fake-account-signed-in",
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-      ])
+      ] + extra)
     tapWhenEnabled(app.buttons["settings"])
     let link = app.buttons["settingsCaregivers"]
     for _ in 0..<4 where !link.isHittable { app.scrollViews["settingsScroll"].swipeUp() }

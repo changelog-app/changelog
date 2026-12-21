@@ -5,6 +5,7 @@ struct CaregiversScreen: View {
   typealias Size = Pebble.Size.SettingsGroup
   @Environment(\.pebblePalette) var palette
   @Environment(\.dynamicTypeSize) var typeSize
+  @Environment(PracticeLiveSync.self) private var live
   let flow: CaregiverFlow
   @State private var scanner = false
   @State private var name = "Caregiver"
@@ -40,7 +41,9 @@ struct CaregiversScreen: View {
   }
 
   var body: some View {
+    let status = flow.displayStatus(live: live)
     SettingsPage(title: "Caregivers", spacing: Size.sectionGap) {
+      SharingStatusRow(flow: flow, status: status)
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         switch flow.account.state {
         case .notConfigured:
@@ -56,25 +59,10 @@ struct CaregiversScreen: View {
             SettingsFootnote { Text("Sharing isn't available for this journal.") }
           }
         }
-        if !SyncPolicy.realDataEnabled {
-          SettingsFootnote { Text("Practice journal. Your own journal stays on this iPhone.") }
-        }
-      }
-      if let membership = flow.liveMembership {
-        SettingsTray(title: "Sync") { syncStatusLink.id(membership.join) }
       }
       if flow.busy { ProgressView("Please wait") }
-      if let message = flow.message {
-        VStack(alignment: .leading, spacing: Size.footnoteGap) {
-          if message == "Couldn't sync. Tap to retry." {
-            SettingsTray(title: "Connection") {
-              action("Retry", "arrow.clockwise", "caregiverRetryMembership") {
-                await flow.checkMembership()
-              }
-            }
-          }
-          SettingsFootnote { Text(message).accessibilityIdentifier("caregiverError") }
-        }
+      if let message = flow.message, flow.membershipFailure == nil {
+        SettingsFootnote { Text(message).accessibilityIdentifier("caregiverError") }
       }
       dataTray.disabled(flow.busy)
     }
@@ -105,7 +93,9 @@ struct CaregiversScreen: View {
       Text(item.message)
     }
     .onChange(of: flow.message) {
-      if let message = flow.message { AccessibilityNotification.Announcement(message).post() }
+      if let message = flow.message, flow.membershipFailure == nil {
+        AccessibilityNotification.Announcement(message).post()
+      }
     }
     .sheet(isPresented: $scanner) {
       CaregiverScanner { value in
@@ -121,7 +111,9 @@ extension CaregiversScreen {
   @ViewBuilder private var content: some View {
     switch flow.page {
     case .opening:
-      if !flow.busy { SettingsTray(title: "Shared log") { refreshButton } }
+      if !flow.busy, flow.membershipFailure == nil {
+        SettingsTray(title: "Shared log") { refreshButton }
+      }
     case .home: share(ended: false)
     case .ended: share(ended: true)
     case .create: profile(joining: false)
@@ -182,40 +174,22 @@ extension CaregiversScreen {
     return SettingsTray(title: "Share") {
       if ended {
         heading("Sharing ended. Entries stay on this iPhone.", "iphone", "caregiverSharingEnded")
+        joinButton
       }
       settingsButton(ended ? "Start a new shared log" : create, symbol: "person.2.badge.plus") {
         name = "Caregiver"
         flow.startCreate()
       }
       .accessibilityIdentifier(ended ? "caregiverRestart" : "caregiverCreate")
-      settingsButton("Join a partner’s log", symbol: "qrcode.viewfinder") { scanner = true }
-        .accessibilityIdentifier("caregiverJoin")
+      if !ended { joinButton }
     }
   }
 
-  private var syncStatusLink: some View {
-    settingsLink("Sync status", symbol: "icloud") {
-      #if DEBUG && targetEnvironment(simulator)
-        if let journal = outageFixture {
-          CaregiverSyncStatusFixture(journal: journal)
-        } else {
-          CaregiverLiveStatus(sharingEnded: flow.sharingEnded)
-        }
-      #else
-        CaregiverLiveStatus(sharingEnded: flow.sharingEnded)
-      #endif
-    }
-    .accessibilityIdentifier("caregiverSyncStatus")
+  private var joinButton: some View {
+    settingsButton("Join a partner’s log", symbol: "qrcode.viewfinder") { scanner = true }
+      .accessibilityHint("Scan a new invite")
+      .accessibilityIdentifier("caregiverJoin")
   }
-
-  #if DEBUG && targetEnvironment(simulator)
-    private var outageFixture: Journal? {
-      guard QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSyncOutage"),
-        let member = flow.liveMembership
-      else { return nil }
-      return try? flow.practiceJournal(for: member)
-    }
-  #endif
 
   @ViewBuilder private func profile(joining: Bool) -> some View {
     if flow.account.state != .signedIn {
@@ -288,14 +262,11 @@ extension CaregiversScreen {
     membersTray
   }
 
-  private var membersTray: some View {
-    SettingsTray(title: "Members") {
-      if let roster = flow.roster {
+  @ViewBuilder private var membersTray: some View {
+    if let roster = flow.roster {
+      SettingsTray(title: "Members") {
         ForEach(roster) { entry in memberRow(entry) }
         refreshButton
-      } else {
-        heading("Checking caregivers…", "person.2", "caregiverCheckingRoster")
-        action("Retry", "arrow.clockwise", "caregiverRetryRoster") { await flow.refresh() }
       }
     }
   }

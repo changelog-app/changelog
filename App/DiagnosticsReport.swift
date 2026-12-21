@@ -1,12 +1,10 @@
-struct DiagnosticsReport {
-  enum SyncState: String {
-    case off, synced, waiting, failed
-  }
+import Core
 
+struct DiagnosticsReport {
   let version: String
   let build: String
   let iOSVersion: String
-  let syncState: SyncState
+  let syncState: SharingStatus.ReportState
   let backupShared: Bool
   let account: AccountState
 

@@ -209,13 +209,7 @@ import Testing
       defer { try? FileManager.default.removeItem(at: directory) }
       let transport = ListenerProbe()
       let live = PracticeLiveSync { _, _ in transport }
-      let account = SessionAccountService(
-        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
-      let flow = CaregiverFlow(
-        account: account, client: InMemoryMembershipHub().endpoint(userID: UUID()),
-        directory: directory, project: "test",
-        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
-        recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })
+      let flow = makeFlow(live, directory: directory, user: UUID())
       flow.startCreate()
       await flow.submit(name: "Sample")
       let member = try #require(flow.liveMembership)
@@ -231,7 +225,8 @@ import Testing
       #expect(try file.read()?.joinID == member.join)
 
       transport.status = .success(.none)
-      await live.retry()
+      #expect(flow.sharingStatus(live: live).retry == .pass)
+      await flow.retrySharing(live: live)
       try await wait { flow.sharingEnded }
       #expect(!live.ready && flow.liveMembership == nil)
       #expect(try file.hasEnded() && file.read() == nil)
@@ -260,6 +255,7 @@ import Testing
       let baseline = try await journal.load()
       let report = try #require(live.diagnostics)
       #expect(report.status == .waiting)
+      #expect(live.diagnostics(for: first) == nil && live.diagnostics(for: second) == report)
       let stale = try row()
       for (callbacks, scope) in [(old, original), (old, next), (active, original)] {
         await #expect(throws: CancellationError.self) { try await callbacks.subscribed(scope) }
@@ -302,7 +298,7 @@ import Testing
       return flow
     }
 
-    private func makeFlow(_ live: PracticeLiveSync, directory: URL, user: UUID) -> CaregiverFlow {
+    func makeFlow(_ live: PracticeLiveSync, directory: URL, user: UUID) -> CaregiverFlow {
       let account = SessionAccountService(
         state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
         cleanup: { _ in await live.stop() })
@@ -321,7 +317,7 @@ import Testing
         line: #require(String(data: bytes, encoding: .utf8)))
     }
 
-    private func wait(until ready: () -> Bool) async throws {
+    func wait(until ready: () -> Bool) async throws {
       let end = ContinuousClock.now.advanced(by: .seconds(5))
       while !ready() && ContinuousClock.now < end {
         try await Task.sleep(for: .milliseconds(5))
@@ -331,7 +327,7 @@ import Testing
   }
 
   @MainActor
-  private final class ListenerProbe: PracticeListeningTransport {
+  final class ListenerProbe: PracticeListeningTransport {
     struct Callbacks {
       let subscribed: @Sendable (SyncScope) async throws -> Void
       let insert: @Sendable (SyncScope, SyncRow) async throws -> Void

@@ -149,7 +149,7 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Erase this iPhone | `erase-phone` | None, destructive | none | Moves from Account and sharing to Data. Same dialog, busy line and result (`erase-phone-result`), shown as the Data footnote |
 | Version | `versionFooter` | Info value | "1.0 (1423)" | Was a plain text line |
 | Account | `diagnosticsAccount` | Info value | Account status text | Label "Account", value status (QA check unchanged) |
-| Sync | `diagnosticsSync` (new) | Info value | "Off", or the sync word | Always shown now; "Off" while the switch is off |
+| Sync | `diagnosticsSync` | Info value | Shared journal health | “Off” only for no enrollment or confirmed exit. Copy diagnostics uses `waiting` for checks, pending work and offline. |
 | Last backup | `lastBackupShared` (new) | Info value | "16 Dec, 9:12 PM" | Only when `lastBackupSharedAt` exists |
 | Copy diagnostics | `copyDiagnostics` | None | After copy: trailing "Copied" in `textSecondary` | Disabled until the account service loads. Report fields unchanged; add nothing |
 

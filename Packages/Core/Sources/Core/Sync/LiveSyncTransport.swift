@@ -76,7 +76,16 @@ public struct SyncSummary: Sendable {
 }
 
 public enum SyncFailure: String, Error {
-  case unavailable, authentication, unauthorized, invalidResponse
+  case offline, unavailable, authentication, unauthorized, invalidResponse
+
+  public static func classify(_ error: Error, fallback: Self = .unavailable) -> Self {
+    if let failure = error as? Self { return failure }
+    guard let network = error as? URLError else { return fallback }
+    switch network.code {
+    case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: return .offline
+    default: return .unavailable
+    }
+  }
 }
 
 public protocol LiveSyncTransport: SyncTransport {

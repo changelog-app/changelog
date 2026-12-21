@@ -104,7 +104,7 @@ actor LiveSyncEngine {
         sharingEnded = status == .none
       } catch {
         try checkActive()
-        lastError = error as? SyncFailure ?? .unavailable
+        lastError = SyncFailure.classify(error)
         catchUpFailed = true
         return false
       }
@@ -131,7 +131,7 @@ actor LiveSyncEngine {
     } catch {
       try checkActive()
       failed.formUnion(outgoing.map(\.id))
-      errorCode = error as? SyncFailure ?? .invalidResponse
+      errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
     }
     do {
       try await catchUp()
@@ -139,14 +139,14 @@ actor LiveSyncEngine {
     } catch {
       try checkActive()
       catchUpFailed = true
-      errorCode = error as? SyncFailure ?? .invalidResponse
+      errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
     }
     if !catchUpFailed {
       do {
         try await putSummaryIfDirty()
       } catch {
         try checkActive()
-        errorCode = error as? SyncFailure ?? .invalidResponse
+        errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
       }
     }
     try checkActive()

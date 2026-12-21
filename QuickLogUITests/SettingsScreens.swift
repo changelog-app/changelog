@@ -136,7 +136,9 @@ extension QuickLogScreenshotTests {
     app.descendants(matching: .any).matching(identifier: "qaProbe")
       .matching(NSPredicate(format: "value CONTAINS %@", "size=\(size);")).firstMatch
   }
+}
 
+extension QuickLogScreenshotTests {
   @MainActor
   func captureSettings(_ palette: Palette) throws {
     let app = try launchOnFreshSimulator(
@@ -264,7 +266,9 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(app.switches["estimateEnabled"].isHittable)
     } else {
       XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
-      XCTAssertTrue(app.buttons["settingsCaregivers"].exists)
+      let caregivers = app.buttons.matching(identifier: "settingsCaregivers")
+        .matching(NSPredicate(format: "value CONTAINS %@", "Practice · Not sharing · Not started"))
+      XCTAssertTrue(caregivers.firstMatch.waitForExistence(timeout: 10))
     }
     add(try capture(app, scroll: scroll, named: name, palette: palette))
   }

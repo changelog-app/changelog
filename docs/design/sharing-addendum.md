@@ -1,8 +1,9 @@
 # Pebble addendum: sharing a log
 
 [Owner decision, 2026-12-21](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900).
-Approved design, not shipped behavior. Extends [Settings](settings-addendum.md) and
-[Account](account-addendum.md). Keep [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md).
+Practice status table shipped. Remaining redesign approved, not shipped.
+Extends [Settings](settings-addendum.md) and [Account](account-addendum.md).
+Keep [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md).
 Real entries stay local until the redesign ships and the owner passes the [trial](../sync-design.md#15-practice-trial-gate) again.
 
 | Pick | Contract |
@@ -36,8 +37,11 @@ Account reports sign-in only. Never copy caregiver names into diagnostics export
 | Offline, stale roster | Last shared with Robin · Offline | Show last success and unsent count. Retry on reconnect. |
 | Failed pass, known roster | Shared with Robin · Couldn’t sync | Keep switch on. Show Retry now and Diagnostics. Don’t assume an outage means offline. |
 | Known enrollment, unknown roster | Shared log · Checking caregivers… | Retry roster lookup. Never guess a name or show “Just you”. |
-| Confirmed exit | Sharing ended · Off | Clear roster and invite. Keep entries already saved. Offer Scan a new invite first. |
+| Confirmed exit | Sharing ended · Off | Clear roster and invite. Keep saved entries. Offer “Join a partner’s log” first to scan a new invite. |
 
+Failed membership check? Show “Checking sharing…” and Retry, even offline.
+Keep names in memory only. Offline after relaunch with cached enrollment, show “Shared log · Offline”
+until roster lookup succeeds ([owner choice A](https://github.com/changelog-app/changelog/issues/519#issuecomment-7913241418)).
 Show “Never” before first success. Include date for earlier days. Surface clock skew, held entries and conflicts.
 Show conflict count and “This iPhone kept its copy.” Don’t mask unresolved work with a checkmark.
 

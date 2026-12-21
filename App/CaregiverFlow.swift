@@ -26,8 +26,13 @@ final class CaregiverFlow {
   var record: CaregiverMembershipRecord? {
     didSet {
       if oldValue?.logID != record?.logID || oldValue?.joinID != record?.joinID {
+        revision &+= 1
         roster = nil
         invite = nil
+        membershipFailure = nil
+        if eligibleMembership?.log != record?.logID || eligibleMembership?.join != record?.joinID {
+          eligibleMembership = nil
+        }
       }
     }
   }
@@ -36,6 +41,7 @@ final class CaregiverFlow {
   private var needsRefresh = false
   @ObservationIgnored private var currentOperation: Task<Void, any Error>?
   var checkingMembership = false
+  var membershipFailure: MembershipFailure?
   private(set) var revision: UInt = 0
   var eligibleMembership: LiveMembership?
   var unreadableWidgetUser: UUID?
@@ -120,7 +126,7 @@ final class CaregiverFlow {
       if case .opening = page { page = .home }
       return
     }
-    await run("Couldn’t check sharing. Try refreshing.") {
+    await runMembershipCheck {
       let scope = try self.scope()
       if try self.needsEndCleanup(scope) {
         if let cached = try scope.file.read() {
@@ -148,7 +154,7 @@ final class CaregiverFlow {
   }
 
   func submit(name: String) async {
-    await run("Couldn’t set up sharing. Your entries are safe on this iPhone.") {
+    await runMembershipCheck("Couldn’t set up sharing. Your entries are safe on this iPhone.") {
       let scope = try self.scope()
       guard try scope.file.read() == nil, self.record == nil else {
         throw MembershipError.forbidden
@@ -163,6 +169,7 @@ final class CaregiverFlow {
       }
       try self.check(scope)
       let caregiverID = self.recoveryKey(marker, scope.user, self.project)
+      self.sharingEnded = false
       if try await self.restore(scope, caregiverID: caregiverID) { return }
       let id: UUID
       let created: Bool
@@ -284,8 +291,8 @@ extension CaregiverFlow {
       page =
         value.completed
         ? .joined(count: summary.count, conflicts: receipt?.conflictCount) : .choice(summary)
-      if value.completed { try await refreshRoster(scope, value) }
     }
+    try await refreshRoster(scope, value)
   }
 
   func scope() throws -> Scope {
@@ -307,6 +314,7 @@ extension CaregiverFlow {
   }
 
   func reset() {
+    membershipFailure = nil
     eligibleMembership = nil
     record = nil
     recordedUser = nil

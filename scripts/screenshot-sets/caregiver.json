@@ -1,5 +1,9 @@
 {
   "area": "Practice",
+  "tests": [
+    "QuickLogScreenshotTests/testSharingStatusLight",
+    "QuickLogScreenshotTests/testSharingStatusNight"
+  ],
   "paths": [
     "App/CaregiverInviteCode.swift",
     "App/CaregiverQA.swift",
@@ -7,6 +11,8 @@
     "App/CaregiverSyncStatus.swift",
     "App/CaregiversScreen+Exit.swift",
     "App/CaregiversScreen.swift",
+    "App/SettingsView+Sharing.swift",
+    "App/SharingStatusRow.swift",
     "QuickLogUITests/CaregiverScreens.swift"
   ],
   "light": [
@@ -14,13 +20,33 @@
     "caregiver-light-invite",
     "caregiver-light-members",
     "caregiver-light-choice",
-    "caregiver-light-partner-members"
+    "caregiver-light-partner-members",
+    "caregiver-status-light-alone",
+    "caregiver-status-light-synced",
+    "caregiver-status-light-waiting",
+    "caregiver-status-light-offline",
+    "caregiver-status-light-failed",
+    "settings-status-light-alone",
+    "settings-status-light-synced",
+    "settings-status-light-waiting",
+    "settings-status-light-offline",
+    "settings-status-light-failed"
   ],
   "night": [
     "caregiver-night-home",
     "caregiver-night-invite",
     "caregiver-night-members",
     "caregiver-night-choice",
-    "caregiver-night-partner-members"
+    "caregiver-night-partner-members",
+    "caregiver-status-night-alone",
+    "caregiver-status-night-synced",
+    "caregiver-status-night-waiting",
+    "caregiver-status-night-offline",
+    "caregiver-status-night-failed",
+    "settings-status-night-alone",
+    "settings-status-night-synced",
+    "settings-status-night-waiting",
+    "settings-status-night-offline",
+    "settings-status-night-failed"
   ]
 }

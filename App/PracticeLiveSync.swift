@@ -47,6 +47,10 @@ final class PracticeLiveSync {
     session != nil && membership != nil && membership == flow?.liveMembership
   }
 
+  func diagnostics(for flow: CaregiverFlow) -> SyncDiagnostics? {
+    self.flow === flow && ready ? diagnostics : nil
+  }
+
   func start(flow: CaregiverFlow, member: CaregiverFlow.LiveMembership) async {
     do {
       guard let session = try await connect(flow, member), current(session), !Task.isCancelled,
@@ -199,6 +203,9 @@ extension PracticeLiveSync {
         await reload(session)
         if current(session), !Task.isCancelled, !result.catchUpFailed {
           _ = try? await publishWidget(session)
+          if current(session), flow?.membershipFailure?.offline == true {
+            await Task { if current(session) { await flow?.checkMembership() } }.value
+          }
         }
       } catch {
         guard current(session), !Task.isCancelled else { return }
@@ -233,7 +240,7 @@ extension PracticeLiveSync {
       } catch {
         guard current(session), !Task.isCancelled else { return }
         subscribed = false
-        connectionError = error as? SyncFailure ?? .unavailable
+        connectionError = SyncFailure.classify(error)
         wake?.yield(())
         await reload(session)
         await Task { if current(session) { await flow?.checkMembership() } }.value
@@ -284,7 +291,8 @@ extension PracticeLiveSync {
         scoped.contains(event) ? FeedTimerPlan.Projection.localStart(after: event, in: scoped) : nil
       }
       reconcileTimers(scoped, membership, start)
-      if connectionError != nil || (!subscribed && report.status == .synced) {
+      let awaitingListener = !subscribed && report.status == .synced
+      if report.lastErrorCode == nil && (connectionError != nil || awaitingListener) {
         diagnostics = SyncDiagnostics(
           lastSync: report.lastSync, pendingCount: report.pendingCount, heldCount: report.heldCount,
           integrityConflictCount: report.integrityConflictCount,

@@ -113,7 +113,7 @@ import Testing
 
     enum ExitPath { case leave, remove, end, delete }
 
-    private func exitFlow(
+    func exitFlow(
       _ id: UUID, directory: URL, hub: InMemoryMembershipHub, onStop: @escaping () -> Void
     ) -> CaregiverFlow {
       let account = SessionAccountService(
@@ -170,7 +170,7 @@ import Testing
       #expect(try #require(remaining.last?.removalTarget).joinID != stale.joinID)
     }
 
-    private func join(_ owner: CaregiverFlow, _ guest: CaregiverFlow) async throws {
+    func join(_ owner: CaregiverFlow, _ guest: CaregiverFlow) async throws {
       owner.startCreate()
       await owner.submit(name: "Owner")
       await owner.makeInvite()
@@ -182,6 +182,8 @@ import Testing
       }
       await guest.submit(name: "Guest")
       expectChoice(guest)
+      let status = guest.sharingStatus(live: PracticeLiveSync { _, _ in nil })
+      #expect(status.value == "Practice · Shared with Owner · Finish setup")
       await owner.refresh()
       try expectRoster(owner, ownerDevice: true)
       await guest.choose(.add)
@@ -256,7 +258,9 @@ import Testing
       await flow.submit(name: "Sample")
       let binding = try #require(flow.liveMembership)
       #expect(flow.roster == nil && !flow.sharingEnded)
-      await flow.refresh()
+      let live = PracticeLiveSync { _, _ in nil }
+      #expect(flow.sharingStatus(live: live).retry == .roster)
+      await flow.retrySharing(live: live)
       #expect(flow.roster?.first?.displayName == "Sample")
       #expect(flow.liveMembership == binding)
       await flow.checkMembership()
@@ -283,6 +287,9 @@ import Testing
       }
       await flow.checkMembership()
       #expect(flow.record != old && flow.roster == nil)
+      #expect(flow.liveMembership == nil)
+      let status = flow.sharingStatus(live: PracticeLiveSync { _, _ in nil })
+      #expect(!status.value.contains("Just you"))
     }
 
     @Test func namesStayOutOfSharedPayloads() async throws {

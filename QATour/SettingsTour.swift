@@ -145,7 +145,9 @@ extension ShippedFlowsTests {
     try tour.press(app.buttons["Cancel"])
     try tour.require(app.buttons["logBottle"])
   }
+}
 
+extension ShippedFlowsTests {
   @MainActor
   func settings(_ tour: QATour) {
     let app = tour.app
@@ -325,7 +327,9 @@ extension QATourTests {
       press(app.buttons["settings"])
       XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
-      XCTAssertEqual(app.buttons["settingsCaregivers"].value as? String, "Only you")
+      let caregivers = app.buttons.matching(identifier: "settingsCaregivers")
+        .matching(NSPredicate(format: "value CONTAINS %@", "Practice · Not sharing · Not started"))
+      XCTAssertTrue(caregivers.firstMatch.waitForExistence(timeout: 10))
       XCTAssertGreaterThanOrEqual(app.switches["estimateEnabled"].frame.height, 44)
       XCTAssertEqual(app.buttons["feedInterval"].label, "Feed interval")
       XCTAssertFalse(app.switches["syncEnabled"].exists)
@@ -362,9 +366,7 @@ extension QATourTests {
       XCTAssertTrue(backup.isHittable)
       XCTAssertEqual(backup.label, "Last backup shared")
       XCTAssertFalse((backup.value as? String ?? "").isEmpty)
-      let synced = app.descendants(matching: .any).matching(identifier: "diagnosticsSync")
-        .matching(NSPredicate(format: "value == %@", "Synced")).firstMatch
-      XCTAssertTrue(synced.waitForExistence(timeout: 10))
+      XCTAssertEqual(element("diagnosticsSync").value as? String, "Off")
     }
   }
 }

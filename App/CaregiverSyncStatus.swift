@@ -3,13 +3,15 @@ import SwiftUI
 
 struct CaregiverLiveStatus: View {
   @Environment(PracticeLiveSync.self) private var live
-  let sharingEnded: Bool
+  let flow: CaregiverFlow
+  let member: CaregiverFlow.LiveMembership
 
   var body: some View {
+    let current = flow.liveMembership == member && live.ready
     CaregiverSyncStatus(
-      diagnostics: live.diagnostics, sharingEnded: sharingEnded, ready: live.ready,
-      entries: live.entries,
-      saveMessage: live.saveMessage, addEntry: live.addPracticeEntry,
+      diagnostics: current ? live.diagnostics(for: flow) : nil, sharingEnded: flow.sharingEnded,
+      ready: current, entries: current ? live.entries : [],
+      saveMessage: current ? live.saveMessage : nil, addEntry: live.addPracticeEntry,
       addTimer: live.addPracticeTimer, retry: live.retry)
   }
 }

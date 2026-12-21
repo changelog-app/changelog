@@ -7,6 +7,33 @@
     private static let defaults = UserDefaults.standard
     private static var scenario: CaregiverScenario?
 
+    enum SharingFixture: String {
+      case alone, synced, waiting, offline, failed
+
+      var diagnostics: SyncDiagnostics {
+        let last = DateComponents(calendar: .current, year: 2026, month: 1, day: 4, hour: 11).date
+        switch self {
+        case .alone, .synced:
+          return SyncDiagnostics(lastSync: last, status: .synced)
+        case .waiting:
+          return SyncDiagnostics()
+        case .offline:
+          return SyncDiagnostics(
+            lastSync: last, pendingCount: 2, lastErrorCode: SyncFailure.offline.rawValue,
+            status: .failed)
+        case .failed:
+          return SyncDiagnostics(lastSync: last, status: .failed)
+        }
+      }
+    }
+
+    static var sharingFixture: SharingFixture? {
+      guard QAHooks.enabled, !SyncPolicy.realDataEnabled, scenario?.joining == false,
+        let name = defaults.string(forKey: "qaSharingStatus")
+      else { return nil }
+      return SharingFixture(rawValue: name)
+    }
+
     static var fakeScanner: Bool { QAHooks.enabled && scenario?.joining == true }
     static var pollForRemoval: Bool { fakeScanner && defaults.bool(forKey: "qaMemberRemoved") }
     static var failUpgrade: Bool {
@@ -128,7 +155,12 @@
     }
 
     func createLog(displayName: String, caregiverID: UUID) async throws -> UUID {
-      try await phone.createLog(displayName: displayName, caregiverID: caregiverID)
+      let id = try await phone.createLog(displayName: displayName, caregiverID: caregiverID)
+      if let fixture = CaregiverQA.sharingFixture, fixture != .alone {
+        let code = try await phone.createInvite(logID: id).code
+        _ = try await peer.acceptInvite(code: code, displayName: "Sage", caregiverID: peerID)
+      }
+      return id
     }
 
     func recoverLog(caregiverID: UUID) async throws -> RecoveredMembership? {
@@ -215,6 +247,16 @@
         throw MembershipError.unavailable
       }
       return lines
+    }
+  }
+
+  extension CaregiverFlow {
+    var qaSharingStatus: SharingStatus? {
+      guard liveMembership != nil, let fixture = CaregiverQA.sharingFixture,
+        let now = DateComponents(calendar: .current, year: 2026, month: 1, day: 5, hour: 12).date
+      else { return nil }
+      return SharingStatus(
+        phase: .active, roster: sharingRoster, diagnostics: fixture.diagnostics, now: now)
     }
   }
 #endif

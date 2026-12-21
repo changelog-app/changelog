@@ -3,6 +3,7 @@ import XCTest
 extension QATourTests {
   @MainActor
   func caregivers(at mode: Mode) {
+    sharingStatus(at: mode)
     syncStatus(at: mode)
     if mode != .ax5 { sharingExits(at: mode) }
     switch mode {
@@ -23,6 +24,42 @@ extension QATourTests {
         press(app.buttons["caregiverJoin"])
         XCTAssertTrue(app.buttons["caregiverFakeScan"].waitForExistence(timeout: 5))
       }
+    }
+  }
+
+  @MainActor
+  private func sharingStatus(at mode: Mode) {
+    launchCaregivers(mode, role: "owner", extra: ["-qaSharingStatus", "synced"])
+    var spoken: String?
+    step("caregiver-sharing-status", flow: "caregivers") {
+      openCaregivers()
+      press(app.buttons["caregiverCreate"])
+      press(app.buttons["caregiverSubmit"])
+      let status = app.buttons.matching(identifier: "caregiverSyncStatus")
+        .matching(NSPredicate(format: "value CONTAINS %@", "Practice · Shared with Sage · Synced"))
+        .firstMatch
+      XCTAssertTrue(status.waitForExistence(timeout: 10))
+      if !status.isHittable { app.scrollViews.firstMatch.swipeDown() }
+      XCTAssertTrue(status.isHittable)
+      XCTAssertEqual(status.label, "Sync status")
+      spoken = try XCTUnwrap(status.value as? String)
+      XCTAssertTrue(spoken?.contains("Last synced") == true)
+    }
+    step("caregiver-settings-status", flow: "caregivers") {
+      press(app.navigationBars["Caregivers"].buttons.firstMatch)
+      let link = app.buttons["settingsCaregivers"]
+      XCTAssertTrue(link.waitForExistence(timeout: 10))
+      if !link.isHittable { app.scrollViews["settingsScroll"].swipeUp() }
+      XCTAssertTrue(link.isHittable)
+      XCTAssertEqual(link.value as? String, spoken)
+      XCTAssertEqual(app.buttons["settingsAccount"].value as? String, "Signed in with Apple")
+    }
+    step("caregiver-about-status", flow: "caregivers") {
+      let sync = element("diagnosticsSync")
+      let scroll = app.scrollViews["settingsScroll"]
+      for _ in 0..<12 where !sync.isHittable { scroll.swipeUp() }
+      XCTAssertTrue(sync.isHittable)
+      XCTAssertEqual(sync.value as? String, "Synced")
     }
   }
 
