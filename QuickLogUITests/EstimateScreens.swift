@@ -38,13 +38,16 @@ extension QuickLogScreenshotTests {
     _ state: String, palette: Palette, ax5: Bool = false
   ) throws -> XCUIApplication {
     let automatic = state != "fixed" && state != "off"
+    let now = state == "sparse" || state == "long" ? "2026-12-15T14:41" : "2026-12-15T13:10"
     var arguments = [
-      "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T13:10",
+      "-qaJournal", UUID().uuidString, "-qaNow", now,
       "-qaEstimateFixture", state, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       "-qaEstimateNursing", state == "band" ? "YES" : "NO", "-qaInAppTimersOnly",
       "-nextFeedEstimateMode", automatic ? "automatic" : "fixed",
-      "-nextFeedIntervalMinutes", state == "off" ? "0" : (automatic ? "180" : "150"),
     ]
+    if state != "long" {
+      arguments += ["-nextFeedIntervalMinutes", state == "off" ? "0" : (automatic ? "180" : "150")]
+    }
     arguments += ["-nextFeedLastFixedMinutes", state == "sparse" ? "150" : "0"]
     if ax5 {
       arguments += [
@@ -66,6 +69,7 @@ extension QuickLogScreenshotTests {
     let explanation = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", reason)).firstMatch
     XCTAssertTrue(explanation.exists, reason)
+    assertFallbackDetails(state, in: app)
     addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-details-\(state)")
     guard state == "band" else { return }
     tapWhenEnabled(navigation.buttons["Close"])
@@ -84,6 +88,32 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: Self.busyTimeout))
     XCTAssertFalse(card.exists)
     addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-details-running")
+  }
+
+  @MainActor
+  private func assertFallbackDetails(_ state: String, in app: XCUIApplication) {
+    switch state {
+    case "sparse":
+      let heading = app.staticTexts.matching(
+        NSPredicate(format: "label BEGINSWITH 'Why 2 hours' AND label ENDSWITH '30 minutes?'"))
+      XCTAssertTrue(heading.firstMatch.exists)
+      XCTAssertTrue(app.staticTexts["4 feeds in 48 hours"].exists)
+      XCTAssertTrue(app.staticTexts["Feed starts today"].exists)
+      let starts = app.descendants(matching: .any).matching(identifier: "estimateCountedStart")
+      let labels = starts.allElementsBoundByIndex.map {
+        $0.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      }
+      XCTAssertEqual(
+        labels, ["6:00 AM", "8:25 AM", "11:00 AM", "2:41 PM"].map { "Feed start, \($0)" })
+    case "long":
+      XCTAssertTrue(app.staticTexts["Why the default 3 hours?"].exists)
+      XCTAssertTrue(app.descendants(matching: .any)["The typical gap was 5 hours."].exists)
+      XCTAssertTrue(
+        app.staticTexts[
+          "With fewer than 10 feeds, Automatic adds the default 3 hours to the latest feed start."
+        ].exists)
+    default: break
+    }
   }
 
   @MainActor

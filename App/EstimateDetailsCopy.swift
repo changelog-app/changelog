@@ -91,7 +91,27 @@ struct EstimateDetailsCopy {
       """)
   }
 
+  func fallbackHeading(spoken: Bool) -> Text {
+    let interval = duration(evidence.fallbackMinutes, spoken: spoken)
+    if evidence.longGapCutoff != nil, fallbackSource == .defaultInterval {
+      return Text("Why the default \(interval)?")
+    }
+    return Text("Why \(interval)?")
+  }
+
   func learningReason(spoken: Bool) -> Text {
+    let reason = failedCheck(spoken: spoken)
+    guard let overall = evidence.overallMedian, let cutoff = evidence.longGapCutoff else {
+      return reason
+    }
+    return Text(
+      """
+      The typical gap of \(EstimateDuration.text(overall, spoken: spoken)) exceeds \
+      \(EstimateDuration.text(cutoff, spoken: spoken)). \(reason)
+      """)
+  }
+
+  private func failedCheck(spoken: Bool) -> Text {
     switch evidence.learningReason {
     case .tooFewFeeds:
       Text(
@@ -100,11 +120,7 @@ struct EstimateDetailsCopy {
         to estimate a gap from recent feeds.
         """)
     case .longGapsTooFewFeeds(let count, let need):
-      if spoken {
-        Text("Long gaps need \(need) for an estimate from recent feeds.")
-      } else {
-        Text("We counted \(count) feeds. Long gaps need \(need) for an estimate from recent feeds.")
-      }
+      Text("We counted \(count) feeds. Long gaps need \(need) for an estimate from recent feeds.")
     case .longGapsTooFewDaytimeGaps(1, let need):
       Text("Only one gap started outside overnight hours. Automatic needs \(need).")
     case .longGapsTooFewDaytimeGaps(let count, let need):
@@ -120,11 +136,17 @@ struct EstimateDetailsCopy {
 
   func fallback(spoken: Bool) -> Text {
     let interval = duration(evidence.fallbackMinutes, spoken: spoken)
+    let source: Text
     switch fallbackSource {
-    case .lastFixed: return Text("We used your last fixed interval of \(interval).")
-    case .defaultInterval: return Text("We used the default of \(interval).")
-    case .unknown: return Text("We used the fallback interval of \(interval).")
+    case .lastFixed: source = Text("your last fixed interval of \(interval)")
+    case .defaultInterval: source = Text("the default \(interval)")
+    case .unknown: source = Text("the fallback interval of \(interval)")
     }
+    if case .longGapsTooFewFeeds(_, let need) = evidence.learningReason {
+      return Text(
+        "With fewer than \(need) feeds, Automatic adds \(source) to the latest feed start.")
+    }
+    return Text("For now, it adds \(source) to the latest feed start.")
   }
 
   func fixed(spoken: Bool) -> Text {
@@ -137,10 +159,24 @@ struct EstimateDetailsCopy {
     EstimateDuration.text(Double(minutes ?? 0) * 60, spoken: spoken)
   }
 
-  func clock(_ date: Date, relativeTo reference: Date? = nil) -> String {
-    var style = Date.FormatStyle(
-      date: calendar.isDate(date, inSameDayAs: reference ?? now) ? .omitted : .abbreviated,
-      time: .shortened)
+  func isToday(_ date: Date) -> Bool {
+    calendar.isDate(date, inSameDayAs: now)
+  }
+
+  func clock(_ date: Date) -> String {
+    isToday(date) ? time(date) : formatted(date, as: .init(date: .abbreviated, time: .shortened))
+  }
+
+  func time(_ date: Date) -> String {
+    formatted(date, as: .init(time: .shortened))
+  }
+
+  func startDay(_ date: Date, spoken: Bool = false) -> String {
+    formatted(date, as: spoken ? .dateTime.month(.wide).day() : .dateTime.month(.abbreviated).day())
+  }
+
+  private func formatted(_ date: Date, as format: Date.FormatStyle) -> String {
+    var style = format
     style.calendar = calendar
     style.timeZone = timeZone
     return date.formatted(style)
