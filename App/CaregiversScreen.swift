@@ -4,6 +4,7 @@ import SwiftUI
 struct CaregiversScreen: View {
   typealias Size = Pebble.Size.SettingsGroup
   @Environment(\.pebblePalette) var palette
+  @Environment(\.dynamicTypeSize) var typeSize
   let flow: CaregiverFlow
   @State private var scanner = false
   @State private var name = "Caregiver"
@@ -89,6 +90,7 @@ struct CaregiversScreen: View {
         confirmation = nil
       }
     }
+    .onChange(of: flow.enrollment) { confirmation = nil }
     .alert(
       confirmation?.title ?? "",
       isPresented: Binding(
@@ -155,7 +157,6 @@ extension CaregiversScreen {
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         SettingsTray(title: "Shared log") {
           heading("You’ve joined the log.", "person.2", "caregiverJoined")
-          refreshButton
         }
         SettingsFootnote {
           Text(
@@ -171,6 +172,7 @@ extension CaregiversScreen {
           }
         }
       }
+      membersTray
     }
   }
 
@@ -283,9 +285,18 @@ extension CaregiversScreen {
     if let invite = flow.invite {
       CaregiverInviteCode(invite: invite) { Task { await flow.makeInvite() } }
     }
+    membersTray
+  }
+
+  private var membersTray: some View {
     SettingsTray(title: "Members") {
-      ForEach(flow.members) { member in memberRow(member) }
-      refreshButton
+      if let roster = flow.roster {
+        ForEach(roster) { entry in memberRow(entry) }
+        refreshButton
+      } else {
+        heading("Checking caregivers…", "person.2", "caregiverCheckingRoster")
+        action("Retry", "arrow.clockwise", "caregiverRetryRoster") { await flow.refresh() }
+      }
     }
   }
 }

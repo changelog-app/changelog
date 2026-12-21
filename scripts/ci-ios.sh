@@ -4,7 +4,8 @@
 #                       merge group: unsigned build-for-testing only, no simulator (owner 2026-12-20)
 #   ci-ios.sh screens   PR: Lock Screen face labels if $WIDGETS, light/AX/night capture of its $AREAS share, then
 #                       Home Screen widgets if $WIDGETS (night-AX, dark, Increase Contrast first when no area ran);
-#                       main full suite (FULL=true): faces, those three, widgets
+#                       main full suite (FULL=true): faces, night-AX, dark, widgets (no contrast: owner, #79 comment
+#                       7904776029)
 # Owner test-time plan A (coordinator 2026-12-19): $AREAS = `all`, `none` or comma-separated areas from
 # scripts/ci_paths.py; unset → all. Areas, their tests and paths: scripts/screenshot-sets/*.json.
 #   ci-ios.sh extract test|screens    copy each shard's validated screenshots to $RUNNER_TEMP/quick-log-shots
@@ -18,13 +19,14 @@ night_ax_test=$suite/testSyntheticQuickLogNightAX
 dark_tests=("$suite/testSyntheticQuickLogDark" "$suite/testBackupExportDark" "$suite/testBackupRestoreDark"
             "$suite/testBackupHuckleberryDark")
 contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
+unit_tests=(CoreAppTests ControlIntentTests ControlIntentAppTests)
 sets_dir="${BASH_SOURCE[0]%/*}/screenshot-sets"
 
 bundles() {
   case "$1" in
     test) echo QuickLog ;;
     screens)
-      if [[ "${FULL:-}" == true ]]; then echo WidgetFaces QuickLogNightAX QuickLogDark QuickLogContrast Widget; return; fi
+      if [[ "${FULL:-}" == true ]]; then echo WidgetFaces QuickLogNightAX QuickLogDark Widget; return; fi
       if [[ "${WIDGETS:-true}" != false ]]; then echo WidgetFaces; fi
       if [[ -n "$(selected_tests)" ]]; then echo QuickLog
       elif [[ "${WIDGETS:-true}" != false ]]; then echo QuickLogNightAX QuickLogDark QuickLogContrast; fi
@@ -125,7 +127,12 @@ run_shard() {
   # Night runs here: with both night tests in screens, #333 run 49835436960 took test 15.5 min, screens 27.9;
   # widgets add ~1.5 min (#313 run 49762571216).
   if [[ "$shard" == test ]]; then
-    local skips=("$night_ax_test" "${dark_tests[@]}" "$contrast_test") name
+    # Unit tests alone first (throughput review 2026-12-21, item 3): a failure ends the shard in minutes. Run
+    # 50705471833: CoreAppTests' Swift Testing failure printed at 01:31, UI tests ran on to 02:03 (xcfail reads XCTest
+    # lines only). Unit tests already ran first in the one call, so the UI tests' simulator state is unchanged.
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${unit_tests[@]/#/-only-testing:}" \
+      -resultBundlePath "$RUNNER_TEMP/QuickLogUnit.xcresult" test-without-building
+    local skips=("${unit_tests[@]}" "$night_ax_test" "${dark_tests[@]}" "$contrast_test") name
     while IFS= read -r name; do skips+=("QuickLogUITests/$name"); done < <(unselected_tests)
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${skips[@]/#/-skip-testing:}" \
       -skip-testing:QATour -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
@@ -159,11 +166,15 @@ run_shard() {
     xcrun simctl ui "$sim_udid" appearance dark
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${dark_tests[@]/#/-only-testing:}" \
       -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
-    xcrun simctl ui "$sim_udid" increase_contrast enabled
-    TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
-      python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
-        -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
-    xcrun simctl ui "$sim_udid" increase_contrast disabled
+    # Owner, #79 comment 7904776029: the full suite drops contrast (~7 Mac-min a run, no catch in 3 runs). PR
+    # widget rounds keep it to warm the simulator.
+    if [[ "${FULL:-}" != true ]]; then
+      xcrun simctl ui "$sim_udid" increase_contrast enabled
+      TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
+        python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
+          -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
+      xcrun simctl ui "$sim_udid" increase_contrast disabled
+    fi
   fi
   # Widgets last: after the widget test switched appearance on SpringBoard, every later app launch stayed light
   # (dark background red 241-243; runs 49981680020, 49992068582). Once: each extra fresh simulator costs a
@@ -213,10 +224,11 @@ extract() {
   ran=" $(bundles "$shard" | tr '\n' ' ') "
   modes=""
   [[ "$ran" != *" QuickLog "* ]] || modes="light ax night"
-  [[ "$ran" != *" QuickLogDark "* ]] || modes="$modes night-ax dark contrast-light contrast-dark contrast-night"
+  [[ "$ran" != *" QuickLogDark "* ]] || modes="$modes night-ax dark"
+  [[ "$ran" != *" QuickLogContrast "* ]] || modes="$modes contrast-light contrast-dark contrast-night"
   # Light (with its AX5 passes) and night come from one test per area (coordinator 2026-12-19, step 3); a PR round
-  # expects only its shard's share of its areas (step 4). Dark, night-AX and contrast run every area: main, and the
-  # widget warm-up.
+  # expects only its shard's share of its areas (step 4). Dark and night-AX run every area: main, and the widget
+  # warm-up; contrast the warm-up only.
   local on="${AREAS:-all}"
   [[ "${FULL:-}" != true ]] || on=all
   for mode in $modes; do
@@ -311,16 +323,17 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testLockWidgetFaces()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(feed|diaper)-(circular|inline)-(idle|running)-(light|dark|night|ax5))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(feed|diaper|estimate)-(circular|inline)-(idle|running|around|no-estimate)-(light|dark|night|ax5))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
-      | select(map(.name) == ([("feed", "diaper") as $kind | ("circular", "inline") as $family
-          | ("idle", "running") as $state | ("light", "dark") | "widget-face-lock-\($kind)-\($family)-\($state)-\(.)"]
+      | select(map(.name) == ([("feed", "diaper", "estimate") as $kind | ("circular", "inline") as $family
+          | (if $kind == "estimate" then "around", "no-estimate" else "idle", "running" end) as $state
+          | ("light", "dark") | "widget-face-lock-\($kind)-\($family)-\($state)-\(.)"]
           + ["widget-face-lock-feed-inline-idle-night", "widget-face-lock-feed-inline-idle-ax5"]
           | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 18 Lock Screen face PNGs."
+      echo "::error::Widget evidence blocked: need 26 Lock Screen face PNGs."
       exit 1
     fi
     copy "$source" "$shots"
@@ -338,7 +351,9 @@ copy() {
 }
 
 failures() {
-  for bundle in $(bundles "$1"); do
+  local unit=""
+  [[ "$1" != test ]] || unit=QuickLogUnit
+  for bundle in $unit $(bundles "$1"); do
     if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
       xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
         --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures

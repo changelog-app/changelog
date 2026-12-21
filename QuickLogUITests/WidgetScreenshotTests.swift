@@ -71,19 +71,22 @@ final class WidgetScreenshotTests: XCTestCase {
     let app = XCUIApplication()
     var mismatches: [String] = []
     for mode in ["light", "dark", "night", "ax5"] {
-      app.terminate()
-      app.launchArguments =
-        ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-        + lockWidgetArguments(mode: mode)
-      if mode == "ax5" {
-        app.launchArguments += [
-          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
-        ]
-      }
-      app.launch()
-      for kind in LockWidgetKind.allCases {
+      let allCaptures = mode == "light" || mode == "dark"
+      for kind in LockWidgetKind.allCases where allCaptures || kind != .estimate {
+        if kind != .diaper {
+          app.terminate()
+          app.launchArguments =
+            ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+            + lockWidgetArguments(mode: mode, estimate: kind == .estimate)
+          if mode == "ax5" {
+            app.launchArguments += [
+              "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            ]
+          }
+          app.launch()
+        }
         for family in ["circular", "inline"] {
-          for state in LockWidgetKind.states {
+          for state in kind.states {
             let id = kind.faceID(family: family, state: state)
             let face = element(id, in: app)
             XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout), id)
@@ -91,15 +94,17 @@ final class WidgetScreenshotTests: XCTestCase {
             if spoken != [kind.spokenLabel(state: state)] {
               mismatches.append("\(id)-\(mode): \(spoken)")
             }
-            guard state == "idle" || state == "running" else { continue }
+            guard kind.captureStates.contains(state) else { continue }
             let inlineFeed = kind == .feed && family == "inline" && state == "idle"
-            guard mode == "light" || mode == "dark" || inlineFeed else { continue }
+            guard allCaptures || inlineFeed else { continue }
             if inlineFeed {
               let text = try renderedText(in: face)
-              XCTAssertTrue(text.filter { !$0.isWhitespace }.contains("2h5minago"), "\(mode): \(text)")
+              XCTAssertTrue(
+                text.filter { !$0.isWhitespace }.contains("2h5minago"), "\(mode): \(text)")
             }
             let attachment = XCTAttachment(screenshot: face.screenshot())
-            attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(state)-\(mode)"
+            let captureState = state == "none" ? "no-estimate" : state
+            attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(captureState)-\(mode)"
             attachment.lifetime = .keepAlways
             add(attachment)
           }

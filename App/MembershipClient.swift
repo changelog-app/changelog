@@ -31,6 +31,21 @@ struct PendingCaregiver: Identifiable, Decodable, Equatable {
   }
 }
 
+struct RosterEntry: Identifiable, Equatable {
+  enum Role: String, Decodable { case owner, partner }
+
+  let id: UUID
+  let displayName: String
+  let role: Role
+  let isSelf: Bool
+  let joinID: UUID?
+
+  var removalTarget: PendingCaregiver? {
+    guard role == .partner, !isSelf, let joinID else { return nil }
+    return PendingCaregiver(id: id, displayName: displayName, joinID: joinID)
+  }
+}
+
 struct RecoveredMembership: Equatable, Decodable {
   let logID: UUID
   let joinID: UUID
@@ -53,7 +68,7 @@ protocol MembershipClient: MembershipTransport {
   func createInvite(logID: UUID) async throws -> MembershipInvite
   func inviteMemberName(code: String) async throws -> String?
   func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID
-  func activeMembers(logID: UUID) async throws -> [PendingCaregiver]
+  func roster(logID: UUID) async throws -> [RosterEntry]
   func fetchLines(logID: UUID) async throws -> [String]
 }
 

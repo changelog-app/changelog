@@ -314,7 +314,8 @@ class WorkflowInvariantsTest < Minitest::Test
     release, ios = ci["jobs"]["testflight"], ci["jobs"]["ci-ios"]
     # Coordinator 2026-12-19: proven by the merge group, never waiting on the main full suite.
     assert_equal %w[proof], release["needs"]
-    assert release["if"].end_with?("&& needs.proof.outputs.tested == 'true'")
+    # Owner, #79 comment 7904776029: skip only on an explicit app=false (no shipped path changed); doubt uploads.
+    assert release["if"].end_with?("&& needs.proof.outputs.tested == 'true' && needs.proof.outputs.app != 'false'")
     assert_equal({ "actions" => "read", "contents" => "read" }, ci["jobs"]["proof"]["permissions"])
     assert_includes ios["if"], "needs.paths.outputs.skip != 'true'"
     assert_equal({ "contents" => "read", "pull-requests" => "read" }, ci["jobs"]["paths"]["permissions"])

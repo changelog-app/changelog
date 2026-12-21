@@ -21,6 +21,7 @@ MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 MAC_ROUNDED = "/System/Library/Fonts/SFNSRounded.ttf"
 SCALE = 3
 REMOTE = re.compile(r"""(?:src|href|action)\s*=\s*["']?\s*(?:https?:)?//|url\(\s*["']?\s*(?:https?:)?//|@import""", re.I)
+BASELINE = Path(__file__).resolve().parents[2] / "docs/design/mockups/baseline"
 STAMP = ('<div style="position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#B00020;color:#FFFFFF;'
          'font:600 13px/26px sans-serif;text-align:center;letter-spacing:0.04em">fallback font</div>')
 
@@ -73,6 +74,10 @@ def render(source, size, chrome, real):
     html = source.read_text(encoding="utf-8")
     if REMOTE.search(html):
         raise SystemExit(f"{source}: loads something from the network. Keep mockups self-contained.")
+    missing = sorted({n for n in re.findall(r"baseline/([a-z0-9][a-z0-9-]*\.png)", html) if not (BASELINE / n).exists()})
+    if missing:
+        raise SystemExit(f"{source}: real-app screenshot missing: {', '.join(missing)}. Run scripts/design/baseline.py "
+                         "and pick names from docs/design/mockups/baseline/.")
     target = source.with_suffix(".png")
     temp = source.with_name(f".render-{source.name}")
     temp.write_text(page(html, real), encoding="utf-8")

@@ -32,3 +32,5 @@ __pycache__/
 *.pkg
 /scripts/design/*.png
 .render-*.html
+# Real-app screenshots fetched per session by scripts/design/baseline.py (ADR 0020).
+/docs/design/mockups/baseline/

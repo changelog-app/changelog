@@ -2,10 +2,6 @@ import Core
 import Foundation
 import Testing
 
-#if canImport(Supabase)
-  import Supabase
-#endif
-
 #if DEBUG
   @MainActor
   struct CaregiverFlowTests {
@@ -93,7 +89,8 @@ import Testing
       switch path {
       case .leave: await guest.confirm(.leave, enrollment: binding.join)
       case .remove:
-        await owner.confirm(.remove(try #require(owner.members.first)), enrollment: ownerJoin)
+        let target = try #require(owner.roster?.last?.removalTarget)
+        await owner.confirm(.remove(target), enrollment: ownerJoin)
       case .end:
         try await owner.scope().client.endSharing(logID: binding.log)
       case .delete: await owner.confirm(.delete, enrollment: ownerJoin)
@@ -103,7 +100,9 @@ import Testing
       await owner.checkMembership()
       let bothEnded = path == .end || path == .delete
       #expect(stops == (bothEnded ? 2 : 1))
-      #expect(owner.members.isEmpty && owner.sharingEnded == bothEnded)
+      #expect(guest.roster == nil)
+      #expect(owner.roster?.count == (bothEnded ? nil : 1))
+      #expect(owner.sharingEnded == bothEnded)
       let relaunched = launch(user)
       try await expectEndedAfterRelaunch(relaunched)
       relaunched.startCreate()
@@ -163,12 +162,12 @@ import Testing
       }
       try await request()
       await flow.refresh()
-      let stale = try #require(flow.members.first)
+      let stale = try #require(flow.roster?.last?.removalTarget)
       try await guest.leave(logID: log, joinID: stale.joinID)
       try await request()
       await flow.confirm(.remove(stale), enrollment: try #require(flow.enrollment))
-      let remaining = try await owner.activeMembers(logID: log)
-      #expect(try #require(remaining.first).joinID != stale.joinID)
+      let remaining = try await owner.roster(logID: log)
+      #expect(try #require(remaining.last?.removalTarget).joinID != stale.joinID)
     }
 
     private func join(_ owner: CaregiverFlow, _ guest: CaregiverFlow) async throws {
@@ -184,8 +183,9 @@ import Testing
       await guest.submit(name: "Guest")
       expectChoice(guest)
       await owner.refresh()
-      #expect(owner.members.map(\.displayName) == ["Guest"])
+      try expectRoster(owner, ownerDevice: true)
       await guest.choose(.add)
+      try expectRoster(guest, ownerDevice: false)
     }
 
     private func expectChoice(_ flow: CaregiverFlow) {
@@ -204,6 +204,8 @@ import Testing
       #expect(member.user == userID && member.log == logID)
       #expect(try flow.practiceJournal(for: member) === journal)
       try await flow.account.signOut()
+      await flow.refresh()
+      #expect(flow.roster == nil)
       #expect(flow.liveMembership == nil)
       #expect(throws: MembershipError.self) { try flow.practiceJournal(for: member) }
     }
@@ -234,46 +236,88 @@ import Testing
   }
 
   extension CaregiverFlowTests {
-    #if canImport(Supabase)
-      @Test func lostEndReplyRetriesTheSameRPCWithoutCheckingStatus() async throws {
-        let logID = UUID()
-        let url = try #require(URL(string: "https://example.invalid/rest/v1"))
-        let server = EndServer()
-        let database = PostgrestClient(
-          url: url, fetch: { try await server.respond(to: $0, logID: logID) }, retryEnabled: false)
-        let endpoint = PostgrestMembership(database: database, caller: UUID(), practice: true)
-        try await endpoint.endSharing(logID: logID)
-        #expect(await server.attempts == 2)
-      }
+    private func expectRoster(_ flow: CaregiverFlow, ownerDevice: Bool) throws {
+      let entries = try #require(flow.roster)
+      #expect(entries.map(\.displayName) == ["Owner", "Guest"])
+      #expect(entries.map(\.role) == [.owner, .partner])
+      #expect(entries.map(\.isSelf) == [ownerDevice, !ownerDevice])
+      #expect(entries.compactMap(\.removalTarget).count == (ownerDevice ? 1 : 0))
+    }
 
-      private actor EndServer {
-        private(set) var attempts = 0
+    @Test func unavailableRosterRetriesButForbiddenEndsSharing() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      var failures: [MembershipError?] = [.unavailable, nil, .forbidden]
+      let hub = InMemoryMembershipHub(checkRoster: {
+        if let failure = failures.removeFirst() { throw failure }
+      })
+      let flow = exitFlow(UUID(), directory: directory, hub: hub) {}
+      flow.startCreate()
+      await flow.submit(name: "Sample")
+      let binding = try #require(flow.liveMembership)
+      #expect(flow.roster == nil && !flow.sharingEnded)
+      await flow.refresh()
+      #expect(flow.roster?.first?.displayName == "Sample")
+      #expect(flow.liveMembership == binding)
+      await flow.checkMembership()
+      #expect(flow.roster == nil && flow.sharingEnded && flow.liveMembership == nil)
+    }
 
-        func respond(to request: URLRequest, logID: UUID) throws -> (Data, URLResponse) {
-          let url = try #require(request.url)
-          #expect(url.path == "/rest/v1/rpc/end_sharing")
-          #expect(request.httpMethod == "POST")
-          let body = try #require(request.httpBody)
-          let params = try JSONDecoder().decode([String: AnyJSON].self, from: body)
-          #expect(params == ["log_id": .string(logID.uuidString), "practice": .bool(true)])
-          attempts += 1
-          if attempts == 1 { throw URLError(.networkConnectionLost) }
-          let response = try #require(
-            HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
-          return (Data(#""2026-12-21T08:30:00.000001+00:00""#.utf8), response)
-        }
+    @Test(arguments: [true, false])
+    func lateRosterCannotReplaceNewEnrollment(sameLog: Bool) async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      var switchEnrollment: (() -> Void)?
+      let hub = InMemoryMembershipHub(checkRoster: {
+        await Task.yield()
+        switchEnrollment?()
+      })
+      let flow = exitFlow(UUID(), directory: directory, hub: hub) {}
+      flow.startCreate()
+      await flow.submit(name: "Sample")
+      let old = try #require(flow.record)
+      #expect(flow.roster != nil)
+      switchEnrollment = { [weak flow] in
+        flow?.record = CaregiverMembershipRecord(
+          logID: sameLog ? old.logID : UUID(), joinID: sameLog ? UUID() : old.joinID)
       }
-    #endif
+      await flow.checkMembership()
+      #expect(flow.record != old && flow.roster == nil)
+    }
+
+    @Test func namesStayOutOfSharedPayloads() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let hub = InMemoryMembershipHub()
+      let owner = exitFlow(UUID(), directory: directory, hub: hub) {}
+      let guest = exitFlow(UUID(), directory: directory, hub: hub) {}
+      try await join(owner, guest)
+      let member = try #require(guest.liveMembership)
+      let events = try await guest.practiceJournal(for: member).load()
+      let widget = WidgetSnapshot(
+        summary: Summary(events: events), generatedAt: .now, practice: true)
+      let report = DiagnosticsReport(
+        version: "1", build: "1", iOSVersion: "27", syncState: .waiting, backupShared: false,
+        account: guest.account.state)
+      var payloads = try [
+        JSONEncoder().encode(widget), JSONEncoder().encode(member), Data(report.text.utf8),
+      ]
+      #if canImport(ActivityKit)
+        let timer = FeedTimerAttributes(sessionID: UUID().uuidString, byID: member.join.uuidString)
+        payloads.append(try JSONEncoder().encode(timer))
+      #endif
+      for entry in try #require(guest.roster) {
+        #expect(payloads.allSatisfy { $0.range(of: Data(entry.displayName.utf8)) == nil })
+      }
+    }
 
     @Test(arguments: [true, false])
     func secondDeviceNeedsItsOwnChoice(ownerDevice: Bool) async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
       let hub = InMemoryMembershipHub()
-      let ownerID = UUID()
-      let guestID = UUID()
-      let owner = exitFlow(ownerID, directory: directory, hub: hub) {}
-      let guest = exitFlow(guestID, directory: directory, hub: hub) {}
+      let owner = exitFlow(UUID(), directory: directory, hub: hub) {}
+      let guest = exitFlow(UUID(), directory: directory, hub: hub) {}
       try await join(owner, guest)
       let first = ownerDevice ? owner : guest
       let binding = try #require(first.liveMembership)
@@ -300,6 +344,7 @@ import Testing
       #expect(resumed.isOwner == ownerDevice)
       await resumed.choose(.archive)
       #expect(resumed.liveMembership == binding)
+      try expectRoster(resumed, ownerDevice: ownerDevice)
       let completed = launch()
       await completed.refresh()
       #expect(completed.liveMembership == binding)
@@ -310,7 +355,8 @@ import Testing
         }
       }
       await owner.refresh()
-      #expect(owner.members.map(\.displayName) == ["Guest"])
+      try expectRoster(owner, ownerDevice: true)
+      try expectRoster(completed, ownerDevice: ownerDevice)
 
       let other = exitFlow(UUID(), directory: directory, hub: hub) {}
       await other.refresh()

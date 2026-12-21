@@ -16,7 +16,10 @@ default-setup autobuild saw only `Packages/Core` (#97). Package outputs come fro
 `actions/cache` entry (key: `Package.resolved` hash + Xcode 26.6, ~0.75–1.5 GB) saved by the
 first traced build; repo targets are purged before `codeql init` and a tripwire fails the job
 if any of Changelog, ChangelogWidgets, ChangelogControls, Core compiled no Swift file (invariant
-pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline LoC. Findings → controller
+pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline LoC; 17.9 min on 12-19 (50419238343).
+~10k LoC later the runner stopped answering mid traced build twice (50740704693, 50755060764: cancel unacknowledged
+5 min, log lost): since 2026-12-21 2 compiles at a time (`-jobs 2`), a watchdog logs disk/swap each minute and stops
+the build under 3 GB free; step 55 min < job 75. Findings → controller
 (`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
 (rule, file:line, short message; exact text verified like the canary) →
 planner → Copilot. Old Swift shadow never uploaded
@@ -207,12 +210,14 @@ Check medium and large with the estimate on, off and during nursing. Only the id
 enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
 the estimate stays in the footer without a marker. Check bottle units and today's
 totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
-The Lock Screen starts without a Changelog widget. Add **Last feed** and **Last diaper**
-above the clock (inline) and below it (circular), plus **Care times** below the clock.
+The Lock Screen starts without a Changelog widget. Add **Last feed**, **Last diaper**,
+and **Next feed estimate** above the clock (inline) and below it (circular).
+Add **Care times** below the clock.
 Check the glyphs, times, and Care times day line on light and dark wallpapers,
 while locked and before Face ID.
-Start nursing. Last feed shows elapsed minutes; Last diaper stays unchanged apart from
-aging by the minute. No “Updated” line on the Lock Screen widgets. Tap each to open Today.
+Start nursing. Last feed and Next feed estimate show elapsed minutes. Last diaper keeps aging.
+Stop nursing and check that the estimate returns. Turn the estimate off and check “No estimate”.
+No “Updated” line. Tap each widget to open Today.
 Turn off Lock Screen Widgets under Allow Access When Locked and check for placeholders.
 StandBy shows only times and redacts them when locked data is hidden.
 
@@ -222,8 +227,9 @@ only, never day line marks. Disconnect the recipient and reload: only its practi
 snapshot may appear. A pump must not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
-in-app Last feed and Last diaper faces, one VoiceOver label each, every mismatch in
-one failure, 16 `widget-face-lock-{feed,diaper}-{circular,inline}-{idle,running}-{light,dark}.png`
+in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
+in one failure. It exports 16 `widget-face-lock-{feed,diaper}-{circular,inline}-{idle,running}-{light,dark}.png`
+and eight `widget-face-lock-estimate-{circular,inline}-{around,no-estimate}-{light,dark}.png`
 (throughput review 2026-12-21 item 1: #509 hit it 53–61 min in, after placement).
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
@@ -500,6 +506,12 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   other closing lines → `design_scope`. Then normal session, critic and CI path (docs only: no iOS
   shards). Merge closes the task → idea unblocked → planner recovery plans it
   against the merged addendum.
+- Real chrome: setup runs `scripts/design/baseline.py` (newest green `main`
+  CI screenshot artifacts → gitignored `docs/design/mockups/baseline/`,
+  `actions: read`); `chrome.css` places them (backdrop, top and tab-bar
+  crops, title patch, sheet). `round.json` `baseline` must name a green
+  `main` CI run (`bad_baseline` otherwise); round comment names it and flags
+  newer screens.
 - Rendering: `scripts/design/render.py` (headless Chrome, 402×874 pt @3x),
   `fonts.sh` (Apple SF in setup steps, never in git; fallback Inter +
   "fallback font" stamp), `pebble.css` from tokens. `tests/test_design.py`
@@ -715,7 +727,8 @@ shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
 capture: PR rounds their share of touched areas, the main full suite every area; merge groups compile only) and
 `ci-ios-screens` (PR: Lock Screen face labels for widget paths, its share of touched areas, then widgets; `main` full
-suite: faces, night-AX, dark, Increase Contrast, then widgets last, since its appearance switch left later launches light; never merge groups).
+suite: faces, night-AX, dark, then widgets last, since its appearance switch left later launches light; never merge
+groups).
 PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, DayLine, Practice, Backup on screens (~28 min),
 the rest on test with unlisted tests (~37 min); one shard held all of them in 54 min (#491 run 50627281217), and 19
 of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
@@ -747,7 +760,8 @@ ci-core (12/191 PR runs took a Mac with ci-core red: 171 Mac-min/day). Owner 202
 PRs, 46% of 3,392 PR Mac-min on rounds not green; a must-fix push cost a full round on most): then this head's
 pending build critic (≤30 min, `review.WAIT`); must-fix → hold for the fix push, which cancels the run (≤75 min in
 all, then start); no request yet → wait ≤10 min after Copilot's session end for one (coordinator 2026-12-18: request
-trails the end, median 3.9 min, p75 8.2); critic failed, timed out or never asked → start. Same checks on the final head and merge group.
+trails the end, median 3.9 min, p75 8.2), except after the owner's one fix round (`factory-review-fix` on an earlier
+head: admission admits unreviewed, throughput review 2026-12-21 item 2); critic failed, timed out or never asked → start. Same checks on the final head and merge group.
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
 Owner test-time plan A (coordinator 2026-12-19, owner-authorized rigor change; UI tests 73 of ~94 Mac-min per round,
 run 50553359416; 24 h: PR screens 1,497 Mac-min, half not green): PR rounds always run unit and app tests; light +
@@ -755,8 +769,10 @@ night capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.j
 `ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
 area; `NO_AREA` (unit and Core tests, Controls, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
-capture plumbing). Dark, Increase Contrast, night
-AX5 and untouched areas: main full suite. Widgets need a warm simulator (first on a fresh one: 3/3 red on #491, stale
+capture plumbing). Dark, night
+AX5 and untouched areas: main full suite. Increase Contrast: PR widget warm-up only (owner,
+[#79 comment 7904776029](https://github.com/changelog-app/changelog/issues/79#issuecomment-7904776029): ~7 Mac-min a
+full run, no catch in 3 runs). Widgets need a warm simulator (first on a fresh one: 3/3 red on #491, stale
 medium timeline or missed banner; after ~30 min of other UI tests ~1/96): on PRs they follow screens' area share, or
 night-AX, dark and contrast when that share is empty. Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
 2 real `ci-ios-test` failures, 0 in 48 h): merge groups compile only (`ci-ios-test` = unsigned `build-for-testing` of
@@ -774,6 +790,9 @@ mode's shots from all its area tests; dark, night-AX and contrast stay one test 
 Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
 stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
 shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair.
+`ci-ios-test` runs unit targets (CoreAppTests, ControlIntentTests, ControlIntentAppTests) alone first, same build,
+boot and retry: a red unit pass, Swift Testing included, ends the shard in minutes (throughput review 2026-12-21 item 3;
+run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.
 Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed its iOS round
 (`ci-ios-test` + gate) and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`;
 that head's test shard compiled the same tree). Main-push `proof` accepts the same. 12-18/19: ~12 Mac-min per group,
@@ -788,6 +807,12 @@ TestFlight proof
 with no `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed). `testflight` uploads only with it (one
 at a time, newest pending wins), beside the main full suite (coordinator 2026-12-19: a dark or AX5 glitch may reach
 one build). No proof (1 of 60 main pushes) → no upload; next proven push uploads. Gate `ci-ios` skips main.
+`proof` also prints `app` (owner, [#79 comment 7904776029](https://github.com/changelog-app/changelog/issues/79#issuecomment-7904776029)):
+`false` only when GitHub's compare of the push (`github.event.before`...SHA) lists no `ci_paths.APP` path (target
+sources, Info.plist, entitlements, privacy manifests, assets, xcconfig, Core, `project.yml`, `Package.resolved`,
+XcodeGen pin, `testflight-upload.sh`) → `testflight` skips: same binary as the last build (34 of the last 60 pushes).
+Missing or zero `before`, a non-ahead compare, ≥300 files, an API error or no output → upload. A `ci.yml`-only toolchain
+change uploads with the next app merge.
 Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core` (push),
 `ci-ios-test`/`ci-ios-screens` (full-suite dispatch) and nightly CodeQL `build` (coordinator 2026-12-21: red 2 nights
 unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode

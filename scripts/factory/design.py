@@ -42,7 +42,10 @@ ROUND_MARK = re.compile(r"<!-- factory-design-round:v1:([1-9]\d*):([1-9]\d*):([1
 # Controller's own PR ↔ task binding: survives any later PR body edit (the body is Copilot's to rewrite).
 BIND = re.compile(r"<!-- factory-design-pr:v1:([1-9]\d*):([1-9]\d*) -->\Z")
 APPROVED_MARK = re.compile(r"<!-- factory-design-approved:v1:([1-9]\d*):([1-9]\d*):([1-9]):([cl][1-9]\d*) -->\Z")
-CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics")
+CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics",
+         "bad_baseline")
+# Real app chrome (owner 2026-12-21, #528): rounds name the main CI screenshots they were drawn on (scripts/design).
+BASELINE_KEYS = {"run", "sha", "created_at", "images"}
 
 
 class Invalid(ValueError):
@@ -97,8 +100,14 @@ def manifest(raw, k, folder, present):
         data = json.loads(raw)
     except ValueError:
         raise Invalid("bad_json") from None
-    if not isinstance(data, dict) or set(data) != {"round", "changes", "variants"}:
+    if not isinstance(data, dict) or set(data) != {"round", "changes", "variants", "baseline"}:
         raise Invalid("bad_keys")
+    source = data["baseline"]
+    if source != "unavailable" and not (
+            isinstance(source, dict) and {"run", "sha"} <= set(source) <= BASELINE_KEYS
+            and type(source["run"]) is int and source["run"] > 0
+            and isinstance(source["sha"], str) and re.fullmatch(r"[a-f0-9]{40}", source["sha"])):
+        raise Invalid("bad_baseline")
     if data["round"] != k or type(data["round"]) is not int:
         raise Invalid("bad_round")
     variants = data["variants"]
@@ -116,12 +125,30 @@ def manifest(raw, k, folder, present):
         if not set(paths) <= present:
             raise Invalid("missing_image")
         out.append((text(v["title"]), paths))
-    return {"changes": text(data["changes"]), "variants": out}
+    return {"changes": text(data["changes"]), "variants": out,
+            "baseline": None if source == "unavailable" else (source["run"], source["sha"])}
+
+
+def baseline_line(repo, found):
+    """Where the round's real app chrome came from; Invalid("bad_baseline") unless it is a green main CI run."""
+    if found["baseline"] is None:
+        return "Not drawn on real app screens: none were available this round."
+    run_id, head = found["baseline"]
+    run = api(f"repos/{repo}/actions/runs/{run_id}")
+    if (run.get("head_branch") != "main" or run.get("path") != ".github/workflows/ci.yml"
+            or run.get("conclusion") != "success" or run.get("head_sha") != head):
+        raise Invalid("bad_baseline")
+    line = f"Drawn on the real app from main {head[:7]} ({run['created_at'][:10]})."
+    newer = [a["workflow_run"]["id"] for a in api(f"repos/{repo}/actions/artifacts?name=quick-log-screenshots&per_page=20")
+             ["artifacts"] if not a["expired"] and (a.get("workflow_run") or {}).get("head_branch") == "main"]
+    if newer and max(newer) > run_id:
+        line += " The app's screens changed since; the next round redraws on the newest ones."
+    return line
 
 
 def round_body(repo, n, k, pr, sha, found):
     raw = f"https://raw.githubusercontent.com/{repo}/{sha}/"
-    parts = [f"Design round {k} is ready. What changed: {found['changes']}", ""]
+    parts = [f"Design round {k} is ready. What changed: {found['changes']}", "", baseline_line(repo, found), ""]
     for i, (title, paths) in enumerate(found["variants"], 1):
         parts += [f"**{i}. {title}**", " ".join(f'<img src="{raw}{p}" width="180" alt="Variant {i}, image {j}">'
                                                for j, p in enumerate(paths, 1)), ""]
@@ -329,12 +356,12 @@ def publish(repo, idea, pr, entries, inbox, actions):
         k, folder, raw, present = found
         if k <= max((r[0] for r in rounds(entries, n)), default=0):
             return
-        checked = manifest(raw, k, folder, present)
+        body = round_body(repo, n, k, pr["number"], sha, manifest(raw, k, folder, present))
     except Invalid as error:
         if not marked(comments(repo, pr["number"]), f"<!-- factory-design-fix:v1:{pr['number']}:{sha} -->"):
             actions.append({"kind": "fix", "pr": pr["number"], "sha": sha, "code": str(error)})
         return
-    post(repo, n, round_body(repo, n, k, pr["number"], sha, checked))
+    post(repo, n, body)
     set_labels(repo, n, labels(idea), add=[ITERATING], drop=[NEEDED])
     if inbox is not None and not any(bot(c) and c["body"].endswith(f"<!-- factory-design-ping:v1:{n}:{k} -->")
                                      for c in inbox):

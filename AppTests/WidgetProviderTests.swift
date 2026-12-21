@@ -113,6 +113,24 @@ struct WidgetProviderTests {
     }
   }
 
+  @MainActor
+  @Test func nextFeedEstimateSurvivesTimelineBeforeAndAfterItsTime() throws {
+    let feed = CareEvent(date: now - 10 * 60, kind: .bottle(amount: nil))
+    let snapshot = WidgetSnapshot(
+      summary: Summary(events: [feed]), generatedAt: now, intervalMinutes: 180)
+    let provider = CareWidgetProvider { snapshot }
+    let entry = provider.entry(isPreview: false, now: now)
+    let estimate = now + 170 * 60
+    let later = try #require(entry.timeline.entries.first { $0.date > estimate })
+    for item in [entry, later] {
+      let face = NextFeedAccessoryFace(
+        content: item.content, now: item.date, family: .accessoryCircular)
+      #expect(face.state == .around(estimate))
+      let time = estimate.formatted(.dateTime.hour().minute())
+      #expect(face.accessibilitySummary == "Next feed estimate: around \(time).")
+    }
+  }
+
   @Test(arguments: [
     (0.0, "just now", "0min"), (59.0, "just now", "0min"), (60.0, "1min ago", "1min"),
     (8101.0, "2h 15min ago", "2h 15min"), (93_600.0, "26h ago", "26h"),

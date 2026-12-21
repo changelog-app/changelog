@@ -3,7 +3,7 @@
   import Foundation
 
   enum SyntheticWidget: String {
-    case idle, running, both, right, dense, long
+    case idle, running, both, right, dense, long, lateEstimate
 
     func snapshot(now: Date, practice: Bool = false) -> WidgetSnapshot {
       func ago(_ minutes: Int) -> Date { now - TimeInterval(minutes * 60) }
@@ -29,6 +29,7 @@
       events += nursing(645, .left) + nursing(530, .right) + nursing(260, .left)
       switch self {
       case .idle: break
+      case .lateEstimate: events.append(bottle(10, 120))
       case .long:
         events = [bottle(1565, 90), CareEvent(date: ago(1565), kind: .diaper(.wet))]
       case .running, .both, .right:
