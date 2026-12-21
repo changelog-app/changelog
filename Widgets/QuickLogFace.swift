@@ -100,7 +100,7 @@ struct QuickLogFace: View {
               Text(MinuteText.ago(last, now: now)).bold()
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Last feed, \(spokenAge(last))")
+            .accessibilityLabel("Last feed, \(MinuteText.spoken(last, now: now))")
           } else {
             Text(empty ? "No entries yet." : "Last feed not logged")
           }
@@ -241,21 +241,13 @@ struct QuickLogFace: View {
     return count == 1 ? "1 minute" : "\(count) minutes"
   }
 
-  private func spokenAge(_ date: Date) -> String {
-    let interval = now.timeIntervalSince(date)
-    guard abs(interval) >= 60 else { return "just now" }
-    let duration = Duration.seconds(Int(abs(interval) / 60) * 60)
-    let age = duration.formatted(.units(allowed: [.hours, .minutes], width: .wide))
-    return interval >= 0 ? "\(age) ago" : "in \(age)"
-  }
-
   private func summary(_ marks: [WidgetSnapshot.Mark]) -> String {
     let diapers = marks.count { $0.kind == .diaper }
     let feeds = marks.count - diapers
     var text = "\(feeds) \(feeds == 1 ? "feed" : "feeds") and "
     text += "\(diapers) \(diapers == 1 ? "diaper" : "diapers")."
     if let last = marks.last(where: { $0.kind != .diaper }) {
-      text += " Last feed, \(last.kind.rawValue), \(spokenAge(last.date))."
+      text += " Last feed, \(last.kind.rawValue), \(MinuteText.spoken(last.date, now: now))."
     }
     if let nursing {
       text += " Nursing in progress since \(nursing.formatted(.dateTime.hour().minute()))."

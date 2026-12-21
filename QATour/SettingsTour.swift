@@ -36,6 +36,7 @@ extension ShippedFlowsTests {
           + " VoiceOver reads both times and Practice in one stop."
       }
     }
+    lockScreenWidgets(tour)
   }
 
   @MainActor

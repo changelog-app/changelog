@@ -23,7 +23,9 @@
     var body: some View {
       let updated = QAHooks.date(.now)
       Group {
-        if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
+        if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
+          QALockWidgetFaces(now: updated, light: appearance == "light")
+        } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
           lockTour(updated)
         } else if UserDefaults.standard.bool(forKey: "qaWidgetPrivacy") {
           VStack(spacing: 24) {

@@ -2,8 +2,9 @@
 # iOS CI shards (coordinator 2026-12-16: PR ci-ios wall time <= 30 min, full coverage; one job took 32-38 min).
 #   ci-ios.sh test      unit tests + light/AX/night capture of $AREAS (PR) or every area (main full suite, FULL=true);
 #                       merge group: unsigned build-for-testing only, no simulator (owner 2026-12-20)
-#   ci-ios.sh screens   PR: light/AX/night capture of its $AREAS share, then Home Screen widgets if $WIDGETS (night-AX,
-#                       dark, Increase Contrast first when no area ran); main full suite (FULL=true): those three, widgets
+#   ci-ios.sh screens   PR: Lock Screen face labels if $WIDGETS, light/AX/night capture of its $AREAS share, then
+#                       Home Screen widgets if $WIDGETS (night-AX, dark, Increase Contrast first when no area ran);
+#                       main full suite (FULL=true): faces, those three, widgets
 # Owner test-time plan A (coordinator 2026-12-19): $AREAS = `all`, `none` or comma-separated areas from
 # scripts/ci_paths.py; unset → all. Areas, their tests and paths: scripts/screenshot-sets/*.json.
 #   ci-ios.sh extract test|screens    copy each shard's validated screenshots to $RUNNER_TEMP/quick-log-shots
@@ -23,7 +24,8 @@ bundles() {
   case "$1" in
     test) echo QuickLog ;;
     screens)
-      if [[ "${FULL:-}" == true ]]; then echo QuickLogNightAX QuickLogDark QuickLogContrast Widget; return; fi
+      if [[ "${FULL:-}" == true ]]; then echo WidgetFaces QuickLogNightAX QuickLogDark QuickLogContrast Widget; return; fi
+      if [[ "${WIDGETS:-true}" != false ]]; then echo WidgetFaces; fi
       if [[ -n "$(selected_tests)" ]]; then echo QuickLog
       elif [[ "${WIDGETS:-true}" != false ]]; then echo QuickLogNightAX QuickLogDark QuickLogContrast; fi
       if [[ "${WIDGETS:-true}" != false ]]; then echo Widget; fi ;;
@@ -129,7 +131,15 @@ run_shard() {
       -skip-testing:QATour -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
     return
   fi
-  # PR: this shard's area share first (balance; ci_paths.SCREENS_AREAS), then widgets if WIDGETS paths changed.
+  # Lock Screen face labels first (throughput review 2026-12-21, item 1): #509's 3 red rounds reached this in-app
+  # check after SpringBoard placement, 53-61 min in. Own QATour journal, no SpringBoard: later tests stay fresh.
+  # Retried like the area tests: it is the fresh simulator's first launch (#214).
+  if [[ "${FULL:-}" == true || "${WIDGETS:-true}" != false ]]; then
+    TEST_RUNNER_WIDGET_FACES=1 python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" \
+      -only-testing:QuickLogUITests/WidgetScreenshotTests/testLockWidgetFaces \
+      -resultBundlePath "$RUNNER_TEMP/WidgetFaces.xcresult" test-without-building
+  fi
+  # PR: this shard's area share (balance; ci_paths.SCREENS_AREAS), then widgets if WIDGETS paths changed.
   local name tests=()
   if [[ "${FULL:-}" != true ]]; then
     while IFS= read -r name; do tests+=("-only-testing:QuickLogUITests/$name"); done < <(selected_tests)
@@ -160,7 +170,7 @@ run_shard() {
   # 7-11 min migration. No retry: a second attempt finds them placed.
   xcrun simctl ui "$sim_udid" appearance light
   TEST_RUNNER_FRESH_WIDGET_SIMULATOR=1 python3 -I "$xcfail" 1 xcodebuild "${build_args[@]}" -parallel-testing-enabled NO \
-    -only-testing:QuickLogUITests/WidgetScreenshotTests \
+    -only-testing:QuickLogUITests/WidgetScreenshotTests/testSyntheticWidgets \
     -resultBundlePath "$RUNNER_TEMP/Widget.xcresult" test-without-building
 }
 
@@ -294,6 +304,22 @@ extract() {
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
       echo "::error::Widget evidence blocked: need 12 Home Screen, 12 fixed-clock, 2 dense, 7 privacy and 12 Quick log PNGs."
+      exit 1
+    fi
+    copy "$source" "$shots"
+    source="$attachments-WidgetFaces"
+    if ! shots="$(jq -er '
+      [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testLockWidgetFaces()"))
+       | .attachments[]
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(feed|diaper)-(circular|inline)-(idle|running)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | $shot + {file: .exportedFileName}]
+      | sort_by(.name)
+      | select(map(.name) == ([("feed", "diaper") as $kind | ("circular", "inline") as $family
+          | ("idle", "running") as $state | ("light", "dark") | "widget-face-lock-\($kind)-\($family)-\($state)-\(.)"]
+          | sort))
+      | .[] | [.name, .file] | @tsv
+    ' "$source/manifest.json")"; then
+      echo "::error::Widget evidence blocked: need 16 Lock Screen face PNGs."
       exit 1
     fi
     copy "$source" "$shots"

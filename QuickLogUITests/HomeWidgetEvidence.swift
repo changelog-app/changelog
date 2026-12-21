@@ -13,6 +13,39 @@ extension XCTestCase {
     ]
   }
 
+  func lockWidgetArguments(mode: String) -> [String] {
+    widgetFaceArguments("idle", mode: mode) + ["-qaLockWidgets", "YES"]
+  }
+
+  enum LockWidgetKind: String, CaseIterable {
+    case feed, diaper
+
+    static let states = ["idle", "running", "practice", "unavailable"]
+
+    func faceID(family: String, state: String) -> String {
+      "widget-lock-\(rawValue)-\(family)-\(state)"
+    }
+
+    func spokenLabel(state: String) -> String {
+      if state == "unavailable" {
+        return self == .feed ? "Last feed, Unavailable." : "Last diaper, Unavailable."
+      }
+      let label =
+        switch self {
+        case .feed:
+          state == "idle" ? "Last feed, 2 hours 5 minutes ago." : "Feed in progress, 12 minutes."
+        case .diaper:
+          "Last diaper, 45 minutes ago."
+        }
+      return state == "practice" ? "Practice. \(label)" : label
+    }
+
+    @MainActor
+    func spokenLabels(in face: XCUIElement) -> [String] {
+      face.descendants(matching: .any).allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }
+    }
+  }
+
   enum QuickLogFixture: String, CaseIterable {
     case idle, running, both, practice, unavailable
 

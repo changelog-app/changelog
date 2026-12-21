@@ -59,6 +59,44 @@ final class WidgetScreenshotTests: XCTestCase {
     capturePrivacyFaces(in: app)
     captureQuickLogFaces(in: app)
   }
+
+  /// In-app Lock Screen faces, first on the screens shard (scripts/ci-ios.sh). #509 reached this
+  /// check only after SpringBoard placement, 53-61 min into each red round, one mismatch per round.
+  /// Report every face at once.
+  @MainActor
+  func testLockWidgetFaces() throws {
+    try XCTSkipUnless(
+      ProcessInfo.processInfo.environment["WIDGET_FACES"] == "1", "Run by ci-ios.sh screens.")
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    var mismatches: [String] = []
+    for mode in ["light", "dark"] {
+      app.terminate()
+      app.launchArguments =
+        ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+        + lockWidgetArguments(mode: mode)
+      app.launch()
+      for kind in LockWidgetKind.allCases {
+        for family in ["circular", "inline"] {
+          for state in LockWidgetKind.states {
+            let id = kind.faceID(family: family, state: state)
+            let face = element(id, in: app)
+            XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout), id)
+            let spoken = kind.spokenLabels(in: face)
+            if spoken != [kind.spokenLabel(state: state)] {
+              mismatches.append("\(id)-\(mode): \(spoken)")
+            }
+            guard state == "idle" || state == "running" else { continue }
+            let attachment = XCTAttachment(screenshot: face.screenshot())
+            attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(state)-\(mode)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+          }
+        }
+      }
+    }
+    XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
+  }
 }
 
 extension WidgetScreenshotTests {
