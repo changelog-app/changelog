@@ -304,6 +304,22 @@ class RedMainTests(unittest.TestCase):
         jobs[3] = [job("ci-ios-test", "success"), job("ci-ios-screens", "success")]
         self.assertEqual(self.check(runs, jobs), (None, []))
 
+    def test_red_nightly_codeql_compile_opens_its_own_idea_and_findings_do_not(self):
+        # Coordinator 2026-12-21: nightly `build` (Xcode 26.6 pin) was red 2 nights with no idea (run 50700065840).
+        runs = [ci_run(3, SHA_C, "push"), ci_run(2, SHA_B, display_title="CI"), ci_run(1, SHA_A, display_title="CI")]
+        jobs = {3: [job("ci-core", "success")], 2: [job("build", "failure", 7, step="Build unsigned iPhone app")],
+                1: [job("build", "success", step="Build unsigned iPhone app")]}
+        opened, posted = self.check(runs, jobs)
+        issue = posted[0] | {"user": APP, "labels": [{"name": c.UNBLOCKER}]}
+        self.assertEqual((opened, c.main_red(issue)), (31, (SHA_B, 2)))
+        self.assertEqual(issue["title"], "Fix red CodeQL build (Xcode 26.6) at bbbbbbb")
+        self.assertIn("fix Xcode 26.6 compatibility only", issue["body"])
+        self.assertEqual(c.red_title(SHA_B, ["ci-core"]), "Fix red main CI at bbbbbbb")
+        jobs[2] = [job("build", "failure", 7, step="Fail on Swift findings")]  # Findings have their own ideas.
+        self.assertEqual(self.check(runs, jobs), (None, []))
+        steps = {step.get("name") for step in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["build"]["steps"]}
+        self.assertLessEqual(set(a.CODEQL_COMPILE) | {"Fail on Swift findings"}, steps)
+
     def test_timeout_counts_and_infra_or_known_idea_or_halt_opens_nothing(self):
         runs = [ci_run(3, SHA_C)]
         timeout = {"annotation_level": "failure", "message": "The job has exceeded the maximum execution time of 75m"}
