@@ -40,7 +40,7 @@ struct SlotFace: View {
 
   private var labeledFace: some View {
     let vertical = !accessory && typeSize.isAccessibilitySize
-    HStack(spacing: accessory ? 7 : GridSize.glyphGap) {
+    return HStack(spacing: accessory ? 7 : GridSize.glyphGap) {
       glyphView()
       Text(title).font(accessory ? Pebble.TypeStyle.pillLabel : Pebble.TypeStyle.logButtonLabel)
         .foregroundStyle(stop ? palette.stopLabel : palette.logButtonLabel)
