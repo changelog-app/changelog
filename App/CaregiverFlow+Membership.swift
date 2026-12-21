@@ -60,6 +60,7 @@ extension CaregiverFlow {
       let status = try await scope.client.membership(logID: record.logID)
       guard status == .active || status == .owner else { throw MembershipError.forbidden }
       try self.check(scope)
+      self.membershipFailure = nil
       record.choice = choice
       try scope.file.write(record)
       self.record = record
@@ -102,6 +103,7 @@ extension CaregiverFlow {
         try await scope.client.removeMember(
           logID: record.logID, userID: target.id, joinID: target.joinID)
         try self.check(scope)
+        self.roster = nil
         try await self.refreshRoster(scope, record)
         return
       default: throw MembershipError.forbidden
@@ -137,6 +139,7 @@ extension CaregiverFlow {
   func showStatus(_ scope: Scope, _ record: CaregiverMembershipRecord) async throws {
     let status = try await scope.client.membership(logID: record.logID)
     try check(scope)
+    membershipFailure = nil
     isOwner = status == .owner
     switch status {
     case .owner where record.wasOwner == true:
@@ -161,6 +164,10 @@ extension CaregiverFlow {
     } catch {
       try check(scope)
       guard revision == start, record == old, endedMembership != binding(scope, old) else { return }
+      if eligibleMembership != nil, SyncFailure.classify(error) == .offline {
+        membershipFailure = .offline
+        return
+      }
       roster = nil
       if case MembershipError.forbidden = error {
         if busy {
@@ -175,6 +182,7 @@ extension CaregiverFlow {
     }
     try check(scope)
     guard revision == start, record == old, endedMembership != binding(scope, old) else { return }
+    membershipFailure = nil
     guard active.contains(where: { $0.id == scope.user && $0.joinID == old.joinID }) else {
       roster = nil
       invite = nil
@@ -189,7 +197,7 @@ extension CaregiverFlow {
   func checkMembership() async {
     if accountChanged { reset() }
     guard !busy, !checkingMembership, let user = currentUser else { return }
-    if case .opening = page {
+    if membershipFailure != nil || sharingPhase == .opening || sharingPhase == .checkFailed {
       await refresh()
       return
     }
@@ -205,6 +213,7 @@ extension CaregiverFlow {
       let scope = try scope()
       let status = try await scope.client.membership(logID: old.logID)
       guard unchanged() else { return }
+      membershipFailure = nil
       if status == .none {
         await run("Couldn’t finish ending sharing. Refresh to try again.") {
           try await self.endSharing(scope, old)
@@ -213,12 +222,15 @@ extension CaregiverFlow {
         roster = nil
         eligibleMembership = nil
         page = .opening
-      } else if old.completed || old.wasOwner == true {
+      } else {
         try await refreshRoster(scope, old)
       }
       if unchanged(), message == failure { message = nil }
     } catch {
-      if unchanged() { message = failure }
+      if unchanged() {
+        membershipFailure = SyncFailure.classify(error)
+        message = failure
+      }
     }
   }
 }

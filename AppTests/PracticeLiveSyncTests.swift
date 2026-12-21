@@ -209,13 +209,7 @@ import Testing
       defer { try? FileManager.default.removeItem(at: directory) }
       let transport = ListenerProbe()
       let live = PracticeLiveSync { _, _ in transport }
-      let account = SessionAccountService(
-        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
-      let flow = CaregiverFlow(
-        account: account, client: InMemoryMembershipHub().endpoint(userID: UUID()),
-        directory: directory, project: "test",
-        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
-        recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })
+      let flow = makeFlow(live, directory: directory, user: UUID())
       flow.startCreate()
       await flow.submit(name: "Sample")
       let member = try #require(flow.liveMembership)
@@ -231,7 +225,8 @@ import Testing
       #expect(try file.read()?.joinID == member.join)
 
       transport.status = .success(.none)
-      await live.retry()
+      #expect(flow.sharingStatus(live: live).retry == .pass)
+      await flow.retrySharing(live: live)
       try await wait { flow.sharingEnded }
       #expect(!live.ready && flow.liveMembership == nil)
       #expect(try file.hasEnded() && file.read() == nil)
@@ -260,6 +255,7 @@ import Testing
       let baseline = try await journal.load()
       let report = try #require(live.diagnostics)
       #expect(report.status == .waiting)
+      #expect(live.diagnostics(for: first) == nil && live.diagnostics(for: second) == report)
       let stale = try row()
       for (callbacks, scope) in [(old, original), (old, next), (active, original)] {
         await #expect(throws: CancellationError.self) { try await callbacks.subscribed(scope) }
