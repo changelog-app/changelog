@@ -10,12 +10,23 @@ struct SlotFace: View {
     let glyph: ClosedRange<CGFloat>?
   }
 
+  private struct WrapMeasurement: Equatable {
+    let laneWidth: CGFloat
+    let size: CGSize
+
+    func fits(width: CGFloat, height: CGFloat) -> Bool {
+      laneWidth == width && size.width <= width && size.height <= height
+    }
+  }
+
   var held: HeldLanes?
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .body) private var logGlyphSize = Pebble.Size.LogButtonGrid.glyph
   @ScaledMetric(relativeTo: .body) private var stopGlyphSize = Pebble.Size.LogButtonGrid.stopGlyph
   @ScaledMetric(relativeTo: .subheadline) private var accessoryGlyphSize = Pebble.Size.pillGlyph
+  @State private var singleLine: CGSize?
+  @State private var wrapped: WrapMeasurement?
   private typealias GridSize = Pebble.Size.LogButtonGrid
 
   private var glyphSize: CGFloat {
@@ -36,28 +47,62 @@ struct SlotFace: View {
     if let held {
       GeometryReader { geometry in
         let height = geometry.size.height
-        if let lane = held.label {
+        if let lane = held.label ?? held.glyph {
           let width = lane.upperBound - lane.lowerBound
-          ViewThatFits {
-            HStack(spacing: glyphGap) {
-              glyphView()
-              heldLabel.fixedSize()
+          Color.clear
+            .frame(width: width, height: height)
+            .overlay {
+              if held.label != nil {
+                heldContent(width: width, height: height)
+              } else {
+                heldGlyph(width: width, height: height)
+              }
             }
-            .fixedSize()
-            heldLabel.fixedSize()
-            HeldWrap(width: width, height: height) { heldLabel }
-            heldGlyph(width: width, height: height)
-          }
-          .frame(width: width, height: height)
-          .position(x: lane.lowerBound + width / 2, y: geometry.size.height / 2)
-        } else if let lane = held.glyph {
-          let width = lane.upperBound - lane.lowerBound
-          heldGlyph(width: width, height: height)
-            .position(x: lane.lowerBound + width / 2, y: geometry.size.height / 2)
+            .padding(.leading, lane.lowerBound)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
     } else {
       labeledFace
+    }
+  }
+
+  private func heldContent(width: CGFloat, height: CGFloat) -> some View {
+    let wrapHeight = min(2 * (singleLine?.height ?? 0), height)
+    // Measure both text layouts without exposing either probe as held content.
+    return ZStack {
+      label.fixedSize()
+        .onGeometryChange(for: CGSize.self) {
+          $0.size
+        } action: {
+          singleLine = $0
+        }
+      label.fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: WrapMeasurement.self) {
+          WrapMeasurement(laneWidth: width, size: $0.size)
+        } action: {
+          wrapped = $0
+        }
+        .frame(width: width)
+    }
+    .hidden()
+    .accessibilityHidden(true)
+    .frame(width: width, height: height)
+    .overlay {
+      if let singleLine, singleLine.height <= height, singleLine.width <= width {
+        HStack(spacing: glyphGap) {
+          if singleLine.width + glyphGap + glyphSize <= width, glyphSize <= height {
+            glyphView()
+          }
+          heldLabel.fixedSize()
+        }
+        .fixedSize()
+      } else if wrapped?.fits(width: width, height: wrapHeight) == true {
+        heldLabel.fixedSize(horizontal: false, vertical: true)
+          .frame(width: width)
+      } else {
+        heldGlyph(width: width, height: height)
+      }
     }
   }
 
@@ -95,28 +140,5 @@ struct SlotFace: View {
       alignment: vertical ? .leading : .center
     )
     .contentShape(Rectangle())
-  }
-}
-
-private struct HeldWrap: Layout {
-  let width: CGFloat
-  let height: CGFloat
-
-  func sizeThatFits(
-    proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-  ) -> CGSize {
-    guard let label = subviews.first else { return .zero }
-    let full = label.sizeThatFits(ProposedViewSize(width: width, height: nil))
-    let oneLine = label.sizeThatFits(.unspecified).height
-    // Measure without a line limit: overflow must reject the candidate, not truncate.
-    return full.height <= 2 * oneLine ? full : CGSize(width: width, height: height + 1)
-  }
-
-  func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-  ) {
-    subviews.first?.place(
-      at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
-      proposal: ProposedViewSize(width: width, height: nil))
   }
 }

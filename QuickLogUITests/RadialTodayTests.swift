@@ -193,16 +193,21 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(hub.frame.midY, frame.midY, accuracy: 2)
     let heldLabel = element("radialHeldLabel", in: app)
     let glyph = element("radialHeldGlyphOnly", in: app)
+    if expectLabel == true {
+      XCTAssertTrue(heldLabel.waitForExistence(timeout: Self.busyTimeout), "Expected \(slot) label")
+    }
     let hasLabel = heldLabel.exists
     if let expectLabel { XCTAssertEqual(hasLabel, expectLabel, "Unexpected held face for \(slot)") }
     XCTAssertNotEqual(hasLabel, glyph.exists, "Expected exactly one held label or fallback glyph")
     let content = hasLabel ? heldLabel : glyph
-    XCTAssertTrue(frame.insetBy(dx: -1, dy: -1).contains(content.frame))
+    let contentFrame = content.frame
+    XCTAssertTrue(frame.insetBy(dx: -1, dy: -1).contains(contentFrame))
     let clearance =
-      content.frame.midX < touchX
-      ? touchX - content.frame.maxX
-      : content.frame.minX - touchX
-    XCTAssertGreaterThanOrEqual(clearance, 33, "Held content crosses the hub lane")
+      contentFrame.midX < touchX
+      ? touchX - contentFrame.maxX
+      : contentFrame.minX - touchX
+    XCTAssertGreaterThanOrEqual(
+      clearance, 33, "\(slot) at \(contentFrame) crosses the hub lane at x=\(touchX)")
     XCTAssertEqual(content.label, slot)
     if hasLabel {
       let rendered = try renderedText(in: heldLabel)
