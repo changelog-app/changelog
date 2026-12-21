@@ -46,7 +46,7 @@ WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swif
            "App/Pebble/PebbleWidgetTokens.swift", "App/QuickLogIntent.swift", "App/OpenQuickLogIntents.swift",
            "App/Assets.xcassets/", "Packages/Core/Sources/Core/WidgetSnapshot.swift",
            "Packages/Core/Sources/Core/PracticeWidgetTimes.swift", "Packages/Core/Sources/Core/DayLineModel.swift",
-           "Packages/Core/Sources/Core/DayLineWindow.swift",
+           "Packages/Core/Sources/Core/DayLineWindow.swift", "Packages/Core/Sources/Core/DurationText.swift",
            "QuickLogUITests/WidgetScreenshotTests.swift", "QuickLogUITests/HomeWidgetEvidence.swift", "Config/",
            "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh",
            "scripts/require-xcode.sh", "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh",

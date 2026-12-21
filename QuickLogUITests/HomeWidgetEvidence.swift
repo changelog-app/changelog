@@ -1,3 +1,4 @@
+import Vision
 import XCTest
 
 private struct HomeWidgetFailure: Error, CustomStringConvertible {
@@ -6,6 +7,15 @@ private struct HomeWidgetFailure: Error, CustomStringConvertible {
 
 @MainActor
 extension XCTestCase {
+  func renderedText(in element: XCUIElement) throws -> String {
+    let request = VNRecognizeTextRequest()
+    request.usesLanguageCorrection = false
+    try VNImageRequestHandler(cgImage: XCTUnwrap(element.screenshot().image.cgImage))
+      .perform([request])
+    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+      .joined(separator: " ")
+  }
+
   func widgetFaceArguments(_ state: String, mode: String) -> [String] {
     [
       "-syntheticJournal", "-syntheticWidget", state,

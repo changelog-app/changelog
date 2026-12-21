@@ -1,5 +1,4 @@
 import ActivityKit
-import Core
 import SwiftUI
 import WidgetKit
 
@@ -36,7 +35,7 @@ struct FeedTimerLiveActivity: Widget {
         elapsed.font(.caption2).frame(maxWidth: 58)
       } minimal: {
         if let kind {
-          KindGlyph(kind: kind).accessibilityValue(elapsed.spokenText)
+          KindGlyph(kind: kind).accessibilityValue(elapsed.text)
         } else {
           elapsed.font(.caption2).minimumScaleFactor(0.65)
         }
@@ -69,32 +68,19 @@ private struct KindGlyph: View {
 private struct ElapsedTimer: View {
   let state: FeedTimerAttributes.ContentState
 
-  private var start: Date {
-    Date(timeIntervalSince1970: Double(state.startedAtMs) / 1_000)
-  }
-
-  private var stoppedSeconds: TimeInterval? {
-    state.endedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1_000).timeIntervalSince(start) }
-  }
-
-  private var text: Text {
-    if let stoppedSeconds { return Text(DurationText.compact(seconds: stoppedSeconds)) }
-    // The system can tick this timer while the app and widget extension are suspended.
-    return Text(timerInterval: start...max(start, .distantFuture), countsDown: false)
-  }
-
-  var spokenText: Text {
-    if let stoppedSeconds { return Text(DurationText.spoken(seconds: stoppedSeconds)) }
-    return Text(.currentDate, format: .offset(to: start, allowedFields: [.hour, .minute]))
+  var text: Text {
+    let start = Date(timeIntervalSince1970: Double(state.startedAtMs) / 1_000)
+    let end = state.endedAtMs.map { max(start, Date(timeIntervalSince1970: Double($0) / 1_000)) }
+    return Text(
+      timerInterval: start...max(start, end ?? .distantFuture), pauseTime: end, countsDown: false)
   }
 
   var body: some View {
     text
       .monospacedDigit()
       .lineLimit(1)
-      .minimumScaleFactor(0.65)
       .accessibilityLabel("Elapsed time")
-      .accessibilityValue(spokenText)
+      .accessibilityValue(text)
       .privacySensitive()
   }
 }

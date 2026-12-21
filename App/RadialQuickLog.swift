@@ -107,7 +107,7 @@ enum RadialSlot {
   private func stops(_ kind: CareEvent.Kind, times: [Int]) -> [Choice] {
     times.map { minutes in
       Choice(
-        id: "time.\(minutes)", label: DurationText.compact(minutes: minutes), title: name,
+        id: "time.\(minutes)", label: "\(minutes)m", title: name,
         action: "Stop, ended \(DurationText.spoken(minutes: minutes)) ago", kind: kind,
         minutes: minutes)
     }

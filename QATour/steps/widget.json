@@ -16,9 +16,11 @@
   "dark:widget-practice-times",
   "light:widget-lock-last-feed",
   "light:widget-lock-last-diaper",
+  "light:widget-lock-inline-duration",
   "dark:widget-lock-last-feed",
   "dark:widget-lock-last-diaper",
   "night:widget-practice-times",
+  "night:widget-lock-inline-duration",
   "night:widget-quick-log-pump-hidden",
   "ax5:widget-practice-times"
 ]

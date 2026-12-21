@@ -18,9 +18,7 @@ struct SettingsView: View {
   private typealias Size = Pebble.Size.SettingsGroup
   private static let intervals = [120, 150, 180, 210, 240]
   private static let estimateExplanation =
-    "Estimates the next feed from the last \(DurationText.compact(minutes: 48 * 60)) of feed logs."
-  private static let spokenEstimateExplanation =
-    "Estimates the next feed from the last \(DurationText.spoken(minutes: 48 * 60)) of feed logs."
+    "Estimates the next feed from the last 48 hours of feed logs."
 
   let store: QuickLogStore
   let account: AccountHolder
@@ -138,7 +136,7 @@ struct SettingsView: View {
             value: (
               intervalText(minutes),
               minutes.map(DurationText.spoken(minutes:))
-                ?? "Automatic. \(Self.spokenEstimateExplanation)"
+                ?? "Automatic. \(Self.estimateExplanation)"
             ),
             selection: fixedInterval
           ) {

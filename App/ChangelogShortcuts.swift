@@ -199,10 +199,10 @@ struct TimerStops {
       if let stop = stops.first {
         switch (stop.kind, observedNursing, observedPump) {
         case (.nursingStop, let start?, _):
-          let duration = DurationText.compact(seconds: stop.date.timeIntervalSince(start.date))
+          let duration = DurationText.spoken(seconds: stop.date.timeIntervalSince(start.date))
           return "Nursing stopped. \(duration)."
         case (.pumpStop, _, let start?):
-          let duration = DurationText.compact(seconds: stop.date.timeIntervalSince(start.date))
+          let duration = DurationText.spoken(seconds: stop.date.timeIntervalSince(start.date))
           return "Pumping stopped. \(duration). Add the amount in Changelog."
         default: return ShortcutEnvironment.saveFailed
         }
@@ -318,14 +318,15 @@ struct LastFeedIntent: AppIntent {
         return "\(nursingTitle(summary.openSide)), started \(time), still running."
       }
       if let end, end >= (bottle?.date ?? .distantPast) {
-        return "\(nursingTitle(summary.lastNursingSide)), ended \(FeedText.ago(end, now: .now))."
+        let age = FeedText.ago(end, now: .now, spoken: true)
+        return "\(nursingTitle(summary.lastNursingSide)), ended \(age)."
       }
       if let bottle, case .bottle(let volume, _) = bottle.kind {
         let amount =
           volume.map {
             ", \($0.value.formatted()) \($0.unit == .milliliters ? "mL" : "fl oz")"
           } ?? ""
-        return "Last feed: bottle\(amount), \(FeedText.ago(bottle.date, now: .now))."
+        return "Last feed: bottle\(amount), \(FeedText.ago(bottle.date, now: .now, spoken: true))."
       }
       return "No feeds yet."
     } catch {

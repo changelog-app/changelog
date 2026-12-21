@@ -100,11 +100,21 @@ extension ShippedFlowsTests {
     tour.step("radial-nursing-stop", flow: "radial") {
       try dragRadial("stopNursing", in: tour)
       try requireRadialBanner("Feed saved", detail: "15 minutes", in: tour)
+      tour.preserveEvidence(audit: false)
+      let detail = app.staticTexts
+        .matching(NSPredicate(format: "label BEGINSWITH 'Ended' AND label ENDSWITH '15 minutes'"))
+        .firstMatch
+      let text = try renderedText(in: detail)
+      try tour.check(text.filter { !$0.isWhitespace }.contains("15min"), text)
       try tour.require(app.buttons["logNursing"])
     }
     tour.step("timeline-radial-nursing-duration", flow: "timeline") {
       try tour.press(tour.tab("Timeline"))
-      try tour.require(tour.row("Nursing, both, 15 minutes"))
+      let row = tour.row("Nursing, both, 15 minutes")
+      try tour.require(row)
+      try tour.reveal([row])
+      let text = try renderedText(in: row)
+      try tour.check(text.filter { !$0.isWhitespace }.contains("15min"), text)
       try tour.check(tour.rows("Nursing").count == 1, "Expected one completed nursing entry")
     }
   }

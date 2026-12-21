@@ -291,7 +291,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
 - The running card becomes a **Last feed** card (recessed, same size):
   - Header: chip and "Last feed".
   - Time since the feed ended: "Ended 12min ago".
-  - Duration and side: "3min, nursing, right side". Below 60 seconds, show "0min" and speak "under 1 minute".
+  - Duration and side: "3min, nursing, right side". Below 60 seconds, show "under 1min" and speak "under 1 minute".
   - Status line: "At 3:20 AM."
   - For a bottle, show "Logged 12min ago" before the amount and bottle type.
   - VoiceOver reads the time ago before the duration or amount.
@@ -319,7 +319,7 @@ Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
    - A 34 pt chip.
    - Three lines:
      - "Nursing, left side" (`cardTitle`, `textPrimary`).
-     - "8min elapsed" (`timelineElapsed`, `textPrimary`).
+     - "8m 42s elapsed" (`timelineElapsed`, `textPrimary`).
      - "Started 2:32 PM by you. Synced." (`rowSubtitleTimeline`).
    - Switch is in the nursing row; Stop is in the bottom accessory. See [pump addendum §5](pump-addendum.md#5-timeline).
 3. **Estimate box.** The same as Today, without the footnote line.
@@ -483,8 +483,8 @@ Opt-in through the widget gallery. Times only, shown while locked. Whole minutes
 No feed or diaper kind, side, amounts, totals or names. The estimate stays dashed and "around".
 
 ### Timer Live Activity
-- Lock Screen and Dynamic Island: use the system timer while running so the app need not
-  wake to tick. Show the final duration in whole minutes ("2h 30min") after stopping.
+- Lock Screen and Dynamic Island: show elapsed time, including seconds. Stop counting
+  at the final end time. Use the system timer text so the app need not wake to tick.
 - Show nursing or pumping only when the local session cache confirms the kind.
   A push can beat the journal merge. Show elapsed time without a kind in that case.
 - Mark care values `.privacySensitive()`. Never show the caregiver, side, amount or notes.
@@ -529,7 +529,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Side pill: "Set side" when no side is set; "Switch to right" / "Switch to left" otherwise.
 - Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
 - Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2h 5min ago, by Partner"; "45min ago, by you".
-- Idle card: "Last feed"; "Ended 12min ago"; "3min, nursing, right side"; "At 3:20 AM." Show "0min" below 60 seconds.
+- Idle card: "Last feed"; "Ended 12min ago"; "3min, nursing, right side"; "At 3:20 AM." Show "under 1min" below 60 seconds.
 - Log buttons: "Bottle", "Nursing", "Diaper".
 
 **Estimate**
@@ -562,7 +562,8 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Growth: "No measurements yet."
 
 **Formatting rules**
-- Hero timers keep small unit glyphs: "8m 42s". Duration text uses whole minutes: "14min", "2h 5min".
+- Timer styles stay unchanged: "8m 42s" on Today and Timeline; system clock in Live Activities.
+- Duration text uses whole minutes: "14min", "2h 5min" (owner chat, 2026-12-21).
 - "Ago" values: "45min ago", "2h 5min ago", "just now" under 1 minute. VoiceOver speaks full units.
 - Clock times use the user's locale (`Date.FormatStyle`), for example "2:32 PM".
 - Attribution: "by you" for this phone's caregiver, and the partner's display name for the other. The mockups use the placeholder "Partner". "By" means who logged the entry, not who fed or changed the baby.

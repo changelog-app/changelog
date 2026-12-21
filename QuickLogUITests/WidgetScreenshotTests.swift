@@ -1,4 +1,3 @@
-import Vision
 import XCTest
 
 final class WidgetScreenshotTests: XCTestCase {
@@ -95,16 +94,11 @@ final class WidgetScreenshotTests: XCTestCase {
             guard state == "idle" || state == "running" else { continue }
             let inlineFeed = kind == .feed && family == "inline" && state == "idle"
             guard mode == "light" || mode == "dark" || inlineFeed else { continue }
-            let shot = face.screenshot()
             if inlineFeed {
-              let request = VNRecognizeTextRequest()
-              request.usesLanguageCorrection = false
-              try VNImageRequestHandler(cgImage: XCTUnwrap(shot.image.cgImage)).perform([request])
-              let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-                .joined()
+              let text = try renderedText(in: face)
               XCTAssertTrue(text.filter { !$0.isWhitespace }.contains("2h5minago"), "\(mode): \(text)")
             }
-            let attachment = XCTAttachment(screenshot: shot)
+            let attachment = XCTAttachment(screenshot: face.screenshot())
             attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(state)-\(mode)"
             attachment.lifetime = .keepAlways
             add(attachment)

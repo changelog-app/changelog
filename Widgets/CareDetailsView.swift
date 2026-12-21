@@ -208,7 +208,7 @@ private struct CareHomeFace: View {
     if large && !isEmpty {
       let shape = RoundedRectangle(cornerRadius: Grid.largeTray.radius)
       VStack(alignment: .leading, spacing: Grid.trayGap) {
-        Text("Last \(DurationText.compact(minutes: 12 * 60))").font(.caption.weight(.semibold))
+        Text("Last 12 hours").font(.caption.weight(.semibold))
           .foregroundStyle(palette.textSecondary)
           .accessibilityRepresentation { EmptyView() }
           .accessibilityHidden(true)
@@ -326,8 +326,12 @@ extension CareHomeFace {
 
   private func elapsed(_ date: Date, active: Bool = false) -> String {
     if date > now { return clock(date) }
-    return active ? "\(MinuteText.spokenElapsed(date, now: now)) elapsed"
-      : MinuteText.spoken(date, now: now)
+    let minutes = Int(now.timeIntervalSince(date) / 60)
+    if minutes == 0 && !active { return "just now" }
+    var parts: [String] = []
+    if minutes >= 60 { parts.append(quantity(minutes / 60, "hour")) }
+    if minutes < 60 || minutes % 60 != 0 { parts.append(quantity(minutes % 60, "minute")) }
+    return parts.joined(separator: " ") + (active ? " elapsed" : " ago")
   }
 
   private var feedSpeech: String {

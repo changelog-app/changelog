@@ -6,11 +6,11 @@ struct FeedTextTests {
     let now = Date(timeIntervalSinceReferenceDate: 900)
     #expect(FeedText.ago(now.addingTimeInterval(60), now: now) == "just now")
     #expect(FeedText.ago(now.addingTimeInterval(-60), now: now) == "1min ago")
-    #expect(FeedText.ago(now.addingTimeInterval(-90_300), now: now) == "25h 5min ago")
+    #expect(FeedText.ago(now.addingTimeInterval(-93_900), now: now) == "26h 5min ago")
   }
 
   @Test(arguments: [
-    (0.0, "0min"), (59.0, "0min"), (60.0, "1min"), (3720.0, "1h 2min"),
+    (0.0, "under 1min"), (59.0, "under 1min"), (60.0, "1min"), (3720.0, "1h 2min"),
   ])
   func pastDuration(seconds: TimeInterval, expected: String) {
     #expect(FeedText.pastDuration(seconds: seconds) == expected)

@@ -103,14 +103,10 @@ private struct CaregiverSyncStatus: View {
       TimelineView(.periodic(from: .now, by: 60)) { context in
         let age = FeedText.ago(date, now: context.date)
         let title = latest.value.logTitle(in: .milliliters)
-        let spokenTitle = latest.value.logTitle(in: .milliliters, spoken: true)
-        let spokenAge = FeedText.ago(date, now: context.date, spoken: true)
-        let timestamp = date.formatted(date: .abbreviated, time: .shortened)
         VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
-          Text("Latest entry: \(title)").accessibilityLabel("Latest entry: \(spokenTitle)")
-          Text("\(timestamp) (\(age))")
+          Text("Latest entry: \(title)")
+          Text("\(date.formatted(date: .abbreviated, time: .shortened)) (\(age))")
             .font(Pebble.TypeStyle.meta)
-            .accessibilityLabel("\(timestamp) (\(spokenAge))")
         }
         .accessibilityElement(children: .combine)
       }

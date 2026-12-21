@@ -53,7 +53,8 @@ extension ShippedFlowsTests {
       }
       tour.step("estimate-learning", flow: "estimate") {
         try checkToday(
-          time: "3:36 PM", footnote: "Using 3 hours until there are enough feeds.", tour: tour)
+          time: "3:36 PM", footnote: "Using 3 hours until there are enough feeds.",
+          visibleDuration: "3h", tour: tour)
       }
     }
   }
@@ -84,7 +85,9 @@ extension ShippedFlowsTests {
   }
 
   @MainActor
-  private func checkToday(time: String, footnote: String, tour: QATour) throws {
+  private func checkToday(
+    time: String, footnote: String, visibleDuration: String? = nil, tour: QATour
+  ) throws {
     try tour.press(tour.tab("Today"))
     let card = tour.element("nextFeedEstimate")
     try tour.require(card)
@@ -92,6 +95,10 @@ extension ShippedFlowsTests {
     let spoken = card.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     try tour.check(spoken.hasPrefix("Next feed estimate: around \(time)"), spoken)
     try tour.check(spoken.contains(footnote), spoken)
+    if let visibleDuration {
+      let text = try renderedText(in: card)
+      try tour.check(text.filter { !$0.isWhitespace }.contains("Using\(visibleDuration)until"), text)
+    }
     if tour.mode == "night" { try tour.requireNightPixels() }
   }
 }

@@ -106,8 +106,6 @@ struct QuickLogFace: View {
           }
         }
         .font(.footnote.weight(.medium))
-        .lineLimit(1)
-        .minimumScaleFactor(0.65)
         .privacySensitive()
         .layoutPriority(1)
       }
@@ -200,7 +198,7 @@ struct QuickLogFace: View {
           image
           if let start {
             Text("Stop")
-            Text(MinuteText.elapsed(start, now: now)).lineLimit(1).minimumScaleFactor(0.65)
+            Text(MinuteText.elapsed(start, now: now))
           } else {
             Text(title)
           }

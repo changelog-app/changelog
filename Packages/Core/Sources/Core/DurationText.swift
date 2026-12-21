@@ -17,6 +17,21 @@ public enum DurationText {
     format(minutes, spoken: true)
   }
 
+  public static func ago(_ date: Date, now: Date) -> String {
+    relative(now.timeIntervalSince(date), spoken: false)
+  }
+
+  public static func spokenAgo(_ date: Date, now: Date) -> String {
+    relative(now.timeIntervalSince(date), spoken: true)
+  }
+
+  private static func relative(_ seconds: TimeInterval, spoken: Bool) -> String {
+    let minutes = wholeMinutes(abs(seconds))
+    guard minutes > 0 else { return "just now" }
+    let duration = format(minutes, spoken: spoken)
+    return seconds >= 0 ? "\(duration) ago" : "in \(duration)"
+  }
+
   private static func wholeMinutes(_ seconds: TimeInterval) -> Int {
     Int(exactly: (max(0, seconds) / 60).rounded(.down)) ?? 0
   }

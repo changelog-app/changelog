@@ -45,7 +45,7 @@ struct CareAccessoryFace: View {
       if family == .accessoryInline {
         // XCUITest still lists leaves under the root's ignored children; hide each leaf (#509).
         Label {
-          Text(inlineText).lineLimit(1).minimumScaleFactor(0.65).visualOnly()
+          Text(inlineText).visualOnly()
         } icon: {
           Image("\(kind.glyph)-lock").visualOnly()
         }

@@ -52,7 +52,7 @@ struct EntryLogTitleTests {
   @Test func shortNursingEntryUsesSubMinuteDuration() {
     let start = Date(timeIntervalSinceReferenceDate: 0)
     let entry = Entry.nursing(start: start, end: start.addingTimeInterval(59), side: .left)
-    #expect(entry.logTitle(in: .milliliters) == "Nursing, left, 0min")
+    #expect(entry.logTitle(in: .milliliters) == "Nursing, left, under 1min")
     #expect(entry.logTitle(in: .milliliters, spoken: true) == "Nursing, left, under 1 minute")
   }
 

@@ -121,6 +121,8 @@ One template glyph, then §14 detail-form text:
 | Last diaper | `glyph-diaper` "45min ago" | unchanged |
 | Next feed estimate | `glyph-estimate` "around 3:36 PM" | `glyph-nurse` "12min feed" |
 
+Inline durations use compact units (owner chat, 2026-12-21). Circular hero glyphs stay unchanged.
+
 ## 7. States
 
 | State | Last feed | Last diaper | Next feed estimate | Care times |

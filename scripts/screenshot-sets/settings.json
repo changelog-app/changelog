@@ -25,6 +25,7 @@
     "App/QuickLogCustomize.swift",
     "App/SupabasePracticeLiveSync.swift",
     "App/SettingsView.swift",
+    "Packages/Core/Sources/Core/DurationText.swift",
     "QuickLogUITests/AccountScreens.swift",
     "QuickLogUITests/SettingsScreens.swift"
   ],

@@ -41,7 +41,8 @@ extension QuickLogScreenshotTests {
     let lightEstimate = try captureEstimate(
       app, named: "quick-log-light-\(light.count + 1)", palette: .light)
     // Failed attempts must not leave named screenshots that collide with the retry.
-    let shots = confirmations + light + [lightEstimate]
+    let radial = try captureRadialBanner(.light)
+    let shots = confirmations + light + [lightEstimate, radial]
     (shots + accessibility + [axEstimate, axNursing, axBoth]).forEach(add)
   }
 
@@ -120,7 +121,31 @@ extension QuickLogScreenshotTests {
     app.tabBars.buttons["Today"].tap()
     let estimate = try captureEstimate(
       app, named: "quick-log-night-\(pages.count + 1)", palette: .night)
-    (confirmations + pages + [estimate]).forEach(add)
+    let radial = try captureRadialBanner(.night)
+    (confirmations + pages + [estimate, radial]).forEach(add)
+  }
+
+  @MainActor
+  private func captureRadialBanner(_ palette: Palette) throws -> XCTAttachment {
+    let app = try launchOnFreshSimulator(
+      palette, arguments: ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US"])
+    let button = app.buttons["logDiaper"]
+    XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout))
+    let frame = button.frame
+    let touchX = min(max(app.frame.midX, frame.minX + 24), frame.maxX - 24)
+    let start = button.coordinate(
+      withNormalizedOffset: CGVector(dx: (touchX - frame.minX) / frame.width, dy: 0.5))
+    let direction: CGFloat = frame.midY < app.frame.midY ? 1 : -1
+    start.press(forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 120 * direction)))
+    let detail = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '15 minutes ago'"))
+      .firstMatch
+    XCTAssertTrue(detail.waitForExistence(timeout: Self.busyTimeout))
+    let attachment = XCTAttachment(screenshot: app.screenshot())
+    let text = try renderedText(in: detail)
+    XCTAssertTrue(text.filter { !$0.isWhitespace }.contains("15minago"), text)
+    attachment.name = "quick-log-\(palette.rawValue)-radial-saved"
+    attachment.lifetime = .keepAlways
+    return attachment
   }
 
   @MainActor

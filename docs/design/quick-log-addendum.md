@@ -96,7 +96,7 @@ Tap keeps the existing items and identifiers (`logDiaper`, `logNursing`, `logPum
 | Ring 1 segment | 46° (2–3 choices), 38° (4); minimum 34° | Same |
 | Ring 2 segment | 24° | Same |
 | Notch | 3.5 pt parallel gap between band segments; 3 pt segment corners | 5 / 4.3 |
-| Labels | Text only: "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "120", "15min". Ring 1 16 Semibold, ring 2 15 Semibold, upright, `textPrimary`. No glyphs or second line. Volume units stay in the readout | 23 / 21, capped there |
+| Labels | Text only: "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "120", "15m". Ring 1 16 Semibold, ring 2 15 Semibold, upright, `textPrimary`. No glyphs or second line | 23 / 21, capped there |
 | Last-used marker | 5 pt dot under the matching amount label | 7 pt |
 | Target | Hit areas are angular wedges across the whole zone. Arc at the band: ring 1 ≥ 61 pt (38°), ring 2 ≥ 61 pt; at the labels ring 1 ≥ 44 pt (38° at r 66) | Larger |
 | Reach | Rings end at r 152 | 216 |
@@ -417,7 +417,7 @@ Add with the implementation: `tests/test_pebble_tokens.py` requires the `color` 
 | Where | Strings |
 |---|---|
 | Readout | "Wet diaper · now", "Wet diaper · 15min ago", "120 mL formula · 15min ago", "Left side · started 5min ago", "Pump, 120 mL · ended 15min ago", "Stop nursing · ended 5min ago", "Cancel · nothing logged", "Overlaps the 3:04 AM feed", "Before the 2:33 PM start" |
-| Ring | "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "60", "90", "120", "150", "5min", "15min", "30min". Volume units stay in the readout |
+| Ring | "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "60", "90", "120", "150", "5m", "15m", "30m". Full units live in the readout |
 | Banner | "Wet diaper saved" / "At 2:26 PM, 15min ago"; "Bottle saved, formula" / "120 mL at 2:26 PM"; "Feed started" / "Left side, at 2:36 PM"; "Pump saved, 120 mL" / "Ended 2:26 PM"; "Feed saved" / "Ended 2:36 PM, 3min"; "Undo", "Edit" |
 | Stepper | "WHEN", "STARTED", "ENDED", "Now", "15min ago", "1h 5min ago", "2:26 PM", "Timer from 2:36 PM", "2:11 to 2:26 PM", "Earlier overlaps the feed that ended 3:04 AM.", "Earlier is before the 2:33 PM start." |
 | Sheets | "Diaper", "KIND", "Log diaper"; "Nursing", "Start timer", "Past feed", "SIDE", "Start nursing", "Log feed"; "Pump", "Past pump", "Start pumping"; "Same as the last bottle", "Clear" |
@@ -425,7 +425,7 @@ Add with the implementation: `tests/test_pebble_tokens.py` requires the `color` 
 | Picker | "Log", "Bottle", "Diaper", "Nursing", "Pump", "Growth", "Note" |
 | Today | No storage wording (#446). Idle card: "At 1:21 PM." |
 
-Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15min ago").
+Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15min ago"; owner chat, 2026-12-21).
 
 ## 12. Implementation notes
 
