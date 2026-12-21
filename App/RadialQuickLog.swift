@@ -247,9 +247,13 @@ extension EnvironmentValues {
 
 final class RadialHoldRecognizer: UILongPressGestureRecognizer {
   private(set) var origin = CGPoint.zero
+  var recognizedCurrentTouch = false
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    if state == .possible, let touch = touches.first { origin = touch.location(in: nil) }
+    if state == .possible, let touch = touches.first {
+      recognizedCurrentTouch = false
+      origin = touch.location(in: nil)
+    }
     super.touchesBegan(touches, with: event)
   }
 }

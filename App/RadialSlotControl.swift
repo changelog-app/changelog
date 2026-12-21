@@ -104,7 +104,7 @@ private struct RadialMenuControl: UIViewRepresentable {
     let button = Button(type: .system)
     button.isAccessibilityElement = true
     let coordinator = context.coordinator
-    button.addAction(UIAction { _ in coordinator.primary?() }, for: .primaryActionTriggered)
+    button.addAction(UIAction { _ in coordinator.activate() }, for: .primaryActionTriggered)
     let hold = coordinator.hold
     hold.minimumPressDuration = 0.35
     hold.allowableMovement = 10
@@ -117,19 +117,25 @@ private struct RadialMenuControl: UIViewRepresentable {
 
   func updateUIView(_ button: Button, context: Context) {
     context.coordinator.update = update
-    context.coordinator.hold.isEnabled = canHold
+    let hold = context.coordinator.hold
+    if hold.isEnabled != canHold {
+      hold.isEnabled = canHold
+      if canHold { hold.recognizedCurrentTouch = false }
+    }
     switch primary {
     case .menu(let menu):
       context.coordinator.primary = nil
+      hold.delaysTouchesBegan = false
       button.menu = menu
       button.showsMenuAsPrimaryAction = true
     case .action(let action):
       context.coordinator.primary = action
-      button.showsMenuAsPrimaryAction = false
-      button.menu = nil
+      if !hold.delaysTouchesBegan { hold.delaysTouchesBegan = true }
+      if button.showsMenuAsPrimaryAction { button.showsMenuAsPrimaryAction = false }
+      if button.menu != nil { button.menu = nil }
     }
     button.highlightChanged = { pressed = $0 }
-    button.isEnabled = enabled
+    if button.isEnabled != enabled { button.isEnabled = enabled }
     button.accessibilityLabel = label
     button.accessibilityHint = hint
     button.accessibilityIdentifier = id
@@ -185,10 +191,17 @@ private struct RadialMenuControl: UIViewRepresentable {
     var update: ((UIGestureRecognizer.State, CGPoint, CGPoint, CGRect) -> Void)?
     var primary: (() -> Void)?
 
+    func activate() {
+      // UIKit can deliver the primary action after the hold's release callback.
+      guard !hold.isEnabled || !hold.recognizedCurrentTouch else { return }
+      primary?()
+    }
+
     @objc func held() {
       guard let button = hold.view as? UIButton else { return }
-      if hold.state == .began, button.menu != nil {
-        button.isContextMenuInteractionEnabled = false
+      if hold.state == .began {
+        hold.recognizedCurrentTouch = true
+        if button.menu != nil { button.isContextMenuInteractionEnabled = false }
       }
       update?(
         hold.state, hold.origin, hold.location(in: nil), button.convert(button.bounds, to: nil))

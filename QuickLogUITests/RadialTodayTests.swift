@@ -51,13 +51,20 @@ extension QuickLogScreenshotTests {
     dragRadial(app.buttons["logNursing"], in: app, radius: 120, degrees: 16)
     waitForLabel(banner, "Feed started", in: app)
     let stop = app.buttons["stopNursing"]
+    dragRadial(stop, in: app, radius: 16)
+    XCTAssertTrue(stop.exists, "Releasing inside the hub must not activate Stop")
     dragRadial(stop, in: app, radius: 66)
-    waitForLabel(banner, "Feed saved", in: app)
+    let receipt = app.staticTexts.matching(identifier: "radialSavedBanner")
+      .matching(NSPredicate(format: "label == %@", "Feed saved")).firstMatch
+    XCTAssertTrue(
+      receipt.waitForExistence(timeout: Self.busyTimeout), "Stop did not show a radial receipt")
     tapWhenEnabled(app.tabBars.buttons["Timeline"])
     let rows = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Nursing"))
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertTrue(rows.firstMatch.label.hasPrefix("Nursing, both, 15 min"))
+    let label = rows.firstMatch.label
+    XCTAssertTrue(
+      label.hasPrefix("Nursing, both, 15 min"), "Expected a backdated stop, got \(label)")
     XCTAssertEqual(rows.count, 1)
   }
 
