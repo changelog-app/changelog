@@ -68,8 +68,7 @@ extension XCTestCase {
       control.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout),
       "\(control.identifier) stayed disabled", file: file, line: line)
     XCTAssertTrue(
-      settled(control), "\(control.identifier) never came to rest on screen", file: file, line: line
-    )
+      settled(control), "\(control.identifier) never came to rest on screen", file: file, line: line)
     XCTAssertTrue(
       control.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout),
       "\(control.identifier) not hittable", file: file, line: line)
@@ -130,15 +129,6 @@ extension XCTestCase {
   }
 
   @MainActor
-  private func seedTap(_ trigger: XCUIElement, revealing target: XCUIElement) {
-    tapWhenEnabled(trigger)
-    // Both radial controls missed taps in run 50892571974. Retry only if the old UI is still active.
-    guard !target.waitForExistence(timeout: 5) else { return }
-    guard trigger.exists, trigger.isEnabled, trigger.isHittable, !target.exists else { return }
-    trigger.tap()
-  }
-
-  @MainActor
   func seedJournal(_ app: XCUIApplication, onSave: ((String, String) -> Void)? = nil) {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
@@ -150,8 +140,8 @@ extension XCTestCase {
       tapWhenEnabled(app.buttons["stopPumping"])
       app.buttons["skipPumpAmount"].tap()
     }
+    tapWhenEnabled(bottle)
     let formula = app.buttons["Formula"]
-    seedTap(bottle, revealing: formula)
     XCTAssertTrue(formula.waitForExistence(timeout: 10), "Bottle sheet did not finish loading")
     if !formula.isSelected { formula.tap() }
     app.buttons["amountChip120"].tap()
@@ -163,8 +153,8 @@ extension XCTestCase {
 
     // Appearance runs and Xcode retries share the disposable synthetic journal.
     let stop = app.buttons["stopNursing"]
+    if stop.exists { tapWhenEnabled(stop) }
     let start = app.buttons["logNursing"]
-    if stop.exists { seedTap(stop, revealing: start) }
     XCTAssertTrue(start.waitForExistence(timeout: 10))
     choose(app.buttons["Left"], from: start)
     XCTAssertTrue(stop.waitForExistence(timeout: Self.busyTimeout))
