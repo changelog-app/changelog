@@ -9,8 +9,8 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-from .canary import (APP_LOGIN, FILE, FINDING_LABEL, IOS_MARKER, JOBS, LABEL, MARKER, NOTE, RULE, UNBLOCKER, body,
-                     canary_day, finding, finding_body, finding_title, ios_body, ios_canary_day, ios_title, main_red,
+from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, IOS_MARKER, JOBS, LABEL, MARKER, NOTE, RULE, UNBLOCKER,
+                     body, canary_day, finding, finding_body, finding_title, ios_body, ios_canary_day, ios_title, main_red,
                      red_body, red_title, title)
 from . import guardrail_report
 from .. import ci_paths
@@ -178,12 +178,24 @@ def drain():
     return json.loads(DRAIN.read_text()) if DRAIN.exists() else None
 
 
+# The nightly `build` job's compile steps (ci.yml). Its findings step fails too; findings have their own ideas.
+CODEQL_COMPILE = ("Build unsigned iPhone app", "Package device IPA", "Verify unsigned device IPA",
+                  "Build unsigned simulator app")
+
+
 def verdicts(root, run):
     """{job: red} for required jobs that finished in this attempt. Superseded (never started) jobs give none; a
-    cancel with steps counts only on its timeout annotation."""
+    cancel with steps counts only on its timeout annotation. `build` is red only when a compile step failed."""
     found = {}
     for job in api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]:
         if job["name"] not in JOBS:
+            continue
+        if job["name"] == CODEQL:
+            if job["conclusion"] == "success":
+                found[CODEQL] = False
+            elif any(step.get("conclusion") == "failure" and step.get("name") in CODEQL_COMPILE
+                     for step in job["steps"]):
+                found[CODEQL] = True
             continue
         if job["conclusion"] in ("success", "failure", "timed_out"):
             found[job["name"]] = job["conclusion"] != "success"
@@ -233,7 +245,7 @@ def open_red_main(repo):
     known = [(row["state"], found) for row in rows if (found := main_red(row))]
     if any(state == "open" or found[0] == sha for state, found in known):
         return None
-    issue = app_write("POST", f"{root}/issues", {"title": red_title(sha), "body": red_body(sha, run_id, jobs, since),
+    issue = app_write("POST", f"{root}/issues", {"title": red_title(sha, jobs), "body": red_body(sha, run_id, jobs, since),
                                                  "labels": [UNBLOCKER]})
     if main_red(issue) != (sha, run_id):
         raise RuntimeError("Red main idea not verified")

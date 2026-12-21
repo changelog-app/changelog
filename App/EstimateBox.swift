@@ -33,6 +33,13 @@ struct EstimateBox: View {
   @Environment(\.pebblePalette) private var palette
   @Environment(\.colorSchemeContrast) private var contrast
 
+  // Xcode 26.6 (nightly CodeQL `build`) keeps the memberwise init private beside `preferences`.
+  init(summary: Summary, now: Date, openSettings: @escaping () -> Void) {
+    self.summary = summary
+    self.now = now
+    self.openSettings = openSettings
+  }
+
   var body: some View {
     let preference = preferences.estimatePreference
     let estimate = summary.nextFeedEstimate(preference: preference, now: now, calendar: calendar)
