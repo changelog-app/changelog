@@ -46,6 +46,7 @@ class SupabaseSyncCheckTests(unittest.TestCase):
         self.assertEqual((query["iso_timestamp_start"], query["iso_timestamp_end"]),
                          (["2026-12-21T07:15:00Z"], ["2026-12-21T07:40:00Z"]))
         self.assertEqual({r.get_header("Authorization") for r in sent}, {"Bearer sbp_synthetictoken0000"})
+        self.assertEqual({r.get_header("User-agent") for r in sent}, {check.AGENT})  # Not Python-urllib (403).
         self.assertNotIn(ENV["SUPABASE_PROJECT_ID"], text)
         self.assertNotIn(ENV["SUPABASE_ACCESS_TOKEN"], text)
 
@@ -84,6 +85,14 @@ class SupabaseSyncCheckTests(unittest.TestCase):
         error = urllib.error.HTTPError("https://api.supabase.com/x", 401, "Unauthorized", {}, leak)
         with patch("urllib.request.urlopen", side_effect=error):
             self.assertEqual(check.call(urllib.request.Request("https://api.supabase.com/x")), 401)
+        block = urllib.error.HTTPError("https://api.supabase.com/x", 403, "Forbidden", {},
+                                       io.BytesIO(b"<title>Access denied</title> error code: 1010 " + UUID.encode()))
+        with patch("urllib.request.urlopen", side_effect=block):
+            self.assertEqual(check.call(urllib.request.Request("https://api.supabase.com/x")), check.EDGE_BLOCK)
+        code, text, _ = self.run_check(db=check.EDGE_BLOCK, logs=403)
+        self.assertIn("| unavailable (HTTP 403, edge blocked client) | - |", text)
+        self.assertIn("| unavailable (HTTP 403) | - | - | - |", text)
+        self.assertNotIn(UUID, text)
         with patch("urllib.request.urlopen", side_effect=OSError(UUID)):
             self.assertEqual(check.call(urllib.request.Request("https://api.supabase.com/x")), 0)
 
