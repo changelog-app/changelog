@@ -4,6 +4,27 @@ import Testing
 
 #if DEBUG
   extension CaregiverFlowTests {
+    @Test func failedRecoveryAfterLeavingStillOffersRetry() async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let hub = InMemoryMembershipHub()
+      let owner = exitFlow(UUID(), directory: directory, hub: hub) {}
+      let guest = exitFlow(UUID(), directory: directory, hub: hub) {}
+      try await join(owner, guest)
+      await guest.confirm(.leave, enrollment: try #require(guest.enrollment))
+      await owner.makeInvite()
+      hub.checkRecovery = { throw URLError(.notConnectedToInternet) }
+      await guest.scan(try #require(owner.invite).code)
+      let live = PracticeLiveSync { _, _ in nil }
+      #expect(guest.sharingStatus(live: live).retry == .membership)
+      hub.checkRecovery = {}
+      await guest.retrySharing(live: live)
+      guard case .join(nil) = guest.page else {
+        Issue.record("Expected the new caregiver name prompt")
+        return
+      }
+    }
+
     @Test func uncertainJoinRetriesRecoveryBeforeRedemption() async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }

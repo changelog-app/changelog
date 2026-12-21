@@ -62,7 +62,7 @@ struct CaregiversScreen: View {
         }
       }
       if flow.busy { ProgressView("Please wait") }
-      if let message = flow.message, flow.membershipFailure == nil {
+      if let message = feedback {
         SettingsFootnote { Text(message).accessibilityIdentifier("caregiverError") }
       }
       dataTray.disabled(flow.busy)
@@ -93,8 +93,8 @@ struct CaregiversScreen: View {
     } message: { item in
       Text(item.message)
     }
-    .onChange(of: flow.message) {
-      if let message = flow.message, flow.membershipFailure == nil {
+    .onChange(of: feedback) {
+      if let message = feedback {
         AccessibilityNotification.Announcement(message).post()
       }
     }
@@ -106,6 +106,10 @@ struct CaregiversScreen: View {
     }
   }
 
+  private var feedback: String? {
+    if case .unusableInvite = flow.page { return CaregiverFlow.unusableInviteMessage }
+    return flow.membershipFailure == nil ? flow.message : nil
+  }
 }
 
 extension CaregiversScreen {
@@ -250,6 +254,7 @@ extension CaregiversScreen {
         if !joining { uploadNotice }
       }
     }
+    if case .join = flow.page, flow.membershipFailure == nil { joinNotice }
     SettingsTray(title: "Shared log") {
       if flow.account.state == .signedIn {
         if flow.membershipFailure != nil {
@@ -291,6 +296,12 @@ extension CaregiversScreen {
           : "Only new practice entries upload. Entries already on this iPhone stay here."
       )
       .accessibilityIdentifier("caregiverUpload")
+    }
+  }
+
+  private var joinNotice: some View {
+    SettingsFootnote {
+      Text("Checking the code didn’t use it. You can read the log as soon as you join.")
     }
   }
 

@@ -31,11 +31,11 @@ extension CaregiverFlow {
       let current = LiveMembership(user: user, log: record.logID, join: record.joinID)
       if current == endedMembership { return .ended }
     }
-    if sharingEnded { return .ended }
     if let membershipFailure {
       if membershipFailure == .offlineRoster, liveMembership != nil { return .active }
       return .checkFailed
     }
+    if sharingEnded { return .ended }
     if case .opening = page { return .opening }
     guard recordedUser == user else { return .opening }
     guard let record else { return busy ? .opening : .notEnrolled }

@@ -33,8 +33,10 @@ extension CaregiverFlow {
   func rejectInvite() {
     scannedCode = nil
     page = .unusableInvite
-    message = "This invite can’t be used. Ask your partner for a new code."
+    message = Self.unusableInviteMessage
   }
+
+  static let unusableInviteMessage = "This invite can’t be used. Ask your partner for a new code."
 
   func cancelProfile() {
     scannedCode = nil
