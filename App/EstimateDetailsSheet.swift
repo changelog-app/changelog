@@ -70,7 +70,7 @@ struct EstimateDetailsSheet: View {
     .frame(maxWidth: .infinity)
     .padding(.horizontal, Pebble.Spacing.estimatePaddingHorizontal)
     .padding(.vertical, Pebble.Spacing.estimatePaddingVertical)
-    .modifier(EstimateOutline())
+    .modifier(EstimateBox.EstimateOutline())
   }
 
   private var intervalFromPreference: TimeInterval? {
