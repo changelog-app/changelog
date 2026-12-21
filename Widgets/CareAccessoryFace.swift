@@ -44,7 +44,7 @@ struct CareAccessoryFace: View {
     ZStack {
       if family == .accessoryInline {
         Label(inlineText, image: "\(kind.glyph)-lock")
-          .accessibilityHidden(true)
+          .visualWidgetText()
       } else {
         ZStack {
           AccessoryWidgetBackground()
@@ -107,6 +107,7 @@ struct CareAccessoryFace: View {
         Text(date.map { MinuteText.ago($0, now: now) } ?? status)
           .font(.system(.caption2, design: .rounded, weight: .bold))
           .lineLimit(1).minimumScaleFactor(0.65)
+          .visualWidgetText()
       }
       if showCaption, let caption {
         CareAccessoryCaption(text: caption)
@@ -124,6 +125,7 @@ private struct CareAccessoryCaption: View {
     Text(text)
       .font(.system(size: size, weight: .semibold, design: .rounded))
       .foregroundStyle(.secondary)
+      .visualWidgetText()
   }
 }
 
@@ -139,12 +141,21 @@ private struct CareAccessoryHero: View {
       ForEach(value.split(separator: " "), id: \.self) { part in
         HStack(alignment: .firstTextBaseline, spacing: 0) {
           Text(part.dropLast()).font(.system(size: size, weight: .bold, design: .rounded))
+            .visualWidgetText()
           Text(part.suffix(1)).font(.system(size: size * 0.5, weight: .bold, design: .rounded))
+            .visualWidgetText()
         }
       }
     }
     .monospacedDigit()
     .lineLimit(1)
     .minimumScaleFactor(0.65)
+  }
+}
+
+extension View {
+  fileprivate func visualWidgetText() -> some View {
+    accessibilityRepresentation { EmptyView() }
+      .accessibilityHidden(true)
   }
 }
