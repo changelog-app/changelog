@@ -41,9 +41,10 @@ struct CareAccessoryFace: View {
   private var status: String { content.unavailable ? "Unavailable" : "Not logged" }
 
   var body: some View {
-    Group {
+    ZStack {
       if family == .accessoryInline {
         Label(inlineText, image: "\(kind.glyph)-lock")
+          .accessibilityHidden(true)
       } else {
         ZStack {
           AccessoryWidgetBackground()
@@ -52,13 +53,14 @@ struct CareAccessoryFace: View {
             circularContent(showGlyph: !content.practice, showCaption: content.practice)
             circularContent(showGlyph: false, showCaption: content.practice)
           }
+          .accessibilityHidden(true)
         }
       }
     }
     .foregroundStyle(.primary)
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .carePrivacy(family)
-    .accessibilityElement(children: .ignore)
+    .accessibilityElement()
     .accessibilityLabel(accessibilitySummary)
   }
 

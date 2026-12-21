@@ -20,11 +20,16 @@ extension XCTestCase {
   enum LockWidgetKind: String, CaseIterable {
     case feed, diaper
 
+    static let states = ["idle", "running", "practice", "unavailable"]
+
     func faceID(family: String, state: String) -> String {
       "widget-lock-\(rawValue)-\(family)-\(state)"
     }
 
     func spokenLabel(state: String) -> String {
+      if state == "unavailable" {
+        return self == .feed ? "Last feed, Unavailable." : "Last diaper, Unavailable."
+      }
       let label =
         switch self {
         case .feed:

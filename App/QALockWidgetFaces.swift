@@ -17,6 +17,7 @@
         row(.ready(idle), state: "idle")
         row(.ready(running), state: "running")
         row(.ready(practice), state: "practice")
+        row(.unavailable, state: "unavailable")
       }
     }
 

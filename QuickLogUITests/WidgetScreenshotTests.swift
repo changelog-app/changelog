@@ -73,11 +73,12 @@ extension WidgetScreenshotTests {
       app.launch()
       for kind in LockWidgetKind.allCases {
         for family in ["circular", "inline"] {
-          for state in ["idle", "running"] {
+          for state in LockWidgetKind.states {
             let id = kind.faceID(family: family, state: state)
             let face = element(id, in: app)
             XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout), id)
             XCTAssertEqual(kind.spokenLabels(in: face), [kind.spokenLabel(state: state)], id)
+            guard state == "idle" || state == "running" else { continue }
             let attachment = XCTAttachment(screenshot: face.screenshot())
             attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(state)-\(mode)"
             attachment.lifetime = .keepAlways
