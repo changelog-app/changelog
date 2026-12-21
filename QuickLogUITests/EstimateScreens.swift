@@ -8,7 +8,7 @@ extension QuickLogScreenshotTests {
     let states = [
       ("band", "Across 8 feeds"), ("learned", "Only 2 gaps"),
       ("sparse", "Automatic needs at least 6"), ("long", "Long gaps need 10"),
-      ("fixed", "Your setting adds 2 hours"),
+      ("fixed", "Your setting adds 2 hours"), ("midnight", "Your setting adds 2 hours"),
       ("empty", "There’s no feed start"),
     ]
     for (state, reason) in states {
@@ -37,9 +37,10 @@ extension QuickLogScreenshotTests {
   private func launchEstimateDetails(
     _ state: String, palette: Palette, ax5: Bool = false
   ) throws -> XCUIApplication {
-    let automatic = state != "fixed" && state != "off"
+    let automatic = state != "fixed" && state != "midnight" && state != "off"
     var arguments = [
-      "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T13:10",
+      "-qaJournal", UUID().uuidString, "-qaNow",
+      state == "midnight" ? "2026-12-15T23:30" : "2026-12-15T13:10",
       "-qaEstimateFixture", state, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       "-qaEstimateNursing", state == "band" ? "YES" : "NO", "-qaInAppTimersOnly",
       "-nextFeedEstimateMode", automatic ? "automatic" : "fixed",
@@ -61,11 +62,22 @@ extension QuickLogScreenshotTests {
     defer { app.terminate() }
     let card = try revealEstimate(in: app)
     let navigation = app.navigationBars["Next feed estimate"]
+    if state == "midnight" {
+      let label = card.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      XCTAssertTrue(label.hasPrefix("Next feed estimate: around 2:00 AM."), label)
+      addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-midnight")
+    }
     tapWhenEnabled(card)
     XCTAssertTrue(navigation.waitForExistence(timeout: Self.busyTimeout))
     let explanation = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", reason)).firstMatch
     XCTAssertTrue(explanation.exists, reason)
+    if state == "midnight" {
+      let hero = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Around '"))
+      let label = hero.firstMatch.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      XCTAssertEqual(label, "Around 2:00 AM")
+      XCTAssertTrue(app.buttons["estimateSettings"].isHittable)
+    }
     addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-details-\(state)")
     guard state == "band" else { return }
     tapWhenEnabled(navigation.buttons["Close"])
