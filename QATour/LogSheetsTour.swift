@@ -139,7 +139,9 @@ extension QATourTests {
       XCTAssertFalse(app.buttons["stopNursing"].exists, "Past feed left a running timer")
     }
   }
+}
 
+extension QATourTests {
   @MainActor
   private func checkWhenSheet(_ id: String, kind: String, section: String, segment: String? = nil) {
     step("sheets-\(id)", flow: "log-sheets", restore: cancelLogOverlay) {
