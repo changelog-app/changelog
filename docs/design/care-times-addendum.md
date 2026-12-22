@@ -1,15 +1,16 @@
 # Pebble addendum: Care times top row
 
-**Approved design:** pending owner review on [#570](https://github.com/changelog-app/changelog/issues/570). Round 2, draft.
+**Approved design:** [Owner approval on #570](https://github.com/changelog-app/changelog/issues/570#issuecomment-7951132060), 2026-12-22. Round 2, variant 1.
 
-Proposed revisions to [Home Screen §§3, 5, 8, 11](widgets-addendum.md#3-layout-grid)
+These Care times top-row rules supersede conflicting guidance in
+[Home Screen §§3, 5, 8, 11](widgets-addendum.md#3-layout-grid)
 and [Lock Screen §§5, 9](lock-screen-addendum.md#5-rectangular-accessoryrectangular-care-times).
 Follow [Pebble §§6, 9, 11, 15](pebble-spec.md#6-type) and
 [ADR 0002](../decisions/0002-storage.md#widget-snapshot). No snapshot changes.
 
 ## A. Where does each time start?
 
-Recommend two equal columns inside system margins. Feed starts at the leading edge.
+Split the row into two equal columns inside system margins. Feed starts at the leading edge.
 Diaper starts exactly halfway across, even when feed is short. Left-align both
 groups in English. Reserve trailing clearance **inside** each half. No centre spacer.
 Keep glyphs fixed, vertically centred beside their text. Align the two value baselines.
@@ -28,7 +29,7 @@ in Lock Screen §9. Hour ticks may still drop. Keep day lines, counters and foot
 
 ## B. What fits?
 
-Recommend `m` on all four families. Use SF Pro Rounded Bold, tabular digits,
+Use `m` on all four families. Use SF Pro Rounded Bold, tabular digits,
 half-size units on the digit baseline. Measure each half independently at the
 requested Dynamic Type size, capped at xxLarge.
 
@@ -51,7 +52,7 @@ Allow a break between words on Small. Keep existing empty and unavailable faces.
 
 ## C. What moves on Small?
 
-Recommend moving the feed hero into the first half. Remove the duplicate hero
+Move the feed hero into the first half. Remove the duplicate hero
 line. Put the 18 pt Practice capsule on its own leading line below both times.
 Keep the day line bottom-aligned. Practice and StandBy use the generic feed
 glyph and times only. Practice has no marks or estimate. StandBy uses plain dots.
@@ -59,7 +60,7 @@ Keep Home and StandBy redaction. Lock Screen still shows times while locked.
 
 ## D. What does VoiceOver read?
 
-Recommend full, localized durations from dates, independent of visible rounding.
+Read full, localized durations from dates, independent of visible rounding.
 Home reads feed then diaper. Rectangular stays one element. Hide decorative
 glyphs from speech. Prefix Practice once. Keep kinds and amounts off times-only faces.
 
@@ -68,13 +69,17 @@ Check with VoiceOver at Large and xxLarge: visible `12h` must still read
 expect "Feed in progress, 2 hours 21 minutes." Check both missing-event orders,
 then swap long and short values. Neither glyph should move.
 
-## Round 2
+## Approved mockups
 
 Synthetic top-row crops at native widths. Small and rectangular share the first
 line of each group. Medium and Large follow. The last pair shows full Small
 faces with both events outside the 12-hour window.
 [Light and iPhone Dark Mode only](https://github.com/changelog-app/changelog/issues/570#issuecomment-7950721298).
 
-<img src="mockups/care-times/r2/short-light.png" alt="Short, paired and missing times in light mode" width="300"> <img src="mockups/care-times/r2/long-light.png" alt="Long and mixed times, Practice and StandBy in light mode" width="300">
+<img src="mockups/care-times/short-light.png" alt="Short, paired and missing times in light mode" width="300"> <img src="mockups/care-times/long-light.png" alt="Long and mixed times, Practice and StandBy in light mode" width="300">
 
-<img src="mockups/care-times/r2/short-dark.png" alt="Short, paired and missing times in Dark Mode" width="300"> <img src="mockups/care-times/r2/long-dark.png" alt="Long and mixed times, Practice and StandBy in Dark Mode" width="300">
+<img src="mockups/care-times/short-dark.png" alt="Short, paired and missing times in Dark Mode" width="300"> <img src="mockups/care-times/long-dark.png" alt="Long and mixed times, Practice and StandBy in Dark Mode" width="300">
+
+## Rejected
+
+- Round 1: the sheets lacked explicit iPhone appearance labels. Round 2 adds them without changing the widget layout.

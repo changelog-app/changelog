@@ -1,14 +1,14 @@
 body, .phone { width: 402px; height: 874px; }
 .light {
-  --medium: url(../../baseline/widget-face-medium-idle-light.png);
-  --large: url(../../baseline/widget-face-large-idle-light.png);
-  --running: url(../../baseline/widget-face-medium-running-light.png);
+  --medium: url(../baseline/widget-face-medium-idle-light.png);
+  --large: url(../baseline/widget-face-large-idle-light.png);
+  --running: url(../baseline/widget-face-medium-running-light.png);
   --ink: black;
 }
 .dark {
-  --medium: url(../../baseline/widget-face-medium-idle-dark.png);
-  --large: url(../../baseline/widget-face-large-idle-dark.png);
-  --running: url(../../baseline/widget-face-medium-running-dark.png);
+  --medium: url(../baseline/widget-face-medium-idle-dark.png);
+  --large: url(../baseline/widget-face-large-idle-dark.png);
+  --running: url(../baseline/widget-face-medium-running-dark.png);
   --ink: white;
 }
 .phone { padding: 22px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
@@ -43,8 +43,8 @@ div + div i { background-position: 70.86% 16.92%; }
 .large div + div i { background-position: 68.91% 5.97%; }
 .active i { background-image: var(--running); }
 .active b { color: var(--timer); }
-.lock i { background: url(../../../assets/glyph-nurse.svg) center / 14px no-repeat; border-radius: 0; }
-.lock div + div i { background: url(../../../assets/glyph-diaper.svg) center / 16px no-repeat; }
+.lock i { background: url(../../assets/glyph-nurse.svg) center / 14px no-repeat; border-radius: 0; }
+.lock div + div i { background: url(../../assets/glyph-diaper.svg) center / 16px no-repeat; }
 .dark .lock i { filter: invert(1); }
 b { font-size: var(--size); line-height: 1.08; white-space: nowrap; }
 u { text-decoration: none; font-size: 50%; }
