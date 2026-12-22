@@ -106,10 +106,10 @@ class PlanTests(unittest.TestCase):
         plan = parse_plan(json.dumps(decision))
         self.assertEqual(plan.options, ("Option A", "Option B"))
         self.assertTrue(plan.decision_needed)
-        card = card_body(REPO, 7, plan, 42)
+        card = card_body(plan, 42)
         self.assertEqual(card.splitlines()[0], "@kivarsha Which option?")
-        self.assertIn("A. Option A\nB. Option B\nRecommendation: A\n\nReply with the letter or 👍. With several cards open, start each line with the idea number, e.g. #231 A.", card)
-        self.assertLessEqual(len(card.split()), 60)
+        self.assertIn("A. Option A\nB. Option B\nRecommendation: A\n\nReply here with a letter, `ok` for the "
+                      "recommendation, or your own words.", card)
 
     def test_recommendation_only_resolves_an_explicit_offered_letter_or_exact_option(self):
         for text, options, expected in (
@@ -129,13 +129,16 @@ class PlanTests(unittest.TestCase):
         for item, reason in (
             (missing, PlanReason.BAD_KEYS),
             (example() | {"decision_needed": True}, PlanReason.BAD_DECISION),
-            (example() | {"risk": "high"}, PlanReason.HIGH_RISK_NO_DECISION),
+            (decision | {"context": "Mail @owner"}, PlanReason.DECISION_AT_SIGN),
+            (decision | {"context": "one\ntwo\nthree\nfour\nfive"}, PlanReason.DECISION_CONTEXT),
+            (decision | {"context": "word " * 91}, PlanReason.DECISION_CONTEXT),
+            (example() | {"context": "Why"}, PlanReason.BAD_DECISION),
             (decision | {"options": ["@all"]}, PlanReason.DECISION_AT_SIGN),
             (decision | {"options": ["Two\nlines"]}, PlanReason.DECISION_MULTILINE),
             (decision | {"options": ["B. Later"]}, PlanReason.OPTION_LABEL),
             (example() | {"options": ["Option A"]}, PlanReason.BAD_DECISION),
             (decision | {"options": ["A", "B", "C", "D"]}, PlanReason.BAD_FIELD),
-            (decision | {"options": ["word " * 60]}, PlanReason.DECISION_TOO_LONG),
+            (decision | {"options": ["word " * 110]}, PlanReason.DECISION_TOO_LONG),
             (example() | {"decision_needed": 1}, PlanReason.BAD_FIELD),
             (example() | {"risk": []}, PlanReason.BAD_FIELD),
             (example() | {"test": "x" * 4001}, PlanReason.FIELD_TOO_LONG),
@@ -143,14 +146,18 @@ class PlanTests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaises(InvalidPlan) as error:
                 parse_plan(json.dumps(item))
             self.assertIs(error.exception.reason, reason)
+        # Owner 2026-12-22: high risk alone no longer asks; the factory decides.
+        self.assertFalse(parse_plan(json.dumps(example() | {"risk": "high"})).decision_needed)
 
     def test_only_owner_classes_become_cards_and_the_factory_decides_details(self):
         # Owner 2026-12-15: 13 cards in one burst (#276–#289), 8 of them engineering detail or sequencing.
-        decision = example() | dict(decision_needed=True, question="Which?", options=["One", "Two"], recommendation="A")
-        examples = {"product": "Show the timer on the Lock Screen?", "privacy": "Keep entries on this phone only?",
+        # Owner 2026-12-22: narrower still; design, UX and architecture are the factory's.
+        decision = example() | dict(decision_needed=True, question="Which?", options=["One", "Two"], recommendation="A",
+                                    context="What it builds.\nWhat each option changes.")
+        examples = {"product": "Add a sleep tracker area?", "privacy": "Keep entries on this phone only?",
                     "money": "Pay for the Supabase Pro plan?", "health-wording": "Say 'feed' or 'meal'?",
                     "irreversible-data": "Drop the old journal format?", "rigor": "Skip UI tests for widgets?",
-                    "architecture": "Add a second backend vendor?"}
+                    "reversal": "Undo the iOS 27 minimum?"}
         self.assertEqual(set(examples), set(OWNER_DECISIONS))
         for kind, question in examples.items():
             with self.subTest(kind=kind):
@@ -164,17 +171,28 @@ class PlanTests(unittest.TestCase):
         with self.assertRaises(InvalidPlan) as error:  # New plans must name the class.
             check_plan(parse_plan(json.dumps(decision)), sensitive=False)
         self.assertIs(error.exception.reason, PlanReason.PLANNER_DECIDES)
+        retired = parse_plan(json.dumps(decision | {"decision_class": "architecture"}))  # Published before 2026-12-22.
+        for plan, reason in ((retired, PlanReason.PLANNER_DECIDES),
+                             (parse_plan(json.dumps(decision | {"decision_class": "privacy", "context": ""})),
+                              PlanReason.DECISION_CONTEXT)):
+            with self.assertRaises(InvalidPlan) as error:
+                check_plan(plan, sensitive=False)
+            self.assertIs(error.exception.reason, reason)
         decided = example() | {"decision_class": "", "architecture": "Decided by factory: 3 retries (ADR 0013, retry cap)."}
         self.assertFalse(parse_plan(json.dumps(decided)).decision_needed)
         self.assertIs(parse_plan(json.dumps(decision)).decision_needed, True)  # Published before the class existed.
 
     def test_prompt_word_limit_fits_the_published_brief(self):
         data = example()
-        data.update(decision_needed=True, question="word " * 31 + "question?",
+        data.update(decision_needed=True, question="word " * 105 + "question?", context="word " * 90,
                     options=["One", "Two", "Three"], recommendation="One")
-        card = card_body(REPO, 7, parse_plan(json.dumps(data)), 42)
-        # Content budget unchanged; the multi-line answer footer (2026-12-15) adds 11 words to the card.
-        self.assertLessEqual(len(card.split()), 71)
+        card = card_body(parse_plan(json.dumps(data)), 42)
+        # Ask + options + recommendation 110, context 90, plus mention, labels, reply line and marker.
+        self.assertLessEqual(len(card.split()), 110 + 90 + 25)
+        data["question"] = "word " * 106 + "question?"  # 111 words.
+        with self.assertRaises(InvalidPlan) as error:
+            parse_plan(json.dumps(data))
+        self.assertIs(error.exception.reason, PlanReason.DECISION_TOO_LONG)
 
     def test_existing_decision_prevents_replanning(self):
         source = subprocess.run(
@@ -486,7 +504,7 @@ class RecoveryTests(unittest.TestCase):
 
     def test_partial_publish_resumes_marker_and_labels_after_the_wait(self):
         decision = example() | dict(decision_needed=True, risk="high", question="Which?", options=["One"], recommendation="A",
-                                    decision_class="privacy")
+                                    decision_class="privacy", context="Why it needs the owner.")
         marker = "<!-- factory-input:v2:" + ":".join(followup.revision(self.issue)) + " -->"
         self.comments = [self.comment(11, comment_body(json.dumps(decision)), timedelta(minutes=29))]
         self.assertEqual(self.reconcile(), [])

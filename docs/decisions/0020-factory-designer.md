@@ -25,8 +25,8 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   show light and dark variants. Old night mockups remain historical.
 - Round = docs PR push of `docs/design/mockups/<topic>/r<N>/`: HTML, PNGs
   (synthetic data), `round.json`. Session over → controller
-  posts the round on the idea (thumbnails, numbered variants, what changed)
-  and one short #79 ping that @mentions the owner. Owner replies on the idea
+  posts the round on the idea (thumbnails, numbered variants, what changed),
+  mentioning the owner there (owner 2026-12-22: no #79 hub). Owner replies on the idea
   in his own words; relay posts it to the PR as `@copilot` feedback.
   Non-owner comments ignored. No round limit.
 - Approval: owner comment that is exactly `approved`, `this is good`,
@@ -56,8 +56,8 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   and flags newer screens. No hand-kept chrome to go stale.
 
 ## Consequences
-#79 gains design round pings (design class, ADR 0014); replies go on the
-idea. Guardrails: new `design-relay` job holds `GH_AW_AGENT_TOKEN`
+Design round pings sit in the round post on the idea (owner 2026-12-22; were
+#79 pings, ADR 0014); replies go on the idea. Guardrails: new `design-relay` job holds `GH_AW_AGENT_TOKEN`
 (`workflow-invariants.rb` SECRET_JOBS). Copilot setup downloads ~220 MB per
 session (7 s on `ubuntu-24.04`, run 50769297528). A planned idea labeled later keeps its plan; the build reads the
 merged addendum. Guide: [`docs/design/designer.md`](../design/designer.md).

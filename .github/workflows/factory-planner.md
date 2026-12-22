@@ -205,7 +205,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
         run: |
-          gh label create needs:decision --color c26b00 --force
+          # Bright red: the owner filters open asks by this one label (owner 2026-12-22).
+          gh label create needs:decision --color e11d21 --force
           gh issue edit "$ISSUE_NUMBER" --add-label needs:decision
       - name: Record input revision and publish readiness
         if: steps.plan.outputs.input_hash != ''
@@ -263,23 +264,28 @@ block. Its contents must be valid JSON, at most 16,384 UTF-8 bytes.
 Use one object with these exact keys, no duplicates:
 `architecture`, `design`, `security`, `test` (nonblank strings summarizing
 the checklist); `risk` (string: `low`, `medium`, or `high`);
-`decision_needed` (JSON boolean); `question` and `recommendation`
-(strings); `options` (array of nonblank strings, at most three);
-`decision_class` (string); `needs_design` (JSON boolean); optional
+`decision_needed` (JSON boolean); `question`, `context` and
+`recommendation` (strings); `options` (array of nonblank strings, at most
+three); `decision_class` (string); `needs_design` (JSON boolean); optional
 `design_shots` (JSON object).
 Each text field and each option: at most 4,000 characters before trimming.
 
-Owner decides only these classes (`decision_class`): `product` (product
-direction, design or UX), `privacy` (privacy or where data lives), `money`,
-`health-wording`, `irreversible-data` (irreversible data changes), `rigor`
-(anything lowering checks, tests or review), `architecture` (a new or
-reversed ADR; a new vendor, service or SDK; a one-way door in the server data
-model or sync protocol). Decide everything else yourself (engineering detail,
-sequencing, test strategy): read `docs/PRODUCT.md`, `docs/decisions/`,
-`docs/design/` and the recorded owner answers above, pick the option most
-consistent with them, and write `Decided by factory: <choice> (<why>, <cites>)`
-in the matching checklist line and lens. Never ask the owner those; validation
-code `planner_decides` means you did.
+Ask the owner only when it truly needs him (owner 2026-12-22). Owner classes
+(`decision_class`): `product` (a brand-new product direction: a new area,
+audience or core behavior; never layout, visuals or UX), `privacy` (privacy,
+or where real people's data lives), `money` (money or recurring cost),
+`health-wording` (health or medical wording), `irreversible-data` (losing or
+rewriting people's data for good), `rigor` (anything lowering checks, tests or
+review), `reversal` (undoing a recorded owner answer above or an owner
+decision in `docs/decisions/`). Decide everything else yourself: engineering,
+architecture, vendors and SDKs, sequencing, test strategy, design and UX
+(designer rounds and the factory judge settle visuals). Read
+`docs/PRODUCT.md`, `docs/decisions/`, `docs/design/` and the recorded owner
+answers above, pick the option most consistent with them, and write
+`Decided by factory: <choice> (<why>, <cites>)` in the matching checklist line
+and lens. A one-way door outside the owner classes is still yours: name both
+cases and why yours wins. Never ask the owner those; validation code
+`planner_decides` means you did.
 
 - `needs_design`: `true` when the idea changes what people see (screen,
   layout, states, controls, visible copy) and no merged `docs/design/` spec
@@ -294,21 +300,25 @@ code `planner_decides` means you did.
   One distinct stem per mockup. Name the stems in the test checklist line
   (add them to the area's `scripts/screenshot-sets/` list). The build critic
   compares each screenshot with its mockup. Otherwise omit the key.
-- Routine plan: set `decision_needed` to `false`, `question`,
-  `recommendation` and `decision_class` to `""`, `options` to `[]`.
-- `high` risk or any checked sensitive-area box: set `decision_needed` to `true`
-  and ask the owner-class question the work raises (for example, accept a
-  privacy or rigor trade-off), never an engineering detail.
-- Decision: set `decision_class` to one owner class above.
-- Decision: ask one question ending in `?`, with no other `?`. Give one
-  to three options in A, B, C order. Omit option labels; if used, they must
-  match position (`A.`, `B.`, `C.`). Recommendation: just the single
-  uppercase letter of an offered option.
+- Routine plan: set `decision_needed` to `false`; `question`, `context`,
+  `recommendation` and `decision_class` to `""`; `options` to `[]`.
+- Any checked sensitive-area box: set `decision_needed` to `true` and ask the
+  owner-class question the work raises (for example, accept a privacy or rigor
+  trade-off), never an engineering detail. High risk alone is not a reason.
+- Decision: set `decision_class` to one owner class above. The owner reads it
+  on this issue, cold, so make it stand alone.
+- `question`: the ask in one line, ending in `?`, with no other `?`.
+- `context`: 2 to 4 short lines (LF between them) for someone who has not
+  read the issue: what is being built, why it needs the owner (the owner class
+  in plain words), and what each option changes for people using the app. For
+  something visible, link the mockup or screenshot. At most 90 words, no `@`.
+- Options: one to three, in A, B, C order, each one line: the choice, ` — `,
+  then its main tradeoff. Omit option labels; if used, they must match
+  position (`A.`, `B.`, `C.`). Recommendation: just the single uppercase
+  letter of an offered option.
 - No `@` (including mentions or email addresses), CR, or LF in the question,
-  any option, or the recommendation. Use plain words. Keep the decision
-  short: question + all options + recommendation must total at most
-  `60 - 18 - 2 × option count` whitespace-separated words (36 with three
-  options).
+  any option, or the recommendation. Use plain words. Question + all options +
+  recommendation: at most 110 whitespace-separated words.
 
 Keep the issue form unchanged and open. It must contain each of the
 Problem, Desired outcome, Acceptance criteria and Sensitive areas headings,
@@ -332,9 +342,11 @@ tests (changed behavior covered? edge cases?), scope (anything beyond the
 acceptance criteria, or criteria missed), wrong approach (a simpler or safer
 design exists). Check each `Decided by factory` choice against the product
 doc, ADRs, design docs and recorded owner answers. Must-fix when the draft asks
-the owner an engineering, sequencing or test-strategy question. Return at most five `Must-fix:` bullets, each one concrete
+the owner an engineering, architecture, sequencing, test-strategy or design
+question, or when its context would not make sense to someone who has not read
+the issue. Return at most five `Must-fix:` bullets, each one concrete
 change to the plan, then at most three `Disagree:` bullets (a factory choice,
 your pick, and its owner class if it has one: product, privacy, money,
-health-wording, irreversible-data, rigor, architecture), then at most three
+health-wording, irreversible-data, rigor, reversal), then at most three
 `Nit:` bullets. Return `Must-fix: none` when the draft is sound. No other text.
 ## end agent: `plan-critic`

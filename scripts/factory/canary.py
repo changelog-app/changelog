@@ -16,7 +16,7 @@ RULE, FILE = r"swift/[a-z0-9-]{1,60}", r"(?:App|Packages)/[A-Za-z0-9/_.-]{1,150}
 NOTE = re.compile(r"[A-Za-z0-9 .,:;'()/_-]{1,200}")
 FINDING = re.compile(rf"<!-- factory-codeql:v1:({RULE}):({FILE}) -->\Z")
 # Agent QA judge ideas (coordinator 2026-12-15, following the owner's ask for fully-GitHub QA: findings are
-# auto-planned; redesigns go to #79). Structured fields only; the run is verified through the API.
+# auto-planned; redesigns are the factory's). Structured fields only; the run is verified through the API.
 ACTIONS_ID, ACTIONS_LOGIN, QA_LABEL = 41898282, "github-actions[bot]", "factory:qa"
 JUDGE, QA = ".github/workflows/factory-qa-judge.lock.yml", ".github/workflows/agent-qa.yml"
 # gh-aw output normalizes the judge's template: blank lines around the step list, artifact URLs as

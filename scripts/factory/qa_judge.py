@@ -1,6 +1,6 @@
-"""Agent QA judge: collect a QA report for the judge prompt; turn judged redesigns into #79 cards.
+"""Agent QA judge: collect a QA report for the judge prompt; turn judged redesigns into #147 lines.
 Coordinator 2026-12-15, following the owner's ask for fully-GitHub QA: findings are auto-planned (verified in
-canary.qa_finding); redesigns go to #79. Coordinator 2026-12-16: areas from docs/PRODUCT.md rotate, least
+canary.qa_finding); redesigns are the factory's (owner 2026-12-22: no #79 hub, design is not an owner ping). Coordinator 2026-12-16: areas from docs/PRODUCT.md rotate, least
 recently covered first, with "last covered" per area in the #147 summary."""
 
 import io
@@ -132,7 +132,8 @@ def collect(repo, run_id):
 
 
 def redesigns(repo, runs, limit=3):
-    """One #79 card per redesign line in a verified judge comment on #147. Card keys make reposts no-ops."""
+    """One #147 line per redesign line in a verified judge comment on #147 (owner 2026-12-22: design is the
+    factory's, never an owner ping). Keys make reposts no-ops."""
     posted = 0
     for comment in api(f"repos/{repo}/issues/{STATUS}/comments?per_page=100", paginate=True):
         body = comment.get("body") or ""
@@ -149,7 +150,7 @@ def redesigns(repo, runs, limit=3):
             if posted >= limit:
                 return posted
             posted += card(repo, f"qa-redesign:{head[1]}:{i}", f"Agent QA: {flow} needs redesign.",
-                           f"Agent QA run {head[1]}, judged in {comment['html_url']}", [reason], owner=True)
+                           f"Agent QA run {head[1]}, judged in {comment['html_url']}", [reason])
     return posted
 
 

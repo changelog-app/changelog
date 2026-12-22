@@ -90,8 +90,8 @@ the `factory:critic-skipped` label, which Factory status shows.
 When an idea changes what people see and no merged design covers it, the
 planner labels it `design:needed`. You or the coordinator can add that label
 too. A designer then posts rounds on the idea: pictures of each variant in
-light and dark, numbered, with what changed. Decisions gets a short ping per
-round; answer on the idea, not on Decisions.
+light and dark, numbered, with what changed. Each round comment mentions
+you; answer on the idea.
 
 Reply in your own words, for example "I like 2, make three more with a blue
 gradient". There's no limit on rounds. When one is right, reply `approved 2`
@@ -105,9 +105,10 @@ design document, the docs PR merges, and planning starts.
 lists only what needs your attention, plus a count of work that's moving
 normally. Canary results and the weekly digest arrive there as comments.
 The canary runs every day until the autonomy gate on #84 first passes, then
-only on Mondays (UTC). **Decisions** holds your questions, privacy alerts,
-Agent QA redesign calls and "design round ready" pings, and only those mention
-you. Since 2026-12-18, stall
+only on Mondays (UTC). The factory mentions you only on the issue or pull
+request that needs you: questions on ideas, privacy alerts on the revert pull
+request, Firebase upgrades on their pull request and design rounds on the idea.
+Since 2026-12-18, stall
 alerts go to Factory status as one line without a mention: after four hours
 without progress, the factory notes the oldest eligible item, when progress
 stopped and what it checked.
@@ -133,31 +134,38 @@ delete the `github-pages` environment.
 
 ## Answer a decision
 
-Open the pinned **Decisions** issue and reply with the letter you want, or
-👍 (or `ok`) for the recommendation. If no option fits, write your own answer
-in up to 300 characters, and Copilot will follow it instead of the options.
-While a decision is waiting, anything else you write there counts as your
-answer, so keep other notes on the source issue. Your reply wakes the
-controller right away. If more than one decision is waiting, put the issue
-number first, like `#205 A` or `#205 run it on a locked phone`. To answer
-several in one comment, put each on its own line (`#235 A`, then `#231 B`,
-then `#233 👍`). Lines that don't match get one reply listing just those;
-the rest still count. Reply `no`
-or 👎 to keep it on hold, or `?` to keep it paused while you ask on the
-source issue. Reactions on the comment that mentions you also
-work (👍 recommendation, 🚀 A, 🎉 B, ❤️ C), but the controller only reads them
-the next time it runs. Your latest answer counts; two different answers in
-the same second record nothing until you remove one.
+The factory asks you only about money, privacy or where people's data lives,
+health wording, losing people's data, weaker tests, undoing an earlier
+decision of yours, or a new product direction. It decides everything else,
+design included, and notes each call as "Decided by factory" in the plan.
 
-The source issue then gets a "Recorded your choice" comment (or "Recorded
-your answer" with your words quoted), and the Decisions comment shows your
-choice and the date. The answer is final. Editing an idea after its plan is
-posted doesn't re-plan it; open a new issue instead. To
-stop the work later, add `factory:rejected` or `factory:halt`, or close the
-issue. A label won't stop a Copilot session that has already started.
+When it does need you, it comments on the idea, mentions you and adds the red
+`needs:decision` label. The comment opens with the question, then a few lines
+on what is being built and what each option changes for people, then the
+options with their tradeoffs and a recommendation.
+[Everything waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Adecision)
+is one filter away.
 
-Ideas you answered with `/decide` comments before December 14 get a new
-Decisions comment once they're unparked. Answer that one.
+Reply on the idea with the letter you want, or 👍 (or `ok`) for the
+recommendation. If no option fits, write your own answer in up to 1,000
+characters, and Copilot will follow it instead of the options. Until your
+answer is recorded, anything you write on that idea counts as your answer.
+Your reply wakes the controller right away. Reply `no` or 👎 to keep it on
+hold, or `?` to pause it while you ask your question there. Reactions on the
+question also work (👍 recommendation, 🚀 A, 🎉 B, ❤️ C), but the controller
+only reads them the next time it runs. Your latest answer counts; two
+different answers in the same second record nothing until you remove one.
+
+The idea then gets a "Recorded your choice" comment (or "Recorded your
+answer" with your words quoted), the question shows your choice and the date,
+and the label changes to `decision:made`. The answer is final. Editing an
+idea after its plan is posted doesn't re-plan it; open a new issue instead.
+To stop the work later, add `factory:rejected` or `factory:halt`, or close
+the issue. A label won't stop a Copilot session that has already started.
+
+Older answers stay in the closed Decisions issue (#79) for reference. Ideas
+you answered with `/decide` comments before December 14 get a new question
+on the idea once they're unparked.
 
 ## Weekly digest and token expiry
 
@@ -210,8 +218,8 @@ neither requeue nor nudge that head.
 Every push to `main` is checked against the denylist, and every pushed
 commit must use a GitHub noreply address for author and committer. If
 either check fails, the controller opens a revert PR labeled `factory:halt`
-and `factory:privacy` and posts "privacy check failed" in Decisions without
-showing what matched. Review the revert, merge it yourself, then clear the
+and `factory:privacy`, then mentions you on that pull request with "privacy
+check failed", without showing what matched. Review the revert, merge it yourself, then clear the
 halt. Keep `FACTORY_PRIVACY_DENYLIST` in the `factory` environment secrets,
 and never show, print, commit or send its value. The old
 `factory:trusted-state-…` label on

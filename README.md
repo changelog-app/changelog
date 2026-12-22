@@ -47,7 +47,7 @@ The factory is a set of GitHub Actions workflows and AI agents. The owner files 
 flowchart TD
     Idea[Idea form] --> Plan[Plan<br>Claude Opus]
     Plan <--> PlanCritic[Plan critic<br>GPT Astra]
-    Plan -- owner call --> Decide[Owner decides<br>in Decisions]
+    Plan -- owner call --> Decide[Owner answers<br>on the idea]
     Decide --> Build
     Plan --> Build[Copilot cloud agent<br>GPT Sol]
     Build --> CI[CI: ci-core and<br>iPhone test shards]
@@ -62,7 +62,7 @@ flowchart TD
 ```
 
 1. An idea starts as an issue from the [Idea form](https://github.com/changelog-app/changelog/issues/new?template=idea.yml). The planner (Claude Opus) posts a plan on it after a model from another family (GPT Astra) critiques the draft.
-2. The planner settles routine choices itself and cites the product doc, design spec or decision record behind each one. Questions about product, privacy, money, health wording or architecture go to the owner as a card in [Decisions](https://github.com/changelog-app/changelog/issues/79). The owner replies with a letter or an emoji, and the factory records the answer on the idea.
+2. The planner makes most choices itself, design included, and cites the product doc, design spec or decision record behind each one. It asks the owner only about money, privacy or where people's data lives, health wording, losing people's data, weaker tests, undoing an earlier owner decision, or a new product direction. The question appears as a comment on the idea: a few lines of context, the options with their tradeoffs, and a recommendation. The owner replies there with a letter, `ok` or their own words, and the factory records the answer beside it.
 3. The controller assigns the plan to Copilot's cloud agent, which runs on GPT Sol, or GPT Astra for sensitive work. [Owner setup](docs/OWNER-SETUP.md#which-models-do-the-work) explains how the models are picked and updated.
 4. `ci-core` runs on Linux: Core tests, lint, factory tests, database tests, a secret scan and a commit identity check. When app code changes, iPhone simulator shards run the UI tests and capture screenshots. A build critic (Claude Sonnet) reviews the diff and screenshots at the same time.
 5. A red check or a must-fix review sends Copilot one fix round. After a second red round, a diagnosis agent reads the failure logs and posts what to fix. If that doesn't work either, the pull request is marked stalled for a person to look at.
@@ -78,7 +78,7 @@ The factory doesn't run on its own yet. The owner still answers decisions, and s
 
 Use the [Idea form](https://github.com/changelog-app/changelog/issues/new?template=idea.yml) for ideas and bugs. For a bug, put what happens and how to reproduce it under Problem. You don't need to add labels. The factory plans ideas from allowlisted accounts on its own; other ideas wait for the owner.
 
-Check [Factory status](https://github.com/changelog-app/changelog/issues/147) for open work and the weekly digest. Answer a question in [Decisions](https://github.com/changelog-app/changelog/issues/79) by replying or reacting to its comment. The source issue records your answer.
+Check [Factory status](https://github.com/changelog-app/changelog/issues/147) for open work and the weekly digest. When the factory needs you, it mentions you on the idea or pull request in question and adds the red `needs:decision` label. Reply there, or react to its comment. [Everything waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Adecision) is one filter away.
 
 To try the app, install it from TestFlight. The [setup steps](docs/OWNER-SETUP.md#install-changelog-with-testflight) cover the one-time App Store Connect work.
 

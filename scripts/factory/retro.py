@@ -95,7 +95,7 @@ def report(repo, now):
                 flight[kind] += 1
             holds = {label["name"] for label in item["labels"]} & {label for label, _ in HOLDS}
             managed = item["user"]["login"] in allowed or item["user"]["id"] in {198982749, 49699333}
-            # Design rounds wait on the owner between rounds; the #79 round ping is their signal (ADR 0020).
+            # Design rounds wait on the owner between rounds; the round post on the idea is their signal (ADR 0020).
             design = any(l["name"] == "factory:design" for l in item["labels"])
             if managed and not holds and not design and (pull or item["assignees"] or any(l["name"] == "plan:posted" for l in item["labels"])):
                 candidates.append((timestamp(stamp), item["number"], "pull request" if pull else "issue"))
@@ -212,7 +212,7 @@ def digest(repo, number, now):
     query = urlencode({"since": start.isoformat(), "per_page": 100})
     stalled = guardrail_report.stalled_changes(repo, api(f"repos/{repo}/issues/comments?{query}", paginate=True), start, end)
     changes = guardrail_report.merged_changes(read, start, end)
-    lines = [marker, f"Week of {start.date()}. Reply to pending decisions in #79."]
+    lines = [marker, f"Week of {start.date()}."]
     if stalled:
         lines.append("Stopped after two red CI rounds: " + ", ".join(f"#{n}" for n in sorted(stalled)) + ".")
     if changes:
