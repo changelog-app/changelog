@@ -2,7 +2,7 @@
   "area": "FailedSave",
   "tests": [
     "QuickLogScreenshotTests/testFailedSaveLight",
-    "QuickLogScreenshotTests/testFailedSaveNight"
+    "QuickLogScreenshotTests/testFailedSaveDark"
   ],
   "paths": [
     "App/EstimateBox.swift",

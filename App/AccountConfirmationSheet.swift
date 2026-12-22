@@ -30,7 +30,6 @@ struct AccountConfirmationSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var scenePhase
 
@@ -104,7 +103,7 @@ struct AccountConfirmationSheet: View {
       .transition(.opacity)
     }
     .animation(
-      mode.isStill(reduceMotion: reduceMotion) ? nil : .easeOut(duration: 0.2), value: erase)
+      reduceMotion ? nil : .easeOut(duration: 0.2), value: erase)
   }
 
   @ViewBuilder private func eraseSummary(remoteConfirmed: Bool) -> some View {

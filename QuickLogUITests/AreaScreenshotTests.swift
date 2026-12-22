@@ -111,17 +111,17 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func testTodayNight() throws {
+  func testTodayDark() throws {
     var confirmations: [XCTAttachment] = []
-    let app = try launchWithSyntheticJournal(.night) { confirmations.append($0) }
-    let pages = try captureJournal(app, named: "quick-log-night", palette: .night)
-    try assertNightTab("Timeline", in: app)
+    let app = try launchWithSyntheticJournal(.dark) { confirmations.append($0) }
+    let pages = try captureJournal(app, named: "quick-log-dark", palette: .dark)
+    try assertDarkTab("Timeline", in: app)
     app.tabBars.buttons["Timeline"].tap()
-    try assertNightTab("Today", in: app)
+    try assertDarkTab("Today", in: app)
     app.tabBars.buttons["Today"].tap()
     let estimate = try captureEstimate(
-      app, named: "quick-log-night-\(pages.count + 1)", palette: .night)
-    let radial = try captureRadialBanner(.night)
+      app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
+    let radial = try captureRadialBanner(.dark)
     (confirmations + pages + [estimate, radial]).forEach(add)
   }
 
@@ -136,7 +136,8 @@ extension QuickLogScreenshotTests {
     let start = button.coordinate(
       withNormalizedOffset: CGVector(dx: (touchX - frame.minX) / frame.width, dy: 0.5))
     let direction: CGFloat = frame.midY < app.frame.midY ? 1 : -1
-    start.press(forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 120 * direction)))
+    start.press(
+      forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 120 * direction)))
     let detail = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '15 minutes ago'"))
       .firstMatch
     XCTAssertTrue(detail.waitForExistence(timeout: Self.busyTimeout))
@@ -149,39 +150,39 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func testTimelineNight() throws {
-    let app = try launchWithSyntheticJournal(.night)
-    try captureEntries(app, mode: "night", palette: .night).forEach(add)
+  func testTimelineDark() throws {
+    let app = try launchWithSyntheticJournal(.dark)
+    try captureEntries(app, mode: "dark", palette: .dark).forEach(add)
   }
 
   @MainActor
-  func testTimersNight() throws {
-    try timers(.night, mode: "night").forEach(add)
+  func testTimersDark() throws {
+    try timers(.dark, mode: "dark").forEach(add)
   }
 
   @MainActor
-  func testPracticeNight() throws {
-    try capturePractice(XCUIApplication(), mode: "night", palette: .night).forEach(add)
+  func testPracticeDark() throws {
+    try capturePractice(XCUIApplication(), mode: "dark", palette: .dark).forEach(add)
   }
 
   @MainActor
-  func testFailedSaveNight() throws {
-    add(try captureFailedSave(.night))
+  func testFailedSaveDark() throws {
+    add(try captureFailedSave(.dark))
   }
 
   @MainActor
-  func testSettingsNight() throws {
-    try captureSettings(.night)
-    try captureAccount(.night).forEach(add)
+  func testSettingsDark() throws {
+    try captureSettings(.dark)
+    try captureAccount(.dark).forEach(add)
   }
 
   @MainActor
-  func testDayLineNight() throws {
-    add(try captureDayLineNearHour(.night))
+  func testDayLineDark() throws {
+    add(try captureDayLineNearHour(.dark))
   }
 
   @MainActor
-  func testLogSheetsNight() throws {
-    try captureLogSheets(.night).forEach(add)
+  func testLogSheetsDark() throws {
+    try captureLogSheets(.dark).forEach(add)
   }
 }

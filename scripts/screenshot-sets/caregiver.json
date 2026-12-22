@@ -2,7 +2,7 @@
   "area": "Practice",
   "tests": [
     "QuickLogScreenshotTests/testSharingStatusLight",
-    "QuickLogScreenshotTests/testSharingStatusNight"
+    "QuickLogScreenshotTests/testSharingStatusDark"
   ],
   "paths": [
     "App/CaregiverCamera.swift",
@@ -86,37 +86,5 @@
     "settings-status-dark-waiting",
     "settings-status-dark-offline",
     "settings-status-dark-failed"
-  ],
-  "night": [
-    "caregiver-night-switch",
-    "caregiver-night-home",
-    "caregiver-night-signin",
-    "caregiver-night-create",
-    "caregiver-night-disclosure",
-    "caregiver-night-expired",
-    "caregiver-night-invite",
-    "caregiver-night-members",
-    "caregiver-night-camera",
-    "caregiver-night-denied",
-    "caregiver-night-scan",
-    "caregiver-night-invalid",
-    "caregiver-night-confirm",
-    "caregiver-night-join",
-    "caregiver-night-choice",
-    "caregiver-night-resume",
-    "caregiver-night-partner-members",
-    "caregiver-night-ended",
-    "caregiver-night-practice-link",
-    "caregiver-night-practice-journal",
-    "caregiver-status-night-alone",
-    "caregiver-status-night-synced",
-    "caregiver-status-night-waiting",
-    "caregiver-status-night-offline",
-    "caregiver-status-night-failed",
-    "settings-status-night-alone",
-    "settings-status-night-synced",
-    "settings-status-night-waiting",
-    "settings-status-night-offline",
-    "settings-status-night-failed"
   ]
 }

@@ -37,7 +37,6 @@ struct TabTitlePixels {
     let expected: RGB
     switch mode {
     case "dark": expected = RGB(red: 0xF5, green: 0xEA, blue: 0xDB)
-    case "night": expected = RGB(red: 0xE8, green: 0xA1, blue: 0x5E)
     default: expected = RGB(red: 0x2E, green: 0x24, blue: 0x18)
     }
     let left = max(0, column(frame.minX))
@@ -59,8 +58,8 @@ struct TabTitlePixels {
 
   func assertTimerBand(at centerY: CGFloat, tour: QATour) throws {
     let expected =
-      tour.mode == "night"
-      ? RGB(red: 0x14, green: 0x0D, blue: 0x06)
+      tour.mode == "dark"
+      ? RGB(red: 0x12, green: 0x0E, blue: 0x09)
       : RGB(red: 0xEE, green: 0xDF, blue: 0xC6)
     let pixelRow = row(centerY)
     try tour.check((0..<context.height).contains(pixelRow), "Timer band outside screen.")

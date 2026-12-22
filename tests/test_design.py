@@ -39,7 +39,7 @@ MAIN_SHA, RUN = "e" * 40, 700
 
 def manifest(k=1, variants=2, baseline=None):
     return json.dumps({"round": k, "changes": "First round.", "variants": [
-        {"title": f"Variant {i}", "images": [f"v{i}-light.png", f"v{i}-night.png"]} for i in range(1, variants + 1)],
+        {"title": f"Variant {i}", "images": [f"v{i}-light.png", f"v{i}-dark.png"]} for i in range(1, variants + 1)],
         "baseline": baseline or {"run": RUN, "sha": MAIN_SHA, "created_at": "2026-12-21T08:11:45Z", "images": 203}})
 
 
@@ -88,7 +88,7 @@ class Hub:
 
     def add_round(self, pr, k, text, sha=SHA):
         folder = FOLDER.replace("/r1", f"/r{k}")
-        names = re.findall(r'"(v\d+-(?:light|night)\.png)"', text)
+        names = re.findall(r'"(v\d+-(?:light|dark)\.png)"', text)
         self.files[pr] += [{"filename": f"{folder}/{x}", "status": "added"} for x in ["round.json", *names]]
         self.contents[(f"{folder}/round.json", sha)] = text
 
@@ -215,7 +215,7 @@ class DesignTests(unittest.TestCase):
         self.assertIn("Design round 1 is ready. What changed: First round.", body)
         self.assertIn("Drawn on the real app from main eeeeeee (2026-12-21).", body)
         self.assertNotIn("changed since", body)
-        self.assertIn(f'<img src="https://raw.githubusercontent.com/{REPO}/{SHA}/{FOLDER}/v2-night.png" width="180"', body)
+        self.assertIn(f'<img src="https://raw.githubusercontent.com/{REPO}/{SHA}/{FOLDER}/v2-dark.png" width="180"', body)
         self.assertIn("reply `approved 2` with its number", body)
         pings = [c["body"] for c in self.hub.comments[79]]
         self.assertEqual(pings, ["@fixture-owner Design round 1 is ready on #10. Reply there, not here.\n\n"
@@ -264,13 +264,13 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(self.reconcile(), [{"kind": "fix", "pr": 12, "sha": SHA, "code": "bad_text"}])
         self.hub.comment(12, f"@copilot fix\n\n<!-- factory-design-fix:v1:12:{SHA} -->")
         self.assertEqual(self.reconcile(), [])
-        for text, code in ((manifest().replace('"v2-night.png"', '"v3-night.png"'), "missing_image"),
+        for text, code in ((manifest().replace('"v2-dark.png"', '"v3-dark.png"'), "missing_image"),
                            (manifest(k=2), "bad_round"), ("{", "bad_json"),
                            (manifest().replace('"v1-light.png"', '"../x.png"'), "bad_images"),
                            (manifest().replace('"v1-light.png"', '{}'), "bad_images")):
             with self.subTest(code=code):
                 with self.assertRaises(d.Invalid) as error:
-                    d.manifest(text, 1, FOLDER, {f"{FOLDER}/v{i}-{m}.png" for i in (1, 2) for m in ("light", "night")})
+                    d.manifest(text, 1, FOLDER, {f"{FOLDER}/v{i}-{m}.png" for i in (1, 2) for m in ("light", "dark")})
                 self.assertEqual(str(error.exception), code)
 
     def test_owner_feedback_relays_and_others_are_ignored(self):
@@ -307,9 +307,9 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(d.mockups_text(REPO, 10, False), "No approved design: omit `design_shots`.")
         self.hub.comment(10, "approved 2")
         self.reconcile()
-        self.assertEqual(d.approved_mockups(REPO, 10), ["docs/design/mockups/next-feed/v2-light.png",
-                                                        "docs/design/mockups/next-feed/v2-night.png"])
-        self.assertIn("- `docs/design/mockups/next-feed/v2-night.png`", d.mockups_text(REPO, 10, True))
+        self.assertEqual(d.approved_mockups(REPO, 10), ["docs/design/mockups/next-feed/v2-dark.png",
+                                                        "docs/design/mockups/next-feed/v2-light.png"])
+        self.assertIn("- `docs/design/mockups/next-feed/v2-dark.png`", d.mockups_text(REPO, 10, True))
 
     def test_owner_label_approves_a_single_variant_round(self):
         found = self.posted(variants=1)

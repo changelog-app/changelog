@@ -4,7 +4,7 @@ extension ShippedFlowsTests {
   @MainActor
   func customize(_ tour: QATour) {
     let app = tour.app
-    for mode in ["light", "night", "ax5"] {
+    for mode in tour.modesIncludingAX5 {
       let suite = ["-qaCustomizeSuite", UUID().uuidString]
       tour.launch(mode, hour: "12", extra: suite)
       if mode != "ax5" { timeShortcuts(tour) }

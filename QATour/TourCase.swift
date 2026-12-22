@@ -5,7 +5,7 @@ import XCTest
 /// Issues raised inside a step mark that step failed; the tour keeps going.
 class TourCase: XCTestCase {
   enum Mode: String {
-    case light, dark, night, ax5
+    case light, dark, ax5
   }
 
   struct Step: Codable {
@@ -80,10 +80,10 @@ class TourCase: XCTestCase {
   }
 
   @MainActor
-  func launch(_ mode: Mode, night: String? = nil, arguments: [String] = []) {
+  func launch(_ mode: Mode, arguments: [String] = []) {
     self.mode = mode
     app.terminate()
-    app.launchArguments = ["-nightPalette", night ?? (mode == .night ? "on" : "off")] + arguments
+    app.launchArguments = ["-qaAppearanceHour", "12"] + arguments
     if mode == .ax5 {
       app.launchArguments += [
         "-UIPreferredContentSizeCategoryName",
@@ -240,10 +240,11 @@ class TourCase: XCTestCase {
     XCTAssertTrue(
       app.wait(for: .runningForeground, timeout: 10), "App did not return to foreground")
   }
+
 }
 
 extension TourCase {
-  /// Blue stays below 8 on both the black night background and full-width night bands.
+  /// Samples the left gutter (x 2–10 pt, mid-screen). Its sRGB red channel tells light and dark apart.
   @MainActor
   func assertPalette(_ expected: Mode) throws {
     let screenshot = XCUIScreen.main.screenshot()
@@ -258,13 +259,10 @@ extension TourCase {
         data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
         bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
     pixels.draw(gutter, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-    defer { withExtendedLifetime(pixels) {} }
-    let sample = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
-    let red = sample[0]
+    let red = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self).pointee
     switch expected {
     case .light, .ax5: XCTAssertGreaterThan(red, 180, "Expected light background, red \(red)")
     case .dark: XCTAssertTrue((12...60).contains(red), "Expected dark background, red \(red)")
-    case .night: XCTAssertLessThan(sample[2], 8, "Expected night background, blue \(sample[2])")
     }
   }
 }

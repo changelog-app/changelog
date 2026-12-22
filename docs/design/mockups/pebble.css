@@ -88,35 +88,4 @@
   --mock-glass-bar: rgba(44, 40, 46, 0.62);
 }
 
-.night {
-  --background: #000000;
-  --sheet-background: #000000;
-  --sheet-top-edge: #7F5227;
-  --night-stop-outline: #F0AC68;
-  --surface-raised: #000000;
-  --surface-recessed: #140D06;
-  --text-primary: #E8A15E;
-  --text-secondary: #B47C45;
-  --separator: #26190C;
-  --timer: #F0AC68;
-  --run-bar: #F0AC68;
-  --day-line-estimate: #8A6A48;
-  --chip-fill: #1F1409;
-  --chip-glyph: #E8A15E;
-  --log-button-fill: #000000;
-  --log-button-label: #E8A15E;
-  --log-button-glyph: #E8A15E;
-  --stop-fill: #2C1B0B;
-  --stop-label: #F0AC68;
-  --destructive-text: #F0AC68;
-  --estimate-outline: #7C5634;
-  --radial-scrim: rgba(0, 0, 0, 0.941);
-  --radial-chip-outline: #7F5227;
-  --tab-inactive: #A87244;
-  --tab-selected: #E8A15E;
-  --tab-selected-fill: rgba(232, 161, 94, 0.1);
-  --mock-glass-bar: rgba(16, 10, 5, 0.92);
-  --control-outline: #7F5227;
-}
-
 html, body { margin: 0; background: var(--background); color: var(--text-primary); font-family: var(--font-rounded); -webkit-font-smoothing: antialiased; }

@@ -16,7 +16,7 @@ ROOT = WORKFLOWS.parents[1]
 class CiPathsTests(unittest.TestCase):
     def test_triggers_cover_owner_list_every_project_source_and_every_ci_ios_script(self):
         # Owner 2026-12-15: the list may grow, never shrink unnoticed.
-        owner = {"App/", "Packages/", "Controls/", "Shared/", "AppTests/", "QuickLogUITests/", "ControlIntentTests/",
+        owner = {"App/", "Packages/", "Shared/", "AppTests/", "QuickLogUITests/",
                  "project.yml", "Package.resolved", ".github/workflows/ci.yml"}
         self.assertLessEqual(owner, set(ci_paths.TRIGGERS))
         project = load_workflow(ROOT / "project.yml")
@@ -195,7 +195,7 @@ class CiPathsTests(unittest.TestCase):
                                               "AppTests/QuickLogStoreTests.swift", "QATour/steps/today.json")]
         self.assertEqual(app(factory), "app=false")
         for path in ("App/Info.plist", "App/Assets.xcassets/AppIcon.appiconset/Contents.json",
-                     "Widgets/ChangelogWidgets.entitlements", "Controls/PrivacyInfo.xcprivacy", "Shared/MinuteText.swift",
+                     "Widgets/ChangelogWidgets.entitlements", "Shared/MinuteText.swift",
                      "Packages/Core/Sources/Core/Journal.swift", "Config/Base.xcconfig", "project.yml",
                      "Changelog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
                      "scripts/testflight-upload.sh"):

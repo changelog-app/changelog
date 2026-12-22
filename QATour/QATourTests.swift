@@ -1,8 +1,8 @@
 import XCTest
 
 /// QA tour: every shipped flow on a fresh simulator with synthetic entries, as a tired
-/// one-handed parent would use it. `scripts/qa-tour.sh` runs it once per mode: light, dark and
-/// night run every flow; AX5 runs the main screens. Planned flows probe for their element and
+/// one-handed parent would use it. `scripts/qa-tour.sh` runs it once per mode: light and dark
+/// cover full flows; AX5 runs the main screens. Planned flows probe for their element and
 /// record `skipped` until it ships, then `uncovered` until the feature PR adds steps here (AGENTS.md).
 /// Bottle and pumping follow the #253 sheets (amount stepper, chips, milk type, pump amount).
 /// Growth covers both unit systems in every mode; notes cover add, edit and delete.
@@ -36,13 +36,8 @@ final class QATourTests: TourCase {
     if mode == .light {
       launch(.light)
       bottleOptions()
-      nightAuto()
       estimate()
       planned()
-      step("locked-control-center-and-action-button", flow: "controls") {
-        let check = "docs/ARCHITECTURE.md#locked-device-check-for-controls"
-        throw Skip(reason: "Locked iPhone required. See \(check).")
-      }
       siri()
       nursingLastFeedOrder()
     }
@@ -169,16 +164,6 @@ final class QATourTests: TourCase {
   }
 
   @MainActor
-  private func nightAuto() {
-    step("night-auto", flow: "night-palette") {
-      launch(.light, night: "automatic")
-      let hour = Calendar.current.component(.hour, from: Date())
-      XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 15), "Quick log did not open")
-      try assertPalette(hour >= 22 || hour < 6 ? .night : .light)
-    }
-  }
-
-  @MainActor
   private func estimate() {
     step("estimate-off", flow: "estimate") {
       launch(.light, arguments: ["-nextFeedIntervalMinutes", "0"])
@@ -197,22 +182,6 @@ final class QATourTests: TourCase {
       XCTAssertTrue(app.navigationBars["Next feed estimate"].waitForExistence(timeout: 10))
     }
     launch(.light)
-  }
-
-  /// Last step of the light run: Siri on a CI simulator may not answer.
-  @MainActor
-  private func siri() {
-    step("siri-diaper", flow: "siri") {
-      // Timeline steps edit the newest diaper; ask for a kind that differs from it.
-      let kind = element("lastDiaper").label.hasPrefix("Diaper, wet") ? "dirty" : "wet"
-      XCUIDevice.shared.siriService.activate(voiceRecognitionText: "Log a \(kind) diaper in Changelog")
-      sleep(8)
-      app.activate()
-      let target = NSPredicate(format: "label BEGINSWITH %@", "Diaper, \(kind)")
-      let logged = XCTNSPredicateExpectation(predicate: target, object: element("lastDiaper"))
-      XCTAssertEqual(
-        XCTWaiter.wait(for: [logged], timeout: 15), .completed, "Siri did not log the \(kind) diaper")
-    }
   }
 
   @MainActor

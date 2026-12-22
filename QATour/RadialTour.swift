@@ -3,11 +3,10 @@ import XCTest
 extension ShippedFlowsTests {
   @MainActor
   func radialQuickLog(_ tour: QATour) {
-    for mode in ["light", "night"] {
-      radialHeldLabel(tour, mode: mode)
-      radialEntries(tour, mode: mode)
-      radialNursing(tour, mode: mode)
-    }
+    radialHeldLabel(tour, mode: tour.appearance)
+    radialEntries(tour, mode: tour.appearance)
+    radialNursing(tour, mode: tour.appearance)
+    guard tour.appearance == "light" else { return }
     radialPumping(tour)
 
     tour.launch("ax5")
@@ -32,7 +31,7 @@ extension ShippedFlowsTests {
       try tour.press(tour.tab("Timeline"))
       try tour.require(app.staticTexts["No entries yet."])
       try tour.press(tour.tab("Today"))
-      if mode == "night" { try tour.requireNightPixels() }
+      if mode == "dark" { try tour.requireDarkPixels() }
     }
     tour.step("radial-bottle-edit", flow: "radial") {
       try tour.press(app.buttons["logBottle"])
@@ -85,7 +84,7 @@ extension ShippedFlowsTests {
       let button = tour.app.buttons["logDiaper"]
       let (text, bounds) = try renderedRadialLabel(in: button, title: "Diaper")
       try tour.check(text == "Diaper" && !bounds.intersects(hub.frame), "Held Diaper label clipped")
-      if mode == "night" { try tour.requireNightPixels() }
+      if mode == "dark" { try tour.requireDarkPixels() }
     }
     if mode != "light" { return }
     tour.step("radial-hub-cancel", flow: "radial") {

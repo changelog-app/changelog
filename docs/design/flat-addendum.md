@@ -1,6 +1,6 @@
 # Pebble addendum: flat surfaces
 
-**Approved design: Bands, round 3, variant 1.** [Owner approval on #566, 2026-12-22](https://github.com/changelog-app/changelog/issues/566#issuecomment-7951274603). Each day line sits directly on the screen or widget background. Boards show [iPhone appearance](https://github.com/changelog-app/changelog/issues/566#issuecomment-7950707165). [Recorded choice A](https://github.com/changelog-app/changelog/issues/566#issuecomment-7953007503) keeps the Night palette row flat until [#578](https://github.com/changelog-app/changelog/issues/578).
+**Approved design: Bands, round 3, variant 1.** [Owner approval on #566, 2026-12-22](https://github.com/changelog-app/changelog/issues/566#issuecomment-7951274603). Each day line sits directly on the screen or widget background. Boards show [iPhone appearance](https://github.com/changelog-app/changelog/issues/566#issuecomment-7950707165). [#578](https://github.com/changelog-app/changelog/issues/578) retired the temporary Night palette row. The app uses dark colors from 10 PM to 6 AM.
 
 [Main run 50948696522](https://github.com/changelog-app/changelog/actions/runs/50948696522) supplies the chrome. Synthetic examples, independent clocks. Each board pairs four panels. Read across, then down:
 

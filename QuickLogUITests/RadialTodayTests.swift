@@ -9,9 +9,9 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func testRadialQuickLogNight() throws {
-    try exerciseRadialNursing(.night)
-    try captureRadialRings(.night)
+  func testRadialQuickLogDark() throws {
+    try exerciseRadialNursing(.dark)
+    try captureRadialRings(.dark)
   }
 
   @MainActor

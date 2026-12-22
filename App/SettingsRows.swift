@@ -202,7 +202,6 @@ struct SettingsFootnote<Content: View>: View {
 
 struct PebbleSwitchStyle: ToggleStyle {
   let label: LocalizedStringKey
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.isEnabled) private var isEnabled
 
   func makeBody(configuration: Configuration) -> some View {
@@ -217,7 +216,7 @@ struct PebbleSwitchStyle: ToggleStyle {
       Toggle(label, isOn: configuration.$isOn)
         .toggleStyle(.switch)
     }
-    .sensoryFeedback(.selection, trigger: configuration.isOn) { _, _ in mode != .night }
+    .sensoryFeedback(.selection, trigger: configuration.isOn)
   }
 }
 
@@ -231,21 +230,11 @@ struct PebbleSwitchTrack: View {
   private typealias Size = Pebble.Size.PebbleSwitch
 
   var body: some View {
-    let stroke = palette.controlOutline ?? palette.dayLineEstimate
-    let onTrack =
-      switch mode {
-      case .light: palette.logButtonGlyph
-      case .dark: palette.chipGlyph
-      case .night: palette.textPrimary
-      }
-    let offKnob =
-      switch mode {
-      case .light: palette.stopLabel
-      case .dark: palette.textSecondary
-      case .night: stroke
-      }
+    let stroke = palette.dayLineEstimate
+    let onTrack = mode == .light ? palette.logButtonGlyph : palette.chipGlyph
+    let offKnob = mode == .light ? palette.stopLabel : palette.textSecondary
     return Capsule()
-      .fill(isOn ? onTrack : (mode == .night ? palette.background : palette.surfaceRecessed))
+      .fill(isOn ? onTrack : palette.surfaceRecessed)
       .overlay {
         if !isOn {
           Capsule().strokeBorder(
@@ -255,7 +244,7 @@ struct PebbleSwitchTrack: View {
       }
       .overlay(alignment: .leading) {
         Capsule()
-          .fill(isOn ? (mode == .night ? palette.background : palette.stopLabel) : offKnob)
+          .fill(isOn ? palette.stopLabel : offKnob)
           .overlay {
             if !isOn && mode == .light {
               Capsule().strokeBorder(stroke, lineWidth: Size.offKnobStroke)
@@ -267,8 +256,7 @@ struct PebbleSwitchTrack: View {
       }
       .frame(width: Size.width, height: Size.height)
       .animation(
-        mode.isStill(reduceMotion: reduceMotion)
-          ? nil : .spring(response: 0.3, dampingFraction: 0.85),
+        reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85),
         value: isOn
       )
       .accessibilityHidden(true)

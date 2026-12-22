@@ -46,19 +46,13 @@ extension View {
   }
 }
 
-private struct RaisedSurface<Surface: InsettableShape>: View {
+private struct RaisedSurface<Surface: Shape>: View {
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.colorSchemeContrast) private var contrast
   let shape: Surface
   let fill: Color?
 
   var body: some View {
-    shape.fill(fill ?? palette.surfaceRaised).overlay {
-      if let outline = palette.controlOutline {
-        shape.strokeBorder(
-          outline, lineWidth: contrast == .increased ? 2 : Pebble.Size.nightOutline)
-      }
-    }
+    shape.fill(fill ?? palette.surfaceRaised)
   }
 }
 
@@ -110,7 +104,6 @@ struct PebbleDestructiveButtonStyle: ButtonStyle {
 }
 
 struct PebblePressSurface: ViewModifier {
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var radius: CGFloat?
@@ -120,7 +113,6 @@ struct PebblePressSurface: ViewModifier {
   let pressed: Bool
 
   func body(content: Content) -> some View {
-    let opacityOnly = mode.isStill(reduceMotion: reduceMotion)
     content
       .background {
         if drawsSurface, let radius {
@@ -128,21 +120,14 @@ struct PebblePressSurface: ViewModifier {
             shape: RoundedRectangle(cornerRadius: radius, style: .continuous),
             fill: fill)
         } else if drawsSurface {
-          RaisedSurface(
-            shape: Capsule(), fill: stop ? palette.stopColors.fill : fill
-          )
-          .overlay {
-            if stop, let outline = palette.nightStopOutline {
-              Capsule().strokeBorder(outline, lineWidth: Pebble.Size.DestructiveButton.nightOutline)
-            }
-          }
+          RaisedSurface(shape: Capsule(), fill: stop ? palette.stopColors.fill : fill)
         }
       }
       .contentShape(Rectangle())
-      .scaleEffect(pressed && !opacityOnly ? 0.97 : 1)
-      .opacity(pressed && opacityOnly ? 0.7 : 1)
+      .scaleEffect(pressed && !reduceMotion ? 0.97 : 1)
+      .opacity(pressed && reduceMotion ? 0.7 : 1)
       .animation(
-        opacityOnly ? .easeOut(duration: 0.12) : .spring(response: 0.4, dampingFraction: 0.85),
+        reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.4, dampingFraction: 0.85),
         value: pressed)
   }
 }

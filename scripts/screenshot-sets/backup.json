@@ -2,11 +2,11 @@
   "area": "Backup",
   "tests": [
     "QuickLogScreenshotTests/testBackupExportLight",
-    "QuickLogScreenshotTests/testBackupExportNight",
+    "QuickLogScreenshotTests/testBackupExportDark",
     "QuickLogScreenshotTests/testBackupRestoreLight",
-    "QuickLogScreenshotTests/testBackupRestoreNight",
+    "QuickLogScreenshotTests/testBackupRestoreDark",
     "QuickLogScreenshotTests/testBackupHuckleberryLight",
-    "QuickLogScreenshotTests/testBackupHuckleberryNight"
+    "QuickLogScreenshotTests/testBackupHuckleberryDark"
   ],
   "paths": [
     "App/BackupView.swift",

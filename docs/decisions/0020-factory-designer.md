@@ -21,8 +21,10 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   `factory:design` per idea, native blocker of the idea; `design-relay`
   (checkout-free, owner PAT, re-reads inputs) assigns Copilot with the
   designer model. Design work takes no build seat; at most 2 open at once.
+- Amendment 2026-12-22 ([owner answer #578](https://github.com/changelog-app/changelog/issues/578#issuecomment-7951241700)):
+  show light and dark variants. Old night mockups remain historical.
 - Round = docs PR push of `docs/design/mockups/<topic>/r<N>/`: HTML, PNGs
-  (light + night, synthetic data), `round.json`. Session over → controller
+  (synthetic data), `round.json`. Session over → controller
   posts the round on the idea (thumbnails, numbered variants, what changed)
   and one short #79 ping that @mentions the owner. Owner replies on the idea
   in his own words; relay posts it to the PR as `@copilot` feedback.

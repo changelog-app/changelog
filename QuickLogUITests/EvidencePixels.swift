@@ -1,36 +1,24 @@
 import UIKit
 import XCTest
 
-struct PixelCounts {
-  var amber = 0
-  var white = 0
-  var box = CGRect.null
-}
-
-func pixelCounts(in image: CGImage, excluding skipped: [CGRect] = []) throws -> PixelCounts {
-  let context = try evidencePixelContext(image, width: image.width, height: image.height)
-  defer { withExtendedLifetime(context) {} }
-  let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
-  var counts = PixelCounts()
-  for offset in stride(from: 0, to: context.bytesPerRow * image.height, by: 4) {
-    let pixel = offset / 4
-    let point = CGPoint(x: pixel % image.width, y: pixel / image.width)
-    if skipped.contains(where: { $0.contains(point) }) { continue }
-    let red = Int(bytes[offset])
-    let green = Int(bytes[offset + 1])
-    let blue = Int(bytes[offset + 2])
-    // Night tabInactive A87244 or tabSelected E8A15E.
-    let inactive = abs(red - 0xA8) <= 24 && abs(green - 0x72) <= 24 && abs(blue - 0x44) <= 24
-    let selected = abs(red - 0xE8) <= 24 && abs(green - 0xA1) <= 24 && abs(blue - 0x5E) <= 24
-    if inactive || selected {
-      counts.amber += 1
-    }
-    if min(red, green, blue) > 200 {
-      counts.white += 1
-      counts.box = counts.box.union(CGRect(origin: point, size: CGSize(width: 1, height: 1)))
+extension QuickLogScreenshotTests {
+  @MainActor
+  func assertDarkTab(_ title: String, in app: XCUIApplication) throws {
+    let tabs = app.tabBars.firstMatch.buttons
+    XCTAssertTrue(tabs[title].isHittable)
+    XCTAssertFalse(tabs[title].isSelected)
+    let selected = try XCTUnwrap(tabs.allElementsBoundByIndex.first { $0.isSelected })
+    let screenshot = selected.screenshot()
+    let image = try XCTUnwrap(screenshot.image.cgImage)
+    let glyph = CGRect(x: 0, y: 0, width: image.width, height: image.height / 2)
+    for (part, rect) in [("glyph", glyph), ("label", glyph.offsetBy(dx: 0, dy: glyph.height))] {
+      let pixels = try rgbRows(of: screenshot, in: rect).joined()
+      let matches = pixels.count { pixel in
+        [0, 8, 16].allSatisfy { abs(((pixel >> $0) & 255) - ((0xF5EADB >> $0) & 255)) <= 12 }
+      }
+      XCTAssertGreaterThan(matches, 3, "Selected \(selected.label) \(part)")
     }
   }
-  return counts
 }
 
 func evidenceRGB(in image: CGImage) throws -> [Int] {

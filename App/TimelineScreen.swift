@@ -21,7 +21,6 @@ struct TimelineScreen: View {
   @Environment(\.calendar) private var calendar
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorSchemeContrast) private var contrast
   var preferences = SettingsPreferences()
@@ -119,12 +118,8 @@ struct TimelineScreen: View {
         return
       }
       guard highlight?.stamp == stamp else { return }
-      withAnimation(isStill ? nil : .easeOut(duration: 0.2)) { highlight = nil }
+      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { highlight = nil }
     }
-  }
-
-  private var isStill: Bool {
-    mode.isStill(reduceMotion: reduceMotion)
   }
 
   private func switchButton(id: UUID, current: Side?) -> some View {
@@ -206,7 +201,7 @@ struct TimelineScreen: View {
 
   private func jump(to id: UUID, scroll: ScrollViewProxy, focus: Bool) {
     highlight = (id, UUID())
-    withAnimation(isStill || focus ? nil : .easeInOut(duration: 0.3)) {
+    withAnimation(reduceMotion || focus ? nil : .easeInOut(duration: 0.3)) {
       scroll.scrollTo(id, anchor: .center)
     }
     if focus { focusRequest = id }
@@ -249,7 +244,6 @@ struct TimelineRow: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 84
 
   var body: some View {
@@ -264,7 +258,6 @@ struct TimelineRow: View {
           let clock = context.date
         #endif
         let seconds = max(0, Int(clock.timeIntervalSince(entry.date)))
-        let still = mode.isStill(reduceMotion: reduceMotion)
         VStack(spacing: 4) {
           HStack(spacing: 12) {
             chip
@@ -272,8 +265,8 @@ struct TimelineRow: View {
           }
           Text(elapsed(seconds)).font(Pebble.TypeStyle.timelineElapsed)
             .foregroundStyle(palette.timer)
-            .contentTransition(still ? .identity : .numericText(countsDown: false))
-            .animation(still ? nil : .default, value: seconds)
+            .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
+            .animation(reduceMotion ? nil : .default, value: seconds)
           Text(started).font(Pebble.TypeStyle.rowSubtitleTimeline)
             .foregroundStyle(palette.textSecondary)
         }

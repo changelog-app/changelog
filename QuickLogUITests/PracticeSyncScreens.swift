@@ -9,7 +9,7 @@ extension QuickLogScreenshotTests {
     app.terminate()
     app.launchArguments = [
       "-syncPractice", "fake", "-qaJournal", UUID().uuidString, "-qaNow", "2026-01-05T12:00",
-      "-nightPalette", palette == .night ? "on" : "off", "-bottleVolumeUnit", "milliliters",
+      "-bottleVolumeUnit", "milliliters",
       "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
     ]
     if mode == "ax" {

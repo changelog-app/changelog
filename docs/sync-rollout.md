@@ -82,8 +82,7 @@ Owner setup: none. blocked_by: 4.
   with made-up entries); test that the real journal never reaches the transport
   while false (§15).
 - Practice captures: `quick-log-<mode>-practice.png` and `timeline-<mode>-practice.png`.
-  PR artifact `quick-log-screenshots` contains `light` and `ax` (AX5);
-  `quick-log-screenshots-screens` contains `dark` and `night`.
+  PR artifact `quick-log-screenshots-screens` contains both `light` and `dark` for Practice.
 
 ## 6. Sign the app for push and Sign in with Apple
 

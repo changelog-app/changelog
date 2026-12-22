@@ -16,17 +16,6 @@ extension QuickLogScreenshotTests {
     XCTAssertLessThanOrEqual(frame.maxY, tabTop, name)
     XCTAssertTrue(frame.contains(app.buttons["stopNursing"].frame), name)
 
-    let scaleY = CGFloat(image.height) / window.height
-    if palette == .night {
-      // Include both gutters, all four corners and the gaps around the tray.
-      let top = floor((frame.minY - 8 - window.minY) * scaleY)
-      let bottom = floor((tabTop - window.minY) * scaleY)
-      let band = CGRect(x: 0, y: top, width: CGFloat(image.width), height: bottom - top)
-      let crop = try XCTUnwrap(image.cropping(to: band), name)
-      let counts = try pixelCounts(in: crop)
-      XCTAssertEqual(counts.white, 0, "\(name) near-white pinned band pixels: \(counts.box)")
-    }
-
     try assertAccessoryFill(image, frame: frame, window: window, palette: palette, named: name)
   }
 
@@ -40,7 +29,6 @@ extension QuickLogScreenshotTests {
       switch palette {
       case .light: [0xF6, 0xEB, 0xD9]
       case .dark: [0x1A, 0x15, 0x0F]
-      case .night: [0, 0, 0]
       }
     // The pinned accessory stays inset. Check page color outside it and flat fill inside it.
     let samples = [
@@ -65,7 +53,6 @@ extension QuickLogScreenshotTests {
       switch palette {
       case .light: [0xEE, 0xDF, 0xC6]
       case .dark: [0x12, 0x0E, 0x09]
-      case .night: [0x14, 0x0D, 0x06]
       }
     for edge in [frame.minY + 3, frame.maxY - 3] {
       let strip = CGRect(

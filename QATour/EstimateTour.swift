@@ -12,42 +12,40 @@ extension ShippedFlowsTests {
   @MainActor
   func automaticEstimate(_ tour: QATour) {
     let app = tour.app
-    for mode in ["light", "night"] {
-      tour.launch(
-        mode, interval: nil,
-        extra: automaticEstimateArguments + [
-          "-qaDayLineFixture", "YES", "-qaNow", "2025-12-14T14:41",
-        ])
-      tour.step("settings-automatic", flow: "settings") {
-        try checkAutomaticSetting(tour)
-      }
-      tour.step("timeline-estimate-learned", flow: "timeline") {
-        try tour.press(app.buttons["settingsDone"])
-        try tour.require(app.buttons["stopNursing"])
-        try tour.check(!tour.element("nextFeedEstimate").exists, "Estimate during nursing")
-        try tour.press(tour.tab("Timeline"))
-        try removeFeed(start: "Started 2:29", tour: tour)
-        // Six starts through 12:36. Median gap 165 min, daytime median 151 min.
-        try checkDayLine(time: "3:11 PM", tour: tour)
-      }
-      tour.step("estimate-learned", flow: "estimate") {
-        try checkToday(time: "3:11 PM", footnote: "Based on recent feeds.", tour: tour)
-      }
-      tour.step("estimate-details-learned", flow: "estimate") {
-        try openEstimateDetails(tour)
-        try tour.require(tour.element("estimateGapStrip"))
-      }
-      tour.step("timeline-estimate-backdated", flow: "timeline") {
-        try closeEstimateDetails(tour)
-        try tour.press(tour.tab("Timeline"))
-        try removeFeed(start: "10:05", tour: tour)
-        try checkDayLine(time: "3:36 PM", tour: tour)
-      }
-      tour.step("estimate-learning", flow: "estimate") {
-        try checkToday(
-          time: "3:36 PM", footnote: "Using 3 hours as a fallback.",
-          visibleDuration: "3h", tour: tour)
-      }
+    tour.launch(
+      tour.appearance, interval: nil,
+      extra: automaticEstimateArguments + [
+        "-qaDayLineFixture", "YES", "-qaNow", "2025-12-14T14:41",
+      ])
+    tour.step("settings-automatic", flow: "settings") {
+      try checkAutomaticSetting(tour)
+    }
+    tour.step("timeline-estimate-learned", flow: "timeline") {
+      try tour.press(app.buttons["settingsDone"])
+      try tour.require(app.buttons["stopNursing"])
+      try tour.check(!tour.element("nextFeedEstimate").exists, "Estimate during nursing")
+      try tour.press(tour.tab("Timeline"))
+      try removeFeed(start: "Started 2:29", tour: tour)
+      // Six starts through 12:36. Median gap 165 min, daytime median 151 min.
+      try checkDayLine(time: "3:11 PM", tour: tour)
+    }
+    tour.step("estimate-learned", flow: "estimate") {
+      try checkToday(time: "3:11 PM", footnote: "Based on recent feeds.", tour: tour)
+    }
+    tour.step("estimate-details-learned", flow: "estimate") {
+      try openEstimateDetails(tour)
+      try tour.require(tour.element("estimateGapStrip"))
+    }
+    tour.step("timeline-estimate-backdated", flow: "timeline") {
+      try closeEstimateDetails(tour)
+      try tour.press(tour.tab("Timeline"))
+      try removeFeed(start: "10:05", tour: tour)
+      try checkDayLine(time: "3:36 PM", tour: tour)
+    }
+    tour.step("estimate-learning", flow: "estimate") {
+      try checkToday(
+        time: "3:36 PM", footnote: "Using 3 hours as a fallback.",
+        visibleDuration: "3h", tour: tour)
     }
     estimateDetailsFallbacks(tour)
     midnightEstimate(tour)
@@ -57,22 +55,20 @@ extension ShippedFlowsTests {
 extension ShippedFlowsTests {
   @MainActor
   private func midnightEstimate(_ tour: QATour) {
-    for mode in ["light", "night"] {
-      tour.launch(
-        mode, interval: 180,
-        extra: ["-qaEstimateFixture", "midnight", "-qaNow", "2026-12-15T23:30"])
-      tour.step("estimate-after-midnight", flow: "estimate") {
-        try checkToday(time: "2:00 AM", footnote: "from your setting.", tour: tour)
-      }
-      tour.step("estimate-details-midnight", flow: "estimate") {
-        try openEstimateDetails(tour)
-        let hero = tour.app.staticTexts
-          .matching(NSPredicate(format: "label BEGINSWITH 'Around '")).firstMatch
-        try tour.require(hero)
-        let label = hero.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        try tour.check(label == "Around 2:00 AM", label)
-        try tour.require(tour.app.buttons["estimateSettings"])
-      }
+    tour.launch(
+      tour.appearance, interval: 180,
+      extra: ["-qaEstimateFixture", "midnight", "-qaNow", "2026-12-15T23:30"])
+    tour.step("estimate-after-midnight", flow: "estimate") {
+      try checkToday(time: "2:00 AM", footnote: "from your setting.", tour: tour)
+    }
+    tour.step("estimate-details-midnight", flow: "estimate") {
+      try openEstimateDetails(tour)
+      let hero = tour.app.staticTexts
+        .matching(NSPredicate(format: "label BEGINSWITH 'Around '")).firstMatch
+      try tour.require(hero)
+      let label = hero.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      try tour.check(label == "Around 2:00 AM", label)
+      try tour.require(tour.app.buttons["estimateSettings"])
     }
   }
 }
@@ -126,18 +122,22 @@ extension ShippedFlowsTests {
   @MainActor
   private func estimateDetailsFallbacks(_ tour: QATour) {
     let app = tour.app
-    tour.launch(
-      "night", interval: nil,
-      extra: automaticEstimateArguments + [
-        "-qaEstimateFixture", "learned", "-qaNow", "2026-12-15T13:10",
-      ])
-    tour.step("estimate-details-overall", flow: "estimate") {
-      try openEstimateDetails(tour)
-      try tour.require(
-        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Only 2 gaps'")).firstMatch)
-    }
-
     estimateFallbackTrays(tour)
+    if tour.appearance == "dark" {
+      tour.launch(
+        "dark", interval: nil,
+        extra: automaticEstimateArguments + [
+          "-qaEstimateFixture", "learned", "-qaNow", "2026-12-15T13:10",
+        ])
+      tour.step("estimate-details-overall", flow: "estimate") {
+        try openEstimateDetails(tour)
+        try tour.require(
+          app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Only 2 gaps'")).firstMatch
+        )
+      }
+
+      return
+    }
     tour.launch(
       "light", interval: 150,
       extra: [
@@ -167,7 +167,7 @@ extension ShippedFlowsTests {
   @MainActor
   private func estimateFallbackTrays(_ tour: QATour) {
     let app = tour.app
-    for mode in ["light", "night", "ax5"] {
+    for mode in tour.modesIncludingAX5 {
       let time = mode == "ax5" ? "02:41" : "14:41"
       tour.launch(
         mode, interval: nil,
@@ -195,7 +195,7 @@ extension ShippedFlowsTests {
       }
 
       guard mode != "ax5" else { continue }
-      let lastFixed = mode == "night"
+      let lastFixed = mode == "dark"
       tour.launch(
         mode, interval: nil,
         extra: (lastFixed ? automaticEstimateArguments : [])
@@ -254,6 +254,6 @@ extension ShippedFlowsTests {
       let text = try renderedText(in: card)
       try tour.check(text.filter { !$0.isWhitespace }.contains("Using\(visibleDuration)as"), text)
     }
-    if tour.mode == "night" { try tour.requireNightPixels() }
+    if tour.mode == "dark" { try tour.requireDarkPixels() }
   }
 }

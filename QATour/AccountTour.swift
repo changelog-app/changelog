@@ -3,6 +3,11 @@ import XCTest
 extension ShippedFlowsTests {
   @MainActor
   func account(_ tour: QATour) {
+    if tour.appearance == "dark" {
+      tour.launch("dark", extra: ["--fake-account-signed-out"])
+      signIn(tour) { try openAccount(tour) }
+      return
+    }
     tour.launch("light", extra: ["--fake-account-disabled"])
     tour.step("account-not-configured", audit: true) {
       try openAccount(tour)
@@ -12,8 +17,6 @@ extension ShippedFlowsTests {
     }
 
     signInFailure(tour)
-    tour.launch("night", extra: ["--fake-account-signed-out"])
-    signIn(tour) { try openAccount(tour) }
     let journal = UUID()
     signInAndOut(tour, journal: journal)
     deletion(tour, journal: journal, erase: false)

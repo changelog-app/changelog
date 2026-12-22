@@ -12,7 +12,7 @@ final class FeedTimerTour: XCTestCase {
     let app = XCUIApplication()
     let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     app.launchArguments = [
-      "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-nightPalette", "off", "-qaTimerCapture",
+      "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-qaTimerCapture",
     ]
     app.launch()
     let start = app.buttons["logNursing"]

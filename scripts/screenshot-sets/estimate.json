@@ -2,7 +2,7 @@
   "area": "Settings",
   "tests": [
     "QuickLogScreenshotTests/testSettingsLight",
-    "QuickLogScreenshotTests/testSettingsNight"
+    "QuickLogScreenshotTests/testSettingsDark"
   ],
   "paths": [
     "App/EstimateBox.swift",
@@ -42,22 +42,7 @@
     "estimate-dark-details-midnight",
     "estimate-dark-details-empty",
     "estimate-dark-details-off",
-    "estimate-dark-details-running"
-  ],
-  "night": [
-    "estimate-night-settings",
-    "estimate-night-learning",
-    "estimate-night-learned",
-    "estimate-night-details-band",
-    "estimate-night-details-learned",
-    "estimate-night-details-sparse",
-    "estimate-night-details-long",
-    "estimate-night-details-fixed",
-    "estimate-night-midnight",
-    "estimate-night-details-midnight",
-    "estimate-night-details-empty",
-    "estimate-night-details-off",
-    "estimate-night-details-running",
-    "estimate-night-details-ax5"
+    "estimate-dark-details-running",
+    "estimate-dark-details-ax5"
   ]
 }

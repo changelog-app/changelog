@@ -12,7 +12,6 @@ struct FeedCard: View {
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .largeTitle) private var timerSize = Pebble.TypeStyle.timerBaseSize
   @ScaledMetric(relativeTo: .largeTitle) private var lastValueSize: CGFloat = 48
 
@@ -39,10 +38,9 @@ struct FeedCard: View {
         .units(allowed: [.hours, .minutes, .seconds], width: .wide))
       VStack(spacing: 4) {
         header(title, image: pumping ? Image("glyph-pump") : nursingGlyph(side))
-        let animatesDigits = !mode.isStill(reduceMotion: reduceMotion)
         timerDigits(seconds)
-          .contentTransition(animatesDigits ? .numericText(countsDown: false) : .identity)
-          .animation(animatesDigits ? .default : nil, value: seconds)
+          .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
+          .animation(reduceMotion ? nil : .default, value: seconds)
       }
       .accessibilityElement(children: .combine)
       .accessibilityLabel(title)

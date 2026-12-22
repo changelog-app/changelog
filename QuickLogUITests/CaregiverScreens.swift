@@ -7,12 +7,12 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func testSharingStatusNight() throws {
-    try captureSharingStatus(.night)
+  func testSharingStatusDark() throws {
+    try captureSharingStatus(.dark)
   }
 
   @MainActor
-  func captureSharingStatus(_ palette: Palette) throws {
+  private func captureSharingStatus(_ palette: Palette) throws {
     let cases = [
       ("alone", "Just you · Synced"),
       ("synced", "Shared with Sage · Synced"),

@@ -38,17 +38,6 @@
   "light:sheets-when-limit",
   "light:sheets-when-now",
   "light:sheets-wheel-save",
-  "night:sheets-bottle",
-  "night:sheets-bottle-selection",
-  "night:sheets-diaper",
-  "night:sheets-earlier-diaper",
-  "night:sheets-earlier-nursing",
-  "night:sheets-nursing-past",
-  "night:sheets-nursing-start",
-  "night:sheets-picker",
-  "night:sheets-pump-past",
-  "night:sheets-pump-start",
-  "night:sheets-toolbar",
-  "night:sheets-when-15",
-  "night:sheets-when-now"
+  "dark:sheets-when-15",
+  "dark:sheets-when-now"
 ]

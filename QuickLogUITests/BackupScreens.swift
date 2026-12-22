@@ -14,19 +14,10 @@ extension QuickLogScreenshotTests {
   func testBackupRestoreDark() throws { try captureBackup(.restore, palette: .dark) }
 
   @MainActor
-  func testBackupExportNight() throws { try captureBackup(.export, palette: .night) }
-
-  @MainActor
-  func testBackupRestoreNight() throws { try captureBackup(.restore, palette: .night) }
-
-  @MainActor
   func testBackupHuckleberryLight() throws { try captureHuckleberry(.light) }
 
   @MainActor
   func testBackupHuckleberryDark() throws { try captureHuckleberry(.dark) }
-
-  @MainActor
-  func testBackupHuckleberryNight() throws { try captureHuckleberry(.night) }
 
   @MainActor
   private func captureHuckleberry(_ palette: Palette) throws {

@@ -5,7 +5,7 @@ import notify
 extension ShippedFlowsTests {
   @MainActor
   func practiceWidgetFaces(_ tour: QATour) {
-    for mode in ["light", "dark", "night", "ax5"] {
+    for mode in tour.modesIncludingAX5 {
       tour.launch(
         mode,
         extra: [
@@ -175,7 +175,6 @@ extension ShippedFlowsTests {
     enableEstimate(tour)
     tour.launch("ax5", hour: "12")
     estimateOffTap(tour)
-    nightOn(tour)
   }
 
   @MainActor
@@ -291,27 +290,6 @@ extension ShippedFlowsTests {
     }
   }
 
-  @MainActor
-  private func nightOn(_ tour: QATour) {
-    let app = tour.app
-    tour.launch("light", useStoredNight: true, hour: "12")
-    tour.step("settings-night-on", mode: "night") {
-      try tour.press(app.buttons["settings"])
-      try tour.pressSettingsAction("nightPalette")
-      try tour.press(app.buttons["Off"])
-      try tour.press(app.buttons["settingsDone"])
-      try tour.require(app.navigationBars["Today"])
-      try tour.press(app.buttons["settings"])
-      try tour.pressSettingsAction("nightPalette")
-      try tour.press(app.buttons["On"])
-      try tour.press(app.buttons["settingsDone"])
-      try tour.require(app.navigationBars["Today"])
-      try tour.requireNightPixels()
-      tour.relaunch()
-      try tour.require(app.navigationBars["Today"])
-      try tour.requireNightPixels()
-    }
-  }
 }
 
 extension QATourTests {

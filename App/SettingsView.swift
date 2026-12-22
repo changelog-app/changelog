@@ -101,7 +101,6 @@ struct SettingsView: View {
         accountAndSharing
         estimate
         QuickLogCustomize()
-        display
         units
         data
         about
@@ -164,28 +163,6 @@ struct SettingsView: View {
   private func intervalText(_ minutes: Int?) -> Text {
     guard let minutes else { return Text("Automatic") }
     return Text(DurationText.compact(minutes: minutes))
-  }
-
-  private var display: some View {
-    let automatic = preferences.nightSetting == .automatic
-    let value =
-      switch preferences.nightSetting {
-      case .off: "Off"
-      case .on: "On"
-      case .automatic: "Automatic"
-      }
-    return SettingsTray(title: "Display") {
-      SettingsValueMenu(
-        title: "Night palette", symbol: "moon", subtitle: automatic ? "10 PM to 6 AM" : nil,
-        value: (Text(value), automatic ? "Automatic, 10 PM to 6 AM" : value),
-        selection: preferences.$nightSetting
-      ) {
-        Text("Off").tag(NightSetting.off)
-        Text("On").tag(NightSetting.on)
-        Text("Automatic").tag(NightSetting.automatic)
-      }
-      .accessibilityIdentifier("nightPalette")
-    }
   }
 
   private var units: some View {

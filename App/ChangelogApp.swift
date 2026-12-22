@@ -29,6 +29,11 @@ extension OpenBottleSheetIntent {
 @main
 struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
+
+  init() {
+    try? AccountJournalFiles.removeLegacyNursingFlag(in: AccountJournalFiles.appGroupDefaults)
+  }
+
   var body: some Scene {
     WindowGroup {
       #if DEBUG
@@ -79,12 +84,10 @@ struct PebbleRoot: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var systemTypeSize
-  private var preferences = SettingsPreferences()
   @State private var page: Page = .today
   @State private var radial = RadialInteraction()
   @State private var stopAccessibilityFocus = StopAccessibilityFocus()
   @State private var account = AccountHolder()
-  @State private var nightTabAppearance = NightTabStyle.Appearance()
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
@@ -121,11 +124,13 @@ struct PebbleRoot: View {
     return TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
         let now = QAHooks.date(context.date)
+        let hour = QAHooks.appearanceHour ?? Calendar.current.component(.hour, from: now)
       #else
         let now = context.date
+        let hour = Calendar.current.component(.hour, from: now)
       #endif
-      let hour = Calendar.current.component(.hour, from: now)
-      let mode = preferences.nightSetting.mode(system: colorScheme, hour: hour)
+      let preferredScheme = PebbleMode.preferredScheme(hour: hour)
+      let mode: PebbleMode = (preferredScheme ?? colorScheme) == .dark ? .dark : .light
       let palette = Pebble.palette(for: mode)
       let nativeAccessoryEnabled = !typeSize.isAccessibilitySize && showsAccessory
       TabView(selection: $page) {
@@ -166,7 +171,7 @@ struct PebbleRoot: View {
       .environment(\.stopAccessibilityFocus, stopAccessibilityFocus)
       .environment(\.pebblePalette, palette)
       .environment(\.erasePhone, erasePhoneAction)
-      .preferredColorScheme(mode == .night ? .dark : nil)
+      .preferredColorScheme(preferredScheme)
     }
     #if DEBUG && targetEnvironment(simulator)
       .overlay(alignment: .topLeading) {
@@ -345,17 +350,7 @@ extension PebbleRoot {
           NavigationTitleStyle(color: UIColor(palette.textPrimary))
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-          NightTabStyle(appearance: nightTabAppearance)
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
         }
     }
-  }
-}
-
-extension NightSetting {
-  func mode(system: ColorScheme, hour: Int) -> PebbleMode {
-    if self == .on || (self == .automatic && (hour >= 22 || hour < 6)) { return .night }
-    return system == .dark ? .dark : .light
   }
 }

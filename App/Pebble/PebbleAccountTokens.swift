@@ -9,7 +9,6 @@ extension Pebble.Size {
 
   enum DestructiveButton {
     static let height: CGFloat = 60
-    static let nightOutline: CGFloat = 2
     static let sideMargin: CGFloat = 16
     static let bottomGap: CGFloat = 16
   }

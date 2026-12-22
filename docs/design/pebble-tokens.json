@@ -2,7 +2,7 @@
   "name": "Pebble",
   "version": "1.0",
   "app": "Changelog",
-  "notes": "Modes: light and dark follow the system color scheme. night is an app-owned third palette (setting: Off, On, Automatic 10 PM to 6 AM). Sizes are points. Fonts are SF Pro Rounded via .fontDesign(.rounded). See pebble-spec.md for usage.",
+  "notes": "Modes: light and dark. Sizes are points. Fonts are SF Pro Rounded via .fontDesign(.rounded). See pebble-spec.md for usage.",
   "dayLine": {
     "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120, "quickLogPastMinutes": 180, "quickLogFutureMinutes": 30,
                 "timeline": "calendarDay", "timelineNight": ["20:00", "08:00"] },
@@ -39,8 +39,6 @@
     "light": {
       "background": "#F6EBD9",
       "sheetBackground": "#F6EBD9",
-      "sheetTopEdge": null,
-      "nightStopOutline": null,
       "surfaceRaised": "#FFF8EC",
       "surfaceRecessed": "#EEDFC6",
       "textPrimary": "#2E2418",
@@ -69,14 +67,11 @@
       "mockGlassBar": {
         "hex": "#FFFDF9",
         "opacity": 0.72
-      },
-      "controlOutline": null
+      }
     },
     "dark": {
       "background": "#1A150F",
       "sheetBackground": "#211B14",
-      "sheetTopEdge": null,
-      "nightStopOutline": null,
       "surfaceRaised": "#272018",
       "surfaceRecessed": "#120E09",
       "textPrimary": "#F5EADB",
@@ -105,44 +100,7 @@
       "mockGlassBar": {
         "hex": "#2C282E",
         "opacity": 0.62
-      },
-      "controlOutline": null
-    },
-    "night": {
-      "background": "#000000",
-      "sheetBackground": "#000000",
-      "sheetTopEdge": "#7F5227",
-      "nightStopOutline": "#F0AC68",
-      "surfaceRaised": "#000000",
-      "surfaceRecessed": "#140D06",
-      "textPrimary": "#E8A15E",
-      "textSecondary": "#B47C45",
-      "separator": "#26190C",
-      "timer": "#F0AC68",
-      "runBar": "#F0AC68",
-      "dayLineEstimate": "#8A6A48",
-      "chipFill": "#1F1409",
-      "chipGlyph": "#E8A15E",
-      "logButtonFill": "#000000",
-      "logButtonLabel": "#E8A15E",
-      "logButtonGlyph": "#E8A15E",
-      "stopFill": "#2C1B0B",
-      "stopLabel": "#F0AC68",
-      "destructiveText": "#F0AC68",
-      "estimateOutline": "#7C5634",
-      "radialScrim": { "hex": "#000000", "opacity": 0.9411764705882353 },
-      "radialChipOutline": "#7F5227",
-      "tabInactive": "#A87244",
-      "tabSelected": "#E8A15E",
-      "tabSelectedFill": {
-        "hex": "#E8A15E",
-        "opacity": 0.1
-      },
-      "mockGlassBar": {
-        "hex": "#100A05",
-        "opacity": 0.92
-      },
-      "controlOutline": "#7F5227"
+      }
     }
   },
   "radius": {
@@ -180,7 +138,7 @@
     "pebbleSwitch": { "width": 63, "height": 28, "knobWidth": 37, "knobHeight": 24, "inset": 2, "offStroke": 1.5, "offStrokeIncreaseContrast": 2, "offKnobStroke": 1 },
     "logButtonPreview": { "radius": 26, "padding": 8, "buttonHeight": 44, "gap": 4, "glyph": 20 },
     "appleButton": { "height": 50, "minHeight": 44, "maxHeight": 92, "cornerRadius": "height / 2" },
-    "destructiveButton": { "height": 60, "nightOutline": 2, "sideMargin": 16, "bottomGap": 16 },
+    "destructiveButton": { "height": 60, "sideMargin": 16, "bottomGap": 16 },
     "busyRow": { "minHeight": 44, "gap": 10 },
     "captionGap": 8,
     "disabledOpacity": 0.4,
@@ -206,7 +164,6 @@
     "bottomAccessoryHeight": 60,
     "accessoryButtonHeight": 46,
     "navButton": 44,
-    "nightOutline": 1.5,
     "separator": 1
   },
   "type": {
@@ -349,7 +306,7 @@
         "response": 0.4,
         "dampingFraction": 0.85
       },
-      "nightOrReduceMotion": {
+      "reduceMotion": {
         "scale": 1.0,
         "opacity": 0.7,
         "duration": 0.12
@@ -386,8 +343,7 @@
     "bannerSeconds": 8
   },
   "haptics": {
-    "pressDay": ".sensoryFeedback(.impact(flexibility: .soft), trigger:) / UIImpactFeedbackGenerator(style: .soft)",
-    "pressNight": "none",
+    "press": ".sensoryFeedback(.impact(flexibility: .soft), trigger:) / UIImpactFeedbackGenerator(style: .soft)",
     "saveSucceeded": ".sensoryFeedback(.success, trigger:) / UINotificationFeedbackGenerator().notificationOccurred(.success)",
     "saveFailed": ".sensoryFeedback(.warning, trigger:) / UINotificationFeedbackGenerator().notificationOccurred(.warning)",
     "timerStarted": ".sensoryFeedback(.impact(flexibility: .soft), trigger:) after the start is saved",

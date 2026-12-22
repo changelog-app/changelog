@@ -299,9 +299,9 @@ def collect():
     body = (pr["body"] or "")[:8_000]  # Claimed evidence, checked against plan and diff (#206 screenshots).
     shots = ("CI still running" if evidence == "pending" else "none found" if not evidence else
              "present; the factory links it under your verdict" + ("" if " " in evidence else
-             # One green-run artifact: ci-ios-screens skipped because no changed path draws (owner 2026-12-18 Mac budget).
-             ". Light and night captures only: no changed path draws, so the dark, night-AX, contrast and widget "
-             "shard skipped by design; do not require those captures"))
+             # One green-run artifact: only one shard captured selected areas or widgets.
+             ". Only one shard had captures. Expect light and dark for selected areas; do not require "
+             "dark-AX, contrast or widgets on every PR"))
     adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
     # Coordinator 2026-12-21 (#541 built #528's sparse and long-gap states off the approved mockups).
     out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "design-fidelity"

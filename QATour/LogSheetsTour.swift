@@ -23,7 +23,7 @@ extension QATourTests {
     checkWhenSheet("nursing-past", kind: "nursing", section: "Ended", segment: "Past feed")
     checkWhenSheet("pump-start", kind: "pump", section: "Started")
     checkWhenSheet("pump-past", kind: "pump", section: "Ended", segment: "Past pump")
-    if mode == .light || mode == .night { captureWhenStates() }
+    if mode != .ax5 { captureWhenStates() }
     if mode == .ax5 { return }
     for kind in ["Diaper", "Nursing"] {
       step("sheets-earlier-\(kind.lowercased())", flow: "log-sheets", restore: cancelLogOverlay) {

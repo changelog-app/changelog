@@ -3,7 +3,7 @@
   "light:tab-title-growth",
   "light:tab-title-timeline",
   "light:tab-title-today",
-  "night:tab-title-growth",
-  "night:tab-title-timeline",
-  "night:tab-title-today"
+  "dark:tab-title-growth",
+  "dark:tab-title-timeline",
+  "dark:tab-title-today"
 ]
