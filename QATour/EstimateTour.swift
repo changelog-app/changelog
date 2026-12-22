@@ -54,6 +54,28 @@ extension ShippedFlowsTests {
       }
     }
     estimateDetailsFallbacks(tour)
+    midnightEstimate(tour)
+  }
+
+  @MainActor
+  private func midnightEstimate(_ tour: QATour) {
+    for mode in ["light", "night"] {
+      tour.launch(
+        mode, interval: 180,
+        extra: ["-qaEstimateFixture", "midnight", "-qaNow", "2026-12-15T23:30"])
+      tour.step("estimate-after-midnight", flow: "estimate") {
+        try checkToday(time: "2:00 AM", footnote: "from your setting.", tour: tour)
+      }
+      tour.step("estimate-details-midnight", flow: "estimate") {
+        try openEstimateDetails(tour)
+        let hero = tour.app.staticTexts
+          .matching(NSPredicate(format: "label BEGINSWITH 'Around '")).firstMatch
+        try tour.require(hero)
+        let label = hero.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        try tour.check(label == "Around 2:00 AM", label)
+        try tour.require(tour.app.buttons["estimateSettings"])
+      }
+    }
   }
 
   @MainActor
