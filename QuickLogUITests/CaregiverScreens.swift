@@ -119,16 +119,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(end.waitForNonExistence(timeout: 5))
     XCTAssertEqual(toggle.value as? String, "1")
     tapWhenEnabled(toggle)
-    tapWhenEnabled(end)
-    requireSyncOff(app)
+    verifyExitRetry(app, confirm: end)
     return [enabled, sheet]
-  }
-
-  @MainActor
-  private func requireSyncOff(_ app: XCUIApplication) {
-    let off = app.switches.matching(identifier: "settingsSyncSwitch")
-      .matching(NSPredicate(format: "value == %@", "0")).firstMatch
-    XCTAssertTrue(off.waitForExistence(timeout: Self.busyTimeout))
   }
 
   @MainActor
@@ -143,7 +135,7 @@ extension QuickLogScreenshotTests {
     let prefix = "caregiver-\(palette.rawValue)"
     let owner = try openCaregivers(
       palette, role: "owner", signedOut: true,
-      extra: ["-qaInviteExpires", "YES", "-qaDelayPeer", "YES"])
+      extra: ["-qaInviteExpires", "YES", "-qaDelayPeer", "YES", "-qaFailFirstExit", "YES"])
     let scroll = owner.scrollViews.firstMatch
     let join = owner.buttons["caregiverJoin"]
     XCTAssertTrue(join.waitForExistence(timeout: 10))
@@ -311,7 +303,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(element("caregiverError", in: guest).waitForExistence(timeout: 10))
     guest.terminate()
 
-    let resumed = try openCaregivers(palette, role: "join", journal: journal)
+    let resumed = try openCaregivers(
+      palette, role: "join", extra: ["-qaFailFirstExit", "YES"], journal: journal)
     waitForLabel(element("caregiverResumeChoice", in: resumed), "Add to the log", in: resumed)
     XCTAssertEqual(element("caregiverSummary", in: resumed).label, summary)
     let button = resumed.buttons["caregiverResume"]
@@ -339,8 +332,7 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(toggle)
     let confirm = captureConfirmation(
       guest, action: guest.alerts.buttons["Leave"], name: "\(prefix)-leave-confirm")
-    tapWhenEnabled(guest.alerts.buttons["Leave"])
-    requireSyncOff(guest)
+    verifyExitRetry(guest, confirm: guest.alerts.buttons["Leave"])
     tapWhenEnabled(guest.buttons["settingsCaregivers"])
     let join = guest.buttons["caregiverJoin"]
     waitForLabel(join, "Join a partner’s log", in: guest)
