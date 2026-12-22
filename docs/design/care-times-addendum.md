@@ -1,6 +1,6 @@
 # Pebble addendum: Care times top row
 
-**Approved design:** pending owner review on [#570](https://github.com/changelog-app/changelog/issues/570). Round 1, draft.
+**Approved design:** pending owner review on [#570](https://github.com/changelog-app/changelog/issues/570). Round 2, draft.
 
 Proposed revisions to [Home Screen §§3, 5, 8, 11](widgets-addendum.md#3-layout-grid)
 and [Lock Screen §§5, 9](lock-screen-addendum.md#5-rectangular-accessoryrectangular-care-times).
@@ -68,13 +68,13 @@ Check with VoiceOver at Large and xxLarge: visible `12h` must still read
 expect "Feed in progress, 2 hours 21 minutes." Check both missing-event orders,
 then swap long and short values. Neither glyph should move.
 
-## Round 1
+## Round 2
 
 Synthetic top-row crops at native widths. Small and rectangular share the first
 line of each group. Medium and Large follow. The last pair shows full Small
 faces with both events outside the 12-hour window.
 [Light and iPhone Dark Mode only](https://github.com/changelog-app/changelog/issues/570#issuecomment-7950721298).
 
-<img src="mockups/care-times/r1/short-light.png" alt="Short, paired and missing times in light mode" width="300"> <img src="mockups/care-times/r1/long-light.png" alt="Long and mixed times, Practice and StandBy in light mode" width="300">
+<img src="mockups/care-times/r2/short-light.png" alt="Short, paired and missing times in light mode" width="300"> <img src="mockups/care-times/r2/long-light.png" alt="Long and mixed times, Practice and StandBy in light mode" width="300">
 
-<img src="mockups/care-times/r1/short-dark.png" alt="Short, paired and missing times in Dark Mode" width="300"> <img src="mockups/care-times/r1/long-dark.png" alt="Long and mixed times, Practice and StandBy in Dark Mode" width="300">
+<img src="mockups/care-times/r2/short-dark.png" alt="Short, paired and missing times in Dark Mode" width="300"> <img src="mockups/care-times/r2/long-dark.png" alt="Long and mixed times, Practice and StandBy in Dark Mode" width="300">
