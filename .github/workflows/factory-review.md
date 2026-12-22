@@ -24,7 +24,7 @@ permissions:
   pull-requests: read
 engine:
   id: copilot
-  model: claude-sonnet-5.5
+  model: claude-sonnet-5.6
 model-routing: false
 network: {}
 tools:
