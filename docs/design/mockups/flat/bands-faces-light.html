@@ -1,18 +1,22 @@
 <!doctype html>
 <html class="light" lang="en">
-<meta charset="utf-8"><title>Bands · Diaper, Home and Lock Screen</title>
-<link rel="stylesheet" href="../../pebble.css">
-<link rel="stylesheet" href="../../chrome.css">
+<meta charset="utf-8"><title>Bands · Bottle, Home and Lock Screen</title>
+<link rel="stylesheet" href="../pebble.css">
+<link rel="stylesheet" href="../chrome.css">
 <link rel="stylesheet" href="flat.css">
 <body class="bands"><main>
-<div class="phone" style="--real:url(baseline/log-sheets-light-diaper.png)">
+<div class="phone" style="--real:url(baseline/quick-log-light-bottle-sheet.png)">
   <div class="real-full"></div>
   <div class="form">
-    <h3>KIND</h3>
-    <section><button class="selected"><i class="diaper"></i>✓ Wet</button><button><i class="diaper"></i>Dirty</button><button><i class="diaper"></i>Mixed</button></section>
+    <h3>MILK</h3>
+    <section><button>Breast milk</button><button class="selected">✓ Formula</button></section>
+    <h3>AMOUNT<em><mark>✓ mL</mark>　fl oz</em></h3>
+    <div class="step"><button>−</button><strong>120 mL</strong><button>+</button></div>
+    <p>Same as the last bottle<em>Clear</em></p>
+    <section><button>60</button><button>90</button><button class="selected">✓ 120</button><button>150</button></section>
     <h3>WHEN</h3>
-    <div class="step"><button>−5</button><b>Now<small>2:25 PM</small></b><button disabled>+5</button></div>
-    <button class="stop">Log diaper</button>
+    <div class="step"><button>−5</button><b>Now<small>3:17 AM</small></b><button disabled>+5</button></div>
+    <button class="stop">Log bottle</button>
   </div>
 </div>
 <div class="phone" style="--real:url(baseline/widget-home-large-idle-light.png)">
@@ -47,21 +51,21 @@
 </article>
 <article class="lock">
   <div><h3>Lock Screen · Care times</h3>
-    <div class="rectangle" style="--lock:url(../../baseline/widget-face-lock-idle-light.png)">
+    <div class="rectangle" style="--lock:url(../baseline/widget-face-lock-idle-light.png)">
       <div class="pair">◐　2h 05m <i class="diaper" style="color:inherit"></i> 45m</div><div class="line"></div>
     </div>
   </div>
   <div><h3>Last feed · Last diaper · Next feed</h3>
     <div class="circles">
-      <img src="../../baseline/widget-face-lock-feed-circular-idle-light.png" alt="Last feed">
-      <img src="../../baseline/widget-face-lock-diaper-circular-idle-light.png" alt="Last diaper">
-      <img src="../../baseline/widget-face-lock-estimate-circular-around-light.png" alt="Next feed estimate">
+      <img src="../baseline/widget-face-lock-feed-circular-idle-light.png" alt="Last feed">
+      <img src="../baseline/widget-face-lock-diaper-circular-idle-light.png" alt="Last diaper">
+      <img src="../baseline/widget-face-lock-estimate-circular-around-light.png" alt="Next feed estimate">
     </div>
   </div>
   <div><h3>Inline</h3>
-    <img src="../../baseline/widget-face-lock-feed-inline-idle-light.png" alt="Last feed">
-    <img src="../../baseline/widget-face-lock-diaper-inline-idle-light.png" alt="Last diaper">
-    <img src="../../baseline/widget-face-lock-estimate-inline-around-light.png" alt="Next feed estimate">
+    <img src="../baseline/widget-face-lock-feed-inline-idle-light.png" alt="Last feed">
+    <img src="../baseline/widget-face-lock-diaper-inline-idle-light.png" alt="Last diaper">
+    <img src="../baseline/widget-face-lock-estimate-inline-around-light.png" alt="Next feed estimate">
   </div>
 </article>
 </main></body></html>

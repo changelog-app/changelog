@@ -1,6 +1,6 @@
 # Pebble addendum: flat surfaces
 
-**Approved design: pending.** Round 3 keeps [Bands without timeline shading](https://github.com/changelog-app/changelog/issues/566#issuecomment-7951015856). Each day line sits directly on the screen or widget background. The app follows [iPhone appearance](https://github.com/changelog-app/changelog/issues/566#issuecomment-7950707165). Customize leads straight to Units per [#578](https://github.com/changelog-app/changelog/issues/578).
+**Approved design: Bands, round 3, variant 1.** [Owner approval on #566, 2026-12-22](https://github.com/changelog-app/changelog/issues/566#issuecomment-7951274603). Each day line sits directly on the screen or widget background. The app follows [iPhone appearance](https://github.com/changelog-app/changelog/issues/566#issuecomment-7950707165). Customize leads straight to Units per [#578](https://github.com/changelog-app/changelog/issues/578).
 
 [Main run 50948696522](https://github.com/changelog-app/changelog/actions/runs/50948696522) supplies the chrome. Synthetic examples, independent clocks. Each board pairs four panels. Read across, then down:
 
@@ -9,13 +9,14 @@
 
 | | Light | iPhone Dark Mode |
 |---|---|---|
-| 1. Bands | [App](mockups/flat/r3/bands-app-light.png) · [Faces](mockups/flat/r3/bands-faces-light.png) | [App](mockups/flat/r3/bands-app-dark.png) · [Faces](mockups/flat/r3/bands-faces-dark.png) |
+| App | <img src="mockups/flat/bands-app-light.png" alt="Today, Timeline and Settings in light mode" width="320"> | <img src="mockups/flat/bands-app-dark.png" alt="Today, Timeline and Settings in Dark Mode" width="320"> |
+| Faces | <img src="mockups/flat/bands-faces-light.png" alt="Bottle and widgets in light mode" width="320"> | <img src="mockups/flat/bands-faces-dark.png" alt="Bottle and widgets in Dark Mode" width="320"> |
 
 ## Decisions
 
-Recommend **Bands** for controls and headings. The axis and event marks already distinguish the two lanes. On approval, these recommendations supersede conflicting visual rules in [Pebble](pebble-spec.md) and the linked addenda.
+Use bands for controls and headings. The axis and event marks distinguish the two lanes. These rules supersede conflicting visual rules in [Pebble](pebble-spec.md) and the linked addenda.
 
-| Decision | Recommendation |
+| Decision | Approved rule |
 |---|---|
 | A. Surfaces and elevation (§§4, 5, 7) | Remove shadows, grain, decorative borders and nested cards. Give the timer one edge-to-edge `surfaceRecessed` band. Leave records on the page. |
 | B. Spacing and separators (§8) | Replace row rules with a leading time column and tonal section headers. Minimum row heights: Today 64 pt, Timeline 58 pt, Settings 56 pt. |
@@ -31,3 +32,9 @@ Recommend **Bands** for controls and headings. The axis and event marks already 
 - Widgets follow system appearance. Keep system tint, redaction and the [ADR 0002](../decisions/0002-storage.md#widget-snapshot) snapshot unchanged. Lock Screen and StandBy show times only. No extra captions or controls there.
 - Preserve §§12–16 behavior, including gesture targets, save feedback, estimate uncertainty and timer priority. Hide estimates during nursing. Keep current VoiceOver labels, values, order and announcements even when visual captions collapse. Keep Switch and Stop separate. Use 44 pt minimum targets. At accessibility sizes stack actions, wrap details and move times below labels. Never shrink text to fit a row.
 - Before shipping, compare light and dark captures of each changed screen and widget family. Check both timers, long labels, AX5, Increase Contrast, tinted widgets and VoiceOver on device.
+
+## Rejected
+
+- Round 1, both variants: the amber Night palette and its setting conflict with [#578](https://github.com/changelog-app/changelog/issues/578).
+- Round 2, Open: the owner preferred Bands’ centered timer and grouped actions.
+- Round 2, Bands: [timeline shading blended into the widget background](https://github.com/changelog-app/changelog/issues/566#issuecomment-7951015856).
