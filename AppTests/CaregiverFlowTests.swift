@@ -91,8 +91,7 @@ import Testing
       case .remove:
         let target = try #require(owner.roster?.last?.removalTarget)
         await owner.confirm(.remove(target), enrollment: ownerJoin)
-      case .end:
-        try await owner.scope().client.endSharing(logID: binding.log)
+      case .end: await owner.confirm(.end, enrollment: ownerJoin)
       case .delete: await owner.confirm(.delete, enrollment: ownerJoin)
       }
       await guest.checkMembership()

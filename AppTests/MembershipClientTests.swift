@@ -140,7 +140,9 @@ import XCTest
           code: outstanding.code, displayName: "Guest", caregiverID: nonce)
       }
     }
+  }
 
+  extension MembershipClientTests {
     func testOnlyOwnerCanEndSharingAndDeleteTheRetainedLog() async throws {
       let hub = InMemoryMembershipHub()
       let ownerID = UUID()
@@ -170,6 +172,41 @@ import XCTest
       await assertDenied(.forbidden) { try await guest.deleteLog(logID: log) }
       try await owner.deleteLog(logID: log)
       await assertDenied(.forbidden) { try await owner.endSharing(logID: log) }
+    }
+
+    func testEndedLogDeletionRequiresExactOwnedPracticeLog() async throws {
+      var now = Date(timeIntervalSince1970: 100)
+      let hub = InMemoryMembershipHub(now: { now })
+      let id = UUID()
+      let owner = hub.endpoint(userID: id)
+      let real = hub.endpoint(userID: id, practice: false)
+      let partner = hub.endpoint(userID: UUID())
+      let first = try await owner.createLog(displayName: "Owner", caregiverID: UUID())
+      let invite = try await owner.createInvite(logID: first)
+      _ = try await partner.acceptInvite(
+        code: invite.code, displayName: "Partner", caregiverID: UUID())
+      try await owner.endSharing(logID: first)
+      now.addTimeInterval(60)
+      let second = try await owner.createLog(displayName: "Owner", caregiverID: UUID())
+      try await owner.endSharing(logID: second)
+      let active = try await owner.createLog(displayName: "Owner", caregiverID: UUID())
+      let other = try await real.createLog(displayName: "Owner", caregiverID: UUID())
+      try await real.endSharing(logID: other)
+
+      let visible = try await owner.endedPracticeLogs()
+      let hidden = try await partner.endedPracticeLogs()
+      XCTAssertEqual(visible.map(\.id), [second, first])
+      XCTAssertTrue(hidden.isEmpty)
+      await assertDenied(.forbidden) { try await partner.deleteEndedPracticeLog(logID: first) }
+      await assertDenied(.forbidden) { try await owner.deleteEndedPracticeLog(logID: active) }
+      await assertDenied(.forbidden) { try await owner.deleteEndedPracticeLog(logID: other) }
+      await assertDenied(.forbidden) { try await real.deleteEndedPracticeLog(logID: other) }
+      try await owner.deleteEndedPracticeLog(logID: first)
+      await assertDenied(.forbidden) { try await owner.deleteEndedPracticeLog(logID: first) }
+      let remaining = try await owner.endedPracticeLogs()
+      XCTAssertEqual(remaining.map(\.id), [second])
+      let status = try await owner.membership(logID: active)
+      XCTAssertEqual(status, .owner)
     }
 
     func testRecoveryBindsAccountScopeAndAcceptance() async throws {

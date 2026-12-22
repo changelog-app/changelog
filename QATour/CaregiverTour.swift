@@ -55,6 +55,8 @@ extension QATourTests {
       XCTAssertTrue(sync.isHittable)
       XCTAssertEqual(sync.value as? String, "Synced")
     }
+    switchOff(owner: true)
+    if mode == .light { deleteEndedLog() }
   }
 
   @MainActor

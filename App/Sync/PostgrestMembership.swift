@@ -57,10 +57,28 @@ struct PostgrestMembership: MembershipTransport {
   }
 
   func deleteLog(logID: UUID) async throws {
+    try await deleteLog(logID: logID, endedOnly: false)
+  }
+
+  func endedPracticeLogs() async throws -> [EndedPracticeLog] {
+    guard practice else { throw MembershipError.forbidden }
+    return try await database.from("logs").select("id,ended_at")
+      .eq("owner_id", value: caller).eq("practice", value: true)
+      .not("ended_at", operator: .is, value: "null")
+      .order("ended_at", ascending: false).execute().value
+  }
+
+  func deleteEndedPracticeLog(logID: UUID) async throws {
+    guard practice else { throw MembershipError.forbidden }
+    try await deleteLog(logID: logID, endedOnly: true)
+  }
+
+  private func deleteLog(logID: UUID, endedOnly: Bool) async throws {
     struct Deleted: Decodable { let id: UUID }
-    let deleted: [Deleted] = try await database.from("logs").delete()
+    let query = database.from("logs").delete()
       .eq("id", value: logID).eq("owner_id", value: caller).eq("practice", value: practice)
-      .select("id").execute().value
-    guard deleted.count == 1 else { throw MembershipError.forbidden }
+    if endedOnly { _ = query.not("ended_at", operator: .is, value: "null") }
+    let deleted: [Deleted] = try await query.select("id").execute().value
+    guard deleted.map(\.id) == [logID] else { throw MembershipError.forbidden }
   }
 }

@@ -54,6 +54,8 @@ extension SharingStatus {
 
 struct SharingAnnouncement: ViewModifier {
   let status: SharingStatus
+  var failure: String?
+  var busy = false
   @Environment(\.scenePhase) private var scenePhase
   @State private var visible = false
 
@@ -61,9 +63,9 @@ struct SharingAnnouncement: ViewModifier {
     content
       .onAppear { visible = true }
       .onDisappear { visible = false }
-      .onChange(of: status.announcement) {
-        guard visible, scenePhase == .active else { return }
-        AccessibilityNotification.Announcement(status.announcement).post()
+      .onChange(of: failure ?? status.announcement) { _, announcement in
+        guard visible, scenePhase == .active, !busy else { return }
+        AccessibilityNotification.Announcement(announcement).post()
       }
   }
 }

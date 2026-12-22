@@ -133,7 +133,7 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 |---|---|---|---|---|
 | Account | `settingsAccount` | Disclosure | Account status text | Unchanged |
 | Caregivers | `settingsCaregivers` | Disclosure | “Practice · Shared with Sage · Synced” during trial. “Shared with Sage · Synced” at launch. | Mirror [Caregivers status](sharing-addendum.md#what-this-iphone-shares), including pending and ended states |
-| Sync practice entries / Sync with caregivers | `syncEnabled` (new) | Switch | Trial: “Today stays private”. Launch: “This iPhone only” when off, “Turning off ends sharing” when on | See below |
+| Sync practice entries / Sync with caregivers | `settingsSyncSwitch` | Switch | Trial: “Today stays private”. Launch: “This iPhone only” when off, “Turning off ends sharing” when on | See below |
 | Show next feed estimate | `estimateEnabled` | Switch | none | Today's "Turn it on in Settings" still scrolls to `settingsEstimate` and focuses this switch |
 | Feed interval | `feedInterval` | Value menu | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h | Default Automatic (#453). Shown only while the estimate is on. Footnote only while Automatic |
 | Log buttons | `settingsLogButtons` (new) | Disclosure | Shown buttons in order: "Bottle, Diaper, Nursing, Pump" | Section 7 |
@@ -156,8 +156,8 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 - **Off** (default, [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md)): entries stay on this iPhone. No account needed.
 - **On:** entries sync through Supabase. If not signed in, push the Account page instead of turning on. The switch turns on only after sign-in and sync setup succeed.
 - **Trial:** “Sync practice entries” controls the separate practice journal only. Never reuse its opt-in at launch.
-- **Off while sharing:** confirm first. Partner leaves on all their devices (#408). Owner ends sharing for everyone without deleting the log (S4 B). Requires server support before enabling owner Off. Each device keeps its entries. Wait for confirmation before showing Off.
-- **Store:** `store.syncEnabled` is derived today. A user switch needs a stored preference; the implementation PR picks the key. Check ADR 0002 before adding it.
+- **Off while sharing:** confirm first. Partner leaves on all their devices (#408). Owner ends sharing for everyone without deleting the log (S4 B). Each device keeps its entries. Wait for confirmation before showing Off. If the role or result is uncertain, check membership. Offer Retry below the tray if the check fails.
+- **State:** derive the practice switch from `CaregiverFlow.liveMembership`. No separate preference. Sign-out doesn’t end membership.
 
 ### Feed interval storage
 

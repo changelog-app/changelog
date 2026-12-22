@@ -23,6 +23,22 @@ extension SettingsView {
   }
 
   var accountAndSharing: some View {
+    VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.footnoteGap) {
+      accountTray
+      if let failure = syncSetup.failure, let flow = account.caregiverFlow {
+        SettingsFootnote {
+          HStack {
+            Text(failure)
+            Button("Retry") { changeSync(false, flow: flow) }
+              .frame(minWidth: Pebble.Size.minTapTarget, minHeight: Pebble.Size.minTapTarget)
+              .disabled(flow.busy)
+          }
+        }
+      }
+    }
+  }
+
+  private var accountTray: some View {
     let status = sharingStatus
     return SettingsTray(title: "Account and sharing") {
       settingsLink("Account", subtitle: accountStatus, symbol: "person.crop.circle") {
@@ -41,7 +57,7 @@ extension SettingsView {
       }
       .disabled(account.caregiverFlow == nil)
       .accessibilityValue(status.spokenValue)
-      .modifier(SharingAnnouncement(status: status))
+      .modifier(SharingAnnouncement(status: status, failure: syncSetup.failure, busy: accountBusy))
       .accessibilityIdentifier("settingsCaregivers")
 
       if let flow = account.caregiverFlow { syncSwitch(flow) }
@@ -55,15 +71,15 @@ extension SettingsView {
     let subtitle =
       real ? (enabled ? "Turning off ends sharing" : "This iPhone only") : "Today stays private"
     let canStart = flow.account.state == .signedOut || flow.account.state == .signedIn
+    let confirmation = syncSetup.pending.map {
+      CaregiversScreen.ExitConfirmation(
+        action: $0.owner ? .end : .leave, enrollment: $0.member.join)
+    }
     let binding = Binding(
       get: { enabled },
       set: { requested in
-        guard requested, !enabled, !accountBusy else { return }
-        accountBusy = true
-        Task {
-          await syncSetup.start(flow)
-          accountBusy = false
-        }
+        guard requested != enabled else { return }
+        changeSync(requested, flow: flow)
       })
     return Toggle(isOn: binding) {
       SettingsRow(
@@ -73,8 +89,93 @@ extension SettingsView {
       }
     }
     .toggleStyle(PebbleSwitchStyle(label: title))
-    .disabled(enabled || !canStart || !flow.available || flow.busy)
+    .disabled((real && enabled) || !canStart || !flow.available || flow.busy)
     .accessibilityHint(subtitle)
     .accessibilityIdentifier("settingsSyncSwitch")
+    .onChange(of: flow.liveMembership) { syncSetup.resetExit() }
+    .alert(
+      confirmation?.title ?? "", isPresented: presentingOff(owner: false),
+      presenting: syncSetup.pending
+    ) { item in
+      Button("Leave", role: .destructive) { confirmOff(item, flow: flow) }
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text(confirmation?.message ?? "")
+    }
+    .sheet(isPresented: presentingOff(owner: true)) {
+      if let item = syncSetup.pending, let confirmation {
+        EndSharingSheet(item: confirmation) { confirmOff(item, flow: flow) }
+      }
+    }
+  }
+
+  private func presentingOff(owner: Bool) -> Binding<Bool> {
+    Binding(
+      get: { syncSetup.pending?.owner == owner },
+      set: { if !$0, syncSetup.pending?.owner == owner { syncSetup.pending = nil } })
+  }
+
+  private func changeSync(_ requested: Bool, flow: CaregiverFlow) {
+    guard !accountBusy, !flow.busy else { return }
+    accountBusy = true
+    Task {
+      if requested {
+        await syncSetup.start(flow)
+      } else {
+        await syncSetup.requestOff(flow)
+      }
+      accountBusy = false
+    }
+  }
+
+  private func confirmOff(_ item: SettingsSyncSetup.Off, flow: CaregiverFlow) {
+    guard !accountBusy else { return }
+    accountBusy = true
+    Task {
+      await syncSetup.confirmOff(item, flow: flow)
+      accountBusy = false
+    }
+  }
+}
+
+private struct EndSharingSheet: View {
+  let item: CaregiversScreen.ExitConfirmation
+  let confirm: () -> Void
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.pebblePalette) private var palette
+  @State private var height: CGFloat = 0
+
+  var body: some View {
+    ScrollView {
+      VStack(spacing: Pebble.Spacing.screenMargin) {
+        Text(item.title)
+          .font(.title2.bold())
+          .multilineTextAlignment(.center)
+          .accessibilityAddTraits(.isHeader)
+        SettingsTray(title: "Practice log") {
+          SettingsRow(
+            title: "Everyone stops syncing", symbol: "person.2",
+            subtitle: "The shared log won’t be deleted."
+          ) {}.accessibilityElement(children: .combine)
+          SettingsRow(
+            title: "Each device keeps its entries", symbol: "iphone",
+            subtitle: "Anything still waiting won’t sync."
+          ) {}.accessibilityElement(children: .combine)
+        }
+        Button(item.button, role: .destructive, action: confirm)
+          .buttonStyle(PebbleDestructiveButtonStyle())
+          .accessibilityIdentifier("confirmEndSharing")
+        Button("Cancel", role: .cancel) { dismiss() }
+          .font(Pebble.TypeStyle.rowTitle)
+          .frame(minHeight: Pebble.Size.minTapTarget)
+      }
+      .padding(.horizontal, Pebble.Spacing.screenMargin)
+      .padding(.top, Pebble.Size.minTapTarget)
+      .foregroundStyle(palette.textPrimary)
+      .onGeometryChange(for: CGFloat.self, of: { $0.size.height }, action: { height = $0 })
+    }
+    .presentationDetents(height > 0 ? [.height(height)] : [.large])
+    .presentationDragIndicator(.visible)
+    .presentationBackground(palette.sheetBackground)
   }
 }
