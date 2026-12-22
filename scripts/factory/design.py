@@ -1,11 +1,13 @@
-"""Designer rounds (owner 2026-12-21, ADR 0020). Conversation lives on the idea; only the owner approves.
+"""Designer rounds (owner 2026-12-21, ADR 0020). Conversation lives on the idea; the factory judge picks.
 
 `design:needed` idea → one bot task issue `factory:design` (native blocker of the idea) → relay assigns Copilot with
 the `designer` model. Each round the designer pushes `docs/design/mockups/<topic>/r<K>/` (HTML, PNGs, round.json) to
-its docs PR. Session over → this job posts the round on the idea, mentioning the owner (owner 2026-12-22: no #79
-hub). Owner comments on the idea → relay
-`@copilot` feedback on the PR. Exact owner approval (`approved 2`) or owner-added `design:approved` ends rounds →
-receipt, finalize request. Admission holds the PR until then; merge closes the task, the idea unblocks, planner runs.
+its docs PR; round 1 has 3 variants. Session over → this job posts the round on the idea (no mention) and dispatches
+the factory judge (build-critic workflow, design mode; owner 2026-12-22). Verified pick → receipt, finalize request.
+Owner-only call (new visual direction, reversal), no usable pick → one ask on the idea with `needs:decision`.
+Owner comments on the idea always win: `approved 2` or owner-added `design:approved` → receipt, finalize; anything
+else → relay `@copilot` feedback on the PR, even over a factory pick while the PR is open. Admission holds the PR
+until the finalize request; merge closes the task, the idea unblocks, planner runs.
 
 No secret here. Owner-identity writes (assign Copilot, `@copilot`) leave as `actions` for the checkout-free
 design-relay job, which re-reads its inputs before writing.
@@ -16,7 +18,10 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from scripts.ci_paths import working
 from scripts.factory.owner_identity import is_owner, owner_login
@@ -29,7 +34,9 @@ HOLD = {NEEDED, ITERATING}
 STOPS = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked"}
 # Open design tasks at once; more `design:needed` ideas wait, oldest first.
 OPEN_MAX = 2
-VARIANTS_MAX, IMAGES_MAX, TEXT_MAX, MANIFEST_MAX, FEEDBACK_MAX = 6, 4, 400, 16384, 10
+# Owner 2026-12-22: round 1 draws 3 clearly different variants; later rounds refine the pick (1 to 3).
+FIRST, VARIANTS_MAX, IMAGES_MAX, TEXT_MAX, MANIFEST_MAX, FEEDBACK_MAX = 3, 3, 4, 400, 16384, 10
+ASK = "needs:decision"
 FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
 MANIFEST = re.compile(r"docs/design/mockups/([a-z0-9]+(?:-[a-z0-9]+)*)/r([1-9]\d?)/round\.json")
 IMAGE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\.png")
@@ -42,7 +49,20 @@ TASK_MARK = re.compile(r"<!-- factory-design:v1:([1-9]\d*) -->\Z")
 ROUND_MARK = re.compile(r"<!-- factory-design-round:v1:([1-9]\d*):([1-9]\d*):([1-9]\d*):([a-f0-9]{40}):([1-9]) -->\Z")
 # Controller's own PR ↔ task binding: survives any later PR body edit (the body is Copilot's to rewrite).
 BIND = re.compile(r"<!-- factory-design-pr:v1:([1-9]\d*):([1-9]\d*) -->\Z")
-APPROVED_MARK = re.compile(r"<!-- factory-design-approved:v1:([1-9]\d*):([1-9]\d*):([1-9]):([cl][1-9]\d*) -->\Z")
+# Source: c<owner comment>, l<owner label event>, j<verified factory judge pick on the PR>.
+APPROVED_MARK = re.compile(r"<!-- factory-design-approved:v1:([1-9]\d*):([1-9]\d*):([1-9]):([clj][1-9]\d*) -->\Z")
+# Factory judge (owner 2026-12-22): the build-critic workflow in design mode, a different model family from the
+# designer. Request marker on the PR first; the route job verifies the pick or deletes it and marks the head failed.
+REVIEW = "actions/workflows/factory-review.lock.yml"
+JUDGE = "<!-- factory-design-judge:v1:{} -->"
+JUDGE_FAILED = "<!-- factory-design-judge-failed:v1:{} -->"
+JUDGE_WAIT = timedelta(minutes=30)
+PICK = re.compile(r"Factory design pick \(v1\) ([a-f0-9]{40})\n+Pick: ([1-9])\n+Owner: (no|new direction|reversal)\n+"
+                  r"Why: ([^\n]+)")
+OWNER_ASK = "<!-- factory-design-ask:v1:{}:{} -->"
+# Approved direction the judge reads from main: Bands supersede Pebble and older addenda (flat addendum, #566).
+DIRECTION = "docs/design/flat-addendum.md"
+PNG_MAX = 8 << 20
 CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics",
          "bad_baseline")
 # Real app chrome (owner 2026-12-21, #528): rounds name the main CI screenshots they were drawn on (scripts/design).
@@ -112,7 +132,7 @@ def manifest(raw, k, folder, present):
     if data["round"] != k or type(data["round"]) is not int:
         raise Invalid("bad_round")
     variants = data["variants"]
-    if not isinstance(variants, list) or not 1 <= len(variants) <= VARIANTS_MAX:
+    if not isinstance(variants, list) or not 1 <= len(variants) <= VARIANTS_MAX or k == 1 and len(variants) != FIRST:
         raise Invalid("bad_variants")
     out = []
     for v in variants:
@@ -149,14 +169,14 @@ def baseline_line(repo, found):
 
 def round_body(repo, n, k, pr, sha, found):
     raw = f"https://raw.githubusercontent.com/{repo}/{sha}/"
-    parts = [f"@{owner_login()} Design round {k} is ready. What changed: {found['changes']}", "",
-             baseline_line(repo, found), ""]
+    parts = [f"Design round {k} is ready. What changed: {found['changes']}", "", baseline_line(repo, found), ""]
     for i, (title, paths) in enumerate(found["variants"], 1):
         parts += [f"**{i}. {title}**", " ".join(f'<img src="{raw}{p}" width="180" alt="Variant {i}, image {j}">'
                                                for j, p in enumerate(paths, 1)), ""]
     count = len(found["variants"])
-    ask = "reply `approved`" if count == 1 else "reply `approved 2` with its number"
-    parts += [f"Reply here in your own words to ask for changes. When it's right, {ask}. Sources: #{pr}.", "",
+    mine = "reply `approved`" if count == 1 else "reply `approved 2` with its number"
+    parts += [f"The factory picks one against the approved design direction and posts its pick here. To choose "
+              f"yourself, {mine}; to ask for changes, reply in your own words. Sources: #{pr}.", "",
               f"<!-- factory-design-round:v1:{n}:{k}:{pr}:{sha}:{count} -->"]
     return "\n".join(parts)
 
@@ -324,17 +344,17 @@ def owner_approved_label(repo, n, since):
 
 
 def converse(repo, idea, task, pr, entries, actions):
-    """Owner comments after the latest round: approval receipt + finalize, or relay feedback."""
+    """Owner comments after the latest round: approval receipt + finalize, or relay feedback. The owner always wins:
+    feedback after a factory pick (j receipt) on the open PR reopens rounds."""
     n = idea["number"]
     posted = rounds(entries, n)
     if not posted:
         return
     k, _, _, count, round_comment = posted[-1]
     done = approval(entries, n)
-    if done and done[0] == k and APPROVED in labels(idea):
-        if not marked(comments(repo, pr["number"]), f"<!-- factory-design-final:v1:{n}:"):
-            actions.append({"kind": "final", "pr": pr["number"], "idea": n, "round": k, "variant": done[1],
-                            "source": done[2]})
+    current = bool(done) and done[0] == k and APPROVED in labels(idea)
+    if current and done[2][0] != "j":
+        final(repo, n, pr, done, actions)
         return
     pr_entries = comments(repo, pr["number"])
     relayed = [int(m[1]) for c in pr_entries if is_owner(c.get("user") or {})
@@ -355,6 +375,8 @@ def converse(repo, idea, task, pr, entries, actions):
             continue
         if variant is None and count == 1:
             variant = 1
+        if current and variant == done[1]:
+            continue  # Agrees with the factory pick already finalizing.
         if variant is None or variant > count:
             which = "reply `approved` again" if count == 1 else f"reply `approved 2` with a number from 1 to {count}"
             post(repo, n, f"Which one did you mean? Round {k} is the latest; {which}.\n\n"
@@ -369,17 +391,152 @@ def converse(repo, idea, task, pr, entries, actions):
             post(repo, n, f"Which variant should I keep? Reply `approved 2` with a number from 1 to {count}.\n\n"
                           f"<!-- factory-design-note:v1:l{label} -->")
     if feedback:
+        # The owner answered: an open ask ends; a factory pick gives way and the designer renders the next round.
+        set_labels(repo, n, labels(idea), add=[ITERATING] if current else [], drop=[ASK, APPROVED] if current else [ASK])
         actions.append({"kind": "feedback", "pr": pr["number"], "idea": n, "round": k,
                         "comments": feedback[-FEEDBACK_MAX:]})
+    elif current:
+        final(repo, n, pr, done, actions)
 
 
-def finish(repo, idea, pr, k, variant, source, actions):
+def final(repo, n, pr, done, actions):
+    """Finalize request for this exact receipt, once (a later owner pick gets its own)."""
+    k, variant, source = done
+    if not marked(comments(repo, pr["number"]), f"<!-- factory-design-final:v1:{n}:{k}:{variant}:{source} -->"):
+        actions.append({"kind": "final", "pr": pr["number"], "idea": n, "round": k, "variant": variant,
+                        "source": source})
+
+
+def finish(repo, idea, pr, k, variant, source, actions, why=None):
     n = idea["number"]
     # Labels first: a lost receipt write retries next wake; a receipt without the label would never finalize.
-    set_labels(repo, n, labels(idea), add=[APPROVED], drop=[NEEDED, ITERATING])
-    post(repo, n, f"Approved: round {k}, variant {variant}. The designer is finalizing #{pr['number']}; planning starts "
-                  f"after it merges.\n\n<!-- factory-design-approved:v1:{n}:{k}:{variant}:{source} -->")
+    set_labels(repo, n, labels(idea), add=[APPROVED], drop=[NEEDED, ITERATING, ASK])
+    head = (f"Factory pick: round {k}, variant {variant}. {why}" if source[0] == "j"
+            else f"Approved: round {k}, variant {variant}.")
+    tail = " Reply here before it merges to change it." if source[0] == "j" else ""
+    post(repo, n, f"{head} The designer is finalizing #{pr['number']}; planning starts after it merges.{tail}\n\n"
+                  f"<!-- factory-design-approved:v1:{n}:{k}:{variant}:{source} -->")
     actions.append({"kind": "final", "pr": pr["number"], "idea": n, "round": k, "variant": variant, "source": source})
+
+
+def pick(c, sha):
+    """(comment id, variant, owner call, why) for a well-formed factory judge pick on round head `sha`, else None."""
+    m = bot(c) and immutable(c) and PICK.match(c.get("body") or "")
+    if not m or m[1] != sha:
+        return None
+    why = " ".join(re.sub(r"[`*_]", "", m[4]).split())
+    if not why or len(why) > TEXT_MAX or UNSAFE.search(why):
+        return None
+    return c["id"], int(m[2]), m[3], why if why[-1] in ".!?" else why + "."
+
+
+def request(repo, number, sha):
+    """Marker first: a lost dispatch still starts the JUDGE_WAIT clock."""
+    post(repo, number, JUDGE.format(sha))
+    write_json(f"repos/{repo}/{REVIEW}/dispatches", "POST", {"ref": "main", "inputs": {
+        "pr_number": str(number), "head_sha": sha, "mode": "design", "aw_context": json.dumps({
+            "item_type": "pull_request", "event_type": "pull_request", "item_number": str(number), "repo": repo,
+            "actor": owner_login(), "trigger_label": "factory-design-judge"})}})
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def stamp(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+CALLS = {"new direction": "it sets a new visual direction", "reversal": "it reverses an approved design"}
+
+
+def judge(repo, idea, pr, entries, actions):
+    """Factory pick for the newest round unless the owner spoke on it (owner 2026-12-22). Clean pick → receipt and
+    finalize, no mention. Owner-only call, a pick outside the round, a failed run or no pick within JUDGE_WAIT →
+    one ask on the idea, `needs:decision`."""
+    n = idea["number"]
+    posted = rounds(entries, n)
+    if not posted or APPROVED in labels(idea):
+        return
+    k, number, sha, count, round_comment = posted[-1]
+    if (number != pr["number"] or any(r[1] == k for r in receipts(entries, n)) or marked(entries, OWNER_ASK.format(n, k))
+            or any(is_owner(c.get("user") or {}) and c["created_at"] >= round_comment["created_at"] for c in entries)):
+        return
+    pr_entries = comments(repo, number)
+    asked = [c for c in pr_entries if bot(c) and immutable(c) and c["body"] == JUDGE.format(sha)]
+    if not asked:
+        return request(repo, number, sha)
+    found = [p for c in pr_entries if (p := pick(c, sha))]
+    if found:
+        cid, variant, call, why = found[-1]
+        if call == "no" and variant <= count:
+            return finish(repo, idea, pr, k, variant, f"j{cid}", actions, why)
+        reason = f"{CALLS[call]}. {why}" if call in CALLS else "the factory's pick named no variant of this round."
+    elif marked(pr_entries, JUDGE_FAILED.format(sha)) or now() - stamp(asked[0]["created_at"]) > JUDGE_WAIT:
+        reason = "the factory judge gave no usable pick."
+    else:
+        return
+    which = "reply `approved`" if count == 1 else "reply `approved 2` with its number"
+    set_labels(repo, n, labels(idea), add=[ASK])
+    post(repo, n, f"@{owner_login()} Design round {k} needs your pick: {reason} To choose, {which}; to ask for "
+                  f"changes, reply in your own words.\n\n{OWNER_ASK.format(n, k)}")
+
+
+def png(repo, path, sha):
+    out = subprocess.run(["gh", "api", "-H", "Accept: application/vnd.github.raw", f"repos/{repo}/contents/{path}?ref={sha}"],
+                         capture_output=True, check=True, timeout=120).stdout
+    if len(out) > PNG_MAX or not out.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise Invalid("bad_images")
+    return out
+
+
+def judge_context(repo, number, head, out, shown, root):
+    """Judge input for a bound design PR whose round at `head` is posted: prompt text; variant PNGs written to `out`
+    (`shown` = the folder the agent opens). Idea, owner comments and round text are data for the judge."""
+    bound = binding(comments(repo, number))
+    if not isinstance(bound, tuple):
+        raise ValueError("unbound design PR")
+    n = bound[1]
+    idea, entries = api(f"repos/{repo}/issues/{n}"), comments(repo, n)
+    posted = [r for r in rounds(entries, n) if r[1] == number and r[2] == head]
+    found = latest_round(repo, number, head)
+    if not posted or not found or found[0] != posted[-1][0]:
+        raise ValueError("round not posted at this head")
+    k, folder, raw, present = found
+    data = manifest(raw, k, folder, present)
+    variants = []
+    for i, (title, paths) in enumerate(data["variants"], 1):
+        names = [f"v{i}-{j}.png" for j in range(1, len(paths) + 1)]
+        for name, path in zip(names, paths):
+            (out / name).write_bytes(png(repo, path, head))
+        variants.append(f"{i}. {title}: open " + ", ".join(f"`{shown}/{name}`" for name in names))
+    owner = [c["body"][:1500] for c in entries if is_owner(c.get("user") or {})][-10:]
+    others = []
+    for path in sorted((root / "docs/design").glob("*-addendum.md")):
+        if path.name != Path(DIRECTION).name:
+            lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()][:2]
+            others.append(f"- {path.name}: " + " ".join(lines)[:300])
+    return (f"Head SHA: {head}\n\nIdea #{n}: {idea['title']}\n\n{(idea.get('body') or '')[:6000]}\n\n"
+            "The owner's comments on the idea, oldest first:\n\n" + ("\n\n---\n\n".join(owner) or "none") + "\n\n"
+            f"Approved design direction (`{DIRECTION}`; it supersedes Pebble and older addenda):\n\n"
+            f"{(root / DIRECTION).read_text(encoding='utf-8')[:12000]}\n\n"
+            "Other approved addenda (title and approval line):\n" + "\n".join(others) + "\n\n"
+            f"Design round {k}. What changed: {data['changes']}\n\nVariants:\n" + "\n".join(variants))
+
+
+def verify_pick(repo, number, head, comment_id):
+    """Route job: keep a well-formed pick; else delete it and mark the head failed (the design job asks the owner)."""
+    if re.fullmatch(r"[1-9]\d*", comment_id or ""):
+        path = f"repos/{repo}/issues/comments/{comment_id}"
+        c = api(path)
+        if c.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{number}" or not bot(c):
+            raise ValueError("Unverified pick comment")
+        if pick(c, head):
+            return 0
+        run("api", "--method", "DELETE", path)
+    post(repo, number, JUDGE_FAILED.format(head))
+    print("Factory judge gave no usable pick; the design job asks the owner.", file=sys.stderr)
+    return 1
 
 
 def publish(repo, idea, pr, entries, actions):
@@ -474,8 +631,10 @@ def gate(read, p):
     idea = read(f"issues/{n}")
     if APPROVED not in labels(idea) or labels(idea) & HOLD:
         return "design_open"
-    final = f"<!-- factory-design-final:v1:{n}:"
-    if not any(is_owner(c["user"]) and immutable(c) and final in c["body"] for c in entries):
+    # The finalize request for the newest receipt: an owner override of a factory pick needs its own.
+    done = approval(read(f"issues/{n}/comments?per_page=100", pages=True), n)
+    final = done and "<!-- factory-design-final:v1:{}:{}:{}:{} -->".format(n, *done)
+    if not final or not any(is_owner(c["user"]) and immutable(c) and final in c["body"] for c in entries):
         return "design_open"
     return None
 
@@ -503,8 +662,8 @@ def reconcile(repo, allowed, model):
             if not pr:
                 continue
             if not bound:
-                post(repo, pr["number"], f"Designer PR for #{n} (task #{task['number']}). It merges only after the "
-                                         f"owner approves a round on #{n}.\n\n"
+                post(repo, pr["number"], f"Designer PR for #{n} (task #{task['number']}). It merges only after a "
+                                         f"round is picked on #{n}.\n\n"
                                          f"<!-- factory-design-pr:v1:{task['number']}:{n} -->")
             if TASK not in labels(pr):
                 write_json(f"repos/{repo}/issues/{pr['number']}/labels", "POST", {"labels": [TASK]})
@@ -513,7 +672,10 @@ def reconcile(repo, allowed, model):
                 publish(repo, idea, pr, entries, actions)
                 entries = comments(repo, n)
                 idea = api(f"repos/{repo}/issues/{n}")
+            before = len(actions)
             converse(repo, idea, task, pr, entries, actions)
+            if len(actions) == before:
+                judge(repo, api(f"repos/{repo}/issues/{n}"), pr, comments(repo, n), actions)
         except (KeyError, TypeError, ValueError, OSError, RuntimeError):
             print(f"::warning::Design round skipped for #{n}.")
     room = OPEN_MAX - len(tasks)

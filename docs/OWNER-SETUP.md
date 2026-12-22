@@ -89,15 +89,22 @@ the `factory:critic-skipped` label.
 
 When an idea changes what people see and no merged design covers it, the
 planner labels it `design:needed`. You or the coordinator can add that label
-too. A designer then posts rounds on the idea: pictures of each variant in
-light and dark, numbered, with what changed. Each round comment mentions
-you; answer on the idea.
+too. A designer then posts rounds on the idea, without mentioning you. Round
+1 shows three clearly different variants, each in light and dark, numbered,
+with what changed. A judge from another model family picks one against the
+approved design direction and anything you've said on the idea, posts its
+pick and reason there, and the designer finishes the design.
 
-Reply in your own words, for example "I like 2, make three more with a blue
-gradient". There's no limit on rounds. When one is right, reply `approved 2`
-(just `approved` if the round has one variant), or add the `design:approved`
-label. Only your own comment or label counts. The designer then finishes the
-design document, the docs PR merges, and planning starts.
+You're mentioned, and the idea gets the `needs:decision` label, only when the
+idea sets a new visual direction, every variant would undo an approved
+design, or the judge couldn't pick. Then reply `approved 2` (just `approved`
+if the round has one variant) or add the `design:approved` label.
+
+Your reply always wins, as long as the design hasn't merged. Reply `approved
+3` to keep a different variant, or reply in your own words, for example
+"make the timer bigger", and the designer draws another round. There's no
+limit on rounds. Only your own comment or label counts. Once the design
+document is finished, the docs PR merges and planning starts.
 
 ## What the factory tells you
 
@@ -105,7 +112,7 @@ There's no status issue to watch any more (Factory status, #147, closed on
 2026-12-22). The factory mentions you only on the issue or pull request that
 needs you, and adds the red `needs:decision` label: questions on ideas,
 privacy alerts on the revert pull request, Firebase upgrades on their pull
-request, design rounds on the idea, and a reminder issue two weeks before the
+request, design picks the judge can't make on the idea, and a reminder issue two weeks before the
 assignment token expires. If work stops moving for four hours, the factory
 leaves a note on that issue or pull request without mentioning you. Its own
 logs and the weekly digest go to the closed #84 issue, which you can ignore.

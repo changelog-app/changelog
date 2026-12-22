@@ -203,8 +203,11 @@ proof of enforcement.
 Controller separates credentials by job. `assign`, `repair` and
 `design-relay` run on `main` and resolve `GH_AW_AGENT_TOKEN` in
 `factory-assign`; none checks out code. `design-relay` re-reads each input
-(bot design task, Copilot PR, owner comment, approval receipt) before it
-assigns the designer or posts `@copilot` (ADR 0020). Only `enable`,
+(bot design task, Copilot PR, owner comment, approval receipt, factory
+judge pick) before it assigns the designer or posts `@copilot` (ADR 0020).
+Judge pick only chooses among the round's variants; an injected round can
+steer the pick, never skip the build critic, CI or admission. `design`
+(no secret) holds `actions: write` only to dispatch the judge. Only `enable`,
 `autonomy` and `privacy-revert` mint App tokens using
 `FACTORY_APP_PRIVATE_KEY` in `factory-write`. None executes PR-head code.
 Merger gets no assignment token and skips PR writes if minting fails.

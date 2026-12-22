@@ -411,8 +411,8 @@ own words ≤1000 chars); reply wakes controller. Card emoji still count on next
 `Recorded your choice: X` (or quoted `Recorded your answer`) receipt beside the card, collapses the card and flips
 `needs:decision` → `decision:made`. Hold, question, bad letter or too-long reply → one note on the idea.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run. Owner cards elsewhere sit on their
-item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; design rounds mention the
-owner in the round post on the idea (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
+item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; a design round only when the
+factory judge can't pick (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
 bot log, no @mention (owner 2026-12-22). Labels show status, never authorization
 ([receipt checks](THREAT-MODEL.md#credentials-and-admission)); kickoff names choice + receipt link. Checked
 sensitive areas still require a decision pending #38; high risk alone does not (owner 2026-12-22). Owner classes
@@ -441,11 +441,24 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   `design:iterating`; at most 2 open; no build seat (assignment `occupied`
   skips the bot task and the Copilot PR closing it). Copilot session over and
   a new `r<N>/round.json` at head → round comment on the idea (thumbnails at
-  head SHA, numbered variants, changes; @owner, no #79 hub since 2026-12-22). Bad manifest → fix
-  code, once per head. Owner comments after a round → feedback relay; exact
-  approval (`approved 2`; one variant: `approved`) or owner-labeled
-  `design:approved` → labels, receipt, finalize relay. Ambiguous approval →
-  one note asking which. Non-owner comments ignored.
+  head SHA, numbered variants, changes; no mention). Round 1 = exactly 3
+  variants, later 1–3 (`bad_variants`). Bad manifest → fix code, once per
+  head. Owner comments after a round → feedback relay; exact approval
+  (`approved 2`; one variant: `approved`) or owner-labeled `design:approved`
+  → labels, receipt, finalize relay. Ambiguous approval → one note asking
+  which. Non-owner comments ignored.
+- Factory judge (owner 2026-12-22): owner silent on the newest round → job
+  posts `factory-design-judge:v1:<head>` on the PR, dispatches
+  `factory-review` with `mode: design` (`actions: write`). Collect verifies
+  bound PR + posted round at head, writes variant PNGs to the fidelity
+  folder, sends idea, owner comments, `flat-addendum.md`, addenda headers.
+  Agent posts `Factory design pick (v1)` (Pick, Owner, Why); route keeps a
+  well-formed pick or deletes it + `factory-design-judge-failed`. Pick,
+  `Owner: no` → receipt `j<pick id>` on the idea (FYI) + finalize relay.
+  `new direction`, `reversal`, pick outside the round, failed or 30 min
+  silent → one `@owner` ask (`factory-design-ask:v1`) + `needs:decision`;
+  owner answer drops it. Owner feedback after a factory pick, PR open →
+  drops `design:approved`, relays, next round judged again.
 - `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
   every input, then assigns Copilot (designer model, brief) or posts
   `@copilot` feedback/finalize/fix with a dedupe marker.
@@ -455,7 +468,7 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   can't unbind. Design PR = bound, closing a task or open-design idea, or an
   unbound Copilot PR an open task's timeline references or carrying a
   `round.json`. Unbound → `design_open`. Bound: holds `design_open` until the
-  owner finalize request on an approved idea; files outside `docs/design/` or
+  owner-PAT finalize request for the newest receipt on an approved idea; files outside `docs/design/` or
   other closing lines → `design_scope`. Then normal session, critic and CI path (docs only: no iOS
   shards). Merge closes the task → idea unblocked → planner recovery plans it
   against the merged addendum.
