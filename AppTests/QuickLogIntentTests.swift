@@ -72,11 +72,6 @@ struct QuickLogIntentTests {
   @Test func publicationReloadsAllJournalWidgets() {
     var kinds: [String] = []
     SnapshotPublisher.reloadWidgets { kinds.append($0) }
-    #expect(
-      kinds.sorted()
-        == [
-          "ChangelogCareTimes", "ChangelogLastDiaper", "ChangelogLastFeed", "ChangelogNextFeed",
-          "ChangelogQuickLog",
-        ])
+    #expect(kinds == ["ChangelogCareTimes", "ChangelogNextFeed", "ChangelogQuickLog"])
   }
 }

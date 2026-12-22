@@ -12,6 +12,8 @@
 | App | <img src="mockups/flat/bands-app-light.png" alt="Today, Timeline and Settings in light mode" width="320"> | <img src="mockups/flat/bands-app-dark.png" alt="Today, Timeline and Settings in Dark Mode" width="320"> |
 | Faces | <img src="mockups/flat/bands-faces-light.png" alt="Bottle and widgets in light mode" width="320"> | <img src="mockups/flat/bands-faces-dark.png" alt="Bottle and widgets in Dark Mode" width="320"> |
 
+Use the [Lock Screen frames](lock-screen-addendum.md#12-frames) for the approved widget pair.
+
 ## Decisions
 
 Use bands for controls and headings. The axis and event marks distinguish the two lanes. These rules supersede conflicting visual rules in [Pebble](pebble-spec.md) and the linked addenda.
@@ -23,7 +25,7 @@ Use bands for controls and headings. The axis and event marks distinguish the tw
 | C. Today and Timeline (§§10, 11) | Center elapsed time above records. Set Switch below the timer. Replace raised log buttons with one two-column strip, glyph above label. Drop the estimate box and repeated Details label. Keep the source and disclosure. |
 | D. Settings and sheets ([Settings](settings-addendum.md) §§3–6; [Quick log](quick-log-addendum.md)) | Replace grouped trays and repeated option lists with full-width heading bands. Keep account, sharing and error status in words. Group milk, amount and time controls on separate flat strips. Check each selection. |
 | E. Day line ([Widgets](widgets-addendum.md) §§4–7) | Remove the chart tray, lane tint and shaded hours entirely. No highlighted alternative. Draw on the page in Timeline and on the widget face in every Care times size and Quick log. Keep temporary row and mark feedback after a tap. |
-| F. Home and [Lock Screen](lock-screen-addendum.md) | Keep a separate totals strip and flat Quick log keys with gaps. In the rectangular accessory, draw plain dots and the axis directly over the system backdrop, with times below. Keep circular and inline faces unchanged. |
+| F. Home and [Lock Screen](lock-screen-addendum.md) | Keep a separate totals strip and flat Quick log keys with gaps. In Care times, draw plain dots and the axis directly over the system backdrop, below the times. |
 
 ## Shared limits
 

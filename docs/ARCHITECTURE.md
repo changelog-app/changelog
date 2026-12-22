@@ -52,7 +52,7 @@ flowchart LR
 
 | App view | Responsibility |
 |---|---|
-| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time shortcuts in local defaults and log button order and visibility in App Group defaults for the Quick log widget. Neither is in the journal backup or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time and per-unit Bottle amount shortcuts in local defaults. Log button order and visibility use App Group defaults for the Quick log widget. None enter journal backups or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
 
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
@@ -227,12 +227,12 @@ Check medium and large with the estimate on, off and during nursing. Only the id
 enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
 the estimate stays in the footer without a marker. Check bottle units and today's
 totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
-The Lock Screen starts without a Changelog widget. Add **Last feed**, **Last diaper**,
-and **Next feed estimate** above the clock (inline) and below it (circular).
-Add **Care times** below the clock.
+The Lock Screen starts without a Changelog widget. Add the rectangular **Care times**
+and **Next feed estimate** widgets below the clock.
 Check the glyphs, times, and Care times day line on light and dark wallpapers,
-while locked and before Face ID.
-Start nursing. Last feed and Next feed estimate show elapsed minutes. Last diaper keeps aging.
+while locked, before Face ID, and with Always On enabled. Update from a build
+with circular and inline widgets placed: both disappear, and Care times stays.
+Start nursing. The feed rows show elapsed minutes. The diaper time in Care times keeps aging.
 Stop nursing and check that the estimate returns. Turn the estimate off and check “No estimate”.
 No “Updated” line. Tap each widget to open Today.
 Turn off Lock Screen Widgets under Allow Access When Locked and check for placeholders.
@@ -245,9 +245,8 @@ snapshot may appear. A pump must not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
 in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
-in one failure. It exports 16 `widget-face-lock-{feed,diaper}-{circular,inline}-{idle,running}-{light,dark}.png`
-and eight `widget-face-lock-estimate-{circular,inline}-{around,no-estimate}-{light,dark}.png`
-(throughput review 2026-12-21 item 1: #509 hit it 53–61 min in, after placement).
+in one failure. It exports `widget-face-lock-{gallery,placed}-{light,dark}.png`
+and `widget-face-lock-placed-ax5.png`.
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`

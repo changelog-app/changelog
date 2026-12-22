@@ -71,48 +71,54 @@ final class WidgetScreenshotTests: XCTestCase {
     continueAfterFailure = false
     let app = XCUIApplication()
     var mismatches: [String] = []
-    for mode in ["light", "dark", "ax5"] {
-      let allCaptures = mode == "light" || mode == "dark"
-      for kind in LockWidgetKind.allCases where allCaptures || kind != .estimate {
-        if kind != .diaper {
-          app.terminate()
-          app.launchArguments =
-            ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-            + lockWidgetArguments(mode: mode, estimate: kind == .estimate)
-          if mode == "ax5" {
-            app.launchArguments += [
-              "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
-            ]
-          }
-          app.launch()
-        }
-        for family in ["circular", "inline"] {
-          for state in kind.states {
-            let id = kind.faceID(family: family, state: state)
-            let face = element(id, in: app)
-            XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout), id)
-            let spoken = kind.spokenLabels(in: face)
-            if spoken != [kind.spokenLabel(state: state)] {
-              mismatches.append("\(id)-\(mode): \(spoken)")
-            }
-            guard kind.captureStates.contains(state) else { continue }
-            let inlineFeed = kind == .feed && family == "inline" && state == "idle"
-            guard allCaptures || inlineFeed else { continue }
-            if inlineFeed {
-              let text = try renderedText(in: face)
-              XCTAssertTrue(
-                text.filter { !$0.isWhitespace }.contains("2h5minago"), "\(mode): \(text)")
-            }
-            let attachment = XCTAttachment(screenshot: face.screenshot())
-            let captureState = state == "none" ? "no-estimate" : state
-            attachment.name = "widget-face-lock-\(kind.rawValue)-\(family)-\(captureState)-\(mode)"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-          }
+    for (composition, mode) in [
+      ("gallery", "light"), ("gallery", "dark"),
+      ("placed", "light"), ("placed", "dark"), ("placed", "ax5"),
+    ] {
+      app.terminate()
+      app.launchArguments =
+        ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+        + lockWidgetArguments(mode: mode, composition: composition)
+      if mode == "ax5" {
+        app.launchArguments += [
+          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+      }
+      app.launch()
+      let frame = element("widget-lock-\(composition)", in: app)
+      XCTAssertTrue(frame.waitForExistence(timeout: Self.busyTimeout))
+      for (state, label) in lockLabels(composition) {
+        let face = element(LockEstimateFixture.faceID(state), in: app)
+        let spoken = LockEstimateFixture.spokenLabels(in: face)
+        if spoken != [label] {
+          mismatches.append("\(composition)-\(mode)-\(state): \(spoken)")
         }
       }
+      let attachment = XCTAttachment(screenshot: frame.screenshot())
+      attachment.name = "widget-face-lock-\(composition)-\(mode)"
+      attachment.lifetime = .keepAlways
+      add(attachment)
     }
     XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
+  }
+
+  @MainActor
+  private func lockLabels(_ composition: String) -> [(String, String)] {
+    let idle = LockEstimateFixture.ahead.spokenLabel
+    if composition == "placed" { return [("placed-estimate", idle)] }
+    let prefix = "Next feed estimate. "
+    return [
+      ("gallery-estimate", idle),
+      ("gallery-detail", idle),
+      ("ahead", prefix + "Last feed 1 hour 48 minutes ago. Estimated feed at 12:58 PM."),
+      ("past", prefix + "Last feed 3 hours 15 minutes ago. Estimated feed at 5:10 PM."),
+      ("running", LockEstimateFixture.running.spokenLabel),
+      ("none", LockEstimateFixture.none.spokenLabel),
+      ("first-use", prefix + "No feed logged. No estimate."),
+      ("old", prefix + "Last feed 14 hours 20 minutes ago. Estimated feed at 5:10 PM."),
+      ("practice", LockEstimateFixture.practice.spokenLabel),
+      ("unavailable", LockEstimateFixture.unavailable.spokenLabel),
+    ]
   }
 }
 

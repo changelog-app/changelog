@@ -20,10 +20,7 @@ enum CareWidgetFile {
 
   private static let selectionLock = NSLock()
   static let kind = "ChangelogCareTimes"
-  static let lastFeedKind = "ChangelogLastFeed"
-  static let lastDiaperKind = "ChangelogLastDiaper"
   static let nextFeedKind = "ChangelogNextFeed"
-  static let careKinds: Set<String> = [kind, lastFeedKind, lastDiaperKind, nextFeedKind]
   static let quickLogKind = "ChangelogQuickLog"
   static let todayURL = URL(string: "changelog://today")!
   static var container: URL? {

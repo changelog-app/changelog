@@ -2,10 +2,8 @@ import Testing
 import WidgetKit
 
 struct CareWidgetPrivacyTests {
-  @Test func accessoryTimesStayVisible() {
-    for family: WidgetFamily in [.accessoryCircular, .accessoryRectangular, .accessoryInline] {
-      #expect(!CareWidgetPrivacy.redacts(family))
-    }
+  @Test func rectangularTimesStayVisible() {
+    #expect(!CareWidgetPrivacy.redacts(.accessoryRectangular))
   }
 
   @Test func homeAndStandByStaySensitive() {
