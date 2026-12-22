@@ -11,7 +11,7 @@ import json
 import os
 import re
 
-from .watchdog import BOT_ID, api, read, write_json
+from .watchdog import BOT_ID, GitHubOperationError, api, read, write_json
 
 STATUS, SHARDS = 147, ("ci-ios-test", "ci-ios-screens")
 CASE = re.compile(r"Test Case '-\[[\w.]+ (\w+)\]' (started|failed|passed)(?: \(([\d.]+) seconds\))?")
@@ -46,8 +46,13 @@ def collect(repo, now):
         for job in api(f"repos/{repo}/actions/runs/{int(run['id'])}/jobs?filter=all&per_page=100")["jobs"]:
             if job["name"] not in SHARDS or not job.get("runner_name") or job["conclusion"] not in ("success", "failure", "cancelled"):
                 continue
+            try:
+                log = read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{int(job['id'])}/logs")
+            except GitHubOperationError as error:
+                if str(error) != "HTTP 404":
+                    raise
+                continue  # A job cancelled early can have no log (run 51004991336, 12-22 reopen).
             jobs += 1
-            log = read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{int(job['id'])}/logs")
             rows += [{"test": test, "mode": mode(test), "seconds": seconds, "site": site, "sha": run["head_sha"][:7],
                       "run": run["id"], "event": run["event"]} for test, seconds, site in attempts(log)]
     return rows, jobs

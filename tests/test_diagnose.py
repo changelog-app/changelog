@@ -32,6 +32,9 @@ class DiagnoseTests(unittest.TestCase):
             ([core, ios | {"conclusion": "failure"}], False),
             ([core], False),
             ([core, ios | {"app": {"id": 99}}], False),  # Same name, other app: not CI.
+            # #553 1e94dfb 2026-12-22: a close/reopen leaves old suites' red runs; the newest run per check decides.
+            ([core, ios | {"id": 1, "conclusion": "failure"}, ios | {"id": 2}], True),
+            ([core, ios | {"id": 2, "status": "in_progress", "conclusion": None}, ios | {"id": 1}], False),
         ):
             with self.subTest(runs=runs), patch.object(d, "read", return_value=json.dumps([{"check_runs": runs}])):
                 self.assertEqual(d.green(REPO, HEAD), green)
