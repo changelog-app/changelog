@@ -9,6 +9,7 @@ from scripts.factory import admission as a
 from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
 
 REVIEW_GATE = a.review_gate
+CHECK_RUNS = a.check_runs
 REQUEST_MARK = "<!-- factory-review-requested:v1:" + "a" * 40 + " -->"
 
 
@@ -529,6 +530,21 @@ class AdmissionTests(unittest.TestCase):
                 self.writes.clear()
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, ["enqueue"] if expected is None else [])
+
+    def test_green_reads_the_newest_run_per_check_across_reopened_suites(self):
+        # #553 1e94dfb 2026-12-22: a close/reopen left 3 suites; filter=latest kept the old failed and cancelled ci-ios.
+        rules = [{"context": "ci-core", "integration_id": 15368}, {"context": "ci-ios", "integration_id": 15368}]
+        checks = [{"state": "SUCCESS", "name": "ci-core"}, {"state": "SUCCESS", "name": "ci-ios"}]
+        def run(i, name, conclusion="success", status="completed"):
+            return {"id": i, "name": name, "status": status, "conclusion": conclusion, "app": {"id": 15368}}
+        stale = [run(1, "ci-ios", "failure"), run(2, "ci-ios", "cancelled"), run(3, "ci-core", "failure")]
+        for latest, green in (([run(4, "ci-ios"), run(5, "ci-core")], True),
+                              ([run(4, "ci-ios", None, "in_progress"), run(5, "ci-core")], False)):  # Newer run open.
+            runs = [*latest, *stale]
+            page = json.dumps([{"total_count": len(runs), "check_runs": runs}])
+            with self.subTest(green=green), patch.object(a, "check_runs", CHECK_RUNS), \
+                    patch.object(a, "gh", return_value=page):
+                self.assertEqual(a.green(self.head, rules, checks), green)
 
     def test_rechecks_draft_and_base_between_ready_and_enqueue(self):
         self.p.update(draft=True, assignees=[{"id": 198982749}])

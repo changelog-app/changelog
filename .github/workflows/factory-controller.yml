@@ -649,10 +649,21 @@ jobs:
               return [mark(r) for r in runs]
 
 
+          def head_runs(repo, head):
+              """Newest check run per (name, app) on `head` across suites, as GitHub judges required checks: a
+              close/reopen keeps the old suites' red runs (#553, #549 2026-12-22); `filter=latest` is per suite."""
+              latest = {}
+              for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100"):
+                  for r in page["check_runs"]:
+                      key = (r["name"], r["app"]["id"])
+                      if key not in latest or positive(r["id"]) > positive(latest[key]["id"]):
+                          latest[key] = r
+              return list(latest.values())
+
+
           def detail(repo, head, sent):
               """Failed required jobs and their first failure annotations, so Copilot starts from the real error (#253)."""
-              runs = timeouts(repo, [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
-                                     for r in page["check_runs"]])
+              runs = timeouts(repo, head_runs(repo, head))
               # The required ci-ios gate only mirrors its shards; name the shard that failed (coordinator 2026-12-16).
               failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens")
                                and r["status"] == "completed" and r["conclusion"] in FAILED), key=lambda r: r["name"])
@@ -788,8 +799,7 @@ jobs:
 
           def ci_state(repo, head, names=("ci-core", "ci-ios-test", "ci-ios-screens")):
               """running (ci-core absent or a named required job open), red, or done for this head's latest named jobs."""
-              runs = timeouts(repo, [r for page in api_pages(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100")
-                                     for r in page["check_runs"]])
+              runs = timeouts(repo, head_runs(repo, head))
               jobs = [r for r in runs if r["app"]["id"] == 15368 and r["name"] in names]
               if not any(r["name"] == "ci-core" for r in jobs) or any(r["status"] != "completed" for r in jobs):
                   return "running"
@@ -903,8 +913,7 @@ jobs:
                   if (not eligible(p, repo, allowed) or p["number"] != n or p["head"]["sha"] != head
                           or p["base"]["sha"] != base or p["labels"] != pr["labels"]):
                       return None
-                  runs = timeouts(repo, [r for page in api_pages(f"{root}/commits/{head}/check-runs?filter=latest&per_page=100")
-                                         for r in page["check_runs"]])
+                  runs = timeouts(repo, head_runs(repo, head))
                   return problem(p, runs, queue(repo, n, head))
               reason = evidence()
               if not reason or (reason != CONFLICT and sent is None):

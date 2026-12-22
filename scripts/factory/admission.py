@@ -12,6 +12,7 @@ from scripts import ci_paths
 
 from . import design, review
 from .owner_identity import is_owner
+from .watchdog import newest
 
 
 holds = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected",
@@ -65,7 +66,7 @@ def check_runs(head):
     if (len(runs) != pages[0]["total_count"] or any(type(c["id"]) is not int or c["id"] < 1 for c in runs)
             or len({c["id"] for c in runs}) != len(runs)):
         raise ValueError("Incomplete check run pages")
-    return runs
+    return newest(runs)
 
 # Owner 2026-12-15: ci-ios skips on PRs and merge groups touching no app, test or build path (scripts/ci_paths.py).
 SKIPPABLE = {"ci-ios"}

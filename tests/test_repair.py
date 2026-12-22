@@ -54,6 +54,20 @@ class RepairTests(unittest.TestCase):
         self.worker["repair"](pr, REPO, [], 17, "synthetic")
         self.assertEqual(len(comments), 2)
 
+    def test_ci_state_and_detail_read_the_newest_run_per_check_across_suites(self):
+        # #553 1e94dfb 2026-12-22: a close/reopen left red runs in old suites beside the green one.
+        def run(i, name, status="completed", conclusion="success"):
+            return {"id": i, "name": name, "app": {"id": 15368}, "head_sha": HEAD, "status": status,
+                    "conclusion": conclusion}
+        new = [run(4, "ci-core"), run(5, "ci-ios-test")]
+        pages = [{"check_runs": new}, {"check_runs": [run(1, "ci-core", conclusion="failure"),
+                                                      run(2, "ci-ios-test", conclusion="failure")]}]
+        self.worker.update(api_pages=lambda _: pages, api=lambda *_, **__: [])
+        self.assertEqual(self.worker["ci_state"](REPO, HEAD), "done")
+        self.assertEqual(self.worker["detail"](REPO, HEAD, set()), "")
+        new[1] = run(6, "ci-ios-test", "in_progress", None)  # A newer run still open blocks.
+        self.assertEqual(self.worker["ci_state"](REPO, HEAD), "running")
+
     def test_one_post_per_head_two_per_pr_then_park_and_no_post_after_halt_or_session_start(self):
         comments, timeline = [], []
         red = PR | {"mergeable_state": "clean"}

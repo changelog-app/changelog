@@ -44,6 +44,17 @@ def failure(stderr):
     return GitHubOperationError(match[0] if match else "GitHub API request failed")
 
 
+def newest(runs):
+    """Newest check run per (name, app) across check suites, as GitHub judges a required check. `filter=latest` only
+    dedups within a suite: a close/reopen keeps the old suites' red runs on the same head (#553, #549 2026-12-22)."""
+    latest = {}
+    for r in runs:
+        key = (r["name"], r["app"]["id"])
+        if key not in latest or r["id"] > latest[key]["id"]:
+            latest[key] = r
+    return list(latest.values())
+
+
 def read(*args):
     """GET with bounded backoff on rate limits and server errors only."""
     for delay in READ_DELAYS:

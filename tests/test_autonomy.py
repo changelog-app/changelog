@@ -481,9 +481,12 @@ class FirstAttemptTests(unittest.TestCase):
         run = {"id": 9, "head_sha": "a" * 40, "event": "pull_request"}
         jobs = [{"id": 1, "name": "ci-ios-screens", "runner_name": "r", "conclusion": "success"},
                 {"id": 2, "name": "ci-ios-test", "runner_name": "", "conclusion": "cancelled"},  # Never got a runner.
-                {"id": 3, "name": "ci-core", "runner_name": "r", "conclusion": "success"}]
-        logs = []
+                {"id": 3, "name": "ci-core", "runner_name": "r", "conclusion": "success"},
+                {"id": 4, "name": "ci-ios-test", "runner_name": "r", "conclusion": "cancelled"}]  # Log 404 (run 51004991336).
+        logs, missing = [], flakes.GitHubOperationError("HTTP 404")
         def read(*args):
+            if "/jobs/4/logs" in args[-1]:
+                raise missing
             if "/logs" in args[-1]:
                 logs.append(args[-1])
                 return self.LOG
@@ -492,6 +495,10 @@ class FirstAttemptTests(unittest.TestCase):
         with patch.object(flakes, "read", read), patch.object(flakes, "api", return_value={"jobs": jobs}):
             rows, count = flakes.collect("example/changelog", datetime(2026, 12, 19, tzinfo=timezone.utc))
         self.assertEqual((count, logs), (1, ["repos/example/changelog/actions/jobs/1/logs"]))
+        missing = flakes.GitHubOperationError("HTTP 500")  # Only a missing log is skipped.
+        with patch.object(flakes, "read", read), patch.object(flakes, "api", return_value={"jobs": jobs}), \
+                self.assertRaises(flakes.GitHubOperationError):
+            flakes.collect("example/changelog", datetime(2026, 12, 19, tzinfo=timezone.utc))
         self.assertEqual(rows[0] | {"seconds": 0}, {"test": "testSyntheticQuickLogDark", "mode": "dark", "seconds": 0,
                          "site": "TodayLayoutEvidence.swift:100", "sha": "aaaaaaa", "run": 9, "event": "pull_request"})
         self.assertEqual(flakes.line(rows + rows[:1], 3, "2026-12-19"), (
