@@ -16,13 +16,21 @@ struct RadialOverlay: View {
     #endif
   }
 
+  private var exposesPreview: Bool {
+    #if DEBUG && targetEnvironment(simulator)
+      radial.presentation == nil && radial.qaPreview != nil
+    #else
+      false
+    #endif
+  }
+
   var body: some View {
     GeometryReader { geometry in
       surface(in: geometry.frame(in: .global))
     }
     .animation(openCloseAnimation, value: presentation != nil)
     .allowsHitTesting(false)
-    .accessibilityHidden(true)
+    .accessibilityHidden(!exposesPreview)
     .sensoryFeedback(.impact(weight: .medium), trigger: radial.openings)
     .sensoryFeedback(.selection, trigger: radial.ticks)
     #if DEBUG && targetEnvironment(simulator)
@@ -30,10 +38,21 @@ struct RadialOverlay: View {
         if radial.presentation == nil, let state = radial.qaPreview {
           Text(state.slot.name).font(.system(size: 1)).foregroundStyle(.clear)
           .accessibilityIdentifier("qaRadialRing")
+          .accessibilityValue(previewGeometry(state))
         }
       }
     #endif
   }
+
+  #if DEBUG && targetEnvironment(simulator)
+    private func previewGeometry(_ state: RadialInteraction.Presentation) -> String {
+      let frame = state.faceFrame
+      let origin = state.layout.origin
+      let lanes = heldLanes(state)
+      return "hub=\(origin); face=\(frame); label=\(String(describing: lanes.label)); "
+        + "glyph=\(String(describing: lanes.glyph))"
+    }
+  #endif
 
   private func surface(in frame: CGRect) -> some View {
     let offset = CGPoint(x: -frame.minX, y: -frame.minY)
@@ -71,14 +90,31 @@ struct RadialOverlay: View {
   }
 
   private func heldButton(_ state: RadialInteraction.Presentation, offset: CGPoint) -> some View {
-    state.face
+    let frame = state.faceFrame
+    var face = state.face
+    face.held = heldLanes(state)
+    return
+      face
+      .frame(width: frame.width, height: frame.height)
       .modifier(PebblePressSurface(stop: state.slot.isStop, pressed: true))
-      .frame(width: state.faceFrame.width, height: state.faceFrame.height)
-      .position(x: state.faceFrame.midX + offset.x, y: state.faceFrame.midY + offset.y)
+      .position(x: frame.midX + offset.x, y: frame.midY + offset.y)
+  }
+
+  private func heldLanes(_ state: RadialInteraction.Presentation) -> SlotFace.HeldLanes {
+    let width = state.faceFrame.width
+    let touchX = state.layout.origin.x - state.faceFrame.minX
+    let radius = state.layout.hubRadius
+    return SlotFace.HeldLanes(
+      label: RadialLayout.heldLabelLane(
+        faceWidth: width, hubX: touchX, hubRadius: radius, inset: 8),
+      glyph: RadialLayout.heldLabelLane(
+        faceWidth: width, hubX: touchX, hubRadius: radius, inset: 2, minimumWidth: 0))
   }
 }
 
 private struct RadialFan: View {
+  static let hubOutlineRadius: CGFloat = 28
+
   let state: RadialInteraction.Presentation
   let offset: CGPoint
   let frame: CGRect
@@ -213,12 +249,15 @@ private struct RadialFan: View {
           .foregroundStyle(palette.textPrimary)
           .frame(width: 44, height: 44)
           .pebbleRaised(radius: 22)
+          .accessibilityLabel("Cancel")
+          .accessibilityIdentifier("radialCancelHub")
       } else {
         Circle()
           .stroke(
             palette.textSecondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 4])
           )
-          .frame(width: 56 * scale, height: 56 * scale)
+          .frame(
+            width: 2 * Self.hubOutlineRadius * scale, height: 2 * Self.hubOutlineRadius * scale)
       }
     }
     .position(origin)

@@ -166,7 +166,10 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 
 - **Selection without circles:** the filled segment plus a heavier, larger label. Night tells active from locked by fill vs outline, not colour (`runBar` and `textPrimary` are both amber).
 - **Scrim:** full screen, `radialScrim`. Content under it reads at about 1.1:1.
-- **Held button:** redrawn above the scrim, pressed style (§4).
+- **Held button:** pressed face above the scrim (§4). Content moves to the
+  wider lane beside the hub. Try glyph and label, then label alone, then two
+  lines, then glyph alone. No truncation or text shrinking. Hub stays at
+  touch-down. Spoken button label stays unchanged.
 - **No shadows** on the arcs, in any palette.
 - **Readout:** raised capsule, min 44 tall, centred, 14 above the top of the visible rings. Text only: `headline` "Wet diaper" + `textSecondary` " · 15 min ago". AX sizes wrap, capped at AX3, and the readout goes under the rings when they open down.
 - **No finger marker** in the shipped UI; the finger covers the touch point.
@@ -432,9 +435,10 @@ Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15min ago"
 
 - **QA tour:** `QATour/steps/radial.json` registers ring flows, hub cancel and Undo
   for backdated entries and open starts. XCUITest drives the ring with
-  `XCUICoordinate.press(forDuration: 0.5, thenDragTo:)`. Today PR tests also
-  cover Bottle and Stop nursing release and capture their first rings in light
-  and night. Sheets are a separate phase.
+  `XCUICoordinate.press(forDuration: 0.5, thenDragTo:)`. Held-label steps
+  capture Diaper in light and night. Stop steps still test release. Today PR
+  tests check edge and centered holds for all six buttons at Large and XXXL
+  in light and night. Stop shots use backdated starts on the live clock.
 - **Tests:** placement is pure geometry. Unit-test 3.3 with the four default origins, one full-width origin and an AX origin. Hit testing: hub, each zone, the 106/114 hysteresis, the end slop. Layout: 5.1 for every hidden set and a custom order.
 - **Identifiers:** `radialSegment.<kind>.<value>` (`radialSegment.diaper.wet`, `radialSegment.time.15`), `radialReadout`, `whenStepper`, `whenEarlier`, `whenLater`, `menuEarlier`, `logAnything`, `logPicker.<kind>`, `bannerUndo`, `bannerEdit`.
 - **ADR:** none for the UI. D15 keeps ADR 0002 unchanged.

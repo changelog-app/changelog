@@ -10,6 +10,23 @@ import Testing
 struct RadialLayoutTests {
   private let safeFrame = CGRect(x: 8, y: 104, width: 386, height: 684)
 
+  @Test(arguments: [
+    (180.0, 156.0, 34.0, 8.0...114.0),
+    (180.0, 24.0, 34.0, 66.0...172.0),
+    (180.0, 90.0, 34.0, 8.0...48.0),
+    (220.0, 110.0, 48.0, 8.0...54.0),
+  ])
+  func heldLabelLane(width: Double, hubX: Double, radius: Double, expected: ClosedRange<Double>) {
+    let lane = RadialLayout.heldLabelLane(
+      faceWidth: width, hubX: hubX, hubRadius: radius, inset: 8)
+    #expect(lane == CGFloat(expected.lowerBound)...CGFloat(expected.upperBound))
+  }
+
+  @Test func noHeldLabelLaneWhenHubCoversFace() {
+    #expect(RadialLayout.heldLabelLane(faceWidth: 60, hubX: 30, hubRadius: 34, inset: 8) == nil)
+    #expect(RadialLayout.heldLabelLane(faceWidth: 180, hubX: 90, hubRadius: 48, inset: 8) == nil)
+  }
+
   @Test(arguments: [(104, 722, 3), (298, 722, 4), (104, 765, 3), (298, 765, 3), (201, 765, 3)])
   func dockedFansFitAndKeepScreenOrder(originX: Int, originY: Int, count: Int) throws {
     let layout = try #require(
