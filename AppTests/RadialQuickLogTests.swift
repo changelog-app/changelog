@@ -5,6 +5,53 @@ import Testing
 
 @MainActor
 struct RadialQuickLogTests {
+  @Test func bottleShortcutOverridesRestorePerUnitWithTimeRingOff() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = ShortcutSettings(defaults: defaults)
+    settings.setBottleAmounts([90, 130, 170], in: .milliliters)
+    settings.setBottleAmounts([5, 2.5, 4], in: .fluidOunces)
+    let reloaded = ShortcutSettings(defaults: defaults)
+    reloaded.ringEnabled = false
+    #expect(reloaded.bottleAmounts(in: .milliliters) == "90.0,130.0,170.0")
+    #expect(reloaded.bottleAmounts(in: .fluidOunces) == "2.5,4.0,5.0")
+    reloaded.setBottleAmounts([], in: .fluidOunces)
+    #expect(reloaded.bottleAmounts(in: .fluidOunces).isEmpty)
+    #expect(!reloaded.bottleAmounts(in: .milliliters).isEmpty)
+  }
+
+  @Test func bottleChoicesUseLatestCareTimeAndExcludeDisabledActions() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = QuickLogStore(
+      journal: Journal(url: directory.appending(path: "events.jsonl")), publisher: .discarding)
+    await store.refresh()
+    let now = Date.now - 60
+    let slot = RadialSlot.bottle
+    func choices() -> [RadialSlot.Choice] {
+      slot.choices(store: store, unit: .fluidOunces, times: [15])
+    }
+
+    #expect(choices().map(\.label) == ["2.5", "3", "3.5"])
+    let full = Volume(value: 16, unit: .fluidOunces)
+    let older = Volume(value: 4, unit: .fluidOunces)
+    try #require(
+      await store.save(CareEvent(date: now, kind: .bottle(amount: full, milk: .formula))))
+    try #require(await store.save(CareEvent(date: now - 900, kind: .bottle(amount: older))))
+    let capped = choices()
+    #expect(capped.map(\.label) == ["15.5", "16", "More"])
+    #expect(capped.map(\.lastUsed) == [false, true, false])
+    #expect(capped.last?.limit == "Maximum is 16 fl oz")
+    let actions = slot.accessibleChoices(capped, store: store, times: [15])
+    #expect(actions.count == 4)
+    #expect(actions.map(\.title).contains("Log 15.5 fluid ounces, formula, 15 minutes ago"))
+
+    try #require(await store.save(CareEvent(date: now + 30, kind: .bottle(amount: nil))))
+    #expect(choices().map(\.label) == ["2.5", "3", "3.5"])
+    #expect(choices().allSatisfy { !$0.lastUsed })
+  }
+
   @Test func undoBackdatedNursingStartThenStartAndStopWithTap() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

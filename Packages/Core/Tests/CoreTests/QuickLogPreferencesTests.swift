@@ -57,6 +57,14 @@ struct QuickLogPreferencesTests {
     #expect(TimeShortcutPreferences(stored: stored).minutes == [5, 15, 30])
   }
 
+  @Test func customMinutesRoundTrip() {
+    var preferences = TimeShortcutPreferences()
+    preferences.replace(at: 0, with: 37)
+    #expect(TimeShortcutPreferences(stored: preferences.stored).minutes == [15, 30, 37])
+    preferences.replace(at: 0, with: 121)
+    #expect(preferences.minutes == [15, 30, 37])
+  }
+
   @Test func activeSessionsHoldDrawerPreferencesUntilBothEnd() {
     let initial = LogButtonPreferences()
     let changed = LogButtonPreferences(order: [.pump, .nursing], hidden: [.bottle])

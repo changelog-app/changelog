@@ -173,6 +173,8 @@ struct AccountJournalFilesTests {
     group.set("keep", forKey: "otherGroupPreference")
     local.set("1,2,5", forKey: LogButtonDefaults.shortcutKey)
     local.set(false, forKey: LogButtonDefaults.ringKey)
+    local.set("80,100,120", forKey: LogButtonDefaults.bottleMillilitersKey)
+    local.set("2.5,4,5", forKey: LogButtonDefaults.bottleOuncesKey)
     local.set("night", forKey: "otherPreference")
     let files = AccountJournalFiles(directory: directory) {
       try AccountJournalFiles.removeLegacyNursingFlag(in: UserDefaults(suiteName: groupName))
@@ -187,6 +189,8 @@ struct AccountJournalFilesTests {
     #expect(group.string(forKey: "otherGroupPreference") == "keep")
     #expect((local.object(forKey: LogButtonDefaults.shortcutKey) == nil) == erase)
     #expect((local.object(forKey: LogButtonDefaults.ringKey) == nil) == erase)
+    #expect((local.object(forKey: LogButtonDefaults.bottleMillilitersKey) == nil) == erase)
+    #expect((local.object(forKey: LogButtonDefaults.bottleOuncesKey) == nil) == erase)
     #expect(local.string(forKey: "otherPreference") == "night")
   }
 }

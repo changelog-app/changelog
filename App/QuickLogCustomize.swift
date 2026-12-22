@@ -4,6 +4,8 @@ import WidgetKit
 
 struct QuickLogCustomize: View {
   @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = Data()
+  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
+  @Environment(\.locale) private var locale
   private var shortcuts = ShortcutSettings()
 
   var body: some View {
@@ -18,7 +20,28 @@ struct QuickLogCustomize: View {
       }
       .accessibilityValue(timeSubtitle)
       .accessibilityIdentifier("settingsTimeShortcuts")
+      NavigationLink {
+        BottleShortcutsSettings(unit: unit)
+      } label: {
+        SettingsRow(
+          title: "Bottle amount shortcuts", symbol: "", subtitle: bottleSubtitle,
+          stackTrailing: true, image: Image("glyph-bottle")
+        ) { SettingsChevron() }
+      }
+      .buttonStyle(PebbleButtonStyle(drawsSurface: false))
+      .accessibilityLabel("Bottle amount shortcuts")
+      .accessibilityValue(bottleSubtitle)
+      .accessibilityIdentifier("settingsBottleShortcuts")
     }
+  }
+
+  private var bottleSubtitle: String {
+    let stored = shortcuts.bottleAmounts(in: unit)
+    let maximum = SheetVolume.maximum(for: unit)
+    guard let amounts = BottleAmountRing.customValues(stored, unit: unit, maximum: maximum)
+    else { return "Based on last bottle" }
+    let values = amounts.map { $0.formatted(.number.locale(locale)) }.joined(separator: ", ")
+    return "\(values) \(unit.displayName)"
   }
 
   private var timeSubtitle: String {
@@ -26,6 +49,75 @@ struct QuickLogCustomize: View {
     let values = shortcuts.value.minutes
     let text = values.map(DurationText.spoken(minutes:)).joined(separator: ", ")
     return "\(text) ago. Ring on."
+  }
+}
+
+private struct BottleShortcutsSettings: View {
+  let unit: VolumeUnit
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.locale) private var locale
+  @Environment(\.pebblePalette) private var palette
+  @State private var fields = ["", "", ""]
+  private var shortcuts = ShortcutSettings()
+
+  private var values: [Double]? {
+    let amounts = fields.compactMap {
+      SheetVolume.parse($0, unit: unit, locale: locale).volume?.value
+    }
+    return BottleAmountRing.customValues(
+      amounts, unit: unit, maximum: SheetVolume.maximum(for: unit))
+  }
+
+  var body: some View {
+    CustomizePage(title: "Bottle amount shortcuts") {
+      SettingsTray(title: "Amounts (\(unit.displayName))") {
+        ForEach(fields.indices, id: \.self) { index in
+          SettingsRow(
+            title: "Shortcut \(index + 1)", symbol: "", stackTrailing: true,
+            chipText: String(index + 1)
+          ) {
+            TextField("Amount", text: $fields[index])
+              .keyboardType(unit == .milliliters ? .numberPad : .decimalPad)
+              .font(Pebble.TypeStyle.pillLabel)
+              .foregroundStyle(palette.textPrimary)
+              .frame(minHeight: Pebble.Size.minTapTarget)
+              .accessibilityLabel("Shortcut \(index + 1), \(unit.displayName)")
+              .accessibilityIdentifier("bottleShortcut\(index + 1)")
+          }
+        }
+      }
+      SettingsFootnote {
+        let maximum = SheetVolume.maximum(for: unit)
+        Text("Enter three different amounts, up to \(maximum) \(unit.displayName).")
+        if unit == .milliliters {
+          Text("Use whole milliliters. The ring shows them smallest first.")
+        } else {
+          Text("Use up to one decimal place. The ring shows them smallest first.")
+        }
+      }
+      SettingsTray(title: "Use shortcuts") {
+        settingsButton("Use last bottle", symbol: "arrow.counterclockwise") {
+          shortcuts.setBottleAmounts([], in: unit)
+          dismiss()
+        }
+        settingsButton("Save shortcuts", symbol: "checkmark") {
+          guard let values else { return }
+          shortcuts.setBottleAmounts(values, in: unit)
+          dismiss()
+        }
+        .disabled(values == nil)
+        .accessibilityIdentifier("saveBottleShortcuts")
+      }
+    }
+    .onAppear {
+      let ring = BottleAmountRing(
+        last: nil, unit: unit, maximum: SheetVolume.maximum(for: unit),
+        stored: shortcuts.bottleAmounts(in: unit))
+      fields = ring.values.map { amount in
+        amount.map { SheetVolume.text(Volume(value: $0, unit: unit), in: unit, locale: locale) }
+          ?? ""
+      }
+    }
   }
 }
 
@@ -142,6 +234,19 @@ private struct LogButtonsSettings: View {
 private struct TimeShortcutsSettings: View {
   private var shortcuts = ShortcutSettings()
   @Environment(\.pebblePalette) private var palette
+  @State private var editing: Int?
+  @State private var customMinutes = ""
+  @State private var showsCustomMinutes = false
+
+  private var validMinutes: Int? {
+    guard let editing, let minutes = Int(customMinutes),
+      TimeShortcutPreferences.allowedMinutes.contains(minutes),
+      !shortcuts.value.minutes.enumerated().contains(where: {
+        $0.offset != editing && $0.element == minutes
+      })
+    else { return nil }
+    return minutes
+  }
 
   var body: some View {
     CustomizePage(title: "Time shortcuts") {
@@ -169,6 +274,33 @@ private struct TimeShortcutsSettings: View {
         .accessibilityIdentifier("timeRingEnabled")
       }
     }
+    .sheet(isPresented: $showsCustomMinutes) {
+      NavigationStack {
+        CustomizePage(title: "Custom time shortcut") {
+          SettingsTray(title: "Minutes ago") {
+            SettingsRow(title: "Minutes", symbol: "clock", stackTrailing: true) {
+              TextField("Minutes", text: $customMinutes)
+                .keyboardType(.numberPad)
+                .frame(minHeight: Pebble.Size.minTapTarget)
+            }
+          }
+          SettingsFootnote { Text("Enter 1 to 120 minutes. Each shortcut must be different.") }
+        }
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") { showsCustomMinutes = false }
+          }
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Save") {
+              guard let editing, let validMinutes else { return }
+              shortcuts.replace(at: editing, with: validMinutes)
+              showsCustomMinutes = false
+            }
+            .disabled(validMinutes == nil)
+          }
+        }
+      }
+    }
   }
 
   private func shortcut(_ index: Int) -> some View {
@@ -179,7 +311,7 @@ private struct TimeShortcutsSettings: View {
       chipText: String(index + 1)
     ) {
       Menu {
-        ForEach(TimeShortcutPreferences.options, id: \.self) { value in
+        ForEach(Set(TimeShortcutPreferences.options + [current]).sorted(), id: \.self) { value in
           Button {
             shortcuts.replace(at: index, with: value)
           } label: {
@@ -191,6 +323,11 @@ private struct TimeShortcutsSettings: View {
           }
           .accessibilityLabel(DurationText.spoken(minutes: value))
           .disabled(value != current && shortcuts.value.minutes.contains(value))
+        }
+        Button("Custom…") {
+          editing = index
+          customMinutes = String(current)
+          showsCustomMinutes = true
         }
       } label: {
         HStack(spacing: 6) {
@@ -219,6 +356,7 @@ private struct CustomizePage<Content: View>: View {
         .padding(Pebble.Spacing.screenMargin)
     }
     .background { PebbleBackground() }
+    .scrollDismissesKeyboard(.interactively)
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
     .pebbleInlineTitleColor()
