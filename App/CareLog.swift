@@ -99,7 +99,6 @@ struct SnapshotPublisher: Sendable {
 
   let write: @Sendable (WidgetSnapshot) throws -> Void
   var reload: @Sendable () -> Void
-  var publishNursingRunning: @Sendable (Bool) -> Void = { _ in }
   var preferences: @Sendable () -> Preferences = {
     Self.preferences(in: .standard)
   }
@@ -134,8 +133,7 @@ struct SnapshotPublisher: Sendable {
 
   static let live = Self(
     write: { try CareWidgetFile.write($0) },
-    reload: requestReload,
-    publishNursingRunning: NursingRunningFlag.publish)
+    reload: requestReload)
 
   static func reloadNow() {
     reloadWidgets { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
@@ -174,11 +172,11 @@ struct SnapshotPublisher: Sendable {
   }
 
   func publish(_ events: [CareEvent]) {
-    enqueue { writeSummary(Core.Summary(events: events)) }
+    enqueue { writeSnapshot(Core.Summary(events: events), generatedAt: .now) }
   }
 
   func publish(_ summary: Core.Summary) {
-    enqueue { writeSummary(summary) }
+    enqueue { writeSnapshot(summary, generatedAt: .now) }
   }
 
   func republishEstimate(_ summary: Core.Summary, generatedAt: Date) {
@@ -201,12 +199,6 @@ struct SnapshotPublisher: Sendable {
     gate.activeErases.withLock { count in
       if count == 0 { queue.async(execute: write) }
     }
-  }
-
-  private func writeSummary(_ summary: Core.Summary) {
-    guard gate.activeErases.withLock({ $0 == 0 }) else { return }
-    publishNursingRunning(summary.openNursing != nil)
-    writeSnapshot(summary, generatedAt: .now)
   }
 
   private func writeSnapshot(_ summary: Core.Summary, generatedAt: Date) {

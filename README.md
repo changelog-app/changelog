@@ -35,7 +35,6 @@ AI agents, mostly GitHub Copilot, write the code through an automated "factory" 
 Still in progress:
 
 - Sharing one log between two caregivers. Sign in with Apple, in-person QR invites, live sync through Supabase, refreshing the other phone's widgets and the nursing timer on both Lock Screens are built, but they carry practice entries only. Real entries stay on each phone until a two-phone trial passes.
-- Control Center and Action button controls for bottle, nursing and diaper ship in TestFlight builds but still need a check on a locked iPhone.
 
 The [MVP checklist](docs/PRODUCT.md#mvp-checklist) tracks the rest.
 
@@ -88,7 +87,7 @@ To try the app, install it from TestFlight. The [setup steps](docs/OWNER-SETUP.m
 ## Repository map
 
 - [`App/`](App/): SwiftUI app.
-- [`Widgets/`](Widgets/), [`Controls/`](Controls/), [`Shared/`](Shared/): widgets, Live Activity, Control Center controls and the code they share with the app.
+- [`Widgets/`](Widgets/), [`Shared/`](Shared/): widgets, Live Activity and the code they share with the app.
 - [`Packages/Core/`](Packages/Core/): Swift domain package with no dependencies.
 - [`supabase/`](supabase/): database migrations and Edge Functions for caregiver sync.
 - [`scripts/factory/`](scripts/factory/) and [`.github/`](.github/): factory automation, workflows and model pins.

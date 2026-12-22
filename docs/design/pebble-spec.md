@@ -631,7 +631,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 
 ## 16. Behavior rules that affect the design
 
-- **Saving:** the app, Siri, Action button, Control Center and Quick log widget use the same save function. Care times is read-only. Quick log refreshes after verification without a banner. In the app, the banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
+- **Saving:** the app, Siri, App Shortcuts on the Action button and Quick log widget use the same save function. Care times is read-only. Quick log refreshes after verification without a banner. In the app, the banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
 - **Sync states,** always in words:
   - "Synced" (or "All entries synced, 1min ago").
   - "Waiting to sync".
