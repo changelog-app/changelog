@@ -1,11 +1,95 @@
+import AppIntents
+import Core
 import SwiftUI
 import WidgetKit
+
+enum QuickLogSlot: String, AppEnum {
+  case empty, off, bottle, wet, dirty, nursing, pump
+
+  static let typeDisplayRepresentation: TypeDisplayRepresentation = "Quick log button"
+  static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+    .empty: "Empty", .off: "Off", .bottle: "Bottle", .wet: "Wet",
+    .dirty: "Dirty", .nursing: "Nursing", .pump: "Pump",
+  ]
+}
+
+struct QuickLogConfiguration: WidgetConfigurationIntent {
+  static let title: LocalizedStringResource = "Quick log buttons"
+  static let description = IntentDescription(
+    """
+    Empty slots follow Settings. Choose Off to show fewer buttons. \
+    On the small widget, a running timer can replace the last button so you can stop it.
+    """)
+
+  @Parameter(title: "Button 1", default: .empty) var first: QuickLogSlot
+  @Parameter(title: "Button 2", default: .empty) var second: QuickLogSlot
+  @Parameter(title: "Button 3", default: .empty) var third: QuickLogSlot
+  @Parameter(title: "Button 4", default: .empty) var fourth: QuickLogSlot
+  @Parameter(title: "Button 5", default: .empty) var fifth: QuickLogSlot
+
+  static var parameterSummary: some ParameterSummary {
+    When(widgetFamily: .equalTo, .systemSmall) {
+      Summary {
+        \.$first
+        \.$second
+        \.$third
+        \.$fourth
+      }
+    } otherwise: {
+      Summary {
+        \.$first
+        \.$second
+        \.$third
+        \.$fourth
+        \.$fifth
+      }
+    }
+  }
+
+  var slots: [QuickLogWidgetLayout.Slot] {
+    [first, second, third, fourth, fifth].compactMap {
+      QuickLogWidgetLayout.Slot(rawValue: $0.rawValue)
+    }
+  }
+}
+
+struct QuickLogWidgetEntry: TimelineEntry {
+  let care: CareWidgetEntry
+  let slots: [QuickLogWidgetLayout.Slot]
+
+  var date: Date { care.date }
+}
+
+private struct QuickLogWidgetProvider: AppIntentTimelineProvider {
+  typealias Entry = QuickLogWidgetEntry
+  private let care = CareWidgetProvider()
+
+  func placeholder(in context: Context) -> Entry {
+    QuickLogWidgetEntry(care: care.entry(isPreview: true), slots: [])
+  }
+
+  func snapshot(for intent: QuickLogConfiguration, in context: Context) async -> Entry {
+    let entry = await care.refreshedEntry(isPreview: context.isPreview)
+    return QuickLogWidgetEntry(care: entry, slots: intent.slots)
+  }
+
+  func timeline(for intent: QuickLogConfiguration, in context: Context) async -> Timeline<Entry> {
+    let entry = await care.refreshedEntry(isPreview: context.isPreview)
+    let timeline = entry.timeline
+    let slots = intent.slots
+    return Timeline(
+      entries: timeline.entries.map { QuickLogWidgetEntry(care: $0, slots: slots) },
+      policy: timeline.policy)
+  }
+}
 
 struct QuickLogWidget: Widget {
   static let kind = CareWidgetFile.quickLogKind
 
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: Self.kind, provider: CareWidgetProvider()) { entry in
+    AppIntentConfiguration(
+      kind: Self.kind, intent: QuickLogConfiguration.self, provider: QuickLogWidgetProvider()
+    ) { entry in
       QuickLogWidgetView(entry: entry)
     }
     .configurationDisplayName("Quick log")
@@ -17,11 +101,14 @@ struct QuickLogWidget: Widget {
 private struct QuickLogWidgetView: View {
   @Environment(\.widgetFamily) private var family
   @Environment(\.colorScheme) private var colorScheme
-  let entry: CareWidgetEntry
+  let entry: QuickLogWidgetEntry
 
   var body: some View {
     let palette: PebblePalette = colorScheme == .dark ? .dark : .light
-    QuickLogFace(content: entry.content, now: entry.date, family: family, palette: palette)
-      .containerBackground(palette.background, for: .widget)
+    QuickLogFace(
+      content: entry.care.content, now: entry.date, family: family, palette: palette,
+      slots: entry.slots
+    )
+    .containerBackground(palette.background, for: .widget)
   }
 }

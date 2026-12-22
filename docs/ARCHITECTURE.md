@@ -267,8 +267,13 @@ and Practice instead of marks. On device, check vibrant contrast on both wallpap
 one VoiceOver stop, and the order in which ticks and head glyphs drop at large text sizes.
 Check `widget-face-small-redacted-light.png`
 for hidden Home Screen care data.
-Quick log adds 12 fixed-clock captures:
-`widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
+Quick log uses one `AppIntentConfiguration`, with four slots on small and five on medium.
+Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
+the current Today settings and keeps running timers reachable. The snapshot format is unchanged.
+Quick log adds 20 fixed-clock captures:
+`widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
+On device, capture Edit Widget for both sizes in light and dark. Check slot counts,
+order, Empty, Off, and VoiceOver. Check that an installed widget survives upgrade.
 On device, start both timers. Stop each separately. Check both widgets refresh.
 Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
 Verify locked StandBy logging after first unlock and redaction of elapsed time.

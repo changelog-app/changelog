@@ -415,7 +415,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"widget-face-lock-estimate-{family}-{state}-{mode}"
               for family in ("circular", "inline") for state in ("around", "no-estimate") for mode in ("light", "dark")]
     shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
-              for state in ("idle", "running", "both") for mode in ("light", "dark")]
+              for state in ("idle", "running", "both", "two", "four") for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "ax")]
 

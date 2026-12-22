@@ -80,8 +80,26 @@ extension XCTestCase {
 
   enum QuickLogFixture: String, CaseIterable {
     case idle, running, both, practice, unavailable
+    case two, four
+
+    var slots: String? {
+      switch self {
+      case .two: "wet,off,bottle,off,off"
+      case .four: "pump,dirty,nursing,bottle,off"
+      default: nil
+      }
+    }
+
+    @MainActor func observedButtons(in face: XCUIElement) -> [String] {
+      let labels = face.buttons.allElementsBoundByIndex.map(\.label)
+      return slots == nil ? labels.sorted() : labels
+    }
 
     func buttons(for size: HomeSize) -> [String] {
+      if self == .two { return ["Log wet diaper", "Log bottle"] }
+      if self == .four {
+        return ["Start pumping", "Log dirty diaper", "Start nursing", "Log bottle"]
+      }
       if self == .practice || self == .unavailable {
         var titles = ["Nursing", "Bottle", "Wet", "Dirty"]
         if size == .medium { titles.append("Pump") }
@@ -102,7 +120,9 @@ extension XCTestCase {
   }
 
   func quickLogFaceArguments(_ fixture: QuickLogFixture, mode: String) -> [String] {
-    widgetFaceArguments(fixture.rawValue, mode: mode) + ["-qaQuickLogWidget", "YES"]
+    let state = fixture.slots == nil ? fixture.rawValue : QuickLogFixture.idle.rawValue
+    return widgetFaceArguments(state, mode: mode) + ["-qaQuickLogWidget", "YES"]
+      + (fixture.slots.map { ["-qaQuickLogSlots", $0] } ?? [])
   }
 
   enum HomeSize: String, CaseIterable {
