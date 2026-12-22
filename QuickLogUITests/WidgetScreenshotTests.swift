@@ -70,7 +70,7 @@ final class WidgetScreenshotTests: XCTestCase {
     continueAfterFailure = false
     let app = XCUIApplication()
     var mismatches: [String] = []
-    for mode in ["light", "dark", "night", "ax5"] {
+    for mode in ["light", "dark", "ax5"] {
       let allCaptures = mode == "light" || mode == "dark"
       for kind in LockWidgetKind.allCases where allCaptures || kind != .estimate {
         if kind != .diaper {

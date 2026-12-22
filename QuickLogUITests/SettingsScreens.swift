@@ -141,11 +141,16 @@ extension QuickLogScreenshotTests {
 extension QuickLogScreenshotTests {
   @MainActor
   func captureSettings(_ palette: Palette) throws {
+    if palette == .light {
+      for stale in ["on", "automatic"] {
+        try checkOvernightSettings(stale)
+      }
+    }
     let app = try launchOnFreshSimulator(
       palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-nextFeedIntervalMinutes", "0", "-AppleLocale", "en_US",
-        "-qaCustomizeSuite", UUID().uuidString,
+        "-qaCustomizeSuite", UUID().uuidString, "-nightPalette", "on",
       ])
     let gear = app.buttons["settings"]
     XCTAssertTrue(gear.waitForExistence(timeout: 10))
@@ -160,7 +165,7 @@ extension QuickLogScreenshotTests {
 
     gear.tap()
     try captureSettingsSheet(in: app, named: "settings-\(palette.rawValue)", palette: palette)
-    if palette != .dark { try customize(app, palette).forEach(add) }
+    try customize(app, palette).forEach(add)
     try captureAbout(in: app, named: "settings-about-\(palette.rawValue)", palette: palette)
     if palette == .light {
       app.buttons["settingsDone"].tap()
@@ -174,11 +179,24 @@ extension QuickLogScreenshotTests {
       try captureEstimateSettings(in: app, named: "settings-estimate-off-tap-ax5")
     }
     app.terminate()
-    if palette != .dark {
-      try captureAutomatic(palette, state: "learning", time: "5:41 PM")
-      try captureAutomatic(palette, state: "learned", time: "5:11 PM")
-      try captureEstimateDetails(palette)
-    }
+    try captureAutomatic(palette, state: "learning", time: "5:41 PM")
+    try captureAutomatic(palette, state: "learned", time: "5:11 PM")
+    try captureEstimateDetails(palette)
+  }
+
+  @MainActor
+  private func checkOvernightSettings(_ stale: String) throws {
+    let app = try launchOnFreshSimulator(
+      .light,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T03:00", "-nightPalette", stale,
+      ], useJournalHour: true)
+    defer { app.terminate() }
+    tapWhenEnabled(app.buttons["settings"])
+    let scroll = app.scrollViews["settingsScroll"]
+    XCTAssertTrue(scroll.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertFalse(element("nightPalette", in: app).exists)
+    _ = try capture(app, scroll: scroll, named: "3 AM with stale \(stale)", palette: .dark)
   }
 
   @MainActor
@@ -263,6 +281,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
     let scroll = app.scrollViews["settingsScroll"]
     XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+    XCTAssertFalse(element("nightPalette", in: app).exists)
     if focusEstimate {
       XCTAssertTrue(app.switches["estimateEnabled"].isHittable)
     } else {

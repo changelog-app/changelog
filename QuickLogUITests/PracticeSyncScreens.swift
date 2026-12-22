@@ -9,7 +9,7 @@ extension QuickLogScreenshotTests {
     app.terminate()
     app.launchArguments = [
       "-syncPractice", "fake", "-qaJournal", UUID().uuidString, "-qaNow", "2026-01-05T12:00",
-      "-nightPalette", palette == .night ? "on" : "off", "-bottleVolumeUnit", "milliliters",
+      "-bottleVolumeUnit", "milliliters",
       "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
     ]
     if mode == "ax" {
@@ -49,7 +49,7 @@ extension QuickLogScreenshotTests {
     let timelineShot = try capture(
       app, scroll: scroll, named: "timeline-\(mode)-practice", palette: palette)
     var shots = [todayShot, timelineShot]
-    if mode == "light" || mode == "night" {
+    if mode != "ax" {
       app.terminate()
       shots += try captureCaregivers(palette)
     }

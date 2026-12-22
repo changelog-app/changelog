@@ -206,7 +206,7 @@ extension QuickLogScreenshotTests {
         app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-1", palette: palette,
         pinnedTray: mode == "ax")
     ]
-    if mode == "light" || mode == "night" {
+    if mode != "ax" {
       XCTAssertTrue(row("growthRow", labeled: Self.measurement, in: app).isHittable)
       picker.buttons["Imperial"].tap()
       for label in ["Weight 9.26 lb", "Weight 21 lb, Length 9.5 in"] {

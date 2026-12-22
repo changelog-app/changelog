@@ -7,8 +7,8 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func testSharingStatusNight() throws {
-    try captureSharingStatus(.night)
+  func testSharingStatusDark() throws {
+    try captureSharingStatus(.dark)
   }
 
   @MainActor

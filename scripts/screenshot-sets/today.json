@@ -2,9 +2,9 @@
   "area": "Today",
   "tests": [
     "QuickLogScreenshotTests/testTodayLight",
-    "QuickLogScreenshotTests/testTodayNight",
+    "QuickLogScreenshotTests/testTodayDark",
     "QuickLogScreenshotTests/testRadialQuickLogLight",
-    "QuickLogScreenshotTests/testRadialQuickLogNight",
+    "QuickLogScreenshotTests/testRadialQuickLogDark",
     "QuickLogScreenshotTests/testRadialBottleTapAndDrag",
     "QuickLogScreenshotTests/testStopNursingTapAfterRadialCancel",
     "QuickLogScreenshotTests/testBottleSheetHidesWhileInactive"
@@ -34,10 +34,10 @@
     "radial-bottle-large-light", "radial-diaper-large-light", "radial-nursing-large-light",
     "radial-pump-large-light", "radial-stop-nursing-large-light", "radial-stop-pumping-large-light"
   ],
-  "night": [
-    "radial-bottle-night", "radial-diaper-night", "radial-nursing-night", "radial-pump-night",
-    "radial-stop-nursing-night", "radial-stop-pumping-night",
-    "radial-bottle-large-night", "radial-diaper-large-night", "radial-nursing-large-night",
-    "radial-pump-large-night", "radial-stop-nursing-large-night", "radial-stop-pumping-large-night"
+  "dark": [
+    "radial-bottle-dark", "radial-diaper-dark", "radial-nursing-dark", "radial-pump-dark",
+    "radial-stop-nursing-dark", "radial-stop-pumping-dark",
+    "radial-bottle-large-dark", "radial-diaper-large-dark", "radial-nursing-large-dark",
+    "radial-pump-large-dark", "radial-stop-nursing-large-dark", "radial-stop-pumping-large-dark"
   ]
 }
