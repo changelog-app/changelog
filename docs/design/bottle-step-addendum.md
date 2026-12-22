@@ -1,62 +1,78 @@
-# Pebble addendum: Quick log shortcuts
+# Pebble addendum: Bottle amount step
 
-**Approved design: pending.** Round 2 draft after [owner feedback on #572](https://github.com/changelog-app/changelog/issues/572#issuecomment-7968520231).
-Replaces the [round 1](mockups/bottle-step/r1/round.json) proposal. Synthetic examples.
+**Approved design, 2026-12-22.** [Owner approval](https://github.com/changelog-app/changelog/issues/572#issuecomment-7968647949), [round 1, variant 1](https://github.com/changelog-app/changelog/issues/572#issuecomment-7968671752).
+Synthetic examples. Bottle long press only. Keep tap, sheet presets, Pump and widgets unchanged.
 
-<img src="mockups/bottle-step/r2/shortcuts-light.png" width="180" alt="Editable Bottle, Pump and Time values"> <img src="mockups/bottle-step/r2/bottle-light.png" width="180" alt="Bottle ring with 2.5, 4 and 5 fl oz"> <img src="mockups/bottle-step/r2/shortcuts-dark.png" width="180" alt="Dark shortcut editor"> <img src="mockups/bottle-step/r2/bottle-dark.png" width="180" alt="Dark Bottle ring with a 12-minute shortcut">
+<img src="mockups/bottle-step/history-light.png" width="180" alt="120 mL between 90 and 150"> <img src="mockups/bottle-step/step-light.png" width="180" alt="Bottle amount step under Time shortcuts"> <img src="mockups/bottle-step/history-dark.png" width="180" alt="Dark Bottle ring"> <img src="mockups/bottle-step/step-dark.png" width="180" alt="Dark Customize tray">
 
-## A. Which shortcuts can I change?
+## A. Which amount goes in the middle?
 
-**Recommend one editor for all numeric rings.** Proposed [Settings](settings-addendum.md) §§3, 6, 8, 11.
-In Customize, replace “Time shortcuts” with “Quick log shortcuts” below Log buttons.
-Tap to open the sheet. Keep the existing Time ring switch as a separate row directly below the shortcut row.
-Turning it off leaves the saved values intact. Stop still uses the time shortcuts.
+Center the last bottle amount, even between steps. Amends [Quick log](quick-log-addendum.md) §§3.2, 7, 9.
+Read the latest bottle when the hold starts. Freeze amounts, unit, milk and step through release.
+Keep the middle wedge on the usual drag path. A hold alone still cancels in the hub.
 
-| Group | First use | Example after editing |
+- Use the Bottle volume unit. Convert before applying the step. For a compact label, round to whole mL or tenths of a fl oz.
+  Use the local decimal separator and drop trailing zeros. Never snap to a step multiple.
+- No usable amount on that bottle, or no bottle: start at 90 mL or 3 fl oz. No last-used dot.
+  Otherwise mark the middle only if it matches the last amount exactly. Keep the last milk type if known.
+- Clamp the middle to one selected step through 500 mL or 16 fl oz. Subtract and add one step.
+  Clamp each neighbor to the same bounds. If it equals the middle, disable that slot instead of repeating a number.
+  Keep all three positions. Never offer zero.
+- Release writes the displayed amount and unit with the existing milk and time rules. Never change history on a unit switch.
+
+| Last amount | Step | Less / middle / more |
 |---|---|---|
-| Bottle | 60, 90, 120 mL or 2, 3, 4 fl oz | 2.5, 4, 5 fl oz |
-| Pump | 60, 90, 120 mL or 2, 3, 4 fl oz | 1.5, 3, 4 fl oz |
-| Time | 5, 15, 30 minutes ago | 5, 12, 30 minutes ago |
+| 120 mL | 30 mL | 90 / 120 / 150 |
+| None | 30 mL | 60 / 90 / 120 |
+| 95 mL | 15 mL | 80 / 95 / 110 |
+| 4 fl oz | 0.5 fl oz | 3.5 / 4 / 4.5 |
+| None | 1 fl oz | 2 / 3 / 4 |
+| 10 mL | 30 mL | Disabled / 30 / 60, no dot |
+| 490 mL | 30 mL | 460 / 490 / 500 |
+| 16 fl oz | 1 fl oz | 15 / 16 / disabled |
 
-Keep existing time choices on upgrade. Bottle and Pump follow Units › Bottle volume.
-Remember independent sets for each unit on this device. Switching back restores the previous values.
-Leave categorical choices, tap sheets, WHEN and widgets unchanged.
+## B. What happens at a limit?
 
-## B. How do I enter my own values?
+Keep the disabled wedge. Amends Quick log §§3.2, 11.
+Use the existing dashed outline and strike through “Less” or “More”.
+Hover shows “Minimum is 30 mL” or “Maximum is 500 mL”. Substitute the actual bound and unit.
+No time preview, selection tick or save there. Release cancels. Tap Bottle for finer amounts.
 
-**Recommend three number fields per group.** Tap to select the current value. Show the unit beside the group title.
-Use the local decimal separator for fl oz. Keep the focused field visible above the keyboard.
-Next moves through fields in reading order. Done dismisses the keyboard.
+Keep T2 Slim band (§§3.3–3.6): three 46° segments, 10 pt band, 5 pt dot.
+Preview the time ring only for enabled amounts when Time ring is on.
+Drag out to lock the amount and choose a time. Keep the configured shortcuts, default 5/15/30 minutes.
+Keep [Pebble](pebble-spec.md) §§3, 12–14 colors, motion, feedback and readout style.
 
-- Accept 1 to 500 whole mL or 0.1 to 16 fl oz with up to one decimal place.
-  Accept any whole minute from 1 through 120. Require three distinct values within each group.
-- Keep invalid text visible. Explain the first error below its group, e.g. “Enter three different amounts”
-  or “Enter a value from 0.1 to 16 fl oz”. Never silently round or replace an entry.
-- “Save shortcuts” applies all valid groups together and closes. If invalid, focus the first error and save nothing.
-  “Restore defaults” fills the visible fields for review. Close discards unsaved edits, including a reset.
-  Erase this iPhone resets all sets.
+## C. Where does the step live?
 
-## C. What goes in the middle?
+Put the value menu under Time shortcuts. Amends [Settings](settings-addendum.md) §§3, 6, 11 and Quick log §9.
+Customize keeps Log buttons and Time shortcuts first. Insert “Bottle amount step” before any later rows.
+Reuse the Bottle volume chip and §4 whole-row menu with trailing value and paired chevrons.
+Check the current choice. Picking closes the menu and updates the row and next hold immediately.
 
-**Recommend keeping amounts where the user puts them.** Proposed [Quick log](quick-log-addendum.md) §§3.2, 7, 9, 11.
-Read amounts left to right. With 2.5, 4 and 5 fl oz, the middle stays 4 even after logging 5.
-The 5 pt last-used dot moves to 5. No exact match in the current unit or no history: no dot.
-Sort only the time values shortest first on save. Use them on all time rings.
+| Units › Bottle volume | Menu | Default |
+|---|---|---|
+| mL | 10 mL, 15 mL, 30 mL | 30 mL |
+| fl oz | 0.5 fl oz, 1 fl oz | 0.5 fl oz |
 
-Freeze choices for the hold. Keep T2 Slim band, time preview, cancel hub and release rules.
-Release saves the displayed amount and unit, chosen time and, for Bottle, last milk type if known.
-Keep [Pebble](pebble-spec.md) §§3, 6, 12–14 colors, type, motion, feedback and readout style.
+Remember each unit's choice separately on this device. Switching back restores it.
+Erase this iPhone resets both. Keep the row available when Time ring is off.
 
-## D. How do I use it without dragging?
+## D. How does it work without dragging?
 
-**Recommend matching named actions to saved choices.** Proposed Quick log §8 and Settings §9.
+Expose the same enabled choices on the Bottle button. Amends Quick log §8 and Settings §9.
 Follow [Pebble §15](pebble-spec.md#15-accessibility).
 
-- VoiceOver reads group, position, value and unit, e.g. “Bottle middle, 4 fluid ounces”.
-  Announce errors with their fields. Give Voice Control distinct field names.
-- Keep the ring off for VoiceOver and Switch Control. Offer only enabled results, including now.
-  Example: “Log 2.5 fluid ounces, formula, 12 minutes ago”. Omit unknown milk.
-- At AX5, stack fields with visible position labels. Allow scrolling through Save with the keyboard open.
-  Keep the existing AX fan placement and scale.
-- Build checks: verify both units, decimal entry, duplicates, limits, cancel, reset and unit restoration.
-  Compare visible and spoken choices after logging a different amount. Check the time switch and Stop separately.
+- Keep the ring off for VoiceOver and Switch Control. Offer each enabled amount once per valid time, including now.
+  Examples: “Log 120 milliliters, formula”, “Log 3.5 fluid ounces, formula, 15 minutes ago”.
+  Omit unknown milk. Never offer disabled slots. Keep Voice Control “Show actions” and the tap path.
+- One Settings menu, identifier `bottleAmountStep`, label “Bottle amount step”, value “30 milliliters” or “0.5 fluid ounces”.
+  Read the selected option. Keep focus on the row after selection.
+- AX5: chip above wrapping title, value below, leading aligned. Keep the whole row tappable.
+  Scale the fan by 1.42 and open down from a high button. Check readout clearance on the smallest phone.
+- Build checks: cover the table, both bounds in each unit, unit changes and restoration.
+  Compare spoken choices with visible values. Check cancel, time off, and saving a half ounce with a shortcut.
+
+## Rejected
+
+- Round 2, variant 1: manually entered shortcuts kept amounts in fixed slots. The approved ring centers the last bottle instead.

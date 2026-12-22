@@ -4,27 +4,21 @@ body {
 }
 .phone { --shadow: 0 5px 14px rgb(72 40 10 / 16%), inset 0 1px rgb(255 255 255 / 65%); }
 .dark .phone { --shadow: 0 6px 16px rgb(0 0 0 / 38%), inset 0 1px rgb(255 255 255 / 8%); }
-/* Crops resolve relative to this stylesheet, two levels below chrome.css. */
 .light {
-  --settings: url(../../baseline/settings-customize-light.png);
-  --today: url(../../baseline/quick-log-light-idle.png);
+  --settings: url(../baseline/settings-customize-light.png);
+  --today: url(../baseline/quick-log-light-idle.png);
 }
 .dark {
-  --settings: url(../../baseline/settings-dark.png);
-  --today: url(../../baseline/quick-log-dark-idle.png);
+  --settings: url(../baseline/settings-dark.png);
+  --today: url(../baseline/quick-log-dark-idle.png);
 }
-.last {
-  position: absolute; left: 85px; top: 342px; width: 240px;
-  background: var(--surface-recessed);
-}
-.empty .last { left: 0; top: 315px; width: 100%; height: 310px; background: var(--background); }
 .fan { position: absolute; inset: 0; background: var(--radial-scrim); }
 .held {
   position: absolute; left: 19px; top: 636px; width: 174px; height: 58px;
   border-radius: var(--radius-pill); box-shadow: var(--shadow);
   background: var(--log-button-fill);
 }
-.fan:not(.ax) .held::before {
+.held::before {
   content: ""; position: absolute; left: 39px; top: 14px; width: 84px; height: 30px;
   background: var(--today) -66px -650px / 402px 874px;
 }
@@ -45,14 +39,13 @@ path { fill: var(--radial-chip-outline); fill-opacity: .45; }
 .amount :last-child { transform: rotate(46deg); }
 .time :first-child { transform: rotate(-24deg); }
 .time :last-child { transform: rotate(24deg); }
-.fan:not(.live,.limit) .amount :nth-child(2), .live .time :nth-child(2) {
+.amount :nth-child(2) {
   fill: var(--run-bar); fill-opacity: 1;
 }
-.fan:not(.live) .time path, .low .amount :first-child, .high .amount :last-child {
+.time path {
   fill: var(--radial-scrim); fill-opacity: 1;
   stroke: var(--estimate-outline); stroke-width: 1.4; stroke-dasharray: 3 3;
 }
-.live .amount :nth-child(2) { fill: var(--radial-scrim); stroke: var(--text-primary); stroke-width: 1.8; }
 .values, .times {
   position: absolute; display: flex; justify-content: space-between;
   width: 95px; left: -47.5px; top: -46px;
@@ -62,45 +55,23 @@ path { fill: var(--radial-chip-outline); fill-opacity: .45; }
   width: 98px; left: -49px; top: -110px; transform-origin: 50% 110px;
   font-size: 15px; font-weight: 500; color: var(--text-secondary); opacity: .85;
 }
-.live .times { color: var(--text-primary); font-weight: 600; opacity: 1; }
 .hub span { position: relative; width: 0; display: flex; justify-content: center; align-items: center; height: 0; }
 .values span:nth-child(2) { top: -20px; }
 .times span:nth-child(2) { top: -10px; }
-.fan:not(.live,.limit) .values span:nth-child(2), .live .times span:nth-child(2) {
+.values span:nth-child(2) {
   color: var(--run-bar); font-weight: 900; font-size: 1.12em;
 }
-.fan:not(.empty) .values span:nth-child(2)::after {
+.values span:nth-child(2)::after {
   content: ""; position: absolute; top: 10.5px; width: 5px; height: 5px;
   background: currentColor; border-radius: 50%;
 }
-.low span:first-child, .high span:last-child { text-decoration: line-through; color: var(--text-secondary); opacity: .6; }
 output {
   position: absolute; left: 201px; transform: translateX(-50%); bottom: 375px;
   width: max-content; max-width: 350px; padding: 5px 14px; min-height: 34px;
   align-content: center; text-align: center; border-radius: var(--radius-banner);
   background: var(--surface-raised); box-shadow: var(--shadow);
 }
-.limit output { bottom: 321px; }
 small { color: var(--text-secondary); font: 400 15px var(--font-rounded); }
-.ax .hub { left: 261px; top: 164px; --scale: 1.42; }
-.ax svg { transform: scale(1.42,-1.42); }
-.ax .values { top: 46px; transform-origin: 50% -46px; }
-.ax .times { top: 110px; transform-origin: 50% -110px; }
-.ax .values span:nth-child(2) { top: 20px; }
-.ax .times span:nth-child(2) { top: 10px; }
-.ax output { top: 394px; bottom: auto; font-size: 34px; }
-.ax small { font-size: 30px; }
-.ax .held {
-  top: 129px; width: 364px; height: 70px;
-  background: var(--surface-raised); font-size: 52px; line-height: 70px; text-indent: 58px;
-}
-.ax .held::before {
-  content: ""; position: absolute; left: 10px; top: 15px; width: 34px; height: 40px;
-  background: var(--today) -60px -645px / 402px 874px; transform: scale(1.75);
-  clip-path: inset(13% 30%);
-}
-.light .ax .held { background: url(../../baseline/quick-log-ax-1.png) -19px -129px / 402px 874px; }
-.light .ax .held::before { display: none; }
 
 /* Insert one row, carrying the real tray corners and following sections down with it. */
 .real-full:has(+ .step) { clip-path: inset(0 0 268px); }
@@ -129,36 +100,3 @@ small { color: var(--text-secondary); font: 400 15px var(--font-rounded); }
 .below {
   position: absolute; inset: 656px 0 0; background: var(--settings) 0 -592px / 402px 874px;
 }
-.imperial::after {
-  content: "mL"; position: absolute; left: 258px; top: 836px;
-  width: 57px; padding-right: 57px; height: 34px; text-align: center; border-radius: var(--radius-pill);
-  background: var(--surface-recessed); font: 600 14px/34px var(--font-rounded);
-}
-.imperial .below::after {
-  content: "fl oz"; position: absolute; right: 33px; top: 182px; z-index: 1;
-  width: 51px; height: 27px; text-align: center; border-radius: var(--radius-pill);
-  color: var(--chip-glyph); background: var(--chip-fill); border: 1.5px solid;
-  font: 600 14px/27px var(--font-rounded);
-}
-menu {
-  position: absolute; right: 22px; bottom: 282px; width: 212px; margin: 0; padding: 6px;
-  background: color-mix(in srgb, var(--surface-raised) 88%, transparent); backdrop-filter: blur(18px);
-  border-radius: 26px; box-shadow: 0 6px 36px rgb(0 0 0 / 22%), var(--shadow);
-  font: 400 17px/46px var(--font-text); list-style: none;
-}
-li { padding-left: 42px; }
-li + li { border-top: 1px solid var(--separator); }
-li[aria-checked]::before { content: "✓"; position: absolute; left: 20px; font-weight: 600; }
-.large {
-  position: absolute; inset: 132px 0 0; background: var(--background);
-  padding: 16px; font-size: 53px; line-height: 1.18;
-}
-.large section { margin-top: -16px; border-radius: 0 0 var(--radius-tray) var(--radius-tray); overflow: hidden; background: var(--surface-raised); box-shadow: var(--shadow); }
-.large header, .large .step { position: relative; padding: 10px 12px; }
-.large header { padding-right: 36px; }
-.large header::after { content: "›"; position: absolute; right: 16px; top: 45%; font-size: 26px; color: var(--text-secondary); }
-.large header .chip { background-position: -28px -543px; }
-.large small { display: block; font-size: 46px; }
-.large .step { display: block; top: auto; left: auto; height: auto; clip-path: none; box-shadow: none; }
-.large .step::before { top: 0; left: 12px; }
-.large em { font-size: 49px; }
