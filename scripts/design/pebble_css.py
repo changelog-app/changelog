@@ -1,7 +1,7 @@
 """Pebble tokens as CSS custom properties for HTML mockups (ADR 0020).
 
 python3 scripts/design/pebble_css.py > docs/design/mockups/pebble.css
-tests/test_design.py keeps the committed file equal to this output. Mockups set `class="light|dark|night"` on <html>.
+tests/test_design.py keeps the committed file equal to this output. Mockups set `class="light|dark"` on <html>.
 """
 
 import json

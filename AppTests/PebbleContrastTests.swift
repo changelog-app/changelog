@@ -3,7 +3,7 @@ import Testing
 import UIKit
 
 struct PebbleContrastTests {
-  @Test(arguments: [PebbleMode.light, .dark, .night], [UIAccessibilityContrast.normal, .high])
+  @Test(arguments: [PebbleMode.light, .dark], [UIAccessibilityContrast.normal, .high])
   func deleteAccountLabelMeetsAA(_ mode: PebbleMode, contrast: UIAccessibilityContrast) throws {
     let colors = Pebble.palette(for: mode).stopColors
     let traits = UITraitCollection {
@@ -29,7 +29,7 @@ struct PebbleContrastTests {
     #expect((max(label, fill) + 0.05) / (min(label, fill) + 0.05) >= 4.5)
   }
 
-  @Test(arguments: [PebbleMode.light, .dark, .night])
+  @Test(arguments: [PebbleMode.light, .dark])
   func estimateOutlineFollowsContrast(_ mode: PebbleMode) {
     let palette = Pebble.palette(for: mode)
 

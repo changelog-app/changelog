@@ -104,7 +104,6 @@ private struct DayLinePlot: View {
   }
   private var axis: CGFloat { folded ? 34 : 32 }
   private var inset: CGFloat { feedChip / 2 + 2 }
-  private var runColor: Color { mode == .night ? palette.timer : palette.runBar }
 
   var body: some View {
     GeometryReader { geometry in
@@ -200,14 +199,12 @@ private struct DayLinePlot: View {
       Circle().strokeBorder(
         mark.id == selectedID
           ? palette.textPrimary
-          : mark.isRunning && mode == .night
-            ? palette.stopLabel
-            : contrast == .increased
-              ? palette.estimateOutline(for: contrast)
-              : palette.surfaceRecessed,
+          : contrast == .increased
+            ? palette.estimateOutline(for: contrast)
+            : palette.surfaceRecessed,
         lineWidth: mark.id == selectedID
           ? Pebble.TimelineDayHeader.selectedRing
-          : contrast == .increased && !(mark.isRunning && mode == .night) ? 1 : Pebble.DayLine.ring)
+          : contrast == .increased ? 1 : Pebble.DayLine.ring)
     }
   }
 
@@ -268,7 +265,7 @@ private struct DayLinePlot: View {
       let location = inset + mark.position
       let color: Color
       if mark.isRunning, case .nursing = mark.entry.value {
-        color = runColor
+        color = palette.runBar
       } else {
         color = palette.separator
       }
@@ -278,7 +275,7 @@ private struct DayLinePlot: View {
     }
     if let runningStart, let now, runningStart <= now, runningStart < end, now >= start {
       stroke(
-        point(runningStart, y: axis), point(now, y: axis), runColor, max(4, feedChip * 0.3),
+        point(runningStart, y: axis), point(now, y: axis), palette.runBar, max(4, feedChip * 0.3),
         in: context)
     }
     drawTimeMarkers(in: context, width: width)
@@ -307,7 +304,7 @@ private struct DayLinePlot: View {
         with: .color(palette.surfaceRecessed))
       context.fill(
         circle(center, radius: radius),
-        with: .color(runningStart == nil ? palette.textPrimary : runColor))
+        with: .color(runningStart == nil ? palette.textPrimary : palette.runBar))
     }
   }
 }

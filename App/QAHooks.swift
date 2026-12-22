@@ -144,6 +144,8 @@
     }()
 
     static var enabled: Bool { journal != nil }
+    static let appearanceHour =
+      enabled ? defaults.string(forKey: "qaAppearanceHour").flatMap(Int.init) : nil
     static let capturesTimer = ProcessInfo.processInfo.arguments.contains("-qaTimerCapture")
     static let testDynamicType = enabled && defaults.bool(forKey: "qaTestDynamicType")
     static let typeSizeNotification = "com.kivarsha.changelog.qa-text-size"
