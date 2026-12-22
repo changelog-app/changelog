@@ -1,5 +1,5 @@
 name: CI
-# The main full suite (owner 2026-12-20; every 2 h, 6 h in drain mode) is findable by title: scripts/factory/autonomy.py dispatch_full.
+# The main full suite (owner 2026-12-20; every 2 h, 12 h in drain mode) is findable by title: scripts/factory/autonomy.py dispatch_full.
 run-name: ${{ inputs.suite == 'full' && 'CI full suite' || '' }}
 on:
   push:
@@ -8,7 +8,7 @@ on:
   merge_group:
     types: [checks_requested]
   # Main dispatches from the autonomy wake: nightly `build` + `qa-tour` (owner 2026-12-18 Mac budget), or the full iOS
-  # suite every 2 h (6 h in drain mode, #79 comment 7894196291) when main changed since the last full run (owner 2026-12-20).
+  # suite every 2 h (12 h in drain mode, #79 comment 7925401172) when main changed since the last full run (owner 2026-12-20).
   workflow_dispatch:
     inputs:
       suite:
@@ -194,8 +194,9 @@ jobs:
     # passing Night retry, so the whole round was lost (a timeout costs the full job plus a re-run). Per-area tests:
     # every area took 63 min (#491 run 50627281217) and timed out at 75 (run 50644016586); the full suite runs them all.
     # Full suite: every area on this shard, 67–75 min clean; run 50679067605 hit 90 with three retries (one a 414 s
-    # post-boot stall). PR rounds carry a share, ~49 min.
-    timeout-minutes: ${{ inputs.suite == 'full' && 110 || 75 }}
+    # post-boot stall). PR rounds since 12-20: p50 53, p90 63, max 73.4 min (52 green), so 75 left no room for a slow
+    # runner; 90 does.
+    timeout-minutes: ${{ inputs.suite == 'full' && 110 || 90 }}
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read
@@ -265,8 +266,9 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # Room for one retry of the longest capture: #397 run 50199251944 hit 50:03 after a passing Dark retry (731 s).
     # Night-AX, dark, contrast and widgets took 59 and 67 min (#491 runs 50627281217, 50644016586).
-    # Full suite ~66 min (run 50665314529); PR rounds ~52–60 min with widgets.
-    timeout-minutes: ${{ inputs.suite == 'full' && 100 || 80 }}
+    # Full suite ~66 min (run 50665314529). PR rounds since 12-20 (lock-face probe first, #509): p50 62, p90 67, max 79
+    # min (44 green). #553 run 50924527463 passed all 20 area tests at 75 min on a slow runner, then hit 80 in widgets.
+    timeout-minutes: ${{ inputs.suite == 'full' && 100 || 95 }}
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read
