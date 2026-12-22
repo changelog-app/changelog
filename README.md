@@ -77,7 +77,7 @@ The factory doesn't run on its own yet. The owner still answers decisions, and s
 
 ## Propose an idea
 
-Use the [Idea form](https://github.com/changelog-app/changelog/issues/new?template=idea.yml). You don't need to add labels. The factory plans ideas from allowlisted accounts on its own; other ideas wait for the owner.
+Use the [Idea form](https://github.com/changelog-app/changelog/issues/new?template=idea.yml) for ideas and bugs. For a bug, put what happens and how to reproduce it under Problem. You don't need to add labels. The factory plans ideas from allowlisted accounts on its own; other ideas wait for the owner.
 
 Check [Factory status](https://github.com/changelog-app/changelog/issues/147) for open work and the weekly digest. Answer a question in [Decisions](https://github.com/changelog-app/changelog/issues/79) by replying or reacting to its comment. The source issue records your answer.
 

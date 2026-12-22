@@ -25,10 +25,20 @@ extension QATourTests {
       XCTAssertTrue(self.element("caregiverJoined").waitForExistence(timeout: 10))
       XCTAssertFalse(self.app.buttons["caregiverDelete"].exists)
       XCTAssertFalse(self.app.buttons["caregiverRemove"].exists)
+      XCTAssertFalse(self.app.buttons["erase-phone"].exists)
     } result: {
       self.requireEnded()
     }
 
+    if mode == .light {
+      step("caregiver-rejoin-choice", flow: "caregivers") {
+        press(app.buttons["caregiverJoin"])
+        press(app.buttons["caregiverFakeScan"])
+        press(app.buttons["caregiverSubmit"])
+        requireJoinChoice(count: 133)
+        XCTAssertFalse(element("caregiverJoined").exists)
+      }
+    }
     step("caregiver-peer-ended", flow: "caregivers") {
       joinPractice(at: mode, extra: ["-qaMemberRemoved", "YES"])
       // Stay foregrounded: no refresh, new event or navigation may drive this transition.
@@ -48,6 +58,7 @@ extension QATourTests {
       ]
       for id in actions { self.press(self.app.buttons[id]) }
       XCTAssertFalse(self.app.buttons["caregiverLeave"].exists)
+      XCTAssertFalse(self.app.buttons["erase-phone"].exists)
       let remove = self.app.buttons["caregiverRemove"]
       XCTAssertTrue(remove.waitForExistence(timeout: 5))
       XCTAssertTrue(remove.label.contains("Partner"))
@@ -79,29 +90,17 @@ extension QATourTests {
     XCTAssertEqual(ended.label, "Sharing ended. Entries stay on this iPhone.")
     let join = app.buttons["caregiverJoin"]
     XCTAssertEqual(join.label, "Join a partner’s log")
-    XCTAssertEqual(join.value as? String, "I have a code")
+    XCTAssertEqual(join.value as? String, "Scan a new invite")
     let restart = app.buttons["caregiverRestart"]
     XCTAssertTrue(restart.exists)
     XCTAssertLessThan(join.frame.minY, restart.frame.minY)
     XCTAssertFalse(app.buttons["caregiverSyncStatus"].exists)
+    XCTAssertFalse(app.buttons["erase-phone"].exists)
   }
 
   @MainActor
   private func erasePhone(at mode: Mode) {
     let journal = UUID()
-    if mode == .light {
-      step("caregiver-erase-dialog", flow: "caregivers") {
-        launchCaregivers(mode, role: "owner", journal: journal)
-        openCaregivers()
-        press(app.buttons["erase-phone"])
-        XCTAssertTrue(confirmButton(.erase).exists)
-      }
-      step("caregiver-erase-cancel", flow: "caregivers") {
-        press(app.buttons["Cancel"])
-        XCTAssertTrue(app.navigationBars["Caregivers"].exists)
-        XCTAssertTrue(app.buttons["erase-phone"].exists)
-      }
-    }
     step("settings-erase-data", flow: "settings") {
       launchCaregivers(mode, role: "owner", journal: journal)
       press(app.buttons["logDiaper"])

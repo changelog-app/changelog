@@ -167,7 +167,7 @@ Signing in never shares the real journal. Returning members resume their
 practice log after enrollment checks. The `delete-account` function revokes
 Apple authorization before deleting server data. For device-only erase,
 Core orders the steps; the app supplies the sync drain, Keychain, journal and
-widget operations. Settings and Caregivers both offer erase. It never deletes
+widget operations. Only Settings > Data offers device erase. It never deletes
 a server account or membership. About shows account status. Copy diagnostics includes only the state
 word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 Neither includes an email, Apple subject or account ID.
@@ -181,6 +181,9 @@ nonces, device registrations and activity tokens for that log in one transaction
 With real-data sync off,
 the join flow uses a separate practice journal. Add merges shared lines by
 event ID. Archive keeps a local copy for export outside the active journal.
+The journal checks the confirmed count and dates before writing the receipt.
+On Archive retries it checks again until the file moves. A changed summary
+requires a new choice. The moved file marks the cutoff even when empty.
 Signing out clears the membership cache. Local write receipts stay with the
 journal so signing back in cannot repeat an archive. Recovery requires the
 same membership from the server.
