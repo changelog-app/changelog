@@ -8,7 +8,7 @@ Extends [`pebble-spec.md`](pebble-spec.md) and [`widgets-addendum.md`](widgets-a
 **Approved design:** [2026-12-20 choices](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023) except L1, L2 and L4.
 [Owner choice on #569, 2026-12-22](https://github.com/changelog-app/changelog/issues/569#issuecomment-7950584991)
 supersedes those three and the circular/inline exception in [Flat F](flat-addendum.md).
-**Draft:** round 3 keeps the [row order](https://github.com/changelog-app/changelog/issues/569#issuecomment-7968472069).
+**Draft:** round 4 keeps the [row order](https://github.com/changelog-app/changelog/issues/569#issuecomment-7968472069).
 [Owner feedback on #569](https://github.com/changelog-app/changelog/issues/569#issuecomment-7968733034) replaces L7 wording for this widget only.
 
 **A. Gallery.** Recommend two static tiles (§2). Care times already covers both last times.
@@ -73,7 +73,7 @@ At 160 × 72 pt, each row gets 34 pt. Centre each glyph in a 16 pt slot, then le
 Start both labels at 21 pt and both values at 80 pt. Short times never shift either column.
 
 1. `glyph-nurse`, “Last feed”, “2h 05m ago”.
-2. Dashed `glyph-estimate`, “Est. feed”, “5:10 PM”.
+2. Dashed `glyph-estimate`, “Est. feed”, “5:10 PM”. [Omit “around”](https://github.com/changelog-app/changelog/issues/569#issuecomment-7969048346) on screen and in VoiceOver.
 
 Each row fits on one line. Use 13 pt semibold labels, 18 pt bold tabular digits
 and 12 pt secondary semibold suffixes (“ago” and AM/PM) on the digit baseline.
@@ -179,10 +179,10 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
 
 ## 12. Frames
 
-Round 3, synthetic data. [Main CI](https://github.com/changelog-app/changelog/actions/runs/50948696522) supplies the day line below the approved Care times heads.
+Round 4, synthetic data. [Main CI](https://github.com/changelog-app/changelog/actions/runs/50948696522) supplies the day line below the approved Care times heads.
 Wallpapers and gallery are compositions, not device captures. State examples use independent clocks.
 
 | 402 × 874 pt | Light | Dark |
 |---|---|---|
-| Placed pair | [Light](mockups/lock-screen/r3/placed-light.png) | [Dark](mockups/lock-screen/r3/placed-dark.png) |
-| Gallery and close-ups | [Light](mockups/lock-screen/r3/gallery-light.png) | [Dark](mockups/lock-screen/r3/gallery-dark.png) |
+| Placed pair | [Light](mockups/lock-screen/r4/placed-light.png) | [Dark](mockups/lock-screen/r4/placed-dark.png) |
+| Gallery and close-ups | [Light](mockups/lock-screen/r4/gallery-light.png) | [Dark](mockups/lock-screen/r4/gallery-dark.png) |
