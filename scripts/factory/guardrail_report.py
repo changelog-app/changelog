@@ -98,8 +98,8 @@ def eligible(pr, repo, allowed):
             (pr["user"]["id"] in {198982749, 49699333} or pr["user"]["login"] in allowed))
 
 
-def starved(request, run):
-    """Red only because jobs never got a runner: each non-success job cancelled with no runner and no steps (#241)."""
+def unacquired(request, run):
+    """Each non-success job cancelled with no runner and no steps (#241): those jobs, else []."""
     page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
     jobs = page["jobs"]
     if page["total_count"] != len(jobs):
@@ -107,7 +107,23 @@ def starved(request, run):
     # The ci-ios gate fails whenever a shard does, starved or not: judge the shards (coordinator 2026-12-16).
     bad = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}
            and not (j["name"] == "ci-ios" and j["conclusion"] == "failure")]
-    return bool(bad) and all(j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"] for j in bad)
+    return bad if bad and all(j["conclusion"] == "cancelled" and not j["runner_name"] and not j["steps"] for j in bad) else []
+
+
+# Coordinator 2026-12-22 (xcode-27 runners: 57% unacquired since 09:29Z): the optional timer capture is never
+# re-run for a runner; its re-runs only took Macs from required shards. A run red only for it is neither.
+OPTIONAL = {"ci-ios-timer"}
+
+
+def starved(request, run):
+    """Red only because jobs never got a runner, and a required one is among them."""
+    return any(j["name"] not in OPTIONAL for j in unacquired(request, run))
+
+
+def optional_starved(request, run):
+    """Red only because the optional timer capture never got a runner."""
+    bad = unacquired(request, run)
+    return bool(bad) and all(j["name"] in OPTIONAL for j in bad)
 
 
 # Main-push-only macOS jobs: a starved one blocks TestFlight or the tour even when another job really failed.
@@ -281,6 +297,8 @@ def red_history(request, pr, repo, now=None, log=None):
             return
         if run["conclusion"] == "failure" and starved(request, run):
             hungry.add((run["id"], run["run_attempt"]))
+        elif run["conclusion"] == "failure" and optional_starved(request, run):
+            return
         elif why := infra(request, run, log):
             held[(run["id"], run["run_attempt"])] = ("infra", why)
         else:
