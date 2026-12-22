@@ -37,7 +37,7 @@ permissions:
   issues: read
 engine:
   id: copilot
-  model: claude-opus-5.5?effort=high
+  model: claude-opus-5.6?effort=high
 model-routing: false
 network: {}
 tools:

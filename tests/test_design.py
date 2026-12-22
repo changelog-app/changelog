@@ -188,8 +188,10 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(self.hub.blockers[10], [11])  # Native blocker: planner and builder wait for the merge.
         self.assertEqual(self.hub.labels(10), {d.ITERATING})
         self.assertEqual(self.reconcile(), [])  # Assigned: nothing to redo.
-        self.assertEqual(subprocess.check_output(["ruby", "scripts/factory/models.rb", ".github/factory/models.yml",
-                                                  "designer"], cwd=ROOT, text=True).strip(), "gpt-6.3-astra")
+        models = lambda *args: subprocess.check_output(  # noqa: E731
+            ["ruby", "scripts/factory/models.rb", ".github/factory/models.yml", *args], cwd=ROOT, text=True)
+        # The daily bump moves the astra pin; the designer must follow it.
+        self.assertEqual(models("designer").strip(), json.loads(models("--families"))["astra"])
 
     def test_only_admitted_unheld_ideas_start_and_at_most_two_at_once(self):
         self.hub.issue(10, d.NEEDED, user=OTHER)

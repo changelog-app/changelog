@@ -23,6 +23,8 @@
     "estimate-light-details-sparse",
     "estimate-light-details-long",
     "estimate-light-details-fixed",
+    "estimate-light-midnight",
+    "estimate-light-details-midnight",
     "estimate-light-details-empty",
     "estimate-light-details-off",
     "estimate-light-details-running"
@@ -36,6 +38,8 @@
     "estimate-night-details-sparse",
     "estimate-night-details-long",
     "estimate-night-details-fixed",
+    "estimate-night-midnight",
+    "estimate-night-details-midnight",
     "estimate-night-details-empty",
     "estimate-night-details-off",
     "estimate-night-details-running",

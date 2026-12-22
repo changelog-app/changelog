@@ -9,13 +9,18 @@ struct EstimateDetailsCopy {
   let calendar: Calendar
   let timeZone: TimeZone
   let fallbackSource: FallbackSource
-  var locale = Locale.current
+  var locale: Locale?
 
   var evidence: FeedEstimateExplanation { result.explanation }
 
+  private var estimatedTime: String? {
+    guard case .around(let date) = result.estimate else { return nil }
+    return time(date)
+  }
+
   var cardTitle: Text {
-    if case .around(let date) = result.estimate {
-      return Text("Next feed estimate: around \(Text(clock(date)).bold())")
+    if let estimatedTime {
+      return Text("Next feed estimate: around \(Text(estimatedTime).bold())")
     }
     return Text("Next feed estimate: after the first feed")
   }
@@ -44,8 +49,8 @@ struct EstimateDetailsCopy {
   }
 
   var heading: Text {
-    guard case .around(let date) = result.estimate else { return Text("After the first feed") }
-    return Text("Around \(clock(date))")
+    guard let estimatedTime else { return Text("After the first feed") }
+    return Text("Around \(estimatedTime)")
   }
 
   var anchorSentence: Text? {
@@ -205,7 +210,7 @@ struct EstimateDetailsCopy {
     var style = format
     style.calendar = calendar
     style.timeZone = timeZone
-    style.locale = locale
+    style.locale = locale ?? calendar.locale ?? .autoupdatingCurrent
     return date.formatted(style)
   }
 
