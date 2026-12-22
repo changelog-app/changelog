@@ -14,7 +14,7 @@ struct EstimateDetailsSheet: View {
 
   var body: some View {
     LogSheet(title: "Next feed estimate", store: store, canCancel: true, cancelLabel: "Close") {
-      VStack(alignment: .leading, spacing: 16) {
+      VStack(alignment: .leading, spacing: 24) {
         overview
         switch copy.result.basis {
         case .learned: learnedDetails
@@ -69,9 +69,6 @@ struct EstimateDetailsSheet: View {
     .monospacedDigit()
     .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity)
-    .padding(.horizontal, Pebble.Spacing.estimatePaddingHorizontal)
-    .padding(.vertical, Pebble.Spacing.estimatePaddingVertical)
-    .modifier(EstimateBox.EstimateOutline())
   }
 
   private var intervalFromPreference: TimeInterval? {
@@ -79,14 +76,14 @@ struct EstimateDetailsSheet: View {
   }
 
   private var learnedDetails: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 12) {
       Text("Gaps between \(evidence.countedStarts.count) feeds")
         .font(.headline)
         .accessibilityAddTraits(.isHeader)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+        .background { palette.surfaceRecessed.padding(.horizontal, -Pebble.Spacing.readingInset) }
       EstimateGapStrip(gaps: evidence.gaps, band: evidence.bandMedian == nil ? nil : evidence.band)
-        .padding(12)
-        .background(
-          palette.surfaceRecessed, in: RoundedRectangle(cornerRadius: Pebble.Radius.estimateBox))
       sentence(copy.learned(spoken: false), spoken: copy.learned(spoken: true))
         .accessibilitySortPriority(1)
       if let merge = copy.mergeSentence { Text(merge) }
@@ -94,11 +91,14 @@ struct EstimateDetailsSheet: View {
   }
 
   private var learningDetails: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 12) {
       Text(copy.fallbackHeading(spoken: false))
         .font(.headline)
         .accessibilityAddTraits(.isHeader)
         .accessibilityLabel(Text(copy.fallbackHeading(spoken: true)))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+        .background { palette.surfaceRecessed.padding(.horizontal, -Pebble.Spacing.readingInset) }
       if let overall = evidence.overallMedian, let cutoff = evidence.longGapCutoff {
         longGapStats(overall: overall, cutoff: cutoff)
       } else {
@@ -115,32 +115,27 @@ struct EstimateDetailsSheet: View {
   }
 
   private func longGapStats(overall: TimeInterval, cutoff: TimeInterval) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 12) {
       stat(
         Text("Feeds in \(FeedEstimate.windowHours) hours"),
         value: Text("\(evidence.countedStarts.count)"),
         spoken: Text(
           "We counted \(evidence.countedStarts.count) feeds in \(FeedEstimate.windowHours) hours."))
-      Divider()
       stat(
         Text("Typical gap"), value: EstimateDuration.text(overall),
         spoken: Text("The typical gap was \(EstimateDuration.text(overall, spoken: true))."))
-      Divider()
       stat(
         Text("Extra checks above"), value: EstimateDuration.text(cutoff),
         spoken: Text(
           "Extra checks apply when the typical gap is above \(EstimateDuration.text(cutoff, spoken: true))."
         ))
     }
-    .padding(12)
-    .background(
-      palette.surfaceRecessed, in: RoundedRectangle(cornerRadius: Pebble.Radius.estimateBox))
   }
 
   private func stat(_ label: Text, value: Text, spoken: Text) -> some View {
     let layout =
       typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
       : AnyLayout(HStackLayout(spacing: 8))
     return layout {
       label.frame(maxWidth: .infinity, alignment: .leading)

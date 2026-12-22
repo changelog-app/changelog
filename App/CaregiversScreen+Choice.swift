@@ -5,14 +5,7 @@ extension CaregiversScreen {
   func historyTray(summary: JoinSummary?, saved: JoinChoice? = nil) -> some View {
     let title = summary?.historyTitle() ?? "Entries on this iPhone"
     return VStack(alignment: .leading, spacing: Size.headerGap) {
-      Text(title)
-        .textCase(.uppercase)
-        .font(Pebble.TypeStyle.sectionHeader)
-        .tracking(Pebble.TypeStyle.sectionHeaderTracking)
-        .foregroundStyle(palette.textSecondary)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.leading, Size.headerLeading)
-        .accessibilityAddTraits(.isHeader)
+      SettingsHeading(title: "\(title)")
         .accessibilityLabel(title)
         .accessibilityIdentifier("caregiverSummary")
       VStack(spacing: 0) {
@@ -25,10 +18,6 @@ extension CaregiversScreen {
         } else {
           historyButton(.add)
         }
-        Rectangle().fill(palette.separator)
-          .frame(height: Pebble.Size.separator)
-          .padding(.leading, Size.separatorInset)
-          .accessibilityHidden(true)
         if let saved {
           settingsButton("Continue", symbol: "arrow.right") { Task { await flow.choose(saved) } }
             .accessibilityIdentifier("caregiverResume")
@@ -36,7 +25,6 @@ extension CaregiversScreen {
           historyButton(.archive)
         }
       }
-      .pebbleRaised(radius: Size.radius)
     }
   }
 

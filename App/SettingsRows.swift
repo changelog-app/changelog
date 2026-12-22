@@ -12,15 +12,41 @@ struct SettingsAction: View {
   }
 
   var body: some View {
-    Button(action: action) {
-      Label(title, systemImage: symbol)
-        .font(.headline)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget, alignment: .leading)
-        .padding(.horizontal)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(PebbleButtonStyle(radius: Pebble.Radius.estimateBox))
+    Button(action: action) { SettingsRow(title: title, symbol: symbol) {} }
+      .buttonStyle(SettingsActionStyle())
+      .accessibilityLabel(Text(title))
+  }
+}
+
+struct SettingsCount: View {
+  let text: String
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    Text(text)
+      .font(.title2.bold())
+      .padding(.vertical, 8)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background { palette.surfaceRecessed.padding(.horizontal, -Pebble.Spacing.readingInset) }
+  }
+}
+
+struct SettingsHeading: View {
+  let title: LocalizedStringKey
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    Text(title)
+      .textCase(.uppercase)
+      .font(Pebble.TypeStyle.sectionHeader)
+      .tracking(Pebble.TypeStyle.sectionHeaderTracking)
+      .foregroundStyle(palette.textSecondary)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.vertical, 8)
+      .padding(.horizontal, Pebble.Size.SettingsGroup.rowPadding.leading)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background { palette.surfaceRecessed.padding(.horizontal, -Pebble.Spacing.screenMargin) }
+      .accessibilityAddTraits(.isHeader)
   }
 }
 
@@ -28,32 +54,10 @@ struct SettingsTray<Rows: View>: View {
   let title: LocalizedStringKey
   @ViewBuilder let rows: () -> Rows
 
-  @Environment(\.pebblePalette) private var palette
-  private typealias Size = Pebble.Size.SettingsGroup
-
   var body: some View {
-    VStack(alignment: .leading, spacing: Size.headerGap) {
-      Text(title)
-        .textCase(.uppercase)
-        .font(Pebble.TypeStyle.sectionHeader)
-        .tracking(Pebble.TypeStyle.sectionHeaderTracking)
-        .foregroundStyle(palette.textSecondary)
-        .padding(.leading, Size.headerLeading)
-        .accessibilityAddTraits(.isHeader)
-      VStack(spacing: 0) {
-        Group(subviews: rows()) { subviews in
-          ForEach(subviews) { row in
-            if row.id != subviews.first?.id {
-              Rectangle().fill(palette.separator)
-                .frame(height: Pebble.Size.separator)
-                .padding(.leading, Size.separatorInset)
-                .accessibilityHidden(true)
-            }
-            row
-          }
-        }
-      }
-      .pebbleRaised(radius: Size.radius)
+    VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.headerGap) {
+      SettingsHeading(title: title)
+      VStack(spacing: 0, content: rows)
     }
   }
 }
@@ -82,10 +86,10 @@ struct SettingsRow<Trailing: View>: View {
       : AnyLayout(HStackLayout(spacing: Size.gap))
     layout {
       AccountChipLabel(
-        symbol: symbol, size: Size.chip, destructive: destructive, image: image,
+        symbol: symbol, destructive: destructive, image: image,
         chipOpacity: chipOpacity, chipText: chipText
       ) {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
           Text(title)
             .font(Pebble.TypeStyle.rowTitle)
             .foregroundStyle(destructive ? palette.destructiveText : palette.textPrimary)
@@ -192,7 +196,7 @@ struct SettingsFootnote<Content: View>: View {
       .font(Pebble.TypeStyle.estimateFootnote)
       .foregroundStyle(palette.textSecondary)
       .fixedSize(horizontal: false, vertical: true)
-      .padding(.leading, Pebble.Size.SettingsGroup.headerLeading)
+      .padding(.horizontal, Pebble.Size.SettingsGroup.rowPadding.leading)
   }
 }
 
@@ -247,10 +251,6 @@ struct PebbleSwitchTrack: View {
             }
           }
           .frame(width: Size.knobWidth, height: Size.knobHeight)
-          .shadow(
-            color: !isOn && mode == .light ? Pebble.warmShadow.opacity(0.2) : .clear,
-            radius: 1.5, y: 1
-          )
           .padding(Size.inset)
           .offset(x: isOn ? (direction == .rightToLeft ? -1 : 1) * travel : 0)
       }
@@ -279,20 +279,16 @@ struct SettingsUnitToggle<Value: Hashable>: View {
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.colorSchemeContrast) private var contrast
   private typealias Size = Pebble.Size.UnitToggle
 
   var body: some View {
-    HStack(spacing: 0) {
+    let layout =
+      typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+    layout {
       option(first)
       option(second)
-    }
-    .padding(.horizontal, Size.padding)
-    .background {
-      if typeSize.isAccessibilitySize {
-        Color.clear.pebbleRecessed(radius: 50).padding(.vertical, Size.padding)
-      } else {
-        Color.clear.pebbleRecessed(radius: 50).frame(height: Size.visualHeight)
-      }
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text(title))
@@ -303,25 +299,32 @@ struct SettingsUnitToggle<Value: Hashable>: View {
     return Button {
       selection = option.value
     } label: {
-      Text(option.title)
-        .font(Pebble.TypeStyle.pillLabel)
-        .foregroundStyle(selected ? palette.chipGlyph : palette.textSecondary)
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, Size.padding)
-        .padding(.vertical, typeSize.isAccessibilitySize ? Size.padding : 0)
-        .frame(
-          minWidth: Size.minOptionWidth, maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
-          minHeight: Size.visualHeight - 2 * Size.padding
-        )
-        .background {
-          if selected {
-            Capsule().fill(palette.chipFill)
-              .overlay { Capsule().strokeBorder(palette.chipGlyph, lineWidth: Size.selectedStroke) }
-          }
+      HStack(spacing: 4) {
+        if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+        Text(option.title)
+      }
+      .font(Pebble.TypeStyle.pillLabel)
+      .foregroundStyle(selected ? palette.chipGlyph : palette.textSecondary)
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, 8)
+      .padding(.vertical, typeSize.isAccessibilitySize ? Size.padding : 0)
+      .frame(
+        minWidth: Size.minOptionWidth, maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
+        minHeight: Size.visualHeight - 2 * Size.padding
+      )
+      .background {
+        if selected {
+          Capsule().fill(palette.chipFill)
+            .overlay {
+              if contrast == .increased {
+                Capsule().strokeBorder(palette.chipGlyph, lineWidth: Size.selectedStroke)
+              }
+            }
         }
-        .frame(minHeight: Size.hitHeight)
-        .contentShape(Rectangle())
+      }
+      .frame(minHeight: Size.hitHeight)
+      .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .accessibilityLabel(Text(option.spoken))

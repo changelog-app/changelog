@@ -45,8 +45,9 @@ struct GrowthScreen: View {
       if store.summary != nil {
         GrowthUnitPicker(title: "Display units", units: preferences.$growthUnits)
           .accessibilityIdentifier("growthDisplayUnits")
-          .padding(.top, Pebble.Spacing.screenMargin)
-          .padding(.horizontal, Pebble.Spacing.screenMargin)
+          .padding(.vertical, 12)
+          .padding(.horizontal, Pebble.Spacing.readingInset)
+          .background(palette.surfaceRecessed)
         let measurements = store.entries.filter {
           if case .growth = $0.value { return true }
           return false
@@ -59,11 +60,6 @@ struct GrowthScreen: View {
         } else {
           LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(measurements) { entry in
-              if entry.id != measurements.first?.id {
-                Rectangle().fill(palette.separator).frame(height: Pebble.Size.separator)
-                  .padding(.leading, Pebble.Spacing.separatorLeadingInset)
-                  .accessibilityHidden(true)
-              }
               Button {
                 selection = entry
               } label: {
@@ -75,9 +71,7 @@ struct GrowthScreen: View {
               .disabled(store.phase != .ready)
             }
           }
-          .padding(.vertical, Pebble.Spacing.trayPaddingVertical)
-          .pebbleRecessed(radius: Pebble.Radius.tray)
-          .padding(Pebble.Spacing.screenMargin)
+          .padding(.vertical, Pebble.Spacing.sectionGapTimeline)
         }
       } else if store.phase != .unavailable {
         ProgressView("Opening journal")

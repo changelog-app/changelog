@@ -2,23 +2,20 @@ import SwiftUI
 
 extension Pebble.Size {
   enum SettingsGroup {
-    static let radius: CGFloat = 26
-    static let rowMinHeight: CGFloat = 64
-    static let rowPadding = EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 14)
-    static let chip: CGFloat = 34
+    static let rowMinHeight: CGFloat = 56
+    static let rowPadding = EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
+    static let glyph: CGFloat = 28
     static let gap: CGFloat = 12
-    static let separatorInset: CGFloat = 58
-    static let headerLeading: CGFloat = 12
-    static let headerGap: CGFloat = 8
-    static let footnoteGap: CGFloat = 8
-    static let sectionGap: CGFloat = 28
+    static let headerGap: CGFloat = 4
+    static let footnoteGap: CGFloat = 4
+    static let sectionGap: CGFloat = 24
   }
 
   enum LogButtonPreview {
     static let radius: CGFloat = 26
-    static let padding: CGFloat = 14
+    static let padding: CGFloat = 8
     static let buttonHeight: CGFloat = 44
-    static let gap: CGFloat = 10
+    static let gap: CGFloat = 4
     static let glyph: CGFloat = 20
   }
 

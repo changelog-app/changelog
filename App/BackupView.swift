@@ -57,25 +57,17 @@ struct BackupContent: View {
   }
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: Pebble.Spacing.cardPaddingHorizontal) {
-        if let busy {
-          ProgressView(busy.rawValue)
-        } else if let page {
-          content(page)
-        } else if !didShare {
-          restartAction
-        }
-        result
+    let title = didShare ? "Journal backup" : (page?.title ?? start.rawValue)
+    SettingsPage(title: title, spacing: Pebble.Size.SettingsGroup.sectionGap) {
+      if let busy {
+        ProgressView(busy.rawValue)
+      } else if let page {
+        content(page)
+      } else if !didShare {
+        restartAction
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(Pebble.Spacing.screenMargin)
+      result
     }
-    .foregroundStyle(palette.textPrimary)
-    .background { PebbleBackground() }
-    .navigationTitle(didShare ? "Journal backup" : (page?.title ?? start.rawValue))
-    .navigationBarTitleDisplayMode(.inline)
-    .pebbleInlineTitleColor()
     .navigationBarBackButtonHidden(busy != nil)
     .toolbar {
       if page != nil {
@@ -90,10 +82,6 @@ struct BackupContent: View {
             .accessibilityIdentifier("backupDone")
         }
       }
-    }
-    .accessibilityHidden(scenePhase != .active)
-    .overlay {
-      if scenePhase != .active { palette.background.ignoresSafeArea() }
     }
     .interactiveDismissDisabled(busy != nil)
     .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
@@ -173,14 +161,12 @@ struct BackupContent: View {
   }
 
   private func summary(_ preview: BackupPreview) -> some View {
-    VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapToday) {
-      Text(eventCount(preview)).font(.title2.bold()).accessibilityIdentifier("backupCount")
+    VStack(alignment: .leading, spacing: 4) {
+      SettingsCount(text: eventCount(preview)).accessibilityIdentifier("backupCount")
       Text(range(preview)).accessibilityIdentifier("backupRange")
       Text(units(preview.backup)).foregroundStyle(palette.textSecondary)
     }
-    .padding(Pebble.Spacing.cardPaddingHorizontal)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .pebbleRecessed(radius: Pebble.Radius.estimateBox)
+    .padding(.horizontal, Pebble.Size.SettingsGroup.rowPadding.leading)
   }
 
   private func eventCount(_ preview: BackupPreview) -> String {
@@ -204,7 +190,9 @@ struct BackupContent: View {
   private func unitsWillChange(_ backup: Backup) -> Bool {
     preferences.volumeUnit != backup.volumeUnit || preferences.growthUnits != backup.growthUnits
   }
+}
 
+extension BackupContent {
   private func readJournal() {
     run(.readJournal) {
       let backup = try await store.backup(

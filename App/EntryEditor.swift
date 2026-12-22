@@ -97,7 +97,7 @@ struct EntryEditor: View {
   }
 
   private var form: some View {
-    Form {
+    List {
       Section {
         if EntryDraft.Kind.careKinds.contains(draft.kind) {
           Picker("Entry kind", selection: $draft.kind) {
@@ -125,12 +125,15 @@ struct EntryEditor: View {
         case .pump: pumpFields
         }
       }
-      .listRowBackground(palette.surfaceRecessed)
+      .listRowBackground(Color.clear)
+      .listRowSeparator(.hidden)
+      .listSectionSeparator(.hidden)
       .disabled(store.phase != .ready)
       if let validation, !draft.showsAmount || draft.amountValidation.hint == nil {
         Label(validation, systemImage: "exclamationmark.circle")
           .font(.subheadline)
-          .listRowBackground(palette.surfaceRecessed)
+          .listRowBackground(Color.clear)
+          .listRowSeparator(.hidden)
       }
       if entry != nil {
         deletion
@@ -139,9 +142,11 @@ struct EntryEditor: View {
         QuickLogBanner(banner: .unreadable, phase: store.phase) {
           Task { await store.refresh() }
         }
-        .listRowBackground(palette.background)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
       }
     }
+    .listStyle(.plain)
     .pickerStyle(.menu)
     .scrollDismissesKeyboard(.interactively)
     .scrollContentBackground(.hidden)
@@ -175,10 +180,14 @@ struct EntryEditor: View {
           )
         }
     }
-    .listRowBackground(palette.surfaceRecessed)
+    .listRowBackground(Color.clear)
+    .listRowSeparator(.hidden)
+    .listSectionSeparator(.hidden)
     .disabled(store.phase != .ready)
   }
+}
 
+extension EntryEditor {
   @ViewBuilder private var diaperFields: some View {
     Button {
       choosingDiaperKind.toggle()

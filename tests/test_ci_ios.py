@@ -593,6 +593,16 @@ esac
                 result, _ = self.export([*self.shots, invalid], screens=self.WARM)
                 self.assertNotEqual(result.returncode, 0)
 
+    def test_bands_screen_sets_pair_light_and_dark_in_the_same_area(self):
+        for prefix in ("settings-customize-", "estimate-light-details-", "caregiver-", "log-sheets-"):
+            light = [name for name, mode in self.registry.items() if mode == "light" and name.startswith(prefix)]
+            self.assertTrue(light, prefix)
+            for name in light:
+                with self.subTest(name=name):
+                    dark = name.replace("-light", "-dark")
+                    self.assertEqual(self.registry.get(dark), "dark")
+                    self.assertEqual(self.areas[dark], self.areas[name])
+
     def test_pull_request_round_expects_each_shards_area_share_and_widgets(self):
         # PR rounds capture changed areas light + dark, each shard its share. Widgets follow areas or the warm-up.
         def selected(*areas):
