@@ -5,15 +5,16 @@ Extends [`pebble-spec.md`](pebble-spec.md) and [`widgets-addendum.md`](widgets-a
 - **Scope:** Care times and Next feed estimate, rectangular only.
 - **Unchanged:** Home Screen widgets, StandBy, Quick log, the Timer Live Activity.
 
-**Approved design:** [2026-12-20 choices](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023) except L1, L2 and L4.
+**Approved design:** [Owner approval on #569](https://github.com/changelog-app/changelog/issues/569#issuecomment-7969272107), 2026-12-22. Round 4, variant 1.
+
 [Owner choice on #569, 2026-12-22](https://github.com/changelog-app/changelog/issues/569#issuecomment-7950584991)
-supersedes those three and the circular/inline exception in [Flat F](flat-addendum.md).
-**Draft:** round 4 keeps the [row order](https://github.com/changelog-app/changelog/issues/569#issuecomment-7968472069).
+supersedes L1, L2 and L4 of the [2026-12-20 choices](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023)
+and the circular/inline exception in [Flat F](flat-addendum.md).
 [Owner feedback on #569](https://github.com/changelog-app/changelog/issues/569#issuecomment-7968733034) replaces L7 wording for this widget only.
 
-**A. Gallery.** Recommend two static tiles (§2). Care times already covers both last times.
-**B. Reading order.** Recommend last feed first, estimate second (§4). Start both values at the midpoint.
-**C. Missing data.** Recommend reporting only known times (§7). The snapshot cannot distinguish disabled estimates from insufficient history.
+- **A. Gallery.** Show two static tiles (§2). Care times already covers both last times.
+- **B. [Reading order](https://github.com/changelog-app/changelog/issues/569#issuecomment-7968472069).** Show last feed first, estimate second (§4). Start both values at the midpoint.
+- **C. Missing data.** Report only known times (§7). The snapshot cannot distinguish disabled estimates from insufficient history.
 
 ## 1. Decisions
 
@@ -27,16 +28,6 @@ supersedes those three and the circular/inline exception in [Flat F](flat-addend
 | L6 | Diaper kind stays off the Lock Screen (ADR 0002) | owner, #79 2026-12-20 |
 | L7 | “Est. feed 5:10 PM” with dashed glyph, never “due” | owner, #569 2026-12-22 |
 | L8 | Glyphs and the day line lead; text supports. No "Updated" line. Whole minutes, never seconds | owner preferences, relayed 2026-12-20 |
-
-**Rejected in round 1:**
-- **One configurable widget** ("Show: …"): hides the type behind Edit Widget. An `AppIntentConfiguration` on Care times would also add the option to Home Screen sizes.
-- **Circular ring:** the type's marks on a 12-hour dial (last 10 h, next 2 h) around the time.
-- **Circular dial:** feeds on the rim, diapers inside, both times in the centre at 10.5 pt.
-- **Rectangular rows:** glyph + time + "ago" twice (today's layout with glyphs). **Rectangular single type:** one hero over that type's lane.
-- **Combined inline:** "2 h 5 min, diaper 45 min" truncates beside the date; inline shows one glyph only.
-- **Blur times while locked** (§11 until now): unreadable in Always On and before Face ID.
-- **Diaper kind badge** on the Lock Screen.
-- **A gauge filling toward the estimate:** a countdown; §1 principle 7 forbids it. Not offered.
 
 ## 2. Widget kinds
 
@@ -85,8 +76,6 @@ Never fill the ring, count down, change colour, notify or say “due”, “late
 ## 5. Rectangular (`accessoryRectangular`, Care times)
 
 [Care times top row](care-times-addendum.md) governs alignment and fit. No change here to either head or the “Last 12 hours” line.
-
-<img src="mockups/lock-screen/lock-screen-rectangular.png" width="300">
 
 1. **Head row,** 22 tall:
    - Leading: `glyph-nurse` 14, 5 gap, hero at 19 ("2h 05m"). Running: Stop chip 15, "12m".
@@ -184,5 +173,11 @@ Wallpapers and gallery are compositions, not device captures. State examples use
 
 | 402 × 874 pt | Light | Dark |
 |---|---|---|
-| Placed pair | [Light](mockups/lock-screen/r4/placed-light.png) | [Dark](mockups/lock-screen/r4/placed-dark.png) |
-| Gallery and close-ups | [Light](mockups/lock-screen/r4/gallery-light.png) | [Dark](mockups/lock-screen/r4/gallery-dark.png) |
+| Placed pair | <img src="mockups/lock-screen/placed-light.png" width="200" alt="Care times and Next feed estimate on light wallpaper"> | <img src="mockups/lock-screen/placed-dark.png" width="200" alt="Care times and Next feed estimate on dark wallpaper"> |
+| Gallery and close-ups | <img src="mockups/lock-screen/gallery-light.png" width="200" alt="Light gallery and eight estimate states"> | <img src="mockups/lock-screen/gallery-dark.png" width="200" alt="Dark gallery and eight estimate states"> |
+
+## Rejected
+
+- Round 1: estimate came first and the times started in different columns.
+- Round 2: “around” split the estimate label across two lines and the time styles differed.
+- Round 3: identical to round 4. Keep only the approved set.

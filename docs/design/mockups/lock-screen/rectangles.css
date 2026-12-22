@@ -38,51 +38,54 @@ body { width: 402px; height: 874px; }
 .care .real-full {
   width: 192px; height: 100px; left: -16px; top: -14px;
   background-size: contain;
+  clip-path: inset(44px 0 0);
 }
-.light .care { mix-blend-mode: multiply; filter: grayscale(1) brightness(1.32); }
-.dark .care { mix-blend-mode: screen; filter: grayscale(1) contrast(1.62); }
+.light .real-full { mix-blend-mode: multiply; filter: grayscale(1) brightness(1.32); }
+.dark .real-full { mix-blend-mode: screen; filter: grayscale(1) contrast(1.62); }
+.care header, .next div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 21px 59px 21px 59px;
+  height: 34px;
+  font: 700 18px/20px var(--font-rounded);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.care header::before, .care i, .next div::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: url(../../assets/glyph-nurse.svg) center / 14px no-repeat;
+}
+.dark .care header::before, .dark .care i, .dark .next div::before { filter: invert(1); }
+.care header { padding-top: 2px; }
+.care i { background-image: url(../../assets/glyph-diaper.svg); background-size: 16px; }
+.care b, .next b { font-weight: 700; }
+.care span, .next span { font-size: .5em; }
 .next {
-  box-sizing: border-box;
-  padding-top: 3px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  text-align: left;
-  font: 700 19px/22px var(--font-rounded);
-  font-variant-numeric: tabular-nums;
+  justify-content: center;
   white-space: nowrap;
 }
-.next div { display: flex; align-items: center; gap: 5px; }
-.next div::before {
-  content: "";
-  box-sizing: border-box;
-  width: 14px; height: 14px;
-  border: 1.6px dashed currentColor;
-  border-radius: 50%;
-  opacity: .72;
+.next div { grid-template-columns: 21px 59px 80px; }
+.next div + div::before, .next .status::before {
+  background-image: url(../../assets/glyph-estimate.svg);
+  background-size: 16px;
 }
-.next .history::before {
-  border-style: solid;
-  background: linear-gradient(to right, currentColor 50%, transparent 50%);
-  transform: scale(.8);
-  opacity: 1;
-}
-.next small { font-size: 14px; font-weight: 600; opacity: .72; }
-.next b { font-weight: inherit; }
-.next span { font-size: .5em; }
-.next .status { font-size: 16px; }
+.next strong { font: 600 13px/15px var(--font-rounded); }
+.next small { font-size: 12px; font-weight: 600; opacity: .78; }
+.next .status { grid-template-columns: 21px auto; font-size: 15px; }
+.next .history.status::before { background-image: url(../../assets/glyph-nurse.svg); }
 .next .running::before {
-  border: 4px solid;
-  background: linear-gradient(to right, transparent 50%, currentColor 50%);
-  opacity: 1;
+  color: black;
+  border-radius: 50%;
+  background: linear-gradient(to right, currentColor 50%, transparent 50%);
+  box-shadow: inset 0 0 0 4px currentColor;
 }
-.next .elapsed, .next .time { padding-left: 19px; }
-.next .elapsed::before, .next .time::before { display: none; }
-.next.cap { justify-content: center; padding: 0; }
-.cap div { line-height: 20px; }
-.cap small { font-size: 17px; }
-.cap .time { font-size: 23px; line-height: 26px; }
-.cap .history { font-size: 21px; line-height: 24px; }
+.long div { font-size: 15px; }
+.cap strong { font-size: 14px; }
+.cap small { font-size: 13px; }
 .gallery { color: var(--ink); background: linear-gradient(var(--sky), var(--mist)); }
 h1, h2, p { margin: 0; }
 h1 { padding: 25px 0 18px; text-align: center; font-size: 22px; }
@@ -101,4 +104,3 @@ p { margin-top: 4px; font: 400 15px/19px var(--font-text); color: var(--text-sec
 .detail .next { margin: 18px auto 0; zoom: 1.55; }
 .states { row-gap: 5px; margin-top: 16px; }
 h3 { margin: 0 0 5px; font: 600 13px/17px var(--font-text); opacity: .75; }
-.states .next:has(:only-child.status) { justify-content: center; }
