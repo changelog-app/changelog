@@ -1,0 +1,16 @@
+{
+  "round": 3,
+  "changes": "Bands keeps the centered timer and shared actions. I removed the chart strips and shaded hours from Timeline, Home and Lock Screen widgets. Each day line sits directly on its screen or widget background. I kept temporary feedback when you tap a mark.",
+  "variants": [
+    {
+      "title": "Bands with a single background for each timeline",
+      "images": ["bands-app-light.png", "bands-faces-light.png", "bands-app-dark.png", "bands-faces-dark.png"]
+    }
+  ],
+  "baseline": {
+    "run": 50948696522,
+    "sha": "3f681fe189a42c9ab506eed1e5047d2d8bac03ec",
+    "created_at": "2026-12-22T01:52:58Z",
+    "images": 277
+  }
+}

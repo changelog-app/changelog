@@ -1,6 +1,6 @@
 # Pebble addendum: flat surfaces
 
-**Approved design: pending.** Round 2 follows [owner feedback on #566](https://github.com/changelog-app/changelog/issues/566#issuecomment-7950707165). Both options follow iPhone appearance. [#578](https://github.com/changelog-app/changelog/issues/578) removes the Night palette and its setting. Customize now leads straight to Units.
+**Approved design: pending.** Round 3 keeps [Bands without timeline shading](https://github.com/changelog-app/changelog/issues/566#issuecomment-7951015856). Each day line sits directly on the screen or widget background. The app follows [iPhone appearance](https://github.com/changelog-app/changelog/issues/566#issuecomment-7950707165). Customize leads straight to Units per [#578](https://github.com/changelog-app/changelog/issues/578).
 
 [Main run 50948696522](https://github.com/changelog-app/changelog/actions/runs/50948696522) supplies the chrome. Synthetic examples, independent clocks. Each board pairs four panels. Read across, then down:
 
@@ -9,23 +9,20 @@
 
 | | Light | iPhone Dark Mode |
 |---|---|---|
-| 1. Open | [App](mockups/flat/r2/open-app-light.png) · [Faces](mockups/flat/r2/open-faces-light.png) | [App](mockups/flat/r2/open-app-dark.png) · [Faces](mockups/flat/r2/open-faces-dark.png) |
-| 2. Bands | [App](mockups/flat/r2/bands-app-light.png) · [Faces](mockups/flat/r2/bands-faces-light.png) | [App](mockups/flat/r2/bands-app-dark.png) · [Faces](mockups/flat/r2/bands-faces-dark.png) |
+| 1. Bands | [App](mockups/flat/r3/bands-app-light.png) · [Faces](mockups/flat/r3/bands-faces-light.png) | [App](mockups/flat/r3/bands-app-dark.png) · [Faces](mockups/flat/r3/bands-faces-dark.png) |
 
 ## Decisions
 
-Recommend **1, Open**. A single leading edge lets you scan from the last feed to the next estimate. Separate buttons keep the four press-and-hold targets visible. Bands gives the live timer more prominence but costs a row of history on short screens.
+Recommend **Bands** for controls and headings. The axis and event marks already distinguish the two lanes. On approval, these recommendations supersede conflicting visual rules in [Pebble](pebble-spec.md) and the linked addenda.
 
-Section numbers refer to [Pebble](pebble-spec.md). On approval, the chosen column supersedes only conflicting visual rules.
-
-| Decision | 1. Open | 2. Bands | Recommendation |
-|---|---|---|---|
-| A. Surfaces and elevation (§§4, 5, 7) | Remove shadows, grain, recessed trays and card borders. Put records directly on `background`. Use `surfaceRaised` as a flat button fill. | Remove shadows, grain, borders and nested cards. Give the focal area one edge-to-edge `surfaceRecessed` band. Leave records on the page. | Open. The timer gets the most space without framing every record. |
-| B. Spacing and separators (§8) | Replace row rules with 64 pt minimum Today rows, 58 on Timeline, 60 in Settings. One 1 pt `separator` below the hero. | Replace row rules with a leading time column and tonal section headers. Use the same row heights except 56 in Settings. | Open. Trailing times leave a common start for event names. |
-| C. Today and Timeline (§§10, 11) | Replace the stacked feed caption with a leading time and one detail group. Remove the estimate box and repeated Details label. Keep the source and disclosure. Keep four flat action pills. | Center the elapsed time above the records. Replace four raised buttons with one two-column strip, glyph above label. Set Switch below the timer. | Open. Switch fits beside the timer without pushing history down. |
-| D. Settings and sheets ([Settings](settings-addendum.md) §§3–6; [Quick log](quick-log-addendum.md)) | Drop grouped trays and repeated option lists under customization links. Use space before headings. Remove stepper wells. Mark the chosen milk, unit and amount with fill and a check. | Replace trays and option lists with full-width heading bands. Group milk, amount and time controls on separate flat strips. Check each selection. | Open. Reserve the strongest fill for Log bottle. Keep account, sharing and error status in words. |
-| E. Home ([Widgets](widgets-addendum.md) §§5, 6) | Drop the chart tray, counter chips and Quick log tile shadows. Keep the axis on the face. Use one hairline between action rows. | Replace the recessed chart and raised keys with flat tints. Set totals on a full-width strip. Separate keys by gaps, without rules. | Open. The day line already distinguishes the two lanes. |
-| F. Lock Screen ([Lock Screen](lock-screen-addendum.md)) | Drop the extra lane fill. Put times first, plain dots below. | Lead with the day line on a faint strip. Put times below. | Open. Times stay at the same edge as Home. Keep the system circular and inline faces in both. |
+| Decision | Recommendation |
+|---|---|
+| A. Surfaces and elevation (§§4, 5, 7) | Remove shadows, grain, decorative borders and nested cards. Give the timer one edge-to-edge `surfaceRecessed` band. Leave records on the page. |
+| B. Spacing and separators (§8) | Replace row rules with a leading time column and tonal section headers. Minimum row heights: Today 64 pt, Timeline 58 pt, Settings 56 pt. |
+| C. Today and Timeline (§§10, 11) | Center elapsed time above records. Set Switch below the timer. Replace raised log buttons with one two-column strip, glyph above label. Drop the estimate box and repeated Details label. Keep the source and disclosure. |
+| D. Settings and sheets ([Settings](settings-addendum.md) §§3–6; [Quick log](quick-log-addendum.md)) | Replace grouped trays and repeated option lists with full-width heading bands. Keep account, sharing and error status in words. Group milk, amount and time controls on separate flat strips. Check each selection. |
+| E. Day line ([Widgets](widgets-addendum.md) §§4–7) | Remove the chart tray, lane tint and shaded hours entirely. No highlighted alternative. Draw on the page in Timeline and on the widget face in every Care times size and Quick log. Keep temporary row and mark feedback after a tap. |
+| F. Home and [Lock Screen](lock-screen-addendum.md) | Keep a separate totals strip and flat Quick log keys with gaps. In the rectangular accessory, draw plain dots and the axis directly over the system backdrop, with times below. Keep circular and inline faces unchanged. |
 
 ## Shared limits
 
