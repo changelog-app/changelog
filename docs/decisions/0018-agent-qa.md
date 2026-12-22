@@ -29,13 +29,13 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   areas; each shipped `docs/PRODUCT.md` item maps to one (test-pinned), plus
   cross-cutting checks. Every flow names its `area`. App switcher privacy
   moved to the nightly QA tour (coordinator 2026-12-19): `ui_swipe` has no
-  hold, so the switcher never opened in 14 days; #147 counts it only when
+  hold, so the switcher never opened in 14 days; the bot log counts it only when
   both light privacy steps passed. Step `Order coverage`
   reads `agent-qa-report` artifacts (`report.json` only, 14 days) of verified
   earlier runs and lists areas never or least recently covered first; agent
   works down the list in its 25 min budget, unreached = `not covered` (time
   box). Uncovered areas lead next run: each area within 3 runs while a run
-  reaches a third of the list. Judge summary on #147 carries `Last covered`
+  reaches a third of the list. Judge summary on the #84 bot log carries `Last covered`
   per area (table built by `collect`, display only).
 - Invariants pin the shape: only this job may hold a secret on a macOS
   runner besides `testflight`; only `COPILOT_GITHUB_TOKEN`; only checkout +
@@ -45,7 +45,8 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   emit no `workflow_run`. Dispatch passes `aw_context` actor = owner login for
   the gh-aw role check, like build critic (run 49691576703 skipped without). Reads the report as data; files at most 5
   `factory:qa` ideas (structured fields only: flow, persona, verdict, steps,
-  expected, actual, QA run, screenshot in artifact) and one #147 summary.
+  expected, actual, QA run, screenshot in artifact) and one #84 bot-log summary
+  (#147 until it retired 2026-12-22).
 - Coordinator 2026-12-15, following the owner's ask for fully-GitHub QA:
   findings are auto-planned; redesigns are the factory's (owner 2026-12-22;
   were #79 cards). Planner admits an
@@ -53,8 +54,9 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   judge run (`factory-qa-judge`, `main`, dispatch) and QA run (`agent-qa`,
   `main`) verified through the API, issue created during the judge run.
   Ideas enter through planner recovery (30 min), normal FIFO queue.
-  `needs redesign` never reaches the planner: controller posts one #147 line,
-  no @mention, per redesign line of a verified judge comment.
+  Owner 2026-12-22: `needs redesign` flows are filed the same way; the planner
+  routes them to designer rounds, or asks the owner only for a new product
+  direction.
 - Trigger: controller sweep wake (heartbeat, cron or dispatch) once per UTC
   day dispatches Agent QA when `App/` or `Packages/` changed on `main` since
   the last run; manual dispatch too. Event-driven one-shot of another

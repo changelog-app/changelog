@@ -298,7 +298,7 @@ class RedMainTests(unittest.TestCase):
         self.assertEqual(opened, 31)
         issue = posted[0] | {"user": APP, "labels": [{"name": c.UNBLOCKER}]}
         self.assertEqual((c.main_red(issue), issue["body"]), ((SHA_B, 2), c.red_body(SHA_B, 2, ["ci-ios-test"], SHA_A)))
-        self.assertEqual(posted[1], (147, f"`main` CI red at bbbbbbb (ci-ios-test, run 2; since aaaaaaa): opened "
+        self.assertEqual(posted[1], (84, f"`main` CI red at bbbbbbb (ci-ios-test, run 2; since aaaaaaa): opened "
                                           f"top-priority fix idea #31.\n\n<!-- factory-main-red:v1:{SHA_B} -->"))
         self.assertIn("No green run in the last 20.", self.check(runs[:4], jobs)[1][0]["body"])
         jobs[3] = [job("ci-ios-test", "success"), job("ci-ios-screens", "success")]
@@ -408,7 +408,7 @@ class NightlyTests(unittest.TestCase):
                 return {"workflow_runs": list(runs)}
             if "/attempts/" in path:
                 return {"jobs": list(jobs)}
-            if "/issues/147/comments" in path:
+            if "/issues/84/comments" in path:
                 return list(comments)
             self.fail(path)
         with patch.object(a, "api", api), patch.object(a, "write_json", lambda p, m, b: writes.append((p, b))), \
@@ -431,7 +431,7 @@ class NightlyTests(unittest.TestCase):
                                                                 {"name": "qa-tour", "conclusion": tour}], sweep=False)
             self.assertEqual(result, "missed", tour)
         [(path, body)] = writes
-        self.assertEqual(path, f"repos/{REPO}/issues/147/comments")
+        self.assertEqual(path, f"repos/{REPO}/issues/84/comments")  # Bot log (#147 retired 2026-12-22).
         self.assertTrue(body["body"].startswith("Nightly CodeQL build and qa-tour have not both passed since the switch"))
         posted = {"user": {"id": a.BOT_ID}, "created_at": "x", "updated_at": "x", "body": body["body"]}
         self.assertEqual(self.run_nightly(late, [yesterday], [], sweep=False, comments=[posted]), ("ok", []))  # Once a day.
@@ -544,7 +544,7 @@ class QaAgeTests(unittest.TestCase):
             self.assertEqual(a.qa_age(REPO, now, lambda *_: seen, Bundle), "ok")  # Once a UTC day.
         [(n, text)] = posts
         listed = len(json.loads(Path(".github/agent-qa/areas.json").read_text())["areas"])
-        self.assertEqual(n, 147)
+        self.assertEqual(n, 84)
         paused = json.loads(Path(".github/factory/qa-tour.json").read_text())["paused"]
         self.assertTrue(text.startswith(
             f"QA evidence: last passing QA tour 2026-12-18T00:50Z (run 1). Tour modes {'/'.join(paused['modes'])} paused: "
@@ -618,14 +618,14 @@ class DrillTests(unittest.TestCase):
 
     def test_owner_heartbeat_on_status_is_the_backup_wake(self):
         owner = {"login": "Lead", "type": "User"}
-        beat = {"action": "edited", "issue": {"number": a.STATUS},
+        beat = {"action": "edited", "issue": {"number": a.HEARTBEAT_ISSUE},  # Closed #147 keeps the heartbeat.
                 "comment": {"user": owner, "body": a.HEARTBEAT + "\nHeartbeat 2026-12-16T14:00:00Z"}}
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"):
             self.assertTrue(a.heartbeat("issue_comment", beat))
             self.assertTrue(a.heartbeat("issue_comment", beat | {"action": "created"}))
             for event, payload in (("issues", beat), ("issue_comment", beat | {"action": "deleted"}),
                                    ("issue_comment", beat | {"issue": {"number": a.INBOX}}),
-                                   ("issue_comment", beat | {"issue": {"number": a.STATUS, "pull_request": {}}}),
+                                   ("issue_comment", beat | {"issue": {"number": a.HEARTBEAT_ISSUE, "pull_request": {}}}),
                                    ("issue_comment", beat | {"comment": beat["comment"] | {"user": {"login": "other", "type": "User"}}}),
                                    ("issue_comment", beat | {"comment": beat["comment"] | {"user": owner | {"type": "Bot"}}}),
                                    ("issue_comment", beat | {"comment": beat["comment"] | {"body": "Heartbeat " + a.HEARTBEAT}})):

@@ -76,14 +76,14 @@ Once a day the factory checks whether a newer version of each family is
 available to its Copilot token. If one is, it opens a pull request that
 switches to it, and that pull request merges on its own once CI passes. If a
 version stops working, the factory switches back to the last one that works
-and says so on Factory status. To refuse a switch, close its pull request.
+and says so on that pull request. To refuse a switch, close its pull request.
 
 The plan comment ends its header with a `Critic (plan-critic):` line saying
 what the review changed. On a Copilot pull request, the build review posts
 one "Factory review" comment. If it finds something that must change,
 Copilot gets one round to fix it; small suggestions never hold the merge. If
 a review fails or takes longer than 30 minutes, the work goes ahead and gets
-the `factory:critic-skipped` label, which Factory status shows.
+the `factory:critic-skipped` label.
 
 ## Shape a design
 
@@ -99,31 +99,28 @@ gradient". There's no limit on rounds. When one is right, reply `approved 2`
 label. Only your own comment or label counts. The designer then finishes the
 design document, the docs PR merges, and planning starts.
 
-## Check factory status
+## What the factory tells you
 
-[Factory status](https://github.com/changelog-app/changelog/issues/147)
-lists only what needs your attention, plus a count of work that's moving
-normally. Canary results and the weekly digest arrive there as comments.
-The canary runs every day until the autonomy gate on #84 first passes, then
-only on Mondays (UTC). The factory mentions you only on the issue or pull
-request that needs you: questions on ideas, privacy alerts on the revert pull
-request, Firebase upgrades on their pull request and design rounds on the idea.
-Since 2026-12-18, stall
-alerts go to Factory status as one line without a mention: after four hours
-without progress, the factory notes the oldest eligible item, when progress
-stopped and what it checked.
+There's no status issue to watch any more (Factory status, #147, closed on
+2026-12-22). The factory mentions you only on the issue or pull request that
+needs you, and adds the red `needs:decision` label: questions on ideas,
+privacy alerts on the revert pull request, Firebase upgrades on their pull
+request, design rounds on the idea, and a reminder issue two weeks before the
+assignment token expires. If work stops moving for four hours, the factory
+leaves a note on that issue or pull request without mentioning you. Its own
+logs and the weekly digest go to the closed #84 issue, which you can ignore.
 
 GitHub's scheduled runs aren't firing right now, so a Copilot Automation
 called **Factory heartbeat (user)** wakes the factory once a day at 14:00 UTC.
 It belongs to your account rather than the repository and runs on your
-Copilot seat. It does one thing: it updates its own comment on Factory status
-with the current time, and that edit starts a full controller sweep. You can
+Copilot seat. It does one thing: it updates its own comment on the closed
+Factory status issue (#147) with the current time, and that edit starts a full
+controller sweep. You can
 view, pause or delete it from your Copilot Automations. It acts as you, so
 pause it if its comment ever shows anything other than the heartbeat line.
 
 The repository limits comments to collaborators until 2027-06-11. Renew that
-limit before it expires, because the heartbeat reads comments on Factory
-status.
+limit before it expires, because the heartbeat reads comments on #147.
 
 If the heartbeat stops and no other event reaches the controller, no card can
 arrive. Look at the latest **Factory controller** run before you read a quiet
@@ -169,17 +166,19 @@ on the idea once they're unparked.
 
 ## Weekly digest and token expiry
 
-Subscribe to **Factory status** for the weekly digest, or set
-`FACTORY_CONTROLS_ISSUE` to another open issue's number to post it there.
-It lists PRs stalled after two red CI rounds and merged guardrail changes,
-and points to open decisions. Its PR flow line compares the last 10 merged
-Copilot PRs with the 10 before them: Mac rounds and minutes per PR, the share
-of Mac time spent on red rounds, time from ready to merge, and Copilot sessions. Use the idea form to propose a fix.
+The weekly digest goes to the closed #84 issue for the coordinator, or to
+another issue if you set `FACTORY_CONTROLS_ISSUE`. It lists PRs stalled after
+two red CI rounds, merged guardrail changes and ruleset drift. Its PR flow
+line compares the last 10 merged Copilot PRs with the 10 before them: Mac
+rounds and minutes per PR, the share of Mac time spent on red rounds, time
+from ready to merge, and Copilot sessions.
 
-The first assignment token expires on 2027-01-11, so set a private reminder
-to renew it. After each renewal, replace the secret in `factory-assign` and
+The first assignment token expires on 2027-01-11. Two weeks before the
+recorded date, the factory opens an issue that mentions you and carries
+`needs:decision`. After each renewal, replace the secret in `factory-assign` and
 set `FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON` to the next expiry
-(`YYYY-MM-DD`). Only the date goes in this variable and the public digest.
+(`YYYY-MM-DD`), then close the reminder issue. Only the date goes in this
+variable, the reminder and the digest.
 Never enter the token in an issue, variable or workflow input.
 
 ## Factory write credentials
@@ -210,7 +209,7 @@ disable automation and revoke it right away.
 To check the queue controller after a deployment, queue two eligible synthetic
 PRs at once and record both merges and their merge-group checks. Then fail
 a required merge-group check on a synthetic Copilot PR. GitHub should
-remove the PR, Factory status should report it, and a second sweep should
+remove the PR, the PR should get a note saying why, and a second sweep should
 neither requeue nor nudge that head.
 
 ## Privacy and hardening

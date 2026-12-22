@@ -224,7 +224,8 @@ Owner decision 2026-12-13 (option A): Copilot Automation `Factory heartbeat
 (user)` acts as owner daily (user-owned, owner's Copilot seat, requires actor
 write permission). Tools only `issue_read`, `add_issue_comment`,
 `update_issue_comment`; write scope repository; prompt: edit own marker
-comment on #147 only. It reads #147 comments = prompt-injection surface,
+comment on #147 only (closed 2026-12-22; factory no longer posts there). It
+reads #147 comments = prompt-injection surface,
 limited by repository interaction limit `collaborators_only` (expires
 2027-06-11; renew before). Worst case: owner-attributed comments on any repo
 issue or PR, including `@copilot` mentions that start Copilot work; no labels,
@@ -290,8 +291,7 @@ Controller opens or reuses a PR restoring the pre-push tree. It applies
 `factory:halt` and `factory:privacy` to the revert PR, not the whole
 factory. The [card helper](../scripts/factory/health_cards.py) posts one
 generic `privacy check failed` card per push on the revert PR, mentioning
-the owner. The [status reporter](../scripts/factory/retro.py) shows a generic
-row for the open revert on the next #147 refresh. Owner reviews the revert.
+the owner, and labels it `needs:decision`. Owner reviews the revert.
 Only the owner clears `factory:halt`. No private notification channel is
 configured. Never include matched content in reports.
 

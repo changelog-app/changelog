@@ -86,7 +86,7 @@ jobs:
     permissions: {contents: read, issues: write}
     outputs:
       proceed: ${{ steps.drill.outputs.proceed }}
-      # Sweep = backup wake (cron or owner heartbeat comment on #147) or manual dispatch. Defined once in autonomy.py.
+      # Sweep = backup wake (cron or owner heartbeat comment on closed #147) or manual dispatch. Defined once in autonomy.py.
       sweep: ${{ steps.drill.outputs.sweep }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -699,7 +699,7 @@ jobs:
 
 
           def park(issue, head):
-              # Two red-CI nudges spent: park so the slot frees. #147 row only; unparks when green and clean.
+              # Two red-CI nudges spent: park so the slot frees. Unparks when green and clean.
               run("api", "--method", "POST", issue + "/labels", "-f", "labels[]=factory:parked")
               run("api", "--method", "POST", issue + "/comments", "-f",
                   f"body=Parked: two repair requests did not fix this PR.\n\n"
@@ -1214,8 +1214,6 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
           FACTORY_CONTROLS_ISSUE: ${{ vars.FACTORY_CONTROLS_ISSUE }}
           ASSIGNMENT_EXPIRY: ${{ vars.FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON || '2027-01-11' }}
-          ADMISSION_REASONS: ${{ needs.enable.outputs.reasons }}
-          ADMISSION_RESULT: ${{ needs.enable.result }}
           ASSIGN_LIMIT: ${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}
         run: python3 -m scripts.factory.retro
 
@@ -1253,7 +1251,7 @@ jobs:
         run: python3 -m scripts.factory.autonomy daily
 
   flakes:
-    # Factory review 2026-12-18: first-attempt XCTest failures, retried or not; one #147 line per UTC day.
+    # Factory review 2026-12-18: first-attempt XCTest failures, retried or not; one #84 bot-log line per UTC day.
     # Own job: reading ~120 shard logs takes minutes, beyond autonomy's 10.
     needs: wake
     if: >-

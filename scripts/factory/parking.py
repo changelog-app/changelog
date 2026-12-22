@@ -8,7 +8,6 @@ from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 PARKED = "factory:parked"
 STALLED = "factory:stalled"
-STATUS = 147
 BOTS = {BOT_ID, COPILOT_ID}
 HOLDS = {PARKED, STALLED, "factory:blocked", "blocked", "factory:rejected"}
 REPAIR_PARK = re.compile(r"Parked: two repair requests did not fix this PR\.(?: Owner review needed\.)?\n\n"
@@ -135,7 +134,6 @@ def resume_pr(repo, item):
     run("api", "--method", "DELETE", f"{path}/labels/factory%3Aparked")
     write_json(f"{path}/comments", "POST", {"body": f"Unparked: head {head} {why}.\n\n"
                                                     f"<!-- factory-repair:unparked:v1:{head} -->"})
-    write_json(f"repos/{repo}/issues/{STATUS}/comments", "POST", {"body": f"Unparked PR #{number}: head {head[:7]} {why}."})
     return "unparked"
 
 
@@ -166,6 +164,5 @@ def resume_stalled(repo, item):
     if not diagnose.green(repo, head, since=stall["created_at"]):
         return None
     run("api", "--method", "DELETE", f"{path}/labels/factory%3Astalled")
-    write_json(f"repos/{repo}/issues/{STATUS}/comments", "POST",
-               {"body": f"Unstalled PR #{number}: head {head[:7]} went green after the stall."})
+    write_json(f"{path}/comments", "POST", {"body": f"Unstalled: head {head[:7]} went green after the stall."})
     return "unstalled"
