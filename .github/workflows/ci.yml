@@ -631,7 +631,7 @@ jobs:
             -sdk iphonesimulator -configuration Debug -derivedDataPath "$RUNNER_TEMP/derived" -jobs 2 \
             CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/simulator-build.log"
           # Tripwire: a cache that skipped a repo target would silently drop it from CodeQL.
-          for target in Changelog ChangelogWidgets ChangelogControls Core; do
+          for target in Changelog ChangelogWidgets Core; do
             grep -qE "^SwiftCompile normal [a-z0-9_]+ .*\(in target '$target'" "$RUNNER_TEMP/simulator-build.log" ||
               { echo "::error::$target compiled no Swift file in this build."; exit 1; }
           done

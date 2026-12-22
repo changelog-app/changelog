@@ -276,7 +276,7 @@ Custom order example (`drawer-light.png` frame 6): Nursing, Bottle, Pump, Diaper
 
 ### 5.2 Running session, hidden kind
 
-Partner, Siri or Control Center can start a hidden kind. Its slot returns as Stop until the session ends (`drawer-light.png` frame 7).
+Partner or Siri can start a hidden kind. Its slot returns as Stop until the session ends (`drawer-light.png` frame 7).
 
 ### 5.3 AX sizes
 

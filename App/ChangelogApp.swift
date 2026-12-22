@@ -29,6 +29,11 @@ extension OpenBottleSheetIntent {
 @main
 struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
+
+  init() {
+    try? AccountJournalFiles.removeLegacyNursingFlag(in: AccountJournalFiles.appGroupDefaults)
+  }
+
   var body: some Scene {
     WindowGroup {
       #if DEBUG

@@ -38,10 +38,6 @@ final class QATourTests: TourCase {
       bottleOptions()
       estimate()
       planned()
-      step("locked-control-center-and-action-button", flow: "controls") {
-        let check = "docs/ARCHITECTURE.md#locked-device-check-for-controls"
-        throw Skip(reason: "Locked iPhone required. See \(check).")
-      }
       siri()
       nursingLastFeedOrder()
     }

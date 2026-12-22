@@ -31,19 +31,20 @@ import sys
 import time
 
 # Everything ci-ios builds, tests, runs or installs. tests/test_ci_paths.py pins it: may grow, never shrink.
+# #571 retired the Control Center extension and its test paths.
 TRIGGERS = (
-    "App/", "Packages/", "Controls/", "Shared/", "Widgets/", "QATour/", "AppTests/", "QuickLogUITests/",
-    "ControlIntentTests/", "Config/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
+    "App/", "Packages/", "Shared/", "Widgets/", "QATour/", "AppTests/", "QuickLogUITests/",
+    "Config/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
     "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
     "scripts/app-group.sh", "scripts/screenshot-sets/", "scripts/capture-feed-timer.sh", "scripts/ocr-lines.swift",
 )
 # What the shipped build compiles, bundles or signs: target sources, Info.plist, entitlements, privacy manifests, assets,
 # xcconfig, Core, pinned packages, project generation and the archive script. May grow, never shrink.
-APP = ("App/", "Widgets/", "Controls/", "Shared/", "Packages/", "Config/", "project.yml", "Package.resolved",
+APP = ("App/", "Widgets/", "Shared/", "Packages/", "Config/", "project.yml", "Package.resolved",
        "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths no light/dark screen area renders: unit tests run on every round; widget code has its own shard.
-NO_AREA = ("AppTests/", "ControlIntentTests/", "Packages/Core/Tests/", "Controls/", "QATour/", "Widgets/",
+NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/",
            "App/QALockWidgetFaces.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
            "QuickLogUITests/HomeWidgetEvidence.swift")
 # Widget capture inputs: every widget target source (tests/test_ci_paths.py pins project.yml), Core widget snapshot

@@ -17,7 +17,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/app-group.sh"
 suite=QuickLogUITests/QuickLogScreenshotTests
 dark_ax_test=$suite/testSyntheticQuickLogDarkAX
 contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
-unit_tests=(CoreAppTests ControlIntentTests ControlIntentAppTests)
+unit_tests=(CoreAppTests)
 sets_dir="${BASH_SOURCE[0]%/*}/screenshot-sets"
 
 # Keep build, extraction and failure artifacts on the same pass list.

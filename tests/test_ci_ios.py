@@ -195,7 +195,7 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
         common, args = self.capture_args("test")
         dark_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDarkAX"
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
-        units = ["CoreAppTests", "ControlIntentTests", "ControlIntentAppTests"]
+        units = ["CoreAppTests"]
         # Unit tests alone first (review 2026-12-21 item 3): a Swift Testing failure ends the shard before UI tests.
         unit = [*common, *(f"-only-testing:{t}" for t in units),
                 "-resultBundlePath", "/runner-temp/QuickLogUnit.xcresult", "test-without-building"]

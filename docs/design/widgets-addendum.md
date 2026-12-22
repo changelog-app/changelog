@@ -218,7 +218,7 @@ Three blocks with two equal flexible gaps:
 | Wet / Dirty | `LogDiaperIntent(.wet)` / `(.dirty)` | Mixed stays in the app |
 | Pump / Stop | `StartPumpingIntent` / `StopPumpingIntent` | Stop shows from `runningPumpStart` (Q2) |
 
-- **After a tap:** saves go through the Siri/Controls path, then reload widgets and controls.
+- **After a tap:** the app verifies the save through the same path Siri uses, then reloads widgets.
 - **While saving:** mark the status and session buttons `.invalidatableContent()`.
 - **No banner** in the widget. A mistaken tap shows in the status within seconds and is fixed in Timeline.
 

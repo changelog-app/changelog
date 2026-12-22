@@ -149,23 +149,13 @@ restart. Before that unlock, iOS may prevent Siri from invoking the app;
 the app can give its unlock-once reply only if the intent runs.
 
 ## Control Center and Action button
-[Recorded choice A](https://github.com/changelog-app/changelog/issues/229#issuecomment-7732027303):
-keep the journal in the app. A control may share the intent declaration,
-but only the app process may write entries. No migration. For the nursing
-control, the only approved App Group data is a Boolean: whether a feed is running.
-
-[Recorded choice A on #267](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678):
-build Nursing and Diaper in the opt-in device project. The nursing control reads only
-`nursingRunning` in `UserDefaults(suiteName: "group.com.kivarsha.changelog")`.
-The app publishes this Boolean after each verified save and on a readable launch,
-then reloads `com.kivarsha.changelog.nursing`. An unreadable journal leaves the flag unchanged.
-The same group holds the separate widget snapshot above; controls do not read it.
-Keep the product item unchecked until locked-device checks pass on both surfaces.
-
-[Coordinator decision, 2026-12-16](https://github.com/changelog-app/changelog/issues/318):
-internal TestFlight replaces the opt-in project as the owner's test channel.
-The app-only journal boundary and locked-device product gate stay unchanged.
-Only the owner can override the gate.
+Removed ([owner 2026-12-22, #571](https://github.com/changelog-app/changelog/issues/571)).
+This supersedes the controls and locked-device gate from
+[#229 choice A](https://github.com/changelog-app/changelog/issues/229#issuecomment-7732027303)
+and [#267 choice A](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678).
+Previously installed controls stop working after the update. App Shortcuts and the Quick log widget stay.
+Only the app process may write journal entries. The app removes the retired App Group
+`nursingRunning` Boolean at launch and on phone erase.
 
 ## Consequences
 Offline reconciliation and privacy: [sync design](../sync-design.md).

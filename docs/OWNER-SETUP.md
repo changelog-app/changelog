@@ -240,10 +240,9 @@ on `main` fails and names the setting it needs.
    iOS, bundle ID `com.kivarsha.changelog`, name Changelog, any SKU. If the
    bundle ID isn't offered, register it first under **Certificates,
    Identifiers & Profiles > Identifiers**. In the same place, register the
-   widget bundle ID `com.kivarsha.changelog.widgets`, the controls bundle ID
-   `com.kivarsha.changelog.controls`, and the App Group
-   `group.com.kivarsha.changelog`. Enable **App Groups** on all three App IDs
-   and assign that group to each. TestFlight needs all three to sign the build.
+   widget bundle ID `com.kivarsha.changelog.widgets` and the App Group
+   `group.com.kivarsha.changelog`. Enable **App Groups** on both App IDs
+   and assign that group to each.
 3. Create the signing key under **Users and Access > Integrations > App
    Store Connect API > Team Keys** with the **Admin** role. Apple only lets
    Account Holder or Admin use
