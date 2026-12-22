@@ -132,9 +132,15 @@ silent pushes for the other caregiver's devices. A wake runs catch-up before
 writing a separate, times-only practice snapshot in the App Group and reloading the widget.
 Widget pushes also ask WidgetKit to reload Care times without opening the app.
 The provider fetches four times from `widget-summary` with a device key, not an Auth session.
-A failed fetch or pending local uploads select the practice snapshot. Care times labels
-these times “Practice” and shows when the chosen source was updated. Ending sharing clears that snapshot and
-reveals the untouched local snapshot. A push cannot switch the widget out of demo mode.
+A cold launch keeps the existing practice selection while membership loads only if user, log,
+and join match an eligible cached enrollment. Pending, ended, unreadable, or changed enrollments
+cannot keep the binding.
+The provider reads the scoped snapshot before and after the fetch. If it changes, refetch once
+and reread. If it changes again, the fetch fails, or uploads are pending, use the latest local
+times. A disappeared or unreadable snapshot or a changed selection fails closed. A valid
+empty server reply still clears the times. Care times labels these times “Practice”.
+Ending sharing clears the practice snapshot and reveals the untouched local snapshot.
+A push cannot switch the widget out of demo mode.
 Foreground catch-up covers missed wakes.
 The timer uses ActivityKit. Nursing and pumping start locally after a verified write.
 Only practice nursing starts a timer on the other phone. APNs starts it by device
@@ -248,7 +254,8 @@ the app and widget ad hoc and checks both App Group entitlements before any
 test. Capture all three Home sizes through SpringBoard with
 fresh synthetic data, idle and nursing, in system light and dark. The
 `quick-log-screenshots-screens` artifact must contain all 12
-`widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
+`widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures plus
+`widget-home-small-practice-{light,dark}.png` after a synthetic practice save.
 The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
 Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`

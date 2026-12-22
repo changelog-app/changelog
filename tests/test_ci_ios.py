@@ -404,6 +404,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"widget-{source}-{size}-{state}-{mode}" for source in ("home", "face")
               for size in ("small", "medium", "large")
               for state in ("idle", "running") for mode in ("light", "dark")]
+    shots += [f"widget-home-small-practice-{mode}" for mode in ("light", "dark")]
     shots += ["widget-face-medium-dense-light", "widget-face-large-dense-dark"]
     shots += ["widget-face-small-redacted-light"]
     shots += [f"widget-face-lock-{state}-{mode}"
@@ -587,6 +588,7 @@ esac
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
                         "quick-log-contrast-light-1", "quick-log-contrast-dark-2", "backup-dark-export", "account-ax-delete",
                         "settings-dark", "widget-home-medium-running-dark", "widget-face-large-dense-dark",
+                        "widget-home-small-practice-light", "widget-home-medium-practice-dark",
                         "widget-face-medium-dense-dark", "widget-quick-log-medium-both-dark",
                         "widget-quick-log-large-idle-light"):
             with self.subTest(invalid=invalid):

@@ -4,6 +4,71 @@
   import Testing
 
   extension CaregiverFlowTests {
+    enum WidgetBindingCase: CaseIterable {
+      case owner, completed, otherUser, otherLog, otherJoin, pending, ended, unreadable
+      case noUser, signedOut, disconnecting, accountChanged, serverAnswer, demo
+    }
+
+    @Test(arguments: WidgetBindingCase.allCases)
+    func busyLaunchKeepsOnlyMatchingWidgetBinding(scenario: WidgetBindingCase) async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let user = UUID()
+      let hub = InMemoryMembershipHub()
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+      let flow = CaregiverFlow(
+        account: account, client: hub.endpoint(userID: scenario == .noUser ? nil : user),
+        directory: directory, project: "test",
+        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
+        recoveryKey: { marker, _, _ in marker })
+      let file = CaregiverMembershipFile(directory: directory, project: "test", userID: user)
+      let cached = CaregiverMembershipRecord(
+        logID: UUID(), joinID: UUID(), completed: scenario == .completed,
+        wasOwner: scenario != .pending && scenario != .completed)
+      try file.write(cached)
+      let member = CareWidgetFile.Member(
+        user: scenario == .otherUser ? UUID() : user,
+        log: scenario == .otherLog ? UUID() : cached.logID,
+        join: scenario == .otherJoin ? UUID() : cached.joinID)
+      if scenario == .demo {
+        try CareWidgetFile.select(.practice, in: directory, reload: {})
+      } else {
+        _ = try CareWidgetFile.selectMember(member, in: directory, normalLaunch: true)
+      }
+      try await checkWidgetBinding(
+        flow, scenario: scenario, directory: directory, member: member, file: file)
+    }
+
+    private func checkWidgetBinding(
+      _ flow: CaregiverFlow, scenario: WidgetBindingCase, directory: URL,
+      member: CareWidgetFile.Member, file: CaregiverMembershipFile
+    ) async throws {
+      if scenario == .ended { try file.markEnded() }
+      if scenario == .unreadable { try Data("invalid".utf8).write(to: file.url) }
+      if scenario == .signedOut { try await flow.account.signOut() }
+      if scenario == .disconnecting { flow.disconnectingUser = flow.currentUser }
+      if scenario == .accountChanged { flow.recordedUser = UUID() }
+      if scenario == .serverAnswer { flow.record = try file.read() }
+      await flow.run("Unexpected widget test failure") {
+        #expect(flow.busy)
+        try await flow.restoreForPush()
+        #expect(flow.liveMembership == nil)
+        _ = try flow.selectWidgetWithoutLiveMembership(
+          in: directory, normalLaunch: scenario != .demo)
+        let selection = try CareWidgetFile.selection(in: directory)
+        #expect(selection?.member == (scenario == .owner || scenario == .completed ? member : nil))
+        if scenario == .signedOut || scenario == .disconnecting {
+          #expect(selection?.mode == .real)
+        } else if scenario == .demo {
+          #expect(selection?.mode == .practice)
+        } else {
+          #expect(selection?.mode == .membershipPractice)
+        }
+      }
+      #expect(flow.message == nil)
+    }
+
     @Test func offlineRelaunchUsesEnrollmentButNotNamesUntilRecovery() async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }

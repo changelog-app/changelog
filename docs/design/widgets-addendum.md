@@ -4,7 +4,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 - **Replaces:** §11 "Home Screen widget".
 - **Adds:** the Quick log widget from #360, and a day line in each Timeline day.
 - **Unchanged:** Today (owner rule: Today stays uncluttered), and every value not listed here.
-- **Lock Screen widgets:** [`lock-screen-addendum.md`](lock-screen-addendum.md) (owner, 2026-12-20).
+- **Lock Screen widgets:** [rectangular only](lock-screen-addendum.md) for Care times and Next feed estimate (owner, 2026-12-22).
 
 **Status: confirmed by the owner 2026-12-19.**
 - **Widgets:** Day line, variant B2 "Last 12 hours".

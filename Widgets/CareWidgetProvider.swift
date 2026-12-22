@@ -94,23 +94,39 @@ struct CareWidgetProvider: TimelineProvider {
       }
       let unavailable = CareWidgetEntry(date: .now, content: .practiceUnavailable)
       guard !SyncPolicy.realDataEnabled, let member = selected.member else { return unavailable }
-      var server: PracticeWidgetTimes?
-      if let access = try? sources.access(), member == access.member {
-        server = try? await sources.fetch(access.endpoint, access.key)
-        if (try? sources.access()) != access { server = nil }
-      }
-      // Re-read after the network wait. A save, account switch or removal may have won the race.
-      let fallback = try? sources.fallback(member)
-      guard selected == (try sources.selection()) else {
+      guard let result = try await refreshPractice(selected, member: member) else {
         return CareWidgetEntry(date: .now, content: .unavailable)
       }
       guard
         let snapshot = PracticeWidgetTimes.choose(
-          server: server, fallback: fallback?.snapshot,
-          hasPendingUploads: fallback?.hasPendingUploads == true)
+          server: result.server, fallback: result.local?.snapshot,
+          hasPendingUploads: result.local?.hasPendingUploads == true)
       else { return unavailable }
       return CareWidgetEntry(date: .now, content: .ready(snapshot))
     } catch { return CareWidgetEntry(date: .now, content: .unavailable) }
+  }
+
+  private func refreshPractice(
+    _ selected: CareWidgetFile.Selection, member: CareWidgetFile.Member
+  ) async throws -> (server: PracticeWidgetTimes?, local: CareWidgetFile.Fallback?)? {
+    var local = try sources.fallback(member)
+    guard let access = try? sources.access(), member == access.member else {
+      return selected == (try sources.selection()) ? (nil, local) : nil
+    }
+
+    // If a save raced the first request, give the server one chance to catch up.
+    for attempt in 0...1 {
+      let server = try? await sources.fetch(access.endpoint, access.key)
+      let latest = try sources.fallback(member)
+      guard selected == (try sources.selection()), local == nil || latest != nil else {
+        return nil
+      }
+      guard (try? sources.access()) == access else { return (nil, latest) }
+      if latest == local { return (server, latest) }
+      if attempt == 1 { return (nil, latest) }
+      local = latest
+    }
+    return (nil, local)
   }
 
   func entry(isPreview: Bool, now: Date = .now) -> CareWidgetEntry {

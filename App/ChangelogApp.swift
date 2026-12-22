@@ -65,7 +65,19 @@ private struct LocalJournalRoot: View {
     #endif
   }
 
-  private var journal: some View {
+  @ViewBuilder private var journal: some View {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAPracticeWidget.requested(in: PracticePushRuntime.shared.store) {
+        PebbleRoot(runtime: .shared).modifier(QAPracticeWidget(runtime: .shared))
+      } else {
+        foregroundJournal
+      }
+    #else
+      foregroundJournal
+    #endif
+  }
+
+  private var foregroundJournal: some View {
     PebbleRoot(runtime: .shared)
       .task(id: scenePhase) {
         guard scenePhase == .active else { return }

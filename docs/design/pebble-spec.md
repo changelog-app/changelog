@@ -7,7 +7,7 @@ The tokens in `pebble-tokens.json` are the source of truth for values; this file
 Pumping, concurrent nursing and pumping timers, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
 Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, Timeline only.
-Lock Screen widgets (Care times, Last feed, Last diaper, Next feed estimate) are in [`lock-screen-addendum.md`](lock-screen-addendum.md), which replaces §11 "Lock Screen widgets". Owner decision 2026-12-20 (#79): glyph + time circulars; times show while locked.
+Lock Screen widgets: see [Lock Screen addendum](lock-screen-addendum.md) for rectangular layouts and locked visibility.
 Settings layout, rows and controls, the Sync with caregivers switch and the Customize pages are in [`settings-addendum.md`](settings-addendum.md), which overrides §10 "Settings" where they differ. Owner decision 2026-12-19: variant B "Grouped trays".
 Quick log shortcuts (the radial ring on Today's log buttons, the WHEN stepper in log sheets, hidden log buttons and the "+" picker) are in [`quick-log-addendum.md`](quick-log-addendum.md), which overrides this file and the pump addendum where they differ. Owner decision 2026-12-19: ring T2 "Slim band".
 
@@ -451,14 +451,15 @@ Quick log has [small and medium layouts](widgets-addendum.md#6-quick-log-360).
 Bottle opens Today for amount entry. Other buttons log directly, including in locked StandBy.
 
 ### Lock Screen widgets
-Care times (rectangular: heads over a small day line) and Last feed, Last diaper and
-Next feed estimate (circular, inline) follow [`lock-screen-addendum.md`](lock-screen-addendum.md).
+[Two rectangles only](lock-screen-addendum.md). Care times keeps both heads and the day line.
+Next feed estimate pairs an approximate clock time with time since the last feed.
 Opt-in through the widget gallery. Times only, shown while locked. Whole minutes.
-No feed or diaper kind, side, amounts, totals or names. The estimate stays dashed and "around".
+No feed or diaper kind, side, amounts, totals or names. A dashed glyph and “Est. feed” mark the estimate.
 
 ### Timer Live Activity
-- Lock Screen and Dynamic Island: show elapsed time, including seconds. Stop counting
-  at the final end time. Use the system timer text so the app need not wake to tick.
+- Lock Screen and Dynamic Island: stop counting at the final end time. Never wake the app to tick.
+  Follow the [approved design](live-activity-addendum.md) for compact minutes, app glyphs,
+  Stop and nursing-only Switch side on the Lock Screen and expanded Island.
 - Show nursing or pumping only when the local session cache confirms the kind.
   A push can beat the journal merge. Show elapsed time without a kind in that case.
 - Mark care values `.privacySensitive()`. Never show the caregiver, side, amount or notes.
@@ -536,7 +537,8 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Growth: "No measurements yet."
 
 **Formatting rules**
-- Timer styles stay unchanged: "8m 42s" on Today and Timeline; system clock in Live Activities.
+- Today and Timeline timers: "8m 42s". [Live Activities](live-activity-addendum.md#c-time-and-island):
+  "14min" or "2h 30min".
 - Duration text uses whole minutes: "14min", "2h 5min" (owner chat, 2026-12-21).
 - "Ago" values: "45min ago", "2h 5min ago", "just now" under 1 minute. VoiceOver speaks full units.
 - Clock times use the user's locale (`Date.FormatStyle`), for example "2:32 PM".
