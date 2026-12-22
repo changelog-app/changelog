@@ -18,9 +18,11 @@ from .health_cards import card
 from . import qa_judge
 from .metrics import recent_human_dispatches
 from .owner_identity import is_owner
-from .watchdog import BOT_ID, api, read, run, timestamp, write_json
+from .watchdog import BOT_ID, LOG, api, read, run, timestamp, write_json
 
-STATUS, GATE, INBOX = 147, 84, 79
+# Owner 2026-12-22: #147 Factory status retired; lines go to the bot log (LOG, #84). The owner's daily heartbeat
+# Automation still edits its comment on closed #147 (owner decision 2026-12-13, option A): wake only.
+HEARTBEAT_ISSUE, GATE, INBOX = 147, 84, 79
 LEAD, RECOVERY, WINDOW = timedelta(hours=2), timedelta(hours=25), timedelta(hours=72)
 # Owner decision 2026-12-13: daily owner Copilot Automation edits this comment on #147 as the backup wake.
 HEARTBEAT = "<!-- factory-heartbeat:v1 -->"
@@ -102,11 +104,11 @@ def open_ios_canary(repo, now):
 
 
 def ios_row(repo, now):
-    """One #147 line per iOS canary once merged or IOS_WAIT old: lead time, no gate effect."""
+    """One bot-log line per iOS canary once merged or IOS_WAIT old: lead time, no gate effect."""
     root = f"repos/{repo}"
     rows = api(f"{root}/issues?labels=factory%3Acanary&state=all&since={stamp(now - timedelta(days=8))}&per_page=100",
                paginate=True)
-    posted = "\n".join(c["body"] for c in bot_comments(repo, STATUS))
+    posted = "\n".join(c["body"] for c in bot_comments(repo, LOG))
     for issue in sorted(rows, key=lambda i: i["number"], reverse=True):
         if not (day := ios_canary_day(issue)) or f"<!-- factory-ios-canary:v1:{day} -->" in posted:
             continue
@@ -118,7 +120,7 @@ def ios_row(repo, now):
             text = f"not merged in {IOS_WAIT.seconds // 3600} h (#{issue['number']})"
         else:
             return None
-        post(repo, STATUS, f"iOS canary {day}: {text}. Outside the #84 gate.\n\n<!-- factory-ios-canary:v1:{day} -->")
+        post(repo, LOG, f"iOS canary {day}: {text}. Outside the #84 gate.\n\n<!-- factory-ios-canary:v1:{day} -->")
         return day
     return None
 
@@ -237,7 +239,7 @@ def red_main(repo):
 
 def open_red_main(repo):
     """Owner test-time plan A (coordinator 2026-12-19): a red `main` run opens one App-opened `factory:unblocker` fix
-    idea (assignment takes it first) and one #147 line. One open at a time; never twice for a SHA."""
+    idea (assignment takes it first) and one bot-log line. One open at a time; never twice for a SHA."""
     root, red = f"repos/{repo}", red_main(repo)
     if not red or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
         return None
@@ -252,7 +254,7 @@ def open_red_main(repo):
     if main_red(issue) != (sha, run_id):
         raise RuntimeError("Red main idea not verified")
     span = f"since {since[:7]}" if since else "no green run in the last 20"
-    post(repo, STATUS, f"`main` CI red at {sha[:7]} ({', '.join(jobs)}, run {run_id}; {span}): opened top-priority fix "
+    post(repo, LOG, f"`main` CI red at {sha[:7]} ({', '.join(jobs)}, run {run_id}; {span}): opened top-priority fix "
                        f"idea #{issue['number']}.\n\n<!-- factory-main-red:v1:{sha} -->")
     return issue["number"]
 
@@ -336,7 +338,7 @@ NIGHTLY_SINCE, NIGHTLY_GAP = datetime(2026, 12, 18, tzinfo=timezone.utc), timede
 
 def nightly(repo, now, sweep):
     """Owner 2026-12-18 Mac budget: Swift CodeQL `build` and `qa-tour` run nightly on main tip. A sweep wake
-    dispatches ci.yml once per UTC day; any wake posts one #147 line per UTC day unless both passed in 26 h. Passed,
+    dispatches ci.yml once per UTC day; any wake posts one bot-log line per UTC day unless both passed in 26 h. Passed,
     not ran (factory review 2026-12-18: run 50267891174's qa-tour hit 60 min, uploaded an unvalidated tour, counted)."""
     root = f"repos/{repo}"
     runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=10")["workflow_runs"]
@@ -352,11 +354,11 @@ def nightly(repo, now, sweep):
             break
     marker = f"<!-- factory-nightly-missed:v1:{now.date().isoformat()} -->"
     if (now - max(last or NIGHTLY_SINCE, NIGHTLY_SINCE) > NIGHTLY_GAP
-            and not any(marker in c["body"] for c in bot_comments(repo, STATUS))):
+            and not any(marker in c["body"] for c in bot_comments(repo, LOG))):
         since = last.strftime("%Y-%m-%dT%H:%MZ") if last else "the switch to nightly"
         text = (f"Nightly CodeQL build has not passed since {since}. QA tour paused (owner drain)." if paused
                 else f"Nightly CodeQL build and qa-tour have not both passed since {since}.")
-        post(repo, STATUS, f"{text}\n\n{marker}")
+        post(repo, LOG, f"{text}\n\n{marker}")
         return "missed"
     return "dispatched" if dispatched else "ok"
 
@@ -379,10 +381,10 @@ def switcher(root, runs, fetch):
 
 
 def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
-    """Factory review 2026-12-18: green nightly runs overstated QA coverage (Agent QA reached 2 of 14 areas). One #147
+    """Factory review 2026-12-18: green nightly runs overstated QA coverage (Agent QA reached 2 of 14 areas). One bot-log
     line per UTC day: the last passing QA tour and Agent QA coverage age, oldest areas first."""
     marker = f"<!-- factory-qa-age:v1:{now.date().isoformat()} -->"
-    if any(marker in c["body"] for c in bot_comments(repo, STATUS)):
+    if any(marker in c["body"] for c in bot_comments(repo, LOG)):
         return "ok"
     root, tour = f"repos/{repo}", "none in the last 10 nightly runs"
     runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=10")["workflow_runs"]
@@ -399,7 +401,7 @@ def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
     gap = (f" Tour modes {'/'.join(paused['modes'])} paused: {paused['why']} (#{paused['until']})." if paused["modes"] else "")
     held = drain()
     pause = f"QA paused (owner drain since {held['since']}). " if held else ""
-    post(repo, STATUS, f"{pause}QA evidence: last passing QA tour {tour}.{gap} App switcher privacy (tour steps) last "
+    post(repo, LOG, f"{pause}QA evidence: last passing QA tour {tour}.{gap} App switcher privacy (tour steps) last "
                        f"passed {switcher(root, runs, fetch)}. Agent QA covered {len(seen)} of {len(listed)} "
                        f"areas in {qa_judge.KEEP} days; oldest: {', '.join(oldest)}.\n\n{marker}")
     return "posted"
@@ -407,17 +409,17 @@ def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
 
 def drill_log(repo):
     log = {}
-    for c in bot_comments(repo, STATUS):
+    for c in bot_comments(repo, LOG):
         if match := DRILL.search(c["body"]):
             log.setdefault(match[1], {}).setdefault(match[2], (timestamp(c["created_at"]), match[3], match[4], c["html_url"]))
     return log
 
 
 def heartbeat(event, payload):
-    """Owner's heartbeat comment on #147 (created or edited). Only the owner can author it."""
+    """Owner's heartbeat comment on closed #147 (created or edited). Only the owner can author it."""
     issue, comment = payload.get("issue") or {}, payload.get("comment") or {}
     return (event == "issue_comment" and payload.get("action") in ("created", "edited")
-            and issue.get("number") == STATUS and "pull_request" not in issue
+            and issue.get("number") == HEARTBEAT_ISSUE and "pull_request" not in issue
             and (comment.get("user") or {}).get("type") == "User" and is_owner(comment.get("user") or {})
             and (comment.get("body") or "").startswith(HEARTBEAT))
 
@@ -437,7 +439,7 @@ def wake(repo, event, run_id, now, payload=None):
     log = drill_log(repo).get(key, {})
 
     def note(stage, text, extra=""):
-        post(repo, STATUS, f"{text}\n\n<!-- factory-drill:v1:{key}:{stage}{extra} -->")
+        post(repo, LOG, f"{text}\n\n<!-- factory-drill:v1:{key}:{stage}{extra} -->")
 
     if "armed" not in log:
         if spare:
@@ -539,7 +541,7 @@ def interventions(repo, now):
                 # intended owner input, not interventions.
                 if row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX and not (
                         asked is not None and asked <= timestamp(row["created_at"])) and not (
-                        issue["number"] == STATUS and (row.get("body") or "").startswith(HEARTBEAT))):
+                        issue["number"] == HEARTBEAT_ISSUE and (row.get("body") or "").startswith(HEARTBEAT))):
                     if automated(issue, row, rows, controller):
                         excluded += 1
                     else:
@@ -624,8 +626,8 @@ def report(repo, now, count=None, weekly=False, excluded=None):
     lines = [f"Autonomy gate {day}: **{result}**", "", "| Check | Result | Evidence |", "| --- | --- | --- |",
              *(f"| {a} | {b} | {c} |" for a, b, c in rows)]
     text = "\n".join(lines)
-    if not any(f"<!-- factory-autonomy:v1:{day} -->" in c["body"] for c in bot_comments(repo, STATUS)):
-        post(repo, STATUS, f"{text}\n\n<!-- factory-autonomy:v1:{day} -->")
+    if not any(f"<!-- factory-autonomy:v1:{day} -->" in c["body"] for c in bot_comments(repo, LOG)):
+        post(repo, LOG, f"{text}\n\n<!-- factory-autonomy:v1:{day} -->")
     posted = [m[1] for c in bot_comments(repo, GATE) if (m := re.search(r"<!-- factory-gate:v1:[0-9-]+:([A-Z]+) -->\Z", c["body"]))]
     if not posted or posted[-1] != result:
         post(repo, GATE, f"{text}\n\n<!-- factory-gate:v1:{day}:{result} -->")
@@ -680,10 +682,8 @@ def main(argv):
     try:
         if os.environ.get("SWEEP") == "true":
             print(f"Agent QA dispatched at: {dispatch_agent_qa(repo, now)}")
-        runs = lambda run: api(f"repos/{repo}/actions/runs/{int(run)}")  # noqa: E731
-        print(f"Agent QA redesign cards: {qa_judge.redesigns(repo, runs)}")
     except ERRORS:
-        print("::warning::Agent QA dispatch or redesign cards skipped.")
+        print("::warning::Agent QA dispatch skipped.")
     try:
         if os.environ.get("SWEEP") == "true":
             print(f"Model resolver dispatched: {dispatch_models(repo, now)}")
@@ -700,7 +700,7 @@ def main(argv):
         print("::warning::QA evidence age skipped.")
     marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
     if os.environ.get("SWEEP") == "true" or not any(
-            marker in c["body"] for c in bot_comments(repo, STATUS)):
+            marker in c["body"] for c in bot_comments(repo, LOG)):
         count, excluded = interventions(repo, now) or (None, None)
         print(f"Autonomy gate: {report(repo, now, count, cadence, excluded)}")
 

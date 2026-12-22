@@ -260,7 +260,7 @@ def withdrawn(n, q):
             raise RuntimeError("Auto-merge withdrawal not verified")
 
 # Coordinator 2026-12-16: "not acquired" costs no runner minutes. Re-queue every REQUEUE_GAP for REQUEUE_WINDOW per
-# head (was 3×, 30 min apart), then one notice; a #147 line every third re-queue.
+# head (was 3×, 30 min apart), then one notice; PR notes only (#147 retired 2026-12-22).
 REQUEUE_GAP = timedelta(minutes=5)
 REQUEUE_WINDOW = timedelta(hours=6)
 
@@ -307,16 +307,12 @@ def requeue_starved(p, group, removed_at, rules):
             notice = (f"Merge queue never got a runner for #{p['number']} at {head[:7]} in "
                       f"{REQUEUE_WINDOW.seconds // 3600} h of re-queues; re-queues stopped. A push starts a new window.")
             issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{notice}\n\n{stop}"})
-            issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": notice})
         return False
     if stamps and utcnow() - max(stamps) < REQUEUE_GAP:
         return "wait"
     count = f"re-queue {len(seen) + 1}"
     issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": (
         f"A required merge queue job never got a runner. Re-queued ({count}).\n\n{marker}")})
-    if len(seen) % 3 == 0:
-        issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": (
-            f"Re-queued #{p['number']} at {head[:7]} ({count}): a required merge queue job never got a runner.")})
     return True
 
 def removal_gate(p, q, rules):
@@ -353,7 +349,7 @@ def removal_gate(p, q, rules):
 
 def requeue_timed_out(p, removed_at):
     """Owner 2026-12-18 (#385: dropped at 04:13Z for `checks_timed_out`, its merge group went green after, then sat 4 h
-    and went DIRTY): a Mac wait outran the queue's check timeout. Re-queue once per head, one #147 line. True
+    and went DIRTY): a Mac wait outran the queue's check timeout. Re-queue once per head, one PR note. True
     re-enqueues (also for the same removal after a lost enqueue); False holds."""
     if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
         return False
@@ -368,7 +364,6 @@ def requeue_timed_out(p, removed_at):
         return False
     note = f"Re-queued #{p['number']} at {head[:7]}: merge queue checks outran the queue's check timeout."
     issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{note}\n\n{marker}"})
-    issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": note})
     return True
 
 def issue_write(path, method, body):

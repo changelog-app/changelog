@@ -27,7 +27,7 @@ factory token's Copilot models; per family, newest GA (no preview, internal,
 experimental or `-fast`) that answers one tiny request. Change → factory App
 PR with `models.yml`, regenerated `.md` pins and compiled locks; auto-merges
 on a resolver receipt for its head when only pin lines change. Pin stops
-answering → falls back to newest older model that answers, + #147 line. Pins
+answering → falls back to newest older model that answers, + a note on the bump PR. Pins
 stay in git: runs reproducible, every switch in history.
 
 Plan: planner run drafts, calls inline `plan-critic` sub-agent once, folds
@@ -47,7 +47,7 @@ ci-core only, so the fix push is the first Mac round. Fail open on critic failur
 waits ≤30 min for a pending verdict. Admission still needs green + verdict. Critic gets plan, PR description, changed-file list, screenshot
 artifact presence (one look at collect, no wait: factory review 2026-12-18) and up to 150 KB of whole-file diffs (app code first;
 generated/binary listed only; two env-sized chunks). Files left out →
-`factory:critic-partial` + #147 row, never a must-fix (#223). Checks each
+`factory:critic-partial`, never a must-fix (#223). Checks each
 acceptance criterion and evidence requirement (tests, screenshots); missing
 or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Owner 2026-12-18 Mac budget:
 PRs changing no path that draws skip `ci-ios-screens`. The critic must not require captures
@@ -74,7 +74,7 @@ per issue.
 Fail open: missing critic line, or review run ended without a usable
 verdict (route posts `factory-review-failed` marker, #223) → proceed now;
 run still going or crashed 30 min after request → proceed. Both label
-`factory:critic-skipped`, shown on #147. Bounded: one plan round, one
+`factory:critic-skipped`. Bounded: one plan round, one
 review, one re-review and one fix round per PR. Re-review: after a clean
 verdict, commits that change `ci_paths.TRIGGERS` paths beyond a clean merge
 (merge commit: files differing from both parents; rebase or caps = doubt) get

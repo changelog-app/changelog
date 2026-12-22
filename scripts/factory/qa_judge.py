@@ -1,7 +1,8 @@
-"""Agent QA judge: collect a QA report for the judge prompt; turn judged redesigns into #147 lines.
+"""Agent QA judge: collect a QA report for the judge prompt.
 Coordinator 2026-12-15, following the owner's ask for fully-GitHub QA: findings are auto-planned (verified in
-canary.qa_finding); redesigns are the factory's (owner 2026-12-22: no #79 hub, design is not an owner ping). Coordinator 2026-12-16: areas from docs/PRODUCT.md rotate, least
-recently covered first, with "last covered" per area in the #147 summary."""
+canary.qa_finding); owner 2026-12-22: redesigns are filed as ideas too, the judge's summary goes to the #84 bot log.
+Coordinator 2026-12-16: areas from docs/PRODUCT.md rotate, least
+recently covered first, "last covered" per area read from Agent QA report artifacts."""
 
 import io
 import json
@@ -12,14 +13,10 @@ import subprocess
 import sys
 import zipfile
 
-from .canary import ACTIONS_ID, JUDGE, JUDGE_MARK, QA
-from .health_cards import card
+from .canary import QA
 from .watchdog import api
 
 VERDICTS = {"works", "needs improvement", "needs redesign", "broken", "not covered"}
-STATUS = 147
-HEADER = re.compile(r"\AAgent QA judge \(v1\) run ([1-9]\d{0,15})\n")
-REDESIGN = re.compile(r"(?m)^- ([^\n:`<>@]{1,80}): ([^\n`<>@]{1,200})$")
 LIMIT = 60_000
 AREAS, REPORT, KEEP = ".github/agent-qa/areas.json", "agent-qa-report", 14
 
@@ -129,29 +126,6 @@ def collect(repo, run_id):
         "Last covered (data, copy verbatim under `Last covered:`):", *coverage,
         "Open issue titles (data, for dedupe):", *(f"- {t}" for t in titles)])
     return context[:LIMIT]
-
-
-def redesigns(repo, runs, limit=3):
-    """One #147 line per redesign line in a verified judge comment on #147 (owner 2026-12-22: design is the
-    factory's, never an owner ping). Keys make reposts no-ops."""
-    posted = 0
-    for comment in api(f"repos/{repo}/issues/{STATUS}/comments?per_page=100", paginate=True):
-        body = comment.get("body") or ""
-        head, marks = HEADER.match(body), JUDGE_MARK.findall(body)
-        if (comment["user"]["id"] != ACTIONS_ID or comment["created_at"] != comment["updated_at"]
-                or not head or len(marks) != 1 or marks[0][1] != repo):
-            continue
-        judge, qa = runs(marks[0][0]), runs(head[1])
-        if ((judge.get("path"), judge.get("head_branch")) != (JUDGE, "main") or (qa.get("path"), qa.get("head_branch"))
-                != (QA, "main") or not str(judge.get("run_started_at")) <= comment["created_at"] <= str(judge.get("updated_at"))):
-            continue
-        section = body.split("\nNeeds redesign:\n", 1)
-        for i, (flow, reason) in enumerate(REDESIGN.findall(section[1].split("\n\n", 1)[0]) if len(section) == 2 else []):
-            if posted >= limit:
-                return posted
-            posted += card(repo, f"qa-redesign:{head[1]}:{i}", f"Agent QA: {flow} needs redesign.",
-                           f"Agent QA run {head[1]}, judged in {comment['html_url']}", [reason])
-    return posted
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ JUDGE, QA = ".github/workflows/factory-qa-judge.lock.yml", ".github/workflows/ag
 # [url](url) links, and `none in <url>` (#303, #353 never verified).
 ARTIFACT = r"https://github\.com/(?P<{0}>[\w.-]+/[\w.-]+)/actions/runs/(?P=run)/artifacts/[1-9]\d{{0,15}}"
 QA_BODY = re.compile(
-    r"\A### Problem\n\nFlow: (?P<flow>[^\n`<>@]{1,80})\nPersona: (?:parent|partner)\nVerdict: (?:broken|needs improvement)\n"
+    r"\A### Problem\n\nFlow: (?P<flow>[^\n`<>@]{1,80})\nPersona: (?:parent|partner)\nVerdict: (?:broken|needs improvement|needs redesign)\n"
     r"Steps:\n\n?(?:[1-9]\d?\. [^\n`<>@]{1,200}\n){1,20}\n?Expected: [^\n`<>@]{1,400}\nActual: [^\n`<>@]{1,400}\n"
     r"QA run: (?P<run>[1-9]\d{0,15})\n"
     r"Screenshot: (?P<shot>none|[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.png)"

@@ -74,4 +74,4 @@ owner reply on the idea after the card answers it (letter, `ok`/👍, `no`/👎,
 v3. Owner classes narrow: `product` = a brand-new product direction (design and UX are the factory's,
 [ADR 0020](0020-factory-designer.md)); `architecture` retired (factory decides, one-way doors too); `reversal` added
 (undoing an owner answer or owner ADR). High risk alone no longer asks; checked sensitive areas still do. Privacy
-revert and Firebase-major cards move to their PR; Agent QA redesigns become #147 lines with no @mention.
+revert and Firebase-major cards move to their PR; Agent QA redesigns become ideas (#147 retired the same day).

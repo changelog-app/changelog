@@ -109,8 +109,7 @@ class ParkingTests(unittest.TestCase):
                            else "is green and clean")
                     self.assertEqual(write.call_args_list[0].args[2]["body"],
                                      f"Unparked: head {head} {why}.\n\n<!-- factory-repair:unparked:v1:{head} -->")
-                    self.assertEqual(write.call_args_list[1].args[:2], ("repos/org/repo/issues/147/comments", "POST"))
-                    self.assertEqual(write.call_count, 2)
+                    self.assertEqual(write.call_count, 1)  # PR note only (#147 retired 2026-12-22).
                 else:
                     run.assert_not_called()
                     write.assert_not_called()
@@ -147,8 +146,8 @@ class ParkingTests(unittest.TestCase):
         result, runs, writes = stalled([stall], bac, checks("success", "success", "2026-12-17T20:22:00Z"))
         self.assertEqual(result, "unstalled")
         self.assertEqual(runs[0].args, ("api", "--method", "DELETE", "repos/org/repo/issues/366/labels/factory%3Astalled"))
-        self.assertEqual([w.args[:2] for w in writes], [("repos/org/repo/issues/147/comments", "POST")])
-        self.assertEqual(writes[0].args[2]["body"], "Unstalled PR #366: head bac9341 went green after the stall.")
+        self.assertEqual([w.args[:2] for w in writes], [("repos/org/repo/issues/366/comments", "POST")])
+        self.assertEqual(writes[0].args[2]["body"], "Unstalled: head bac9341 went green after the stall.")
         # Green before the stall is old news; owner stalls, owner parks and halts stay the owner's call.
         self.assertIsNone(stalled([stall], bac, checks("success", "success", "2026-12-17T15:50:00Z"))[0])
         self.assertIsNone(stalled([stall | {"actor": {"id": owner}}], bac, checks("success", "success", "2026-12-17T20:22:00Z"))[0])
@@ -199,7 +198,7 @@ class ParkingTests(unittest.TestCase):
             ([notice], [("ci-ios", [])], "diagnosing", False, 2),  # Request marker + dispatch; stays parked.
             ([notice], [], None, False, 0),  # Not red (still running): wait.
             ([notice, asked], [("ci-ios", [])], None, False, 0),  # One diagnosis per PR.
-            ([notice, asked, ready], [("ci-ios", [])], "unparked", True, 2),  # PR note + #147 line.
+            ([notice, asked, ready], [("ci-ios", [])], "unparked", True, 1),  # PR note.
             ([notice, asked, ready, fixed], [("ci-ios", [])], None, False, 0),  # Its round is spent: final.
         ):
             with self.subTest(comments=len(comments), red=bool(red)), \

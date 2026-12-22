@@ -13,7 +13,6 @@ import urllib.error
 import urllib.request
 
 API = "https://api.githubcopilot.com"
-STATUS = 147
 WORKFLOWS = ("planner", "review", "diagnose", "qa-judge")
 # The only files a model bump PR may touch (admission checks the same set).
 FILES = {".github/factory/models.yml", *(f".github/workflows/factory-{w}.{ext}" for w in WORKFLOWS for ext in ("md", "lock.yml"))}
@@ -123,7 +122,7 @@ def propose(repo, base, current, changes, reverted, app_token, actions_token, ru
         f"`models.yml` + regenerated `.md` pins + `gh-aw compile` locks. Resolver run: {run_url}")})["number"]
     gh("POST", f"{root}/issues/{number}/comments", actions_token, {"body": f"<!-- factory-models-ready:v1:{commit['sha']} -->"})
     for family, (old, new) in sorted(reverted.items()):
-        gh("POST", f"{root}/issues/{STATUS}/comments", actions_token, {
+        gh("POST", f"{root}/issues/{number}/comments", actions_token, {
             "body": f"Model pin reverted: {family} {old} → {new} (stopped answering the factory token), PR #{number}."})
     return number
 

@@ -16,7 +16,8 @@ Branches, PRs and planned ideas can stall between jobs.
 ## Decision
 Controller runs bounded repair and reporting as separate jobs. Reporting
 uses the Actions token; never reads environment secrets or checks out PR
-code. Factory status (#147) shows live work and observable setup problems.
+code. Factory status (#147) showed live work and observable setup problems until the owner retired it
+(2026-12-22): stall notes go on the stalled item, bot lines on closed #84.
 Commit timestamp alone does not establish a stall. Triggers: issue and
 comment events, closed PRs, completed `CI` and `Factory Planner` runs,
 manual dispatch, backup wakes. Backup = user-owned Copilot Automation
@@ -46,7 +47,7 @@ checks, verify queue admission, withdraw a request pending outside the
 queue (it could survive another push). GitHub orders the queue and checks
 each merge group; never update PR branches to catch up with `main`.
 `factory:halt`, `factory:parked`, `needs:decision`, `factory:major-pending`
-cancel pending auto-merge or dequeue. Failed dequeue → Factory status,
+cancel pending auto-merge or dequeue. Failed dequeue → PR note,
 never resubmit that head, one repair within nudge budget. Intentional
 removal is not a failed check.
 
@@ -59,8 +60,7 @@ timeout (failure annotation "has exceeded the maximum execution time",
 steps ran) is a failed check and a red round; superseded cancels are not
 (coordinator relay 2026-12-16, #301/#296/#300 sat silent 1-3 h). Shared budget: fixed text
 once per head, max twice per PR. Next failing head → park PR
-(`factory:parked`, workflow token), slot frees, no owner ping; #147 row
-only. Parked PR whose head is green and CLEAN (REST `clean`, or not dirty,
+(`factory:parked`, workflow token), slot frees, no owner ping. Parked PR whose head is green and CLEAN (REST `clean`, or not dirty,
 mergeable and required CI passed: #296) on a new push since the park
 (same head = its merge group failed; #301 looped), or DIRTY with conflict
 budget left, unparks itself on the next wake (`stop`; bot park label +
@@ -72,7 +72,7 @@ sat DIRTY 74 min unnudged; a resolved nudge is progress, not a loop. Unrelated r
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
 not a red round; `stop` re-runs failed jobs every 5 min for 6 h per run, then
-posts one notice on the PR and #147 (Actions token; coordinator 2026-12-16: was
+posts one notice on the PR (main runs: #84 bot log; Actions token; coordinator 2026-12-16: was
 3×, 30 min apart, but "not acquired" costs no runner minutes, and a spent cap
 left #341 silent). Optional `ci-ios-timer` alone unacquired: no re-run, not red
 (coordinator 2026-12-22, xcode-27 shortage). Same for the newest `main` push CI run
@@ -83,10 +83,9 @@ upload step, or its failure annotations name a lost runner or simulator host,
 or it hit its job cap after its tests passed (coordinator 2026-12-22; #549,
 #553); a shard that fast-failed on its sibling follows the sibling (infra);
 or every failed shard failed only in iOS tests at sites the #414
-#147 line named costliest in 3 days (flake). Held → no `@copilot` round, not a
+bot-log line (#84; #147 until 2026-12-22) named costliest in 3 days (flake). Held → no `@copilot` round, not a
 red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
-red → one line per head on the open `factory:ci-infra` issue (opened once) and
-#147. Flake still red → normal red round. Second red round → one `factory-diagnose` run
+red → one line per head on the open `factory:ci-infra` issue (opened once). Flake still red → normal red round. Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
 repair links its verified diagnosis in one owner `@copilot` round. Third
 red round on a later head, failed diagnosis or none within 30 min →

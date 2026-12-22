@@ -10,7 +10,7 @@ Control-plane changes auto-merge under the same required checks as other
 PRs. Owner decision 2026-12-13 (direct, coordinator relay) removes PR-time
 trusted checks (`factory/invariants|privacy|plan-scope|review`, App
 `changelog-checks`), post-merge smoke with auto-revert, Swift CodeQL shadow
-and Pages dashboard (pinned #147 Factory status replaces it). 2026-12-15
+and Pages dashboard (pinned #147 Factory status replaced it; #147 itself retired 2026-12-22). 2026-12-15
 (#97 gap): Swift CodeQL returns inside CI job `build` (nightly on main tip since owner
 2026-12-18 Mac budget); any finding fails it. No upload (default setup, kept for actions, python, ruby,
 blocks advanced uploads). Controller opens one verified `factory:codeql`
@@ -30,7 +30,7 @@ hold. Owner heartbeat comment on #147 (owner decision 2026-12-13, option A)
 or merge authority. Replacement: controller scans each push to `main` for denylist terms
 and non-noreply commit addresses; hit → halted revert PR (`factory:halt` +
 `factory:privacy`) + one owner card on that PR (was #79; owner 2026-12-22). Workflow invariants still run in CI.
-Report merged guardrail changes in Factory status and weekly digest
+Report merged guardrail changes in the weekly digest (#84 bot log since 2026-12-22)
 ([#144 decision receipt](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095)).
 `factory:halt` kill switch remains. Rulesets, repository settings and
 environment secrets stay outside agents' reach; changes need owner

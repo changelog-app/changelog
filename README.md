@@ -72,13 +72,13 @@ A privacy scan also checks every push to `main`. A hit opens a pull request that
 
 The factory doesn't run on its own yet. The owner still answers decisions, and stuck work still needs someone to step in most days. The autonomy gate in [#84](https://github.com/changelog-app/changelog/issues/84) tracks that. Between December 14 and 19, 2026 (UTC), 201 pull requests merged, about 33 a day. Copilot's cloud agent wrote 65 of them; most of the rest were factory and CI changes.
 
-[Factory status](https://github.com/changelog-app/changelog/issues/147) lists open work, problems and a weekly digest. [Open pull requests](https://github.com/changelog-app/changelog/pulls) show what's being built now. The [architecture doc](docs/ARCHITECTURE.md#how-the-factory-works) has the full rules.
+[Open pull requests](https://github.com/changelog-app/changelog/pulls) show what's being built now. The [architecture doc](docs/ARCHITECTURE.md#how-the-factory-works) has the full rules.
 
 ## Propose an idea
 
 Use the [Idea form](https://github.com/changelog-app/changelog/issues/new?template=idea.yml) for ideas and bugs. For a bug, put what happens and how to reproduce it under Problem. You don't need to add labels. The factory plans ideas from allowlisted accounts on its own; other ideas wait for the owner.
 
-Check [Factory status](https://github.com/changelog-app/changelog/issues/147) for open work and the weekly digest. When the factory needs you, it mentions you on the idea or pull request in question and adds the red `needs:decision` label. Reply there, or react to its comment. [Everything waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Adecision) is one filter away.
+When the factory needs you, it mentions you on the idea or pull request in question and adds the red `needs:decision` label. Reply there, or react to its comment. [Everything waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Adecision) is one filter away.
 
 To try the app, install it from TestFlight. The [setup steps](docs/OWNER-SETUP.md#install-changelog-with-testflight) cover the one-time App Store Connect work.
 
