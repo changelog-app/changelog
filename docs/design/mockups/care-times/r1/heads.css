@@ -1,0 +1,72 @@
+body, .phone { width: 402px; height: 874px; }
+.light {
+  --medium: url(../../baseline/widget-face-medium-idle-light.png);
+  --large: url(../../baseline/widget-face-large-idle-light.png);
+  --running: url(../../baseline/widget-face-medium-running-light.png);
+  --ink: black;
+}
+.dark {
+  --medium: url(../../baseline/widget-face-medium-idle-dark.png);
+  --large: url(../../baseline/widget-face-large-idle-dark.png);
+  --running: url(../../baseline/widget-face-medium-running-dark.png);
+  --ink: white;
+}
+.phone { padding: 22px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+h1 { margin: 0; font-size: 25px; }
+h2 { margin: 18px 4px 8px; font: 600 14px/18px var(--font-text); color: var(--text-secondary); }
+section, footer { display: flex; justify-content: space-between; align-items: start; }
+section { margin-inline: -4px; }
+article, aside {
+  position: relative; isolation: isolate; background: var(--surface-raised);
+  border-radius: 20px; overflow: hidden; width: 164px;
+}
+article {
+  --chip: 18px; --gap: 3px; --size: 17px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center; padding: 16px; box-sizing: border-box; height: 72px;
+}
+.medium, .large { width: 350px; margin: 8px auto 0; --chip: 32px; --gap: 10px; --size: 24px; height: 78px; }
+.large { --chip: 40px; --size: 26px; height: 82px; }
+.lock { width: 192px; --chip: 16px; --gap: 5px; --size: 19px; color: var(--ink); }
+.lock::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: var(--real) center top / 192px 480px;
+}
+/* Sample the real head chips at their native size, scaled down only for Small. */
+div { display: flex; gap: var(--gap); align-items: center; }
+i {
+  flex: none; width: var(--chip); height: var(--chip); border-radius: 50%;
+  background: var(--medium) 5.03% 16.92% / 1093.75% auto;
+}
+div + div i { background-position: 70.86% 16.92%; }
+.large i { background: var(--large) 5.16% 5.97% / 875% auto; }
+.large div + div i { background-position: 68.91% 5.97%; }
+.active i { background-image: var(--running); }
+.active b { color: var(--timer); }
+.lock i { background: url(../../../assets/glyph-nurse.svg) center / 14px no-repeat; border-radius: 0; }
+.lock div + div i { background: url(../../../assets/glyph-diaper.svg) center / 16px no-repeat; }
+.dark .lock i { filter: invert(1); }
+b { font-size: var(--size); line-height: 1.08; white-space: nowrap; }
+u { text-decoration: none; font-size: 50%; }
+u + span { margin-left: .13em; }
+small, em { color: var(--text-secondary); font: 500 13px/16px var(--font-rounded); }
+small { display: block; margin-top: 3px; }
+em { margin-left: 4px; }
+.status { font-size: 11px; line-height: 12px; }
+.xx { --size: 21px; }
+.lock.xx { --size: 23px; }
+aside { height: 164px; border-radius: 28px; }
+aside article { height: 60px; }
+aside i { background: var(--large) 4.94% 80.67% / 1346.15% auto; }
+aside div + div i { background: var(--medium) 70.86% 16.92% / 1093.75% auto; }
+strong {
+  margin-left: 16px; padding: 2px 6px; background: var(--chip-fill);
+  border-radius: var(--radius-pill); font-size: 12px;
+}
+aside hr {
+  position: absolute; bottom: 35px; left: 24px; margin: 0; width: 100px;
+  border: 0; border-top: 2px solid var(--separator); overflow: visible;
+}
+hr::after { content: ""; position: absolute; left: 100%; top: -2px; width: 16px; border-top: 2px dashed var(--separator); }
+hr::before { content: ""; position: absolute; z-index: 1; top: -4px; right: -3px; width: 6px; height: 6px; background: var(--text-primary); border-radius: 50%; }
+footer { padding: 0 4px; }
