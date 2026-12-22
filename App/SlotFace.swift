@@ -10,15 +10,6 @@ struct SlotFace: View {
     let glyph: ClosedRange<CGFloat>?
   }
 
-  private struct WrapMeasurement: Equatable {
-    let laneWidth: CGFloat
-    let size: CGSize
-
-    func fits(width: CGFloat, height: CGFloat) -> Bool {
-      laneWidth == width && size.width <= width && size.height <= height
-    }
-  }
-
   var held: HeldLanes?
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -26,7 +17,7 @@ struct SlotFace: View {
   @ScaledMetric(relativeTo: .body) private var stopGlyphSize = Pebble.Size.LogButtonGrid.stopGlyph
   @ScaledMetric(relativeTo: .subheadline) private var accessoryGlyphSize = Pebble.Size.pillGlyph
   @State private var singleLine: CGSize?
-  @State private var wrapped: WrapMeasurement?
+  @State private var wrapped: CGSize?
   private typealias GridSize = Pebble.Size.LogButtonGrid
 
   private var glyphSize: CGFloat {
@@ -68,7 +59,8 @@ struct SlotFace: View {
   }
 
   private func heldContent(width: CGFloat, height: CGFloat) -> some View {
-    let wrapHeight = min(2 * (singleLine?.height ?? 0), height)
+    let wrappedTitle = title.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+      .joined(separator: "\n")
     // Measure both text layouts without exposing either probe as held content.
     return ZStack {
       label.fixedSize()
@@ -77,13 +69,12 @@ struct SlotFace: View {
         } action: {
           singleLine = $0
         }
-      label.fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: WrapMeasurement.self) {
-          WrapMeasurement(laneWidth: width, size: $0.size)
+      faceLabel(wrappedTitle).fixedSize()
+        .onGeometryChange(for: CGSize.self) {
+          $0.size
         } action: {
           wrapped = $0
         }
-        .frame(width: width)
     }
     .hidden()
     .accessibilityHidden(true)
@@ -97,9 +88,10 @@ struct SlotFace: View {
           heldLabel.fixedSize()
         }
         .fixedSize()
-      } else if wrapped?.fits(width: width, height: wrapHeight) == true {
-        heldLabel.fixedSize(horizontal: false, vertical: true)
-          .frame(width: width)
+      } else if let wrapped, wrapped.width <= width, wrapped.height <= height {
+        faceLabel(wrappedTitle).fixedSize()
+          .accessibilityLabel(title)
+          .accessibilityIdentifier("radialHeldLabel")
       } else {
         heldGlyph(width: width, height: height)
       }
@@ -108,8 +100,10 @@ struct SlotFace: View {
 
   private var glyphGap: CGFloat { accessory ? 7 : GridSize.glyphGap }
 
-  private var label: some View {
-    Text(title).font(accessory ? Pebble.TypeStyle.pillLabel : Pebble.TypeStyle.logButtonLabel)
+  private var label: some View { faceLabel(title) }
+
+  private func faceLabel(_ text: String) -> some View {
+    Text(text).font(accessory ? Pebble.TypeStyle.pillLabel : Pebble.TypeStyle.logButtonLabel)
       .foregroundStyle(stop ? palette.stopLabel : palette.logButtonLabel)
       .multilineTextAlignment(.center)
   }
