@@ -21,9 +21,9 @@
     }
   },
   "widget": {
-    "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "groupGap": 16, "trayGap": 8, "buttonGap": 8 },
-    "headChip": { "small": 28, "medium": 32, "large": 40 },
-    "hero": { "small": 28, "medium": 24, "large": 26, "unitScale": 0.5, "unitSpaceEm": 0.5 },
+    "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "trayGap": 8, "buttonGap": 8 },
+    "headChip": { "small": 18, "medium": 32, "large": 40 },
+    "hero": { "small": 17, "medium": 24, "large": 26, "unitScale": 0.5 },
     "largeTray": { "radius": 20, "padding": [11, 12, 10, 12] },
     "counter": { "chip": 26, "gap": 7, "columnGap": 4, "number": 19 },
     "quickLog": { "smallTile": 62, "smallRadius": 18, "smallGlyph": 24, "mediumHeight": 40, "mediumRadius": 20, "mediumGlyph": 20, "statusHeight": 26 },

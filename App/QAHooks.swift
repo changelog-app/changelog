@@ -39,7 +39,16 @@
           .redacted(reason: .privacy)
         } else if let content = SyntheticSaveScenario.current?.widgetContent(now: updated) {
           VStack(spacing: 8) {
-            face(content, updated, .systemSmall, "small")
+            let state = UserDefaults.standard.string(forKey: "syntheticWidget")
+            let showsRectangular = state == "careLong" || state == "careShort"
+            if showsRectangular, let state, let snapshot = content.snapshot {
+              HStack(spacing: 8) {
+                face(content, updated, .systemSmall, "small")
+                lockFace(snapshot, updated, state)
+              }
+            } else {
+              face(content, updated, .systemSmall, "small")
+            }
             face(content, updated, .systemMedium, "medium")
             if !quickLog { face(content, updated, .systemLarge, "large") }
           }
@@ -61,6 +70,7 @@
         lockFace(SyntheticWidget.running.snapshot(now: now), now, "running")
         lockFace(noDiaper, now, "not-logged")
         lockFace(oldFeed, now, "old")
+        lockFace(SyntheticWidget.careLong.snapshot(now: now), now, "careLong")
       }
     }
 

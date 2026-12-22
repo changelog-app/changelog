@@ -69,6 +69,7 @@ final class WidgetScreenshotTests: XCTestCase {
       ProcessInfo.processInfo.environment["WIDGET_FACES"] == "1", "Run by ci-ios.sh screens.")
     continueAfterFailure = false
     let app = XCUIApplication()
+    captureCareTimeHeads(in: app)
     var mismatches: [String] = []
     for mode in ["light", "dark", "night", "ax5"] {
       let allCaptures = mode == "light" || mode == "dark"

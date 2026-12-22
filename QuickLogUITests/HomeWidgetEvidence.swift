@@ -7,6 +7,40 @@ private struct HomeWidgetFailure: Error, CustomStringConvertible {
 
 @MainActor
 extension XCTestCase {
+  func captureCareTimeHeads(in app: XCUIApplication) {
+    for mode in ["light", "dark"] {
+      for (state, feed, diaper) in [
+        ("careShort", "7 minutes ago", "9 minutes ago"),
+        ("careLong", "12 hours 59 minutes ago", "12 hours 59 minutes ago"),
+      ] {
+        app.terminate()
+        app.launchArguments =
+          ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+          + widgetFaceArguments(state, mode: mode)
+        app.launch()
+        for size in ["small", "medium", "large", "rectangular"] {
+          let id = size == "rectangular" ? "widget-lock-\(state)" : "widget-\(size)"
+          let face = app.descendants(matching: .any).matching(identifier: id).firstMatch
+          guard face.waitForExistence(timeout: 30) else {
+            XCTFail("Missing \(id) in \(mode)")
+            continue
+          }
+          let labels =
+            [face.label] + face.descendants(matching: .any).allElementsBoundByIndex.map(\.label)
+          XCTAssertTrue(
+            labels.contains { $0.contains("Last feed") && $0.contains(feed) }, "\(id): \(labels)")
+          XCTAssertTrue(
+            labels.contains { $0.contains("Last diaper") && $0.contains(diaper) },
+            "\(id): \(labels)")
+          let attachment = XCTAttachment(screenshot: face.screenshot())
+          attachment.name = "widget-care-times-\(size)-\(state)-\(mode)"
+          attachment.lifetime = .keepAlways
+          add(attachment)
+        }
+      }
+    }
+  }
+
   func renderedText(in element: XCUIElement) throws -> String {
     let request = VNRecognizeTextRequest()
     request.usesLanguageCorrection = false

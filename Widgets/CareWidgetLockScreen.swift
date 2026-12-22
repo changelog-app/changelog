@@ -25,11 +25,7 @@ struct CareWidgetLockScreen: View {
         }
       } else {
         VStack(spacing: 2) {
-          ViewThatFits(in: .horizontal) {
-            heads(glyphs: true)
-            heads(glyphs: false)
-          }
-          .frame(minHeight: 22)
+          heads.frame(minHeight: 22)
           Spacer(minLength: 0)
           dayLine
         }
@@ -42,20 +38,28 @@ struct CareWidgetLockScreen: View {
     .accessibilityLabel(speech)
   }
 
-  private func heads(glyphs: Bool) -> some View {
-    HStack(spacing: 0) {
-      HStack(spacing: 5) {
-        if glyphs { feedGlyph }
-        hero(feed, active: running != nil)
+  private var heads: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 0) {
+      head(feed, active: running != nil) {
+        feedGlyph
       }
-      .fixedSize(horizontal: glyphs, vertical: false)
-      Spacer(minLength: 6)
-      HStack(spacing: 5) {
-        if glyphs { CareGlyph(name: "glyph-diaper", size: 16) }
-        hero(diaper, active: false)
+      head(diaper, active: false) {
+        CareGlyph(name: "glyph-diaper", size: 16)
       }
-      .fixedSize(horizontal: glyphs, vertical: false)
     }
+  }
+
+  private func head(_ date: Date?, active: Bool, @ViewBuilder glyph: () -> some View) -> some View {
+    CareTimeValue(
+      date: date, now: now, active: active, size: heroSize,
+      statusFont: .system(size: statusSize, weight: .bold, design: .rounded)
+    )
+    .frame(minHeight: 16)
+    .padding(.leading, 21)
+    .overlay(alignment: .leading) {
+      glyph().frame(width: 16).accessibilityHidden(true)
+    }
+    .careTimeHalf(clearance: 4)
   }
 
   private var dayLine: some View {
@@ -83,34 +87,6 @@ struct CareWidgetLockScreen: View {
     } else {
       CareGlyph(name: "glyph-nurse", size: 14)
     }
-  }
-
-  private func hero(_ date: Date?, active: Bool) -> some View {
-    Group {
-      if let date, date <= now {
-        let value = DayLineWindow.hero(since: date, now: now, running: active)
-        if value == "just now" {
-          Text("just now").font(.system(size: statusSize, weight: .bold, design: .rounded))
-        } else {
-          HStack(alignment: .firstTextBaseline, spacing: heroSize * 0.13) {
-            ForEach(value.split(separator: " "), id: \.self) { part in
-              HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(String(part.dropLast()))
-                  .font(.system(size: heroSize, weight: .bold, design: .rounded))
-                Text(String(part.suffix(1)))
-                  .font(.system(size: heroSize / 2, weight: .bold, design: .rounded))
-              }
-            }
-          }
-        }
-      } else if let date {
-        Text(date, format: .dateTime.hour().minute())
-          .font(.system(size: statusSize, weight: .bold, design: .rounded))
-      } else {
-        Text("Not logged").font(.system(size: statusSize, weight: .bold, design: .rounded))
-      }
-    }
-    .lineLimit(1).minimumScaleFactor(0.65)
   }
 
   private func elapsed(_ date: Date?, active: Bool = false) -> String {
@@ -148,5 +124,88 @@ struct CareWidgetLockScreen: View {
     let feeds = lanes.feeds.count + (running.map(past.contains) == true ? 1 : 0)
     let counts = "\(quantity(feeds, "feed")) and \(quantity(lanes.diapers.count, "diaper"))"
     return "\(times) Last 12 hours: \(counts)."
+  }
+}
+
+extension View {
+  func careTimeHalf(clearance: CGFloat) -> some View {
+    padding(.trailing, clearance)
+      .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+struct CareTimeValue: View {
+  let date: Date?
+  let now: Date
+  let active: Bool
+  let size: CGFloat
+  let statusFont: Font
+  var suffix: Text?
+
+  var body: some View {
+    Group {
+      if let date, date <= now {
+        let value = DayLineWindow.hero(since: date, now: now, running: active)
+        if value == "just now" {
+          Text("just now").font(statusFont)
+        } else {
+          duration(value)
+        }
+      } else if let date {
+        Text(date, format: .dateTime.hour().minute()).font(statusFont)
+      } else {
+        Text("Not logged").font(statusFont)
+      }
+    }
+    .minimumScaleFactor(0.78)
+  }
+
+  private func duration(_ value: String) -> some View {
+    let parts = value.split(separator: " ")
+    let first = part(parts[0])
+    let full = parts.count == 2 ? Text("\(first) \(part(parts[1]))") : first
+    return ViewThatFits(in: .horizontal) {
+      if let suffix {
+        Text("\(full) \(suffix)")
+      }
+      if parts.count == 2 {
+        CareTimeScaleFloor { full }
+      }
+      // Keep even unusually large whole-hour values intact.
+      first
+        .minimumScaleFactor(parts[0].hasSuffix("h") ? 0.1 : 0.78)
+    }
+    .font(.system(size: size, weight: .bold, design: .rounded))
+    .lineLimit(1)
+  }
+
+  private func part(_ value: Substring) -> Text {
+    let unit = Text(String(value.suffix(1)))
+      .font(.system(size: size * Pebble.Widget.hero.unitScale, weight: .bold, design: .rounded))
+    return Text("\(String(value.dropLast()))\(unit)")
+  }
+}
+
+// ViewThatFits checks ideal width before Text can scale. Offer the scale floor as
+// the fit width, but lay out the original Text with the actual available width.
+private struct CareTimeScaleFloor: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let ideal = subviews[0].sizeThatFits(.unspecified)
+    let width = min(proposal.width ?? ceil(ideal.width * 0.78), ideal.width)
+    let fitted = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: proposal.height))
+    return CGSize(width: width, height: fitted.height)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+  }
+
+  func explicitAlignment(
+    of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+    subviews: Subviews, cache: inout ()
+  ) -> CGFloat? {
+    subviews[0].dimensions(in: ProposedViewSize(bounds.size))[guide]
   }
 }
