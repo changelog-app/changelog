@@ -26,7 +26,7 @@ from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 NEEDED, ITERATING, APPROVED, TASK = "design:needed", "design:iterating", "design:approved", "factory:design"
 HOLD = {NEEDED, ITERATING}
-STOPS = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked"}
+STOPS = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked", "shelved"}
 # Open design tasks at once; more `design:needed` ideas wait, oldest first.
 OPEN_MAX = 2
 VARIANTS_MAX, IMAGES_MAX, TEXT_MAX, MANIFEST_MAX, FEEDBACK_MAX = 6, 4, 400, 16384, 10

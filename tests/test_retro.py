@@ -17,6 +17,8 @@ class ReportTests(unittest.TestCase):
                         user={"id": retro.BOT_ID}, issue_url=base + str(n), created_at=stamp, updated_at=stamp)
         notice = stall(23, "2026-12-10T10:00:00Z")
         def get(path, **kwargs):
+            if path == f"repos/{REPO}/issues?state=closed&labels=shelved&per_page=100":
+                return [{"number": 41}, {"number": 42}, {"number": 43, "pull_request": {}}]
             if "/issues/comments?" in path:
                 return [notice, notice, notice | {"issue_url": base + "24"}, notice | {"user": {"id": 12}},
                         stall(26, "2026-12-14T01:00:00Z"), stall(29, "2026-12-09T00:00:00Z", "@fixture "), stall(27, "2026-12-07T00:00:00Z") | {"updated_at": "edited"},
@@ -37,6 +39,7 @@ class ReportTests(unittest.TestCase):
         # Old notices (with @mention) still count after the no-ping change.
         self.assertIn("Stopped after two red CI rounds: #23, #29.", calls[0])
         self.assertIn("factory-digest:v1 2026-W50", calls[0])
+        self.assertIn("Shelved ideas: 2. Reopening one revives it.", calls[0])  # Owner 2026-12-22: a count, no ping.
 
     def test_report_writes_no_status_and_digests_to_the_bot_log(self):
         # Owner 2026-12-22: #147 Factory status retired; stalls on their items, the digest on the #84 bot log.

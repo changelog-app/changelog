@@ -103,6 +103,20 @@ event (format in `AGENTS.md`). Remove only the parked label, once
 dependency completed or named decision answered. Skip halted issues; only
 the owner clears a halt.
 
+Shelved (owner 2026-12-22, coordinator relay: "close out issues that are
+parked that we don't plan on taking on … revive the idea down the line"):
+closed as not planned + `shelved` + one note `Shelved: <reason>. Revive:
+reopen this issue.`, by owner or coordinator only; factory never shelves.
+Planner dedupe refuses closed or `shelved` issues; assignment, design and
+recovery skip `shelved`. Revive: `repair plan` finds an open `shelved`
+issue whose latest `reopened` actor is allowlisted, rewrites each earlier
+bot comment as a collapsed "Retired" copy (plan header and markers
+neutralized, `factory-retired:v1`), drops `shelved`, `factory:parked`,
+`plan:posted`, `decision:made`, `needs:decision`, `factory:plan-failed`
+and design labels (`shelved` last), then recovery plans it in the same pass
+with a fresh retry budget. Other reopen: left shelved. Weekly digest counts
+shelved ideas.
+
 Planner: after 30 minutes without a plan, max two retries per issue
 revision, shared with invalid-output retries. Ideas with an open native
 `blocked_by` wait unplanned and spend no retry; recovery plans them once the

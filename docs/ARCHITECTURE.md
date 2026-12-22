@@ -374,9 +374,13 @@ rejected text, and deletes its own unverified plan. Max 2 retries per issue
 revision; budget gone → `factory:plan-failed`: clear it before replanning.
 Allowlisted author adds a label to retry planning. Prior plan or brief
 blocks replanning, so an old reply cannot authorize a new plan; use a new
-issue. Refusal (plan, brief, inbox link, `factory:plan-failed`, open blocker) →
-notice + `admit=false`; activation skips, run stays green (2026-12-17: duplicate
+issue, or shelve and reopen. Refusal (plan, brief, inbox link, `factory:plan-failed`, open blocker, closed or
+`shelved`) → notice + `admit=false`; activation skips, run stays green (2026-12-17: duplicate
 open/label events showed red, #358, #360). API error → red.
+Shelved (owner 2026-12-22, [ADR 0013](decisions/0013-factory-watchdog.md)): closed not planned + `shelved` by owner
+or coordinator; factory never shelves. Allowlisted reopen → `repair plan` (`parking.revive`) retires earlier bot
+comments (collapsed copy, markers neutralized), drops stale labels (`shelved` last), recovery plans fresh in the same
+pass. Archive: `is:issue is:closed label:shelved`; weekly digest counts it.
 
 Adversarial review ([ADR 0015](decisions/0015-adversarial-review.md)): Opus
 planner calls inline Astra `plan-critic` once, folds must-fix, publishes one
@@ -515,7 +519,7 @@ until every open partner of a linked host has its own `Fixes`/`Part of`
 line (#352 closed host #299 with `Fixes #299` only; partner #346 would have
 re-entered FIFO).
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
-assignments; closed, parked, halted, rejected or blocked work and issues
+assignments; closed, parked, shelved, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
 Copilot assignment never reassigned; investigate stalls manually.
 Assignment live since [#29](https://github.com/changelog-app/changelog/pull/29).

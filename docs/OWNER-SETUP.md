@@ -160,6 +160,14 @@ idea after its plan is posted doesn't re-plan it; open a new issue instead.
 To stop the work later, add `factory:rejected` or `factory:halt`, or close
 the issue. A label won't stop a Copilot session that has already started.
 
+To put an idea away without losing it, shelve it: close it as not planned,
+add the `shelved` label and leave a note like "Shelved: waiting for a few
+weeks of real logs. Revive: reopen this issue." The factory never shelves
+anything itself, and it leaves closed issues alone. [The shelf](https://github.com/changelog-app/changelog/issues?q=is%3Aissue+is%3Aclosed+label%3Ashelved)
+lists them, and the weekly digest counts them. Reopening a shelved idea
+revives it: the factory folds away its old plan and notes, clears the old
+labels and plans it again against the current app.
+
 Older answers stay in the closed Decisions issue (#79) for reference. Ideas
 you answered with `/decide` comments before December 14 get a new question
 on the idea once they're unparked.

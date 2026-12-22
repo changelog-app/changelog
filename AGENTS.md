@@ -98,6 +98,11 @@ immediately. Missing or ambiguous evidence leaves issue parked. Unparking
 grants no assignment authority. Stuck sessions, retry limits:
 [ADR 0013](docs/decisions/0013-factory-watchdog.md).
 
+Shelve (not planned now): owner or coordinator only, never the factory.
+Close as not planned, add `shelved`, post `Shelved: <reason>. Revive:
+reopen this issue.` Allowlisted reopen revives it: controller retires old
+bot comments, drops stale labels, plans fresh.
+
 ## Routing
 
 Show, don't tell. Lead with evidence or the question. No recap.

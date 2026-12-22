@@ -220,16 +220,22 @@ class PlanTests(unittest.TestCase):
                 result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env=env, capture_output=True)
                 return result.returncode, output.read_text()
 
-            issue.write_text('{"labels":[]}')
+            issue.write_text('{"state":"open","labels":[]}')
             comments.write_text("[[]]")
+            self.assertEqual(admit(), (0, "admit=true\n"))
+            # Revived shelved idea (owner 2026-12-22): its retired plan no longer counts.
+            from scripts.factory.parking import retired
+            comments.write_text(json.dumps([[{"user": {"id": 41898282}, "body": retired(
+                "Factory plan (v1): x\n\n<!-- factory-decision:v3:1:abc -->")}]]))
             self.assertEqual(admit(), (0, "admit=true\n"))
             # A refusal skips planning without a red run (#358, #360).
             for body in ("Factory plan (v1)", "<!-- factory-decision:v2:42 -->", "<!-- factory-inbox:v1:42:79:43 -->"):
                 comments.write_text(json.dumps([[{"user": {"id": 41898282}, "body": body}]]))
                 self.assertEqual(admit(), (0, "admit=false\n"))
             comments.write_text("[[]]")
-            for labels in ('{"labels":[{"name":"factory:plan-failed"}]}',
-                           '{"labels":[],"issue_dependencies_summary":{"blocked_by":1}}'):
+            for labels in ('{"state":"open","labels":[{"name":"factory:plan-failed"}]}',
+                           '{"state":"open","labels":[],"issue_dependencies_summary":{"blocked_by":1}}',
+                           '{"state":"closed","labels":[]}', '{"state":"open","labels":[{"name":"shelved"}]}'):
                 issue.write_text(labels)
                 self.assertEqual(admit(), (0, "admit=false\n"))
             issue.write_text("not json")
