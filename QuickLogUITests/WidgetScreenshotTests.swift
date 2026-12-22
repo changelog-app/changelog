@@ -27,10 +27,7 @@ final class WidgetScreenshotTests: XCTestCase {
     // WidgetKit may coalesce rapid saves. Capture every family before changing the journal.
     for size in HomeSize.allCases.reversed() {
       try addHomeWidget(size, on: springboard)
-      // WidgetKit can leave the gallery sample visible until a reload after placement.
-      app.activate()
-      let around = try expectedEstimate(in: app)
-      XCUIDevice.shared.press(.home)
+      let around = try refreshIdleWidget(in: app)
       try capture(size, around: around, on: springboard, since: seedStart)
       if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
     }
@@ -239,6 +236,15 @@ extension WidgetScreenshotTests {
     app.buttons["settingsDone"].tap()
     app.terminate()
     app.launch()
+  }
+
+  @MainActor
+  private func refreshIdleWidget(in app: XCUIApplication) throws -> String {
+    // WidgetKit can leave the gallery sample visible until a reload after placement.
+    app.activate()
+    let around = try expectedEstimate(in: app)
+    XCUIDevice.shared.press(.home)
+    return around
   }
 
   @MainActor
