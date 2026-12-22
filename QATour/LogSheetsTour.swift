@@ -16,6 +16,7 @@ extension QATourTests {
         XCTAssertTrue(app.buttons["logPicker.\(kind)"].exists, "Missing tile: \(kind)")
       }
     }
+    checkBottleSelection()
     checkWhenSheet("bottle", kind: "bottle", section: "When")
     checkWhenSheet("diaper", kind: "diaper", section: "When")
     checkWhenSheet("nursing-start", kind: "nursing", section: "Started")
@@ -39,6 +40,25 @@ extension QATourTests {
       savePastFeed(arguments: arguments)
       saveBackdatedLogs()
       savePickedClockTime()
+    }
+  }
+
+  @MainActor
+  private func checkBottleSelection() {
+    step("sheets-bottle-selection", flow: "log-sheets", restore: cancelLogOverlay) {
+      try openLogPicker()
+      try tapLogControl(app.buttons["logPicker.bottle"])
+      let unit = app.buttons["Milliliters"]
+      try tapLogControl(unit)
+      XCTAssertTrue(unit.isSelected)
+      let previous = app.buttons["amountChip60"]
+      let choice = app.buttons["amountChip90"]
+      try tapLogControl(previous)
+      try tapLogControl(choice)
+      XCTAssertFalse(previous.isSelected)
+      XCTAssertTrue(choice.isSelected)
+      XCTAssertEqual(choice.label, "90 milliliters")
+      XCTAssertGreaterThanOrEqual(min(choice.frame.width, choice.frame.height), 44)
     }
   }
 
@@ -139,7 +159,9 @@ extension QATourTests {
       XCTAssertFalse(app.buttons["stopNursing"].exists, "Past feed left a running timer")
     }
   }
+}
 
+extension QATourTests {
   @MainActor
   private func checkWhenSheet(_ id: String, kind: String, section: String, segment: String? = nil) {
     step("sheets-\(id)", flow: "log-sheets", restore: cancelLogOverlay) {

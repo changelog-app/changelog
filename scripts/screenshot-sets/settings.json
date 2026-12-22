@@ -45,6 +45,8 @@
   ],
   "dark": [
     "settings-dark",
+    "settings-customize-dark",
+    "settings-time-shortcuts-dark",
     "settings-about-dark"
   ],
   "night": [

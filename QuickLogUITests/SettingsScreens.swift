@@ -160,7 +160,7 @@ extension QuickLogScreenshotTests {
 
     gear.tap()
     try captureSettingsSheet(in: app, named: "settings-\(palette.rawValue)", palette: palette)
-    if palette != .dark { try customize(app, palette).forEach(add) }
+    try customize(app, palette).forEach(add)
     try captureAbout(in: app, named: "settings-about-\(palette.rawValue)", palette: palette)
     if palette == .light {
       app.buttons["settingsDone"].tap()
@@ -174,11 +174,9 @@ extension QuickLogScreenshotTests {
       try captureEstimateSettings(in: app, named: "settings-estimate-off-tap-ax5")
     }
     app.terminate()
-    if palette != .dark {
-      try captureAutomatic(palette, state: "learning", time: "5:41 PM")
-      try captureAutomatic(palette, state: "learned", time: "5:11 PM")
-      try captureEstimateDetails(palette)
-    }
+    try captureAutomatic(palette, state: "learning", time: "5:41 PM")
+    try captureAutomatic(palette, state: "learned", time: "5:11 PM")
+    try captureEstimateDetails(palette)
   }
 
   @MainActor

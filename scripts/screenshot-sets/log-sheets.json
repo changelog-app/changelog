@@ -21,6 +21,16 @@
     "log-sheets-light-wheel",
     "log-sheets-light-pump-past"
   ],
+  "dark": [
+    "log-sheets-dark-toolbar",
+    "log-sheets-dark-picker",
+    "log-sheets-dark-bottle",
+    "log-sheets-dark-diaper",
+    "log-sheets-dark-nursing-start",
+    "log-sheets-dark-pump-start",
+    "log-sheets-dark-wheel",
+    "log-sheets-dark-pump-past"
+  ],
   "night": [
     "log-sheets-night-toolbar",
     "log-sheets-night-picker",

@@ -24,8 +24,10 @@ final class QuickLogScreenshotTests: XCTestCase {
     app.launch()
     let timers = try exerciseConcurrentTimers(app, mode: "dark", palette: .dark)
     let practice = try capturePractice(app, mode: "dark", palette: .dark)
+    try captureSharingStatus(.dark)
     try captureSettings(.dark)
     let account = try captureAccount(.dark)
+    try captureLogSheets(.dark).forEach(add)
     (pages + [estimate] + entries + timers + practice + account).forEach(add)
   }
 
@@ -267,7 +269,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   func capture(
     _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette,
-    outline: (element: XCUIElement, rgb: UInt32)? = nil, pinnedTray: Bool = false
+    marker: (element: XCUIElement, rgb: UInt32)? = nil, pinnedTray: Bool = false
   ) throws -> XCTAttachment {
     if pinnedTray {
       XCTAssertTrue(element("pinnedTray", in: app).waitForExistence(timeout: 10), name)
@@ -286,18 +288,21 @@ extension QuickLogScreenshotTests {
       x: (viewport.minX - window.minX + 2) * scaleX, y: (viewport.midY - window.minY) * scaleY,
       width: 8 * scaleX, height: 8 * scaleY)
     let gutter = try XCTUnwrap(image.cropping(to: strip.integral))
-    let red = try evidenceRGB(in: gutter)[0]
+    let sample = try evidenceRGB(in: gutter)
+    let red = sample[0]
     switch palette {
     case .light: XCTAssertGreaterThan(red, 180, "\(name) missing light background (red \(red))")
     case .dark:
       XCTAssertTrue((12...60).contains(red), "\(name) missing dark background (red \(red))")
-    case .night: XCTAssertLessThan(red, 8, "\(name) missing black night background (red \(red))")
+    case .night:
+      // A full-width heading or timer band can cross the sample.
+      XCTAssertLessThan(sample[2], 8, "\(name) missing night background: \(sample)")
     }
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
     attachment.lifetime = .keepAlways
-    if let outline {
-      try assertEstimateOutline(outline.element, scale: scaleX, rgb: outline.rgb, named: name)
+    if let marker {
+      try assertEstimateClock(marker.element, scale: scaleX, rgb: marker.rgb, named: name)
     }
     return attachment
   }

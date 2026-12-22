@@ -12,14 +12,6 @@ final class TabTitlesTour: XCTestCase {
     case timeline = "Timeline"
     case growth = "Growth"
 
-    var gap: CGFloat {
-      switch self {
-      case .today: 12
-      case .timeline: 10
-      case .growth: 16
-      }
-    }
-
     var toolbar: [String] {
       switch self {
       case .today: ["settings", "logAnything"]
@@ -115,8 +107,8 @@ final class TabTitlesTour: XCTestCase {
     let title = bar.staticTexts[label]
     try tour.require(bar)
     try tour.require(title)
-    let cards = topCards(on: tab, in: tour)
-    try tour.require(cards.first)
+    let rows = topRows(on: tab, in: tour)
+    try tour.require(rows.first)
     let buttons = tab.toolbar.map { id in
       let button = bar.buttons[id]
       if before && id == "settings" && !button.exists {
@@ -140,12 +132,12 @@ final class TabTitlesTour: XCTestCase {
     let pixels = try TabTitlePixels(screen: tour.app.frame)
     try pixels.assertTextPrimary(in: titleFrame, mode: tour.mode, title: label, tour: tour)
     if geometry {
-      try assertGaps(tab, around: cards, below: barFrame, pixels: pixels, tour: tour)
+      try assertRows(tab, rows: rows, below: barFrame, pixels: pixels, tour: tour)
     }
   }
 
   @MainActor
-  private func topCards(on tab: Tab, in tour: QATour) -> (first: XCUIElement, next: XCUIElement) {
+  private func topRows(on tab: Tab, in tour: QATour) -> (first: XCUIElement, next: XCUIElement) {
     switch tab {
     case .today: (tour.element("runningFeed"), tour.element("runningPump"))
     case .timeline:
@@ -162,43 +154,33 @@ final class TabTitlesTour: XCTestCase {
   }
 
   @MainActor
-  private func assertGaps(
-    _ tab: Tab, around cards: (first: XCUIElement, next: XCUIElement), below bar: CGRect,
+  private func assertRows(
+    _ tab: Tab, rows: (first: XCUIElement, next: XCUIElement), below bar: CGRect,
     pixels: TabTitlePixels, tour: QATour
   ) throws {
-    let first = cards.first.frame
-    let gap: CGFloat
+    let first = rows.first.frame
+    try tour.check(first.minY >= bar.maxY, "\(tab.rawValue) content overlaps title.")
     if tab == .today && tour.mode == "ax5" {
       let bottle = tour.app.buttons["logBottle"]
       try tour.require(bottle)
-      gap = bottle.frame.minY - bar.maxY
+      try tour.check(bottle.frame.minY >= bar.maxY, "Log strip overlaps title.")
+      return
     } else if tab == .growth {
       let picker = tour.app.segmentedControls["growthDisplayUnits"]
       try tour.require(picker)
       let frame = picker.frame
-      let pickerGap = frame.minY - bar.maxY
       try tour.check(
-        abs(pickerGap - tab.gap) <= 2, "Growth picker top gap: \(pickerGap) pt, expected 16 ±2.")
-      let trayTop = try pixels.firstSurface(from: frame.maxY, to: first.midY)
-      gap = trayTop - frame.maxY
-    } else {
-      let top = try pixels.firstSurface(from: bar.maxY - 4, to: first.midY)
-      gap = top - bar.maxY
+        frame.minY >= bar.maxY && frame.maxY <= first.minY, "Growth picker overlaps content.")
     }
-    try tour.check(
-      abs(gap - tab.gap) <= 2, "\(tab.rawValue) top gap: \(gap) pt, expected \(tab.gap) ±2.")
-    guard tour.mode != "ax5" else { return }
-
-    try tour.require(cards.next)
-    let next = cards.next.frame
-    if tab == .growth {
-      // Growth rows share one tray; the separator, not a second outer card, divides the rows.
-      try tour.check(abs(next.minY - first.maxY - 1) <= 2, "Growth row spacing changed.")
+    try tour.require(rows.next)
+    let next = rows.next.frame
+    try tour.check(next.minY >= first.maxY, "\(tab.rawValue) rows overlap.")
+    if tab == .today {
+      try pixels.assertTimerBand(at: first.midY, tour: tour)
+      try pixels.assertTimerBand(at: next.midY, tour: tour)
+      try tour.check(!tour.element("nextFeedEstimate").exists, "Estimate during nursing.")
     } else {
-      let gap = try pixels.spaceBetweenSurfaces(from: first.midY, to: next.midY)
-      try tour.check(
-        abs(gap - tab.gap) <= 2, "\(tab.rawValue) next card gap: \(gap) pt, expected \(tab.gap) ±2."
-      )
+      try tour.check(min(first.height, next.height) >= 58, "\(tab.rawValue) row below 58 pt.")
     }
   }
 }

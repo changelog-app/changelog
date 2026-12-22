@@ -29,6 +29,21 @@
     "estimate-light-details-off",
     "estimate-light-details-running"
   ],
+  "dark": [
+    "estimate-dark-settings",
+    "estimate-dark-learning",
+    "estimate-dark-learned",
+    "estimate-dark-details-band",
+    "estimate-dark-details-learned",
+    "estimate-dark-details-sparse",
+    "estimate-dark-details-long",
+    "estimate-dark-details-fixed",
+    "estimate-dark-midnight",
+    "estimate-dark-details-midnight",
+    "estimate-dark-details-empty",
+    "estimate-dark-details-off",
+    "estimate-dark-details-running"
+  ],
   "night": [
     "estimate-night-settings",
     "estimate-night-learning",

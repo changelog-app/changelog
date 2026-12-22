@@ -128,7 +128,8 @@ class TourCase: XCTestCase {
   @MainActor
   private func capture(_ index: Int, audit: Bool) {
     guard let output else { return }
-    let name = "\(String(format: "%03d", index + 1))-\(mode.rawValue)-\(manifest.steps[index].id).png"
+    let name =
+      "\(String(format: "%03d", index + 1))-\(mode.rawValue)-\(manifest.steps[index].id).png"
     do {
       try XCUIScreen.main.screenshot().pngRepresentation.write(to: output.appending(path: name))
       manifest.steps[index].screenshot = name
@@ -144,7 +145,8 @@ class TourCase: XCTestCase {
     do {
       try app.performAccessibilityAudit { issue in
         let target = issue.element.map { $0.identifier.isEmpty ? $0.label : $0.identifier } ?? ""
-        issues.append(target.isEmpty ? issue.compactDescription : "\(issue.compactDescription) (\(target))")
+        issues.append(
+          target.isEmpty ? issue.compactDescription : "\(issue.compactDescription) (\(target))")
         return true
       }
     } catch {
@@ -204,7 +206,8 @@ class TourCase: XCTestCase {
 
   @MainActor
   func text(startingWith prefix: String) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix))
+      .firstMatch
   }
 
   @MainActor
@@ -224,7 +227,9 @@ class TourCase: XCTestCase {
     if target.waitForNonExistence(timeout: 5) { return }
     returnToApp()
     let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
-    top.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)))
+    top.press(
+      forDuration: 0.1,
+      thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)))
     XCTAssertTrue(target.waitForNonExistence(timeout: 10), "Content visible while inactive")
   }
 
@@ -232,16 +237,20 @@ class TourCase: XCTestCase {
   func returnToApp() {
     XCUIDevice.shared.press(.home)
     app.activate()
-    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "App did not return to foreground")
+    XCTAssertTrue(
+      app.wait(for: .runningForeground, timeout: 10), "App did not return to foreground")
   }
+}
 
-  /// Samples the left gutter (x 2–10 pt, mid-screen). Its sRGB red channel tells the three palettes apart.
+extension TourCase {
+  /// Blue stays below 8 on both the black night background and full-width night bands.
   @MainActor
   func assertPalette(_ expected: Mode) throws {
     let screenshot = XCUIScreen.main.screenshot()
     let image = try XCTUnwrap(screenshot.image.cgImage)
     let scale = CGFloat(image.width) / app.frame.width
-    let strip = CGRect(x: 2 * scale, y: CGFloat(image.height) / 2, width: 8 * scale, height: 8 * scale)
+    let strip = CGRect(
+      x: 2 * scale, y: CGFloat(image.height) / 2, width: 8 * scale, height: 8 * scale)
     let gutter = try XCTUnwrap(image.cropping(to: strip.integral))
     let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
     let pixels = try XCTUnwrap(
@@ -249,11 +258,13 @@ class TourCase: XCTestCase {
         data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
         bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
     pixels.draw(gutter, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-    let red = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self).pointee
+    defer { withExtendedLifetime(pixels) {} }
+    let sample = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
+    let red = sample[0]
     switch expected {
     case .light, .ax5: XCTAssertGreaterThan(red, 180, "Expected light background, red \(red)")
     case .dark: XCTAssertTrue((12...60).contains(red), "Expected dark background, red \(red)")
-    case .night: XCTAssertLessThan(red, 8, "Expected black night background, red \(red)")
+    case .night: XCTAssertLessThan(sample[2], 8, "Expected night background, blue \(sample[2])")
     }
   }
 }

@@ -287,8 +287,8 @@ extension QATour {
         data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
         bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
     pixels.draw(gutter, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-    let red = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self).pointee
-    try check(red < 8, "Expected black night gutter; red channel was \(red)")
+    let blue = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)[2]
+    try check(blue < 8, "Expected night background or band; blue channel was \(blue)")
   }
 
 }

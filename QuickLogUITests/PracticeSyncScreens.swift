@@ -49,7 +49,7 @@ extension QuickLogScreenshotTests {
     let timelineShot = try capture(
       app, scroll: scroll, named: "timeline-\(mode)-practice", palette: palette)
     var shots = [todayShot, timelineShot]
-    if mode == "light" || mode == "night" {
+    if mode != "ax" {
       app.terminate()
       shots += try captureCaregivers(palette)
     }
