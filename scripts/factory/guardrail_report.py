@@ -27,8 +27,12 @@ GAP = timedelta(minutes=5)
 # Retro 2026-12-19 (coordinator): #428 spent 3 Copilot rounds on capture plumbing. Copilot cannot fix a runner, a
 # simulator host or a setup step, and a known flake needs another machine, not a change. Either is held from Copilot,
 # re-run once, and never a red round; infra still red after that goes to one factory issue and #147.
+# Coordinator 2026-12-22: a slow runner that hits the job cap after its tests passed is infra too (#549 parked on run
+# 50961821102, #553 run 50924527463). A shard that stopped only because its sibling failed first follows the sibling
+# (#552 run 50920640483: lost runner, then a fast-failed sibling, counted a red round and stalled).
 SHARDS = ("ci-core", "ci-ios-test", "ci-ios-screens")
 TESTS = "Build and test simulator"
+FAST_FAIL = re.compile(r"Fast fail: ci-ios-(?:test|screens) failed first; this shard stopped\.")
 SETUP = re.compile(r"Set up job|Run actions/(?:checkout|upload-artifact)@\w+|Require Xcode [\d.]+|Install pinned \w+|"
                    r"Trust the Swift installer signing key|Run swift-actions/setup-swift@\w+|Post .+|Complete job")
 HOST = re.compile(r"runner has received a shutdown signal|lost communication with the server|signal kill before "
@@ -138,14 +142,29 @@ def stopped_at(job):
     return next((s["name"] for s in job["steps"] if s.get("conclusion") in {"failure", "cancelled", "timed_out"}), None)
 
 
-def infra(request, run):
-    """Every failed shard stopped outside its tests: a setup or upload step (a timeout there too), or a lost runner
-    or simulator host in its failure annotations. Names each `job step`, else None."""
+def passed(log):
+    """Some test ran and none ended on a failed attempt (a passed retry counts; a test cut off mid-run is neither)."""
+    last = {}
+    for line in log.splitlines():
+        if (m := flakes.CASE.search(line)) and m[2] != "started":
+            last[m[1]] = m[2]
+    return bool(last) and "failed" not in last.values()
+
+
+def infra(request, run, log=None):
+    """Every failed shard stopped outside its tests: a setup or upload step (a timeout there too), a lost runner or
+    simulator host in its failure annotations, or the job cap after its tests passed (needs `log`). A shard that
+    fast-failed on its sibling follows the sibling. Names each `job step`, else None."""
     found = []
     for job in failed_shards(request, run):
         notes = request("GET", f"check-runs/{job['id']}/annotations?per_page=50")
         text = " ".join(str(n.get("message") or "") for n in notes if n.get("annotation_level") == "failure")
         step = stopped_at(job)
+        if job["conclusion"] == "failure" and step == TESTS and FAST_FAIL.search(text):
+            continue
+        if job["conclusion"] == "cancelled" and TIMEOUT in text and step == TESTS and log and passed(log(job["id"])):
+            found.append(f"{job['name']} `{step}` cap after passing tests")
+            continue
         if job["conclusion"] == "cancelled" and TIMEOUT not in text or not (
                 step and SETUP.fullmatch(step) or HOST.search(text)):
             return None
@@ -253,7 +272,7 @@ def red_history(request, pr, repo, now=None, log=None):
         if (run["status"] == "completed" and run["conclusion"] == "cancelled"
                 and _time(run["updated_at"]) - _time(run["run_started_at"]) >= timedelta(minutes=29)
                 and timed_out(request, run)):
-            if why := infra(request, run):
+            if why := infra(request, run, log):
                 held[(run["id"], run["run_attempt"])] = ("infra", why)
             else:
                 red.add((run["head_sha"], str(run["run_attempt"])))
@@ -262,7 +281,7 @@ def red_history(request, pr, repo, now=None, log=None):
             return
         if run["conclusion"] == "failure" and starved(request, run):
             hungry.add((run["id"], run["run_attempt"]))
-        elif why := infra(request, run):
+        elif why := infra(request, run, log):
             held[(run["id"], run["run_attempt"])] = ("infra", why)
         else:
             red.add((run["head_sha"], str(run["run_attempt"])))

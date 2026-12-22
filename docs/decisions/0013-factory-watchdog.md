@@ -78,8 +78,10 @@ left #341 silent). Same for the newest `main` push CI run
 and starved merge groups (re-queue); never a stall (coordinator relay
 2026-12-15, #249, #253). Held red (coordinator retro 2026-12-19; #428 spent 3
 Copilot rounds on CI plumbing): every failed shard stopped in a setup or
-upload step, or its failure annotations name a lost runner or simulator host
-(infra); or every failed shard failed only in iOS tests at sites the #414
+upload step, or its failure annotations name a lost runner or simulator host,
+or it hit its job cap after its tests passed (coordinator 2026-12-22; #549,
+#553); a shard that fast-failed on its sibling follows the sibling (infra);
+or every failed shard failed only in iOS tests at sites the #414
 #147 line named costliest in 3 days (flake). Held → no `@copilot` round, not a
 red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
 red → one line per head on the open `factory:ci-infra` issue (opened once) and

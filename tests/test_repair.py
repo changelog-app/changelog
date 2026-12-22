@@ -379,6 +379,8 @@ class StopTests(unittest.TestCase):
             if "/jobs?" in path:
                 return {"total_count": len(jobs), "jobs": jobs}
             if "/check-runs/" in path and "/annotations" in path:
+                if isinstance(self.notes, dict):  # Per check run id.
+                    return list(self.notes.get(int(path.split("/check-runs/")[1].split("/")[0]), ()))
                 return list(self.notes)
             if "/actions/runs/5/attempts/" in path:
                 return self.RED | {"run_attempt": int(path.rsplit("/", 1)[1])}
@@ -570,6 +572,50 @@ class StopTests(unittest.TestCase):
                 self.run_stop(lambda path, method, body: posts.append(body["body"]),
                               runs=[run | {"updated_at": f"2026-12-16T{minutes}Z"}], jobs=jobs)
                 self.assertEqual(sum("factory-ci-round:v1" in p for p in posts), rounds)
+
+    def test_cap_after_passing_tests_is_infra_and_a_fast_failed_sibling_follows_the_first_failure(self):
+        # #549 run 50961821102: screens passed its area tests (one retried), then a slow runner hit the 80-min cap in
+        # the widget pass; counted a red round and parked the PR.
+        self.notes = [{"annotation_level": "failure", "message": "The job has exceeded the maximum execution time of 1h20m0s"}]
+        jobs = [{"id": 8, "name": "ci-core", "conclusion": "success", "runner_name": "r1", "steps": [{}]},
+                {"id": 9, "name": "ci-ios-test", "conclusion": "success", "runner_name": "r2", "steps": [{}]},
+                {"id": 10, "name": "ci-ios-screens", "conclusion": "cancelled", "runner_name": "r3",
+                 "steps": [{"name": "Build and test simulator", "conclusion": "cancelled"}]}, self.GATE | {"id": 11}]
+        run = self.RED | {"conclusion": "cancelled", "run_started_at": "2026-12-22T03:31:52Z",
+                          "updated_at": "2026-12-22T04:59:56Z"}
+        case = "Test Case '-[QuickLogUITests.QuickLogScreenshotTests {}]' {}"
+        def log(*cases):
+            return "\n".join(case.format(*c) for c in cases)
+        retried = [("testSettingsLight", "started."), ("testSettingsLight", "failed (60.0 seconds)."),
+                   ("testSettingsLight", "started."), ("testSettingsLight", "passed (50.0 seconds).")]
+        cut = ("testSyntheticWidgets", "started.")
+        for self.log, held in ((log(*retried, cut), True),
+                               (log(*retried[:2], cut), False),  # Last attempt failed: Copilot's round.
+                               ("", False)):  # Cap before any test (build): Copilot's round.
+            with self.subTest(log=self.log[-60:], held=held):
+                posts = []
+                out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[run], jobs=jobs)
+                self.assertEqual(f"repos/{REPO}/actions/runs/5/rerun-failed-jobs" in [p for p, _ in posts], held)
+                self.assertEqual(any("factory-ci-round:v1" in str(b) for _, b in posts), not held)
+                if held:
+                    self.assertIn("CI infra (ci-ios-screens `Build and test simulator` cap after passing tests)",
+                                  posts[1][1]["body"])
+                    self.assertEqual(out, f'checked=[[7,"{HEAD}","infra"]]\n')
+        # #552 run 50920640483: ci-ios-test lost its runner, screens fast-failed on it; a red round, then a stall.
+        lost = {"annotation_level": "failure", "message": "The hosted runner lost communication with the server."}
+        fast = {"annotation_level": "failure", "message": "Fast fail: ci-ios-test failed first; this shard stopped."}
+        jobs = [{"id": 2, "name": "ci-ios-test", "conclusion": "failure", "runner_name": "r2",
+                 "steps": [{"name": "Build and test simulator", "conclusion": None}]},
+                {"id": 3, "name": "ci-ios-screens", "conclusion": "failure", "runner_name": "r3",
+                 "steps": [{"name": "Build and test simulator", "conclusion": "failure"}]}, self.GATE]
+        self.log = ""
+        for self.notes, held in (({2: [lost], 3: [fast]}, True), ({3: [fast]}, False)):  # Sibling's real failure.
+            with self.subTest(notes=self.notes):
+                posts = []
+                out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=jobs)
+                self.assertEqual(f"repos/{REPO}/actions/runs/5/rerun-failed-jobs" in [p for p, _ in posts], held)
+                if held:
+                    self.assertIn("CI infra (ci-ios-test `lost runner`)", posts[1][1]["body"])
 
     def test_second_red_round_requests_one_diagnosis_then_third_round_or_failure_stalls(self):
         # #291: Linux Copilot split QuickLogStore for SwiftLint, missed the explicit CoreAppTests list, stalled; ~8 hand
