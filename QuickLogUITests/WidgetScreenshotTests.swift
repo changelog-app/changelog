@@ -32,9 +32,9 @@ final class WidgetScreenshotTests: XCTestCase {
       if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
     }
 
-    app.activate()
-    app.buttons["logNursing"].tap()
-    app.buttons["Left"].tap()
+    let widgetPage = try captureSavedPracticeWidget(
+      in: app, on: springboard, choose: choose, assertSaved: assertSaved)
+    choose(app.buttons["Left"], from: app.buttons["logNursing"])
     assertSaved("Feed saved", in: app)
     for size in HomeSize.allCases {
       if size != .small {
@@ -47,6 +47,7 @@ final class WidgetScreenshotTests: XCTestCase {
       app.tabBars.buttons["Timeline"].tap()
       XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
       XCUIDevice.shared.press(.home)
+      if size == .small { try showHomeWidgetPage(widgetPage, on: springboard) }
       try capture(size, around: nil, on: springboard, since: seedStart)
       section("Nursing, left", on: springboard).tap()
       XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
@@ -255,8 +256,7 @@ extension WidgetScreenshotTests {
     try requireVisible(
       section("Nursing, left", on: springboard), "installed running widget",
       on: springboard, family: "large")
-    let pageControl = springboard.pageIndicators["Page control"]
-    let widgetPage = try XCTUnwrap(pageControl.value as? String)
+    let widgetPage = try homeWidgetPage(on: springboard)
     app.terminate()
     app.launchArguments += ["-syncPractice", "fake"]
     app.launch()
@@ -266,18 +266,7 @@ extension WidgetScreenshotTests {
     XCTAssertTrue(
       element("syncSummary", in: app).waitForExistence(timeout: 10), "Expected Practice")
     XCUIDevice.shared.press(.home)
-    XCTAssertTrue(pageControl.waitForExistence(timeout: 10))
-    for _ in 0..<3 {
-      let currentPage = try XCTUnwrap(pageControl.value as? String)
-      if currentPage == widgetPage { break }
-      if currentPage.compare(widgetPage, options: .numeric) == .orderedDescending {
-        springboard.swipeRight()
-      } else {
-        springboard.swipeLeft()
-      }
-      settle()
-    }
-    XCTAssertEqual(pageControl.value as? String, widgetPage)
+    try showHomeWidgetPage(widgetPage, on: springboard)
     let practice = section("Practice", on: springboard)
     _ = practice.waitForExistence(timeout: 60)
     try requireVisible(

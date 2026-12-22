@@ -26,7 +26,7 @@ enum CareWidgetFile {
   static let careKinds: Set<String> = [kind, lastFeedKind, lastDiaperKind, nextFeedKind]
   static let quickLogKind = "ChangelogQuickLog"
   static let todayURL = URL(string: "changelog://today")!
-  private static var container: URL? {
+  static var container: URL? {
     FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: "group.com.kivarsha.changelog")
   }
@@ -98,8 +98,16 @@ enum CareWidgetFile {
       normalLaunch: normalLaunch)
   }
 
+  static func selectUnresolvedMember(
+    retaining member: Member?, in container: URL?, normalLaunch: Bool
+  ) throws -> Bool {
+    try select(
+      Selection(mode: .membershipPractice), in: container, normalLaunch: normalLaunch,
+      retaining: member)
+  }
+
   private static func select(
-    _ selection: Selection, in container: URL?, normalLaunch: Bool
+    _ selection: Selection, in container: URL?, normalLaunch: Bool, retaining member: Member? = nil
   ) throws -> Bool {
     guard let container else { throw CocoaError(.fileWriteNoPermission) }
     // A cold wake cannot undo a concurrent explicit demo selection.
@@ -112,6 +120,9 @@ enum CareWidgetFile {
       }
       let demo = previous?.mode == .practice || selection.mode == .practice
       if !normalLaunch && (previous == nil || demo) { return false }
+      if let member, previous == Selection(mode: .membershipPractice, member: member) {
+        return false
+      }
       guard selection != previous else { return false }
       let url = modeURL(in: container)
       try prepareDirectory(url.deletingLastPathComponent())

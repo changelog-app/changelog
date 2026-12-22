@@ -125,11 +125,10 @@ final class PracticePushRuntime {
     if allowsPush, let member {
       changed = try? CareWidgetFile.selectMember(
         .init(user: member.user, log: member.log, join: member.join), normalLaunch: normalLaunch)
+    } else if allowsPush, let flow {
+      changed = try? flow.selectWidgetWithoutLiveMembership(normalLaunch: normalLaunch)
     } else {
-      let waiting = allowsPush && flow?.widgetSelectionUnresolved == true
-      changed = try? CareWidgetFile.selectForPublication(
-        waiting ? .membershipPractice : .real,
-        normalLaunch: normalLaunch)
+      changed = try? CareWidgetFile.selectForPublication(.real, normalLaunch: normalLaunch)
     }
     if changed == true {
       SnapshotPublisher.reloadNow()
