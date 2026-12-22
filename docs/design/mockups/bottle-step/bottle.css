@@ -1,0 +1,102 @@
+body {
+  margin: 0; width: 402px; height: 874px;
+  font: 600 17px/1.2 var(--font-rounded); color: var(--text-primary);
+}
+.phone { --shadow: 0 5px 14px rgb(72 40 10 / 16%), inset 0 1px rgb(255 255 255 / 65%); }
+.dark .phone { --shadow: 0 6px 16px rgb(0 0 0 / 38%), inset 0 1px rgb(255 255 255 / 8%); }
+.light {
+  --settings: url(../baseline/settings-customize-light.png);
+  --today: url(../baseline/quick-log-light-idle.png);
+}
+.dark {
+  --settings: url(../baseline/settings-dark.png);
+  --today: url(../baseline/quick-log-dark-idle.png);
+}
+.fan { position: absolute; inset: 0; background: var(--radial-scrim); }
+.held {
+  position: absolute; left: 19px; top: 636px; width: 174px; height: 58px;
+  border-radius: var(--radius-pill); box-shadow: var(--shadow);
+  background: var(--log-button-fill);
+}
+.held::before {
+  content: ""; position: absolute; left: 39px; top: 14px; width: 84px; height: 30px;
+  background: var(--today) -66px -650px / 402px 874px;
+}
+.hub {
+  position: absolute; left: 171px; top: 665px;
+  --scale: 1;
+}
+.hub svg { position: absolute; width: 1px; height: 1px; overflow: visible; transform: scale(var(--scale)); transform-origin: 0 0; }
+circle { fill: none; stroke: var(--text-secondary); opacity: .5; stroke-dasharray: 3 4; }
+path { fill: var(--radial-chip-outline); fill-opacity: .45; }
+.amount path {
+  d: path("M -34 -91.9 A 98 98 0 0 1 34 -91.9 Q 36.7 -90.9 35.7 -88 L 34 -84 Q 33 -81.6 30.2 -82.65 A 88 88 0 0 0 -30.2 -82.65 Q -33 -81.6 -34 -84 L -35.7 -88 Q -36.7 -90.9 -34 -91.9 Z");
+}
+.time path {
+  d: path("M -27 -149.58 A 152 152 0 0 1 27 -149.58 Q 30 -149 29.4 -146 L 28.6 -142 Q 28 -139.2 25 -139.78 A 142 142 0 0 0 -25 -139.78 Q -28 -139.2 -28.6 -142 L -29.4 -146 Q -30 -149 -27 -149.58 Z");
+}
+.amount :first-child { transform: rotate(-46deg); }
+.amount :last-child { transform: rotate(46deg); }
+.time :first-child { transform: rotate(-24deg); }
+.time :last-child { transform: rotate(24deg); }
+.amount :nth-child(2) {
+  fill: var(--run-bar); fill-opacity: 1;
+}
+.time path {
+  fill: var(--radial-scrim); fill-opacity: 1;
+  stroke: var(--estimate-outline); stroke-width: 1.4; stroke-dasharray: 3 3;
+}
+.values, .times {
+  position: absolute; display: flex; justify-content: space-between;
+  width: 95px; left: -47.5px; top: -46px;
+  font: 600 16px/1 var(--font-text); transform: scale(var(--scale)); transform-origin: 50% 46px;
+}
+.times {
+  width: 98px; left: -49px; top: -110px; transform-origin: 50% 110px;
+  font-size: 15px; font-weight: 500; color: var(--text-secondary); opacity: .85;
+}
+.hub span { position: relative; width: 0; display: flex; justify-content: center; align-items: center; height: 0; }
+.values span:nth-child(2) { top: -20px; }
+.times span:nth-child(2) { top: -10px; }
+.values span:nth-child(2) {
+  color: var(--run-bar); font-weight: 900; font-size: 1.12em;
+}
+.values span:nth-child(2)::after {
+  content: ""; position: absolute; top: 10.5px; width: 5px; height: 5px;
+  background: currentColor; border-radius: 50%;
+}
+output {
+  position: absolute; left: 201px; transform: translateX(-50%); bottom: 375px;
+  width: max-content; max-width: 350px; padding: 5px 14px; min-height: 34px;
+  align-content: center; text-align: center; border-radius: var(--radius-banner);
+  background: var(--surface-raised); box-shadow: var(--shadow);
+}
+small { color: var(--text-secondary); font: 400 15px var(--font-rounded); }
+
+/* Insert one row, carrying the real tray corners and following sections down with it. */
+.real-full:has(+ .step) { clip-path: inset(0 0 268px); }
+.step {
+  position: absolute; top: 562px; left: 16px; width: 370px; height: 94px;
+  background: var(--surface-raised); display: flex; align-items: center;
+  box-sizing: border-box; padding: 30px 16px 0 12px; gap: 12px;
+  border-radius: 0 0 28px 28px; box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  clip-path: polygon(-10% 0, 3% 0, 3% 21%, 97% 21%, 97% 0, 110% 0, 110% 130%, -10% 130%);
+}
+.step::before {
+  content: ""; position: absolute; top: 29px; left: 58px; right: 0; height: 1px; background: var(--separator);
+}
+.chip {
+  display: block; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--settings) -28px -772px / 402px 874px;
+}
+.step em {
+  margin-left: auto; color: var(--text-secondary); font-weight: 400; font-style: normal;
+  display: flex; gap: 5px; align-items: center;
+}
+.step em::after {
+  content: ""; width: 13px; height: 20px;
+  background: var(--settings) -358px -665px / 402px 874px;
+}
+.below {
+  position: absolute; inset: 656px 0 0; background: var(--settings) 0 -592px / 402px 874px;
+}
