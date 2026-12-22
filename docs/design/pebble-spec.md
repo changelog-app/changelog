@@ -480,7 +480,7 @@ Bottle opens Today for amount entry. Other buttons log directly, including in lo
 [Draft for #569](lock-screen-addendum.md): two rectangles only. Care times keeps both heads and the day line.
 Next feed estimate pairs an approximate clock time with time since the last feed.
 Opt-in through the widget gallery. Times only, shown while locked. Whole minutes.
-No feed or diaper kind, side, amounts, totals or names. The estimate stays dashed and "around".
+No feed or diaper kind, side, amounts, totals or names. A dashed glyph and “Est. feed” mark the estimate.
 
 ### Timer Live Activity
 - Lock Screen and Dynamic Island: show elapsed time, including seconds. Stop counting
