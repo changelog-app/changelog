@@ -77,12 +77,8 @@ body { width: 402px; height: 874px; }
 .next small { font-size: 12px; font-weight: 600; opacity: .78; }
 .next .status { grid-template-columns: 21px auto; font-size: 15px; }
 .next .history.status::before { background-image: url(../../assets/glyph-nurse.svg); }
-.next .running::before {
-  color: black;
-  border-radius: 50%;
-  background: linear-gradient(to right, currentColor 50%, transparent 50%);
-  box-shadow: inset 0 0 0 4px currentColor;
-}
+.next .running::before { content: none; }
+.running svg { margin-left: .5px; }
 .long div { font-size: 15px; }
 .cap strong { font-size: 14px; }
 .cap small { font-size: 13px; }

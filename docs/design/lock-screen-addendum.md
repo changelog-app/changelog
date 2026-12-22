@@ -70,8 +70,8 @@ Each row fits on one line. Use 13 pt semibold labels, 18 pt bold tabular digits
 and 12 pt secondary semibold suffixes (“ago” and AM/PM) on the digit baseline.
 Keep AM/PM with the clock. Centre glyphs and text vertically in each row.
 
-Keep the dashed outline and “Est. feed” label before and after the estimate, even beyond the day line.
-Never fill the ring, count down, change colour, notify or say “due”, “late” or “overdue” (§1 principle 7, #453).
+Keep the dashed `glyph-estimate` and “Est. feed” label before and after the estimate, even beyond the day line.
+Never count down, change colour, notify or say “due”, “late” or “overdue” (§1 principle 7, #453).
 
 ## 5. Rectangular (`accessoryRectangular`, Care times)
 
