@@ -47,8 +47,12 @@ enum FeedTimers {
       let updates = Timer.activityUpdates
       enqueue { await dismissHidden(Timer.activities, enabled: true) }
       for await timer in updates {
+        let activityID = timer.id
         let enabled = UserDefaults.standard.liveActivityEnabled
-        enqueue { await dismissHidden([timer], enabled: enabled) }
+        enqueue {
+          guard let current = Timer.activities.first(where: { $0.id == activityID }) else { return }
+          await dismissHidden([current], enabled: enabled)
+        }
       }
     }
   }
