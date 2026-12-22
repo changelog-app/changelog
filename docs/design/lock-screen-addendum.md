@@ -8,10 +8,10 @@ Extends [`pebble-spec.md`](pebble-spec.md) and [`widgets-addendum.md`](widgets-a
 **Approved design:** [2026-12-20 choices](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023) except L1, L2 and L4.
 [Owner choice on #569, 2026-12-22](https://github.com/changelog-app/changelog/issues/569#issuecomment-7950584991)
 supersedes those three and the circular/inline exception in [Flat F](flat-addendum.md).
-**Draft:** round 1 layout awaits review. Current builds still offer the old families.
+**Draft:** round 2 follows [owner feedback on #569](https://github.com/changelog-app/changelog/issues/569#issuecomment-7968472069). Current builds still offer the old families.
 
 **A. Gallery.** Recommend two static tiles (§2). Care times already covers both last times.
-**B. Reading order.** Recommend estimate first, history second (§4). Keep “around” beside the time when space permits.
+**B. Reading order.** Recommend last feed first, estimate second (§4). Start both values at the midpoint.
 **C. Missing data.** Recommend reporting only known times (§7). The snapshot cannot distinguish disabled estimates from insufficient history.
 
 ## 1. Decisions
@@ -67,9 +67,15 @@ supersedes those three and the circular/inline exception in [Flat F](flat-addend
 
 ## 4. Next feed estimate
 
-Use the Care times leading edge and 22 pt head row. Reserve 14 pt for the dashed glyph, then 5 pt.
-Set “around” in 14 pt secondary semibold and the local clock in 19 pt bold. Keep AM/PM with the digits.
-Below, align `glyph-nurse` and “2h 05m ago” to the same columns. Use 19 pt digits and 14 pt secondary “ago”.
+Centre two equal rows vertically. Split both at the [Care times](care-times-addendum.md) midpoint.
+At 160 × 72 pt, each row gets 34 pt. Centre each glyph in a 16 pt slot, then leave 5 pt.
+Start both labels at 21 pt and both values at 80 pt. Short times never shift either column.
+
+1. `glyph-nurse`, “Last feed”, “2h 05m ago”.
+2. Dashed `glyph-estimate`, “Est. feed”, “5:10 PM”. Put “around” directly under the label within the same row.
+
+Use 13 pt semibold labels, 18 pt bold tabular digits and 12 pt secondary “ago” and “around”.
+Keep AM/PM with the digits. Align glyphs and values to each row’s vertical centre.
 
 Keep the same dashed outline and “around” before and after the estimate, even beyond the day line.
 Never fill the ring, count down, change colour, notify or say “due”, “late” or “overdue” (§1 principle 7, #453).
@@ -113,11 +119,11 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
 |---|---|---|
 | Before first unlock after restart | System placeholder | Same |
 | Snapshot unreadable | “Unavailable”; retry after 15 min | Unavailable |
-| Practice | “Practice”; only practice times when present. Never show an estimate or real data | Practice capsule, no marks |
-| Nursing running | Running chip, “Feed in progress”, elapsed “12m”. Resume estimate after Stop if available | Running head and bar |
-| No feed logged | “No estimate” / “Not logged” | Not logged for that head |
-| Last feed known, `nextFeedAround` absent | “No estimate” / “2h 05m ago” | No marker |
-| Ahead or past | “around 5:10 PM” / elapsed since feed start | Marker only inside window |
+| Practice | Practice time above “Practice” when present. Never show an estimate or real data | Practice capsule, no marks |
+| Nursing running | Running chip, “Feeding 12m” / “No estimate”. Resume estimate after Stop if available | Running head and bar |
+| No feed logged | “Not logged” / “No estimate” | Not logged for that head |
+| Last feed known, `nextFeedAround` absent | “Last feed 2h 05m ago” / “No estimate” | No marker |
+| Ahead or past | “Last feed 2h 05m ago” / “Est. feed around 5:10 PM” | Marker only inside window |
 | Last feed over 12 h ago | Keep estimate if present and full elapsed time, e.g. “14h 20m ago” | Head stays; mark off line |
 
 ## 8. Privacy (L5)
@@ -133,15 +139,15 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
 ## 9. Accessibility
 
 - **VoiceOver:** one element per widget (`.accessibilityElement(children: .ignore)`).
-  - “Next feed estimate, around 5:10 PM. Last feed 2 hours 5 minutes ago.”
+  - “Next feed estimate. Last feed 2 hours 5 minutes ago. Estimated feed around 5:10 PM.”
   - Keep the name in every state. Replace the estimate with “No estimate”, “Practice”, “Unavailable” or “Feed in progress, 12 minutes”.
     Read known history or “No feed logged” only when shown. Hide decorative glyphs.
   - Care times: "Last feed 2 hours 5 minutes ago. Last diaper 45 minutes ago. Last 12 hours: 5 feeds and 5 diapers."
   - Never read the hero string. Spell durations.
 - **Colour never carries meaning:** the glyph and lane say feed or diaper; dashes say estimate.
 - **Dynamic Type:** cap at `.xxLarge`, as widgets §11. `ViewThatFits` drop order:
-  - Next feed: move the complete clock below “around” before either clips. Keep elapsed time on line three.
-    At the cap use 20/26/24 pt line boxes. Test “12:58 PM” and 24-hour time. Never truncate.
+  - Next feed: fit each value to its half without moving the midpoint. Scale the full duration with its suffix.
+    At the cap, fit “12:58 PM” at 16 pt and “around” at 13 pt. Test 24-hour time. Never truncate.
   - Care times: follow [top-row fit](care-times-addendum.md).
 - **Contrast:** the system sets vibrant contrast. Check `.secondary` dots and dashes on a light and a dark wallpaper on device.
 
@@ -170,10 +176,10 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
 
 ## 12. Frames
 
-Round 1, synthetic data. [Main CI](https://github.com/changelog-app/changelog/actions/runs/50948696522) supplies the Care times faces.
+Round 2, synthetic data. [Main CI](https://github.com/changelog-app/changelog/actions/runs/50948696522) supplies the day line below the approved Care times heads.
 Wallpapers and gallery are compositions, not device captures. State examples use independent clocks.
 
 | 402 × 874 pt | Light | Dark |
 |---|---|---|
-| Placed pair | [Light](mockups/lock-screen/r1/placed-light.png) | [Dark](mockups/lock-screen/r1/placed-dark.png) |
-| Gallery and close-ups | [Light](mockups/lock-screen/r1/gallery-light.png) | [Dark](mockups/lock-screen/r1/gallery-dark.png) |
+| Placed pair | [Light](mockups/lock-screen/r2/placed-light.png) | [Dark](mockups/lock-screen/r2/placed-dark.png) |
+| Gallery and close-ups | [Light](mockups/lock-screen/r2/gallery-light.png) | [Dark](mockups/lock-screen/r2/gallery-dark.png) |
